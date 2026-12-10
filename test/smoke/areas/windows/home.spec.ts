@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { execFile } from 'node:child_process';
 import { access, link, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,6 @@ import { promisify } from 'node:util';
 import { expect, test } from '../../../automation/test.js';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
-import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 import { appServerDaemonExecutablePath, appServerExecutablePath } from '../../../../src/ash/platform/app-server-daemon/node/appServerDaemonPackage.js';
 
 const execFileAsync = promisify(execFile);
@@ -65,9 +65,9 @@ test('Desktop development startup opens Agents with prepared runtime resources',
 		await expect(agents.locator('[data-part="sessions"] :is(.chat-composer, .native-chat-composer):visible')).toHaveCount(1);
 		expect(await agents.evaluate(() => (window as Window & { startupLayout?: Promise<number>; }).startupLayout)).toBe(0);
 		await new QuickAccess(agents).runCommand('sessions.action.manageAgentHosts');
-		const remotes = agents.getByRole('dialog', { name: 'Remote Environments' });
+		const remotes = agents.getByRole('region', { name: 'Settings', exact: true });
 		await expect(remotes.getByRole('status')).toHaveText('No remote environments');
-		await remotes.getByRole('button', { name: 'Close', exact: true }).click();
+		await sessionsSettingsNavigation(remotes).getByRole('button', { name: 'Return to App', exact: true }).click();
 	} finally {
 		try {
 			await desktop?.close();
@@ -79,38 +79,68 @@ test('Desktop development startup opens Agents with prepared runtime resources',
 	}
 });
 
-emptyWindowTest('Remote Environments opens row actions with mouse and keyboard', { tag: ['@electron-app-server'] }, async ({ workbench, target }) => {
+emptyWindowTest('Connections settings adds, edits and deletes one SSH node with shared controls', { tag: ['@electron-app-server'] }, async ({ workbench, target }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.evaluate(async () => {
-		const { ash } = globalThis as unknown as { ash: ISandboxGlobals; };
-		for (const host of ['build-fixture', 'test-fixture']) {
-			await ash.ipcRenderer.invoke('ash:remote:connection:save', { connection: { name: host, host, workspace: '/srv/project' } });
-		}
+	const quickAccess = new QuickAccess(page);
+	await quickAccess.runCommand('sessions.action.manageAgentHosts');
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
+	const navigation = sessionsSettingsNavigation(settings);
+	await expect(settings.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+	await expect(settings.getByRole('status')).toHaveText('No remote environments');
+	await settings.getByRole('button', { name: 'Add SSH Connection', exact: true }).press('Enter');
+	const add = page.getByRole('dialog', { name: 'New SSH Connection' });
+	await add.getByRole('textbox', { name: 'Connection name' }).fill('test-fixture');
+	await add.getByRole('textbox', { name: 'OpenSSH host alias' }).fill('test-alias');
+	const workspace = add.getByRole('textbox', { name: 'Absolute workspace path' });
+	const save = add.getByRole('button', { name: 'Save', exact: true });
+	await workspace.fill('relative');
+	await save.press('Enter');
+	await expect(add.getByRole('status')).toContainText('Could not save the SSH connection');
+	await workspace.fill('/srv/project');
+	await save.press('Enter');
+	await expect(add).toHaveCount(0);
+	const original = settings.locator('[data-settings-tree-item-id="sessions.connections.ssh.test-fixture"]');
+	await expect(original).toContainText('test-alias · /srv/project');
+	await testInfo.attach('connections-settings', { body: await page.screenshot(), contentType: 'image/png' });
+	const editButton = original.getByRole('button', { name: 'Edit connection test-fixture' });
+	const editStyle = await editButton.evaluate(element => {
+		const { fontFamily, fontSize, minHeight, borderRadius } = getComputedStyle(element);
+		return { fontFamily, fontSize, minHeight, borderRadius };
 	});
-	await new QuickAccess(page).runCommand('sessions.action.manageAgentHosts');
-	const dialog = page.getByRole('dialog', { name: 'Remote Environments', exact: true });
-	const row = dialog.getByRole('row').filter({ hasText: 'test-fixture' });
-	const otherRow = dialog.getByRole('row').filter({ hasText: 'build-fixture' });
-	const menu = dialog.getByRole('menu');
-	const connect = row.getByRole('button', { name: 'Connect: test-fixture', exact: true });
 
-	await row.getByRole('rowheader').click({ button: 'right' });
-	await expect(menu.getByRole('menuitem', { name: 'Connect', exact: true })).toBeVisible();
-	await expect(row).toHaveClass(/ash-context-menu-target/);
-	await expect(otherRow).not.toHaveClass(/ash-context-menu-target/);
-	await page.keyboard.press('Escape');
-	await expect(menu).toHaveCount(0);
-	await expect(dialog).toBeVisible();
+	const search = navigation.getByRole('searchbox');
+	await search.fill('@id:sessions.connections.ssh.test-fixture');
+	await expect(original).toBeVisible();
+	await expect(settings.locator('[data-settings-tree-item-id^="sessions.connections.ssh."]')).toHaveCount(1);
+	await editButton.press('Enter');
+	const edit = page.getByRole('dialog', { name: 'Edit SSH Connection' });
+	await expect(edit.getByRole('textbox', { name: 'OpenSSH host alias' })).toHaveValue('test-alias');
+	await edit.getByRole('textbox', { name: 'Connection name' }).fill('renamed-fixture');
+	await edit.getByRole('textbox', { name: 'Absolute workspace path' }).fill('/srv/renamed');
+	await edit.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(original).toHaveCount(0);
+	const renamed = settings.locator('[data-settings-tree-item-id="sessions.connections.ssh.renamed-fixture"]');
+	await expect(renamed).toContainText('test-alias · /srv/renamed');
+	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+	await quickAccess.runCommand('sessions.action.manageAgentHosts');
+	await expect(renamed).toBeVisible();
 
-	await connect.focus();
-	for (const shortcut of ['Shift+F10', 'ContextMenu']) {
-		await page.keyboard.press(shortcut);
-		await expect(menu.getByRole('menuitem', { name: 'Connect', exact: true })).toBeFocused();
-		await page.keyboard.press('Escape');
-		await expect(menu).toHaveCount(0);
-		await expect(connect).toBeFocused();
-	}
-	await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+	await renamed.getByRole('button', { name: 'Delete: renamed-fixture', exact: true }).press('Enter');
+	const confirmation = page.getByRole('dialog').filter({ hasText: 'Delete saved connection renamed-fixture?' });
+	await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(renamed).toBeVisible();
+	await renamed.getByRole('button', { name: 'Delete: renamed-fixture', exact: true }).click();
+	await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(renamed).toHaveCount(0);
+	await expect(settings.getByRole('status')).toHaveText('No remote environments');
+	await navigation.getByRole('button', { name: 'Hooks', exact: true }).click();
+	const event = settings.locator('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]');
+	await event.getByRole('button', { name: /^PreToolUse/ }).click();
+	const hookEdit = event.getByRole('button', { name: 'Edit PreToolUse configuration', exact: true });
+	expect(await hookEdit.evaluate(element => {
+		const { fontFamily, fontSize, minHeight, borderRadius } = getComputedStyle(element);
+		return { fontFamily, fontSize, minHeight, borderRadius };
+	})).toEqual(editStyle);
 });
 
 emptyWindowTest('Desktop uses the selected Ash home for UI and backend startup', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }) => {

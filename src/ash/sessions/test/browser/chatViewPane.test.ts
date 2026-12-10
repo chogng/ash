@@ -3804,7 +3804,7 @@ test('New Code conversations resolve workspace and profile pairs before the last
 });
 
 test('New Code defaults save staged model and effort changes for the captured workspace', async () => {
-	const { CodeConversationDefaultsSettings } = await import('../../contrib/preferences/browser/codeConversationDefaultsSettings.js');
+	const { CodeConversationDefaultsSettings } = await import('../../contrib/preferences/browser/sessionsPreferences.js');
 	const sol = { provider: 'openai', model: 'gpt-6.1-sol' };
 	const luna = { provider: 'openai', model: 'gpt-6-luna' };
 	const fake = fakeApi({

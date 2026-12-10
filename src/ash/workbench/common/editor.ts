@@ -49,6 +49,8 @@ export interface IEditorPane extends IComposite, IDisposable {
 	getExtensionApi?(id: string): IEditorExtensionApi | undefined;
 	setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void>;
 	setOptions?(options: IEditorOptions): void;
+	/** Confirms closing local drafts that belong to this pane rather than a shared resource. */
+	confirmClose?(): boolean | Promise<boolean>;
 	clearInput(): void;
 	layout(dimension: ISize): void;
 	setVisible(visible: boolean): void;

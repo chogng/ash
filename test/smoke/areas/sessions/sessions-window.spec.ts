@@ -2286,10 +2286,10 @@ test(
 			.getByRole('navigation', { name: 'Settings categories' })
 			.getByRole('button', { name: 'Models' })
 			.click();
-		await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
+		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 
 		await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
-		const apiConnection = settings.locator('.ash-models-settings-api-row').first();
+		const apiConnection = settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"])').first();
 		await expect(apiConnection).toBeVisible();
 		await expect(apiConnection.locator('input[type="password"]')).toBeVisible();
 		const apiName = (await apiConnection.locator('h5').textContent())!.trim();
@@ -2440,7 +2440,7 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 test(
 	'Electron Sessions account menu opens the Sessions settings page',
 	{ tag: ['@electron-ui', '@electron-app-server'] },
-	async ({ application, target, workbench }) => {
+	async ({ application, target, workbench }, testInfo) => {
 		if (target.kind !== 'electron' || !('windows' in application)) return;
 		if (process.platform === 'darwin') {
 			// The system menu is outside Playwright's page DOM; use the product's custom menu for this UI flow.
@@ -2475,6 +2475,15 @@ test(
 		expect(
 			Math.abs(sidebarBounds!.x + sidebarBounds!.width - scrollTrackBounds!.x - scrollTrackBounds!.width),
 		).toBeLessThanOrEqual(2);
+		await navigation.getByRole('button', { name: 'Account', exact: true }).click();
+		const accountNode = settings.locator('[data-settings-tree-item-id="sessions.account.github"]');
+		await expect(accountNode.getByRole('button', { name: 'Connect: GitHub', exact: true })).toBeVisible();
+		const accountSearch = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
+		await accountSearch.fill('@id:sessions.account.github');
+		await expect(settings.locator('[data-settings-tree-item-id^="sessions.account."]')).toHaveCount(1);
+		await expect(accountNode).toBeVisible();
+		await accountNode.screenshot({ path: testInfo.outputPath('github-settings-node.png') });
+		await accountSearch.clear();
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
 		await expect(settings.locator('[data-configuration-key="sessions.layoutStyle"]')).toBeVisible();
 		await expect(settings.locator('[data-configuration-key="sessions.activityBar.location"]')).toBeVisible();
@@ -2483,7 +2492,7 @@ test(
 		await expect(settings.locator('[data-configuration-key="dictation.backend"]')).toBeVisible();
 		await expect(settings.locator('[data-configuration-key="dictation.cloudProvider"]')).toHaveCount(0);
 		await expect(settings.getByRole('group', { name: 'Local dictation models' })).toBeVisible();
-		await expect(settings.locator('.ash-local-transcription-model-controls')).toBeVisible();
+		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toBeVisible();
 		await navigation.getByRole('button', { name: 'General' }).click();
 		await expect(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsActivityBar"]'),
@@ -2492,15 +2501,15 @@ test(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]'),
 		).toHaveCount(0);
 		await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
-		await navigation.getByRole('button', { name: 'Models' }).click();
-		await expect(settings.getByRole('heading', { name: 'Models', exact: true })).toBeVisible();
+		await navigation.getByRole('button', { name: 'Language Models', exact: true }).click();
+		await expect(settings.getByRole('heading', { name: 'Language Models', exact: true })).toBeVisible();
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 		await expect(settings.getByRole('combobox', { name: 'Search models', exact: true })).toBeVisible();
-		await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
+		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 		await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
 		if (target.appServerMode === 'required') {
 			await expect(
-				settings.locator('.ash-models-settings-api-row').first().locator('input[type="password"]'),
+				settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"])').first().locator('input[type="password"]'),
 			).toBeVisible();
 			await expect(
 				settings.getByRole('switch', { name: 'Show Sol 6.1 in model picker', exact: true }),

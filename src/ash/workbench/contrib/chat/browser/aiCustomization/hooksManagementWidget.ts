@@ -1,24 +1,19 @@
+import type { ManagementFormField, ManagementFormModel } from '../../../../services/management/common/managementForms.js';
+import type { SettingsCompositionItem, SettingsCompositionModel } from '../../../preferences/browser/settingsTree.js';
+import { SettingsSearchQuery } from '../../../preferences/browser/settingsTreeModels.js';
 import {
 	defaultButtonStyles,
-	defaultCountBadgeStyles,
 	defaultInputBoxStyles,
 	defaultSelectBoxStyles,
-	defaultToggleStyles,
 } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
-import { ActionBar } from '../../../../../base/browser/ui/actionbar/actionbar.js';
+import { h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
-import { CountBadge } from '../../../../../base/browser/ui/countBadge/countBadge.js';
 import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
-import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { SelectBox } from '../../../../../base/browser/ui/selectbox/selectbox.js';
-import { TabList } from '../../../../../base/browser/ui/tablist/tabList.js';
-import { Switch } from '../../../../../base/browser/ui/toggle/toggle.js';
-import { Action } from '../../../../../base/common/actions.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, DisposableMap, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
-import type { Event } from '../../../../../base/common/event.js';
+import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { extUri } from '../../../../../base/common/resources.js';
@@ -53,25 +48,13 @@ interface HookConfigurationProject {
 	readonly folders: readonly URI[];
 }
 
-type HooksManagementOptions = IHookQuickPickOptions & (
-	| { readonly embedded?: false; }
-	| {
-		readonly embedded: true;
-		readonly projects: { readonly onDidChange: Event<void>; list(): Promise<readonly HookConfigurationProject[]>; };
-		readonly session?: { readonly onDidChange: Event<void>; getId(): string | undefined; };
-	}
-);
-
 interface EventRow {
 	readonly domNode: HTMLElement;
 	readonly summary: HTMLElement;
-	readonly title: HTMLElement;
 	readonly description: HTMLElement;
-	readonly count?: { readonly container: HTMLElement; readonly badge: CountBadge; };
 	readonly empty: HTMLElement;
 	readonly hooks: HTMLElement;
 	readonly action: Button;
-	readonly enablement?: Switch;
 }
 
 interface HookRow {
@@ -79,24 +62,18 @@ interface HookRow {
 	readonly title: HTMLElement;
 	readonly fields: HTMLElement;
 	readonly edit?: Button;
-	readonly enablement?: Switch;
 }
 
-/** Displays Hook declarations and saves enablement through the owning configuration source. */
+/** The IDE customization editor for inspecting and opening Hook files. */
 export class HooksManagementWidget extends Disposable {
 	readonly domNode: HTMLElement;
-	private readonly body: HTMLElement;
 	private readonly status: HTMLElement;
-	private readonly note?: HTMLElement;
+	private readonly note: HTMLElement;
 	private readonly toolbar: HTMLElement;
-	private readonly scope?: SelectBox;
-	private readonly scopeTabs?: TabList<string>;
-	private scopeId = 'user';
-	private projects: readonly HookConfigurationProject[] = [];
-	private readonly edit?: Button;
-	private readonly ask?: Button;
+	private readonly scope: SelectBox;
+	private readonly edit: Button;
+	private readonly ask: Button;
 	private readonly search: InputBox;
-	private readonly events: HTMLElement;
 	private readonly eventRows = new Map<HookEvent, EventRow>();
 	private readonly hookResources = this._register(new DisposableMap<string, DisposableStore>());
 	private readonly hookRows = new Map<string, HookRow>();
@@ -110,10 +87,9 @@ export class HooksManagementWidget extends Disposable {
 
 	constructor(
 		container: HTMLElement,
-		private readonly options: HooksManagementOptions,
+		private readonly options: IHookQuickPickOptions,
 		@IPromptsService private readonly prompts: IPromptsService,
 		@ITextFileService private readonly textFiles: ITextFileService,
-		@IWorkingCopyService private readonly workingCopies: IWorkingCopyService,
 		@IAppServerRemoteAgentService private readonly remote: IAppServerRemoteAgentService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@IChatSessionNavigationService private readonly chats: IChatSessionNavigationService,
@@ -127,77 +103,37 @@ export class HooksManagementWidget extends Disposable {
 		const document = container.ownerDocument;
 		this.domNode = h(document, 'section');
 		this.domNode.className = 'ash-ai-customization-management';
-		this.domNode.classList.toggle('embedded', options.embedded === true);
 		container.append(this.domNode);
 		this.status = h(document, 'p');
 		this.status.setAttribute('role', 'status');
 		this.status.setAttribute('aria-live', 'polite');
-		const toolbar = this.toolbar = h(document, options.embedded ? 'header' : 'div');
+		const toolbar = this.toolbar = h(document, 'div');
 		const refreshLabel = this.label('refresh', 'Refresh');
-		if (options.embedded) {
-			toolbar.className = 'ash-hooks-header';
-			this.body = h(document, 'div', { attributes: { id: `hooks-panel-${generateUuid()}`, role: 'tabpanel' } });
-			const tabs = h(document, 'div', { className: 'ash-hooks-header-tabs' });
-			toolbar.append(tabs);
-			this.scopeTabs = this._register(new TabList<string>(tabs, {
-				ariaLabel: this.label('scope', 'Configuration scope'),
-				presentation: 'navigation',
-				onActivate: id => {
-					if (id === this.scopeId) { return; }
-					this.scopeId = id;
-					this.renderScopeTabs();
-					if (this.statusMessage?.key === 'loaded' || this.statusMessage?.key === 'projectUnavailable') { this.setLoadedStatus(); }
-					this.render();
-				},
-			}));
-			this._register(options.projects.onDidChange(() => { if (this.visible) void this.refresh(); }));
-			if (options.session) {
-				let sessionId = this.sessionId;
-				this._register(options.session.onDidChange(() => {
-					if (sessionId === this.sessionId) return;
-					sessionId = this.sessionId;
-					this.changeSourceContext();
-				}));
-			}
-			this.renderScopeTabs();
-			const refresh = this._register(new Action('hooks.refresh', refreshLabel, '', true, () => this.refreshFromToolbar()));
-			refresh.icon = Lxicon.refresh;
-			refresh.tooltip = refreshLabel;
-			const actions = this._register(new ActionBar(toolbar, {
-				actions: [refresh],
-				ariaLabel: this.label('actions', 'Hook actions'),
-				actionViewItemOptions: { iconOnly: true, buttonStyles: defaultButtonStyles },
-			}));
-			actions.domNode.classList.add('ash-hooks-header-actions');
-			this.domNode.append(toolbar, this.body);
-		} else {
-			this.body = this.domNode;
-			toolbar.className = 'ash-hooks-toolbar';
-			this.note = h(document, 'p');
-			this.domNode.append(h(document, 'h2', {}, localize('hooks.managementTitle', 'Agent Customizations: Hooks')), this.note);
-			this.scope = this._register(new SelectBox(toolbar, {
-				options: [], presentation: 'field', contextViewProvider: this.contextView,
-			}, defaultSelectBoxStyles));
-			this._register(this.scope.onDidSelect(() => this.updateActions()));
-			this.edit = this.button(toolbar, 'edit-scope');
-			this.ask = this.button(toolbar, 'ask-scope');
-			const refresh = this._register(new Button(toolbar, {
-				...defaultButtonStyles,
-				label: refreshLabel,
-				presentation: 'secondary',
-				onClick: () => { void this.refreshFromToolbar(); },
-			}));
-			refresh.element.dataset.hookAction = 'refresh';
-			const configure = this._register(new Button(toolbar, {
-				...defaultButtonStyles,
-				label: localize('hooks.configureButton', 'Configure Hooks…'),
-				presentation: 'secondary',
-			}));
-			this._register(configure.onDidClick(() => { void this.instantiation.invokeFunction(showConfigureHooksQuickPick, this.options); }));
-			this.domNode.append(toolbar);
-		}
-		this.body.append(this.status);
-		this.search = this._register(new InputBox(this.body, {
+		toolbar.className = 'ash-hooks-toolbar';
+		this.note = h(document, 'p');
+		this.domNode.append(h(document, 'h2', {}, localize('hooks.managementTitle', 'Agent Customizations: Hooks')), this.note);
+		this.scope = this._register(new SelectBox(toolbar, {
+			options: [], presentation: 'field', contextViewProvider: this.contextView,
+		}, defaultSelectBoxStyles));
+		this._register(this.scope.onDidSelect(() => this.updateActions()));
+		this.edit = this.button(toolbar, 'edit-scope');
+		this.ask = this.button(toolbar, 'ask-scope');
+		const refresh = this._register(new Button(toolbar, {
+			...defaultButtonStyles,
+			label: refreshLabel,
+			presentation: 'secondary',
+			onClick: () => { void this.refreshFromToolbar(); },
+		}));
+		refresh.element.dataset.hookAction = 'refresh';
+		const configure = this._register(new Button(toolbar, {
+			...defaultButtonStyles,
+			label: localize('hooks.configureButton', 'Configure Hooks…'),
+			presentation: 'secondary',
+		}));
+		this._register(configure.onDidClick(() => { void this.instantiation.invokeFunction(showConfigureHooksQuickPick, this.options); }));
+		this.domNode.append(toolbar);
+		this.domNode.append(this.status);
+		this.search = this._register(new InputBox(this.domNode, {
 			inputBoxStyles: defaultInputBoxStyles,
 			type: 'search',
 			placeholder: this.label('search', 'Search events, Hooks, commands, or paths'),
@@ -205,11 +141,6 @@ export class HooksManagementWidget extends Disposable {
 			presentation: 'field',
 		}));
 		this._register(this.search.onDidChange(() => this.filter()));
-		this.events = this.body;
-		if (options.embedded) {
-			this.events = h(document, 'div', { className: 'ash-hooks-card ash-settings-card ash-settings-item-list' });
-			this.body.append(this.events);
-		}
 		for (const event of HookEvents) this.createEventRow(event);
 		this._register(this.prompts.onDidChangeHooks(() => { if (this.visible) void this.refresh(); }));
 		this._register(this.textFiles.onDidSave(event => {
@@ -217,10 +148,7 @@ export class HooksManagementWidget extends Disposable {
 				this.refreshAfterSave.schedule();
 			}
 		}));
-		this._register(this.workspace.onDidChangeWorkspace(() => {
-			this.renderScopeTabs();
-			this.changeSourceContext();
-		}));
+		this._register(this.workspace.onDidChangeWorkspace(() => this.changeSourceContext()));
 		this._register(this.remote.onDidChangeConnectionState(state => {
 			this.loadVersion++;
 			this.sources = undefined;
@@ -231,15 +159,13 @@ export class HooksManagementWidget extends Disposable {
 		this._register(this.remote.onDidChangeConnection(() => this.changeSourceContext()));
 		this._register(toDisposable(() => { this.loadVersion++; this.toolbar.remove(); this.domNode.remove(); }));
 		const contextId = `hooksManagement-${generateUuid()}`;
-		for (const element of options.embedded ? [this.domNode, toolbar] : [this.domNode]) {
-			this._register(this.contextKeys.createScoped(element)).createKey(contextId, true);
-		}
+		this._register(this.contextKeys.createScoped(this.domNode)).createKey(contextId, true);
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
 				type, priority: 105, name: `${contextId}-${type}`, when: ContextKeyExpr.has(contextId),
 				getProvider: (_accessor, target) => {
 					const focused = target ?? document.activeElement;
-					if (!this.visible || !isHTMLElement(focused) || !(this.domNode.contains(focused) || toolbar.contains(focused))) return undefined;
+					if (!this.visible || !isHTMLElement(focused) || !this.domNode.contains(focused)) return undefined;
 					return new AccessibleContentProvider(AccessibleViewProviderId.HooksSettings, { type },
 						() => type === AccessibleViewType.Help ? this.getAccessibilityHelp() : this.getAccessibleContent(),
 						() => { if (focused.isConnected) focused.focus(); }, AccessibilityVerbositySettingId.HooksSettings);
@@ -256,13 +182,6 @@ export class HooksManagementWidget extends Disposable {
 	}
 
 	public focus(): void { this.search.focus(); }
-
-	public setControlsContainer(container: HTMLElement | undefined): void {
-		const target = container ?? this.domNode;
-		if (this.toolbar.parentElement !== target) {
-			target.prepend(this.toolbar);
-		}
-	}
 
 	public setVisible(visible: boolean): void {
 		if (this.visible === visible) return;
@@ -283,9 +202,7 @@ export class HooksManagementWidget extends Disposable {
 	}
 
 	private get sessionId(): string | undefined {
-		return this.options.embedded && this.options.session
-			? this.options.session.getId()
-			: this.chats.getActiveConversation()?.sessionId;
+		return this.chats.getActiveConversation()?.sessionId;
 	}
 
 	private async refresh(): Promise<void> {
@@ -296,23 +213,12 @@ export class HooksManagementWidget extends Disposable {
 		this.setStatus('loading', 'Loading Hooks…');
 		this.render();
 		try {
-			const [hooks, projects] = await Promise.allSettled([
-				this.prompts.getHooks(CancellationToken.None, sessionId),
-				this.options.embedded ? this.options.projects.list() : Promise.resolve(undefined),
-			]);
+			const hooks = await this.prompts.getHooks(CancellationToken.None, sessionId);
 			if (version !== this.loadVersion || !this.visible || sessionId !== this.sessionId) return;
-			if (projects.status === 'fulfilled' && projects.value) {
-				this.projects = projects.value;
-				this.renderScopeTabs();
-			}
-			if (hooks.status === 'rejected') throw hooks.reason;
-			this.sources = hooks.value;
+			this.sources = hooks;
 			this.loadedSessionId = sessionId;
-			if (projects.status === 'rejected') {
-				this.setStatus('projectsFailed', 'Could not load Code projects: {0}', [projects.reason instanceof Error ? projects.reason.message : String(projects.reason)]);
-			} else {
-				this.setLoadedStatus();
-			}
+			const hookCount = hooks.reduce((sum, source) => sum + source.hooks.length, 0);
+			this.setStatus('loaded', '{0} event types · {1} configured Hooks', [HookEvents.length, hookCount]);
 			this.render();
 		} catch (error) {
 			if (version !== this.loadVersion || !this.visible || sessionId !== this.sessionId) return;
@@ -324,85 +230,33 @@ export class HooksManagementWidget extends Disposable {
 		}
 	}
 
-	private createEventRow(event: HookEvent): EventRow {
+	private createEventRow(event: HookEvent): void {
 		const document = this.domNode.ownerDocument;
-		const domNode = h(document, this.options.embedded ? 'div' : 'details');
-		domNode.className = 'ash-hooks-event';
+		const domNode = h(document, 'details', { className: 'ash-hooks-event' });
 		domNode.dataset.hookEvent = event;
-		const summary = h(document, this.options.embedded ? 'button' : 'summary');
-		const description = h(document, this.options.embedded ? 'span' : 'p', { className: 'ash-hooks-event-description' });
+		const summary = h(document, 'summary');
+		const description = h(document, 'p', { className: 'ash-hooks-event-description' });
 		const empty = h(document, 'p');
 		const hooks = h(document, 'div');
-		const actions = h(document, 'div');
-		actions.className = 'ash-hooks-toolbar';
-		let title = summary;
-		let count: EventRow['count'];
-		let enablement: Switch | undefined;
-		const action = this.button(actions, this.options.embedded ? 'edit-event' : 'ask-event');
+		const actions = h(document, 'div', { className: 'ash-hooks-toolbar' });
+		const action = this.button(actions, 'ask-event');
 		action.element.dataset.hookTrigger = event;
-		if (this.options.embedded) {
-			title = h(document, 'span', { className: 'ash-hooks-event-title' });
-			const heading = h(document, 'span', { className: 'ash-hooks-event-heading' });
-			const countContainer = h(document, 'span', { className: 'ash-hooks-event-count' });
-			count = {
-				container: countContainer,
-				badge: this._register(new CountBadge(countContainer, {
-					size: 'small',
-					titleFormat: this.label('configuredCount', '{0} configured Hooks'),
-				}, defaultCountBadgeStyles)),
-			};
-			heading.append(title, countContainer);
-			const label = h(document, 'span', { className: 'ash-hooks-event-label' });
-			description.id = `${this.body.id}-${event}-description`;
-			summary.setAttribute('type', 'button');
-			summary.className = 'ash-hooks-event-disclosure';
-			summary.setAttribute('aria-describedby', description.id);
-			summary.setAttribute('aria-expanded', 'false');
-			label.append(heading, description);
-			appendIcon(Lxicon.hook, summary);
-			summary.append(label);
-			appendIcon(Lxicon.chevronDown, summary);
-			const details = h(document, 'div', { className: 'ash-hooks-event-body' });
-			details.id = `${this.body.id}-${event}-hooks`;
-			details.hidden = true;
-			summary.setAttribute('aria-controls', details.id);
-			this._register(addDisposableListener(summary, 'click', () => {
-				details.hidden = !details.hidden;
-				summary.setAttribute('aria-expanded', String(!details.hidden));
-			}));
-			const header = h(document, 'div', { className: 'ash-hooks-event-header' });
-			header.append(summary);
-			const groupSwitch = this._register(new Switch(header, {
-				...defaultToggleStyles,
-				ariaLabel: this.label('eventEnablementSwitch', 'Enable {0} Hook group', [eventName(event)]),
-			}));
-			groupSwitch.element.hidden = true;
-			this._register(groupSwitch.onDidChange(enabled => { void this.changeEventEnablement(event, groupSwitch, enabled); }));
-			enablement = groupSwitch;
-			details.append(empty, hooks, actions);
-			domNode.append(header, details);
-		} else {
-			domNode.append(summary, description, actions, empty, hooks);
-		}
-		const row = { domNode, summary, title, description, count, empty, hooks, action, enablement };
-		this.eventRows.set(event, row);
-		this.events.append(domNode);
-		return row;
+		domNode.append(summary, description, actions, empty, hooks);
+		this.eventRows.set(event, { domNode, summary, description, empty, hooks, action });
+		this.domNode.append(domNode);
 	}
 
 	private render(): void {
 		if (this.statusMessage) this.status.textContent = this.label(this.statusMessage.key, this.statusMessage.text, this.statusMessage.parameters);
 		const hint = this.accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.HooksSettings);
 		this.domNode.setAttribute('aria-label', `${this.label('aria', 'Agent Hooks')}${hint ? ` ${hint}` : ''}`);
-		if (this.note && this.scope && this.edit && this.ask) {
-			this.note.textContent = this.label('note', 'Choose a scope to edit its TOML or ask Ash to configure it. Hook declarations do not grant execution permission. Save the file, then refresh to check your changes.');
-			this.scope.setAriaLabel(this.label('scope', 'Configuration scope'));
-			this.edit.label = this.label('edit', 'Edit TOML');
-			this.ask.label = this.label('ask', 'Ask Ash to configure');
-			this.scope.setOptions(this.scopeItems().map(({ id, label }) => ({ value: id, label })));
-		}
-		const sources = this.displayedSources();
-		const countKnown = !!this.sources && (!this.selectedProject || sources.length > 0);
+		this.note.textContent = this.label('note', 'Choose a scope to edit its TOML or ask Ash to configure it. Hook declarations do not grant execution permission. Save the file, then refresh to check your changes.');
+		this.scope.setAriaLabel(this.label('scope', 'Configuration scope'));
+		this.edit.label = this.label('edit', 'Edit TOML');
+		this.ask.label = this.label('ask', 'Ask Ash to configure');
+		this.scope.setOptions(this.scopeItems().map(({ id, label }) => ({ value: id, label })));
+		const sources = this.sources ?? [];
+		const countKnown = !!this.sources;
 		const declarations = sources.flatMap(source => source.hooks.map(hook => ({ source, hook })));
 		for (const { hook } of declarations) {
 			if (!this.eventRows.has(hook.event)) this.createEventRow(hook.event);
@@ -418,23 +272,9 @@ export class HooksManagementWidget extends Disposable {
 		for (const [event, row] of this.eventRows) {
 			const matches = declarations.filter(entry => entry.hook.event === event);
 			const name = eventName(event);
-			const summaryLabel = countKnown
-				? this.label('eventCount', '{0} · {1} configured', [name, matches.length])
-				: name;
-			row.title.textContent = row.count ? name : summaryLabel;
+			row.summary.textContent = countKnown ? this.label('eventCount', '{0} · {1} configured', [name, matches.length]) : name;
 			row.description.textContent = this.label(`events.${event}`, EventDescriptions[event]);
-			if (row.count) {
-				row.count.container.hidden = !countKnown;
-				row.count.badge.setCount(matches.length);
-				row.summary.setAttribute('aria-label', summaryLabel);
-			}
-			if (this.options.embedded) {
-				if (row.enablement) {
-					this.updateEventEnablement(event, row.enablement, [...new Set(matches.map(({ source }) => source))]);
-				}
-			} else {
-				row.action.label = this.label('ask', 'Ask Ash to configure');
-			}
+			row.action.label = this.label('ask', 'Ask Ash to configure');
 			row.empty.hidden = !countKnown || matches.length !== 0;
 			row.domNode.hidden = !HookEvents.includes(event as typeof HookEvents[number]) && matches.length === 0;
 			for (const { source, hook } of matches) {
@@ -443,20 +283,10 @@ export class HooksManagementWidget extends Disposable {
 					hookRow = this.createHookRow(hook);
 					this.hookRows.set(hook.id, hookRow);
 				}
-				const title = this.hookTitle(hook);
-				hookRow.title.textContent = this.options.embedded ? title : `${title} · ${this.enablement(hook)}`;
-				if (hookRow.enablement) {
-					hookRow.enablement.setAriaLabel(this.label('enablementSwitch', 'Enable Hook {0}', [title]));
-					hookRow.enablement.checked = hook.enabled;
-					hookRow.enablement.enabled = !!source.setEnablement;
-					this.describeSwitch(hookRow.enablement, !source.setEnablement
-						? this.label('enablementUnavailable', 'This Hook configuration is read-only in the current session.')
-						: source.pausedEvents.includes(event)
-							? this.label('eventPaused', 'This event’s Hook group is paused.')
-							: '');
-				}
+				const title = hookTitle(hook, this.formatHookLabel);
+				hookRow.title.textContent = `${title} · ${hookEnablement(hook, this.formatHookLabel)}`;
 				hookRow.fields.replaceChildren();
-				for (const [label, value] of this.fields(source, hook)) {
+				for (const [label, value] of hookFields(source, hook, this.formatHookLabel)) {
 					const term = h(this.domNode.ownerDocument, 'dt');
 					term.textContent = label;
 					const detail = h(this.domNode.ownerDocument, 'dd');
@@ -474,22 +304,11 @@ export class HooksManagementWidget extends Disposable {
 	private createHookRow(hook: HookDeclaration): HookRow {
 		const { id } = hook;
 		const document = this.domNode.ownerDocument;
-		const domNode = h(document, this.options.embedded ? 'div' : 'details', { className: 'ash-hooks-declaration' });
+		const domNode = h(document, 'details', { className: 'ash-hooks-declaration' });
 		domNode.dataset.hookId = id;
-		const title = h(document, this.options.embedded ? 'p' : 'summary', { className: 'ash-hooks-declaration-title' });
+		const title = h(document, 'summary', { className: 'ash-hooks-declaration-title' });
 		const fields = h(document, 'dl');
 		const resources = this.hookResources.set(id, new DisposableStore());
-		if (this.options.embedded) {
-			const heading = h(document, 'div', { className: 'ash-hooks-declaration-heading' });
-			heading.append(title);
-			const enablement = resources.add(new Switch(heading, {
-				...defaultToggleStyles,
-				ariaLabel: this.label('enablementSwitch', 'Enable Hook {0}', [id]),
-			}));
-			resources.add(enablement.onDidChange(checked => { void this.changeHookEnablement(id, enablement, checked); }));
-			domNode.append(heading, fields);
-			return { domNode, title, fields, enablement };
-		}
 		domNode.append(title, fields);
 		if (hook.builtin) { return { domNode, title, fields }; }
 		const actions = h(document, 'div', { className: 'ash-hooks-toolbar' });
@@ -501,137 +320,22 @@ export class HooksManagementWidget extends Disposable {
 		return { domNode, title, fields, edit };
 	}
 
-	private async changeHookEnablement(id: string, control: Switch, enabled: boolean): Promise<void> {
-		const source = this.displayedSources().find(source => source.hooks.some(hook => hook.id === id));
-		const hook = source?.hooks.find(hook => hook.id === id);
-		if (!source?.setEnablement || !hook) return;
-		control.checked = hook.enabled;
-		const setEnablement = source.setEnablement;
-		await this.saveEnablement(control, [source], () => setEnablement(id, enabled));
-	}
-
-	private updateEventEnablement(event: HookEvent, control: Switch, sources: readonly HookSource[]): void {
-		control.element.hidden = sources.length === 0;
-		if (!sources.length) return;
-		control.setAriaLabel(this.label('eventEnablementSwitch', 'Enable {0} Hook group', [eventName(event)]));
-		control.checked = sources.every(source => !source.pausedEvents.includes(event));
-		control.enabled = sources.every(source => !!source.setEventEnablement);
-		const partiallyPaused = !control.checked && sources.some(source => !source.pausedEvents.includes(event));
-		const scope = this.selectedProject?.name ?? this.label('globalScope', 'Global');
-		this.describeSwitch(control, !control.enabled
-			? this.label('enablementUnavailable', 'This Hook configuration is read-only in the current session.')
-			: partiallyPaused
-				? this.label('eventPartiallyPaused', 'This event is paused in some project folders. Turn on to resume it in all listed folders.')
-				: this.label('eventEnablementDescription', 'Control all {0} Hooks in {1}. Individual settings are retained.', [eventName(event), scope]));
-	}
-
-	private describeSwitch(control: Switch, description: string): void {
-		control.element.title = description;
-		if (description) control.input.setAttribute('aria-description', description);
-		else control.input.removeAttribute('aria-description');
-	}
-
-	private async changeEventEnablement(event: HookEvent, control: Switch, enabled: boolean): Promise<void> {
-		const sources = this.displayedSources().filter(source => source.hooks.some(hook => hook.event === event));
-		this.updateEventEnablement(event, control, sources);
-		if (!control.enabled) return;
-		const changed = sources.filter(source => source.pausedEvents.includes(event) === enabled);
-		await this.saveEnablement(control, changed, async () => {
-			// Each folder owns its Hook file and revision. Wait for all writes before refreshing the group.
-			const outcomes = await Promise.allSettled(changed.map(source => source.setEventEnablement!(event, enabled)));
-			const failed = outcomes.find(outcome => outcome.status === 'rejected');
-			if (failed) throw failed.reason;
-		});
-	}
-
-	private async saveEnablement(control: Switch, sources: readonly HookSource[], write: () => Promise<unknown>): Promise<void> {
-		const sessionId = this.sessionId;
-		const scopeId = this.scopeId;
-		if (this.isDisposed || !this.visible || this.loadedSessionId !== sessionId || control.busy) return;
-		const dirty = sources.some(source => {
-			const resource = this.sourceResource(source);
-			return resource && this.workingCopies.get(resource).some(copy => copy.isDirty);
-		});
-		if (dirty) {
-			this.setStatus('enablementDirty', 'Save or discard the changes to hooks.toml before changing a Hook.');
-			return;
-		}
-		const document = control.input.ownerDocument;
-		const hadFocus = document.activeElement === control.input;
-		control.busy = true;
-		try {
-			await write();
-			if (this.visible && !this.isDisposed) await this.refresh();
-		} catch (error) {
-			if (!isCancellationError(error) && this.visible && !this.isDisposed) {
-				await this.refresh();
-				if (this.visible && !this.isDisposed && sessionId === this.sessionId && scopeId === this.scopeId) {
-					if (error instanceof AppServerRemoteError && (error.errorName === 'ConfigRevisionConflict' || error.errorName === 'FileSystemRevisionConflict')) {
-						this.setStatus('enablementConflict', 'Hook configuration changed. Review the updated state before trying again.');
-					} else {
-						this.setStatus('enablementFailed', 'Could not save the Hook change: {0}', [error instanceof Error ? error.message : String(error)]);
-					}
-				}
-			}
-		} finally {
-			if (!this.isDisposed && control.element.isConnected) {
-				control.busy = false;
-				if (hadFocus && document.activeElement === document.body && control.input.getClientRects().length > 0) control.focus();
-			}
-		}
-	}
-
 	private filter(): void {
 		const terms = this.search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
 		const matches = (values: readonly string[]): boolean => terms.every(term => values.join(' ').toLowerCase().includes(term));
-		const sources = this.displayedSources();
+		const sources = this.sources ?? [];
 		for (const [event, row] of this.eventRows) {
 			const entries = sources.flatMap(source => source.hooks.filter(hook => hook.event === event).map(hook => ({ source, hook })));
 			const eventMatches = matches([eventName(event), row.description.textContent ?? '']);
 			let hasVisibleHook = false;
 			for (const { source, hook } of entries) {
 				const hookRow = this.hookRows.get(hook.id)!;
-				hookRow.domNode.hidden = !eventMatches && !matches([this.hookTitle(hook), hook.id, source.configPath, hook.program, ...hook.args, ...hook.toolNames]);
+				hookRow.domNode.hidden = !eventMatches && !matches([hookTitle(hook, this.formatHookLabel), hook.id, source.configPath, hook.program, ...hook.args, ...hook.toolNames]);
 				hasVisibleHook ||= !hookRow.domNode.hidden;
 			}
 			row.domNode.hidden = (!HookEvents.includes(event as typeof HookEvents[number]) && entries.length === 0) || (!eventMatches && !hasVisibleHook);
 		}
-		if (this.options.embedded) {
-			this.events.hidden = ![...this.eventRows.values()].some(row => !row.domNode.hidden);
-		}
-	}
 
-	private fields(source: HookSource, hook: HookDeclaration): readonly (readonly [string, string])[] {
-		const state = hook.enabled && source.pausedEvents.includes(hook.event)
-			? this.label('enabledInPausedGroup', 'Enabled · Group paused')
-			: this.enablement(hook);
-		return [
-			[this.label('event', 'Event'), eventName(hook.event)],
-			[this.label('state', 'State'), state],
-			hook.builtin
-				? [this.label('origin', 'Source'), this.label('builtIn', 'Built into Ash')]
-				: [this.label('source', 'Source file'), source.configPath],
-			[this.label('matcher', 'Tool names'), JSON.stringify(hook.toolNames)],
-			[this.label('program', 'Program'), hook.program],
-			[this.label('args', 'Arguments'), JSON.stringify(hook.args)],
-		];
-	}
-
-	private hookTitle(hook: HookDeclaration): string {
-		switch (hook.builtin) {
-			case 'gitStatusOnSessionStart':
-				return this.label('builtinGitStatus', 'Record Git status at session start');
-			case 'gitWorktreeCheckOnStop':
-				return this.label('builtinGitWorktreeCheck', 'Check unstaged Git changes');
-			case 'gitIndexCheckOnStop':
-				return this.label('builtinGitIndexCheck', 'Check staged Git changes');
-			case undefined:
-				return hook.id;
-		}
-	}
-
-	private enablement(hook: HookDeclaration): string {
-		return hook.enabled ? this.label('enabled', 'Enabled') : this.label('disabled', 'Disabled');
 	}
 
 	private button(container: HTMLElement, action: string, hookId?: string, resources: DisposableStore = this._store): Button {
@@ -647,19 +351,6 @@ export class HooksManagementWidget extends Disposable {
 	}
 
 	private scopeItems(): { id: string; label: string; tooltip?: string; ariaDescription?: string; }[] {
-		if (this.options.embedded) {
-			const globalScope = this.label('globalScopeDescription', 'Current user configuration, applies across projects');
-			const projectScope = this.label('projectScopeDescription', 'Applies only to this project');
-			return [
-				{ id: 'user', label: this.label('globalScope', 'Global'), tooltip: globalScope, ariaDescription: globalScope },
-				...this.projects.map(project => ({
-					id: `project:${project.id}`,
-					label: project.name,
-					tooltip: [projectScope, ...project.folders.map(folder => folder.fsPath)].join('\n'),
-					ariaDescription: projectScope,
-				})),
-			];
-		}
 		return [
 			{ id: 'user', label: this.label('user', 'User configuration') },
 			...this.workspace.getWorkspace().folders.map(folder => ({
@@ -669,32 +360,7 @@ export class HooksManagementWidget extends Disposable {
 		];
 	}
 
-	private renderScopeTabs(): void {
-		if (!this.scopeTabs) { return; }
-		const items = this.scopeItems();
-		if (!items.some(item => item.id === this.scopeId)) { this.scopeId = 'user'; }
-		const panelId = this.body.id;
-		this.scopeTabs.setTabs(items.map(item => ({ ...item, value: item.id, tabId: `${panelId}-${item.id}`, panelId })), this.scopeId);
-		this.body.setAttribute('aria-labelledby', `${panelId}-${this.scopeId}`);
-	}
-
-	private displayedSources(): readonly HookSource[] {
-		const sources = this.sources ?? [];
-		if (!this.options.embedded) { return sources; }
-		if (this.scopeId === 'user') { return sources.filter(source => source.namespace === 'user'); }
-		const resources = this.projectConfigResources();
-		return sources.filter(source => source.namespace !== 'user' && resources.some(resource => extUri.isEqual(this.sourceResource(source), resource)));
-	}
-
-	private get selectedScopeId(): string { return this.scope?.value ?? this.scopeId; }
-
-	private get selectedProject(): HookConfigurationProject | undefined {
-		return this.projects.find(project => this.scopeId === `project:${project.id}`);
-	}
-
-	private projectConfigResources(): readonly URI[] {
-		return this.selectedProject?.folders.map(projectHooksResource) ?? [];
-	}
+	private get selectedScopeId(): string { return this.scope.value ?? 'user'; }
 
 	private selectedConfiguration(): HookConfigurationTarget | undefined {
 		const id = this.selectedScopeId;
@@ -714,14 +380,6 @@ export class HooksManagementWidget extends Disposable {
 	private editScopeTargets(): readonly HookConfigurationTarget[] {
 		// The local profile resource is available even if the catalog cannot load.
 		if (this.selectedScopeId === 'user') { return [this.selectedConfiguration() ?? { namespace: 'user', configPath: '' }]; }
-		if (this.options.embedded) {
-			const sources = this.displayedSources();
-			return this.projectConfigResources().flatMap<HookConfigurationTarget>(resource => {
-				const source = sources.find(source => extUri.isEqual(this.sourceResource(source), resource));
-				if (source) { return [source]; }
-				return this.workspace.getWorkspaceFolder(resource) ? [{ configPath: resource.fsPath, namespace: undefined }] : [];
-			});
-		}
 		const target = this.selectedConfiguration();
 		return target ? [target] : [];
 	}
@@ -730,41 +388,16 @@ export class HooksManagementWidget extends Disposable {
 		return this.instantiation.invokeFunction(canEditHookConfiguration, source);
 	}
 
-	private async pickProjectConfig(targets: readonly HookConfigurationTarget[]): Promise<HookConfigurationTarget | undefined> {
-		const items = targets.map(target => ({ label: target.configPath, target }));
-		using picker = this.instantiation.invokeFunction(accessor => accessor.get(IQuickInputService).createQuickPick<typeof items[number]>());
-		using listeners = new DisposableStore();
-		picker.items = items;
-		picker.ariaLabel = picker.placeholder = this.label('selectProjectConfig', 'Select a project configuration file');
-		return await new Promise(resolve => {
-			listeners.add(picker.onDidAccept(() => resolve(picker.selectedItems[0]?.target)));
-			listeners.add(picker.onDidHide(() => resolve(undefined)));
-			picker.show();
-		});
-	}
-
 	private updateActions(): void {
 		const source = this.selectedConfiguration();
 		const targets = this.editScopeTargets().filter(target => this.canEdit(target));
 		const canEdit = targets.length > 0;
-		if (this.edit && this.ask) {
-			this.edit.enabled = canEdit;
-			this.edit.element.title = source && !this.canEdit(source) ? this.label('editUnavailable', 'Edit this configuration on its owning host, or ask Ash to configure it.') : source?.configPath ?? '';
-			this.ask.enabled = !!source;
-		}
-		const builtins = this.selectedScopeId === 'user' ? this.sources?.find(source => source.namespace === 'user')?.hooks.filter(hook => hook.builtin) : undefined;
-		for (const [event, row] of this.eventRows) {
-			const hasBuiltin = builtins?.some(hook => hook.event === event) ?? false;
-			row.action.enabled = this.options.embedded ? hasBuiltin || canEdit : !!source;
-			if (this.options.embedded) {
-				row.action.label = hasBuiltin ? this.label('viewBuiltinConfiguration', 'View Built-in Configuration') : this.label('editButton', 'Edit Configuration');
-				row.action.element.setAttribute('aria-label', hasBuiltin
-					? this.label('viewBuiltinEvent', 'View {0} built-in configuration', [eventName(event)])
-					: this.label('editEvent', 'Edit {0} configuration', [eventName(event)]));
-			}
-			row.empty.textContent = this.options.embedded && canEdit
-				? this.label('emptyEdit', 'Choose Edit Configuration to add a Hook for this event.')
-				: this.label('empty', 'No Hooks configured for this event.');
+		this.edit.enabled = canEdit;
+		this.edit.element.title = source && !this.canEdit(source) ? this.label('editUnavailable', 'Edit this configuration on its owning host, or ask Ash to configure it.') : source?.configPath ?? '';
+		this.ask.enabled = !!source;
+		for (const row of this.eventRows.values()) {
+			row.action.enabled = !!source;
+			row.empty.textContent = this.label('empty', 'No Hooks configured for this event.');
 		}
 	}
 
@@ -790,22 +423,9 @@ export class HooksManagementWidget extends Disposable {
 				return;
 			}
 			const scopeId = this.selectedScopeId;
-			const event = button.dataset.hookAction === 'edit-event' ? button.dataset.hookTrigger as HookEvent : undefined;
-			const global = event && scopeId === 'user' ? this.sources?.find(source => source.namespace === 'user') : undefined;
-			if (global && event) {
-				const builtins = global.hooks.filter(hook => hook.event === event && hook.builtin);
-				if (builtins.length > 0) {
-					const title = this.label('builtinConfigurationTitle', '{0} Built-in Hooks', [eventName(event)]);
-					await this.instantiation.invokeFunction(openBuiltinHookConfiguration, event, title, global.pausedEvents.includes(event), builtins.map(hook => ({ hook, title: this.hookTitle(hook) })), this.options);
-					return;
-				}
-			}
-			const targets = id ? (source ? [source] : []) : this.editScopeTargets().filter(target => this.canEdit(target));
-			const target = targets.length > 1 ? await this.pickProjectConfig(targets) : targets[0];
-			if (!target) { return; }
-			if (this.isDisposed || !this.visible || version !== this.loadVersion || scopeId !== this.selectedScopeId) { return; }
-			const existing = event && this.sources?.find(source => source === target)?.hooks.find(hook => hook.event === event && !hook.builtin)?.id;
-			await this.instantiation.invokeFunction(openHookConfiguration, target, this.options, existing);
+			const target = id ? source : this.editScopeTargets().find(target => this.canEdit(target));
+			if (!target || this.isDisposed || !this.visible || version !== this.loadVersion || scopeId !== this.selectedScopeId) return;
+			await this.instantiation.invokeFunction(openHookConfiguration, target, this.options);
 		} catch (error) {
 			if (!isCancellationError(error) && !this.isDisposed && version === this.loadVersion && this.visible) this.setStatus('actionFailed', 'Could not configure Hooks: {0}', [error instanceof Error ? error.message : String(error)]);
 		} finally {
@@ -815,26 +435,13 @@ export class HooksManagementWidget extends Disposable {
 	}
 
 	private getAccessibilityHelp(): string {
-		if (this.options.embedded) {
-			return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Use Tab to reach Refresh, search, and event rows. Press Space on an event switch to pause or resume the group in the selected scope. Individual settings are retained. Press Enter or Space on the event’s disclosure button to show or hide its Hook declarations. Press Space on a Hook switch to change that Hook’s own setting. View Built-in Configuration opens a read-only view of the current built-in Hooks. In the local Global preview, use Edit Global hooks.toml in the editor toolbar to open the configuration file. Edit Configuration opens the selected Hook file without changing it. Search filters event names, descriptions, Hook IDs, commands, and paths. Hooks require execution permission.');
-		}
 		return localize({ bundle: 'ash.settings', key: 'hooks.help' }, 'Agent Hooks\nThis page shows Hook declarations and their Enabled or Disabled configuration state. Use Tab and Shift+Tab to reach search, the configuration scope, Edit TOML, Ask Ash, Refresh, Configure Hooks, and events. Press Enter or Space on an event or Hook to expand its details. Search filters event names, Hook IDs, commands, and paths. Configure Hooks selects an event, then opens an existing Hook or the configuration file for a scope. Edit TOML opens the selected configuration. Saving a listed configuration refreshes this page when it is visible; Refresh reloads declarations manually. Search and expanded details are preserved for declarations with the same ID. Ask Ash appends a configuration request to the current chat draft without sending it. Configured Hooks still require execution permission. Execution results appear in the conversation as running, allowed to continue, blocked, failed, or cancelled; configuration enablement does not indicate a successful execution.');
 	}
 
 	private getAccessibleContent(): string {
-		const sources = this.displayedSources();
-		const introduction = this.note?.textContent ?? this.scopeItems().find(item => item.id === this.scopeId)?.label;
-		return [introduction, this.status.textContent, ...[...this.eventRows].filter(([, row]) => !row.domNode.hidden).flatMap(([event, row]) => [row.summary.getAttribute('aria-label') ?? row.title.textContent, row.description.textContent, ...sources.flatMap(source => source.hooks.filter(hook => hook.event === event && !this.hookRows.get(hook.id)?.domNode.hidden).flatMap(hook => [this.hookTitle(hook), ...this.fields(source, hook).map(([label, value]) => `${label}: ${value}`)]))])].join('\n');
-	}
-
-	private setLoadedStatus(): void {
-		const sources = this.displayedSources();
-		if (this.selectedProject && sources.length === 0) {
-			this.setStatus('projectUnavailable', 'Open a Code session with access to this project’s configuration to view its Hooks.');
-			return;
-		}
-		const hookCount = sources.reduce((sum, source) => sum + source.hooks.length, 0);
-		this.setStatus('loaded', '{0} event types · {1} configured Hooks', [HookEvents.length, hookCount]);
+		const sources = this.sources ?? [];
+		const introduction = this.note.textContent;
+		return [introduction, this.status.textContent, ...[...this.eventRows].filter(([, row]) => !row.domNode.hidden).flatMap(([event, row]) => [row.summary.textContent, row.description.textContent, ...sources.flatMap(source => source.hooks.filter(hook => hook.event === event && !this.hookRows.get(hook.id)?.domNode.hidden).flatMap(hook => [hookTitle(hook, this.formatHookLabel), ...hookFields(source, hook, this.formatHookLabel).map(([label, value]) => `${label}: ${value}`)]))])].join('\n');
 	}
 
 	private setStatus(key: string, text: string, parameters?: readonly (string | number)[]): void {
@@ -845,7 +452,492 @@ export class HooksManagementWidget extends Disposable {
 	private label(key: string, fallback: string, parameters?: readonly (string | number)[]): string {
 		return this.localization.translate('ash.settings', `hooks.${key}`, fallback, parameters === undefined ? undefined : Object.fromEntries(parameters.map((value, index) => [String(index), value])));
 	}
+
+	private readonly formatHookLabel: HookLabel = (key, fallback, parameters) => this.label(key, fallback, parameters);
 }
+
+interface HooksSettingsOptions {
+	readonly projects: { readonly onDidChange: Event<void>; list(): Promise<readonly HookConfigurationProject[]>; };
+	readonly session: { readonly onDidChange: Event<void>; getId(): string | undefined; };
+}
+
+type HookForm = ManagementFormModel & { readonly itemId: string; readonly records?: never; };
+type HookEntry = { readonly source: HookSource; readonly hook: HookDeclaration; };
+
+/** Projects declarations and their owning sources into the Settings tree. */
+export class HooksSettings extends Disposable implements SettingsCompositionModel {
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	readonly loadForSearch = true;
+	private readonly refreshAfterSave = this._register(new RunOnceScheduler(() => { void this.refresh(); }, 100));
+	private readonly scopeForm: HookForm;
+	private readonly eventForms = new Map<HookEvent, HookForm>();
+	private readonly hookForms = new Map<string, HookForm>();
+	private readonly expandedEvents = new Set<HookEvent>();
+	private readonly entries = new Map<string, HookEntry>();
+	private readonly groups = new Map<HookEvent, readonly HookEntry[]>();
+	private readonly editorOptions: IHookQuickPickOptions = { editorTarget: 'modalGroup' };
+	private projects: readonly HookConfigurationProject[] = [];
+	private sources: readonly HookSource[] | undefined;
+	private scopeId = 'user';
+	private filter = '';
+	private searchKey = '';
+	private readonly collapsedResults = new Set<HookEvent>();
+	private request = 0;
+	private loadedSession: string | undefined;
+	private loading = false;
+	private visible = false;
+	private pendingWrite: string | undefined;
+	private editing = false;
+	private status: { readonly text: string; readonly error?: boolean; } | undefined;
+
+	constructor(
+		private readonly options: HooksSettingsOptions,
+		@IPromptsService private readonly prompts: IPromptsService,
+		@ITextFileService textFiles: ITextFileService,
+		@IWorkingCopyService private readonly workingCopies: IWorkingCopyService,
+		@IAppServerRemoteAgentService remote: IAppServerRemoteAgentService,
+		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
+		@ILocalizationService private readonly localization: ILocalizationService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+	) {
+		super();
+		const settings = this;
+		this.scopeForm = {
+			itemId: 'sessions.hooks', groupId: null, categoryId: 'hooks', hideInnerTitle: true,
+			get title() { return settings.label('aria', 'Agent Hooks'); }, description: '',
+			get help() { return hooksSettingsHelp(); },
+			get ariaBusy() { return settings.loading; },
+			get fields() { return settings.scopeFields(); },
+		};
+		this._register(options.projects.onDidChange(() => { void this.refresh(); }));
+		let session = this.sessionId;
+		this._register(options.session.onDidChange(() => {
+			if (session === this.sessionId) return;
+			session = this.sessionId;
+			this.invalidate();
+		}));
+		this._register(workspace.onDidChangeWorkspace(() => this.invalidate()));
+		this._register(remote.onDidChangeConnection(() => this.invalidate()));
+		this._register(remote.onDidChangeConnectionState(state => this.invalidate(state !== 'connected')));
+		this._register(prompts.onDidChangeHooks(() => { void this.refresh(); }));
+		this._register(textFiles.onDidSave(({ resource }) => {
+			if (this.visible && this.sources?.some(source => extUri.isEqual(this.resource(source), resource))) {
+				this.refreshAfterSave.schedule();
+			}
+		}));
+	}
+
+	private get sessionId(): string | undefined { return this.options.session.getId(); }
+	private get selectedProject(): HookConfigurationProject | undefined { return this.projects.find(project => `project:${project.id}` === this.scopeId); }
+
+	setVisible(visible: boolean): void {
+		if (visible === this.visible) return;
+		this.visible = visible;
+		if (visible) void this.refresh();
+		else {
+			this.request++;
+			this.loading = false;
+			this.refreshAfterSave.cancel();
+		}
+	}
+
+	private invalidate(disconnected = false): void {
+		this.request++;
+		this.loading = false;
+		this.sources = undefined;
+		if (!disconnected && this.visible) void this.refresh();
+		else {
+			this.status = { text: this.label('disconnected', 'App Server is disconnected.') };
+			this.changed.fire();
+		}
+	}
+
+	private async refresh(): Promise<void> {
+		if (!this.visible || this.isDisposed) return;
+		const request = ++this.request;
+		const session = this.sessionId;
+		if (this.loadedSession !== session) this.sources = undefined;
+		this.loading = true;
+		this.status = undefined;
+		this.changed.fire();
+		const [hooks, projects] = await Promise.allSettled([
+			this.prompts.getHooks(CancellationToken.None, session),
+			this.options.projects.list(),
+		]);
+		if (!this.visible || this.isDisposed || this.request !== request || this.sessionId !== session) return;
+		this.loading = false;
+		this.loadedSession = session;
+		this.sources = hooks.status === 'fulfilled' ? hooks.value : undefined;
+		if (projects.status === 'fulfilled') {
+			this.projects = projects.value;
+			if (!this.selectedProject) this.scopeId = 'user';
+		}
+		if (hooks.status === 'rejected') {
+			this.status = { text: this.label('failed', 'Could not load Hooks: {0}', [String(hooks.reason instanceof Error ? hooks.reason.message : hooks.reason)]), error: true };
+		} else if (projects.status === 'rejected') {
+			this.status = { text: this.label('projectsFailed', 'Could not load Code projects: {0}', [String(projects.reason instanceof Error ? projects.reason.message : projects.reason)]), error: true };
+		}
+		this.changed.fire();
+	}
+
+	getItems(query: SettingsSearchQuery): readonly SettingsCompositionItem[] {
+		if (!this.visible) return [{ kind: 'form', model: this.scopeForm, children: [] }];
+		this.groups.clear();
+		this.entries.clear();
+		const byEvent = new Map<HookEvent, HookEntry[]>(HookEvents.map(event => [event, []]));
+		for (const source of this.scopeSources()) for (const hook of source.hooks) {
+			const entry = { source, hook };
+			this.entries.set(this.hookNodeId(entry), entry);
+			const matches = byEvent.get(hook.event);
+			if (matches) matches.push(entry);
+			else byEvent.set(hook.event, [entry]);
+		}
+		for (const [event, entries] of byEvent) this.groups.set(event, entries);
+		for (const id of this.hookForms.keys()) if (!this.entries.has(id)) this.hookForms.delete(id);
+		const localQuery = new SettingsSearchQuery(query.isEmpty ? this.filter : '');
+		const activeQuery = query.isEmpty ? localQuery : query;
+		const searchKey = activeQuery.isEmpty ? '' : activeQuery.key;
+		if (this.searchKey !== searchKey) this.collapsedResults.clear();
+		this.searchKey = searchKey;
+		const events: SettingsCompositionItem[] = [];
+		for (const [event, entries] of byEvent) {
+			const eventDescription = this.eventDescription(event);
+			const eventTitle = eventName(event);
+			const eventForm = this.eventForm(event);
+			const eventMatches = localQuery.matches({ id: eventForm.itemId, title: eventTitle, description: eventDescription });
+			const visible = eventMatches ? entries : entries.filter(entry => localQuery.matches({
+				id: this.hookNodeId(entry), title: eventTitle, description: eventDescription, keywords: this.hookKeywords(entry),
+			}));
+			if (!eventMatches && visible.length === 0) continue;
+			events.push({
+				kind: 'form', model: eventForm, transient: true,
+				children: visible.map(entry => ({ kind: 'form', model: this.hookForm(this.hookNodeId(entry)), transient: true })),
+			});
+		}
+		return [{ kind: 'form', model: this.scopeForm, children: events }];
+	}
+
+	private scopeFields(): readonly ManagementFormField[] {
+		const global = this.label('globalScopeDescription', 'Current user configuration, applies across projects');
+		const project = this.label('projectScopeDescription', 'Applies only to this project');
+		const search = this.label('search', 'Search events, Hooks, commands, or paths');
+		const sources = this.scopeSources();
+		const status = this.status?.text || (this.loading
+			? this.label('loading', 'Loading Hooks…')
+			: this.selectedProject && !sources.length
+				? this.label('projectUnavailable', 'Open a Code session with access to this project’s configuration to view its Hooks.')
+				: this.sources ? this.label('loaded', '{0} event types · {1} configured Hooks', [HookEvents.length, this.entries.size]) : '');
+		return [
+			{
+				id: 'scope', kind: 'tabs', label: this.label('scope', 'Configuration scope'), value: this.scopeId,
+				options: [
+					{ id: 'user', label: this.label('globalScope', 'Global'), tooltip: global, ariaDescription: global },
+					...this.projects.map(({ id, name, folders }) => ({
+						id: `project:${id}`, label: name, tooltip: [project, ...folders.map(folder => folder.fsPath)].join('\n'), ariaDescription: project,
+					})),
+				],
+				setValue: value => {
+					if (this.scopeId === value) return;
+					this.scopeId = value;
+					if (!this.status?.error) this.status = undefined;
+					this.changed.fire();
+				},
+			},
+			{
+				id: 'refresh', kind: 'action', label: this.label('refresh', 'Refresh'), icon: Lxicon.refresh, iconOnly: true,
+				presentation: 'heading', tone: 'quiet', enabled: true, run: () => this.refresh(),
+			},
+			{ id: 'status', kind: 'status', text: status, error: this.status?.error },
+			{
+				id: 'search', kind: 'text', inputType: 'search', label: search, placeholder: search,
+				enabled: true, value: this.filter,
+				setValue: value => { this.filter = value; this.changed.fire(); },
+			},
+		];
+	}
+
+	private eventForm(event: HookEvent): HookForm {
+		let form = this.eventForms.get(event);
+		if (!form) {
+			const settings = this;
+			const title = eventName(event);
+			const id = `sessions.hooks.${event.toLowerCase()}`;
+			form = {
+				itemId: id, categoryId: 'hooks', groupId: null, title, showDescription: true,
+				get description() { return settings.eventDescription(event); },
+				get help() { return hooksSettingsHelp(); },
+				get disclosure() {
+					const count = settings.countKnown ? settings.groups.get(event)?.length ?? 0 : undefined;
+					return {
+						label: title, count,
+						ariaLabel: count === undefined ? title : settings.label('eventCount', '{0} · {1} configured', [title, count]),
+						expanded: settings.searchKey ? !settings.collapsedResults.has(event) : settings.expandedEvents.has(event),
+						setExpanded: (expanded: boolean) => {
+							const stored = settings.searchKey ? settings.collapsedResults : settings.expandedEvents;
+							if (expanded === !settings.searchKey) stored.add(event);
+							else stored.delete(event);
+							settings.changed.fire();
+						},
+					};
+				},
+				get fields() { return settings.eventFields(id, event); },
+			};
+			this.eventForms.set(event, form);
+		}
+		return form;
+	}
+
+	private eventFields(id: string, event: HookEvent): readonly ManagementFormField[] {
+		const entries = this.groups.get(event) ?? [];
+		const sources = [...new Set(entries.map(entry => entry.source))];
+		const builtin = entries.filter(entry => entry.hook.builtin);
+		const targets = this.editTargets();
+		const title = eventName(event);
+		const enabled = sources.every(source => !source.pausedEvents.includes(event));
+		const canToggle = sources.every(source => !!source.setEventEnablement);
+		const scope = this.selectedProject?.name ?? this.label('globalScope', 'Global');
+		const description = !canToggle ? this.readOnly
+			: !enabled && sources.some(source => !source.pausedEvents.includes(event))
+				? this.label('eventPartiallyPaused', 'This event is paused in some project folders. Turn on to resume it in all listed folders.')
+				: this.label('eventEnablementDescription', 'Control all {0} Hooks in {1}. Individual settings are retained.', [title, scope]);
+		return [
+			{
+				id: 'enabled', kind: 'boolean', label: this.label('eventEnablementSwitch', 'Enable {0} Hook group', [title]),
+				description, presentation: 'heading', hidden: !sources.length, value: enabled, enabled: canToggle, busy: this.pendingWrite === id,
+				setValue: value => {
+					const changed = sources.filter(source => source.pausedEvents.includes(event) === value);
+					if (!canToggle || !changed.length) return;
+					void this.save(id, changed, async () => {
+						// Each folder holds its own revision. Refresh only after every write settles.
+						const results = await Promise.allSettled(changed.map(source => source.setEventEnablement!(event, value)));
+						const failure = results.find(result => result.status === 'rejected');
+						if (failure) throw failure.reason;
+					});
+				},
+			},
+			{
+				id: 'empty', kind: 'status', text: entries.length || !this.countKnown ? '' : targets.length
+					? this.label('emptyEdit', 'Choose Edit Configuration to add a Hook for this event.')
+					: this.label('empty', 'No Hooks configured for this event.')
+			},
+			{
+				id: 'edit', kind: 'action', label: builtin.length ? this.label('viewBuiltinConfiguration', 'View Built-in Configuration') : this.label('editButton', 'Edit Configuration'),
+				ariaLabel: builtin.length ? this.label('viewBuiltinEvent', 'View {0} built-in configuration', [title]) : this.label('editEvent', 'Edit {0} configuration', [title]),
+				enabled: !this.editing && (builtin.length > 0 || targets.length > 0), presentation: 'inline',
+				run: () => builtin.length ? this.viewBuiltins(event, builtin) : this.edit(targets, event),
+			},
+		];
+	}
+
+	private hookForm(id: string): HookForm {
+		let model = this.hookForms.get(id);
+		if (!model) {
+			const settings = this;
+			model = {
+				itemId: id, categoryId: 'hooks', groupId: null,
+				get title() { return hookTitle(settings.entries.get(id)!.hook, settings.formatHookLabel); },
+				get description() { return ''; },
+				get keywords() { return settings.hookKeywords(settings.entries.get(id)!); },
+				get help() { return hooksSettingsHelp(); },
+				get fields() { return settings.hookFields(id, settings.entries.get(id)!); },
+			};
+			this.hookForms.set(id, model);
+		}
+		return model;
+	}
+
+	private hookFields(id: string, entry: HookEntry): readonly ManagementFormField[] {
+		const { source, hook } = entry;
+		const title = hookTitle(hook, this.formatHookLabel);
+		return [
+			{
+				id: 'enabled', kind: 'boolean', label: this.label('enablementSwitch', 'Enable Hook {0}', [title]),
+				description: !source.setEnablement ? this.readOnly : source.pausedEvents.includes(hook.event)
+					? this.label('eventPaused', 'This event’s Hook group is paused.') : '',
+				value: hook.enabled, enabled: !!source.setEnablement, busy: this.pendingWrite === id,
+				setValue: value => { if (source.setEnablement) void this.save(id, [source], () => source.setEnablement!(hook.id, value)); },
+			},
+			{ id: 'details', kind: 'report', label: title, blocks: [{ kind: 'list', rows: hookFields(source, hook, this.formatHookLabel).map(([title, text]) => ({ title, text })) }] },
+			{
+				id: 'edit', kind: 'action', label: this.label('editButton', 'Edit Configuration'),
+				ariaLabel: this.label('editDeclaration', 'Edit Hook {0}', [title]),
+				enabled: !this.editing && this.canEdit(source), hidden: !!hook.builtin, presentation: 'inline',
+				run: () => this.edit([source], hook.event, hook.id),
+			},
+		];
+	}
+
+	private async edit(targets: readonly HookConfigurationTarget[], event: HookEvent, hookId?: string): Promise<void> {
+		await this.runEdit(async isCurrent => {
+			const items = targets.map(target => ({ label: target.configPath, target }));
+			const target = items.length > 1 ? await this.pickTarget(items) : targets[0];
+			if (!target || !isCurrent()) return;
+			const existing = hookId ?? this.groups.get(event)?.find(entry => entry.source === target && !entry.hook.builtin)?.hook.id;
+			await this.instantiation.invokeFunction(openHookConfiguration, target, this.editorOptions, existing);
+		});
+	}
+
+	private async pickTarget(items: readonly { label: string; target: HookConfigurationTarget; }[]): Promise<HookConfigurationTarget | undefined> {
+		using picker = this.quickInput.createQuickPick<typeof items[number]>();
+		using listeners = new DisposableStore();
+		picker.items = items;
+		picker.ariaLabel = picker.placeholder = this.label('selectProjectConfig', 'Select a project configuration file');
+		return await new Promise(resolve => {
+			listeners.add(picker.onDidAccept(() => resolve(picker.selectedItems[0]?.target)));
+			listeners.add(picker.onDidHide(() => resolve(undefined)));
+			picker.show();
+		});
+	}
+
+	private async viewBuiltins(event: HookEvent, entries: readonly HookEntry[]): Promise<void> {
+		await this.runEdit(async () => {
+			const title = this.label('builtinConfigurationTitle', '{0} Built-in Hooks', [eventName(event)]);
+			await this.instantiation.invokeFunction(openBuiltinHookConfiguration, event, title, entries[0].source.pausedEvents.includes(event),
+				entries.map(({ hook }) => ({ hook, title: hookTitle(hook, this.formatHookLabel) })), this.editorOptions);
+		});
+	}
+
+	private async runEdit(run: (isCurrent: () => boolean) => Promise<void>): Promise<void> {
+		if (!this.visible || this.isDisposed || this.editing || this.sources && this.loadedSession !== this.sessionId) return;
+		const { request, scopeId } = this;
+		const isCurrent = () => this.visible && !this.isDisposed && request === this.request && scopeId === this.scopeId;
+		this.editing = true;
+		this.changed.fire();
+		try { await run(isCurrent); }
+		catch (error) {
+			if (isCurrent() && !isCancellationError(error)) {
+				this.status = { text: this.label('actionFailed', 'Could not configure Hooks: {0}', [error instanceof Error ? error.message : String(error)]), error: true };
+			}
+		} finally {
+			this.editing = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
+	}
+
+	private async save(id: string, sources: readonly HookSource[], write: () => Promise<unknown>): Promise<void> {
+		const { sessionId, scopeId } = this;
+		if (!this.visible || this.isDisposed || this.loadedSession !== sessionId || this.pendingWrite) {
+			this.changed.fire();
+			return;
+		}
+		if (sources.some(source => {
+			const resource = this.resource(source);
+			return resource && this.workingCopies.get(resource).some(copy => copy.isDirty);
+		})) {
+			this.status = { text: this.label('enablementDirty', 'Save or discard the changes to hooks.toml before changing a Hook.'), error: true };
+			this.changed.fire();
+			return;
+		}
+		this.pendingWrite = id;
+		this.changed.fire();
+		try {
+			await write();
+			await this.refresh();
+		} catch (error) {
+			if (!isCancellationError(error) && this.visible && !this.isDisposed) {
+				await this.refresh();
+				if (this.visible && !this.isDisposed && sessionId === this.sessionId && scopeId === this.scopeId) {
+					const conflict = error instanceof AppServerRemoteError && (error.errorName === 'ConfigRevisionConflict' || error.errorName === 'FileSystemRevisionConflict');
+					this.status = {
+						error: true, text: conflict
+							? this.label('enablementConflict', 'Hook configuration changed. Review the updated state before trying again.')
+							: this.label('enablementFailed', 'Could not save the Hook change: {0}', [error instanceof Error ? error.message : String(error)])
+					};
+				}
+			}
+		} finally {
+			this.pendingWrite = undefined;
+			if (!this.isDisposed) this.changed.fire();
+		}
+	}
+
+	private get countKnown(): boolean { return !!this.sources && (!this.selectedProject || this.scopeSources().length > 0); }
+	private get readOnly(): string { return this.label('enablementUnavailable', 'This Hook configuration is read-only in the current session.'); }
+	private eventDescription(event: HookEvent): string { return this.label(`events.${event}`, EventDescriptions[event]); }
+
+	private hookNodeId({ hook }: HookEntry): string {
+		// Hook IDs include their namespace. Escape capitals and literal wildcards so the
+		// case-insensitive Settings ID filter can still address exactly this declaration.
+		const id = encodeURIComponent(hook.id).replace(/%[0-9A-F]{2}|[A-Z*]/gu, part =>
+			part.length === 1 ? `%${part.charCodeAt(0).toString(16)}` : part);
+		return `sessions.hooks.hook.${id}`;
+	}
+
+	private hookKeywords({ source, hook }: HookEntry): readonly string[] {
+		return [hookTitle(hook, this.formatHookLabel), hook.id, source.configPath, hook.program, ...hook.args, ...hook.toolNames];
+	}
+
+	private scopeSources(): readonly HookSource[] {
+		const sources = this.sources ?? [];
+		if (this.scopeId === 'user') return sources.filter(source => source.namespace === 'user');
+		const resources = this.selectedProject?.folders.map(projectHooksResource) ?? [];
+		return sources.filter(source => source.namespace !== 'user' && resources.some(resource => extUri.isEqual(this.resource(source), resource)));
+	}
+
+	private editTargets(): readonly HookConfigurationTarget[] {
+		const sources = this.scopeSources();
+		if (this.scopeId === 'user') {
+			const target = sources[0] ?? { namespace: 'user', configPath: '' };
+			return this.canEdit(target) ? [target] : [];
+		}
+		return (this.selectedProject?.folders ?? []).flatMap(folder => {
+			const resource = projectHooksResource(folder);
+			const source = sources.find(source => extUri.isEqual(this.resource(source), resource));
+			const target = source ?? (this.workspace.getWorkspaceFolder(resource) ? { configPath: resource.fsPath, namespace: undefined } : undefined);
+			return target && this.canEdit(target) ? [target] : [];
+		});
+	}
+
+	private resource(source: HookConfigurationTarget): URI | undefined { return this.instantiation.invokeFunction(getHookConfigurationResource, source); }
+	private canEdit(source: HookConfigurationTarget): boolean { return this.instantiation.invokeFunction(canEditHookConfiguration, source); }
+	private label(key: string, fallback: string, parameters?: readonly (string | number)[]): string {
+		return this.localization.translate('ash.settings', `hooks.${key}`, fallback, parameters === undefined ? undefined : Object.fromEntries(parameters.map((value, index) => [String(index), value])));
+	}
+
+	private readonly formatHookLabel: HookLabel = (key, fallback, parameters) => this.label(key, fallback, parameters);
+}
+
+type HookLabel = (key: string, fallback: string, parameters?: readonly (string | number)[]) => string;
+
+function hooksSettingsHelp(): string {
+	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Use Tab to reach Refresh, search, and event rows. Press Space on an event switch to pause or resume the group in the selected scope. Individual settings are retained. Press Enter or Space on the event’s disclosure button to show or hide its Hook declarations. Press Space on a Hook switch to change that Hook’s own setting. View Built-in Configuration opens a read-only view of the current built-in Hooks. In the local Global preview, use Edit Global hooks.toml in the editor toolbar to open the configuration file. Edit Configuration opens the selected Hook file without changing it. Search filters event names, descriptions, Hook IDs, commands, and paths. Hooks require execution permission.');
+}
+
+function hookFields(source: HookSource, hook: HookDeclaration, label: HookLabel): readonly (readonly [string, string])[] {
+	const state = hook.enabled && source.pausedEvents.includes(hook.event)
+		? label('enabledInPausedGroup', localize2({ bundle: 'ash.settings', key: 'hooks.enabledInPausedGroup' }, 'Enabled · Group paused').original)
+		: hookEnablement(hook, label);
+	return [
+		[label('event', localize2({ bundle: 'ash.settings', key: 'hooks.event' }, 'Event').original), eventName(hook.event)],
+		[label('state', localize2({ bundle: 'ash.settings', key: 'hooks.state' }, 'State').original), state],
+		hook.builtin
+			? [label('origin', localize2({ bundle: 'ash.settings', key: 'hooks.origin' }, 'Source').original), label('builtIn', localize2({ bundle: 'ash.settings', key: 'hooks.builtIn' }, 'Built into Ash').original)]
+			: [label('source', localize2({ bundle: 'ash.settings', key: 'hooks.source' }, 'Source file').original), source.configPath],
+		[label('matcher', localize2({ bundle: 'ash.settings', key: 'hooks.matcher' }, 'Tool names').original), JSON.stringify(hook.toolNames)],
+		[label('program', localize2({ bundle: 'ash.settings', key: 'hooks.program' }, 'Program').original), hook.program],
+		[label('args', localize2({ bundle: 'ash.settings', key: 'hooks.args' }, 'Arguments').original), JSON.stringify(hook.args)],
+	];
+}
+
+function hookTitle(hook: HookDeclaration, label: HookLabel): string {
+	switch (hook.builtin) {
+		case 'gitStatusOnSessionStart':
+			return label('builtinGitStatus', localize2({ bundle: 'ash.settings', key: 'hooks.builtinGitStatus' }, 'Record Git status at session start').original);
+		case 'gitWorktreeCheckOnStop':
+			return label('builtinGitWorktreeCheck', localize2({ bundle: 'ash.settings', key: 'hooks.builtinGitWorktreeCheck' }, 'Check unstaged Git changes').original);
+		case 'gitIndexCheckOnStop':
+			return label('builtinGitIndexCheck', localize2({ bundle: 'ash.settings', key: 'hooks.builtinGitIndexCheck' }, 'Check staged Git changes').original);
+		case undefined:
+			return hook.id;
+	}
+}
+
+function hookEnablement(hook: HookDeclaration, label: HookLabel): string {
+	return hook.enabled ? label('enabled', localize2({ bundle: 'ash.settings', key: 'hooks.enabled' }, 'Enabled').original) : label('disabled', localize2({ bundle: 'ash.settings', key: 'hooks.disabled' }, 'Disabled').original);
+}
+
 
 function eventName(event: HookEvent): string {
 	return event[0]!.toUpperCase() + event.slice(1);

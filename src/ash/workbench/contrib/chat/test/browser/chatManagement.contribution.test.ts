@@ -1,3 +1,5 @@
+import { SettingsTree } from '../../../preferences/browser/settingsTree.js';
+import { SettingsTreeModel } from '../../../preferences/browser/settingsTreeModels.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
@@ -16,8 +18,7 @@ import { EditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { CommandService } from '../../../../services/commands/common/commandService.js';
 import { initializeTestLocalization } from '../../../../services/localization/test/common/localizationTestUtils.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
-import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { ModelsManagementEditorInput } from '../../browser/chatManagement/chatManagementEditorInput.js';
+import { IPreferencesService, type IOpenSettingsOptions } from '../../../../services/preferences/common/preferences.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { createTestEditorServices } from '../../../../test/common/testEditorServices.js';
 import { ChatModelsWidget } from '../../browser/chatManagement/chatModelsWidget.js';
@@ -67,19 +68,23 @@ function setup(resources: DisposableStore, read: () => Promise<readonly ModelCat
 		},
 	};
 	services.registerInstance(ILanguageModelsService, models as ILanguageModelsService);
-	const opened: unknown[] = [];
-	services.registerInstance(IEditorService, { openEditor: async (input, _options, group) => { opened.push([input.resource?.toString(), group]); } } as IEditorService);
 	const root = document.createElement('main');
 	document.body.append(root);
 	resources.add(toDisposable(() => root.remove()));
-	return { services, root, enabled, notifications, changes, opened, writes, models, menus };
+	return { services, root, enabled, notifications, changes, writes, models, menus };
 }
 
 const nextTurn = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
-test('Models management and Add Models open the language models editor', async () => {
+test('Models management and Add Models open the model category in Settings', async () => {
 	using resources = new DisposableStore();
-	const { services, opened } = setup(resources);
+	const { services } = setup(resources);
+	const opened: (IOpenSettingsOptions | undefined)[] = [];
+	services.registerInstance(IPreferencesService, {
+		openSettings: async options => { opened.push(options); },
+		openUserSettings: async () => { assert.fail('Expected the graphical model category'); },
+		openGlobalKeybindingSettings: async () => { assert.fail('Expected the graphical model category'); },
+	});
 	const commands = resources.add(new CommandService(services));
 	services.registerInstance(ICommandService, commands);
 	await assert.rejects(commands.executeCommand(MANAGE_CHAT_COMMAND_ID, 12), /Model search must be a string/);
@@ -87,17 +92,33 @@ test('Models management and Add Models open the language models editor', async (
 	await commands.executeCommand(MANAGE_CHAT_COMMAND_ID, 'openai/older');
 	await commands.executeCommand(MANAGE_CHAT_COMMAND_ID);
 	await createManageModelsAction(commands).run();
-	assert.deepEqual(opened, Array.from({ length: 3 }, () => [ModelsManagementEditorInput.resource.toString(), 'modalGroup']));
-	assert.equal(EditorPanes.getEditorPanes().some(pane => pane.id === 'workbench.editor.modelsManagement'), true);
+	assert.deepEqual(opened, ['openai/older', '', ''].map(sectionQuery => ({
+		section: 'models', sectionQuery, focusSearch: true, jsonEditor: false,
+	})));
+	assert.equal(EditorPanes.getEditorPanes().some(pane => pane.id === 'workbench.editor.modelsManagement'), false);
 });
+
+function createCatalogWidget(resources: DisposableStore, services: ReturnType<typeof setup>['services'], options: ConstructorParameters<typeof ChatModelsWidget>[1]): ChatModelsWidget {
+	const widget = resources.add(services.createInstance(ChatModelsWidget, document, options));
+	const model = resources.add(new SettingsTreeModel<HTMLElement>());
+	resources.add(new SettingsTree(widget.list, {
+		model, rootClassName: 'ash-settings-content-tree', groupClassName: 'ash-settings-content-group',
+		groupDescriptionClassName: 'ash-settings-group-description', itemsClassName: 'ash-settings-item-list',
+		renderItem: item => item.value,
+	}));
+	resources.add(widget.onDidChangeRows(() => model.setChildren(widget.catalogItems.map(({ kind: _kind, element, ...item }) => ({
+		element: { kind: 'item', ...item, value: element },
+	})))));
+	return widget;
+}
 
 test('The shared catalog keeps local search independent of host search and restores switch focus after saving', async () => {
 	using resources = new DisposableStore();
 	const { services, root, enabled } = setup(resources);
 	let hostFilter = '';
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {
+	const widget = createCatalogWidget(resources, services, {
 		matches: (entry: ModelCatalogEntry) => !hostFilter || entry.displayName.includes(hostFilter),
-	}));
+	});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -130,7 +151,7 @@ test('The model card contains the full model list without connection controls', 
 	using resources = new DisposableStore();
 	const { services, root, models, menus, enabled } = setup(resources);
 	models.listModelProviders = async () => ['openai', 'anthropic'].map(connection => ({ connection, provider: 'same', displayName: 'Same provider', access: 'apiKey', active: true, configured: false, ready: false, apiKeyPolicy: 'optional', apiKeyConfigured: false }));
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -155,7 +176,7 @@ test('Long model lists show five rows and retain expansion, row identity and foc
 	using resources = new DisposableStore();
 	const { services, root, enabled } = setup(resources, async () => longCatalog);
 	enabled.add('opus');
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -214,10 +235,10 @@ test('Settings search bypasses the preview even when every model matches and emp
 	using resources = new DisposableStore();
 	const { services, root } = setup(resources, async () => longCatalog);
 	let hostQuery = '';
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {
+	const widget = createCatalogWidget(resources, services, {
 		matches: (entry: ModelCatalogEntry) => entry.model.provider.includes(hostQuery),
 		isSearching: () => !!hostQuery,
-	}));
+	});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -238,7 +259,7 @@ test('Settings search bypasses the preview even when every model matches and emp
 test('A failed model visibility write restores the switch and reports the error inline', async () => {
 	using resources = new DisposableStore();
 	const { services, root, notifications, writes } = setup(resources);
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -260,7 +281,7 @@ test('Models settings catalog uses Chinese accessibility content and restores se
 	try {
 		using resources = new DisposableStore();
 		const { services, root, menus } = setup(resources, async () => longCatalog);
-		const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+		const widget = createCatalogWidget(resources, services, {});
 		root.append(widget.element);
 		widget.render();
 		await nextTurn();
@@ -315,7 +336,7 @@ test('A hidden or disposed catalog ignores pending results and no longer observe
 	using resources = new DisposableStore();
 	const pending = new DeferredPromise<readonly ModelCatalogEntry[]>();
 	const { services, root, notifications, changes } = setup(resources, () => pending.p);
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	widget.element.hidden = true;
@@ -335,7 +356,7 @@ test('A hidden or disposed catalog ignores pending results and no longer observe
 test('Catalog model switches save independently without selection controls', async () => {
 	using resources = new DisposableStore();
 	const { services, root, enabled, writes } = setup(resources);
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -366,7 +387,7 @@ test('Catalog model switches save independently without selection controls', asy
 test('Model filter completions expose an accessible active option and Escape dismisses before clearing', async () => {
 	using resources = new DisposableStore();
 	const { services, root } = setup(resources);
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -398,7 +419,7 @@ test('Model filter completions expose an accessible active option and Escape dis
 test('Inserting an exact provider filter dismisses suggestions for connections sharing its prefix', async () => {
 	using resources = new DisposableStore();
 	const { services, root } = setup(resources, async () => [...catalog, { model: { provider: 'openai-compatible', model: 'other' }, displayName: 'Compatible', longContext: null }]);
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -432,7 +453,7 @@ test('Management rows omit capability labels and Accessible View retains transla
 			catalog[1],
 			{ ...catalog[2], capabilities: { toolCalling: 'unsupported', agentMode: 'unknown' } },
 		]);
-		const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+		const widget = createCatalogWidget(resources, services, {});
 		root.append(widget.element);
 		widget.render();
 		await nextTurn();
@@ -458,7 +479,7 @@ test('Management rows omit capability labels and Accessible View retains transla
 test('Ordinary models use switches without row menus and search filters preserve the query', async () => {
 	using resources = new DisposableStore();
 	const { services, root, menus, enabled: visibleModels } = setup(resources);
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, { onConfigure: async () => { throw new Error('Ordinary model rows must not configure providers'); } }));
+	const widget = createCatalogWidget(resources, services, { onConfigure: async () => { throw new Error('Ordinary model rows must not configure providers'); } });
 	root.append(widget.element); widget.render(); await nextTurn();
 	assert.equal(root.querySelector('.ash-models-settings-model-row button'), null);
 	const toggle = root.querySelector<HTMLInputElement>('input[aria-label="Show Older OpenAI in model picker"]')!;
@@ -513,7 +534,7 @@ test('Context buttons save model-specific usable capacities across providers', a
 		}
 		changes.fire();
 	};
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element); widget.render(); await nextTurn();
 	const button = root.querySelector<HTMLButtonElement>('button[aria-label="Context size for GPT-6.1 Sol"]')!;
 	assert.ok(button);
@@ -587,7 +608,7 @@ test('Context saves keep other models interactive and complete independently', a
 		entries = entries.map((entry, candidate) => candidate === index ? { ...entry, longContext: update.longContext!, usableContextWindow: 256000 } : entry);
 		changes.fire();
 	};
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
@@ -622,7 +643,7 @@ test('Inline model settings save supported preferences and reveal the matching c
 	const { services, root, models, changes } = setup(resources, async () => [entry]);
 	models.setModelPreferences = async (_model, update) => { entry = { ...entry, ...update, usableContextWindow: update.longContext ? 987654 : 123456, selectedAcceleration: update.acceleration ?? entry.selectedAcceleration }; changes.fire(); };
 	const configured: unknown[] = [];
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, { onConfigure: async (...args: unknown[]) => { configured.push(args); } }));
+	const widget = createCatalogWidget(resources, services, { onConfigure: async (...args: unknown[]) => { configured.push(args); } });
 	root.append(widget.element); widget.render(); await nextTurn();
 
 	const details = root.querySelector<HTMLElement>('.ash-model-details')!;
@@ -651,7 +672,7 @@ test('Inline controls follow current model options without exposing connection a
 	const configured: unknown[] = [];
 	const refreshed: string[] = [];
 	models.discoverProviderModels = async connection => { refreshed.push(connection); return []; };
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, { onConfigure: async (...args: unknown[]) => { configured.push(args); } }));
+	const widget = createCatalogWidget(resources, services, { onConfigure: async (...args: unknown[]) => { configured.push(args); } });
 	root.append(widget.element); widget.render(); await nextTurn();
 
 	assert.equal(root.querySelector('button[aria-label="Speed for Older OpenAI"]'), null);
@@ -674,7 +695,7 @@ test('Inline controls follow current model options without exposing connection a
 test('An empty catalog keeps model loading feedback independent of connections', async () => {
 	using resources = new DisposableStore();
 	const { services, root } = setup(resources, async () => []);
-	const widget = resources.add(services.createInstance(ChatModelsWidget, document, {}));
+	const widget = createCatalogWidget(resources, services, {});
 	root.append(widget.element); widget.render(); await nextTurn();
 	assert.equal(widget.itemCount, 0);
 	assert.equal(widget.hasResults, false);

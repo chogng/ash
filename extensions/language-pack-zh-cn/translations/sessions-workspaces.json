@@ -18,11 +18,6 @@
     "sessions.workspaceStatus.workspaceFailed": "无法恢复工作区。请重试。",
     "sessions.workspaceStatus.workspaceRestored": "工作区已恢复。",
     "sessions.workspaceStatus.help": "Agent 窗口状态\n标题栏显示连接和工作区的恢复状态。使用 Tab 和 Shift+Tab 聚焦状态操作，按 Enter 或空格执行。“重新授权”会再次询问是否信任你刚选的文件夹。“信任此工作区”会重试当前窗口工作区的授权。“重试恢复工作区”会再次尝试打开工作区。“重新连接 Agent 主机”重试连接，不会重新发送未完成的消息。命令面板中也可执行“Agent Host: 重新连接”。连接无法恢复时会提供“重新加载 Agent 窗口”。按 Escape 关闭帮助并返回原来的焦点。",
-    "sessions.remotes.title": "远程环境",
-    "sessions.remotes.close": "关闭",
-    "sessions.remotes.name": "名称",
-    "sessions.remotes.status": "状态",
-    "sessions.remotes.actions": "操作",
     "sessions.remotes.loading": "正在加载已保存的环境…",
     "sessions.remotes.empty": "没有远程环境",
     "sessions.remotes.rowAction": "{0}：{1}",
@@ -217,7 +212,7 @@
     "sessions.hosts.selectWSL": "选择 WSL 2 分发版",
     "sessions.hosts.wslWorkspace": "{0} 中的工作区",
     "sessions.hosts.absolutePath": "请输入绝对工作区路径。",
-    "sessions.hosts.help": "使用命令面板中的“Agents：管理已连接宿主”打开远程环境。在表格中按 Tab 到达各宿主的操作，按 Escape 关闭对话框。在对话框中可连接已保存的 SSH 宿主或断开额外宿主。“运行位置”菜单会将检测到的 WSL 2 分发版与本机一起列出。“新建环境”会打开名称、运行位置和文件夹表单。按 Tab 在表单中移动。在“运行位置”或工作树选项上，按 Enter、空格键、上箭头或下箭头打开菜单。用方向键浏览，按 Enter 选择。按 Escape 关闭菜单并将焦点返回到对应控件。本地包含此电脑和 WSL 发行版。用“添加”选择多个文件夹，并用文件夹旁的工作树选项选择检出目录。“环境变量”会在同一对话框中打开 .env 编辑器。按“完成”返回表单，再按“创建环境”将其选为当前草稿的环境。“Ash 隧道”接受 SSH 转发启动后的认证 URL。每个宿主分别保留自己的会话和工作区文件。"
+    "sessions.hosts.help": "从命令面板运行“Agents：管理已连接宿主”可打开设置中的“连接”。按 Tab 前往各宿主的操作，按 Escape 返回应用。可连接已保存的 SSH 宿主，或断开已连接的宿主。“运行位置”菜单会将检测到的 WSL 2 分发版与本机一起列出。“新建环境”会打开名称、运行位置和文件夹表单。按 Tab 在表单中移动。在“运行位置”或工作树选项上，按 Enter、空格键、上箭头或下箭头打开菜单。用方向键浏览，按 Enter 选择。按 Escape 关闭菜单并将焦点返回到对应控件。本地包含此电脑和 WSL 发行版。用“添加”选择多个文件夹，并用文件夹旁的工作树选项选择检出目录。“环境变量”会在同一对话框中打开 .env 编辑器。按“完成”返回表单，再按“创建环境”将其选为当前草稿的环境。“Ash 隧道”接受 SSH 转发启动后的认证 URL。每个宿主分别保留自己的会话和工作区文件。"
   },
   "ash.sessions": {
     "sessions.environment.reviewUncommitted": "未提交的更改（{0}）",

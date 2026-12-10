@@ -193,7 +193,7 @@ test('Desktop Chat guides a missing local model to Dictation settings without op
 		await expect(voice.getByRole('group', { name: 'Local dictation models' })).toBeVisible();
 		await expect(chat.locator('.stanza-editor-line-text')).toHaveText('Keep this draft');
 		await expect(button).not.toHaveAttribute('aria-pressed', 'true');
-		await expect(voice.locator('[data-model-id="ash-playwright-missing-model"]')).toBeVisible();
+		await expect(voice.locator('[data-settings-tree-item-id="dictation.model.ash-playwright-missing-model"]')).toBeVisible();
 		const microphone = voice.getByRole('combobox', { name: 'Microphone', exact: true });
 		const language = voice.getByRole('combobox', { name: 'Transcription language', exact: true });
 		await expect(microphone).toBeEnabled();

@@ -4,11 +4,11 @@ import { Action2, registerAction2 } from '../../../../platform/actions/common/ac
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ChatContextKeys } from '../../chat/common/actions/chatContextKeys.js';
-import { registerManagementSection } from '../../../services/management/browser/managementSections.js';
+import { registerSettingsSection } from '../../preferences/browser/settingsTreeModels.js';
 import { AdvisorConfigurationPicker, CONFIGURE_ADVISOR_COMMAND_ID } from './advisor.js';
 import { AdvisorSettingsModel } from './advisorSettingsModel.js';
 
-registerManagementSection({
+registerSettingsSection({
 	id: 'chat.advisor', categoryId: 'agents', model: new SyncDescriptor(AdvisorSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,

@@ -18,3 +18,10 @@ export const CONTEXT_KEYBINDINGS_SEARCH_FOCUS = new RawContextKey<boolean>('inKe
 export const CONTEXT_KEYBINDINGS_SEARCH_HAS_VALUE = new RawContextKey<boolean>('keybindingsSearchHasValue', false);
 
 export const EXTENSION_SETTING_TAG = 'ext:';
+
+/** Stable settings addresses shared by the Agent catalog and Team links. */
+export const AgentDefinitionsSettingsId = 'agents.definitions';
+
+export function agentRoleSettingsItemId(directoryId: string, name: string): string {
+	return AgentDefinitionsSettingsId + '/' + encodeURIComponent(directoryId) + '/' + encodeURIComponent(name);
+}

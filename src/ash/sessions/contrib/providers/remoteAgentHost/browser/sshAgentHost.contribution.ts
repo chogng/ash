@@ -1,65 +1,41 @@
 import { Dialog } from '../../../../../base/browser/ui/dialog/dialog.js';
 import { createWorkbenchDialogOptions } from '../../../../../workbench/browser/parts/dialogs/dialog.js';
-import { isSSHAgentHost } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
-import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { agentHostConnectionAddress, IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../../../workbench/common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
-import { RemotesWidget } from './remotesWidget.js';
-import { canonicalRemoteConnectionDefinition, IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../../platform/remote/common/remoteConnectionService.js';
+import { OpenSettingsCommandId } from '../../../../../workbench/contrib/preferences/common/preferences.js';
+import { canonicalRemoteConnectionDefinition, IRemoteConnectionService } from '../../../../../platform/remote/common/remoteConnectionService.js';
 import { IRemoteAgentHostService } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
-
-function hostStatus(state: IAgentHostConnectionInfo['state']) {
-	switch (state) {
-		case 'ready': return { label: localize({ bundle: 'ash.workbench', key: 'agentHosts.status.connected' }, 'Connected'), icon: Lxicon.check };
-		case 'starting':
-		case 'initializing': return { label: localize({ bundle: 'ash.workbench', key: 'agentHosts.status.connecting' }, 'Connecting'), icon: Lxicon.progress };
-		case 'restarting': return { label: localize({ bundle: 'ash.workbench', key: 'agentHosts.status.reconnecting' }, 'Reconnecting'), icon: Lxicon.progress };
-		case 'stopping': return { label: localize({ bundle: 'ash.workbench', key: 'agentHosts.status.disconnecting' }, 'Disconnecting'), icon: Lxicon.progress };
-		case 'stopped':
-		case 'crashed': return { label: localize('sessions.remotes.offline', 'Host offline'), icon: Lxicon.circle };
-	}
-}
-
-function canReconnect(info: IAgentHostConnectionInfo): boolean {
-	return !!info.connection && (info.state === 'stopped' || info.state === 'crashed');
-}
 
 const manageHostsCommand = 'sessions.action.manageAgentHosts';
 
-/** Connects saved SSH targets and manages this window's connected hosts. */
+/** Opens the Connections settings and handles remote setup from the environment picker. */
 export class SSHAgentHostContribution extends Disposable {
-	private readonly pendingConnections = this._register(new DisposableStore());
 	private readonly newEnvironment = this._register(new MutableDisposable<Dialog>());
-	private readonly manager = this._register(new MutableDisposable<RemotesWidget>());
 
 	constructor(
-		@IRemoteAgentHostService private readonly remoteHosts: IRemoteAgentHostService,
-		@IAgentHostConnectionsService private readonly hosts: IAgentHostConnectionsService,
+		@IRemoteAgentHostService remoteHosts: IRemoteAgentHostService,
 		@IRemoteConnectionService private readonly connections: IRemoteConnectionService,
 		@ILayoutService private readonly layout: ILayoutService,
 		@ICommandService private readonly commands: ICommandService,
-		@INotificationService private readonly notifications: INotificationService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
 		if (!remoteHosts.isAvailable) { return; }
-		this._register(CommandsRegistry.register(manageHostsCommand, async () => {
-			try { await this.showHosts(); }
-			catch (error) { if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error)); }
+		this._register(CommandsRegistry.register(manageHostsCommand, accessor => {
+			if (accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key)) {
+				return this.commands.executeCommand(OpenSettingsCommandId, { section: 'connections' });
+			}
 		}));
 		this._register(CommandsRegistry.register('sessions.action.newRemoteEnvironment', (_accessor, transport) => {
 			if (transport !== undefined && transport !== 'ssh' && transport !== 'tunnel') return false;
 			return this.addEnvironment(transport);
 		}));
 		const command = { id: manageHostsCommand, title: localize2({ bundle: 'ash.workbench', key: 'agentHosts.manage' }, 'Agents: Manage Connected Hosts') };
-		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command }));
+		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command, when: IsSessionsWindowContext.isEqualTo(true) }));
 	}
 
 	private async addEnvironment(transport?: 'ssh' | 'tunnel'): Promise<boolean> {
@@ -102,63 +78,6 @@ export class SSHAgentHostContribution extends Disposable {
 		} finally {
 			this.newEnvironment.clear();
 		}
-	}
-
-	private async showHosts(): Promise<void> {
-		if (this.manager.value) return;
-		let saved: readonly RemoteConnectionDefinition[] = [];
-		const reportError = (error: unknown): void => {
-			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error));
-		};
-		const manager = this.instantiation.createInstance(RemotesWidget, this.layout.activeContainer, () => {
-			const connected = this.hosts.connections.flatMap(info => {
-				const target = info.remoteConnection;
-				if (info.isAmbient || !target) return [];
-				const address = isSSHAgentHost(target) ? target.host : target.type === 'wsl' ? target.distro : target.endpoint;
-				return [{
-					id: agentHostConnectionAddress(target), name: info.name, address: `${address} · ${target.workspace}`,
-					status: hostStatus(info.state),
-					actions: [
-						...(canReconnect(info) ? [{
-							id: 'reconnect', label: localize('sessions.remotes.reconnect', 'Reconnect'),
-							tooltip: localize('sessions.remotes.reconnectHelp', 'Try to reconnect to this host.'),
-							run: () => this.remoteHosts.reconnect(info.id),
-						}] : []),
-						{
-							id: 'disconnect', label: localize('sessions.remotes.disconnect', 'Disconnect'),
-							tooltip: localize('sessions.remotes.disconnectHelp', 'Close the connection to this host.'),
-							run: () => this.remoteHosts.disconnect(info.id),
-						},
-					],
-				}];
-			});
-			return [...connected, ...saved.filter(target => !connected.some(row => row.id === agentHostConnectionAddress(target))).map(target => ({
-				id: agentHostConnectionAddress(target), name: target.name, address: `${target.host} · ${target.workspace}`, status: hostStatus('stopped'),
-				actions: [{
-					id: 'connect', label: localize('sessions.remotes.connect', 'Connect'),
-					tooltip: localize('sessions.remotes.connectHelp', 'Connect to this saved host.'),
-					run: () => this.connect(target),
-				}],
-			}))];
-		}, this.hosts.onDidChangeConnections, reportError);
-		this.manager.value = manager;
-		try {
-			const closed = manager.show();
-			void this.connections.list().then(targets => { saved = targets; }, reportError).finally(() => manager.finishLoading());
-			await closed;
-		} finally {
-			if (this.manager.value === manager) this.manager.clear();
-		}
-	}
-
-	private async connect(connection: RemoteConnectionDefinition): Promise<void> {
-		const resources = this.pendingConnections.add(new DisposableStore());
-		const controller = new AbortController();
-		resources.add(toDisposable(() => controller.abort()));
-		try {
-			await this.remoteHosts.connect(connection, controller.signal);
-			if (this.isDisposed) throw canceled();
-		} finally { this.pendingConnections.delete(resources); resources.dispose(); }
 	}
 
 }

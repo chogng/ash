@@ -1,5 +1,6 @@
 import { isHTMLElement } from '../../../../base/browser/dom.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { ConfigurationTarget } from '../../../../platform/configuration/common/configuration.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -9,17 +10,25 @@ import { localize, localize2 } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { OPEN_LANGUAGE_SERVERS_COMMAND_ID } from '../../../../platform/language/common/languageServerService.js';
-import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { managementEditorInput } from '../../preferences/browser/managementEditor.js';
+import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
+import { registerSettingsSection } from '../../preferences/browser/settingsTreeModels.js';
+import { LanguageServerSettingsModel } from './languageServerSettingsModel.js';
+
+registerSettingsSection({
+	id: 'language-servers.configuration', categoryId: 'editor-language', host: 'workbench', loadOnMount: true,
+	model: new SyncDescriptor(LanguageServerSettingsModel),
+	accessibleViewProviderId: AccessibleViewProviderId.LanguageServers,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.LanguageServers,
+});
 
 registerAction2(class OpenLanguageServerSettings extends Action2 {
 	constructor() { super({ id: OPEN_LANGUAGE_SERVERS_COMMAND_ID, title: localize2({ bundle: 'ash.settings', key: 'lsp.open' }, 'Configure Language Servers'), f1: true }); }
 
 	public override async run(accessor: ServicesAccessor, languageId?: string): Promise<void> {
 		const language = languageId ?? accessor.get(ICodeEditorService).getActiveCodeEditor()?.getModel()?.getLanguageId();
-		const input = managementEditorInput('editor-language', language ? { languageId: language } : undefined);
-		await accessor.get(IEditorService).openEditor(input, { pinned: true }, 'modalGroup');
+		return accessor.get(IPreferencesService).openSettings({ section: 'editor-language', sectionQuery: language, target: ConfigurationTarget.USER_LOCAL, jsonEditor: false });
 	}
 });
 

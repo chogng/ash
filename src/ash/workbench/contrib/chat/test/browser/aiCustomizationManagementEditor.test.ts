@@ -1,3 +1,5 @@
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
+import { SettingsSearchQuery } from '../../../preferences/browser/settingsTreeModels.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { IWorkbenchHostService } from '../../../../services/host/common/workbenchHostService.js';
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../../../services/editor/common/editorService.js';
@@ -43,7 +45,7 @@ import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/tes
 import { IPromptsService } from '../../common/promptSyntax/service/promptsService.js';
 import { PromptsService } from '../../common/promptSyntax/service/promptsServiceImpl.js';
 import { AICustomizationManagementEditor } from '../../browser/aiCustomization/aiCustomizationManagementEditor.js';
-import { HooksManagementWidget } from '../../browser/aiCustomization/hooksManagementWidget.js';
+import { HooksManagementWidget, HooksSettings } from '../../browser/aiCustomization/hooksManagementWidget.js';
 
 const document = browserEnvironment.window.document;
 const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', pausedEvents: [], hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
@@ -68,6 +70,7 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => undefined } as IChatSessionNavigationService);
 	services.registerInstance(ILocalizationService, localization);
 	services.registerInstance(IContextViewService, views);
+	services.registerInstance(IQuickInputService, {} as IQuickInputService);
 	services.registerInstance(IContextKeyService, keys);
 	services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), getOpenAriaHint: () => undefined, show: () => false, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
 	services.registerInstance(IThemeService, theme);
@@ -157,58 +160,62 @@ test('Hook management rejects a late response after its workspace changes and re
 	assert.equal(container.querySelector('section')!.getAttribute('aria-busy'), 'false');
 });
 
-test('Embedded Hooks follows the Code project catalog independently of the current workspace', async () => {
+test('Hook settings project stable declaration nodes for the selected Code project', async () => {
 	using resources = new DisposableStore();
-	const { container, workspace, services } = setup(resources, async () => [source]);
-	const host = document.createElement('div');
-	container.append(host);
+	const uppercaseHook = { ...source.hooks[0], id: 'directory:fixture:hook:Test' };
+	const { workspace, services } = setup(resources, async () => [{ ...source, hooks: [...source.hooks, uppercaseHook] }]);
 	const changed = resources.add(new Emitter<void>());
 	const fixture = { id: 'code-fixture', name: 'Fixture project', folders: [URI.file('/fixture')] };
 	const other = { id: 'code-other', name: 'Other project', folders: [URI.file('/other')] };
 	let projects = [fixture, other];
-	const widget = resources.add(services.createInstance(HooksManagementWidget, host, {
-		embedded: true, projects: { onDidChange: changed.event, list: async () => projects },
+	const model = resources.add(services.createInstance(HooksSettings, {
+		projects: { onDidChange: changed.event, list: async () => projects },
+		session: { onDidChange: Event.None, getId: () => 'code-session' },
 	}));
-	const count = widget.domNode.querySelector<HTMLElement>('[data-hook-event="preToolUse"] .ash-hooks-event-count')!;
-	assert.equal(count.hidden, true);
-	widget.setVisible(true);
-	await waitForRefresh(host);
-	assert.equal(count.hidden, false);
-	assert.equal(count.textContent, '0');
-	const tabList = widget.domNode.querySelector('[role="tablist"]')!;
-	const tabs = () => [...tabList.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-	const labels = () => tabs().map(tab => tab.textContent);
-	assert.deepEqual(labels(), ['Global', 'Fixture project', 'Other project']);
-	const userTab = tabs()[0];
-	const fixtureTab = tabs()[1];
-	fixtureTab.click();
-	assert.equal(count.textContent, '1');
-	const otherTab = tabs()[2];
-	otherTab.focus();
-	otherTab.click();
-	assert.equal(otherTab.getAttribute('aria-selected'), 'true');
-	assert.equal(widget.domNode.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby'), otherTab.id);
-	assert.equal(count.hidden, true);
-	assert.match(widget.domNode.querySelector('[role="status"]')!.textContent!, /Open a Code session/u);
-	workspace.updateWorkspace({ id: 'different-workspace', folders: [] });
-	await waitForRefresh(host);
-	assert.equal(tabs()[2], otherTab);
-	const renamed = { ...fixture, name: 'Renamed project' };
-	const added = { id: 'code-new', name: 'New project', folders: [] };
-	projects = [renamed, added];
-	changed.fire();
-	await waitForRefresh(host);
-	assert.deepEqual(labels(), ['Global', 'Renamed project', 'New project']);
-	assert.equal(tabs()[1], fixtureTab);
-	assert.equal(tabs()[0], userTab);
-	assert.equal(userTab.getAttribute('aria-selected'), 'true');
-	assert.equal(document.activeElement, userTab);
-	assert.equal(count.textContent, '0');
+	const scope = () => {
+		const [section] = model.getItems(new SettingsSearchQuery(''));
+		assert.equal(section.kind, 'form');
+		const tabs = section.model.fields.find(field => field.kind === 'tabs')!;
+		const event = section.children?.find(item => item.kind === 'form' && item.model.itemId === 'sessions.hooks.pretooluse');
+		assert.ok(event?.kind === 'form');
+		return { tabs, event, busy: section.model.ariaBusy };
+	};
+	async function refresh(run: () => void): Promise<void> {
+		const done = new DeferredPromise<void>();
+		using listener = model.onDidChange(() => { if (!scope().busy) void done.complete(); });
+		run();
+		await done.p;
+	}
+	await refresh(() => {
+		model.setVisible(true);
+		assert.equal(scope().event.model.disclosure?.count, undefined);
+	});
+	assert.equal(scope().event.model.disclosure?.count, 0);
+	assert.deepEqual(scope().tabs.options.map(tab => tab.label), ['Global', 'Fixture project', 'Other project']);
+	scope().tabs.setValue('project:code-fixture');
+	const [first, second] = scope().event.children!;
+	assert.equal(first.kind, 'form');
+	assert.equal(second.kind, 'form');
+	assert.equal(first.model.itemId, 'sessions.hooks.hook.directory%3Afixture%3Ahook%3Atest');
+	const exact = new SettingsSearchQuery(`@id:${first.model.itemId}`);
+	assert.equal(exact.matches({ ...first.model, id: first.model.itemId }), true);
+	assert.equal(exact.matches({ ...second.model, id: second.model.itemId }), false);
+	assert.equal(scope().event.model.disclosure?.count, 2);
+	scope().tabs.setValue('project:code-other');
+	assert.equal(scope().event.model.disclosure?.count, undefined);
+	await refresh(() => workspace.updateWorkspace({ id: 'different-workspace', folders: [] }));
+	assert.equal(scope().tabs.value, 'project:code-other');
+	projects = [{ ...fixture, name: 'Renamed project' }];
+	await refresh(() => changed.fire());
+	assert.deepEqual(scope().tabs.options.map(tab => tab.label), ['Global', 'Renamed project']);
+	assert.equal(scope().tabs.value, 'user');
+	scope().tabs.setValue('project:code-fixture');
+	assert.equal(scope().event.children?.[0]?.kind, 'form');
 });
 
-test('Embedded Hooks opens existing TOML without preparing a draft for an empty event', async () => {
+test('Hook settings opens existing TOML without preparing a draft for an empty event', async () => {
 	using resources = new DisposableStore();
-	const { container, services, files } = setup(resources, async () => [{ namespace: 'user', configPath: '/profile/hooks.toml', pausedEvents: [], hooks: [] }]);
+	const { services, files } = setup(resources, async () => [{ namespace: 'user', configPath: '/profile/hooks.toml', pausedEvents: [], hooks: [] }]);
 	const resource = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/hooks.toml' });
 	const original = '# Existing Hook notes\r\n';
 	await files.createDirectory(URI.from({ scheme: Schemas.vscodeUserData, path: '/user' }));
@@ -220,24 +227,18 @@ test('Embedded Hooks opens existing TOML without preparing a draft for an empty 
 	services.registerInstance(IEditorService, {
 		openEditor: (input: IResourceEditorInput, options: EditorOpenOptions, target: EditorOpenTarget) => opened.complete({ input, options, target }),
 	} as IEditorService);
-	const host = document.createElement('div');
-	container.append(host);
-	const widget = resources.add(services.createInstance(HooksManagementWidget, host, {
-		embedded: true, projects: { onDidChange: Event.None, list: async () => [] }, editorTarget: 'modalGroup',
+	const model = resources.add(services.createInstance(HooksSettings, {
+		projects: { onDidChange: Event.None, list: async () => [] },
+		session: { onDidChange: Event.None, getId: () => undefined },
 	}));
-	widget.setVisible(true);
-	await waitForRefresh(host);
-	const row = widget.domNode.querySelector<HTMLElement>('.ash-hooks-card > [data-hook-event="preToolUse"]')!;
-	const disclosure = row.querySelector<HTMLButtonElement>('.ash-hooks-event-disclosure')!;
-	assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
-	assert.equal(disclosure.querySelector('.ash-hooks-event-description')?.textContent, 'Before a tool executes');
-	assert.equal(row.querySelector<HTMLElement>('.ash-switch')?.hidden, true);
-	disclosure.click();
-	const edit = row.querySelector<HTMLButtonElement>('[data-hook-action="edit-event"]')!;
-	assert.equal(edit.getAttribute('aria-label'), 'Edit PreToolUse configuration');
-	assert.equal(edit.disabled, false);
-	assert.equal(row.querySelectorAll('.ash-hooks-toolbar button').length, 1);
-	edit.click();
+	model.setVisible(true);
+	const [section] = model.getItems(new SettingsSearchQuery(''));
+	assert.equal(section.kind, 'form');
+	const row = section.children?.find(item => item.kind === 'form' && item.model.itemId === 'sessions.hooks.pretooluse');
+	assert.ok(row?.kind === 'form');
+	const action = row.model.fields.find(field => field.kind === 'action');
+	assert.ok(action?.enabled);
+	await action.run();
 	const { input, options, target } = await opened.p;
 	assert.equal(input.resource.toString(), resource.toString());
 	assert.equal(target, 'modalGroup');
@@ -245,6 +246,7 @@ test('Embedded Hooks opens existing TOML without preparing a draft for an empty 
 	assert.equal(options.selection, undefined);
 	assert.equal((await files.readFile(resource)).content, original);
 });
+
 
 suite('aiCustomization browser component', () => {
 	const browserTests = useBrowserTests();

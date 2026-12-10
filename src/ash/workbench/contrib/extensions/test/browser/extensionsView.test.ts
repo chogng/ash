@@ -1154,8 +1154,8 @@ suite('extensions browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/extensions.html');
-		const lsp = page.locator('.ash-language-server-settings');
-		await expect(lsp.getByLabel('Language ID', { exact: true })).toHaveValue('typescriptreact');
+		const lsp = page.locator('[data-settings-item-id="language-servers.configuration"]');
+		await expect(lsp.getByRole('textbox', { name: 'Language ID', exact: true })).toHaveValue('typescriptreact');
 		await expect(lsp.getByRole('status')).toContainText('1 servers available.');
 		await lsp.getByRole('button', { name: 'Find language servers in Extensions', exact: true }).click();
 		await expect(page.locator('[data-view-id="ash.extensions.view"] .ash-extensions').getByRole('option')).toHaveCount(1);
@@ -1174,12 +1174,12 @@ suite('extensions browser component', () => {
 		await expect(lsp.getByRole('button', { name: 'Save server configuration', exact: true })).toBeDisabled();
 		await lsp.getByRole('button', { name: 'Refresh', exact: true }).click();
 		await expect(lsp.getByRole('status')).toContainText('1 servers available.');
-		await lsp.getByLabel('Executable path (optional)', { exact: true }).fill('/tools/server');
+		await lsp.getByRole('textbox', { name: 'Executable path (optional)', exact: true }).fill('/tools/server');
 		await lsp.getByRole('button', { name: 'Save server configuration', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'configure').length)).toBe(2);
 		expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'configure').at(-1))).toEqual(['configure', 'typescript-language-server', { mode: 'enabled', executable: '/tools/server' }, 4]);
 		await page.evaluate(() => window.ashExtensionsIntegration.dispose());
-		await expect(page.locator('.ash-extensions, .ash-language-server-settings')).toHaveCount(0);
+		await expect(page.locator('.ash-extensions, [data-settings-item-id="language-servers.configuration"]')).toHaveCount(0);
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
@@ -1834,8 +1834,8 @@ suite('extensions browser component', () => {
 			const { page } = browserTests;
 
 			await page.goto(`/extensions.html?locale=${locale}`);
-			const lsp = page.locator('.ash-language-server-settings');
-			const advanced = lsp.getByLabel(locale === 'en' ? 'Advanced configuration (JSON)' : '高级配置（JSON）', { exact: true });
+			const lsp = page.locator('[data-settings-item-id="language-servers.configuration"]');
+			const advanced = lsp.getByRole('textbox', { name: locale === 'en' ? 'Advanced configuration (JSON)' : '高级配置（JSON）', exact: true });
 			await expect(advanced).toBeVisible();
 			await advanced.focus();
 			await page.keyboard.press('ControlOrMeta+A');

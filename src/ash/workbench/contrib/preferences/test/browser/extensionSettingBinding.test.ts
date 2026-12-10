@@ -7,7 +7,7 @@ import { CommandsRegistry, type ICommandService } from '../../../../../platform/
 import { NullLoggerService } from '../../../../../platform/log/common/log.js';
 import type { ServerNotification } from '../../../../../../../.build/protocol/typescript/index.js';
 import { parseExtensionManifest } from '../../../../services/extensions/common/extensionManifest.js';
-import { ExtensionSettingBinding } from '../../browser/extensionSettingBinding.js';
+import { ExtensionSettingBinding } from '../../../../services/preferences/common/preferencesModels.js';
 
 // Git policy and history cases run against the standalone Rust executable and the
 // shared Git runtime. These units retain the Settings client's public binding contract.

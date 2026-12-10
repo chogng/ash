@@ -1,4 +1,4 @@
-import '../../contrib/preferences/browser/archivedChatsSettings.contribution.js';
+import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import '../../contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../../contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
@@ -178,7 +178,7 @@ test('Sessions modified filtering excludes window defaults, fixed values and lan
 	assert.deepEqual(tree.visibleItems.map(item => item.id), []);
 });
 
-test('Sessions preferences keeps registered settings separate from localized management views', async () => {
+test('Sessions preferences opens preferences and service controls in one localized Settings view', async () => {
 	const unexpectedErrors: unknown[] = [];
 	const previousErrorHandler = errorHandler.getUnexpectedErrorHandler();
 	errorHandler.setUnexpectedErrorHandler(error => unexpectedErrors.push(error));
@@ -201,7 +201,10 @@ test('Sessions preferences keeps registered settings separate from localized man
 	};
 	await import('../../browser/activityBarAccessibility.js');
 	await import('../../contrib/artifact/browser/artifactCanvasEditor.contribution.js');
+	await import('../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js');
+	await import('../../../workbench/contrib/preferences/browser/preferences.contribution.js');
 	await import('../../../workbench/contrib/preferences/browser/preferencesActions.js');
+	await import('../../../workbench/electron-browser/desktop.contribution.js');
 	const [{ SessionsPreferences, ISessionsPreferences }, { testConfigurationService }, { ContextKeyService, IContextKeyService }] = await Promise.all([
 		import('../../contrib/preferences/browser/sessionsPreferences.js'),
 		import('../../../workbench/services/configuration/test/common/testServices.js'),
@@ -227,6 +230,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 		readAdvisorDefault: async () => advisor,
 		saveAdvisorDefault: async (next: typeof advisor) => { advisor = next; advisorWrites.push(next); },
 		listModelCatalog: async () => [{ model, displayName: 'GPT Test' }, { model: otherModel, displayName: 'Claude Test' }],
+		listModels: async () => [{ model, displayName: 'GPT Test' }],
 		setModelPreferences: async () => { },
 		listCustomModelProviders: async () => [],
 		saveCustomModelProvider: async () => { },
@@ -549,10 +553,11 @@ test('Sessions preferences keeps registered settings separate from localized man
 	const memoryNavigation = new MemorySettingsNavigation();
 	services.registerInstance(IMemorySettingsNavigation, memoryNavigation);
 	using memoriesCommand = CommandsRegistry.register(OPEN_MEMORIES_COMMAND_ID, () => memoryNavigation.open(services.get(ICommandService)));
+	const modelMemoryEnabled = { chat: true, code: false };
 	const unusedMemoryOperation = async (): Promise<never> => { throw new Error('Unexpected memory operation'); };
 	services.registerInstance(IMemoriesService, {
 		onDidChange: Event.None,
-		readModelMemoryEnabled: async () => ({ chat: true, code: false }),
+		readModelMemoryEnabled: async () => ({ ...modelMemoryEnabled }),
 		scopes: async () => [],
 		list: async () => ({ memories: [], cursor: undefined }),
 		read: unusedMemoryOperation,
@@ -560,7 +565,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 		update: unusedMemoryOperation,
 		delete: unusedMemoryOperation,
 		setPolicy: unusedMemoryOperation,
-		setModelMemoryEnabled: unusedMemoryOperation,
+		setModelMemoryEnabled: async (namespace, enabled) => { modelMemoryEnabled[namespace] = enabled; },
 		readReference: unusedMemoryOperation,
 	});
 	using accountsChanged = new Emitter<AccountState>();
@@ -623,11 +628,9 @@ test('Sessions preferences keeps registered settings separate from localized man
 	}, async () => { });
 	services.registerInstance(ISessionsPreferences, preferences);
 	using view = new MutableDisposable();
-	const toolbar = window.document.createElement('div');
-	window.document.body.append(toolbar);
 	using viewHost = autorun(reader => {
 		const descriptor = views.activeCustomView.read(reader);
-		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body, toolbar, descriptor.id === 'management') : undefined;
+		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body) : undefined;
 		if (descriptor?.editorInput) preferences.focus();
 	});
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
@@ -649,7 +652,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.equal(languageControl.textContent, '简体中文');
 	assert.equal(restartPrompted, true);
 	await locale.clearLocalePreference();
-	assert.equal(window.document.querySelector('.ash-local-transcription-model-controls'), null, 'General keeps voice settings on their own page');
+	assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'), null, 'General keeps voice settings on their own page');
 	for (const key of ['accessibility.verbosity.sessionsActivityBar', 'accessibility.verbosity.sessionsSettings', 'accessibility.verbosity.executionSettings', 'accessibility.verbosity.resourceEditor']) {
 		assert.equal(window.document.querySelector(`[data-configuration-key="${key}"]`), null, 'General omits per-surface accessibility hint switches');
 		assert.equal(configuration.getValue(key), true, 'accessibility hints stay enabled by default');
@@ -662,10 +665,10 @@ test('Sessions preferences keeps registered settings separate from localized man
 	await configuration.updateValue('accessibility.verbosity.designCanvas', false);
 	const categoryButton = (id: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-category-id="${id}"]`)!;
 	assert.equal(categoryButton('worktree'), null, 'unsupported worktree management is not offered as an empty page');
-	assert.equal(categoryButton('archived-chats'), null);
+	assert.ok(categoryButton('archived-chats'));
 	assert.equal(categoryButton('projects'), null);
 	assert.equal(categoryButton('keyboard-shortcuts'), null);
-	assert.equal(categoryButton('storage'), null);
+	assert.ok(categoryButton('storage'));
 	assert.equal(categoryButton('tab'), null);
 	for (const id of ['appearance', 'desktop-app', 'design', 'dictation', 'general']) {
 		await preferences.open({ section: id });
@@ -696,19 +699,29 @@ test('Sessions preferences keeps registered settings separate from localized man
 	await preferences.open({ section: 'dictation' });
 	assert.equal(categoryButton('dictation').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('dictation').textContent, 'Voice');
-	assert.equal(window.document.querySelector('.ash-local-transcription-model-controls'), null);
+	assert.ok(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'));
+	assert.equal(window.document.querySelectorAll('[data-settings-item-id="dictation.backend"]').length, 1);
 	await preferences.open({ section: 'unavailable' });
 	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
-	await preferences.openManagement('hooks');
+	const unifiedPage = settingsPage();
+	await commands.executeCommand('sessions.manage.hooks');
+	assert.equal(settingsPage(), unifiedPage, 'the Hooks command navigates inside the open Settings page');
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Coding');
 	assert.equal(categoryButton('hooks').querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'hook');
-	assert.equal(window.document.querySelectorAll('.ash-sessions-settings [data-hook-event]').length, 33);
+	assert.equal(window.document.querySelectorAll('.ash-sessions-settings [data-settings-tree-group-id^="sessions.hooks."]:not([data-settings-tree-group-id="sessions.hooks.group"])').length, 33);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.match(window.document.querySelector('[data-hook-event="preToolUse"]')?.textContent ?? '', /user:hook:fixture/u);
-	assert.deepEqual([...window.document.querySelectorAll('.ash-hooks-header [role="tab"]')].map(tab => tab.textContent),
+	assert.match(window.document.querySelector('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]')?.textContent ?? '', /user:hook:fixture/u);
+	assert.deepEqual([...window.document.querySelectorAll('.ash-sessions-settings [role="tablist"][aria-label="Configuration scope"] [role="tab"]')].map(tab => tab.textContent),
 		['Global', 'First Code project', 'Second Code project']);
-	await preferences.openManagement('git');
+	await preferences.open({ section: 'general' });
+	const sessionsWindow = IsSessionsWindowContext.bindTo(contextKeys);
+	sessionsWindow.set(true);
+	await commands.executeCommand('aiCustomization.openManagementEditor');
+	sessionsWindow.reset();
+	assert.equal(settingsPage(), unifiedPage);
+	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
+	await preferences.open({ section: 'git' });
 	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
 	const instructionField = (label: string) => {
 		const field = window.document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
@@ -719,6 +732,8 @@ test('Sessions preferences keeps registered settings separate from localized man
 		field.value = value;
 		field.dispatchEvent(new window.Event('change', { bubbles: true }));
 	};
+	assert.ok(window.document.querySelector('[data-settings-item-id="sessions.codeReview.delivery"]'));
+	assert.equal(settingsPage(), unifiedPage);
 	const savedCommit = 'Start with a verb.\nExplain the reason.';
 	const savedPullRequest = 'Include the test results.\nKeep the title short.';
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -738,7 +753,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), savedPullRequest);
 	await preferences.close();
 	assert.equal(settingsPage(), null);
-	await preferences.openManagement('git');
+	await preferences.open({ section: 'git' });
 	const commitInstructions = instructionField('Commit instructions');
 	const pullRequestInstructions = instructionField('Pull request instructions');
 	const validationMessage = (field: HTMLTextAreaElement) => {
@@ -777,6 +792,8 @@ test('Sessions preferences keeps registered settings separate from localized man
 	categoryButton('general').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
 	assert.ok(window.document.activeElement?.hasAttribute('data-settings-category-id'));
 	window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+	assert.equal(window.document.activeElement, categoryButton('models'));
+	window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 	assert.equal(window.document.activeElement, categoryButton('general'));
 	await preferences.open({ section: 'general' });
 	const openCopyMenu = (category = 'Design', copyLabel = 'Copy Setting as JSON') => {
@@ -807,7 +824,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.equal(cancelledMenu.menu.isConnected, false);
 	assert.equal(window.document.activeElement, cancelledMenu.control);
 	assert.equal([...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Tools'), false);
-	await preferences.openManagement('chat-usage');
+	await preferences.open({ section: 'chat-usage' });
 	assert.equal(categoryButton('account').getAttribute('aria-current'), 'page', 'old Usage links open Account');
 	assert.equal([...window.document.querySelectorAll('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Usage' || button.textContent === 'Customize'), false);
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -818,9 +835,12 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.equal(window.document.querySelector('[data-settings-item-id="chat.usage"]'), null);
 	const accountRows = window.document.querySelectorAll('[data-settings-item-id^="sessions.account."]');
 	assert.equal(accountRows.length, 4);
-	assert.equal(window.document.querySelectorAll('[data-settings-tree-group-id^="sessions.account."]').length, 4);
-	assert.match(subscription?.closest('section')?.textContent ?? '', /ChatGPT Subscription/u);
-	assert.match(accountRows[2].closest('section')?.textContent ?? '', /Kimi Desktop/u);
+	await preferences.open({ query: '@id:sessions.account.chatgpt-subscription' });
+	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 1);
+	assert.equal(window.document.querySelector('[data-settings-tree-item-id="sessions.account.chatgpt-subscription"]'), subscription);
+	await preferences.open({ section: 'account' });
+	assert.match(subscription?.textContent ?? '', /ChatGPT Subscription/u);
+	assert.match(accountRows[2].textContent ?? '', /Kimi Desktop/u);
 	assert.match(accountRows[2].textContent ?? '', /Subscription quota · Not reported/u);
 	assert.match(accountRows[0].textContent ?? '', /test@example.invalid/u);
 	assert.match(accountRows[1].textContent ?? '', /Kimi test account/u);
@@ -828,7 +848,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.match(accountRows[1].textContent ?? '', /40% remaining \(60% used\)/u);
 	assert.doesNotMatch(accountRows[0].textContent ?? '', /40% remaining/u);
 	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.accounts"]'), null, 'connected accounts have no top-level action block');
-	const connectionButton = (provider: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-tree-group-id="sessions.account.${provider}.group"] button`)!;
+	const connectionButton = (provider: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-tree-item-id="sessions.account.${provider}"] button`)!;
 	assert.equal(connectionButton('kimi-desktop'), null, 'external client accounts remain read-only');
 	const connectedState = accountState;
 	const disconnectDone = new DeferredPromise<void>();
@@ -898,15 +918,26 @@ test('Sessions preferences keeps registered settings separate from localized man
 	accountState = { revision: 2n, accounts: [accountState.accounts[0]] };
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(window.document.querySelectorAll('[data-settings-tree-group-id^="sessions.account."]').length, 4, 'disconnected providers retain a Connect entry');
-	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]')?.textContent, '', 'disconnected providers have no status copy');
+	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 4, 'disconnected providers retain a Connect entry');
+	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"] [role="status"]')?.textContent, '', 'disconnected providers have no status copy');
 	assert.doesNotMatch(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]')?.textContent ?? '', /40% remaining/u);
-	assert.equal(window.document.querySelector('[data-settings-tree-group-id="sessions.account.kimi-subscription.group"] button')?.textContent, 'Connect');
+	assert.equal(window.document.querySelector('[data-settings-tree-item-id="sessions.account.kimi-subscription"] button')?.textContent, 'Connect');
 	accountState = initialAccounts;
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	await preferences.open({ section: 'design' });
-	assert.equal(categoryButton('models'), null);
+	const pageBeforeModelCommand = settingsPage();
+	await commands.executeCommand('workbench.action.chat.manage', '@provider:openai');
+	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page');
+	assert.equal(settingsPage(), pageBeforeModelCommand);
+	const catalogSearch = settingsPage()!.querySelector<HTMLInputElement>('.ash-chat-models-catalog [role="combobox"]');
+	assert.ok(catalogSearch);
+	assert.equal(catalogSearch.value, '@provider:openai');
+	assert.equal(window.document.activeElement, catalogSearch);
+	await assert.rejects(preferences.open({ section: 'general', sectionQuery: '' }), /does not provide its own search/u);
+	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page');
+	await preferences.open({ section: 'design' });
+	assert.equal(settingsPage()!.querySelector('.ash-chat-models-catalog'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id^="sessions.account."]'), null);
 	const designButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === 'Design');
 	assert.ok(designButton);
@@ -925,11 +956,11 @@ test('Sessions preferences keeps registered settings separate from localized man
 	await pointerSaved;
 	assert.equal(configuration.getValue('sessions.design.usePointerCursor'), false);
 	assert.ok(window.document.querySelector('[data-configuration-key="accessibility.verbosity.designCanvas"]'));
-	await preferences.openManagement('dictation');
-	assert.ok(window.document.querySelector('.ash-local-transcription-model-controls'));
+	await preferences.open({ section: 'dictation' });
+	assert.ok(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'));
 	await configuration.updateValue('dictation.backend', 'cloud');
 	assert.ok(window.document.querySelector('[data-configuration-key="dictation.cloudProvider"]'));
-	assert.equal(window.document.querySelector('.ash-local-transcription-model-controls'), null);
+	assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'), null);
 	await preferences.open({ section: 'design' });
 	const modelSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]')!;
 
@@ -961,7 +992,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	modelSearch.value = '';
 	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
 	assert.equal(window.document.querySelectorAll('input[type="search"]').length, 1);
-	await preferences.openManagement('agents');
+	await preferences.open({ section: 'agents' });
 	const agentsButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === 'Agents');
 	assert.ok(agentsButton);
 	agentsButton.click();
@@ -970,7 +1001,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.equal(window.document.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] [role="switch"]'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id="codebase"]'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id="languageServers.enabled"]'), null);
-	await preferences.openManagement('code-intelligence');
+	await preferences.open({ section: 'code-intelligence' });
 	await new Promise(resolve => setImmediate(resolve));
 	const codebase = window.document.querySelector<HTMLElement>('[data-settings-item-id="codebase"]')!;
 	const grep = codebase.querySelector<HTMLInputElement>('[role="switch"][aria-label="Index repositories for instant Grep"]')!;
@@ -1009,7 +1040,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	const codeIntelligencePage = codebase.closest('.ash-sessions-settings-page')!;
 	assert.doesNotMatch(codeIntelligencePage.textContent ?? '', /Open Code Intelligence settings|Open the settings editor/u);
 	assert.ok(![...codeIntelligencePage.querySelectorAll('button')].some(button => button.textContent === 'Language servers'));
-	const lspSection = codeIntelligencePage.querySelector('[data-settings-item-id="languageServers.enabled"]')!;
+	const lspSection = codeIntelligencePage.querySelector('[data-settings-tree-group-id="languageServers.enabled.settings"]')!;
 	const enableLsps = lspSection.querySelector<HTMLInputElement>('[role="switch"][aria-label="Enable LSPs"]')!;
 	const enableWorktreeLsps = lspSection.querySelector<HTMLInputElement>('[role="switch"][aria-label="Enable LSPs for Worktrees"]')!;
 	assert.equal(enableLsps.checked, true);
@@ -1031,14 +1062,14 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.equal(enableLsps.checked, true);
 	assert.equal(enableWorktreeLsps.checked, true);
 	assert.equal(enableWorktreeLsps.disabled, false);
-	await preferences.openManagement('agents');
+	await preferences.open({ section: 'agents' });
 	await Promise.resolve();
 	const titleSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadTitle"] button[aria-haspopup="menu"]');
 	assert.ok(titleSelector);
 	assert.equal(titleSelector.textContent?.trim(), 'Automatic');
 	const recapSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadRecap"] button[aria-haspopup="menu"]');
 	assert.equal(recapSelector?.textContent?.trim(), 'Automatic');
-	await preferences.openManagement('code-review');
+	await preferences.open({ section: 'code-review' });
 	await Promise.resolve();
 	const reviewSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.codeReview"] button[aria-haspopup="menu"]')!;
 	assert.equal(reviewSelector.textContent?.trim(), 'Claude Test');
@@ -1048,7 +1079,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	await new Promise(resolve => setImmediate(resolve));
 	assert.deepEqual(modelWrites.filter(update => 'codeReviewModel' in update), [{ codeReviewModel: null }]);
 	assert.equal(reviewSelector.textContent?.trim(), 'Follow Current Model');
-	await preferences.openManagement('agents');
+	await preferences.open({ section: 'agents' });
 	await new Promise(resolve => setImmediate(resolve));
 	const advisorSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.advisor"] button[aria-haspopup="menu"]');
 	assert.ok(advisorSelector);
@@ -1097,12 +1128,12 @@ test('Sessions preferences keeps registered settings separate from localized man
 		assert.equal(window.document.activeElement, reopenedMenu.control);
 		await preferences.open({ section: 'general' });
 		assert.equal(window.document.querySelector('[data-configuration-key="workbench.locale"] [role="combobox"]')?.getAttribute('aria-label'), '界面语言');
-		await preferences.openManagement('code-intelligence');
+		await preferences.open({ section: 'code-intelligence' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="codebase"] input[aria-label="重排序模型"]')?.value, 'local/rank');
 		await Promise.resolve();
-		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="languageServers.enabled"] [role="switch"][aria-label="启用语言服务器"]')?.checked, true);
-		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="languageServers.enabled"] [role="switch"][aria-label="为 Worktree 启用语言服务器"]')?.checked, true);
+		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-tree-item-id="languageServers.enabled"] [role="switch"][aria-label="启用语言服务器"]')?.checked, true);
+		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-tree-item-id="languageServers.worktreesEnabled"] [role="switch"][aria-label="为 Worktree 启用语言服务器"]')?.checked, true);
 		await preferences.open({ section: 'dictation' });
 		assert.equal(categoryButton('dictation').textContent, '语音');
 		assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation"]'), null);
@@ -1111,7 +1142,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.model"] [role="combobox"]')?.getAttribute('aria-label'), '语音模型');
 		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.showButton"][role="switch"]')?.getAttribute('aria-label'), '显示语音对话按钮');
 		assert.ok(window.document.querySelector('[data-configuration-key="dictation.backend"]'));
-		await preferences.openManagement('dictation');
+		await preferences.open({ section: 'dictation' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		const microphone = window.document.querySelector<HTMLButtonElement>('[data-settings-item-id="dictation.inputDevice"] [role="combobox"]')!;
 		assert.equal(microphone.getAttribute('aria-label'), '麦克风');
@@ -1136,9 +1167,9 @@ test('Sessions preferences keeps registered settings separate from localized man
 		await preferences.open({ section: 'desktop-app' });
 		assert.equal(categoryButton('desktop-app').textContent, '桌面应用');
 		assert.equal(storageReads, 0, 'viewing Desktop App does not measure storage');
-		await preferences.openManagement('storage');
+		await preferences.open({ section: 'storage' });
 		await new Promise(resolve => setTimeout(resolve, 0));
-		const storagePanel = window.document.querySelector<HTMLElement>('[data-settings-item-id="storage.section"]')!;
+		const storagePanel = window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="storage.section.settings"]')!;
 		assert.equal(categoryButton('storage').textContent, '设备存储');
 		assert.equal(storageReads, 1);
 		const breakdown = storagePanel.querySelector('.ash-settings-section-breakdown')!;
@@ -1148,8 +1179,8 @@ test('Sessions preferences keeps registered settings separate from localized man
 		assert.deepEqual([...storagePanel.querySelectorAll('.ash-settings-breakdown-legend > li')].map(row => row.textContent), [
 			`工作树 · ${kb(1_000)}`, `会话数据 · ${kb(2_000)}`, `其他 Ash 资料 · ${kb(3_000)}`, `桌面应用数据 · ${kb(4_000)}`,
 		]);
-		await preferences.openManagement('desktop-app');
-		await preferences.openManagement('storage');
+		await preferences.open({ section: 'desktop-app' });
+		await preferences.open({ section: 'storage' });
 		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
 		assert.equal(storageReads, 1, 'returning to storage shows the previous measurement');
 		const refresh = [...storagePanel.querySelectorAll('button')].find(button => button.textContent === '刷新')!;
@@ -1221,22 +1252,26 @@ test('Sessions preferences keeps registered settings separate from localized man
 		assert.equal(worktreePreferences.keepCount, 9);
 		assert.equal(worktreePanel.querySelector('.ash-sessions-management-list'), null);
 		assert.doesNotMatch(worktreePanel.textContent ?? '', /archived-checkout/u);
-		await preferences.openManagement('storage');
+		await preferences.open({ section: 'storage' });
 		management.querySelector<HTMLButtonElement>('button[aria-label="管理已归档聊天"]')!.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(categoryButton('archived-chats').textContent, '已归档聊天');
 		assert.equal(categoryButton('archived-chats').getAttribute('aria-current'), 'page');
 		assert.equal(window.document.activeElement?.textContent, '已归档聊天');
 		assert.equal(window.document.querySelector('[role="combobox"][aria-label="对话类型"]')?.textContent, 'Chat');
-		await preferences.openManagement('memory');
+		await preferences.open({ section: 'memory' });
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const memory = window.document.querySelector('.ash-sessions-settings-page .ash-memories')!;
 		assert.ok(memory.querySelector('.ash-settings-card > .ash-settings-field-row > button[aria-label="管理指令"]'));
 		assert.ok(memory.querySelector('.ash-settings-card > .ash-settings-field-row > button[aria-label="管理 AGENTS.md"]'));
 		assert.ok(memory.querySelector('.ash-settings-field-row .ash-select-box-field [role="combobox"][aria-label="对话上下文"]'));
-		assert.equal(memory.querySelector('input[aria-label="聊天记忆"]')?.getAttribute('aria-checked'), 'true');
-		assert.equal(memory.querySelector('input[aria-label="代码记忆"]')?.getAttribute('aria-checked'), 'false');
+		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="memory.chat.enabled"] input[aria-label="聊天记忆"]')?.getAttribute('aria-checked'), 'true');
+		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="memory.code.enabled"] input[aria-label="代码记忆"]')?.getAttribute('aria-checked'), 'false');
+		settingsPage()?.querySelector<HTMLInputElement>('[data-settings-tree-item-id="memory.code.enabled"] input')!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.deepEqual(modelMemoryEnabled, { chat: true, code: true });
+		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="memory.code.enabled"] input')?.getAttribute('aria-checked'), 'true');
 		assert.equal(memory.querySelector('input[role="switch"][aria-label="使用已保存的记忆"]')?.getAttribute('aria-checked'), 'false');
 		const manage = memory.querySelector<HTMLButtonElement>('button[aria-label="管理已保存的记忆"]')!;
 		assert.equal(manage.textContent, '管理');
@@ -1246,7 +1281,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 		assert.equal(manage.getAttribute('aria-expanded'), 'true');
 		const manager = window.document.getElementById(manage.getAttribute('aria-controls')!)!;
 		assert.match(manager.textContent ?? '', /主题.*选择记忆范围/u);
-		await preferences.openManagement('account');
+		await preferences.open({ section: 'account' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(categoryButton('account').textContent, '账号');
 		assert.match(window.document.querySelector('[data-settings-item-id^="sessions.account."]')?.textContent ?? '', /剩余 63%.*已用 37%/u);
@@ -1264,13 +1299,42 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.equal(categoryButton('desktop-app').getAttribute('aria-current'), 'page');
 	back();
 	const revealsBeforeRestore = editorReveals;
-	await preferences.openManagement('memory');
+	await preferences.open({ section: 'memory' });
 	assert.ok(settingsPage()?.querySelector('.ash-sessions-settings-page .ash-memories'));
 	assert.equal(window.document.querySelectorAll('.ash-memories').length, 1);
 	assert.equal(editorReveals, revealsBeforeRestore, 'memory management preserves the current document layout');
+	const manageDefaults = settingsPage()!.querySelector<HTMLButtonElement>('button[aria-label="Manage Code conversation defaults"]')!;
+	manageDefaults.focus();
+	manageDefaults.click();
+	await new Promise(resolve => setImmediate(resolve));
+	const defaultsDialog = window.document.querySelector<HTMLDialogElement>('dialog.ash-settings-form-dialog[open]')!;
+	assert.ok(defaultsDialog);
+	assert.equal(defaultsDialog.querySelector('.ash-settings-tree'), null);
+	defaultsDialog.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Personal default model"]')!.click();
+	const modelOption = [...defaultsDialog.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === 'GPT Test');
+	assert.ok(modelOption);
+	modelOption.click();
+	const saveDefaults = [...defaultsDialog.querySelectorAll('button')].find(button => button.textContent === 'Save')!;
+	assert.equal(saveDefaults.disabled, false);
+	[...defaultsDialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel')!.click();
+	const discard = window.document.querySelector<HTMLDialogElement>('.ash-dialog-close-confirmation[open]')!;
+	assert.ok(discard);
+	[...discard.querySelectorAll('button')].find(button => button.textContent === 'Keep editing')!.click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(defaultsDialog.open, true);
+	saveDefaults.click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(defaultsDialog.isConnected, false);
+	assert.equal(window.document.activeElement, manageDefaults);
 	back();
-	await preferences.openManagement('archived-chats');
-	const archivePanel = () => window.document.querySelector<HTMLElement>('[data-settings-item-id="archived-chats.section"]')!;
+	await preferences.open({ section: 'archived-chats' });
+	const archivePanel = () => window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="archived-chats.section.settings"]')!;
+	const archivedChatNode = '[data-settings-tree-item-id="archivedChats.local.archived-chat"]';
+	assert.ok(archivePanel().querySelector(archivedChatNode));
+	await preferences.open({ query: '@id:archivedChats.local.archived-chat' });
+	assert.equal(window.document.querySelectorAll('.ash-sessions-settings-content-tree [data-settings-tree-item-id]').length, 1);
+	assert.ok(window.document.querySelector(archivedChatNode));
+	await preferences.open({ section: 'archived-chats' });
 	const pickArchiveKind = (kind: 'Chat' | 'Code'): void => {
 		archivePanel().querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Conversation type"]')!.click();
 		const option = [...window.document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')].find(item => item.textContent === kind);
@@ -1322,7 +1386,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	}
 	back();
 
-	await preferences.openManagement('environment');
+	await preferences.open({ section: 'environment' });
 	const environmentPage = settingsPage()!;
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="sessions.terminal."]'), null);
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="terminal.integrated."]'), null);
@@ -1354,7 +1418,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.ok(settingsPage(), 'explicit UI remains available with a JSON default');
 	back();
 	beginLogin = async () => ({ type: 'browser', loginId: 'closed-login', authorizationUrl: 'https://example.invalid/auth' });
-	const pendingAccountOpen = preferences.openManagement('account');
+	const pendingAccountOpen = preferences.open({ section: 'account' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -1363,7 +1427,7 @@ test('Sessions preferences keeps registered settings separate from localized man
 	assert.ok(cancelledLogins.includes('closed-login'), 'closing Settings cancels its pending login');
 	const lateStart = new DeferredPromise<AccountLoginChallenge>();
 	beginLogin = () => lateStart.p;
-	const lateAccountOpen = preferences.openManagement('account');
+	const lateAccountOpen = preferences.open({ section: 'account' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	back();

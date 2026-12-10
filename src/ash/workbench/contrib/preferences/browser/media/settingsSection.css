@@ -10,6 +10,14 @@
 	padding: 0;
 }
 
+.ash-settings-section-progress {
+	inline-size: min(100%, 20rem);
+}
+
+.ash-settings-section-progress[hidden] {
+	display: none;
+}
+
 /* A section made of rows inherits the card's edges through those rows. */
 .ash-settings-section:not(
 		.ash-settings-card-section,
@@ -34,10 +42,33 @@
 	display: none;
 }
 
+.ash-settings-card > .ash-settings-section-description {
+	margin: 0;
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
+	color: var(--ash-description-foreground);
+}
+
 .ash-settings-section-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size80);
+}
+
+.ash-settings-section-report {
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-section-report > :first-child {
+	margin-block-start: 0;
+}
+
+.ash-settings-section-report > :last-child {
+	margin-block-end: 0;
+}
+
+.ash-settings-section-report li > :is(h5, p) {
+	margin-block: var(--ash-spacing-size40);
 }
 
 .ash-settings-section-list {
@@ -49,6 +80,22 @@
 .ash-settings-section-list > .ash-settings-field-row {
 	padding-inline: 0;
 	overflow-wrap: anywhere;
+}
+
+/* Service form controls share the same compact field height. */
+.ash-settings-section .ash-settings-field-row > .ash-input-box-field,
+.ash-settings-section
+	.ash-settings-field-row
+	> .ash-select-box-field
+	> .ash-select-box-button {
+	min-block-size: var(--ash-spacing-size280);
+}
+
+.ash-settings-section .ash-settings-field-row > .ash-input-box-field > input {
+	min-block-size: calc(
+		var(--ash-spacing-size280) - 2 * var(--ash-strokeThickness)
+	);
+	padding-block: 0;
 }
 
 .ash-settings-field-row.ash-settings-multiline-field {
@@ -104,6 +151,7 @@
 
 .ash-settings-section > h5 {
 	margin: 0;
+	overflow-wrap: anywhere;
 	font-size: var(--ash-fontSize-body1);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
@@ -225,4 +273,248 @@
 
 .ash-settings-card > .ash-settings-section-actions {
 	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
+}
+
+.ash-settings-records {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-settings-records .ash-settings-section-status {
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-record {
+	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-settings-itemBackground);
+}
+
+.ash-settings-record > summary {
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-record-title {
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-settings-record-description:not([hidden]) {
+	display: block;
+	margin-block-start: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+}
+
+.ash-settings-record-content {
+	padding: 0 var(--ash-spacing-size160) var(--ash-spacing-size160);
+}
+
+.ash-settings-record-content > .ash-settings-section-actions:empty {
+	display: none;
+}
+
+.ash-settings-record-report > :is(p, pre) {
+	margin: var(--ash-spacing-size80) 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-record > summary:focus-visible,
+.ash-settings-record-report > pre:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+
+.ash-settings-field-group {
+	display: flex;
+	min-inline-size: 0;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-settings-field-group[hidden] {
+	display: none;
+}
+
+.ash-settings-field-disclosure > summary {
+	margin-block-end: var(--ash-spacing-size80);
+}
+
+.ash-settings-section-table {
+	inline-size: 100%;
+	table-layout: fixed;
+	border-collapse: collapse;
+}
+
+.ash-settings-section-table :is(th, td) {
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size40);
+	text-align: start;
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-section-table th,
+.ash-settings-section-table small {
+	color: var(--ash-description-foreground);
+}
+
+.ash-settings-section-table small {
+	display: block;
+}
+
+.ash-settings-table-status::before {
+	content: "";
+	display: inline-block;
+	inline-size: var(--ash-spacing-size80);
+	block-size: var(--ash-spacing-size80);
+	margin-inline-end: var(--ash-spacing-size80);
+	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-charts-orange);
+}
+
+.ash-settings-table-status.is-success::before {
+	background: var(--ash-success-foreground);
+}
+
+.ash-settings-card > .ash-settings-field-disclosure {
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+}
+
+.ash-settings-field-disclosure > summary:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-strokeThickness);
+}
+
+.ash-settings-card > .ash-settings-section-status.is-error {
+	color: var(--ash-error-foreground);
+}
+
+.ash-dialog.ash-settings-form-dialog {
+	inline-size: 480px;
+}
+
+.ash-settings-form-dialog .ash-settings-section {
+	padding: 0;
+}
+
+.ash-settings-form-dialog .ash-settings-section > p {
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-form-dialog .ash-settings-section-status:empty,
+.ash-settings-field-group > .ash-settings-section-status:empty {
+	display: none;
+}
+
+.ash-settings-section-heading {
+	display: flex;
+	min-inline-size: 0;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-settings-section-heading > .ash-settings-card-title,
+.ash-settings-section-summary > .ash-settings-card-title {
+	margin: 0;
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-section-summary {
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+	cursor: pointer;
+}
+
+.ash-settings-section-summary > .ash-settings-card-title {
+	display: inline;
+}
+
+.ash-settings-section-summary:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+
+.ash-settings-section-heading
+	+ .ash-settings-card:not(:has(> :not([hidden]):not(:empty))) {
+	display: none;
+}
+
+.ash-settings-section-list-title {
+	margin: var(--ash-spacing-size120) var(--ash-spacing-size160)
+		var(--ash-spacing-size40);
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-settings-card > .ash-settings-section-list > .ash-settings-field-row {
+	padding-inline: var(--ash-spacing-size160);
+}
+
+.ash-settings-section .ash-button[hidden],
+.ash-settings-section .ash-switch[hidden],
+.ash-settings-field-row[hidden],
+.ash-settings-section-list-title[hidden],
+.ash-settings-section-list[hidden] {
+	display: none;
+}
+
+.ash-settings-card > .ash-settings-field-group > .ash-settings-section-actions {
+	padding-inline: var(--ash-spacing-size160);
+}
+
+.ash-settings-section-branch {
+	border: var(--ash-strokeThickness) solid var(--ash-border);
+	border-radius: var(--ash-borderRadius-large);
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+}
+
+.ash-settings-section-branch-header {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size120);
+	min-inline-size: 0;
+}
+
+.ash-settings-section-branch > .ash-settings-section-branch-header {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ash-settings-section-branch-header > .ash-tab-list {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.ash-settings-section-branch-header > .ash-settings-section-description {
+	margin: 0;
+	grid-row: 2;
+	grid-column: 1;
+}
+
+.ash-settings-section-branch-header > .ash-settings-section-actions {
+	grid-column: 2;
+	grid-row: 1;
+	min-inline-size: 0;
+}
+
+.ash-settings-section-branch-header > .ash-button {
+	justify-self: start;
+}
+
+.ash-settings-section-branch-count:not([hidden]) {
+	display: inline-flex;
+	align-items: center;
+}
+
+.ash-settings-section-children:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
 }

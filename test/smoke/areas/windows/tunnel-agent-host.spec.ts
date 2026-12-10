@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { connect, type Socket } from 'node:net';
@@ -81,22 +82,22 @@ test('Tunnel connects a real published Session through an HTTP forward, reconnec
 		await page.locator('.ash-desktop-auxiliarybar:visible').getByRole('treeitem', { name: 'remote-tunnel.txt', exact: true }).dblclick();
 		await new Editor(page.locator('[data-part="editor"]')).waitForEditorContents(text => text === 'Published Tunnel file\n');
 		await commands.runCommand('sessions.action.manageAgentHosts');
-		const hosts = page.getByRole('dialog', { name: 'Remote Environments', exact: true });
-		const host = hosts.getByRole('row').filter({ hasText: endpoint.slice(0, -1) });
+		const hosts = page.getByRole('region', { name: 'Settings', exact: true });
+		const host = hosts.locator('[data-settings-tree-item-id^="sessions.connections."]').filter({ hasText: endpoint.slice(0, -1) });
 		await expect(host).toContainText('Connected');
 		const before = connections;
 		for (const socket of sockets) socket.destroy();
 		await expect.poll(() => connections).toBeGreaterThan(before);
 		await expect(host).toContainText('Connected', { timeout: 30_000 });
-		await hosts.getByRole('button', { name: 'Close', exact: true }).click();
+		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
 		await expect(thread).toHaveAttribute('data-thread-id', threadId!);
 		await expect(row).toBeVisible();
 		await web.close(); web = undefined;
 		await commands.runCommand('sessions.action.manageAgentHosts');
 		await expect(host).toContainText('Host offline', { timeout: 30_000 });
 		await host.getByRole('button', { name: /^Disconnect:/ }).click();
-		await expect(host).toHaveCount(0);
-		await hosts.getByRole('button', { name: 'Close', exact: true }).click();
+		await expect(host.getByRole('button', { name: /^Connect:/ })).toBeVisible();
+		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
 		await expect(row).toHaveCount(0);
 	} catch (error) {
 		console.error('Tunnel forward diagnostics:', { authenticationStatus, connections });

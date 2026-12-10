@@ -609,60 +609,74 @@ exports.activate = async function(context) {
 
 test('Extensions slash commands open their Workbench owners without sending a chat message', async ({ target, application, workbench }) => {
 	const page = workbench.page;
-	if (!await page.locator('.ash-chat-view-pane').isVisible()) {
+	const chat = page.locator('.ash-chat-view-pane');
+	if (!await chat.isVisible()) {
 		await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 	}
-	const input = page.locator('.ash-chat-input-editor .stanza-editor-input');
-	const editor = new Editor(page.locator('.ash-chat-input-editor'));
-	for (const [command, selector] of [['/extensions rust tools', '[data-view-id="ash.extensions.view"] .ash-extensions'], ['/plugins', '[data-view-id="ash.extensions.plugins"] .ash-extensions'], ...(target.appServerMode === 'required' ? [['/skills', '[data-view-id="ash.extensions.skills"]']] : []), ['/lsp rust', '.ash-language-server-settings'], ['/extensions', '[data-view-id="ash.extensions.view"] .ash-extensions'], ['/lsp', '.ash-language-server-settings']]) {
+	const input = chat.locator('.ash-chat-input-editor .stanza-editor-input');
+	const editor = new Editor(chat.locator('.ash-chat-input-editor'));
+	const extensions = page.getByRole('tabpanel', { name: 'Extensions', exact: true });
+	const lsp = page.locator('[data-settings-item-id="language-servers.configuration"]');
+	const destinations = [
+		{ command: '/extensions rust tools', view: extensions },
+		{ command: '/plugins', view: extensions.locator('[data-view-id="ash.extensions.plugins"]') },
+		...(target.appServerMode === 'required' ? [{ command: '/skills', view: extensions.locator('[data-view-id="ash.extensions.skills"]') }] : []),
+		{ command: '/lsp rust', view: lsp },
+		{ command: '/extensions', view: extensions },
+		{ command: '/lsp', view: lsp },
+	];
+	for (const { command, view } of destinations) {
 		await input.focus();
 		await page.keyboard.press('ControlOrMeta+A');
 		await page.keyboard.insertText(command);
 		await page.keyboard.press('Escape');
-		await expect(page.locator('[data-action-id="ash.chat.input.send"] button')).toBeEnabled();
+		await expect(chat.locator('[data-action-id="ash.chat.input.send"] button')).toBeEnabled();
 		await page.keyboard.press('Enter');
-		await expect(page.locator(selector)).toBeVisible();
+		await expect(view).toBeVisible();
 		if (command === '/skills') { await expect(page.locator('.ash-settings-editor')).toHaveCount(0); }
 		if (command === '/plugins') {
-			await expect(page.locator(selector).getByRole('searchbox', { name: 'Search installed extensions', exact: true })).toBeFocused();
-			await expect(page.locator(selector).getByRole('listbox', { name: 'Installed Extensions', exact: true })).toBeAttached();
+			await expect(extensions.getByRole('searchbox', { name: 'Search extensions', exact: true })).toBeFocused();
+			await expect(extensions.getByRole('listbox', { name: 'Plugins', exact: true })).toBeAttached();
 		}
-		if (command === '/extensions rust tools') { await expect(page.locator(selector).getByLabel('Search Extensions', { exact: true })).toHaveValue('rust tools'); }
-		if (command === '/extensions') { await expect(page.locator(selector).getByLabel('Search Extensions', { exact: true })).toHaveValue(''); }
+		if (command === '/extensions rust tools' || command === '/extensions') {
+			await expect(extensions.getByRole('searchbox', { name: 'Search extensions', exact: true })).toHaveValue(command === '/extensions' ? '' : 'rust tools');
+		}
 		if (command.startsWith('/lsp')) {
 			await expect(page.locator('.ash-settings-editor')).toBeVisible();
 			await expect(page.locator('[data-settings-container]')).toHaveAttribute('data-active-settings-category', 'editor-language');
 			await expect(page.getByRole('tab', { name: 'Language servers', exact: true })).toHaveCount(0);
 			if (command === '/lsp rust') {
-				await expect(page.locator(selector).getByLabel('Language ID', { exact: true })).toHaveValue('rust');
+				await expect(lsp.getByRole('textbox', { name: 'Language ID', exact: true })).toHaveValue('rust');
 				await page.locator('.ash-modal-editor-close').click();
 			}
 		}
 		// Opening a command surface can finish after it first becomes visible.
 		await editor.waitForEditorContents(text => text === '');
 	}
-	await expect(page.locator('.ash-chat-item-userMessage')).toHaveCount(0);
-	const lsp = page.locator('.ash-language-server-settings');
+	await expect(chat.locator('.ash-chat-item-userMessage')).toHaveCount(0);
 	await expect(lsp).toHaveAttribute('aria-busy', 'false');
-	await expect(lsp.getByLabel('Language ID', { exact: true })).toBeEnabled();
-	await lsp.getByLabel('Language ID', { exact: true }).focus();
-	await expect(lsp.getByLabel('Language ID', { exact: true })).toBeFocused();
+	await expect(lsp.getByRole('textbox', { name: 'Language ID', exact: true })).toBeEnabled();
+	await lsp.getByRole('textbox', { name: 'Language ID', exact: true }).focus();
+	await expect(lsp.getByRole('textbox', { name: 'Language ID', exact: true })).toBeFocused();
 	await page.keyboard.press('Alt+F1');
 	const help = page.getByRole('dialog', { name: 'Accessibility Help', exact: true });
 	await expect(help.getByRole('textbox')).toHaveValue(/Language Servers[\s\S]*Logs and startup failures are in Output/);
 	await help.getByRole('button', { name: 'Close', exact: true }).click();
-	await expect(lsp.getByLabel('Language ID', { exact: true })).toBeFocused();
+	await expect(lsp.getByRole('textbox', { name: 'Language ID', exact: true })).toBeFocused();
 	if (target.appServerMode === 'required') {
 		await expect(lsp).toHaveAttribute('aria-busy', 'false');
-		await lsp.getByLabel('Server ID', { exact: true }).fill('rust-analyzer');
-		await lsp.getByLabel('Server ID', { exact: true }).press('Tab');
-		await lsp.getByLabel('Enable server', { exact: true }).uncheck();
+		await lsp.getByRole('textbox', { name: 'Server ID', exact: true }).fill('rust-analyzer');
+		await lsp.getByRole('textbox', { name: 'Server ID', exact: true }).press('Tab');
+		const enableServer = lsp.getByRole('switch', { name: 'Enable server', exact: true });
+		await expect(enableServer).toBeChecked();
+		await enableServer.press('Space');
+		await expect(enableServer).not.toBeChecked();
 		await expect(lsp.getByRole('button', { name: 'Save server configuration', exact: true })).toBeEnabled();
 		await lsp.getByRole('button', { name: 'Save server configuration', exact: true }).click();
 		await expect(lsp.getByRole('combobox', { name: 'Language servers', exact: true })).toContainText('rust-analyzer');
 		await expect(lsp.getByRole('button', { name: 'Use default configuration', exact: true })).toBeEnabled();
 		await lsp.getByRole('button', { name: 'Refresh', exact: true }).click();
-		await expect(lsp.getByLabel('Enable server', { exact: true })).not.toBeChecked();
+		await expect(enableServer).not.toBeChecked();
 		await lsp.getByRole('button', { name: 'Use default configuration', exact: true }).click();
 		await expect(lsp).toHaveAttribute('aria-busy', 'false');
 		await expect(lsp.getByRole('button', { name: 'Use default configuration', exact: true })).toBeDisabled();
@@ -673,22 +687,25 @@ test('Language server Settings replaces the sidebar and saves backend configurat
 	let page = workbench.page;
 	await workbench.quickaccess.runCommand('ash.languageServers.open');
 	let settings = page.locator('.ash-settings-editor');
-	let lsp = settings.locator('.ash-language-server-settings');
+	let lsp = settings.locator('[data-settings-item-id="language-servers.configuration"]');
 	await expect(lsp).toBeVisible();
 	await expect(settings.locator('[data-settings-container]')).toHaveAttribute('data-active-settings-category', 'editor-language');
 	await expect(page.getByRole('tab', { name: 'Language servers', exact: true })).toHaveCount(0);
-	await expect(settings.getByRole('region', { name: /^Language Servers/u })).toBeInViewport();
+	await expect(lsp).toBeInViewport();
 	await expect(lsp).toHaveAttribute('aria-busy', 'false');
 	if (target.appServerMode === 'required') {
 		await expect(lsp.getByRole('status')).not.toContainText('Could not load');
-		await lsp.getByLabel('Server ID', { exact: true }).fill('rust-analyzer');
-		await lsp.getByLabel('Enable server', { exact: true }).uncheck();
+		await lsp.getByRole('textbox', { name: 'Server ID', exact: true }).fill('rust-analyzer');
+		const enableServer = lsp.getByRole('switch', { name: 'Enable server', exact: true });
+		await expect(enableServer).toBeChecked();
+		await enableServer.press('Space');
+		await expect(enableServer).not.toBeChecked();
 		await lsp.getByRole('button', { name: 'Save server configuration', exact: true }).click();
 		await expect(lsp.getByRole('button', { name: 'Use default configuration', exact: true })).toBeEnabled();
 		await expect(lsp.getByRole('combobox', { name: 'Language servers', exact: true })).toContainText('rust-analyzer');
 		await lsp.getByRole('button', { name: 'Refresh', exact: true }).click();
 		await expect(lsp).toHaveAttribute('aria-busy', 'false');
-		await expect(lsp.getByLabel('Enable server', { exact: true })).not.toBeChecked();
+		await expect(enableServer).not.toBeChecked();
 		await lsp.getByRole('button', { name: 'Use default configuration', exact: true }).click();
 		await expect(lsp).toHaveAttribute('aria-busy', 'false');
 		await expect(lsp.getByRole('button', { name: 'Use default configuration', exact: true })).toBeDisabled();
@@ -701,14 +718,14 @@ test('Language server Settings replaces the sidebar and saves backend configurat
 	({ workbench } = await restartWorkbench());
 	page = workbench.page;
 	settings = page.locator('.ash-settings-editor');
-	lsp = settings.locator('.ash-language-server-settings');
+	lsp = settings.locator('[data-settings-item-id="language-servers.configuration"]');
 	await workbench.quickaccess.runCommand('ash.languageServers.open');
-	await expect(settings.getByRole('region', { name: /^语言服务器/u })).toBeInViewport();
+	await expect(lsp).toBeInViewport();
 	await expect(lsp).toHaveAttribute('aria-busy', 'false');
-	await lsp.getByLabel('语言 ID', { exact: true }).fill('python');
+	await lsp.getByRole('textbox', { name: '语言 ID', exact: true }).fill('python');
 	await lsp.getByRole('button', { name: '在 Extensions 中查找语言服务器', exact: true }).click();
 	await expect(settings).toBeHidden();
-	const extensions = page.locator('[data-view-id="ash.extensions.view"] .ash-extensions');
+	const extensions = page.getByRole('tabpanel', { name: '扩展', exact: true });
 	await expect(extensions).toBeVisible();
 	await expect(extensions.getByRole('searchbox', { name: '搜索扩展', exact: true })).toBeFocused();
 });

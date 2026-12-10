@@ -1062,7 +1062,7 @@ test('multiple Agent hosts keep equal backend IDs, model scopes and retained Cod
 		.toBe(true);
 });
 
-test('the grouped environment menu lists saved SSH connections and refreshes after adding one', async ({ page }) => {
+test('the environment picker and Connections settings share saved SSH records', async ({ page }) => {
 	await page.goto('/sessions.html?remoteManagement&locale=zh-CN');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
@@ -1071,17 +1071,16 @@ test('the grouped environment menu lists saved SSH connections and refreshes aft
 	const draft = active.locator('[data-untitled-session-id]');
 	const draftId = await draft.getAttribute('data-untitled-session-id');
 	const environment = active.getByRole('button', { name: '运行位置：此电脑' });
-	const dialog = page.getByRole('dialog', { name: '远程环境' });
+	const connections = page.getByRole('region', { name: '设置', exact: true });
 	await environment.press('ArrowDown');
 	const environmentMenu = page.locator('.ash-sessions-environment-menu');
-	await expect(environmentMenu.locator('.ash-action-widget-header')).toHaveText(['本地', '远程']);
+	await expect(environmentMenu.getByRole('menuitemradio', { name: '此电脑', exact: true })).toHaveAttribute('aria-checked', 'true');
 	await expect(environmentMenu.getByRole('menuitemradio', { name: /build-server/ })).toContainText('未连接');
-	await expect(environmentMenu.locator('.ash-action-view-item-separator')).toHaveCount(1);
+	await expect(environmentMenu.getByRole('separator')).toHaveCount(2);
 	await expect(environmentMenu.getByRole('menuitemradio', { name: /^WSL/ })).toHaveCount(0);
-	await environmentMenu.getByRole('menuitem', { name: '新建远程环境' }).click();
-	const newEnvironment = page.getByRole('dialog', { name: '新建远程环境' });
-	await expect(newEnvironment.getByRole('button', { name: 'Ash 隧道', exact: true })).toBeVisible();
-	await newEnvironment.getByRole('button', { name: 'SSH', exact: true }).click();
+	await environmentMenu.getByRole('menuitem', { name: '远程', exact: true }).press('ArrowRight');
+	await expect(page.getByRole('menuitem', { name: 'Ash 隧道', exact: true })).toBeVisible();
+	await page.getByRole('menuitem', { name: 'SSH', exact: true }).click();
 	const ssh = page.getByRole('dialog', { name: '新建 SSH 连接' });
 	await ssh.getByRole('textbox', { name: '连接名称' }).fill('new-server');
 	await ssh.getByRole('textbox', { name: 'OpenSSH 主机别名' }).fill('new.example');
@@ -1090,13 +1089,11 @@ test('the grouped environment menu lists saved SSH connections and refreshes aft
 	await expect(environmentMenu.getByRole('menuitemradio', { name: /new-server/ })).toContainText('未连接');
 	await expect(environmentMenu.getByRole('menuitem', { name: /管理已连接宿主/ })).toHaveCount(0);
 	await page.keyboard.press('Escape');
-	await expect(dialog).toHaveCount(0);
+	await expect(connections).toHaveCount(0);
 	await expect(environment).toBeFocused();
-	const sidebar = page.locator('.ash-sessions-list:visible');
-	await expect(sidebar.getByRole('button', { name: /管理已连接宿主/ })).toHaveCount(0);
-	await sidebar.getByRole('button', { name: '更多会话操作' }).click();
-	await page.locator('.ash-sessions-list-menu').getByRole('menuitem', { name: /管理已连接宿主/ }).click();
-	await expect(dialog.getByRole('row', { name: /build-server/ })).toContainText('build.example');
+	await new QuickAccess(page).runCommand('sessions.action.manageAgentHosts');
+	await expect(connections.locator('[data-settings-tree-item-id="sessions.connections.ssh.build-server"]')).toContainText('build.example');
+	await expect(connections.locator('[data-settings-tree-item-id="sessions.connections.ssh.new-server"]')).toContainText('new.example');
 	await page.keyboard.press('Escape');
 	await expect(draft).toHaveAttribute('data-untitled-session-id', draftId!);
 	await expect(environment).toBeVisible();
@@ -1112,8 +1109,8 @@ test('saved Tunnel environments survive reload and ask for a fresh authenticated
 	};
 	await openEnvironment();
 	const menu = page.locator('.ash-sessions-environment-menu');
-	await menu.getByRole('menuitem', { name: 'New Remote Environment' }).click();
-	await page.getByRole('dialog', { name: 'New Remote Environment' }).getByRole('button', { name: 'Ash Tunnel' }).click();
+	await menu.getByRole('menuitem', { name: 'Remote', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitem', { name: 'Ash Tunnel', exact: true }).click();
 	const password = page.locator('input[type="password"]:visible');
 	const ticket = 'a'.repeat(64);
 	await password.fill(`http://127.0.0.1:47123/#ash-ticket=${ticket}`);
@@ -1133,6 +1130,16 @@ test('saved Tunnel environments survive reload and ask for a fresh authenticated
 	await expect(password).toHaveValue('');
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('button', { name: 'Run on: This Computer' })).toBeVisible();
+	await new QuickAccess(page).runCommand('sessions.action.manageAgentHosts');
+	const connections = page.getByRole('region', { name: 'Settings', exact: true });
+	const record = connections.locator('[data-settings-tree-item-id="sessions.connections.tunnel.47123"]');
+	await expect(record).toContainText('Host offline');
+	await record.getByRole('button', { name: 'Delete: Ash Tunnel (47123)', exact: true }).click();
+	await page.getByRole('dialog').filter({ hasText: 'Delete saved connection Ash Tunnel (47123)?' }).getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(record).toHaveCount(0);
+	await sessionsSettingsNavigation(connections).getByRole('button', { name: 'Return to App' }).click();
+	await page.getByRole('button', { name: 'Run on: This Computer' }).press('ArrowDown');
+	await expect(saved).toHaveCount(0);
 });
 
 test('the environment menu offers WSL when discovery finds a distribution', async ({ page }) => {

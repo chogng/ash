@@ -12,7 +12,7 @@ import { ConfigurationRegistry } from '../../../../../../platform/configuration/
 import { parseExtensionManifest } from '../../../../../services/extensions/common/extensionManifest.js';
 import { DefaultSettings } from '../../../../../services/preferences/common/preferencesModels.js';
 import { createSettingsLayout, settingsRootNodes } from '../../../../preferences/browser/settingsLayout.js';
-import { SettingsRenderer } from '../../../../preferences/browser/settingsRenderers.js';
+import { SettingsRenderer, ManagementFormRenderer } from '../../../../preferences/browser/settingsTree.js';
 import { SettingsTreeModel } from '../../../../preferences/browser/settingsTreeModels.js';
 import { TOCTree, TOCTreeModel } from '../../../../preferences/browser/tocTree.js';
 import type { ISetting } from '../../../../../services/preferences/common/preferences.js';
@@ -70,7 +70,6 @@ import { IEditorService } from '../../../../../services/editor/common/editorServ
 import { ILanguagePackService } from '../../../../../../platform/languagePacks/common/languagePacks.js';
 import { ILocalizationService } from '../../../../../services/localization/common/localizationService.js';
 import { IAppServerRemoteAgentService } from '../../../../../services/remote/common/appServerRemoteAgentService.js';
-import { managementEditorInput } from '../../../../preferences/browser/managementEditor.js';
 import { CLOSE_EDITOR_COMMAND_ID } from '../../../../../browser/parts/editor/editorCommands.js';
 import { AppServerExtensionManagementService } from '../../../../../services/extensionManagement/browser/appServerExtensionManagementService.js';
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
@@ -124,13 +123,11 @@ import type { AppServerProtocolClient } from '../../../../../../platform/agentHo
 import { ViewContainerModel } from '../../../../../services/views/common/viewContainerModel.js';
 import { IConnectorService, type ConnectorView } from '../../../../../../platform/connectors/common/connectorService.js';
 import { registerSkillActions } from '../../../../chat/browser/promptSyntax/skillActions.js';
-import { LanguageServerSettingsRenderer } from '../../../../preferences/browser/languageServerSettingsRenderer.js';
+import { LanguageServerSettingsModel } from '../../../../language/browser/languageServerSettingsModel.js';
 import { setNlsMessages } from '../../../../../../nls.js';
 import { IAgentExecutionSettingsService, type ExecutionSettings } from '../../../../../../platform/agentHost/common/agentExecutionSettingsService.js';
-import { SandboxSettingsModel } from '../../../../preferences/browser/sandboxSettingsModel.js';
-import { ManagementFormRenderer } from '../../../../preferences/browser/managementFormRenderer.js';
+import { SandboxDefaultsModel, SandboxDiagnosticsModel } from '../../../../preferences/browser/preferences.contribution.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
-import { AgentCapabilitiesSettings } from '../../../../preferences/browser/agentCapabilitiesSettings.js';
 import { SettingsNavigation } from '../../../../preferences/browser/settingsLayout.js';
 import type { IWorkspaceTrustApi } from '../../../../../../platform/workspace/common/workspaceTrust.js';
 
@@ -656,9 +653,10 @@ services.registerInstance(IViewsService, {
 } as unknown as IViewsService);
 disposables.add(registerSkillActions());
 const commands = disposables.add(new CommandService(services));
-const lsp = disposables.add(services.createInstance(LanguageServerSettingsRenderer, document.getElementById('lsp')!));
-document.getElementById('lsp')!.append(lsp.domNode);
-lsp.setInput(managementEditorInput('editor-language'));
+const lspContainer = document.getElementById('lsp')!;
+const lspModel = disposables.add(services.createInstance(LanguageServerSettingsModel));
+const lsp = disposables.add(services.createInstance(ManagementFormRenderer, { container: lspContainer, loadOnMount: true }, lspModel, AccessibleViewProviderId.LanguageServers, AccessibilityVerbositySettingId.LanguageServers));
+lspContainer.append(lsp.renderSection());
 lsp.setVisible(true);
 
 let settingsConfiguration: WorkbenchConfigurationService | undefined;
@@ -825,14 +823,16 @@ window.ashSandboxIntegration = {
 			},
 		});
 		child.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService);
-		const model = disposables.add(child.createInstance(SandboxSettingsModel));
+		const model = disposables.add(child.createInstance(SandboxDefaultsModel));
 		const renderer = disposables.add(child.createInstance(ManagementFormRenderer, host, model, AccessibleViewProviderId.SandboxSettings, AccessibilityVerbositySettingId.SandboxSettings));
 		for (const group of renderer.getNodes()) for (const node of group.children ?? []) {
 			if (node.element.kind === 'item' && 'rendererId' in node.element.value) host.append(renderer.renderItem(node.element.value));
 		}
 		renderer.setVisible(true);
-		const diagnostics = disposables.add(new AgentCapabilitiesSettings(host, { isAvailable: true, onDidChange: Event.None, read: async () => ({ localProcessSandboxConfigured: true, sandboxBackends: ['windows'], directoryGrantsReadable: false, sandboxDiagnostics: [], sandboxPolicy: { profile: ':readOnly', fileSystem: 'readOnly', network: 'denied', hostRead: 'grantedRoots', managedConstraints: true, pathRuleCount: 1 } }) }, child.get(IAppServerRemoteAgentService), { onDidChangeTrust: Event.None } as IWorkspaceTrustApi, { whenReady: Promise.resolve(), translate: (bundle, key, fallback, parameters) => localize({ bundle, key }, fallback, ...Object.values(parameters ?? {})) }, child.get(IAgentExecutionSettingsService)));
-		diagnostics.setView('sandbox');
+		const diagnosticModel = disposables.add(new SandboxDiagnosticsModel({ isAvailable: true, onDidChange: Event.None, read: async () => ({ localProcessSandboxConfigured: true, sandboxBackends: ['windows'], directoryGrantsReadable: false, sandboxDiagnostics: [], sandboxPolicy: { profile: ':readOnly', fileSystem: 'readOnly', network: 'denied', hostRead: 'grantedRoots', managedConstraints: true, pathRuleCount: 1 } }) }, child.get(IAppServerRemoteAgentService), { onDidChangeTrust: Event.None } as IWorkspaceTrustApi, child.get(ILocalizationService), child.get(IAgentExecutionSettingsService)));
+		const diagnostics = disposables.add(child.createInstance(ManagementFormRenderer, { container: host, loadOnMount: true }, diagnosticModel, AccessibleViewProviderId.SandboxSettings, AccessibilityVerbositySettingId.SandboxSettings));
+		host.append(diagnostics.renderSection());
+		diagnostics.setVisible(true);
 	},
 	snapshot: () => ({ revision: sandboxRevision, settings: { ...sandboxDefaults } }),
 	location: () => SettingsNavigation.filter(group => 'categories' in group && group.categories.some(category => category.id === 'sandbox')).map(group => group.id),

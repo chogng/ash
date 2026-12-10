@@ -440,7 +440,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const host = this.groupHosts.get(typeof group === 'number' ? group : group.id);
 		if (!host || this._groups.length === 1) return true;
 		// Layout-only owners can replace this group synchronously in the same turn.
-		if (!this.beforeCloseEditor && host.group.editors.every(editor => !editor.isDirty && !editor.input.closeHandler?.showConfirm())) {
+		if (!this.beforeCloseEditor && host.group.editors.every(editor => !editor.isDirty && !editor.input.closeHandler?.showConfirm()
+			&& !host.group.getEditorPane(editor.input)?.confirmClose)) {
 			this.removeGroupHost(host);
 			return true;
 		}
@@ -1028,6 +1029,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly EditorGroupId[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards): Promise<boolean> {
+		if (pane.confirmClose && !await pane.confirmClose()) return false;
 		if (input.closeHandler?.showConfirm()) {
 			const matches = (other: IResourceEditorInput): boolean => other.editorId === input.editorId && this.uriIdentity.extUri.isEqual(other.resource, input.resource);
 			// A custom resource remains live while any view is retained. Confirm once,

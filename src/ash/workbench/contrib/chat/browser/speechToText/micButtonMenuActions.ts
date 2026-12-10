@@ -6,7 +6,7 @@ import type { ICommandService } from '../../../../../platform/commands/common/co
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import type { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
-import { OpenKeyboardShortcutsCommandId, OpenSettingsCommandId } from '../../../preferences/common/preferences.js';
+import { OpenKeyboardShortcutsCommandId } from '../../../preferences/common/preferences.js';
 import { localize } from '../../../../../nls.js';
 
 export const SELECT_MICROPHONE_COMMAND = 'workbench.action.chat.selectSpeechToTextMicrophone';
@@ -21,7 +21,7 @@ export function getDictationContextMenuActions(commandService: ICommandService, 
 		action('dictation.disable', localize('dictation.disable', 'Disable dictation'), async () => { await commandService.executeCommand('workbench.action.chat.cancelSpeechToText'); await configurationService.updateValue('dictation.enabled', false); }),
 		new Separator(),
 		action(SELECT_MICROPHONE_COMMAND, localize('dictation.selectMicrophone', 'Select microphone'), () => commandService.executeCommand(SELECT_MICROPHONE_COMMAND)),
-		action('dictation.openSettings', localize('dictation.openSettings', 'Dictation settings'), () => commandService.executeCommand(OpenSettingsCommandId, { query: 'dictation' })),
+		action('dictation.openSettings', localize('dictation.openSettings', 'Dictation settings'), () => commandService.executeCommand('workbench.action.openManagement', 'dictation')),
 	];
 }
 

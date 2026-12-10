@@ -1,5 +1,6 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
@@ -24,7 +25,7 @@ class AgentWindowContribution extends Disposable {
 		// Retire the saved sidebar entry; explicit legacy commands now open agent management.
 		this._register(CommandsRegistry.register('sessions.open.teams', async (accessor, source) => {
 			await agentWindow.openEntry(documentEntry, undefined, source === 'restore' ? { source } : undefined);
-			if (source !== 'restore') await accessor.get(ICommandService).executeCommand('sessions.action.openManagement', 'agents');
+			if (source !== 'restore') await accessor.get(ICommandService).executeCommand(OpenSettingsCommandId, { section: 'agents' });
 		}));
 		const chatSidebar = SessionsViewRegistry.getViewContainer(CHAT_WORKSPACE_NAVIGATION_ID)?.id ?? SESSIONS_NAVIGATION_CONTAINER_ID;
 		for (const [id, sidebar, focus] of [

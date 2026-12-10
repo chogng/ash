@@ -1055,7 +1055,7 @@ suite('automations browser component', () => {
 			await page.goto(`/automations.html?hosts=1&locale=${locale}&theme=${theme}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const chinese = locale === 'zh-CN';
-			const hosts = page.getByRole('dialog', { name: chinese ? '远程环境' : 'Remote Environments', exact: true });
+			const hosts = page.getByRole('region', { name: chinese ? '连接' : 'Connections', exact: true });
 			await page.getByRole('button', { name: chinese ? '新建例行任务' : 'New routine', exact: true }).click();
 			const initialForm = page.getByRole('dialog');
 			// An unowned destination is unsafe even when only one Automation provider is available.
@@ -1066,19 +1066,16 @@ suite('automations browser component', () => {
 			const connect = (name: string) => hosts.getByRole('button', { name: chinese ? `连接：${name}` : `Connect: ${name}`, exact: true });
 			await expect(connect('build-a')).toBeVisible();
 			await expect(connect('build-a')).toHaveAccessibleDescription(chinese ? '连接到此已保存的主机。' : 'Connect to this saved host.');
-			const offline = hosts.getByRole('cell', { name: chinese ? '主机离线' : 'Host offline', exact: true }).first();
-			await expect(offline.locator('[data-ash-icon-id="circle"]')).toBeVisible();
-			await expect(offline.locator('[data-ash-icon-id="circle"]')).toHaveAttribute('aria-hidden', 'true');
+			await expect(hosts.getByText(chinese ? '主机离线' : 'Host offline', { exact: true })).toHaveCount(2);
 			for (const name of ['build-a', 'build-b']) {
 				await connect(name).press('Enter');
-				const row = hosts.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(name) }) });
-				const connected = row.getByRole('cell', { name: chinese ? '已连接' : 'Connected', exact: true });
-				await expect(connected.locator('[data-ash-icon-id="check"]')).toBeVisible();
+				const row = hosts.locator(`[data-settings-tree-item-id="sessions.connections.ssh.${name}"]`);
+				await expect(row.getByText(chinese ? '已连接' : 'Connected', { exact: true })).toBeVisible();
 				await expect.poll(() => page.evaluate(() => window.ashAutomations.connectedHosts())).toContain(name);
 				await expect(page.getByRole('article', { name: `Shared review · ${name}`, exact: true })).toBeVisible();
 				await expect(page.getByRole('article', { name: `Shared review · ${name}`, exact: true })).toContainText(name);
 			}
-			await page.keyboard.press('Escape');
+			await hosts.locator('[tabindex="0"]').first().press('Escape');
 			await expect(hosts).toHaveCount(0);
 			await expect(page.getByRole('article', { name: 'Scheduled review · Local host', exact: true })).toBeVisible();
 			const accessible = await page.evaluate(() => window.ashAutomations.help());
@@ -1102,7 +1099,7 @@ suite('automations browser component', () => {
 			await expect(page.getByRole('article', { name: 'Shared review · build-a', exact: true })).toHaveCount(0);
 			await expect(page.getByRole('article', { name: 'Shared review · build-b', exact: true })).toBeVisible();
 			expect(await page.evaluate(() => window.ashAutomations.hostChanges)).toEqual(['open:build-a', 'open:build-b', 'close:build-a']);
-			await page.keyboard.press('Escape');
+			await hosts.locator('[tabindex="0"]').first().press('Escape');
 			await expect(hosts).toHaveCount(0);
 			expect(await page.evaluate(() => window.ashAutomations.errors)).toEqual([]);
 		});

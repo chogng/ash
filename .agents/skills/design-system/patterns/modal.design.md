@@ -178,7 +178,7 @@ Reuse complete component treatments instead of assembling a visual language per 
 
 Use the [modal editor host](../../../../src/ash/workbench/browser/parts/editor/modalEditorPart.ts) for modal editor tasks. The host owns focus and workspace interaction. The feature owns data, drafts, validation, and operations.
 
-Use the [host options](../../../../src/ash/platform/editor/common/editor.ts) to express a preferred modal size. The [Hooks editor](../../../../src/ash/workbench/contrib/chat/browser/aiCustomization/aiCustomizationManagementEditorInput.ts) is retained in the editor, and [remote management](../../../../src/ash/sessions/contrib/providers/remoteAgentHost/browser/remotesWidget.ts) owns its action flow. These implementations provide feature context for the proposed pattern.
+Use the [host options](../../../../src/ash/platform/editor/common/editor.ts) to express a preferred modal size. The [Hooks editor](../../../../src/ash/workbench/contrib/chat/browser/aiCustomization/aiCustomizationManagementEditorInput.ts) is retained in the editor. [Settings form dialogs](../../../../src/ash/workbench/contrib/preferences/browser/settingsTree.ts) handle saving and discarding section forms.
 
 The current [Automations view](../../../../src/ash/sessions/contrib/sessions/browser/views/automationsView.ts) provides feature context, not evidence that the new modal design has shipped. Feature owners still need to validate adoption of the shared contract.
 

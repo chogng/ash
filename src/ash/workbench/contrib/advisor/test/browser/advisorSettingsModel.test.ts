@@ -15,7 +15,7 @@ import { BrowserContextViewService } from '../../../../../platform/contextview/b
 import type { AdvisorConfig, IChatService } from '../../../../services/chat/common/chatService.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { AdvisorSettingsModel } from '../../browser/advisorSettingsModel.js';
-import { ManagementFormRenderer } from '../../../preferences/browser/managementFormRenderer.js';
+import { ManagementFormRenderer } from '../../../preferences/browser/settingsTree.js';
 import { ModelPurpose } from '../../../../../platform/models/common/agentModels.js';
 import type { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 

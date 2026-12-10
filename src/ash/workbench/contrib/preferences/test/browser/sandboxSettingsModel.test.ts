@@ -6,7 +6,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import type { ExecutionSettingsSnapshot, IAgentExecutionSettingsService } from '../../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import type { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
-import { SandboxSettingsModel } from '../../browser/sandboxSettingsModel.js';
+import { SandboxDefaultsModel } from '../../browser/preferences.contribution.js';
 
 const remote = { connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService;
 const snapshot: ExecutionSettingsSnapshot = { revision: 12, settings: { approvalMode: 'auto', commandFileAccess: 'readOnly', commandNetworkAccess: 'denied' } };
@@ -14,7 +14,7 @@ const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 test('Sandbox settings save through the backend revision and preserve approval mode', async () => {
 	let saved: unknown;
-	using model = new SandboxSettingsModel({ onDidChange: Event.None, read: async () => snapshot, configure: async (settings, revision) => { saved = { settings, revision }; } }, remote);
+	using model = new SandboxDefaultsModel({ onDidChange: Event.None, read: async () => snapshot, configure: async (settings, revision) => { saved = { settings, revision }; } }, remote);
 	assert.equal(model.categoryId, 'sandbox');
 	model.setVisible(true); await tick();
 	const network = model.fields.find(field => field.id === 'network')!;
@@ -29,7 +29,7 @@ test('Sandbox settings reject stale drafts and never retry a failed write', asyn
 	using changes = new Emitter<void>();
 	let writes = 0;
 	const execution: IAgentExecutionSettingsService = { onDidChange: changes.event, read: async () => snapshot, configure: async () => { writes++; throw new Error('revision conflict'); } };
-	using model = new SandboxSettingsModel(execution, remote);
+	using model = new SandboxDefaultsModel(execution, remote);
 	model.setVisible(true); await tick();
 	const files = model.fields.find(field => field.id === 'files')!;
 	if (files.kind === 'select') files.setValue('directoryWrite');
@@ -46,7 +46,7 @@ test('Sandbox settings reject stale drafts and never retry a failed write', asyn
 
 test('Sandbox settings ignore a read completed after leaving the page', async () => {
 	const read = new DeferredPromise<ExecutionSettingsSnapshot>();
-	using model = new SandboxSettingsModel({ onDidChange: Event.None, read: () => read.p, configure: async () => { throw new Error('must not write'); } }, remote);
+	using model = new SandboxDefaultsModel({ onDidChange: Event.None, read: () => read.p, configure: async () => { throw new Error('must not write'); } }, remote);
 	model.setVisible(true); model.setVisible(false);
 	await read.complete(snapshot); await tick();
 	const files = model.fields.find(field => field.id === 'files')!;

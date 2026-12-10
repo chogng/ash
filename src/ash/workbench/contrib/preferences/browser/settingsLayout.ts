@@ -137,7 +137,17 @@ export const SettingsNavigation = [
 				label: localize('screenshot.settings.label', 'Screenshot'),
 				description: localize('screenshot.settings.description', 'Capture, annotate and export screen and code images.'),
 				presentation: 'general',
-				groups: [{ id: 'capture', label: localize('screenshot.settings.label', 'Screenshot'), description: '', settings: ['screenshot.globalShortcut', 'chat.appWindowScreenshots.enabled', 'accessibility.verbosity.chatScreenshot', 'snapshot.code.*'] }],
+				groups: [{
+					id: 'capture',
+					label: localize({ bundle: 'ash.settings', key: 'snapshot.screen' }, 'Screen capture'),
+					description: localize({ bundle: 'ash.settings', key: 'snapshot.screenDescription' }, 'Select and annotate screen content, then copy, save, or add it to chat.'),
+					settings: ['screenshot.globalShortcut', 'chat.appWindowScreenshots.enabled', 'accessibility.verbosity.chatScreenshot'],
+				}, {
+					id: 'code',
+					label: localize({ bundle: 'ash.settings', key: 'snapshot.code' }, 'Code images'),
+					description: localize({ bundle: 'ash.settings', key: 'snapshot.codeDescription' }, 'Create an image from selected code. Screen recording permission is not needed.'),
+					settings: ['snapshot.code.*'],
+				}],
 			},
 			{
 				id: 'debugging',
@@ -738,7 +748,7 @@ export const SettingsNavigation = [
 			{
 				id: 'agents',
 				label: localize({ bundle: 'ash.settings', key: 'categories.agents.label' }, 'Agents'),
-				description: '',
+				description: localize({ bundle: 'ash.settings', key: 'categories.agents.description' }, 'Manage custom Agents and choose models for Agent tasks.'),
 				keywords: ['agent profiles', 'custom agents', 'subagents', 'delegation', 'advisor', 'second opinion', 'commit', 'commit message'],
 				presentation: 'general',
 				groups: [

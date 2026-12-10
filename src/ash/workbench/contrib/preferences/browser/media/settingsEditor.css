@@ -88,6 +88,13 @@
 	padding: 32px 40px;
 }
 
+.ash-settings-page[data-active-settings-category="models"]
+	.ash-settings-page-inner {
+	box-sizing: border-box;
+	max-inline-size: 62rem;
+	margin-inline: auto;
+}
+
 .ash-settings-page h3 {
 	margin: 0 0 8px;
 	color: var(--ash-settings-headerForeground);

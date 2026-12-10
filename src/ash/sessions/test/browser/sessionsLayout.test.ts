@@ -901,7 +901,7 @@ suite('sessions browser component', () => {
 			}
 			for (const [section, categories] of [
 				['Basics', ['General', 'Account', 'Appearance', 'Voice']],
-				['Development', ['Agents', 'Design', 'Models', 'Browser']],
+				['Development', ['Agents', 'Design', 'Browser']],
 				['Coding', ['Hooks', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
@@ -909,43 +909,42 @@ suite('sessions browser component', () => {
 					await expect(group.getByRole('button', { name: category, exact: true }).locator('.ash-icon')).toHaveCount(1);
 				}
 			}
+			await expect(navigation.getByRole('button', { name: 'Language Models', exact: true }).locator('.ash-icon')).toHaveCount(1);
 			await expect(navigation.getByRole('button', { name: 'Tab', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Customize', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Voice', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'voice-mode');
 			const hooks = navigation.getByRole('button', { name: 'Hooks', exact: true });
 			await expect(hooks.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
 			await hooks.click();
-			await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
-			const editorHeader = page.locator('[data-part="editor"] .ash-editor-title-toolbar-only');
-			const hooksHeader = editorHeader.locator('.ash-editor-pane-toolbar-host .ash-sessions-settings-hooks-header');
-			const refresh = hooksHeader.getByRole('toolbar', { name: 'Hook actions' }).getByRole('button', { name: 'Refresh', exact: true });
-			const tabs = hooksHeader.getByRole('tablist', { name: 'Configuration scope' });
-			await expect(hooksHeader.locator('.ash-tab-list-navigation')).toBeVisible();
+			const hooksSection = settings.locator('[data-settings-tree-group-id="sessions.hooks.group"]');
+			const events = hooksSection.locator('[data-settings-tree-group-id^="sessions.hooks."]');
+			await expect(events).toHaveCount(33);
+			const refresh = hooksSection.getByRole('button', { name: 'Refresh', exact: true });
+			const tabs = hooksSection.getByRole('tablist', { name: 'Configuration scope' });
+			await expect(hooksSection.locator('.ash-tab-list-navigation')).toBeVisible();
 			const globalHooks = tabs.getByRole('tab', { name: 'Global', exact: true });
 			await expect(globalHooks).toHaveAttribute('aria-selected', 'true');
 			await expect(globalHooks).toHaveAccessibleDescription('Current user configuration, applies across projects');
 			await expect(refresh.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'refresh');
 			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
-			await expect(settings.getByRole('heading', { name: 'Hooks', exact: true })).toHaveCount(0);
+			await expect(settings.getByRole('heading', { name: 'Hooks', exact: true, level: 1 })).toBeVisible();
 			await expect(settings.getByText(/Choose a scope to edit its TOML/)).toHaveCount(0);
 			await expect(settings.getByRole('button', { name: 'Configure Hooks…' })).toHaveCount(0);
-			const headerBounds = (await hooksHeader.boundingBox())!;
+			const tabsBounds = (await globalHooks.boundingBox())!;
 			const refreshBounds = (await refresh.boundingBox())!;
-			const fixedRowHeight = await editorHeader.evaluate(element => getComputedStyle(element).getPropertyValue('--ash-pane-titleHeight').trim());
-			await expect(editorHeader).toHaveCSS('height', fixedRowHeight);
-			const toolbarSlotBounds = (await editorHeader.boundingBox())!;
-			expect(headerBounds).toEqual(toolbarSlotBounds);
-			expect(refreshBounds.x).toBeGreaterThan(headerBounds.x + headerBounds.width / 2);
+			const firstEventBounds = (await events.first().boundingBox())!;
+			expect(tabsBounds.y + tabsBounds.height).toBeLessThanOrEqual(firstEventBounds.y);
+			expect(refreshBounds.x).toBeGreaterThan(tabsBounds.x + tabsBounds.width);
 			await refresh.press('Escape');
 			await expect(settings).toHaveCount(0);
 			await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 			await navigation.getByRole('button', { name: 'General', exact: true }).click();
-			await expect(hooksHeader).toBeEmpty();
+			await expect(hooksSection).toHaveCount(0);
 			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeVisible();
 			await expect(navigation.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page');
 			await expect(navigation.getByRole('button', { name: 'General' })).toHaveCSS('background-color', 'rgb(212, 212, 212)');
-			await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
+			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 			await expect(settings.locator('[data-configuration-key="accessibility.verbosity.sessionsActivityBar"]')).toHaveCount(0);
 			await expect(settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]')).toHaveCount(0);
 			const chatTips = settings.locator('[data-settings-item-id="chat.tips.enabled"]');
@@ -958,14 +957,14 @@ suite('sessions browser component', () => {
 			await navigation.getByRole('button', { name: 'Voice', exact: true }).click();
 			await expect(settings.getByRole('heading', { name: 'Voice', exact: true })).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="dictation.backend"]')).toBeVisible();
-			await expect(settings.locator('.ash-local-transcription-model-controls')).toBeVisible();
+			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toBeVisible();
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
 			await expect(settings.getByRole('heading', { name: 'Appearance' })).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="sessions.layoutStyle"]')).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.location"]')).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'General' }).click();
-			await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
+			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Archived Chats', exact: true })).toBeVisible();
 			await expect(navigation.getByRole('button', { name: 'Worktree', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);

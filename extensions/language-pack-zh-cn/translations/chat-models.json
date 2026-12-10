@@ -323,7 +323,6 @@
     "models.connections.credentialsNotReady": "凭据未就绪",
     "models.connections.configurationRequired": "需要配置",
     "models.connections.selectionHelp": "连接行显示配置文件默认使用的接入，或需要准备的凭据和配置。",
-    "models.connections.signInRequired": "需要登录",
     "models.connections.none": "尚未连接订阅账号。",
     "models.provider.declarations": "自定义模型声明",
     "models.catalog.contextButtonFor": "{0} 的上下文容量",

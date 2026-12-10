@@ -13,7 +13,13 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
-import { ModelProviderSettingsRenderer } from '../../../chat/browser/chatManagement/modelProviderSettingsRenderer.js';
+import { ProviderSettingsModel } from '../../../chat/browser/chatManagement/chatManagement.contribution.js';
+import { ManagementFormRenderer } from '../../browser/settingsTree.js';
+import { IAccessibleViewService, AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
+import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 
 const provider: CustomModelProvider = { id: 'custom-test', name: 'Test gateway', baseUrl: 'https://test.example/v1', apiFormat: 'chatCompletions', order: 1, models: [] };
 const discovered = (id: string): ModelCatalogEntry => ({ model: { provider: provider.id, model: id }, displayName: id, longContext: null, discovered: true });
@@ -41,23 +47,30 @@ function setup(resources: DisposableStore, configuration = provider) {
 		discoverProviderModels: async () => { calls.discovery++; if (source.failDiscovery) { throw new Error('Endpoint unavailable'); } return source.catalog; },
 	};
 	services.registerInstance(ILanguageModelsService, models as ILanguageModelsService);
-	const card = resources.add(services.createInstance(ModelProviderSettingsRenderer, document, configuration, false, false));
-	document.body.append(card.domNode);
-	resources.add(toDisposable(() => card.domNode.remove()));
-	const button = (label: string): HTMLButtonElement => [...card.domNode.querySelectorAll('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label)!;
-	return { card, notifications, enabled, calls, source, button, models };
+	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
+	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
+	services.registerInstance(IConfigurationService, { onDidChangeConfiguration: Event.None } as unknown as IConfigurationService);
+	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	const card = resources.add(services.createInstance(ProviderSettingsModel, configuration, false, false));
+	const renderer = resources.add(services.createInstance(ManagementFormRenderer, { container: document.body }, card, AccessibleViewProviderId.ChatModelConfiguration, AccessibilityVerbositySettingId.ChatModelConfiguration));
+	const element = renderer.renderSection();
+	document.body.append(element);
+	resources.add(toDisposable(() => element.remove()));
+	renderer.setVisible(true);
+	const button = (label: string): HTMLButtonElement => [...element.querySelectorAll('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label)!;
+	return { card, element, notifications, enabled, calls, source, button, models };
 }
 
 test('Provider Test models discovers an empty table once and tests every row without enabling models', async () => {
 	using resources = new DisposableStore();
-	const { card, source, calls, button, enabled, notifications } = setup(resources);
+	const { element, source, calls, button, enabled, notifications } = setup(resources);
 	source.catalog = [discovered('available'), discovered('rejected')];
 	button('Test models').click();
 	await nextTurn();
 	assert.equal(calls.discovery, 1);
 	assert.deepEqual(calls.probes, ['available', 'rejected']);
 	assert.deepEqual([...enabled], []);
-	assert.equal(card.domNode.querySelectorAll('tbody > tr').length, 2);
+	assert.equal(element.querySelectorAll('tbody > tr').length, 2);
 	assert.deepEqual(notifications.model.getNotifications().map(item => [item.severity, item.message]), [[Severity.Warning, 'Test gateway: 1 of 2 models passed.']]);
 	button('Test models').click();
 	await nextTurn();
@@ -67,32 +80,32 @@ test('Provider Test models discovers an empty table once and tests every row wit
 
 test('Provider refresh retains manual mappings, discovery membership and visibility after deleting a declaration', async () => {
 	using resources = new DisposableStore();
-	const { card, source, calls, enabled, button } = setup(resources, { ...provider, models: [{ id: 'available', contextWindow: 1_000_000 }, { id: 'local-alias', contextWindow: 128000, upstreamModel: 'available' }] });
+	const { card, element, source, calls, enabled, button } = setup(resources, { ...provider, models: [{ id: 'available', contextWindow: 1_000_000 }, { id: 'local-alias', contextWindow: 128000, upstreamModel: 'available' }] });
 	source.catalog = [discovered('available')];
 	await card.initialize();
-	card.domNode.querySelector<HTMLInputElement>('input[aria-label="Enable available"]')!.click();
+	element.querySelector<HTMLInputElement>('input[aria-label="Enable available"]')!.click();
 	await nextTurn();
 	assert.equal(enabled.has('available'), true);
 	button('Delete model available').click();
 	await nextTurn();
 	assert.equal(enabled.has('available'), false);
 	assert.deepEqual(calls.writes.at(-1)?.models, [{ id: 'local-alias', contextWindow: 128000, upstreamModel: 'available' }]);
-	card.domNode.querySelector<HTMLInputElement>('input[aria-label="Enable available"]')!.click();
+	element.querySelector<HTMLInputElement>('input[aria-label="Enable available"]')!.click();
 	button('Refresh models').click();
 	await nextTurn();
 	assert.equal(enabled.has('available'), true);
-	assert.match(card.getAccessibleContent(), /local-alias/);
-	const rows = card.domNode.querySelectorAll('tbody > tr').length;
+	assert.match((element.textContent ?? ''), /local-alias/);
+	const rows = element.querySelectorAll('tbody > tr').length;
 	source.failDiscovery = true;
 	button('Refresh models').click();
 	await nextTurn();
-	assert.equal(card.domNode.querySelectorAll('tbody > tr').length, rows);
-	assert.match(card.getAccessibleContent(), /Endpoint unavailable/);
+	assert.equal(element.querySelectorAll('tbody > tr').length, rows);
+	assert.match((element.textContent ?? ''), /Endpoint unavailable/);
 });
 
 test('Provider manual models test without discovery and a failed deletion preserves the declaration', async () => {
 	using resources = new DisposableStore();
-	const { card, calls, source, button } = setup(resources, { ...provider, models: [{ id: 'manual', contextWindow: 128000 }] });
+	const { element, calls, source, button } = setup(resources, { ...provider, models: [{ id: 'manual', contextWindow: 128000 }] });
 	button('Test models').click();
 	await nextTurn();
 	assert.equal(calls.discovery, 0);
@@ -100,24 +113,24 @@ test('Provider manual models test without discovery and a failed deletion preser
 	source.failSave = true;
 	button('Delete model manual').click();
 	await nextTurn();
-	assert.equal(card.domNode.querySelectorAll('tbody > tr').length, 1);
-	assert.match(card.getAccessibleContent(), /manual/);
-	assert.match(card.getAccessibleContent(), /Write rejected/);
+	assert.equal(element.querySelectorAll('tbody > tr').length, 1);
+	assert.match((element.textContent ?? ''), /manual/);
+	assert.match((element.textContent ?? ''), /Write rejected/);
 });
 
 test('Provider empty discovery stays distinct from a failed discovery and permits retry', async () => {
 	using resources = new DisposableStore();
-	const { card, source, calls, button, notifications } = setup(resources);
+	const { element, source, calls, button, notifications } = setup(resources);
 	button('Refresh models').click();
 	await nextTurn();
-	assert.match(card.getAccessibleContent(), /returned no models/);
+	assert.match((element.textContent ?? ''), /returned no models/);
 	assert.equal(notifications.model.getNotifications().length, 0);
 	source.failDiscovery = true;
 	button('Test models').click();
 	await nextTurn();
 	assert.deepEqual(calls.probes, []);
 	assert.equal(button('Test models').disabled, false);
-	assert.match(card.getAccessibleContent(), /Endpoint unavailable/);
+	assert.match((element.textContent ?? ''), /Endpoint unavailable/);
 });
 
 test('Disposing a provider form prevents its pending probe from announcing a late success', async () => {
@@ -134,10 +147,9 @@ test('Disposing a provider form prevents its pending probe from announcing a lat
 	assert.equal(notifications.model.getNotifications().length, 0);
 });
 
-
 test('Provider deletion requires confirmation, reports failures and emits removal only after domain success', async () => {
 	using resources = new DisposableStore();
-	const { card, source, calls, button } = setup(resources);
+	const { card, element, source, calls, button } = setup(resources);
 	let removed = 0;
 	resources.add(card.onDidDelete(() => removed++));
 	button('Delete provider').click();
@@ -149,7 +161,7 @@ test('Provider deletion requires confirmation, reports failures and emits remova
 	button('Delete provider').click();
 	await nextTurn();
 	assert.equal(removed, 0);
-	assert.match(card.getAccessibleContent(), /Removal rejected/);
+	assert.match((element.textContent ?? ''), /Removal rejected/);
 	assert.equal(button('Delete provider').disabled, false);
 	source.failRemove = false;
 	button('Delete provider').click();
@@ -158,15 +170,14 @@ test('Provider deletion requires confirmation, reports failures and emits remova
 	assert.equal(removed, 1);
 });
 
-
 test('Provider deletion waits for a credential save already started by blur', async () => {
 	using resources = new DisposableStore();
-	const { card, source, calls, button, models } = setup(resources);
+	const { element, source, calls, button, models } = setup(resources);
 	source.confirmed = true;
 	const saved = new DeferredPromise<void>();
 	const started = new DeferredPromise<void>();
 	models.setModelProviderApiKey = async () => { await started.complete(); await saved.p; };
-	const key = card.domNode.querySelector<HTMLInputElement>('input[type="password"]')!;
+	const key = element.querySelector<HTMLInputElement>('input[type="password"]')!;
 	key.value = 'test-key';
 	key.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
 	key.dispatchEvent(new browserEnvironment.window.Event('blur'));
@@ -177,4 +188,23 @@ test('Provider deletion waits for a credential save already started by blur', as
 	await saved.complete();
 	await nextTurn();
 	assert.deepEqual(calls.removals, ['custom-test']);
+});
+
+test('Provider tests wait for the shared credential write and leave the key out of the rendered text', async () => {
+	using resources = new DisposableStore();
+	const { element, calls, button, models } = setup(resources, { ...provider, models: [{ id: 'manual', contextWindow: 128000 }] });
+	const save = new DeferredPromise<void>();
+	const started = new DeferredPromise<void>();
+	models.setModelProviderApiKey = async () => { await started.complete(); await save.p; };
+	const key = element.querySelector<HTMLInputElement>('input[type="password"]')!;
+	key.value = 'test-key';
+	key.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
+	button('Test models').click();
+	await started.p;
+	assert.deepEqual(calls.probes, []);
+	assert.doesNotMatch(element.textContent ?? '', /test-key/);
+	await save.complete();
+	await nextTurn();
+	assert.equal(key.value, '••••••••');
+	assert.deepEqual(calls.probes, ['manual']);
 });

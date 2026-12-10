@@ -22,7 +22,7 @@ for (const locale of ['en', 'zh-CN']) {
 		const credential = 'synthetic-development-key';
 		const options = { appServerMode: 'required' as const, userDataDirectory: directory, useInMemorySecretStorage: false, environment: { ...process.env, ASH_DEV_APP_SERVER_RELOAD: '1' } };
 		const expectCompactFields = async (card: Locator): Promise<void> => {
-			const fields = card.locator('.ash-chat-models-control > .ash-input-box-field, .ash-chat-models-control .ash-select-box-button');
+			const fields = card.locator('.ash-settings-card > .ash-settings-field-row > .ash-input-box-field, .ash-settings-card > .ash-settings-field-row .ash-select-box-button');
 			await expect(fields).toHaveCount(4);
 			const heights = await fields.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
 			expect(heights).toEqual([28, 28, 28, 28]);
@@ -35,7 +35,7 @@ for (const locale of ['en', 'zh-CN']) {
 				await workbench.settingsEditor.selectGroup('agents');
 				await workbench.settingsEditor.selectCategory('models');
 				const settings = workbench.settingsEditor.element;
-				await expect(settings.locator('.ash-models-settings-api-row input[type="password"]').first()).toBeEnabled();
+				await expect(settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"]) input[type="password"]').first()).toBeEnabled();
 				await expect(settings.getByRole('status').filter({ hasText: /凭据以未加密形式|Credentials are stored without encryption/ })).toHaveCount(0);
 				await expect(settings.getByRole('button', { name: credentialStorageControl })).toHaveCount(0);
 				return settings;
@@ -43,7 +43,7 @@ for (const locale of ['en', 'zh-CN']) {
 			desktop = await launchElectron(options);
 			const settings = await openModels();
 			await settings.getByRole('button', { name: chinese ? '新增供应商' : 'New provider', exact: true }).click();
-			const card = settings.locator('.ash-chat-models-widget').first();
+			const card = settings.locator('[data-settings-tree-item-id^="models.providers.custom-"]').first();
 			await expectCompactFields(card);
 			const apiFormatName = chinese ? 'API 格式' : 'API format';
 			const format = card.getByRole('combobox', { name: apiFormatName, exact: true });
@@ -71,14 +71,14 @@ for (const locale of ['en', 'zh-CN']) {
 			}
 			await desktop.close();
 			desktop = await launchElectron(options);
-			const restored = (await openModels()).locator('.ash-chat-models-widget').filter({ has: desktop.driver.workbench.page.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true }) }).first();
+			const restored = (await openModels()).locator('[data-settings-tree-item-id^="models.providers.custom-"]').filter({ has: desktop.driver.workbench.page.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true }) }).first();
 			await expect(restored.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true })).toHaveValue('Development fixture');
 			await expect(restored.locator('input[type="password"]')).toHaveValue('••••••••');
 			expect(await readFile(join(profile, 'development-secrets/storage-mode'), 'utf8')).toBe('file');
 			await desktop.driver.workbench.settingsEditor.element.locator('.ash-modal-editor-close').click();
 			const peer = await desktop.driver.workbench.openAgentsWindow('electron');
 			await new QuickAccess(peer).runCommand('workbench.action.chat.manage');
-			const peerCard = peer.locator('.ash-chat-models-widget');
+			const peerCard = peer.locator('[data-settings-tree-item-id^="models.providers.custom-"]');
 			await expect(peerCard.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true })).toHaveValue('Development fixture');
 			await expect(peer.getByRole('dialog').getByRole('button', { name: credentialStorageControl })).toHaveCount(0);
 			await expectCompactFields(peerCard);
@@ -194,20 +194,25 @@ for (const locale of ['en', 'zh-CN']) {
 	});
 }
 
-test('Add Models in the chat picker opens Models settings directly', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
+test('More Models in the IDE chat picker opens Models settings directly', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
 	const page = workbench.page;
 	if (!await page.locator('.ash-chat-view-pane').isVisible()) { await workbench.quickaccess.runCommand('workbench.action.toggleAuxiliaryBar'); }
 	await page.locator('.ash-chat-view-pane .ash-chat-input-model-action').press('ArrowDown');
 	const picker = page.locator('.ash-chat-model-picker');
-	const automatic = picker.getByRole('switch', { name: 'Auto', exact: true });
-	if (await automatic.isChecked()) { await automatic.press('Space'); }
-	await picker.getByRole('menuitem', { name: 'Add Models', exact: true }).click();
+	await picker.getByRole('menuitem', { name: 'More Models', exact: true }).click();
 	await expect(picker).toBeHidden();
 	const settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
 	await expect(settings).toBeVisible();
 	await expect(settings.getByRole('combobox', { name: 'Search models', exact: true })).toBeFocused();
 	await expect(settings.getByRole('button', { name: 'New provider', exact: true })).toBeVisible();
-	await expect(settings.locator('.ash-chat-models-catalog')).toHaveCount(1);
+	const catalog = settings.locator('[data-settings-tree-group-id="models.catalog"]');
+	await expect(catalog).toHaveCount(1);
+	const modelRows = catalog.locator('.ash-models-settings-model-row[data-settings-tree-item-id]');
+	await expect(modelRows.first()).toBeVisible();
+	const firstModelId = await modelRows.first().getAttribute('data-settings-tree-item-id');
+	await settings.getByRole('searchbox', { name: 'Search settings', exact: true }).fill(`@id:${firstModelId}`);
+	await expect(modelRows).toHaveCount(1);
+	await expect(modelRows.first()).toHaveAttribute('data-settings-tree-item-id', firstModelId!);
 	await expect(page.locator('.ash-models-management-editor')).toHaveCount(0);
 });
 
@@ -307,14 +312,14 @@ test('Models Settings offers provider creation with compact fields and keyboard 
 	await search.focus();
 	await search.press('Alt+F1');
 	const searchHelp = page.getByRole('dialog', { name: 'Accessibility Help' });
-	await expect(searchHelp.getByRole('textbox')).toHaveValue(/Enabled models appear first within each provider[\s\S]*Search matches names and IDs/);
+	await expect(searchHelp.getByRole('textbox')).toHaveValue(/enabled models appear first[\s\S]*Search matches names and IDs/);
 	await searchHelp.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(search).toBeFocused();
-	const heading = settings.locator('.ash-settings-tree-group-title:has(.ash-models-settings-provider-title)');
-	await expect(heading).toContainText('API key');
+	const heading = settings.getByRole('heading', { name: /API access/ });
+	await expect(heading).toBeVisible();
 	await add.focus();
 	await add.press('Enter');
-	const card = settings.locator('.ash-chat-models-widget').first();
+	const card = settings.locator('[data-settings-tree-item-id^="models.providers.custom-"]').first();
 	const name = card.getByRole('textbox', { name: 'Provider name', exact: true });
 	await expect(name).toBeFocused();
 	await name.fill('Keyboard gateway');
@@ -378,7 +383,9 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 		await workbench.settingsEditor.selectGroup('agents');
 		await workbench.settingsEditor.selectCategory('models');
-		await expect(settings.locator('.ash-models-settings-model-copy > span')).toContainText(representativeModelNames);
+		const names = settings.locator('.ash-models-settings-model-copy > span');
+		await settings.getByRole('button', { name: 'View all', exact: true }).click();
+		await expect.poll(() => names.allTextContents()).toEqual(expect.arrayContaining(representativeModelNames));
 		const rows = settings.locator('.ash-models-settings-model-row');
 		const enabledRows = rows.filter({ has: page.locator('[role="switch"][aria-checked="true"]') });
 		await expect(enabledRows).toContainText(defaultEnabledModelNames);
@@ -397,7 +404,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await search.fill('no-such-model');
 		await expect(rows).toHaveCount(0);
 		await expect(settings.getByRole('status').filter({ hasText: 'No models found.' })).toBeVisible();
-		await expect(settings.locator('.ash-models-settings-api-row').first()).toBeVisible();
+		await expect(settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"])').first()).toBeVisible();
 		await search.fill('Gemini 3.1 Pro');
 		const gemini = rows.getByRole('switch');
 		await expect(gemini).not.toBeChecked();
@@ -405,11 +412,11 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await gemini.press('Space');
 		await expect(gemini).toBeChecked();
 		await search.fill('');
-		await expect(settings.locator('.ash-models-settings-model-copy > span')).toContainText(representativeModelNames);
-		const builtins = settings.locator('.ash-models-settings-api-row h5');
+		await expect.poll(() => names.allTextContents()).toEqual(expect.arrayContaining(representativeModelNames));
+		const builtins = settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"]) .ash-settings-card-title');
 		await expect(builtins).not.toContainText(['OpenAI-compatible']);
 		await settings.getByRole('button', { name: 'New provider', exact: true }).click();
-		const card = settings.locator('.ash-chat-models-widget').first();
+		const card = settings.locator('[data-settings-tree-item-id^="models.providers.custom-"]').first();
 		await card.getByRole('textbox', { name: 'Provider name', exact: true }).fill('Local test gateway');
 		const url = card.getByRole('textbox', { name: 'Base URL', exact: true });
 		await url.fill(`http://127.0.0.1:${address.port}/v1`);
@@ -423,9 +430,9 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		const testModels = card.getByRole('button', { name: 'Test models', exact: true });
 		await testModels.click();
 		const table = card.getByRole('table', { name: 'Provider models' });
-		const privateRow = table.locator('tr[data-model-id="private-model"]');
-		const rejectedRow = table.locator('tr[data-model-id="rejected-model"]');
-		await expect(privateRow.locator('.ash-chat-models-test-status')).toHaveClass(/passed/);
+		const privateRow = table.locator('tr[data-row-id="private-model"]');
+		const rejectedRow = table.locator('tr[data-row-id="rejected-model"]');
+		await expect(privateRow.locator('.ash-settings-table-status')).toHaveClass(/is-success/);
 		await expect(rejectedRow).toContainText('Model test failed');
 		await expect(card.getByRole('status')).toContainText('1 of 2 models passed');
 		await expect(page.locator('.ash-notification', { hasText: '1 of 2 models passed' })).toBeVisible();
@@ -437,7 +444,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 			await themeSearch.fill(theme);
 			await themeSearch.press('Enter');
 			await expect(page.locator('#app')).toHaveAttribute('data-color-theme', id);
-			const statusStyles = await table.locator('.ash-chat-models-test-status').evaluateAll(elements => elements.map(element => {
+			const statusStyles = await table.locator('.ash-settings-table-status').evaluateAll(elements => elements.map(element => {
 				const dot = getComputedStyle(element, '::before');
 				return { color: dot.backgroundColor, border: dot.borderStyle, width: parseFloat(dot.width) };
 			}));
@@ -480,7 +487,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await card.getByRole('textbox', { name: 'Upstream Model ID (optional)', exact: true }).fill('private-model');
 		await card.getByRole('spinbutton', { name: 'Context window (tokens)', exact: true }).fill('128000');
 		await card.getByRole('button', { name: 'Save model', exact: true }).click();
-		const manualRow = table.locator('tr[data-model-id="manual-model"]');
+		const manualRow = table.locator('tr[data-row-id="manual-model"]');
 		await expect(manualRow).toContainText('128,000 tokens');
 		await expect(manualRow.getByRole('switch')).not.toBeChecked();
 		const beforeMappedTest = requests.length;
@@ -503,6 +510,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await search.fill('');
 		await expect(card.getByRole('textbox', { name: 'Provider name', exact: true })).toHaveValue('Local test gateway');
 		await expect(key).toHaveValue('••••••••');
+		await card.getByText('Custom model declarations', { exact: true }).click();
 		await expect(enabled).toBeChecked();
 		await expect(privateRow).toContainText('1,000,000 tokens');
 		await expect(manualRow).toContainText('128,000 tokens');
@@ -779,7 +787,7 @@ for (const host of ['Workbench', 'Sessions']) {
 			await new QuickAccess(page).runCommand('workbench.action.chat.manage');
 			const settings = page.getByRole(host === 'Workbench' ? 'dialog' : 'region', { name: host === 'Workbench' ? 'Ash Settings' : 'Settings', exact: true });
 			await settings.getByRole('button', { name: 'New provider', exact: true }).click();
-			const card = settings.locator('.ash-chat-models-widget').first();
+			const card = settings.locator('[data-settings-tree-item-id^="models.providers.custom-"]').first();
 			await card.getByRole('textbox', { name: 'Provider name', exact: true }).fill('Managed fixture');
 			const url = card.getByRole('textbox', { name: 'Base URL', exact: true });
 			await url.fill(`http://127.0.0.1:${address.port}/v1`); await url.press('Tab');

@@ -5,6 +5,7 @@ import type { DictationBackend } from '../../../../platform/dictation/common/dic
 import { DEFAULT_LOCAL_TRANSCRIPTION_MODEL } from '../../../../platform/localTranscription/common/localTranscription.js';
 
 export const MANAGE_CHAT_COMMAND_ID = 'workbench.action.chat.manage';
+export const MODELS_SETTINGS_SECTION = 'models';
 
 export enum ChatConfiguration {
 	AppWindowScreenshotsEnabled = 'chat.appWindowScreenshots.enabled',

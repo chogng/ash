@@ -5,7 +5,6 @@ import type { ObjectTreeElement } from '../../../../base/browser/ui/tree/objectT
 import { TreeFindMatchType, TreeFindMode } from '../../../../base/browser/ui/tree/tree.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import type { ISetting } from '../../../services/preferences/common/preferences.js';
 import { SettingsNavigation, type SettingsCategoryDescriptor, type SettingsCategoryGroupDescriptor, type SettingsNavigationDescriptor } from './settingsLayout.js';
 import type { SettingsTreeModel } from './settingsTreeModels.js';
 
@@ -25,7 +24,10 @@ export interface TOCTreeOptions {
 
 /** Projects the product hierarchy and contributed layout groups into Settings TOC entries. */
 export class TOCTreeModel {
-	constructor(private readonly content: SettingsTreeModel<ISetting>, private readonly navigation: () => readonly SettingsNavigationDescriptor[] = () => SettingsNavigation) { }
+	constructor(
+		private readonly content: Pick<SettingsTreeModel<unknown>, 'isSearching' | 'getNode' | 'countVisibleItems'>,
+		private readonly navigation: () => readonly SettingsNavigationDescriptor[] = () => SettingsNavigation,
+	) { }
 
 	public get isSearching(): boolean {
 		return this.content.isSearching;

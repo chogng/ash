@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -104,15 +105,15 @@ entry.chmod(0o755)
 			catch { return false; }
 		}, { timeout: 30_000 }).toBe(true);
 		await commands.runCommand('sessions.action.manageAgentHosts');
-		const hosts = page.getByRole('dialog', { name: 'Remote Environments', exact: true });
-		const host = hosts.getByRole('row').filter({ hasText: fixture.workspace });
+		const hosts = page.getByRole('region', { name: 'Settings', exact: true });
+		const host = hosts.locator('[data-settings-tree-item-id^="sessions.connections."]').filter({ hasText: fixture.workspace });
 		await expect(host).toContainText('Connected', { timeout: 30_000 });
-		await hosts.getByRole('button', { name: 'Close', exact: true }).click();
+		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
 		await expect(thread).toHaveAttribute('data-thread-id', threadId!);
 		await openFile('Independent WSL file after restart\n');
 		await commands.runCommand('sessions.action.manageAgentHosts');
 		await host.getByRole('button', { name: /^Disconnect:/ }).click();
-		await hosts.getByRole('button', { name: 'Close', exact: true }).click();
+		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
 		await expect(row).toHaveCount(0);
 	} finally {
 		await closeSeed(); listeners.clear();

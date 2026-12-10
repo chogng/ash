@@ -20,8 +20,7 @@ import { IChatEntitlementService } from '../../../../../services/chat/common/cha
 import { CommandService } from '../../../../../services/commands/common/commandService.js';
 import { initializeTestLocalization } from '../../../../../services/localization/test/common/localizationTestUtils.js';
 import { TestNotificationService } from '../../../../../services/notification/test/common/testNotificationService.js';
-import { IEditorService } from '../../../../../services/editor/common/editorService.js';
-import { ModelsManagementEditorInput } from '../../../browser/chatManagement/chatManagementEditorInput.js';
+import { IPreferencesService } from '../../../../../services/preferences/common/preferences.js';
 import { CHAT_SETUP_ACTION_ID } from '../../../browser/actions/chatActions.js';
 import { ChatSetupContribution } from '../../../browser/chatSetup/chatSetupContributions.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
@@ -50,9 +49,11 @@ function setup(resources: DisposableStore): {
 	services.registerInstance(IQuickInputService, quickInput);
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 	const opened: unknown[] = [];
-	services.registerInstance(IEditorService, {
-		openEditor: async input => { opened.push(input.resource?.toString()); },
-	} as IEditorService);
+	services.registerInstance(IPreferencesService, {
+		openSettings: async options => { opened.push(options); },
+		openUserSettings: async () => { assert.fail('Expected the graphical model category'); },
+		openGlobalKeybindingSettings: async () => { assert.fail('Expected the graphical model category'); },
+	});
 	resources.add(CommandsRegistry.register('workbench.action.manageAccounts', () => { opened.push('accounts'); }));
 	const commands = resources.add(new CommandService(services));
 	services.registerInstance(ICommandService, commands);
@@ -80,7 +81,7 @@ for (const locale of ['en', 'zh-CN']) {
 		assert.equal(picker(f.quickInput), first, 'Repeated setup reuses the active picker');
 		first.activeItems = [first.items[0] as IQuickPickItem];
 		await f.quickInput.accept();
-		assert.deepEqual(f.opened, [ModelsManagementEditorInput.resource.toString()]);
+		assert.deepEqual(f.opened, [{ section: 'models', sectionQuery: '', focusSearch: true, jsonEditor: false }]);
 		await f.commands.executeCommand(CHAT_SETUP_ACTION_ID);
 		const accounts = picker(f.quickInput);
 		accounts.activeItems = [accounts.items[1] as IQuickPickItem];

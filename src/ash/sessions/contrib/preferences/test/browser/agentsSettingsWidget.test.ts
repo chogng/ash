@@ -14,13 +14,20 @@ import { IAgentSessionService } from '../../../../../platform/agentHost/common/a
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
+import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import type { RemoteConnectionState } from '../../../../../platform/remote/common/remote.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { IAppServerRemoteAgentService } from '../../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
-import { AgentsSettingsWidget } from '../../browser/agentsSettingsWidget.js';
+import { teamsSettingsSection } from '../../browser/sessionsPreferences.js';
+import { AgentDefinitionsSettingsId } from '../../../../../workbench/contrib/preferences/common/preferences.js';
+import '../../../../../workbench/contrib/preferences/browser/preferences.contribution.js';
+import { createContributedSettingsSection, ManagementFormRenderer, SettingsRenderer } from '../../../../../workbench/contrib/preferences/browser/settingsTree.js';
+import { getSettingsSections, SettingsTreeModel, type SettingsSectionReference } from '../../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
+import type { ISetting } from '../../../../../workbench/services/preferences/common/preferences.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import type { Team } from '../../../../../workbench/services/teams/common/team.js';
 import { ITeamsManagementService } from '../../../../../workbench/services/teams/common/teamsManagement.js';
@@ -39,6 +46,7 @@ function definition(source: AgentRoleDefinition['source']): AgentRoleDefinition 
 class AgentsFixture extends DisposableStore {
 	readonly root = browserEnvironment.window.document.createElement('div');
 	readonly services = this.add(new InstantiationService());
+	readonly model = this.add(new SettingsTreeModel<ISetting | SettingsSectionReference>());
 	readonly connection = this.add(new Emitter<RemoteConnectionState>());
 	catalog: AgentRoleCatalog = {
 		agents: [definition({ type: 'builtIn' }), definition({ type: 'directory', id: 'project' })], diagnostics: [],
@@ -70,7 +78,7 @@ class AgentsFixture extends DisposableStore {
 			},
 		} as IAgentSessionService);
 		this.services.registerInstance(IEditorService, { openEditor: async () => undefined } as unknown as IEditorService);
-		this.services.registerInstance(IAppServerRemoteAgentService, { onDidChangeConnectionState: this.connection.event } as IAppServerRemoteAgentService);
+		this.services.registerInstance(IAppServerRemoteAgentService, { onDidChangeConnectionState: this.connection.event, onDidChangeConnection: Event.None } as IAppServerRemoteAgentService);
 		this.services.registerInstance(IConfigurationService, this.add(new InMemoryConfigurationService()));
 		this.services.registerInstance(IContextKeyService, this.add(new ContextKeyService()));
 		this.services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => 'Accessibility help' } as unknown as IAccessibleViewService);
@@ -86,12 +94,40 @@ class AgentsFixture extends DisposableStore {
 		this.services.registerInstance(IQuickInputService, {} as IQuickInputService);
 	}
 
-	create(): AgentsSettingsWidget {
-		return this.add(this.services.createInstance(AgentsSettingsWidget, this.root, async () => { }, async () => { }, () => { }));
+	create(): { setVisible(visible: boolean): void; dispose(): void; } {
+		const resources = this.add(new DisposableStore());
+		this.services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(this.root)));
+		this.services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+		const section = getSettingsSections('sessions').find(section => section.id === AgentDefinitionsSettingsId);
+		assert.ok(section && 'model' in section);
+		const roles = resources.add(this.services.createInstance(section.model));
+		const form = resources.add(this.services.createInstance(ManagementFormRenderer, this.root, roles, section.accessibleViewProviderId, section.accessibilityVerbositySettingId));
+		const renderer = resources.add(this.services.createInstance(SettingsRenderer, this.root, {}));
+		const teams = createContributedSettingsSection(this.services, resources, this.root, 'sessions', teamsSettingsSection, { requestItemReveal: request => renderer.requestItemReveal(request) });
+		resources.add(renderer.registerPages([form, teams]));
+		const tree = resources.add(renderer.createTree(this.root, {
+			model: this.model, rootClassName: 'settings', groupClassName: 'settings-group', groupDescriptionClassName: 'settings-description', itemsClassName: 'settings-items',
+		}));
+		let visible = false;
+		const render = (): void => {
+			this.model.setChildren(visible ? [...form.getNodes(), ...teams.getNodes()] : []);
+			renderer.updatePageVisibility(this.model, visible);
+		};
+		resources.add(form.onDidChange(render));
+		resources.add(teams.onDidChange(render));
+		resources.add(form.onDidRequestReveal!(id => {
+			tree.setQuery('');
+			render();
+			if (id !== undefined) tree.revealItem(id);
+		}));
+		return {
+			setVisible(value) { visible = value; render(); },
+			dispose: () => resources.dispose(),
+		};
 	}
 
-	button(label: string): HTMLButtonElement {
-		const button = [...this.root.querySelectorAll('button')].find(button => button.textContent === label);
+	button(label: string): HTMLElement {
+		const button = [...this.root.querySelectorAll<HTMLElement>('button, summary')].find(button => button.textContent === label);
 		assert.ok(button, `Missing button: ${label}`);
 		return button;
 	}
@@ -110,14 +146,19 @@ test('Agents shows custom roles and teams together and reveals the exact custom 
 	assert.doesNotMatch(f.root.textContent!, /Instructions from builtIn/);
 	f.button('Review team · 2').click();
 	await settle();
-	assert.match(f.root.querySelector('.ash-teams-detail')!.textContent!, /Keep the decision/);
-	assert.equal([...f.root.querySelectorAll('.ash-teams-member button')].filter(button => button.textContent === 'View role').length, 1);
+	const teamId = 'agents.teams.team%3Areviews';
+	const team = f.root.querySelector<HTMLDetailsElement>(`[data-settings-tree-item-id="${teamId}"]`)!;
+	assert.match(team.textContent!, /Keep the decision/);
+	assert.equal([...team.querySelectorAll('button')].filter(button => button.textContent === 'View role').length, 1);
+	f.model.setQuery(`@id:${teamId}`);
+	assert.deepEqual(f.model.visibleItems.map(item => item.id), [teamId]);
 	f.button('View role').click();
 	await settle();
-	const custom = f.root.querySelector<HTMLDetailsElement>('.ash-agent-role')!;
+	assert.equal(f.model.query, '');
+	const custom = f.root.querySelector<HTMLDetailsElement>('details.ash-settings-record')!;
 	assert.equal(custom.open, true);
 	assert.equal(browserEnvironment.window.document.activeElement, custom.querySelector('summary'));
-	assert.equal(f.button('Review team · 2').getAttribute('aria-current'), 'true');
+	assert.equal(team.open, true);
 });
 
 test('Agents retires pending role reads when the category is hidden', async () => {
@@ -129,10 +170,10 @@ test('Agents retires pending role reads when the category is hidden', async () =
 	panel.setVisible(false);
 	await late.complete(f.catalog);
 	await settle();
-	assert.equal(f.root.querySelectorAll('.ash-agent-role').length, 0);
+	assert.equal(f.root.querySelectorAll('details.ash-settings-record').length, 0);
 	panel.setVisible(true);
 	await settle();
-	assert.equal(f.root.querySelectorAll('.ash-agent-role').length, 1);
+	assert.equal(f.root.querySelectorAll('details.ash-settings-record').length, 1);
 });
 
 test('Agents reports a missing member role instead of revealing a same-name definition from another source', async () => {
@@ -146,7 +187,7 @@ test('Agents reports a missing member role instead of revealing a same-name defi
 	f.button('View role').click();
 	await settle();
 	assert.match(f.root.textContent!, /The role is no longer available: reviewer/);
-	assert.equal(f.root.querySelector('.ash-agent-role'), null);
+	assert.equal(f.root.querySelector('details.ash-settings-record'), null);
 	assert.equal(browserEnvironment.window.document.activeElement, f.button('Refresh definitions'));
 });
 
@@ -159,19 +200,20 @@ test('Agents provides Team help and readable discussion and disposes its scoped 
 	await settle();
 	const post = f.button('Post message');
 	post.focus();
-	const providers = AccessibleViewRegistry.getImplementations().filter(provider => provider.name.startsWith('ash-agents-'));
-	assert.equal(providers.length, 2);
-	const help = f.services.invokeFunction(accessor => providers.find(provider => provider.type === AccessibleViewType.Help)!.getProvider(accessor))!;
+	const providers = AccessibleViewRegistry.getImplementations().filter(provider => provider.name.startsWith('settingsSection-'));
+	const help = f.services.invokeFunction(accessor => providers.filter(provider => provider.type === AccessibleViewType.Help)
+		.map(provider => provider.getProvider(accessor)).find(Boolean))!;
 	assert.match(help.provideContent(), /Use Tab to move through Custom Agents and Teams/);
 	assert.match(help.provideContent(), /snapshots/);
-	const view = f.services.invokeFunction(accessor => providers.find(provider => provider.type === AccessibleViewType.View)!.getProvider(accessor))!;
+	const view = f.services.invokeFunction(accessor => providers.filter(provider => provider.type === AccessibleViewType.View)
+		.map(provider => provider.getProvider(accessor)).find(Boolean))!;
 	assert.match(view.provideContent(), /Lead reviewer: Review the result · reviewer · Lead/);
 	assert.match(view.provideContent(), /Keep the decision/);
 	help.dispose();
 	view.dispose();
 	assert.equal(browserEnvironment.window.document.activeElement, post);
 	panel.dispose();
-	assert.equal(AccessibleViewRegistry.getImplementations().some(provider => provider.name.startsWith('ash-agents-')), false);
+	assert.ok(!AccessibleViewRegistry.getImplementations().some(provider => providers.includes(provider)));
 });
 
 test('Agents localizes management headings and help with the Chinese catalog', async () => {
@@ -181,11 +223,11 @@ test('Agents localizes management headings and help with the Chinese catalog', a
 		using f = new AgentsFixture();
 		f.create().setVisible(true);
 		await settle();
-		assert.equal(f.root.querySelector('section')!.getAttribute('aria-label'), '智能体');
-		assert.deepEqual([...f.root.querySelectorAll('.ash-settings-card-title')].map(heading => heading.textContent), ['自定义 Agent', '团队']);
+		assert.equal(f.root.querySelector('[data-settings-tree-item-id="agents.teams"] h4')?.textContent, '团队');
 		f.button('新建团队').focus();
-		const provider = AccessibleViewRegistry.getImplementations().find(provider => provider.name.startsWith('ash-agents-') && provider.type === AccessibleViewType.Help)!;
-		const help = f.services.invokeFunction(accessor => provider.getProvider(accessor))!;
+		const help = f.services.invokeFunction(accessor => AccessibleViewRegistry.getImplementations()
+			.filter(provider => provider.name.startsWith('settingsSection-') && provider.type === AccessibleViewType.Help)
+			.map(provider => provider.getProvider(accessor)).find(Boolean))!;
 		assert.match(help.provideContent(), /按 Tab 在自定义 Agent 和团队控件之间移动/);
 		help.dispose();
 	} finally { resetNlsResolver(); }

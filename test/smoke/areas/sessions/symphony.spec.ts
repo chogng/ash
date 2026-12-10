@@ -156,11 +156,11 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 			const grants = await host.client.request(APP_SERVER_METHODS['config/directoryGrants/list'], {});
 			await host.client.request(APP_SERVER_METHODS['config/directoryGrants/set'], { commandId: 'execution-fixture-workspace', expectedRevision: grants.revision, path: testWorkspace.directory, permissions: ['readFiles', 'writeFiles', 'executeCommands', 'watchFiles', 'browseFiles', 'searchFiles', 'inspectRepository', 'mutateRepository'] });
 		}
-		let page = await workbench.openAgentsWindow(target.kind);
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.keyboard.press('ControlOrMeta+,');
 		let settings = page.locator('.ash-sessions-settings');
 		await expect(settings).toBeVisible();
-		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Execution and permissions', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Environment', exact: true }).click();
 		const approval = settings.getByRole('combobox', { name: 'Default approval mode' });
 		await expect(approval).toBeEnabled();
 		await approval.focus(); await page.keyboard.press('Alt+F1');
@@ -192,10 +192,10 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 			await expect(settings.getByRole('button', { name: 'Revoke directory grant', exact: true })).toBeDisabled();
 			expect((await host.client.request(APP_SERVER_METHODS['config/directoryGrants/list'], {})).entries.some(entry => entry.path === canonicalExtra)).toBe(false);
 		}
-		await page.keyboard.press('Escape');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(page.locator('.ash-sessions-chat-input').getByRole('button', { name: 'Permissions: Auto', exact: true })).toBeVisible();
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await expect(settings).toBeHidden();
+		const input = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first();
+		await expect(input.getByRole('button', { name: 'Permissions: Auto', exact: true })).toBeVisible();
 		await page.locator('[data-action-id="sessions.activity.more"] button').click();
 		await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
 		const workflow = join(testWorkspace.directory, 'EXECUTION.md');
@@ -222,7 +222,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		} else { await page.keyboard.press('ControlOrMeta+,'); }
 		settings = page.locator('.ash-sessions-settings');
 		await expect(settings).toBeVisible();
-		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Execution and permissions', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Environment', exact: true }).click();
 		await expect(settings.getByRole('combobox', { name: 'Default approval mode' })).toHaveText('Auto');
 		await expect(settings.getByRole('combobox', { name: 'Command file access' })).toHaveText('Read only');
 		await expect(settings.getByRole('combobox', { name: 'Command network access' })).toHaveText('Allowed');

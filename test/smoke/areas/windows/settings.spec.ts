@@ -2,6 +2,68 @@ import { readUserSettings, writeUserSettings } from '../../../automation/setting
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
 
+test.describe('IDE Agent settings in Simplified Chinese', () => {
+	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	test('IDE Settings opens and searches the Agents category', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ workbench }) => {
+		await workbench.settingsEditor.openUserSettingsUI();
+		const settings = workbench.settingsEditor.element;
+		await workbench.settingsEditor.selectGroup('agents');
+		await workbench.settingsEditor.selectCategory('agents');
+		await expect(settings.getByRole('heading', { name: '智能体', exact: true, level: 3 })).toBeVisible();
+		await expect(settings.getByRole('region', { name: '自定义 Agent', exact: true })).toBeVisible();
+		await expect(settings.locator('[data-settings-tree-item-id="agents.definitions"]')).toHaveClass(/ash-settings-section-block/u);
+		await expect(settings.locator('[data-settings-item-id="chat.codeReview"]')).toBeVisible();
+		const search = settings.getByRole('searchbox');
+		const recap = settings.locator('[data-settings-tree-group-id="chat.threadRecap.settings"]');
+		const autoRecap = recap.locator('[data-settings-tree-item-id="chat.threadRecap.enabled"]');
+		const recapModel = recap.locator('[data-settings-tree-item-id="chat.threadRecap"]');
+		await expect(autoRecap.getByRole('switch')).toBeVisible();
+		await expect(recapModel.locator('button[aria-haspopup="menu"]')).toBeVisible();
+		await search.fill('@id:chat.threadRecap.enabled');
+		await expect(autoRecap).toBeVisible();
+		await expect(recapModel).toHaveCount(0);
+		await search.fill('@id:chat.threadRecap');
+		await expect(recapModel).toBeVisible();
+		await expect(autoRecap).toHaveCount(0);
+		await search.fill('@id:chat.codeReview');
+		await expect(settings.locator('[data-settings-item-id="chat.codeReview"]')).toHaveCount(1);
+		await expect(settings.locator('[data-settings-item-id="agents.definitions"]')).toHaveCount(0);
+		await search.press('Escape');
+		await expect(settings.getByRole('region', { name: '自定义 Agent', exact: true })).toBeVisible();
+		await search.fill('@id:snapshot.screen.shortcut');
+		const screenshot = settings.locator('[data-settings-tree-item-id="snapshot.screen.shortcut"]');
+		await expect(screenshot.getByRole('button', { name: '修改快捷键', exact: true })).toBeVisible();
+		await expect(settings.locator('[data-settings-tree-item-id="snapshot.code.shortcut"]')).toHaveCount(0);
+		await screenshot.getByRole('button', { name: '修改快捷键', exact: true }).press('Enter');
+		await expect(workbench.page.locator('.ash-keybindings-editor')).toBeVisible();
+	});
+});
+
+test('IDE Settings locates the memory section and protects its draft on close', { tag: ['@electron-app-server'] }, async ({ application, workbench }) => {
+	await workbench.quickaccess.runCommand('ash.memories.open');
+	const settings = workbench.settingsEditor.element;
+	const memory = settings.locator('[data-settings-tree-item-id="memory.manage"]');
+	await expect(memory).toBeVisible();
+	const search = settings.getByRole('searchbox', { name: 'Search settings', exact: true });
+	await search.fill('@id:memory.manage');
+	await expect(settings.locator('[data-settings-tree-item-id]')).toHaveCount(1);
+	await expect(memory).toBeVisible();
+	await workbench.quickaccess.runCommand('ash.memories.open');
+	await expect(settings.getByRole('heading', { name: 'Your Ash', exact: true, level: 3 })).toBeVisible();
+	await memory.getByRole('button', { name: 'Manage saved memories', exact: true }).click();
+	await memory.getByRole('button', { name: 'New memory', exact: true }).click();
+	const body = memory.getByRole('textbox', { name: 'Memory content', exact: true });
+	await body.fill('Unsaved IDE memory');
+	const cancel = await workbench.dialogs.confirm(application, 'Confirm', 'Cancel', () => body.press('Escape'));
+	expect(cancel.message).toBe('Discard unsaved memory changes?');
+	await expect(body).toHaveValue('Unsaved IDE memory');
+	const close = settings.getByRole('button', { name: 'Close', exact: true });
+	const discard = await workbench.dialogs.confirm(application, 'Confirm', 'Discard changes', () => close.click());
+	expect(discard.message).toBe('Discard unsaved memory changes?');
+	await expect(settings).toBeHidden();
+});
+
 test('Built-in Media Preview settings live under Features and retain existing profile values', { tag: ['@electron-app-server'] }, async ({ workbench }, testInfo) => {
 	const page = workbench.page;
 	const existing = await readUserSettings(page);
@@ -419,6 +481,7 @@ test('Settings sidebar stays at two levels and searches voice input inside Featu
 		await expect(settings.locator('[data-settings-category-id="voice-input"]')).toBeVisible();
 	}
 	await search.fill('');
+	await workbench.settingsEditor.selectGroup('application');
 	await workbench.settingsEditor.selectCategory('display-language');
 	await language.focus();
 	await language.press('ArrowRight');
@@ -442,9 +505,23 @@ test('Dictation settings separate local models and cloud API connections with ke
 	const page = workbench.page;
 	await workbench.settingsEditor.openUserSettingsUI();
 	const settings = page.getByRole('dialog', { name: 'Ash Settings' });
+	const search = settings.getByRole('searchbox', { name: 'Search settings', exact: true });
+	await search.fill('@id:dictation.inputDevice');
+	const microphone = settings.locator('[data-settings-tree-item-id="dictation.inputDevice"]');
+	await expect(microphone.getByRole('combobox', { name: 'Microphone', exact: true })).toContainText(/System/u);
+	const models = settings.getByRole('group', { name: 'Local dictation models' });
+	await search.fill('@id:dictation.model');
+	await expect(models.and(settings.locator('[data-settings-tree-item-id="dictation.model"]'))).toBeVisible();
+	await expect(microphone).toHaveCount(0);
+	if (target.appServerMode === 'required') {
+		await search.fill('@id:dictation.model.paraformer-large-online-ec6a3c64');
+		const node = settings.locator('[data-settings-tree-item-id="dictation.model.paraformer-large-online-ec6a3c64"]');
+		await expect(node.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+		await expect(settings.locator('[data-settings-tree-item-id^="dictation.model."]')).toHaveCount(1);
+	}
+	await search.clear();
 	await workbench.settingsEditor.selectGroup('features');
 	await workbench.settingsEditor.selectCategory('voice-input');
-	const models = settings.getByRole('group', { name: 'Local dictation models' });
 	await expect(models).toBeVisible();
 	await expect(models).toHaveAttribute('aria-description', /Press (?:Alt\+|⌥)F1 for accessibility help\./u);
 	await workbench.settingsEditor.selectCategory('accessibility');
@@ -476,7 +553,7 @@ test('Dictation settings separate local models and cloud API connections with ke
 	else { await expect(settings.getByText('Could not read the dictation connection.', { exact: true })).toBeVisible(); }
 	await settings.getByRole('button', { name: 'Manage API connections' }).click();
 	await expect(settings.getByRole('heading', { name: 'API access' })).toBeVisible();
-	await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
+	await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 });
 
 test('Voice lists supported local models and reports an unavailable connection', async ({ target, workbench }) => {
@@ -491,11 +568,12 @@ test('Voice lists supported local models and reports an unavailable connection',
 		await expect(status).toHaveText('Dictation connection is unavailable');
 		return;
 	}
-	await expect(models.getByRole('heading', { name: 'Dictation models' })).toBeVisible();
-	await expect(models.getByRole('columnheader')).toHaveText(['Model', 'Best for', 'Actions']);
-	await expect(models.getByRole('cell', { name: 'Mandarin Chinese', exact: true })).toBeVisible();
-	await expect(models.getByRole('row', { name: /Paraformer.*Not installed/u }).getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
-	await expect(status).toBeEmpty();
+	await expect(models.getByRole('combobox', { name: 'Dictation models' })).toBeVisible();
+	const paraformer = workbench.settingsEditor.element.locator('[data-settings-tree-item-id="dictation.model.paraformer-large-online-ec6a3c64"]');
+	await expect(paraformer).toContainText('Mandarin Chinese');
+	await expect(paraformer).toContainText('Not installed');
+	await expect(paraformer.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
+	await expect(status).toBeHidden();
 });
 
 test('Desktop Voice shares installed models and model deletion with Sessions', { tag: '@electron-app-server' }, async ({ application, target, workbench }) => {
@@ -507,7 +585,7 @@ test('Desktop Voice shares installed models and model deletion with Sessions', {
 	const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 	await workbench.settingsEditor.selectGroup('features');
 	await workbench.settingsEditor.selectCategory('voice-input');
-	const controls = settings.locator('.ash-local-transcription-model-controls');
+	const controls = settings.locator('[data-settings-tree-group-id="dictation.models"]');
 	const paths = await application.evaluate(({ app }) => ({ home: process.env.ASH_HOME, userData: app.getPath('userData') }));
 	if (!paths.home) throw new Error('The smoke test requires an isolated model profile');
 	const profile = join(paths.userData, 'profile');
@@ -525,38 +603,38 @@ test('Desktop Voice shares installed models and model deletion with Sessions', {
 	await sessionsPage.getByRole('menuitem', { name: 'Settings' }).click();
 	const sessionsSettings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
 	await sessionsSettingsNavigation(sessionsSettings).getByRole('navigation').getByRole('button', { name: 'Voice', exact: true }).click();
-	const installed = sessionsSettings.locator('[data-model-id="paraformer-large-online-ec6a3c64"]');
+	const installed = sessionsSettings.locator('[data-settings-tree-item-id="dictation.model.paraformer-large-online-ec6a3c64"]');
 	await expect(installed).toContainText('Ready', { timeout: 30000 });
 	await expect(installed.getByRole('button', { name: 'Install', exact: true })).toBeHidden();
 	await installed.getByRole('button', { name: 'Uninstall', exact: true }).click();
-	await sessionsPage.getByRole('dialog').filter({ hasText: 'Uninstall Paraformer?' }).getByRole('button', { name: 'Uninstall', exact: true }).click();
+	await sessionsPage.getByRole('dialog').filter({ hasText: 'Uninstall paraformer-large-online-ec6a3c64?' }).getByRole('button', { name: 'Uninstall', exact: true }).click();
 	await expect(installed).toContainText('Not installed');
-	await expect(sessionsSettings.locator('.ash-local-transcription-model-status [role="status"]')).toBeEmpty();
+	await expect(sessionsSettings.getByRole('group', { name: 'Local dictation models' }).getByRole('status')).toHaveText('paraformer-large-online-ec6a3c64 was uninstalled.');
 	await workbench.settingsEditor.openUserSettingsUI();
 	await workbench.settingsEditor.selectGroup('features');
 	await workbench.settingsEditor.selectCategory('voice-input');
-	await expect(controls.locator('[data-model-id="paraformer-large-online-ec6a3c64"]')).toContainText('Not installed');
+	await expect(controls.locator('[data-settings-tree-item-id="dictation.model.paraformer-large-online-ec6a3c64"]')).toContainText('Not installed');
 	await expect(controls.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
 });
 
-test('Workbench exposes current Tools and Sandbox capabilities', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
+test('Workbench Sandbox settings show searchable diagnostics and directory grants', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = workbench.page;
 	await workbench.settingsEditor.openUserSettingsUI();
 	const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 	await settings.locator('[data-settings-group-id="agents"]').click();
-	await settings.locator('[data-settings-category-id="tools"]').click();
-	await expect(settings.locator('.ash-agent-capabilities-settings')).toBeVisible();
-	await expect(settings.locator('.ash-agent-capabilities-status')).toBeEmpty();
-	await expect(settings.getByText('Could not load agent capabilities.')).toHaveCount(0);
 	await settings.locator('[data-settings-category-id="sandbox"]').click();
-	await expect(settings.getByRole('heading', { name: 'Configured directory grants' })).toBeVisible();
-	await expect(settings.locator('.ash-agent-capabilities-note').first()).toContainText('process sandbox');
+	const diagnostics = settings.locator('[data-settings-tree-item-id="sandbox.diagnostics"]');
+	await expect(diagnostics.getByRole('heading', { name: 'Configured directory grants' })).toBeVisible();
+	await expect(diagnostics.getByText('The process sandbox is selected for each command.', { exact: false })).toBeVisible();
 	if (target.kind === 'browser') {
 		await expect(settings.getByText('Directory grants can only be inspected by the desktop host.')).toBeVisible();
 	} else {
 		await expect(settings.getByText('These saved grants are an upper bound.', { exact: false })).toBeVisible();
 	}
 	await expect(settings.getByText('Could not load agent capabilities.')).toHaveCount(0);
+	await settings.getByRole('searchbox', { name: 'Search settings', exact: true }).fill('@id:sandbox.diagnostics');
+	await expect(settings.locator('[data-settings-tree-item-id]')).toHaveCount(1);
+	await expect(diagnostics).toBeVisible();
 });
 
 test('Workbench and Sessions Models share model visibility', { tag: ['@electron-app-server'] }, async ({ application, target, workbench }) => {
@@ -574,11 +652,13 @@ test('Workbench and Sessions Models share model visibility', { tag: ['@electron-
 	const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 	await settings.locator('[data-settings-group-id="agents"]').click();
 	await settings.locator('[data-settings-category-id="models"]').click();
-	await expect(settings.getByRole('heading', { name: 'API key' })).toBeVisible();
+	await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
 	const firstModel = settings.locator('.ash-models-settings-model-row').first();
 	await expect(firstModel).toBeVisible();
 	const modelLabel = await firstModel.getByRole('switch').getAttribute('aria-label');
 	if (!modelLabel) throw new Error('Model visibility switch has no label');
+	const modelId = await firstModel.getAttribute('data-settings-tree-item-id');
+	if (!modelId) throw new Error('Model visibility row has no Settings node ID');
 	const modelSwitch = settings.getByRole('switch', { name: modelLabel, exact: true });
 	const initiallyVisible = await modelSwitch.isChecked();
 	await modelSwitch.locator('..').locator('.ash-switch-track').click();
@@ -595,7 +675,9 @@ test('Workbench and Sessions Models share model visibility', { tag: ['@electron-
 	await accounts.click();
 	await sessionsPage.getByRole('menuitem', { name: 'Settings' }).click();
 	const sessionsSettings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
-	await sessionsSettingsNavigation(sessionsSettings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Models' }).click();
+	const sessionNavigation = sessionsSettingsNavigation(sessionsSettings);
+	await sessionNavigation.getByRole('button', { name: 'Language Models', exact: true }).click();
+	await sessionNavigation.getByRole('searchbox', { name: 'Search settings' }).fill(`@id:${modelId}`);
 	const sessionSwitch = sessionsSettings.getByRole('switch', { name: modelLabel });
 	await expect(sessionSwitch).toHaveAttribute('aria-checked', String(!initiallyVisible));
 	await sessionSwitch.locator('..').locator('.ash-switch-track').click();
@@ -649,8 +731,12 @@ test('Editor settings have separate pages with keyboard navigation and global se
 	const navigation = settings.getByRole('tree', { name: 'Settings categories' });
 	await navigation.focus();
 	await navigation.press('Home');
-	for (let index = 0; index < 5; index++) await navigation.press('ArrowDown');
-	await expect(navigation).toHaveAttribute('aria-activedescendant', (await editorGroup.getAttribute('id'))!);
+	const editorGroupId = (await editorGroup.getAttribute('id'))!;
+	const rows = await navigation.getByRole('treeitem').count();
+	for (let index = 0; index < rows && await navigation.getAttribute('aria-activedescendant') !== editorGroupId; index++) {
+		await navigation.press('ArrowDown');
+	}
+	await expect(navigation).toHaveAttribute('aria-activedescendant', editorGroupId);
 	await navigation.press('ArrowRight');
 	await expect(editorGroup).toHaveAttribute('aria-expanded', 'true');
 	await navigation.press('ArrowDown');
@@ -684,7 +770,7 @@ test('Editor settings have separate pages with keyboard navigation and global se
 	await expect(settings.locator('[data-settings-item-id]')).toHaveCount(1);
 	await expect(settings.getByRole('spinbutton', { name: 'Font size', exact: true })).toBeVisible();
 	await search.fill('@id:editor.font*');
-	await expect(settings.locator('[data-configuration-key="editor.fontFamily"]')).toBeVisible();
+	await expect(settings.getByRole('combobox', { name: 'Font family: Font source', exact: true })).toBeVisible();
 	await expect(settings.locator('[data-configuration-key="editor.fontSize"]')).toBeVisible();
 	await expect(settings.locator('[data-configuration-key="chat.editor.fontSize"]')).toHaveCount(0);
 	await search.fill('');
@@ -692,7 +778,7 @@ test('Editor settings have separate pages with keyboard navigation and global se
 	await expect(settings.locator('[data-configuration-key="editor.fontSize"]')).toHaveCount(0);
 	await workbench.quickaccess.runCommand('ash.languageServers.open');
 	await expect(settings.locator('.ash-settings-page h3')).toHaveText('Language servers');
-	await expect(settings.locator('.ash-language-server-settings')).toBeVisible();
+	await expect(settings.locator('[data-settings-item-id="language-servers.configuration"]')).toBeVisible();
 });
 
 test('Settings opens with editor display controls', async ({ target, workbench }) => {

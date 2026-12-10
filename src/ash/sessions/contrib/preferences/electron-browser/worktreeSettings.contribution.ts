@@ -1,9 +1,9 @@
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
-import { registerManagementSection } from '../../../../workbench/services/management/browser/managementSections.js';
+import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { WorktreeSettingsModel } from '../browser/worktreeSettingsModel.js';
 
-registerManagementSection({
+registerSettingsSection({
 	id: 'worktree-preferences',
 	categoryId: 'worktrees',
 	host: 'sessions',

@@ -15,14 +15,6 @@
 	padding-inline: 0;
 }
 
-.ash-sessions-settings-hooks-header:not(:empty) {
-	display: grid;
-}
-
-.ash-sessions-settings-hooks-header > .ash-hooks-header {
-	padding-block: 0;
-}
-
 .ash-sessions-settings-inline-navigation:not(:empty) {
 	flex: 0 0 min(200px, 44%);
 	margin-inline: var(--ash-spacing-size160);
@@ -170,39 +162,8 @@
 	padding-block: var(--ash-spacing-size80);
 }
 
-.ash-sessions-settings-page .ash-models-settings-provider-title {
-	flex-wrap: wrap;
-}
-
 .ash-sessions-settings-page .ash-model-context-button {
 	font-size: var(--ash-fontSize-label2);
-}
-
-.ash-sessions-settings-page
-	.ash-local-transcription-model-table
-	:is(th, td):last-child {
-	/* Align the action buttons with the model selector above. */
-	padding-inline: var(--ash-spacing-size160);
-	text-align: end;
-}
-
-.ash-sessions-settings-page .ash-local-transcription-model-actions-label {
-	display: none;
-}
-
-.ash-sessions-settings-page .ash-local-transcription-model-actions {
-	justify-content: flex-end;
-}
-
-.ash-sessions-settings-page .ash-local-transcription-model-table thead {
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-body2);
-}
-
-.ash-sessions-settings-page .ash-local-transcription-model-language-tags {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
 }
 
 .ash-sessions-settings-page .ash-button-secondary:not(:where(.icon-only)) {
@@ -213,22 +174,6 @@
 	.ash-button-secondary:not(:where(.icon-only, :active)) {
 	/* Set the paint on the page so the widget's inline theme defaults cannot mask it. */
 	background-color: var(--ash-button-hoverBackground);
-}
-
-.ash-sessions-settings-page
-	.ash-local-transcription-model-action.ash-button-danger {
-	border-color: var(--ash-contrastBorder, transparent);
-}
-
-.ash-sessions-settings-page
-	.ash-local-transcription-model-action.ash-button-danger:enabled:hover:not(
-		:active
-	):where(:not(.ash-high-contrast *)) {
-	background-color: color-mix(
-		in srgb,
-		var(--ash-error-foreground) 16%,
-		transparent
-	);
 }
 
 .ash-sessions-settings-page
@@ -366,36 +311,6 @@
 	display: none;
 }
 
-@container sessions-settings-page (min-width: 520px) {
-	.ash-sessions-settings-page .ash-local-transcription-model-table {
-		table-layout: auto;
-	}
-
-	.ash-sessions-settings-page
-		.ash-local-transcription-model-table
-		thead
-		th:first-child {
-		width: auto;
-	}
-
-	.ash-sessions-settings-page
-		.ash-local-transcription-model-table
-		th:is(:nth-child(2), :nth-child(3)) {
-		/* Keep these columns at their content width and give spare space to Model. */
-		width: 1%;
-	}
-
-	.ash-sessions-settings-page
-		.ash-local-transcription-model-table
-		:is(th, td):nth-child(3) {
-		white-space: nowrap;
-	}
-
-	.ash-sessions-settings-page .ash-local-transcription-model-language-tags {
-		max-inline-size: 30cqi;
-	}
-}
-
 @container sessions-settings-page (max-width: 420px) {
 	.ash-sessions-settings-page
 		.ash-configuration-setting:not(.ash-configuration-toggle-setting) {
@@ -409,4 +324,9 @@
 	.ash-settings-section-status {
 	white-space: pre-line;
 	overflow-wrap: anywhere;
+}
+.ash-sessions-settings-page
+	[data-settings-item-id="chat.advisor"]
+	> .ash-settings-card-title {
+	display: none;
 }

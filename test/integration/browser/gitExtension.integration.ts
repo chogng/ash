@@ -84,10 +84,9 @@ import { BrowserClipboardService } from '../../../src/ash/platform/clipboard/bro
 import { IContextMenuService, IContextViewService } from '../../../src/ash/platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { ILogService } from '../../../src/ash/platform/log/common/log.js';
-import { DefaultSettings } from '../../../src/ash/workbench/services/preferences/common/preferencesModels.js';
+import { DefaultSettings, ExtensionSettingBinding } from '../../../src/ash/workbench/services/preferences/common/preferencesModels.js';
 import { parseExtensionManifest } from '../../../src/ash/workbench/services/extensions/common/extensionManifest.js';
-import { ExtensionSettingBinding } from '../../../src/ash/workbench/contrib/preferences/browser/extensionSettingBinding.js';
-import { SettingsRenderer } from '../../../src/ash/workbench/contrib/preferences/browser/settingsRenderers.js';
+import { SettingsRenderer } from '../../../src/ash/workbench/contrib/preferences/browser/settingsTree.js';
 import type { IAction } from '../../../src/ash/base/common/actions.js';
 import gitManifest from '../../../extensions/git/package.json' with { type: 'json' };
 import gitEnglishMessages from '../../../extensions/git/package.nls.json' with { type: 'json' };

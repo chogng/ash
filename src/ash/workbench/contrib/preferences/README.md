@@ -1,8 +1,8 @@
 # Settings 接入与渲染边界
 
-功能模块注册配置项，Preferences 根据配置数据统一建模和渲染。功能模块不得为设置页提供 DOM、widget 或渲染回调。此规则适用于 Workbench 和 Sessions 的设置入口。
+功能模块注册配置项，Preferences 根据配置数据统一建模和渲染。普通配置和服务表单的注册入口只提供数据与操作。Workbench 和 Sessions 的设置入口共用这一规则。
 
-本文是设置接入的职责约束。现有实现尚未全部符合这些约束；未迁移的实现不能作为新增接入的范例。偏好入口、JSON 编辑与存储路径见 [Preferences 与 Settings 的职责](../../../../../docs/preferences-and-settings.md)。
+偏好入口、JSON 编辑与存储路径见 [Preferences 与 Settings 的职责](../../../../../docs/preferences-and-settings.md)。
 
 该文档的 [页面与公开契约边界](../../../../../docs/preferences-and-settings.md#页面与公开契约的边界) 说明当前支持范围，[已有验证与限制](../../../../../docs/preferences-and-settings.md#已有验证与限制) 记录代码验收与真实环境覆盖。本文维护接入规则，不重复保存上游文件清单或把目标架构描述成已有实现。
 
@@ -28,18 +28,25 @@ Preferences 拥有设置页的呈现模型，不接管领域业务状态。配�
 
 扩展贡献由配置注册表保留目录身份。Preferences 根据标准 schema 生成控件，并在“扩展”父分类下按扩展展示，不要求扩展修改产品布局。复杂值通过共享用户设置 JSONC 编辑器编辑；注册表更新会刷新已打开的页面，移除扩展会释放控件与 binding，但不会删除已保存配置。
 
-主要入口是 [Configuration Registry](../../../platform/configuration/common/configurationRegistry.ts)、[Settings 模型](../../services/preferences/common/preferencesModels.ts)、[分类布局](browser/settingsLayout.ts) 和 [设置 renderer](browser/settingsRenderers.ts)。普通配置不得绕过这条链路，另造一套仅在图形页面中可用的读写与渲染机制。
+主要入口是 [Configuration Registry](../../../platform/configuration/common/configurationRegistry.ts)、[Settings 模型](../../services/preferences/common/preferencesModels.ts)、[分类布局](browser/settingsLayout.ts) 和 [设置树与 renderer](browser/settingsTree.ts)。普通配置不得绕过这条链路，另造一套仅在图形页面中可用的读写与渲染机制。
 
 ## 管理操作和服务状态
 
-Settings 只接收 Configuration Registry 注册的配置。Models、账号、归档聊天、设备存储及其他需要领域服务的操作由各功能的编辑器或命令打开。后端默认值通过所属服务管理，也不在本地 settings.json 中建立副本。
+IDE 设置在同一个编辑器中呈现注册配置和服务表单。Agent Window 使用自己的设置导航。两个宿主共用设置树接口、表单控件和模型目录。业务状态和后端默认值由所属服务读写。
 
-工作台和 Sessions 可以共享管理表单和 UI 控件。管理表单的注册和字段协议只供独立管理入口消费。Settings 不为管理功能提供区块注册、DOM、renderer 注入或加载时机。
+功能模块用管理表单协议提供字段、操作和只读报告，通过 `registerSettingsSection` 声明分类和宿主。设置树统一挂载和渲染。设置命令直接定位所属宿主的分类。
+
+## Settings 树的节点粒度
+
+- 独立修改和定位的设置使用一个叶节点。注册配置沿用 setting ID，服务字段声明稳定的 `settingId`。同一组里的开关和模型选择可以单独搜索，组标题和状态反馈随匹配的设置行保留。
+- 目录或列表中可独立搜索的记录各用一个节点。模型目录按供应商与模型 ID 定位，自定义智能体按定义来源与角色名定位。
+- 已有独立交互组件的复合区块使用 `SettingsSection`。设置树决定节点何时可见，共享 renderer 挂载并保留组件，宿主关闭时调用共享的草稿确认。命令通过 `openSettings` 定位分类。引用的处理和草稿内容由组件负责。
+- 分类与分组组织节点。卡片只负责呈现，卡片包含几行由页面布局决定。
 
 ## 接入核对
 
 - 配置注册已进入实际产品加载链路，布局引用的 setting ID 能在注册表中解析，默认值、校验和作用域只有一个来源。
-- 功能模块的设置接入只提供配置、数据与操作，不传入 DOM、widget、CSS 或渲染回调。
-- Preferences 统一处理搜索、分类、修改、重置和配置错误；管理功能使用所属功能的入口。
+- 配置注册和服务表单声明提供数据与操作。复合区块在 Preferences 组合层挂载已有组件。
+- Preferences 统一处理搜索、分类、修改、重置和配置错误。管理命令在 Agent Window 中可直达设置分类。
 - Workbench 与 Sessions 复用配置注册表和设置控件；从真实入口验证。
 - 代码变更按对应范围验证 Web 与 Electron 的实际行为，包括键盘、焦点、无障碍帮助和非默认语言；涉及异步状态时验证隐藏、销毁及账号或目标变化后的结果失效。

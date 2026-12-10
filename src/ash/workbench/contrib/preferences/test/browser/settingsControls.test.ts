@@ -207,8 +207,8 @@ suite('table browser component', () => {
 				await page.goto('/table.html');
 				await expect.poll(async () => ({ initialized: await page.evaluate(() => !!window.ashTableIntegration), errors })).toEqual({ initialized: true, errors: [] });
 				expect(await page.evaluate(() => devicePixelRatio)).toBe(scale);
-				const models = page.getByRole('group', { name: 'Local dictation models' });
-				await expect(models.locator('[data-model-id]')).toHaveCount(2);
+				const models = page.locator('[data-settings-tree-group-id="dictation.models"]');
+				await expect(models.locator('[data-settings-tree-item-id^="dictation.model."]')).toHaveCount(2);
 				for (const theme of ['light', 'hcDark', 'hcLight']) {
 					await page.evaluate(name => window.ashTableIntegration.theme(name), theme);
 					for (const width of [760, 340, 760]) {
@@ -227,80 +227,52 @@ suite('table browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/table.html');
-		const models = page.getByRole('group', { name: 'Local dictation models' });
+		const models = page.locator('[data-settings-tree-group-id="dictation.models"]');
 		const selector = models.getByRole('combobox', { name: 'Dictation models', exact: true });
-		await expect(models.getByRole('heading', { name: 'Dictation models' })).toBeVisible();
-		await expect(models.getByRole('columnheader')).toHaveText(['Model', 'Best for', 'Size', 'Actions']);
+		await expect(models.getByRole('heading', { name: 'Local dictation models' })).toBeVisible();
 		await expect(models.getByRole('textbox')).toHaveCount(0);
-		const missing = models.locator('[data-model-id="paraformer-large-online-ec6a3c64"]');
-		const installed = models.locator('[data-model-id]').filter({ hasText: 'imported-model' });
-		await expect(missing.getByRole('rowheader')).toContainText('paraformer-large-online-ec6a3c64');
-		const languages = missing.getByRole('cell', { name: 'Mandarin Chinese, English, Chinese', exact: true });
-		await expect(languages.locator('.ash-local-transcription-model-language-tag')).toHaveText(['Mandarin Chinese', 'English', 'Chinese']);
-		await expect(missing.getByRole('cell', { name: '227.3 MiB', exact: true })).toBeVisible();
-		await expect(installed.getByRole('cell', { name: '—', exact: true })).toHaveCount(2);
+		const missing = models.locator('[data-settings-tree-item-id="dictation.model.paraformer-large-online-ec6a3c64"]');
+		const installed = models.locator('[data-settings-tree-item-id="dictation.model.imported-model"]');
+		await expect(missing.getByRole('heading')).toHaveText('paraformer-large-online-ec6a3c64');
+		await expect(missing).toContainText('Best for Mandarin Chinese, English, Chinese');
+		await expect(missing).toContainText('Download size 227.3 MiB');
 		await expect(missing.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
 		await expect(selector).toHaveText('imported-model');
 		await expect(selector).toBeDisabled();
 		await missing.getByRole('button', { name: 'Install', exact: true }).press('Enter');
 		const cancel = missing.getByRole('button', { name: 'Cancel', exact: true });
 		await expect(cancel).toBeFocused();
-		await expect(cancel).toHaveAccessibleDescription('Checking model files…');
-		await expect(cancel.getByText('Cancel', { exact: true })).toBeVisible();
-		await expect(missing.getByRole('button')).toHaveCount(1);
-		const preparationWidth = (await cancel.boundingBox())!.width;
-		await models.focus();
-		const progressLabel = cancel.locator('.ash-button-label');
+		await expect(missing.getByRole('status')).toHaveText('Checking model files…');
+		const progressbar = missing.getByRole('progressbar', { name: 'Voice model preparation' });
+		await expect(progressbar).toBeVisible();
+		await expect(progressbar).not.toHaveAttribute('value');
+		await expect(installed.getByRole('progressbar')).toHaveCount(0);
 		for (const percent of [0, 9, 10, 99, 100]) {
 			await page.evaluate(percent => window.ashTableIntegration.progress(percent), percent);
-			await expect(progressLabel).toHaveText(`Downloading ${percent}%`);
-			await expect(progressLabel).toBeVisible();
-			expect((await cancel.boundingBox())!.width).toBe(preparationWidth);
+			await expect(missing.getByRole('status')).toHaveText('Downloading ' + percent + '%');
+			await expect.poll(() => progressbar.evaluate((element: HTMLProgressElement) => Math.floor(element.value * 100))).toBe(percent);
+			await expect(cancel).toBeFocused();
 		}
-		await cancel.hover();
-		await expect(cancel.getByText('Cancel', { exact: true })).toBeVisible();
-		expect((await cancel.boundingBox())!.width).toBe(preparationWidth);
-		const actions = missing.getByRole('cell').filter({ has: page.getByRole('button', { name: 'Cancel', exact: true }) });
-		await expect(cancel).toHaveAccessibleDescription('Downloading 100%');
-		await models.getByRole('heading').hover();
 		await page.locator('#models').evaluate(element => { element.style.width = '340px'; });
-		const compactLabel = cancel.locator('.ash-button-label-short');
-		await expect(compactLabel).toHaveText('100%');
-		await expect(compactLabel).toBeVisible();
-		await expect(progressLabel).toHaveCSS('opacity', '0');
-		await expect(cancel).toHaveAccessibleDescription('Downloading 100%');
-		const [buttonBox, actionBox] = await Promise.all([cancel.boundingBox(), actions.boundingBox()]);
-		expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(actionBox!.x + actionBox!.width);
-		expect((await compactLabel.boundingBox())!.width).toBeLessThanOrEqual(buttonBox!.width);
 		await page.evaluate(() => window.ashTableIntegration.progress(62));
-		await expect(compactLabel).toHaveText('62%');
-		await expect(compactLabel).toBeVisible();
-		expect((await cancel.boundingBox())!.width).toBe(buttonBox!.width);
+		await expect(missing.getByRole('status')).toHaveText('Downloading 62%');
+		await expect(cancel).toBeVisible();
 		await page.locator('#models').evaluate(element => { element.style.removeProperty('width'); });
-		await expect(progressLabel).toHaveText('Downloading 62%');
-		await expect(compactLabel).toBeHidden();
-		await expect(missing.getByRole('rowheader')).toHaveText('paraformer-large-online-ec6a3c64');
-		await cancel.focus();
-		await expect(cancel).toBeFocused();
 		await cancel.press('Enter');
 		await expect(missing.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
-		await expect(models.getByText('Model preparation cancelled.', { exact: true })).toHaveCount(0);
-		await expect(page.locator('.ash-aria-status').filter({ hasText: 'Model preparation cancelled.' })).toHaveText('Model preparation cancelled.');
+		await expect(missing.getByRole('status')).toHaveText('Model preparation cancelled.');
+		await expect(missing.getByRole('progressbar')).toHaveCount(0);
 		await missing.getByRole('button', { name: 'Install', exact: true }).click();
 		await page.evaluate(() => window.ashTableIntegration.finish());
-		await expect(missing.getByText('Ready', { exact: true })).toHaveCSS('clip-path', 'inset(50%)');
 		const completedAction = missing.getByRole('button', { name: 'Uninstall', exact: true });
 		await expect(completedAction).toBeFocused();
 		await expect(completedAction).toHaveClass(/\bash-button-danger\b/u);
-		await expect(completedAction).not.toHaveClass(/\bash-button-secondary\b/u);
-		const completion = models.locator('.ash-local-transcription-model-status');
-		await expect(completion).toHaveCSS('clip-path', 'inset(50%)');
-		await expect(completion.getByRole('status')).toHaveText('Model verified and ready to use.');
+		await expect(missing.getByRole('status')).toHaveText('Ready');
 		await expect(selector).toBeEnabled();
 		await selector.press('Enter');
 		await page.getByRole('option', { name: 'imported-model', exact: true }).click();
 		await expect(selector).toHaveText('imported-model');
-		await expect(installed.getByText('Ready', { exact: true })).toHaveCSS('clip-path', 'inset(50%)');
+		await expect(installed.getByRole('status')).toHaveText('Ready');
 		const uninstall = installed.getByRole('button', { name: 'Uninstall', exact: true });
 		await expect(uninstall).toHaveClass(/ash-button-danger/u);
 		await uninstall.press('Enter');
@@ -312,6 +284,7 @@ suite('table browser component', () => {
 		await expect(installed).toContainText('Not installed');
 		await expect(selector).toHaveText('paraformer-large-online-ec6a3c64');
 		await expect(selector).toBeDisabled();
+
 		expect(await page.evaluate(() => window.ashTableIntegration.operations)).toEqual([
 			'install:paraformer-large-online-ec6a3c64', 'cancel:paraformer-large-online-ec6a3c64',
 			'install:paraformer-large-online-ec6a3c64', 'uninstall:imported-model',
@@ -322,18 +295,19 @@ suite('table browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/table.html?locale=zh-CN&noInstalledModels');
-		const models = page.getByRole('group', { name: '本地听写模型' });
+		const models = page.locator('[data-settings-tree-group-id="dictation.models"]');
+		await expect(models.locator('[data-settings-tree-item-id^="dictation.model."]')).toHaveCount(1);
 		const install = models.getByRole('button', { name: '安装', exact: true });
-		await models.focus();
+		await models.getByRole('group', { name: '本地听写模型' }).focus();
 		await page.keyboard.press('Tab');
 		await expect(install).toBeFocused();
 		for (const theme of ['light', 'dark', 'hcLight', 'hcDark']) {
 			await page.evaluate(name => window.ashTableIntegration.theme(name), theme);
 			expect(await install.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
 		}
-		await expect(models.getByRole('heading', { name: '听写模型' })).toBeVisible();
-		await expect(models.getByRole('cell', { name: '普通话, 英语, 中文', exact: true })).toBeVisible();
-		await expect(models.getByRole('columnheader', { name: '大小', exact: true })).toBeVisible();
+		await expect(models.getByRole('heading', { name: '本地听写模型' })).toBeVisible();
+		await expect(models).toContainText('适合 普通话, 英语, 中文');
+		await expect(models).toContainText('下载大小 227.3 MiB');
 		const selector = models.getByRole('combobox', { name: '听写模型', exact: true });
 		await expect(selector).toHaveText('无');
 		await expect(selector).toBeDisabled();
@@ -347,7 +321,7 @@ suite('table browser component', () => {
 			await page.evaluate(() => window.ashTableIntegration.showCredentialSettings());
 			const root = page.locator('#credential-settings');
 			const apiAccess = root.locator('[data-settings-tree-group-id="models.providers"]');
-			await expect(apiAccess.getByRole('heading', { level: 4 })).toContainText(locale === 'zh-CN' ? 'API 接入' : 'API access');
+			await expect(apiAccess.getByRole('heading', { name: locale === 'zh-CN' ? /API 接入/ : /API access/ })).toBeVisible();
 			const key = apiAccess.locator('input[type="password"]');
 			for (const mode of ['file', 'encrypted'] as const) {
 				await page.evaluate(mode => window.ashTableIntegration.setCredentialStorageMode(mode), mode);

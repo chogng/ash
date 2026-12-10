@@ -207,7 +207,7 @@ for (const scenario of ['first', 'second']) {
 		await expect(mode).toContainText('HTTP/2 (recommended)');
 		await mode.click();
 		await workbench.page.getByRole('option', { name: 'HTTP/1.1', exact: true }).click();
-		await expect(settings.locator('.ash-network-settings [role="status"]')).toHaveText('HTTP compatibility mode saved. Subsequent requests use the selected mode.');
+		await expect(settings.locator('[data-settings-tree-item-id="network.diagnostics"] [role="status"]')).toHaveText('HTTP compatibility mode saved. Subsequent requests use the selected mode.');
 	});
 }
 

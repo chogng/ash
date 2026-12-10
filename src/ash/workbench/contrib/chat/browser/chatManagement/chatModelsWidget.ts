@@ -15,6 +15,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { SecretStorageError } from '../../../../../platform/secrets/common/secrets.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultToggleStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import type { SettingsCompositionItem } from '../../../preferences/browser/settingsTree.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { MarkdownString } from '../../../../../base/common/htmlContent.js';
@@ -102,7 +103,13 @@ export class ChatModelsWidget extends Disposable {
 	private readonly changed = this._register(new Emitter<number>());
 	public readonly onDidChangeItemCount = this.changed.event;
 	private readonly searchInput: InputBox;
-	private readonly list: HTMLElement;
+	public readonly list: HTMLElement;
+	private readonly rowsChanged = this._register(new Emitter<void>());
+	public readonly onDidChangeRows = this.rowsChanged.event;
+	private shownItems: readonly Extract<SettingsCompositionItem, { kind: 'control'; }>[] = [];
+	private shownElements: readonly HTMLElement[] = [];
+	private shownTitles: readonly string[] = [];
+	private readonly anchor: HTMLElement;
 	private readonly expansionButton: Button;
 	private isExpanded = false;
 	private readonly message: HTMLElement;
@@ -122,7 +129,7 @@ export class ChatModelsWidget extends Disposable {
 	constructor(
 		document: Document,
 		private readonly host: {
-			readonly matches?: (entry: ModelCatalogEntry) => boolean;
+			readonly matches?: (entry: ModelCatalogEntry, id: string) => boolean;
 			readonly isSearching?: () => boolean;
 			readonly onStorageError?: (error: SecretStorageError) => void;
 			readonly onConfigure?: (connection: string, model?: string) => Promise<void>;
@@ -191,9 +198,11 @@ export class ChatModelsWidget extends Disposable {
 			}
 		}));
 		this.list = h(document, 'div');
-		this.list.className = 'ash-chat-models-list ash-settings-card ash-settings-item-list';
+		this.list.className = 'ash-chat-models-list ash-settings-item-list';
 		this.list.id = `model-list-${createUuid()}`;
-		this.expansionButton = this._register(new Button(this.list, {
+		this.anchor = h(document, 'div');
+		this.anchor.hidden = true;
+		this.expansionButton = this._register(new Button(h(document, 'div'), {
 			...defaultButtonStyles,
 			label: localize('models.catalog.viewAll', 'View all'),
 			presentation: 'quiet',
@@ -252,7 +261,13 @@ export class ChatModelsWidget extends Disposable {
 
 	public get itemCount(): number { return this.count; }
 	/** Provider status rows also count as results for the surrounding Settings search. */
-	public get hasResults(): boolean { return this.list.childElementCount > 0; }
+	public get hasResults(): boolean { return this.shownElements.length > 0; }
+	public get catalogItems(): readonly Extract<SettingsCompositionItem, { kind: 'control'; }>[] {
+		return this.shownItems.length ? this.shownItems : [{
+			kind: 'control', id: 'models.catalog.widget', title: localize('sessions.settings.chatModels', 'Chat models'),
+			description: '', element: this.anchor,
+		}];
+	}
 	public focusSearch(): void { this.searchInput.focus(); }
 	public search(filter: string, options: { readonly focus?: boolean; } = {}): void { if (options.focus !== false) { this.focusSearch(); } this.searchInput.value = filter; }
 	public clearSearch(): void { this.search(''); }
@@ -275,7 +290,7 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 	private accessibleContent(): string {
-		return [...this.list.children].map(element => {
+		return this.shownElements.map(element => {
 			const row = this.rows.find(row => row.element === element);
 			if (!row) {
 				return element.textContent ?? '';
@@ -331,7 +346,8 @@ export class ChatModelsWidget extends Disposable {
 			row.toggle.checked = !entry.model.hidden;
 			return row;
 		});
-		const shown = this.rows.filter(row => this.host.matches?.(row.entry.model) ?? true)
+		const nodeId = (row: ModelRow): string => `models.catalog.${encodeURIComponent(row.entry.model.model.provider)}/${encodeURIComponent(row.entry.model.model.model)}`;
+		const shown = this.rows.filter(row => this.host.matches?.(row.entry.model, nodeId(row)) ?? true)
 			.sort((a, b) => a.entry.order - b.entry.order);
 		const isSearching = !!this.searchInput.value.trim() || this.host.isSearching?.() === true;
 		const canExpand = !isSearching && shown.length > 5;
@@ -343,17 +359,21 @@ export class ChatModelsWidget extends Disposable {
 			this.expansionButton.element.setAttribute('aria-expanded', String(this.isExpanded));
 			desired.push(this.expansionButton.element);
 		}
-		const focused = this.element.ownerDocument.activeElement;
-		const hadListFocus = this.list.contains(focused);
-		for (const child of [...this.list.children]) { if (!desired.includes(child as HTMLElement)) { child.remove(); } }
-		for (const [index, node] of desired.entries()) {
-			if (this.list.children[index] !== node) { this.list.insertBefore(node, this.list.children[index] ?? null); }
-		}
-		if (isHTMLElement(focused) && this.list.contains(focused) && focused.ownerDocument.activeElement === focused.ownerDocument.body) { focused.focus(); }
-		else if (hadListFocus && !this.list.contains(focused)) {
-			if (canExpand) { this.expansionButton.focus(); }
-			else { this.focusSearch(); }
-		}
+		const titles = visible.map(row => row.entry.model.displayName);
+		if (canExpand) titles.push(this.expansionButton.label);
+		const rowsChanged = desired.length !== this.shownElements.length
+			|| desired.some((element, index) => element !== this.shownElements[index] || titles[index] !== this.shownTitles[index]);
+		this.shownTitles = titles;
+		this.shownElements = desired;
+		this.shownItems = visible.map(row => ({
+			kind: 'control', id: nodeId(row), title: row.entry.model.displayName, description: '',
+			keywords: [`${row.entry.model.model.provider}/${row.entry.model.model.model}`], element: row.element,
+		}));
+		if (canExpand) this.shownItems = [...this.shownItems, {
+			kind: 'control', id: 'models.catalog.expand', title: this.expansionButton.label,
+			description: '', element: this.expansionButton.element,
+		}];
+
 		this.count = shown.length;
 		if (this.list.hidden !== (shown.length === 0)) { this.list.hidden = shown.length === 0; }
 		const failure = entries.find((entry): entry is IStatusEntry => isStatusEntry(entry) && !entry.provider);
@@ -365,6 +385,15 @@ export class ChatModelsWidget extends Disposable {
 			? this.viewModel.getConfiguredVendors().length ? localize('models.catalog.noMatches', 'No models found.') : localize('sessions.settings.noModels', 'No models available.')
 			: localize('sessions.settings.modelsLoading', 'Loading models…'));
 		if (this.message.textContent !== message) { this.message.textContent = message; }
+		if (rowsChanged) {
+			const focused = this.element.ownerDocument.activeElement;
+			const hadModelFocus = this.list.contains(focused);
+			this.rowsChanged.fire();
+			if (hadModelFocus && !this.list.contains(focused)) {
+				if (canExpand) this.expansionButton.focus();
+				else this.focusSearch();
+			}
+		}
 	}
 
 	private async runOperation(button: Button, operation: () => Promise<void>, failureMessage = localize('models.catalog.savePreferencesFailed', 'Could not save model preferences.')): Promise<void> {

@@ -2,13 +2,11 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { ExtensionSettingBinding } from './extensionSettingBinding.js';
-import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { ExtensionSettingBinding, configurationSettingBinding, DefaultSettings, SettingsEditorModel } from '../../../services/preferences/common/preferencesModels.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { CLOSE_EDITOR_COMMAND_ID } from '../../../browser/parts/editor/editorCommands.js';
 import './media/settingsEditor.css';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { h } from '../../../../base/browser/dom.js';
@@ -19,7 +17,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import type { IContextViewProvider } from '../../../../base/browser/ui/contextview/contextview.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
-import { DisposableMap, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ConfigurationTarget, IConfigurationService, type IConfigurationOverrides } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -30,28 +28,24 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { DESKTOP_UPDATE_POLICY_SETTING, type DesktopUpdatePolicy } from '../../../../platform/update/common/updateService.js';
 import { localize } from '../../../../nls.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
-import { displayLanguageSetting } from './displayLanguageSetting.js';
+import { CLOSE_EDITOR_COMMAND_ID } from '../../../browser/parts/editor/editorCommands.js';
+import { createContributedSettingsSections, SettingsRenderer, type SettingsPageRenderer, type SettingsTree } from './settingsTree.js';
 import { ILocalizationService } from '../../../services/localization/common/localizationService.js';
-import { ILocaleService, LocalizationConfiguration } from '../../../services/localization/common/locale.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import type { IOpenSettingsOptions, ISetting } from '../../../services/preferences/common/preferences.js';
 import { isSettingsEditorInput } from '../../../services/preferences/common/settingsEditorInput.js';
-import { configurationSettingBinding, DefaultSettings, SettingsEditorModel } from '../../../services/preferences/common/preferencesModels.js';
 import type { SettingWidgetOptions } from './settingsWidgets.js';
-import { SettingsRenderer } from './settingsRenderers.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { SettingsSearchQuery } from './settingsSearch.js';
+import { SettingsSearchQuery, SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from './settingsTreeModels.js';
 import { SearchWidget } from './preferencesWidgets.js';
 import { createSettingsLayout, settingsRootNodes, SettingsCategories, SettingsNavigation, type SettingsLayoutCategory, type SettingsNavigationDescriptor, type SettingsCategoryDescriptor, type SettingsCategoryGroupDescriptor } from './settingsLayout.js';
-import type { SettingsTree } from './settingsTree.js';
-import { SettingsTreeModel } from './settingsTreeModels.js';
 import { TOCTree, TOCTreeModel, type SettingsTOCOpenEntry } from './tocTree.js';
 
 const defaultSettingsCategory = SettingsCategories.find(category => category.id === 'display-language')!;
 
 export const SettingsEditorId = 'workbench.editor.settings';
 
-/** Owns the Settings search, navigation, and Configuration Registry-backed controls. */
+/** Owns Settings search, navigation, and the controls for the current settings target. */
 export class SettingsEditor extends EditorPane implements IEditorPane {
 	public readonly id = SettingsEditorId;
 	private content!: HTMLElement;
@@ -69,14 +63,17 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	private navigationScrollable!: ScrollableElement;
 	private readonly settingsModel: SettingsEditorModel;
 	private settingsLayout: readonly SettingsLayoutCategory[] = [];
+	private sectionPages: readonly SettingsPageRenderer[] = [];
+	private readonly serviceSettingIds = new Set<string>();
 	private readonly extensionBindings = this._register(new DisposableMap<string, ExtensionSettingBinding>());
-	private settingsTree!: SettingsTree<ISetting>;
+	private settingsTree!: SettingsTree<ISetting | SettingsSectionReference>;
 	private settingsRenderer!: SettingsRenderer;
 	private tocTree!: TOCTree;
-	private treeModel!: SettingsTreeModel<ISetting>;
+	private treeModel!: SettingsTreeModel<ISetting | SettingsSectionReference>;
 	private activeCategory!: SettingsCategoryDescriptor;
 	private rootDomNode: HTMLDivElement | undefined;
 	private searchWidget: SearchWidget | undefined;
+	private sectionSearch: SettingsPageRenderer['sectionSearch'];
 	private visible = false;
 	private sectionToReveal: string | undefined;
 	private target = ConfigurationTarget.USER_LOCAL;
@@ -101,7 +98,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		@IContextMenuService contextMenuProvider: IContextMenuProvider,
 		@IContextViewService contextViewProvider: IContextViewProvider,
 		@ILocalizationService localizationService: ILocalizationService,
-		@ILocaleService private readonly localeService: ILocaleService,
 		@ILanguagePackService private readonly languagePackService: ILanguagePackService,
 		@IPreferencesService private readonly preferencesService: IPreferencesService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
@@ -109,6 +105,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		@IStorageService storageService: IStorageService,
 		@ILanguageService private readonly languageService: ILanguageService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
+		@ICommandService private readonly commands: ICommandService,
 	) {
 		super(SettingsEditorId, themeService, storageService);
 		this.configurationService = configurationService;
@@ -122,7 +119,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		if (this.rootDomNode) throw new Error('Settings editor has already been created');
 		this.settingsLayout = createSettingsLayout(this.settingsModel.settings);
 		const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
-		this.treeModel = this._register(new SettingsTreeModel<ISetting>(id => {
+		this.treeModel = this._register(new SettingsTreeModel<ISetting | SettingsSectionReference>(id => {
 			const configuration = configurationRegistry.getConfiguration(id);
 			// Service-owned rows have no configuration key; explicit defaults still count as configured.
 			if (!configuration) return false;
@@ -239,12 +236,35 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			groupDescriptionClassName: 'ash-configuration-settings-group-description',
 			itemsClassName: 'ash-configuration-settings-list',
 		}));
+		{
+			const resources = this._register(new DisposableStore());
+			const instantiation = this.instantiationService;
+			const closeSettings = async (): Promise<boolean> => {
+				await this.commands.executeCommand(CLOSE_EDITOR_COMMAND_ID);
+				return !this.isVisible();
+			};
+			this.sectionPages = createContributedSettingsSections(instantiation, resources, settingsContent, 'workbench', () => ({
+				projectSettings: true, loadOnMount: true, closeSettings,
+			}));
+			for (const page of this.sectionPages) for (const id of page.settingIds ?? []) this.serviceSettingIds.add(id);
+			resources.add(settingsRenderer.registerPages(this.sectionPages));
+			for (const page of this.sectionPages) {
+				resources.add(page.onDidChange(() => {
+					this.rebuildContent();
+					this.updateSectionVisibility();
+				}));
+				if (page.onDidRequestReveal) resources.add(page.onDidRequestReveal(id => {
+					this.setOptions({ section: page.categoryId, focusSearch: false });
+					if (id !== undefined) this.settingsTree.revealItem(id);
+				}));
+			}
+		}
 		this._register(this.treeModel.onDidChange(() => this.updateSearchPresentation()));
 		this.rebuildContent();
 		this.renderCategory(initialCategory);
 		this._register(configurationRegistry.onDidUpdateConfiguration(({ properties }) => {
 			// Remove changed schemas first so keyed controls release their old value bindings.
-			this.treeModel.setChildren(settingsRootNodes(createSettingsLayout(this.settingsModel.settings.filter(setting => !properties.has(setting.id)))));
+			this.rebuildContent(this.settingsModel.settings.filter(setting => !properties.has(setting.id)));
 			for (const id of properties) this.extensionBindings.deleteAndDispose(id);
 			this.settingsModel.setSettings(this.registeredSettings());
 			this.rebuildContent();
@@ -384,6 +404,11 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	}
 
 	public setOptions(options: IOpenSettingsOptions): void {
+		const sectionSearch = options.sectionQuery === undefined ? undefined : this.sectionPages.find(page => page.categoryId === options.section)?.sectionSearch;
+		if (options.sectionQuery !== undefined && !sectionSearch) {
+			throw new RangeError(this.localized('open.unsupportedSectionSearch', 'This Settings section does not provide its own search.'));
+		}
+		this.sectionSearch = undefined;
 		const target = options.target === ConfigurationTarget.USER ? ConfigurationTarget.USER_LOCAL : options.target ?? this.target;
 		const folderUri = target === ConfigurationTarget.WORKSPACE_FOLDER ? options.folderUri ?? this.folderUri : undefined;
 		if (target !== this.target || folderUri?.toString() !== this.folderUri?.toString()) {
@@ -409,6 +434,10 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			this.searchWidget!.value = options.query;
 			if (!options.preserveFocus && options.focusSearch !== false) this.focus();
 		}
+		if (sectionSearch && options.sectionQuery !== undefined) {
+			this.sectionSearch = sectionSearch;
+			sectionSearch.search(options.sectionQuery);
+		}
 		if (!options.preserveFocus && options.focusSearch === true) this.focus();
 	}
 
@@ -425,12 +454,18 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	public override setVisible(visibility: boolean): void {
 		super.setVisible(visibility);
 		this.visible = visibility;
+		this.updateSectionVisibility();
 		this.revealSection();
 	}
 
 	public override focus(): void {
 		if (!this.visible) return;
-		this.searchWidget?.focus();
+		if (this.sectionSearch) this.sectionSearch.focus();
+		else this.searchWidget?.focus();
+	}
+
+	public confirmClose(): boolean | Promise<boolean> {
+		return this.settingsRenderer.confirmClose();
 	}
 
 	private revealSection(): void {
@@ -483,7 +518,12 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		// Apply the global query before releasing the browsing scope to avoid an unfiltered render.
 		if (!query.isEmpty) this.settingsTree.setNavigationTarget(undefined);
 		this.rebuildContent();
+		if (query.isEmpty && this.sectionPages.some(page => page.categoryId === this.activeCategory.id)
+			&& !this.treeModel.getNode(this.activeCategory.id)?.children.length) {
+			this.renderCategory(defaultSettingsCategory);
+		}
 		this.settingsTree.setNavigationTarget(query.isEmpty && this.treeModel.has(this.activeCategory.id) ? this.activeCategory.id : undefined);
+		this.updateSectionVisibility(query);
 		this.updateSearchPresentation();
 		this.navigationScrollable.scrollTo(0, 0);
 		this.navigationScrollable.layout();
@@ -494,7 +534,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	private registeredSettings(): readonly ISetting[] {
 		const settings = new DefaultSettings().all.map(setting => {
 			if (setting.id === DESKTOP_UPDATE_POLICY_SETTING) return localUpdatePolicySetting(setting, this.configurationService);
-			if (setting.id === LocalizationConfiguration.locale) return displayLanguageSetting(setting, this.localeService, this.languagePackService, this.localizationService, this.configurationService);
 			if (setting.configuration.extensionBinding && setting.valueType !== 'complex') {
 				let binding = this.extensionBindings.get(setting.id);
 				if (!binding) {
@@ -509,7 +548,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private navigation(): readonly SettingsNavigationDescriptor[] {
-		const available = this.settingsLayout.filter(category => category.groups.length > 0);
+		const available = this.settingsLayout.filter(category => this.treeModel.getNode(category.id)?.children.length);
 		const ids = new Set(available.map(category => category.id));
 		const extensions = available.filter(category => category.id.startsWith('extension.')).map(category => category.descriptor);
 		return SettingsNavigation.map(entry => ({
@@ -518,11 +557,11 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		})).filter(entry => entry.categories.length > 0);
 	}
 
-	private rebuildContent(): void {
+	private rebuildContent(registeredSettings = this.settingsModel.settings): void {
 		const query = new SettingsSearchQuery(this.searchWidget?.value ?? '');
 		const scoped = this.target !== ConfigurationTarget.USER_LOCAL || !!query.languageFilter;
-		const settings = this.settingsModel.settings.filter(setting => {
-			if (!scoped) return true;
+		const settings = registeredSettings.filter(setting => {
+			if (!scoped) return !this.serviceSettingIds.has(setting.id);
 			if (setting.binding || !setting.configuration || setting.configuration.extensionBinding || setting.configuration.agentsWindow?.readOnly) return false;
 			const scope = setting.configuration.scope ?? ConfigurationScope.WINDOW;
 			if (query.languageFilter && (!this.languageService.isRegisteredLanguageId(query.languageFilter) || scope !== ConfigurationScope.LANGUAGE_OVERRIDABLE)) return false;
@@ -531,7 +570,21 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 				|| scope === ConfigurationScope.MACHINE_OVERRIDABLE || this.target === ConfigurationTarget.WORKSPACE && scope === ConfigurationScope.WINDOW;
 		});
 		this.settingsLayout = createSettingsLayout(settings);
-		this.treeModel.setChildren(settingsRootNodes(this.settingsLayout));
+		const roots = settingsRootNodes(this.settingsLayout);
+		const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = scoped ? roots : roots.map(root => {
+			const pages = this.sectionPages.filter(page => page.categoryId === root.element.id);
+			return pages.length
+				? { ...root, children: [...root.children ?? [], ...pages.flatMap(page => page.getNodes(query))] }
+				: root;
+		});
+		this.treeModel.setChildren(nodes);
+	}
+
+	private updateSectionVisibility(query = new SettingsSearchQuery(this.searchWidget?.value ?? '')): void {
+		const available = this.visible && this.target === ConfigurationTarget.USER_LOCAL && !query.languageFilter && !query.hasModifiedFilter;
+		// Catalogs can discover matching names after loading, before a result is mounted.
+		this.settingsRenderer.updatePageVisibility(this.treeModel, available, page => query.isEmpty
+			&& page.categoryId === this.activeCategory.id);
 	}
 
 	private updateSearchPresentation(): void {
@@ -560,11 +613,13 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private renderCategory(category: SettingsCategoryDescriptor): void {
+		this.sectionSearch = undefined;
 		this.activeCategory = category;
 		this.tocTree.expandTo(category.id);
 		this.tocTree.setSelection([category.id]);
 		this.content.dataset.activeSettingsCategory = category.id;
 		this.settingsTree.setNavigationTarget(new SettingsSearchQuery(this.searchWidget?.value ?? '').isEmpty ? category.id : undefined);
+		this.updateSectionVisibility();
 		this.updateSearchPresentation();
 		this.tocTree.setSelection([category.id]);
 		this.contentScrollable.scrollTo(0, 0);

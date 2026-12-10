@@ -4,7 +4,7 @@ import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../..
 import { IBrowserPasswordService, type BrowserPasswordState, type BrowserSavedPassword } from '../../../../platform/browserView/common/browserPasswordService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
-import { registerManagementSection } from '../../../services/management/browser/managementSections.js';
+import { registerSettingsSection } from '../../preferences/browser/settingsTreeModels.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { posix, win32 } from '../../../../base/common/path.js';
@@ -251,7 +251,7 @@ class BrowserPasswords extends Disposable implements ManagementFormModel {
 	}
 }
 
-registerManagementSection({
+registerSettingsSection({
 	id: 'browser.savedPasswords',
 	categoryId: 'browser',
 	host: 'workbench',

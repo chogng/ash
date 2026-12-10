@@ -34,9 +34,9 @@ flowchart TD
 
 ## 设置内容与渲染
 
-Workbench 与 Sessions 的设置树只呈现配置注册表提供的配置。Preferences 从 schema 解析类型、文案、作用域和选项，并通过配置服务读取和写入。Sessions 布局按 ID 声明分类和顺序。宿主专属条目可以声明 `setting.included: false` 后由宿主按 ID 显式解析。
+Preferences 从配置注册表的 schema 解析类型、文案、作用域和选项，并通过配置服务读写。Sessions 布局按 ID 声明分类和顺序。宿主专属条目可以声明 `setting.included: false` 后由宿主按 ID 显式解析。
 
-模型目录和连接由语言模型编辑器承载。账号、Hooks、设备存储、工作树和会话等管理操作通过对应命令或管理入口打开，业务状态由各自的服务持有。接入约束见 [Preferences README](../src/ash/workbench/contrib/preferences/README.md)。
+Agent Window 的设置用同一棵树呈现注册配置与语言模型、账号、Hooks、设备存储、工作树、归档聊天等表单。管理命令可直达对应分类，业务状态由各自的服务持有。IDE 使用自己的设置编辑器。接入约束见 [Preferences README](../src/ash/workbench/contrib/preferences/README.md)。
 
 ### 搜索与设置操作
 
@@ -76,15 +76,15 @@ Skill 补全和引用通过 `getFullReferenceNames()`、`getFullReferenceName()`
 
 ## 语言模型管理
 
-`workbench.action.chat.manage` 和聊天选择器的 Add Models 打开独立语言模型编辑器。编辑器呈现模型目录、供应商和连接，根据命令参数聚焦目录搜索。模型目录、开关、发现和凭据通过所属服务操作。
+`workbench.action.chat.manage` 和聊天选择器的模型管理入口打开当前窗口的模型设置分类。两个宿主都聚焦目录搜索，并应用命令传入的查询。模型目录、开关、发现和凭据通过所属服务操作。
 
-Workbench 和 Sessions 共用 `ModelSettingsRenderer`。模型目录按供应商排列，同一供应商内按发布时间从新到旧排列；默认收起为每家供应商的首个模型，`viewall models` 在概览与完整列表间切换。完整列表显示按连接 ID 划分的供应商分组、组开关、折叠操作和搜索筛选建议；同名连接保持独立，只有一个连接时也提供组操作。概览中的可见模型按置顶、已开启和未开启排序，完整列表在各供应商内使用相同排序，各组内部保持目录原序；关闭未置顶的模型后回到未开启组中的原有位置，与开启先后无关。列表顶部的模型搜索框按名称和 `provider/model` ID 搜索整个目录，搜索结果使用同一排序规则，清空搜索后恢复展开状态；API key 区域不参与这个局部搜索。供应商开关作用于该连接的全部模型，包括搜索结果之外的模型；失败保留服务中的实际状态并显示错误。键盘切换开关后，保存完成时焦点留在同一个控件上。从折叠分组返回概览时恢复概览模型。
+Workbench 和 Sessions 共用模型设置注册项。模型列表中的每个模型有自己的设置树节点，ID 为 `models.catalog.<provider>/<model>`，通过全局设置搜索的 `@id:` 定位。进入分类时，已开启模型优先，同类保留目录顺序。本次访问期间顺序固定，默认展示前五项。目录搜索按名称和模型 ID 查找，清空查询恢复原展开状态。API 接入使用独立分组。
 
 `ModelCatalogConfiguration` 拥有模型开关的界面默认值：只开启 GPT-6.1 Sol、GPT-6 Astra、GPT-6 Luna、Claude Opus 5.5、Claude Sonnet 5.5 和 Grok 4.7。其他内置、后续新增及自定义模型默认关闭。手动修改由配置服务写入同一份用户设置，模型选择器通过 `ILanguageModelsService` 使用这些开关。
 
 `models.hidden` 保存偏离默认值的选择。已有 `{ provider, model }` 条目继续表示关闭，新增 `{ provider, model, visible: true }` 条目表示开启默认关闭的模型；`visible` 仅接受布尔值。恢复某个模型的默认值时移除对应条目，不保存另一份模型目录。
 
-Workbench 和 Sessions 的语言模型编辑器接收相同的搜索参数，支持 `@provider:` 和 `@capability:`。
+IDE 和 Agent Window 的模型设置接收相同的搜索参数，支持 `@provider:` 和 `@capability:`。
 
 完整模型列表支持勾选模型、Shift 范围选择、选择全部可见结果，以及对所选模型批量显示、隐藏、置顶或取消置顶。多选仅存在于当前 Widget；置顶使用本地用户设置 `models.pinned`，和显隐设置 `models.hidden` 独立。Chat 选择器在各供应商内优先排列置顶的可见模型。搜索支持词首、驼峰首字母、高亮及 `@` 补全；供应商过滤按实际 ID 或完整名称精确匹配。
 
@@ -102,21 +102,17 @@ Workbench 和 Sessions 的语言模型编辑器接收相同的搜索参数，支
 
 自定义供应商的“删除供应商”经确认后，通过既有 App Server `provider/remove` 删除配置和保存的 API key，并清理该连接的本地模型偏好。内置供应商保留。进行中的密钥保存会在删除前完成，以免迟到的写入重新创建连接。
 
-模型管理采用 VS Code 的独立编辑器入口。Workbench 和 Sessions 共用该编辑器，供应商和连接能力沿用 Ash 的领域服务。
+| 文件                                                                           | 职责                                                                   |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `workbench/contrib/chat/common/languageModels.ts`                              | 模型服务契约与实现；目录加载、供应商发现和测试操作，两个窗口各一个实例 |
+| `workbench/contrib/chat/common/languageModelsConfiguration.ts`                 | JSONC 设置声明、六个默认开启模型、模型开关数据格式                     |
+| `workbench/contrib/chat/browser/languageModelsConfigurationService.ts`         | 模型开关、置顶、默认模型及上一次选择的保存与事件                       |
+| `workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.ts`         | 模型目录的过滤、供应商分组、折叠、选中项、置顶及可见性操作             |
+| `workbench/contrib/chat/browser/chatManagement/chatModelsWidget.ts`            | 模型概览、完整分组列表、筛选、开关、焦点和无障碍内容                   |
+| `workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.ts` | 注册模型管理命令和共享设置区块，声明供应商节点及操作，提供订阅账户信息 |
+| `workbench/contrib/chat/browser/chatManagement/media/chatModelsWidget.css`     | 共用模型列表的布局与文本溢出                                           |
 
-| 文件                                                                             | 职责                                                                   |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `workbench/contrib/chat/common/languageModels.ts`                                | 模型服务契约与实现；目录加载、供应商发现和测试操作，两个窗口各一个实例 |
-| `workbench/contrib/chat/common/languageModelsConfiguration.ts`                   | JSONC 设置声明、六个默认开启模型、模型开关数据格式                     |
-| `workbench/contrib/chat/browser/languageModelsConfigurationService.ts`           | 模型开关、置顶、默认模型及上一次选择的保存与事件                       |
-| `workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.ts`           | 模型目录的过滤、供应商分组、折叠、选中项、置顶及可见性操作             |
-| `workbench/contrib/chat/browser/chatManagement/chatModelsWidget.ts`              | 模型概览、完整分组列表、筛选、开关、焦点和无障碍内容                   |
-| `workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.ts`   | 注册模型管理命令并验证查询参数                                         |
-| `workbench/contrib/chat/browser/chatManagement/media/chatModelsWidget.css`       | 共用模型列表的布局与文本溢出                                           |
-| `workbench/contrib/chat/browser/chatManagement/modelProviderSettingsRenderer.ts` | 供应商表单、私有探测状态、模型表格、键盘操作与行内编辑                 |
-| `workbench/contrib/chat/browser/chatManagement/modelSettingsRenderer.ts`         | 在模型编辑器中组合目录和供应商控件                                     |
-
-公开 API、调用链和上游专属契约的逐项核对见 [chatManagement 审计](research/chat-management-api-alignment-2026-10-23.md)。目录查询、分组和显隐操作由 `ChatModelsViewModel` 提供，供应商发现与探测状态由 `ModelProviderSettingsRenderer` 的私有实现持有。选择器的“添加模型”通过 `workbench.action.chat.manage` 进入同一编辑器。没有有效输入的旧模型管理标签页在恢复工作集时跳过。
+公开 API、调用链和上游专属契约的逐项核对见 [chatManagement 审计](research/chat-management-api-alignment-2026-10-23.md)。目录查询、分组和显隐操作由 `ChatModelsViewModel` 提供，每个 API 供应商对应一个 `models.providers.<connection>` 节点。供应商设置模型负责发现、探测和声明草稿，共享设置树渲染表单、密钥、确认按钮和模型表格。没有有效输入的旧模型管理标签页在恢复工作集时跳过。
 
 API key 输入框失焦即保存，清空即移除；成功保存不弹通知，失败显示输入框错误并进入通知服务。密钥由后端 secret store 保存，界面只用掩码表示已配置状态。
 

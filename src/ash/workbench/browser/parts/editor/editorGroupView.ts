@@ -862,7 +862,8 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		if (!entry) return true;
 		// A clean file can still have unresolved save recovery; let the resource owner settle first.
 		if (this.onWillCloseEditor) return this.onWillCloseEditor(this, entry.input, entry.paneInstance.pane, closingGroups, closingEditors, discards);
-		return !getEditorWorkingCopies(entry.paneInstance.pane).some(copy => copy.isDirty);
+		const pane = entry.paneInstance.pane;
+		return !getEditorWorkingCopies(pane).some(copy => copy.isDirty) && (await pane.confirmClose?.() ?? true);
 	}
 
 	async closeEditor(input: IResourceEditorInput, options: EditorCloseOptions = {}): Promise<boolean> {

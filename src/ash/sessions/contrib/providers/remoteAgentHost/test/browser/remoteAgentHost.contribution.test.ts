@@ -1,6 +1,8 @@
+import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
+import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
+import { OpenSettingsCommandId } from '../../../../../../workbench/contrib/preferences/common/preferences.js';
+import { ConnectionsSettings } from '../../../../preferences/browser/sessionsPreferences.js';
 import { JSDOM } from 'jsdom';
-import type { IContextMenuDelegate } from '../../../../../../base/browser/contextmenu.js';
-import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { getWindows } from '../../../../../../base/browser/window.js';
@@ -19,7 +21,7 @@ import { WSLAgentHostContribution } from '../../browser/wslAgentHost.contributio
 import { TunnelAgentHostContribution } from '../../browser/tunnelAgentHost.contribution.js';
 import { RemoteAgentHostContribution } from '../../browser/remoteAgentHostContribution.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { remoteAgentHostRoot, type RemoteAgentHostConnection } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { browserEnvironment } from '../../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
@@ -39,7 +41,7 @@ import { ILanguageModelsConfigurationService } from '../../../../../../workbench
 import type { ResourceMetadataResult } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import type { AgentSession } from '../../../../../../platform/agentHost/common/agent.js';
 import type { Automation, IAutomationBackendService } from '../../../../../../platform/automations/common/automation.js';
-import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
@@ -97,14 +99,8 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	lifetime.add(toDisposable(() => storageWindow.close()));
 	services.registerInstance(IStorageService, lifetime.add(new BrowserStorageService({ ownerWindow: storageWindow as unknown as Window, workspaceId: 'remote-hosts', flushInterval: 0 })));
 	const contexts = lifetime.add(new ContextKeyService());
-	const menus: IContextMenuDelegate[] = [];
-	services.registerInstance(IContextMenuService, {
-		contextMenuStyle: 'custom',
-		onDidShowContextMenu: Event.None,
-		onDidHideContextMenu: Event.None,
-		showContextMenu(delegate: IContextMenuDelegate): void { menus.push(delegate); },
-		hideContextMenu(): void { },
-	});
+	IsSessionsWindowContext.bindTo(contexts).set(true);
+	services.registerInstance(IContextKeyService, contexts);
 	const quickInput = lifetime.add(new TestQuickInputService({ container, instantiationService: services, contextKeyService: contexts }));
 	services.registerInstance(IQuickInputService, quickInput);
 	const notifications = lifetime.add(new TestNotificationService());
@@ -311,26 +307,23 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	const commands = lifetime.add(new CommandService(services));
 	services.registerInstance(ICommandService, commands);
 	const scopeOwner = lifetime.add(services.createInstance(RemoteAgentHostContribution));
-	const contribution = lifetime.add(services.createInstance(SSHAgentHostContribution));
+	lifetime.add(services.createInstance(SSHAgentHostContribution));
 	lifetime.add(services.createInstance(WSLAgentHostContribution));
 	lifetime.add(services.createInstance(TunnelAgentHostContribution));
 	const automations = lifetime.add(services.createInstance(ProviderAutomationService));
-	function dialog(): HTMLDialogElement {
-		const current = container.querySelector('dialog[open]');
-		assert.ok(current);
-		return current as HTMLDialogElement;
-	}
-	function closeDialog(): void {
-		dialog().dispatchEvent(new browserEnvironment.window.Event('cancel', { cancelable: true }));
-	}
+	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
+	const settings = lifetime.add(services.createInstance(ConnectionsSettings, async () => assert.fail('Unexpected form dialog')));
+	const openedSettings: unknown[] = [];
+	lifetime.add(CommandsRegistry.register(OpenSettingsCommandId, (_accessor, options) => {
+		openedSettings.push(options);
+		settings.setVisible(true);
+	}));
+	const records = () => settings.getItems().flatMap(item => item.kind === 'form' ? [item.model] : []);
 	async function choose(label: string): Promise<void> {
 		for (let i = 0; i < 100; i++) {
-			const button = [...dialog().querySelectorAll('button')].find(button => button.getAttribute('aria-label') === label);
-			if (button) {
-				button.click();
-				for (let j = 0; j < 100 && dialog().querySelector('tbody[aria-busy="true"]'); j++) await timeout(0);
-				assert.equal(dialog().querySelector('tbody[aria-busy="true"]'), null);
-				closeDialog();
+			const action = records().flatMap(model => model.fields).find(field => field.kind === 'action' && !field.hidden && field.ariaLabel === label);
+			if (action?.kind === 'action') {
+				await action.run();
 				return;
 			}
 			await timeout(0);
@@ -338,15 +331,14 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 		assert.fail(`Missing action: ${label}`);
 	}
 	async function connect(name: string): Promise<void> {
-		const result = commands.executeCommand(manageHosts);
+		await commands.executeCommand(manageHosts);
 		await choose(`Connect: ${name}`);
-		await result;
 	}
 	return {
 		[Symbol.dispose]: () => lifetime.dispose(),
-		services, commands, contribution, scopeOwner, registry, automations, container, errors, notifications,
+		services, commands, settings, records, openedSettings, scopeOwner, registry, automations, container, errors, notifications,
 		readCapabilities: (read: typeof readCapabilities) => { readCapabilities = read; },
-		opened, closed, renamed, deleted, reconnected, connect, choose, dialog, closeDialog, sessionDirectoryRequests, menus,
+		opened, closed, renamed, deleted, reconnected, connect, choose, sessionDirectoryRequests,
 		crash: (name: string) => {
 			const entry = [...hosts.entries()].find(([, value]) => value.connection.name === name);
 			assert.ok(entry);
@@ -494,71 +486,41 @@ test('disconnecting one Agents host unregisters its provider and retains the oth
 	assert.deepEqual(context.automations.automations.get().map(plan => plan.name), ['build-b']);
 });
 
-test('the remote environments dialog shows connection status and reconnects the exact retained provider', async () => {
+test('Connections settings shows connection status and reconnects the exact retained provider', async () => {
 	using context = fixture();
 	await context.connect('build-a');
 	await context.connect('build-b');
 	const first = context.registry.getProviders().find(provider => provider.label === 'build-a');
-	const command = context.commands.executeCommand(manageHosts);
 	const id = context.crash('build-a');
-	const rows = [...context.dialog().querySelectorAll('tbody tr')];
-	assert.equal(rows.find(row => row.querySelector('th')?.firstChild?.textContent === 'build-a')?.querySelector('td')?.textContent, 'Host offline');
-	assert.equal(rows.find(row => row.querySelector('th')?.firstChild?.textContent === 'build-b')?.querySelector('td')?.textContent, 'Connected');
-	assert.equal(context.dialog().querySelector('[aria-label="Reconnect: build-b"]'), null);
+	const status = (name: string) => context.records().find(row => row.itemId === `sessions.connections.ssh.${name}`)?.fields.find(field => field.kind === 'status');
+	assert.deepEqual(status('build-a'), { id: 'status', kind: 'status', text: 'Host offline' });
+	assert.deepEqual(status('build-b'), { id: 'status', kind: 'status', text: 'Connected' });
 	await context.choose('Reconnect: build-a');
-	await command;
 	assert.deepEqual(context.reconnected, [id]);
 	assert.deepEqual(context.closed, []);
 	assert.equal(context.registry.getProviders().find(provider => provider.label === 'build-a'), first);
 });
 
-test('the remote row menu only acts on the selected row and retires when it changes', async () => {
+test('an active saved target has one settings node and actions reflect its current state', async () => {
 	using context = fixture();
 	await context.connect('build-a');
-	await context.connect('build-b');
-	const command = context.commands.executeCommand(manageHosts);
-	const id = context.crash('build-a');
-	const trigger = context.dialog().querySelector<HTMLButtonElement>('[aria-label="Reconnect: build-a"]');
-	assert.ok(trigger);
-	trigger.dispatchEvent(new browserEnvironment.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-	const menu = context.menus.at(-1);
-	assert.ok(menu);
-	const actions = menu.getActions();
-	assert.deepEqual(actions.map(action => action.label), ['Reconnect', 'Disconnect']);
-	await actions[0]!.run();
-	assert.equal(menu.cancellationToken?.isCancellationRequested, true);
-	await actions[1]!.run();
-	assert.deepEqual(context.reconnected, [id]);
-	assert.deepEqual(context.closed, []);
-	context.closeDialog();
-	await command;
-});
-
-test('an active saved target has only one management row', async () => {
-	using context = fixture();
-	await context.connect('build-a');
-	const result = context.commands.executeCommand(manageHosts);
-	await timeout(0);
-	const rows = [...context.dialog().querySelectorAll('tbody tr')];
-	assert.equal(rows.filter(row => row.querySelector('th')?.firstChild?.textContent === 'build-a').length, 1);
-	assert.equal(context.dialog().querySelector('[aria-label="Connect: build-a"]'), null);
-	context.closeDialog();
-	await result;
+	const rows = context.records().filter(row => row.title === 'build-a');
+	assert.equal(rows.length, 1);
+	assert.equal(rows[0]?.itemId, 'sessions.connections.ssh.build-a');
+	assert.deepEqual(rows[0]?.fields.flatMap(field => field.kind === 'action' && !field.hidden ? [field.id] : []), ['disconnect', 'edit', 'delete']);
 	assert.deepEqual(context.opened, ['build-a']);
 	assert.equal(context.registry.getProviders().length, 1);
 });
 
-test('closing the Agents owner retires pending setup and releases its late result', async () => {
+test('disposing Connections settings cancels pending setup and releases its late result', async () => {
 	using context = fixture();
 	const entered = new DeferredPromise<void>();
 	const release = new DeferredPromise<void>();
 	context.deferOpen(async (_target, host) => { void entered.complete(); await release.p; return host; });
-	const connecting = context.commands.executeCommand(manageHosts);
-	let connectButton: HTMLButtonElement | null = null;
-	while (!(connectButton = context.dialog().querySelector('[aria-label="Connect: build-a"]'))) await timeout(0);
-	connectButton.click();
+	await context.commands.executeCommand(manageHosts);
+	const connecting = context.choose('Connect: build-a');
 	await entered.p;
-	context.contribution.dispose();
+	context.settings.dispose();
 	await release.complete();
 	await connecting;
 	assert.deepEqual(context.closed, ['build-a']);
@@ -566,28 +528,24 @@ test('closing the Agents owner retires pending setup and releases its late resul
 	assert.deepEqual(context.errors, []);
 });
 
-test('the remote environments dialog uses Chinese labels and closes on cancellation and owner disposal', async () => {
+test('Manage Connected Hosts selects Connections and its rows use localized labels', async () => {
 	using context = fixture();
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsMessages(chinese.locale, chinese.bundles);
 	try {
-		const command = context.commands.executeCommand(manageHosts);
-		assert.equal(context.dialog().querySelector('h2')?.textContent, '远程环境');
+		await context.commands.executeCommand(manageHosts);
 		await timeout(0);
-		const trigger = context.dialog().querySelector('tbody [data-remote-action]');
-		assert.ok(trigger);
-		trigger.dispatchEvent(new browserEnvironment.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-		assert.equal(context.menus.at(-1)?.getActions()[0]?.label, '连接');
-		context.closeDialog();
-		await command;
-		const interrupted = context.commands.executeCommand(manageHosts);
-		context.contribution.dispose();
-		await interrupted;
-		assert.equal(context.container.querySelector('dialog'), null);
+		assert.deepEqual(context.openedSettings, [{ section: 'connections' }]);
+		const [section, firstHost] = context.records();
+		assert.equal(section.title, '连接');
+		const connect = firstHost.fields.find(field => field.id === 'connect');
+		assert.equal(connect?.kind === 'action' && connect.label, '连接');
+		context.services.get(IContextKeyService).setContext(IsSessionsWindowContext.key, false);
+		await context.commands.executeCommand(manageHosts);
+		assert.deepEqual(context.openedSettings, [{ section: 'connections' }]);
 		assert.deepEqual(context.opened, []);
 	} finally { resetNlsResolver(); }
 });
-
 
 test('connected Agents hosts route identical file paths through their own filesystems and retire disconnected routes', async () => {
 	using context = fixture();

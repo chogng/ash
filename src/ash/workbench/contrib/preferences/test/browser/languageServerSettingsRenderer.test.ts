@@ -1,4 +1,3 @@
-import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -6,11 +5,13 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
-import { IAccessibleViewService, AccessibleViewType } from '../../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibilityVerbositySettingId, AccessibleViewProviderId, AccessibleViewType, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { ConfigurationTarget, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
+import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILanguageServerService, OPEN_LANGUAGE_SERVERS_COMMAND_ID, type LanguageServerConfiguration, type LanguageServerSnapshot } from '../../../../../platform/language/common/languageServerService.js';
@@ -18,14 +19,14 @@ import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID } from '../../.
 import type { RemoteConnectionState } from '../../../../../platform/remote/common/remote.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { CommandService } from '../../../../services/commands/common/commandService.js';
-import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 import { ILocalizationService } from '../../../../services/localization/common/localizationService.js';
-import { managementEditorInput } from '../../browser/managementEditor.js';
+import { IPreferencesService, type IOpenSettingsOptions } from '../../../../services/preferences/common/preferences.js';
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
-import { SettingsSearchQuery } from '../../browser/settingsSearch.js';
-import { LanguageServerSettingsRenderer } from '../../browser/languageServerSettingsRenderer.js';
+import { SettingsSearchQuery } from '../../browser/settingsTreeModels.js';
+import { LanguageServerSettingsModel } from '../../../language/browser/languageServerSettingsModel.js';
+import { ManagementFormRenderer } from '../../browser/settingsTree.js';
 import '../../../language/browser/languageServers.contribution.js';
 
 class SettingsFixture extends DisposableStore {
@@ -40,8 +41,9 @@ class SettingsFixture extends DisposableStore {
 	public rejectWrites = false;
 	public readonly writes: unknown[] = [];
 	public readonly commands: unknown[] = [];
-	public readonly inputs: IResourceEditorInput[] = [];
-	public readonly content: LanguageServerSettingsRenderer;
+	public readonly settingsOptions: IOpenSettingsOptions[] = [];
+	public readonly content: ManagementFormRenderer;
+	public readonly domNode: HTMLElement;
 
 	constructor(locale = 'en') {
 		super();
@@ -77,12 +79,19 @@ class SettingsFixture extends DisposableStore {
 		});
 		this.services.registerInstance(IAppServerRemoteAgentService, { onDidChangeConnection: Event.None, onDidChangeConnectionState: this.connection.event } as IAppServerRemoteAgentService);
 		this.services.registerInstance(IContextViewService, this.add(new BrowserContextViewService(this.root)));
+		this.services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+		this.services.registerInstance(IConfigurationService, this.add(new InMemoryConfigurationService()));
 		this.services.registerInstance(IContextKeyService, this.add(new ContextKeyService()));
 		this.services.registerInstance(IAccessibleViewService, { show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
-		this.services.registerInstance(IEditorService, { openEditor: async (input: IResourceEditorInput) => { this.inputs.push(input); this.content.setInput(input); } } as IEditorService);
-		this.content = this.add(this.services.createInstance(LanguageServerSettingsRenderer, this.root));
-		this.root.append(this.content.domNode);
-		this.content.setInput(managementEditorInput('editor-language'));
+		this.services.registerInstance(IPreferencesService, {
+			openSettings: async options => { if (options) this.settingsOptions.push(options); },
+			openUserSettings: async () => { },
+			openGlobalKeybindingSettings: async () => { },
+		});
+		const model = this.add(this.services.createInstance(LanguageServerSettingsModel));
+		this.content = this.add(this.services.createInstance(ManagementFormRenderer, { container: this.root, loadOnMount: true }, model, AccessibleViewProviderId.LanguageServers, AccessibilityVerbositySettingId.LanguageServers));
+		this.domNode = this.content.renderSection();
+		this.root.append(this.domNode);
 	}
 
 	public field(label: string): HTMLInputElement {
@@ -102,14 +111,14 @@ class SettingsFixture extends DisposableStore {
 
 async function settle(): Promise<void> { await new Promise<void>(resolve => setImmediate(resolve)); }
 
-test('LSP command opens standalone management with the requested language', async () => {
+test('LSP command opens IDE Settings with the requested or active language', async () => {
 	using fixture = new SettingsFixture();
 	using commands = new CommandService(fixture.services);
 	await commands.executeCommand(OPEN_LANGUAGE_SERVERS_COMMAND_ID, 'python');
-	assert.equal(fixture.inputs[0]!.resource.path, '/editor-language');
-	assert.equal(fixture.field('Language ID').value, 'python');
 	await commands.executeCommand(OPEN_LANGUAGE_SERVERS_COMMAND_ID);
-	assert.equal(fixture.field('Language ID').value, 'rust');
+	assert.deepEqual(fixture.settingsOptions, ['python', 'rust'].map(sectionQuery => ({
+		section: 'editor-language', sectionQuery, target: ConfigurationTarget.USER_LOCAL, jsonEditor: false,
+	})));
 });
 
 test('Language server Settings saves and resets the backend profile at the read revision', async () => {
@@ -179,18 +188,18 @@ test('Language server Settings searches server metadata, localizes Chinese, and 
 	using fixture = new SettingsFixture('zh-CN');
 	fixture.content.setVisible(true);
 	await settle();
-	const nodes = fixture.content.getNodes(new SettingsSearchQuery('rust-analyzer'));
-	assert.equal(new SettingsSearchQuery('rust-analyzer').matches(nodes[0]!.children![0]!.element), true);
+	const query = new SettingsSearchQuery('rust-analyzer');
+	assert.equal(query.matches(fixture.content.getNodes(query)[0]!.element), true);
 	const field = fixture.field('语言 ID');
 	assert.equal(field.value, 'rust');
 	assert.ok(fixture.button('保存服务器配置'));
-	assert.equal(fixture.content.domNode.querySelector('[role="status"]')?.textContent, '有 1 个可用服务器。匹配语言的文档需要时才会启动。');
+	assert.equal(fixture.domNode.querySelector('[role="status"]')?.textContent, '有 1 个可用服务器。匹配语言的文档需要时才会启动。');
 	field.focus();
-	const implementation = AccessibleViewRegistry.getImplementations().find(entry => entry.name.startsWith('language-server-settings-') && entry.type === AccessibleViewType.Help)!;
+	const implementation = AccessibleViewRegistry.getImplementations().find(entry => entry.name.startsWith('settingsSection-') && entry.type === AccessibleViewType.Help && fixture.services.invokeFunction(accessor => !!entry.getProvider(accessor)))!;
 	const provider = fixture.services.invokeFunction(accessor => implementation.getProvider(accessor))!;
 	assert.match(provider.provideContent(), /语言服务器[\s\S]*输出/);
 	assert.match(provider.provideContent(), /Rust 支持默认启用[\s\S]*停用服务器后不会安装/);
-	assert.match(fixture.content.domNode.textContent ?? '', /Rust 语言支持已内置/);
+	assert.match(fixture.domNode.textContent ?? '', /Rust 语言支持已内置/);
 	fixture.button('帮助').focus();
 	provider.dispose();
 	assert.equal(browserEnvironment.window.document.activeElement, field);
@@ -242,6 +251,7 @@ test('custom language server JSON configuration round-trips and malformed drafts
 	assert.deepEqual(saved.settings, { python: { analysis: { typeCheckingMode: 'strict' } } });
 	assert.deepEqual(JSON.parse(advanced.value).initializationOptions, { features: true });
 	advanced.value = '{"args":42}';
+	advanced.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
 	fixture.button('Save server configuration').click();
 	await settle();
 	assert.equal(fixture.writes.length, 1);

@@ -1,3 +1,11 @@
+import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
+import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
+import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
+import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { createContributedSettingsSection, SettingsTree } from '../../../../../../workbench/contrib/preferences/browser/settingsTree.js';
+import { getSettingsSections, SettingsTreeModel, type SettingsSectionReference } from '../../../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
+import { OpenSettingsCommandId } from '../../../../../../workbench/contrib/preferences/common/preferences.js';
+import type { ISetting } from '../../../../../../workbench/services/preferences/common/preferences.js';
 import { IArtifactCatalogService } from '../../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../../../../../test/common/testArtifactCatalogService.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
@@ -31,9 +39,9 @@ import '../../../../../browser/media/style.css';
 import { setARIAContainer } from '../../../../../../base/browser/ui/aria/aria.js';
 import { addDisposableListener } from '../../../../../../base/browser/dom.js';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
-import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { observableValue, autorun } from '../../../../../../base/common/observable.js';
-import { setNlsMessages } from '../../../../../../nls.js';
+import { localize, setNlsMessages } from '../../../../../../nls.js';
 import type { Automation, AutomationDefinition, AutomationRun, IAutomationBackendService } from '../../../../../../platform/automations/common/automation.js';
 import { type IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
@@ -42,7 +50,7 @@ import { ContextKeyService, IContextKeyService } from '../../../../../../platfor
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { getSingletonServiceDescriptors } from '../../../../../../platform/instantiation/common/extensions.js';
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { AccessibleViewType } from '../../../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewType, IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { ILogService, NullLoggerService } from '../../../../../../platform/log/common/log.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
@@ -54,7 +62,7 @@ import { TestThemeService } from '../../../../../../platform/theme/test/common/t
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
 import { CommandService } from '../../../../../../workbench/services/commands/common/commandService.js';
-import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { IChatSessionNavigationService } from '../../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAutomationService } from '../../../../../../workbench/services/automation/common/automationService.js';
@@ -114,6 +122,7 @@ services.registerInstance(ILayoutService, parameters.has('hosts') ? resources.ad
 
 const contexts = resources.add(new ContextKeyService());
 contexts.setContext('sessions.agentWindowMode', 'code');
+IsSessionsWindowContext.bindTo(contexts).set(true);
 services.registerInstance(IContextKeyService, contexts);
 services.registerInstance(IChatWidgetService, resources.add(services.createInstance(ChatWidgetService)));
 
@@ -380,6 +389,36 @@ if (parameters.has('hosts')) {
 	resources.add(services.createInstance(RemoteAgentHostContribution));
 	const { SSHAgentHostContribution } = await import('../../../../providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
 	resources.add(services.createInstance(SSHAgentHostContribution));
+	await import('../../../../preferences/browser/sessionsPreferences.js');
+	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
+	services.registerInstance(IDialogService, {} as IDialogService);
+	const connectionSettings = resources.add(new MutableDisposable<DisposableStore>());
+	resources.add(CommandsRegistry.register(OpenSettingsCommandId, (_accessor, options) => {
+		if ((options as { section?: string; }).section !== 'connections') throw new Error('Unexpected settings section');
+		const owner = connectionSettings.value = new DisposableStore();
+		const container = document.createElement('section');
+		container.setAttribute('aria-label', localize('sessions.settings.connections', 'Connections'));
+		container.style.cssText = 'position:absolute;inset:0 auto auto 0;z-index:2;padding:16px;background:var(--ash-editor-background)';
+		root.append(container);
+		owner.add(toDisposable(() => container.remove()));
+		owner.add(addDisposableListener(container, 'keydown', event => { if (event.key === 'Escape') connectionSettings.clear(); }));
+		const contribution = getSettingsSections('sessions').find(section => section.id === 'connections')!;
+		const section = createContributedSettingsSection(services, owner, container, 'sessions', contribution);
+		const model = owner.add(new SettingsTreeModel<ISetting | SettingsSectionReference>());
+		owner.add(new SettingsTree(container, {
+			model, rootClassName: '', groupClassName: '', groupDescriptionClassName: '', itemsClassName: '',
+			renderItem: item => {
+				if (!('rendererId' in item.value)) throw new Error('Unexpected configuration node');
+				return section.renderItem(item.value);
+			},
+		}));
+		const render = () => model.setChildren(section.getNodes());
+		owner.add(section.onDidChange(render));
+		render();
+		section.setVisible(true);
+	}));
+
 }
 
 

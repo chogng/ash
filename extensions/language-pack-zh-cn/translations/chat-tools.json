@@ -280,6 +280,7 @@
     "memories.changed": "记忆已更改。刷新以加载最新版本，当前草稿会保留。",
     "memories.count": "本页有 {0} 条记忆。",
     "memories.reference": "原始引用，修订版本 {0}。",
+    "memories.saveModelUsageFailed": "无法更新记忆使用设置。",
     "memories.openSource": "打开来源对话",
     "memories.scope": "记忆范围",
     "memories.title": "记忆标题",

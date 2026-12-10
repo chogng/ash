@@ -1,7 +1,7 @@
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, noneDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -22,15 +22,124 @@ import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Button, type ButtonPresentation } from '../../../../base/browser/ui/button/button.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { defaultButtonStyles, defaultSelectBoxStyles, defaultToggleStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { IMemorySettingsNavigation, MEMORIES_FOCUS_CONTEXT, type MemorySettingsNavigation } from './memorySettings.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
+import type { SettingsCompositionItem, SettingsCompositionModel } from '../../preferences/browser/settingsTree.js';
+import type { ManagementFormField } from '../../../services/management/common/managementForms.js';
+import type { SettingsSectionContribution } from '../../preferences/browser/settingsTreeModels.js';
+import { IMemorySettingsNavigation, MEMORIES_FOCUS_CONTEXT, MEMORY_SETTINGS_CATEGORY, memorySettingsTitle, type MemorySettingsNavigation } from './memorySettings.js';
 import './memories.css';
 
-export class MemoriesEditor extends Disposable {
+export const memorySettingsSection: SettingsSectionContribution = {
+	id: 'memory.manage', categoryId: MEMORY_SETTINGS_CATEGORY,
+	accessibleViewProviderId: AccessibleViewProviderId.Memories,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.Memories,
+	createModel: (instantiation, { mode, closeSettings, showEditor }) => {
+		const memories = instantiation.invokeFunction(accessor => accessor.getOptional(IMemoriesService));
+		const manager: SettingsCompositionItem = {
+			kind: 'widget', id: 'memory.manage', title: memorySettingsTitle(),
+			description: localize({ bundle: 'ash.settings', key: 'memory.description' }, 'Manage Instructions, AGENTS.md, Chats and Code memory switches, and saved memories.'),
+			mount: (instantiation, element) => {
+				if (!memories) {
+					element.textContent = localize({ bundle: 'ash.settings', key: 'memory.unavailable' }, 'Your Ash settings are unavailable in this window.');
+					return undefined;
+				}
+				element.replaceChildren();
+				return instantiation.createInstance(MemoriesEditor, mode?.() ?? 'code', element, closeSettings ?? (async () => true), showEditor);
+			},
+		};
+		return memories
+			? new MemorySettingsComposition(manager, memories, instantiation.invokeFunction(accessor => accessor.get(INotificationService)))
+			: { ...noneDisposable, onDidChange: Event.None, getItems: () => [manager] };
+	},
+};
+
+class MemorySettingsComposition extends Disposable implements SettingsCompositionModel {
+	readonly onDidChange = Event.None;
+	private readonly changed = this._register(new Emitter<void>());
+	private readonly visible = new Set<MemoryNamespace>();
+	private readonly items: readonly SettingsCompositionItem[];
+	private enabled: Readonly<Record<MemoryNamespace, boolean>> | undefined;
+	private reading = 0;
+	private writing = false;
+
+	constructor(manager: SettingsCompositionItem, private readonly memories: IMemoriesService, private readonly notifications: INotificationService) {
+		super();
+		this.items = [this.model('chat'), this.model('code'), manager];
+		this._register(memories.onDidChange(() => {
+			if (!this.writing && this.visible.size) void this.refresh();
+		}));
+	}
+
+	getItems(): readonly SettingsCompositionItem[] { return this.items; }
+
+	private model(namespace: MemoryNamespace): SettingsCompositionItem {
+		const chat = namespace === 'chat';
+		const label = chat ? localize({ bundle: 'ash.settings', key: 'memory.chatMemory' }, 'Chats memory')
+			: localize({ bundle: 'ash.settings', key: 'memory.codeMemory' }, 'Code memory');
+		const description = chat
+			? localize({ bundle: 'ash.settings', key: 'memory.chatMemoryDescription' }, 'Allow Chats to use and save memories according to project permissions.')
+			: localize({ bundle: 'ash.settings', key: 'memory.codeMemoryDescription' }, 'Allow Code to use and save memories according to scope permissions.');
+		const settings = this;
+		return {
+			kind: 'form', model: {
+				categoryId: MEMORY_SETTINGS_CATEGORY, itemId: `memory.${namespace}.enabled`,
+				groupId: null, hideInnerTitle: true, title: label, description, help: description, onDidChange: this.changed.event,
+				get fields(): readonly ManagementFormField[] {
+					return [{
+						id: 'enabled', kind: 'boolean', label, description,
+						value: settings.enabled?.[namespace] ?? false, enabled: !!settings.enabled && !settings.writing,
+						setValue: value => { void settings.write(namespace, value); },
+					}];
+				},
+				setVisible: visible => {
+					const wasVisible = this.visible.size > 0;
+					if (visible) this.visible.add(namespace);
+					else this.visible.delete(namespace);
+					if (this.visible.size && !wasVisible && !this.writing) void this.refresh();
+					else if (!this.visible.size && wasVisible) this.reading++;
+				},
+			},
+		};
+	}
+
+	private async refresh(): Promise<void> {
+		const revision = ++this.reading;
+		try {
+			const enabled = await this.memories.readModelMemoryEnabled();
+			if (this.isDisposed || revision !== this.reading) return;
+			this.enabled = enabled;
+		} catch {
+			if (this.isDisposed || revision !== this.reading) return;
+			this.enabled = undefined;
+		}
+		this.changed.fire();
+	}
+
+	private async write(namespace: MemoryNamespace, value: boolean): Promise<void> {
+		if (!this.enabled || this.writing || !this.visible.has(namespace)) return;
+		this.writing = true;
+		this.reading++;
+		this.changed.fire();
+		try {
+			await this.memories.setModelMemoryEnabled(namespace, value);
+			if (!this.isDisposed) this.enabled = { ...this.enabled, [namespace]: value };
+		} catch {
+			if (!this.isDisposed) this.notifications.error(localize('memories.saveModelUsageFailed', 'Could not update memory usage.'));
+		} finally {
+			if (!this.isDisposed) {
+				if (this.visible.size) await this.refresh();
+				this.writing = false;
+				this.changed.fire();
+			}
+		}
+	}
+}
+
+class MemoriesEditor extends Disposable {
 	public readonly element: HTMLElement;
 	private readonly context: SelectBox;
 	private readonly scope: SelectBox;
-	private readonly modelMemoryEnabled: Record<MemoryNamespace, Switch>;
-	private modelMemoryLoaded = false;
+	private initialized = false;
 	private readonly reading: Switch;
 	private readonly saving: Switch;
 	private readonly search: HTMLInputElement;
@@ -72,7 +181,7 @@ export class MemoriesEditor extends Disposable {
 		@IConfigurationService configuration: IConfigurationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IContextViewService private readonly contextView: IContextViewService,
-		@IMemorySettingsNavigation navigation: MemorySettingsNavigation,
+		@IMemorySettingsNavigation private readonly navigation: MemorySettingsNavigation,
 		@IFileService private readonly files: IFileService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@IWorkbenchEnvironmentService private readonly environment: IWorkbenchEnvironmentService,
@@ -136,14 +245,6 @@ export class MemoriesEditor extends Disposable {
 			localize({ bundle: 'ash.settings', key: 'memory.agentsDescription' }, 'Create or edit the guidance Ash loads from your profile or workspace root.'));
 
 		const permissions = h(document, 'div', { className: 'ash-settings-card ash-settings-item-list' });
-		this.modelMemoryEnabled = {
-			chat: this.switchRow(permissions,
-				localize({ bundle: 'ash.settings', key: 'memory.chatMemory' }, 'Chats memory'),
-				localize({ bundle: 'ash.settings', key: 'memory.chatMemoryDescription' }, 'Allow Chats to use and save memories according to project permissions.')),
-			code: this.switchRow(permissions,
-				localize({ bundle: 'ash.settings', key: 'memory.codeMemory' }, 'Code memory'),
-				localize({ bundle: 'ash.settings', key: 'memory.codeMemoryDescription' }, 'Allow Code to use and save memories according to scope permissions.')),
-		};
 		this.context = this.selectRow(permissions, localize({ bundle: 'ash.settings', key: 'memory.context' }, 'Conversation context'));
 		this.scope = this.selectRow(permissions, localize('memories.scope', 'Memory scope'));
 		this.reading = this.switchRow(permissions,
@@ -260,20 +361,6 @@ export class MemoriesEditor extends Disposable {
 			const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-memory-id]');
 			if (target) { void this.perform(() => this.selectMemory(target.dataset.memoryId)); }
 		}));
-		for (const namespace of ['chat', 'code'] as const) {
-			const toggle = this.modelMemoryEnabled[namespace];
-			this._register(toggle.onDidChange(() => {
-				void this.perform(async () => {
-					const enabled = toggle.checked;
-					try {
-						await this.memories.setModelMemoryEnabled(namespace, enabled);
-					} catch (error) {
-						toggle.checked = await this.memories.readModelMemoryEnabled().then(state => state[namespace], () => !enabled);
-						throw error;
-					}
-				});
-			}));
-		}
 		this._register(this.reading.onDidChange(() => { void this.perform(() => this.changePolicy()); }));
 		this._register(this.saving.onDidChange(() => { void this.perform(() => this.changePolicy()); }));
 		this._register(addDisposableListener(this.titleInput, 'input', () => { this.dirty = true; }));
@@ -286,20 +373,25 @@ export class MemoriesEditor extends Disposable {
 		this.applyEnabled();
 	}
 
-	public initialize(): void {
-		if (!this.policy) { void this.perform(() => this.refresh()); }
-	}
-
-	public hideSelects(): void {
-		this.context.hide();
-		this.scope.hide();
+	public setVisible(visible: boolean): void {
+		if (!visible) {
+			this.context.hide();
+			this.scope.hide();
+			return;
+		}
+		if (!this.initialized) {
+			this.initialized = true;
+			void this.perform(() => this.refresh());
+		}
+		const request = this.navigation.take();
+		if (request) void this.openReference(request.reference);
 	}
 
 	public get hasUnsavedChanges(): boolean {
 		return this.dirty;
 	}
 
-	public async canClose(): Promise<boolean> {
+	public async confirmClose(): Promise<boolean> {
 		if (!this.dirty) { return true; }
 		if (this.working) { return false; }
 		let confirmed = false;
@@ -307,7 +399,7 @@ export class MemoriesEditor extends Disposable {
 		return confirmed;
 	}
 
-	public async openReference(reference: string): Promise<void> {
+	private async openReference(reference: string): Promise<void> {
 		while (this.operation) { await this.operation; }
 		await this.perform(() => this.readReference(reference));
 	}
@@ -345,10 +437,7 @@ export class MemoriesEditor extends Disposable {
 	}
 	private async refresh(): Promise<void> {
 		const generation = ++this.generation;
-		const [availableScopes] = await Promise.all([
-			this.namespace === 'chat' && !this.context.value ? [] : this.memories.scopes(this.context.value || undefined),
-			this.refreshModelMemory(),
-		]);
+		const availableScopes = this.namespace === 'chat' && !this.context.value ? [] : await this.memories.scopes(this.context.value || undefined);
 		if (this.isDisposed || generation !== this.generation) { return; }
 		const scopes = this.namespace === 'chat'
 			? availableScopes.filter(entry => entry.policy.scope.type === 'chatProject')
@@ -365,13 +454,6 @@ export class MemoriesEditor extends Disposable {
 				if (!this.isDisposed) { this.showMemory(memory); }
 			}
 		}
-	}
-	private async refreshModelMemory(): Promise<void> {
-		const enabled = await this.memories.readModelMemoryEnabled();
-		if (this.isDisposed) { return; }
-		this.modelMemoryLoaded = true;
-		this.modelMemoryEnabled.chat.checked = enabled.chat;
-		this.modelMemoryEnabled.code.checked = enabled.code;
 	}
 	private setScopes(scopes: readonly MemoryScopeEntry[], index: number): void {
 		this.scopes = scopes;
@@ -689,7 +771,6 @@ export class MemoriesEditor extends Disposable {
 	private applyEnabled(): void {
 		for (const control of this.element.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input, textarea, button')) {
 			if (control === this.reading.input || control === this.saving.input
-				|| control === this.modelMemoryEnabled.chat.input || control === this.modelMemoryEnabled.code.input
 				|| this.context.element.contains(control) || this.scope.element.contains(control)) { continue; }
 			if (control instanceof HTMLTextAreaElement || control instanceof HTMLInputElement) {
 				control.disabled = false;
@@ -703,7 +784,6 @@ export class MemoriesEditor extends Disposable {
 		this.context.enabled = !this.working;
 		this.scope.enabled = !this.working && this.scopes.length > 0;
 		this.create.enabled = !(this.working || !this.policy);
-		this.modelMemoryEnabled.chat.enabled = this.modelMemoryEnabled.code.enabled = this.modelMemoryLoaded && !this.working;
 		this.reading.enabled = !(this.working || !this.policy);
 		this.saving.enabled = !(this.working || !this.policy);
 		this.openSource.enabled = !this.working;

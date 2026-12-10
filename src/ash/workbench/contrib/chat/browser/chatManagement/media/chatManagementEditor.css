@@ -1,8 +1,0 @@
-.ash-models-management-editor {
-	box-sizing: border-box;
-	inline-size: 100%;
-	max-inline-size: 62rem;
-	min-inline-size: 0;
-	margin-inline: auto;
-	padding: var(--ash-spacing-size240);
-}

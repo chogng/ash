@@ -106,6 +106,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		}
 		const common = {
 			id: fieldId,
+			settingId: this.itemId,
 			label: localize('codeReview.settings.selector', 'Model'),
 			description: this.description,
 			enabled: !!this.snapshot && !this.busy,
@@ -126,7 +127,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		];
 		if (this.kind === 'threadRecapModel') {
 			fields.unshift({
-				id: 'thread-recap-enabled', kind: 'boolean',
+				id: 'thread-recap-enabled', settingId: 'chat.threadRecap.enabled', kind: 'boolean',
 				label: localize('threadRecap.settings.enabled', 'Generate recaps automatically'),
 				value: this.snapshot?.threadRecapEnabled ?? false, enabled: !!this.snapshot && !this.busy,
 				setValue: enabled => { void this.save({ threadRecapEnabled: enabled }); },
@@ -134,7 +135,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		}
 		if (this.kind === 'commitMessageModel') {
 			fields.unshift({
-				id: 'commit-message-enabled', kind: 'boolean',
+				id: 'commit-message-enabled', settingId: 'chat.commitMessage.enabled', kind: 'boolean',
 				label: localize('commitMessage.settings.enabled', 'Automatically generate commit messages'),
 				value: this.snapshot?.commitMessageEnabled ?? false, enabled: !!this.snapshot && !this.busy,
 				setValue: enabled => { void this.save({ commitMessageEnabled: enabled }); },
@@ -143,7 +144,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		return fields;
 	}
 
-	private modelMenu(common: { id: string; label: string; description: string; enabled: boolean; }, automatic: { value: string; label: string; }, entries: readonly ModelCatalogEntry[]): ManagementFormField {
+	private modelMenu(common: { id: string; settingId: string; label: string; description: string; enabled: boolean; }, automatic: { value: string; label: string; }, entries: readonly ModelCatalogEntry[]): ManagementFormField {
 		const kind = this.kind;
 		const saved = this.snapshot?.[kind];
 		const savedId = saved && modelRefIdentity(saved);

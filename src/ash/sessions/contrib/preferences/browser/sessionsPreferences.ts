@@ -1,20 +1,41 @@
-import { projectMaterialFilesLocation } from '../../../../platform/projects/common/projectMaterialFiles.js';
+import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
+import { canceled, isCancellationError } from '../../../../base/common/errors.js';
+import { agentHostConnectionAddress, IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
+import { IRemoteAgentHostService, isSSHAgentHost, tunnelEndpoint } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
+import { canonicalRemoteConnectionDefinition, IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../platform/remote/common/remoteConnectionService.js';
+import { forgetTunnelEndpoint, listSavedTunnelEndpoints, onDidChangeSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
+import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
+import type { Team, TeamMessage, TeamRole, TeamRun } from '../../../../workbench/services/teams/common/team.js';
+import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
+import { AgentDefinitionsSettingsId, agentRoleSettingsItemId } from '../../../../workbench/contrib/preferences/common/preferences.js';
+import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
+import { formatSubscriptionQuota, quotaProviders } from '../../../../workbench/contrib/chat/browser/chatStatus/subscriptionQuota.js';
+import { getAccountProviderLabel, IAccountService, type Account, type AccountLoginCompletion, type AccountLoginMethod, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
+import { LanguageServerEnablementSettingsModel } from '../../../../workbench/contrib/language/browser/languageServerSettingsModel.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../common/codeConversationDefaults.js';
+import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
+import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
+import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
+import { IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
+import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { approvalModeDefinition, approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
+import { type ExecutionSettings, type ExecutionSettingsSnapshot } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { workspaceTrustPermissionNames, type WorkspaceTrustSnapshot } from '../../../../platform/workspace/common/workspaceTrust.js';
+import { ILocalizationService } from '../../../../workbench/services/localization/common/localizationService.js';
+import type { WorkspaceTrustPermission } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { ExecutionSettingsModel } from './executionSettingsModel.js';
-import { LspSettingsModel } from './lspSettingsModel.js';
-import { GitInstructionsSettings } from './gitInstructionsSettings.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
-import { GitHubSettingsModel } from '../../../../workbench/contrib/github/browser/githubSettingsModel.js';
-import { TraceSettingsModel } from '../../../../workbench/contrib/trace/browser/traceSettingsModel.js';
-import { createContributedManagementSections, ManagementFormRenderer } from '../../../../workbench/contrib/preferences/browser/managementFormRenderer.js';
+import { createContributedSettingsSections, SettingsRenderer, type SettingsCompositionItem, type SettingsCompositionModel, type SettingsItemRevealRequest, type SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
-import { MemorySettingsRenderer } from '../../../../workbench/contrib/preferences/browser/memorySettingsRenderer.js';
-import { CodeConversationDefaultsEntry } from './codeConversationDefaultsEntry.js';
-import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MANAGE_CHAT_COMMAND_ID } from '../../../../workbench/contrib/chat/common/constants.js';
+import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MODELS_SETTINGS_SECTION } from '../../../../workbench/contrib/chat/common/constants.js';
 import { PROMPT_TIMELINE_DISPLAY_SETTING } from '../../../../workbench/contrib/chat/common/promptTimeline.js';
 import './media/sessionsPreferences.css';
 import '../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
@@ -27,7 +48,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable, DisposableMap } from '../../../../base/common/lifecycle.js';
 import { isNative } from '../../../../base/common/platform.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -36,15 +57,13 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILanguagePackService } from '../../../../platform/languagePacks/common/languagePacks.js';
-import { ILocaleService, LocalizationConfiguration } from '../../../../workbench/services/localization/common/locale.js';
-import { ILocalizationService } from '../../../../workbench/services/localization/common/localizationService.js';
-import { displayLanguageSetting } from '../../../../workbench/contrib/preferences/browser/displayLanguageSetting.js';
+import { LocalizationConfiguration } from '../../../../workbench/services/localization/common/locale.js';
 import { STARTUP_WINDOW_SETTING } from '../../../../platform/window/common/window.js';
-import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
+import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, Extensions } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import { TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
@@ -64,27 +83,24 @@ import { SessionsViewRegistry } from '../../../common/views.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegistry.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
-import { SettingsRenderer, type SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
-import type { ManagementFormField } from '../../../../workbench/services/management/common/managementForms.js';
-import { DictationSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/dictationSettingsRenderer.js';
+import type { ManagementFormField, ManagementFormModel, ManagementFormListRow } from '../../../../workbench/services/management/common/managementForms.js';
 import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../../workbench/contrib/preferences/browser/settingsLayout.js';
-import { SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
-import { SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsSearch.js';
+import { registerSettingsSection, SettingsTreeModel, type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeNode, SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
-import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, sessionsCodeReviewDelivery } from '../../../common/configuration.js';
+import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, sessionsCodeReviewDelivery, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
-import { AccountSettings } from './accountSettings.js';
-import { AgentsSettingsWidget } from './agentsSettingsWidget.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
-import { storageSettingsTitle } from './deviceStorageSettingsModel.js';
-import { HooksSettingsWidget } from './hooksSettingsWidget.js';
+import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
+import { Event, Emitter } from '../../../../base/common/event.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import type { TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
 
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
@@ -120,25 +136,21 @@ interface SettingsCategory {
 	readonly icon: Icon;
 	readonly settings: readonly ISetting[];
 	readonly settingGroups?: readonly ISettingsGroup[];
-	readonly content?: SettingsPageRenderer<ISetting | SettingsSectionReference>;
 }
 
 interface SettingsSection {
-	readonly title: string;
+	readonly title?: string;
 	readonly categories: readonly SettingsCategory[];
 }
 
 const desktopAppSettingsTitle = () => localize('sessions.settings.desktopApp', 'Desktop App');
 
 const settingsViewId = 'settings';
-const managementViewId = 'management';
-const managementResource = URI.from({ scheme: 'ash-sessions-management', path: '/page' });
-const managementEditorId = 'sessions.editor.management';
-const managementTitle = () => localize({ bundle: 'ash.settings', key: 'management.title' }, 'Management');
 const settingsNavigationContainer = 'sessions.settings.navigation';
 const settingsEditorId = 'sessions.editor.settings';
 const settingsResource = URI.from({ scheme: 'ash-sessions-settings', path: '/page' });
 const settingsVisibleContext = 'sessionsSettingsVisible';
+const storageSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.storage.deviceTitle' }, 'Device Storage');
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsCategories = () => localize('sessions.settings.categories', 'Settings categories');
 const languageModelsTitle = () => localize('sessions.settings.languageModels', 'Language Models');
@@ -148,44 +160,41 @@ interface SettingsPage extends IDisposable {
 	readonly element: HTMLElement;
 	readonly navigation: HTMLElement;
 	readonly inlineNavigation: HTMLElement;
-	readonly hooksHeader: HTMLElement;
 	setMounted(mounted: boolean): void;
 	focus(): void;
 	focusSearch(): void;
 	navigate(categoryId: string): void;
 	applyQuery(query: string, focus: boolean): void;
+	searchModels(query: string, focus: boolean): void;
 	canClose(): boolean | Promise<boolean>;
 	hasUnsavedChanges(): boolean;
 	hidePopups(): void;
 }
 
 class SessionsSettingsEditor extends EditorPane {
-	public readonly id: string;
+	public readonly id = settingsEditorId;
 	public readonly showEditorTab = false;
 	public readonly editorTitlePresentation = 'toolbar';
 	private readonly mount = this._register(new MutableDisposable());
-	private toolbar!: HTMLElement;
 
 	constructor(
-		private readonly management: boolean,
 		@ISessionsPreferences private readonly preferences: SessionsPreferences,
 		@IThemeService theme: IThemeService,
 		@IStorageService storage: IStorageService,
 	) {
-		super(management ? managementEditorId : settingsEditorId, theme, storage);
-		this.id = management ? managementEditorId : settingsEditorId;
+		super(settingsEditorId, theme, storage);
 	}
 
 	override create(parent: HTMLElement): void {
 		super.create(parent);
-		this.toolbar = h(parent.ownerDocument, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-settings-toolbar' });
-		this.createEditorToolbar(this.toolbar, parent);
+		const toolbar = h(parent.ownerDocument, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-settings-toolbar' });
+		this.createEditorToolbar(toolbar, parent);
 	}
 
 	async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		if (signal.aborted) return;
 		this.mount.clear();
-		this.mount.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar, this.management);
+		this.mount.value = this.preferences.mountEditor(this.getContainer()!);
 	}
 
 	clearInput(): void { this.mount.clear(); }
@@ -213,21 +222,10 @@ SessionsViewRegistry.registerViews(settingsNavigationContainer, [{
 registerEditorPane({
 	id: settingsEditorId, name: settingsTitle(),
 	canOpen: input => input.resource.toString() === settingsResource.toString() ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor, false),
+	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor),
 });
 
-registerEditorPane({
-	id: managementEditorId, name: managementTitle(),
-	canOpen: input => input.resource.toString() === managementResource.toString() ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor, true),
-});
-
-CommandsRegistry.register('sessions.action.openManagement', (accessor, section) => {
-	if (typeof section !== 'string') throw new TypeError('Management section must be a string');
-	return accessor.get(ISessionsPreferences).openManagement(section);
-});
-
-const sessionManagementActions = [
+const sessionSettingsActions = [
 	['account', () => localize('sessions.settings.account', 'Account')],
 	['archived-chats', archivedChatsSettingsTitle],
 	['dictation', () => localize('sessions.settings.voice', 'Voice')],
@@ -248,11 +246,11 @@ const sessionManagementActions = [
 	] as const : [],
 ] as const;
 
-for (const [section, title] of sessionManagementActions) {
-	registerAction2(class OpenSessionManagement extends Action2 {
+for (const [section, title] of sessionSettingsActions) {
+	registerAction2(class OpenSessionSettingsSection extends Action2 {
 		constructor() { super({ id: 'sessions.manage.' + section, title: title(), f1: true }); }
 		override run(accessor: ServicesAccessor): Promise<void> {
-			return accessor.get(ISessionsPreferences).openManagement(section);
+			return accessor.get(ISessionsPreferences).open({ section });
 		}
 	});
 }
@@ -264,8 +262,7 @@ export class SessionsPreferences extends Disposable {
 	private navigationHost: HTMLElement | undefined;
 
 	private get visible(): boolean {
-		const id = this.customViews.activeCustomView.get()?.id;
-		return id === settingsViewId || id === managementViewId;
+		return this.customViews.activeCustomView.get()?.id === settingsViewId;
 	}
 
 	constructor(
@@ -276,29 +273,25 @@ export class SessionsPreferences extends Disposable {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
-		@ILocaleService private readonly localeService: ILocaleService,
 		@ILanguagePackService private readonly languagePackService: ILanguagePackService,
-		@ILocalizationService private readonly localizationService: ILocalizationService,
 		@ICustomViewService private readonly customViews: ICustomViewService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ILayoutService private readonly layout: IAgentWorkbenchLayoutService,
 	) {
 		super();
-		for (const [id, resource, label] of [[settingsViewId, settingsResource, settingsTitle()], [managementViewId, managementResource, managementTitle()]] as const) {
-			this._register(this.customViews.registerCustomView({
-				id, editorInput: { resource, label, showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose },
-				sidebarContainerId: settingsNavigationContainer,
-				hideActivityBarRail: true,
-				hideWindowModeControl: true,
-				preserveCoveredWorkspace: true,
-				confirmLeave: () => this.page.value?.canClose() ?? true,
-			}, { restore: false }));
-		}
+		this._register(this.customViews.registerCustomView({
+			id: settingsViewId,
+			editorInput: { resource: settingsResource, label: settingsTitle(), showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose },
+			sidebarContainerId: settingsNavigationContainer,
+			hideActivityBarRail: true,
+			hideWindowModeControl: true,
+			preserveCoveredWorkspace: true,
+			confirmLeave: () => this.page.value?.canClose() ?? true,
+		}, { restore: false }));
 
 		const settingsVisible = contextKeys.createKey<boolean>(settingsVisibleContext, false);
 		this._register(autorun(reader => {
-			const id = this.customViews.activeCustomView.read(reader)?.id;
-			settingsVisible.set(id === settingsViewId || id === managementViewId);
+			settingsVisible.set(this.customViews.activeCustomView.read(reader)?.id === settingsViewId);
 		}));
 		this._register(toDisposable(() => settingsVisible.reset()));
 		this._register(layout.onDidChangePartVisibility(event => {
@@ -311,19 +304,11 @@ export class SessionsPreferences extends Disposable {
 			when: ContextKeyExpr.has('sessionsSettingsFocused'),
 			getProvider: () => {
 				const focused = this.container.ownerDocument.activeElement as HTMLElement;
-				if (this.customViews.activeCustomView.get()?.id === managementViewId) {
-					return new AccessibleContentProvider(
-						AccessibleViewProviderId.SessionsSettings, { type: AccessibleViewType.Help },
-						() => localize({ bundle: 'ash.settings', key: 'management.help' }, 'Search or browse management categories. Use Tab to reach controls and actions. Use Return to App or Escape to go back to your workspace.') + ' '
-							+ localize('sessions.settings.settingsNavigationHelp', 'Choose {0} in the sidebar to return to configuration.', settingsTitle()),
-						() => focused.focus(), AccessibilityVerbositySettingId.SessionsSettings,
-					);
-				}
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
-					() => localize('sessions.settings.help', 'Search or browse categories to find configuration. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses the initial window. Project files sets the local folder for saved project files.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
-						+ localize('sessions.settings.managementNavigationHelp', 'Choose {0} in the sidebar to find Hooks, Git instructions, archived chats and other management tools. Choose {1} to open the model catalog and connections.', managementTitle(), languageModelsTitle()) + '\n\n'
+					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses the initial window. Project files sets the local folder for saved project files.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
+						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API access. Search models filters the model list.', languageModelsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
@@ -334,6 +319,9 @@ export class SessionsPreferences extends Disposable {
 
 	public async open(options: IOpenSettingsOptions = {}): Promise<void> {
 		const validated = validateSettingsEditorOptions(options);
+		if (validated.sectionQuery !== undefined && validated.section !== MODELS_SETTINGS_SECTION) {
+			throw new RangeError(localize({ bundle: 'ash.settings', key: 'open.unsupportedSectionSearch' }, 'This Settings section does not provide its own search.'));
+		}
 		if (validated.openToSide || validated.groupId !== undefined || validated.folderUri || validated.target === ConfigurationTarget.WORKSPACE || validated.target === ConfigurationTarget.WORKSPACE_FOLDER || new SettingsSearchQuery(validated.query ?? '').languageFilter) {
 			// Sessions owns product preferences; resource and language editing belongs to the shared Workbench pane.
 			const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
@@ -354,48 +342,37 @@ export class SessionsPreferences extends Disposable {
 			await this.showEditor();
 			return;
 		}
-		const categoryId = validated.section === 'chat-appearance' ? 'appearance' : validated.section;
+		const categoryId = validated.section;
 		const query = validated.query ?? (validated.revealSetting ? `@id:${validated.revealSetting.key}` : undefined);
 		const focusSearch = !validated.preserveFocus && (validated.focusSearch ?? query !== undefined);
 		if (this.customViews.activeCustomView.get()?.id !== settingsViewId) {
-			if (this.visible && !await this.close()) return;
 			this.customViews.showCustomView(settingsViewId);
 		}
 		await this.whenPresentationReady();
 		const page = this.page.value;
 		if (this.customViews.activeCustomView.get()?.id !== settingsViewId || !page) return;
 		if (categoryId) page.navigate(categoryId);
+		if (validated.sectionQuery !== undefined) {
+			page.searchModels(validated.sectionQuery, !validated.preserveFocus && validated.focusSearch !== false);
+			return;
+		}
 		if (query !== undefined) page.applyQuery(query, focusSearch);
 		else if (focusSearch) page.focusSearch();
 		if (!validated.preserveFocus && !focusSearch && validated.focusSearch !== false) page.focus();
 	}
 
-	public async openManagement(section: string): Promise<void> {
-		if (this.customViews.activeCustomView.get()?.id !== managementViewId) {
-			if (this.visible && !await this.close()) return;
-			this.customViews.showCustomView(managementViewId);
-		}
-		await this.whenPresentationReady();
-		if (this.customViews.activeCustomView.get()?.id !== managementViewId) return;
-		this.page.value?.navigate(section);
-		this.page.value?.focus();
-	}
-
-	mountEditor(container: HTMLElement, toolbar: HTMLElement, management: boolean): IDisposable {
-		const retained = this.page.value;
-		const page = retained ?? this.createPage(container.ownerDocument, management);
+	mountEditor(container: HTMLElement): IDisposable {
+		const page = this.page.value ?? this.createPage(container.ownerDocument);
 		this.page.value = page;
-		toolbar.append(page.hooksHeader);
 		container.append(page.element);
 		page.setMounted(true);
 		this.updateNavigationHost();
 		return toDisposable(() => {
-			if (page.element.parentElement !== container || page.hooksHeader.parentElement !== toolbar) return;
+			if (page.element.parentElement !== container) return;
 			page.hidePopups();
 			page.element.remove();
 			page.navigation.remove();
-			page.hooksHeader.remove();
-			// Navigation may leave a memory edit in progress. Keep the owning form until it is saved or discarded.
+			// Navigation may temporarily hide Settings while a section still owns a draft.
 			if (this.page.value !== page) return;
 			if (page.hasUnsavedChanges()) page.setMounted(false);
 			else this.page.clear();
@@ -456,10 +433,9 @@ export class SessionsPreferences extends Disposable {
 		return true;
 	}
 
-	private createPage(ownerDocument: Document, managed: boolean): SettingsPage {
-		const content = h(ownerDocument, 'section', { attributes: { 'aria-label': managed ? managementTitle() : settingsTitle(), tabindex: '-1' } });
+	private createPage(ownerDocument: Document): SettingsPage {
+		const content = h(ownerDocument, 'section', { attributes: { 'aria-label': settingsTitle(), tabindex: '-1' } });
 		content.className = 'ash-sessions-settings';
-		const hooksHeader = h(ownerDocument, 'div', { className: 'ash-sessions-settings-hooks-header' });
 		const inlineNavigation = h(ownerDocument, 'div', { className: 'ash-sessions-settings-inline-navigation' });
 		const resources = new DisposableStore();
 		const sidebar = h(ownerDocument, 'aside');
@@ -469,7 +445,7 @@ export class SessionsPreferences extends Disposable {
 		search.setAttribute('role', 'search');
 		const navigation = h(ownerDocument, 'nav');
 		navigation.className = 'ash-sessions-settings-navigation';
-		navigation.setAttribute('aria-label', managed ? managementTitle() : settingsCategories());
+		navigation.setAttribute('aria-label', settingsCategories());
 		const navigationContent = h(ownerDocument, 'div');
 		navigationContent.className = 'ash-sessions-settings-navigation-content';
 		const back = resources.add(new Button(sidebar, {
@@ -495,9 +471,7 @@ export class SessionsPreferences extends Disposable {
 		const empty = h(ownerDocument, 'p');
 		empty.className = 'ash-sessions-settings-empty';
 		empty.setAttribute('role', 'status');
-		empty.textContent = managed
-			? localize({ bundle: 'ash.settings', key: 'management.noResults' }, 'No matching management items.')
-			: localize('sessions.settings.noResults', 'No settings found.');
+		empty.textContent = localize('sessions.settings.noResults', 'No settings found.');
 		const status = h(ownerDocument, 'p');
 		status.className = 'ash-sessions-settings-status';
 		status.setAttribute('role', 'status');
@@ -526,10 +500,9 @@ export class SessionsPreferences extends Disposable {
 			leadingIcon: Lxicon.search,
 			presentation: 'search',
 			placeholder: localize('sessions.settings.searchPlaceholder', 'Search'),
-			ariaLabel: managed ? localize({ bundle: 'ash.settings', key: 'management.search' }, 'Search management') : localize('sessions.settings.search', 'Search settings'),
+			ariaLabel: localize('sessions.settings.search', 'Search settings'),
 			ariaControls: page.id,
 		}));
-		let memoryContent: MemorySettingsRenderer | undefined;
 		const closeSettings = () => this.close();
 		const contextView = resources.add(new ContextView(content));
 		const contentServices = resources.add(this.instantiationService.createChild(new ServiceCollection([IContextViewService, {
@@ -555,11 +528,7 @@ export class SessionsPreferences extends Disposable {
 			const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
 			return handoff(() => preferences.openUserSettings({ jsonEditor: true, ...(key ? { revealSetting: { key, edit: true } } : {}) }));
 		};
-		const runCommand = (id: string) => this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand<void>(id));
-		const managementContent = (id: string, title: string, description: string, fields: readonly ManagementFormField[], help = description): SettingsPageRenderer =>
-			resources.add(contentServices.createInstance(ManagementFormRenderer, list, {
-				categoryId: id, title, description, help, fields, hideInnerTitle: true,
-			}, AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings));
+
 		const settingOptions: SettingWidgetOptions = {
 			actionsOnContextMenuOnly: true,
 			onOpenSettings: key => openUserSettings(key),
@@ -571,129 +540,44 @@ export class SessionsPreferences extends Disposable {
 			},
 		};
 		const renderer = resources.add(contentServices.createInstance(SettingsRenderer, list, settingOptions));
-		const management = new Map<string, SettingsPageRenderer>();
-		let contributed: readonly SettingsPageRenderer[] = [];
-		let dictationContent: SettingsPageRenderer | undefined;
-		let githubContent: SettingsPageRenderer | undefined;
-		let traceContent: SettingsPageRenderer | undefined;
-		let executionContent: SettingsPageRenderer | undefined;
-		let codeDefaults: SettingsPageRenderer | undefined;
-		let hooks: HooksSettingsWidget | undefined;
-		if (managed) {
-			dictationContent = resources.add(contentServices.createInstance(DictationSettingsRenderer, list, { showGroupHeader: false }));
-			const githubSettings = resources.add(contentServices.createInstance(GitHubSettingsModel, closeSettings));
-			githubContent = resources.add(contentServices.createInstance(ManagementFormRenderer, list, githubSettings, AccessibleViewProviderId.GitHubSettings, AccessibilityVerbositySettingId.GitHubSettings));
-			const traceSettings = resources.add(contentServices.createInstance(TraceSettingsModel));
-			traceContent = resources.add(contentServices.createInstance(ManagementFormRenderer, { container: list, hideInnerTitle: true }, traceSettings, AccessibleViewProviderId.TraceSettings, AccessibilityVerbositySettingId.TraceSettings));
-			const executionSettings = resources.add(contentServices.createInstance(ExecutionSettingsModel));
-			executionContent = resources.add(contentServices.createInstance(ManagementFormRenderer, list, executionSettings, AccessibleViewProviderId.ExecutionSettings, AccessibilityVerbositySettingId.ExecutionSettings));
-			// Failed drafts belong to the window so users can reopen Settings to correct them.
-			const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
-			management.set('git', resources.add(contentServices.createInstance(ManagementFormRenderer, list,
-				gitInstructions,
-				AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings)));
-			if (isNative) {
-				const title = localize('sessions.settings.connections', 'Connections');
-				const description = localize('sessions.settings.connections.description', 'Manage the remote hosts available to Code.');
-				management.set('connections', managementContent('connections', title, '', [{
-					id: 'manage', kind: 'action', presentation: 'setting', label: title, description, enabled: true,
-					actionLabel: localize('sessions.settings.manage', 'Manage'),
-					run: () => handoff(async () => { await runCommand('sessions.action.manageAgentHosts'); }, false),
-				}]));
-			}
-			management.set('code-intelligence', resources.add(contentServices.createInstance(ManagementFormRenderer,
-				{ container: list, rowPresentation: 'general' }, resources.add(contentServices.createInstance(LspSettingsModel)),
-				AccessibleViewProviderId.LanguageServers, AccessibilityVerbositySettingId.LanguageServers)));
-			contributed = createContributedManagementSections(contentServices, resources, list, 'sessions', section => {
-				const categoryId = section.id === 'chat.codeReview' ? 'code-review'
-					: section.categoryId === 'editor-suggestions' ? 'code-intelligence' : section.categoryId;
-				return {
-					categoryId,
-					rowPresentation: categoryId === 'agents' || categoryId === 'code-intelligence' || categoryId === 'worktrees' || categoryId === 'archived-chats' ? 'general' : undefined,
-				};
-			});
-			if (isNative) {
-				const clearData = localize({ bundle: 'ash', key: 'sessions.browser.clearData' }, 'Clear data');
-				const description = localize({ bundle: 'ash', key: 'sessions.browser.clearData.description' }, 'Clear history, passwords, cookies and other data in the built-in browser.');
-				const manage = localize({ bundle: 'ash', key: 'sessions.browser.manage' }, 'Manage');
-				const configuration = this.configurationService;
-				management.set('downloads', resources.add(contentServices.createInstance(ManagementFormRenderer,
-					{ container: list, rowPresentation: 'general' }, {
-					categoryId: 'browser-downloads', groupId: null,
-					title: localize({ bundle: 'ash', key: 'downloads.title' }, 'Downloads'), description: '',
-					help: localize({ bundle: 'ash', key: 'downloads.settingsHelp' }, 'Use Change to choose the download folder. The switch asks where to save each file. Manage opens searchable download history. Escape closes the list and returns focus to Manage.'),
-					onDidChange: (listener: () => void) => configuration.onDidChangeConfiguration(event => {
-						if (event.affectsConfiguration(BrowserDownloadDirectorySetting) || event.affectsConfiguration(BrowserDownloadAskSetting)) listener();
-					}),
-					get fields(): readonly ManagementFormField[] {
-						return [{
-							id: 'download-folder', kind: 'action', presentation: 'setting', enabled: true,
-							label: localize({ bundle: 'ash', key: 'downloads.location' }, 'Download location'),
-							description: configuration.getValue<string>(BrowserDownloadDirectorySetting) || localize({ bundle: 'ash', key: 'downloads.defaultLocation' }, 'System Downloads folder'),
-							actionLabel: localize({ bundle: 'ash', key: 'sessions.browser.change' }, 'Change'),
-							run: async () => { await runCommand('workbench.action.browser.chooseDownloadDirectory'); },
-						}, {
-							id: 'download-ask', kind: 'boolean', enabled: true,
-							label: localize({ bundle: 'ash', key: 'downloads.ask' }, 'Ask where to save each file before downloading'),
-							description: localize({ bundle: 'ash', key: 'downloads.ask.description' }, 'Choose a save location for each download.'),
-							value: configuration.getValue<boolean>(BrowserDownloadAskSetting),
-							setValue: value => { void configuration.updateValue(BrowserDownloadAskSetting, value, ConfigurationTarget.USER).catch(error => notifications.error(error)); },
-						}, {
-							id: 'download-history', kind: 'action', presentation: 'setting', enabled: true,
-							label: localize({ bundle: 'ash', key: 'downloads.history' }, 'Download history'), actionLabel: manage,
-							run: async () => { await runCommand('workbench.action.browser.showDownloads'); },
-						}];
-					},
-				}, AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings)));
-				management.set('browser', managementContent('browser-data', localize('sessions.settings.browser', 'Browser'), '', [{
-					id: 'browsing-history', kind: 'action', label: localize({ bundle: 'ash', key: 'sessions.browser.history' }, 'Browsing history'),
-					actionLabel: manage, enabled: true, presentation: 'setting',
-					run: () => handoff(async () => { await runCommand('workbench.action.browser.manageHistory'); }, false),
-				}, {
-					id: 'clear-browser-data', kind: 'action', label: clearData, description, enabled: true, presentation: 'setting',
-					run: async () => { await runCommand('workbench.action.browser.clearAllData'); },
-				}], localize({ bundle: 'ash', key: 'sessions.browser.historyHelp' }, 'Use Manage beside Browsing history to search and clear visits in the current browser storage session. Clear data asks for confirmation before removing built-in browser data. Download history is managed separately in Downloads.')));
-			}
-			memoryContent = resources.add(contentServices.createInstance(MemorySettingsRenderer, list,
-				() => this.contextKeys.getValue(AgentWindowModeContext.key) === 'chat' ? 'chat' : 'code', closeSettings, this.showEditor));
-			management.set(MEMORY_SETTINGS_CATEGORY, memoryContent);
-			codeDefaults = resources.add(contentServices.createInstance(CodeConversationDefaultsEntry, content));
-			const sessions = this.instantiationService.invokeFunction(accessor => accessor.get(ISessionsService));
-			const account = resources.add(contentServices.createInstance(AccountSettings, list));
-			management.set(account.categoryId, account);
-			const agents = resources.add(contentServices.createInstance(AgentsSettingsWidget, list,
-				async () => { if (await closeSettings()) await this.showEditor(); },
-				(run: TeamRun) => handoff(async () => {
-					await sessions.openThread(run.sessionId, run.coordinatorThreadId, { reveal: 'code' });
-				}, false),
-				(error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
-			));
-			management.set(agents.categoryId, agents);
-			hooks = resources.add(contentServices.createInstance(HooksSettingsWidget, ownerDocument));
-			management.set(hooks.categoryId, hooks);
-		}
-		const categoryContents = (category: SettingsCategory): readonly SettingsPageRenderer[] => {
-			const pages = contributed.filter(section => section.categoryId === category.id);
-			const downloadActions = category.id === 'browser' ? management.get('downloads') : undefined;
-			const content = [...category.content ? [category.content] : [], ...downloadActions ? [downloadActions] : []];
-			return [
-				...category.id === 'environment' && executionContent ? [executionContent] : [],
-				...category.id === 'agents' || category.id === 'code-intelligence' ? [...pages, ...content] : [...content, ...pages],
-				...category.id === MEMORY_SETTINGS_CATEGORY && codeDefaults ? [codeDefaults] : [],
-			];
+		// Failed drafts belong to the window so users can reopen Settings to correct them.
+		const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
+		contentServices.registerInstance(IGitInstructionsSettings, gitInstructions);
+		const openSettingsResource = (resource: URI): Promise<void> => {
+			const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
+			return handoff(async () => {
+				await this.showEditor();
+				await editors.openEditor({ resource });
+			}, false);
 		};
-		const sections = this.sections(dictationContent, githubContent, traceContent, management).map(section => ({
+		const contributed = createContributedSettingsSections(contentServices, resources, list, 'sessions', section => {
+			const categoryId = section.id === 'chat.codeReview' ? 'code-review'
+				: section.categoryId === 'editor-suggestions' ? 'code-intelligence'
+					: section.categoryId === 'voice-input' ? 'dictation' : section.categoryId;
+			return {
+				categoryId,
+				openResource: openSettingsResource,
+				closeSettings, overlayContainer: content,
+				mode: () => this.contextKeys.getValue(AgentWindowModeContext.key) === 'chat' ? 'chat' : 'code',
+				showEditor: this.showEditor, runAfterClose: handoff,
+				requestItemReveal: request => renderer.requestItemReveal(request),
+				hideInnerTitle: categoryId === 'execution-trace' ? true : undefined,
+				rowPresentation: ['agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
+			};
+		});
+		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
+		const sections = this.sections().map(section => ({
 			...section,
-			categories: section.categories.filter(category => managed ? !!categoryContents(category).length : !!(category.settings.length || category.settingGroups?.length)),
+			categories: section.categories.filter(category => category.settings.length || category.settingGroups?.length || categoryContents(category).length),
 		}));
 		const categories = sections.flatMap(section => section.categories);
 		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
-			const target = id === 'chat-usage' ? 'account' : id === 'execution-permissions' ? 'environment' : id;
+			const target = id === 'chat-appearance' ? 'appearance' : id === 'chat-usage' ? 'account' : id === 'execution-permissions' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
-			return index >= 0 ? index : 0;
+			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};
-		let activeCategory = 0;
+		let activeCategory = categoryIndex('general');
 		const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		const treeModel = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>(id =>
 			// Keep service-only sections out of the local-user filter without creating configuration copies.
@@ -707,39 +591,17 @@ export class SessionsPreferences extends Disposable {
 			itemsClassName: 'ash-configuration-settings-list ash-sessions-settings-list',
 			presentation: 'outlined',
 		}));
-		const destinations = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group' });
-		navigationContent.append(destinations);
-		const viewButton = resources.add(new Button(destinations, {
-			...defaultButtonStyles,
-			label: managed ? settingsTitle() : managementTitle(),
-			icon: managed ? Lxicon.gear : Lxicon.listUnordered,
-			presentation: 'quiet',
-			onClick: () => {
-				const section = categories[activeCategory].id;
-				if (managed) void this.open({ section });
-				else void this.openManagement(section);
-			},
-		}));
-		viewButton.element.classList.add('ash-sessions-settings-navigation-item');
-		if (!managed) {
-			const modelsButton = resources.add(new Button(destinations, {
-				...defaultButtonStyles,
-				label: languageModelsTitle(),
-				icon: Lxicon.sparkle,
-				presentation: 'quiet',
-				onClick: () => { void handoff(() => runCommand(MANAGE_CHAT_COMMAND_ID), false); },
-			}));
-			modelsButton.element.classList.add('ash-sessions-settings-navigation-item');
-		}
 		const buttons: Button[] = [];
 		for (const section of sections) {
 			const group = h(ownerDocument, 'div');
 			group.className = 'ash-sessions-settings-navigation-group';
-			group.setAttribute('role', 'group');
-			group.setAttribute('aria-label', section.title);
-			const title = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group-title' }, section.title);
-			title.setAttribute('aria-hidden', 'true');
-			group.append(title);
+			if (section.title) {
+				group.setAttribute('role', 'group');
+				group.setAttribute('aria-label', section.title);
+				const title = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group-title' }, section.title);
+				title.setAttribute('aria-hidden', 'true');
+				group.append(title);
+			}
 			navigationContent.append(group);
 			for (const category of section.categories) {
 				const index = buttons.length;
@@ -766,30 +628,29 @@ export class SessionsPreferences extends Disposable {
 			const query = new SettingsSearchQuery(searchInput.value);
 			const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = categories.map(category => {
 				const id = `sessions.category.${category.id}`;
-				const categoryNodes = categoryContents(category).flatMap(content => content.getNodes(query));
+				const contents = categoryContents(category);
+				const controlled = new Set(contents.flatMap(page => page.settingIds ?? []));
+				const categoryNodes = contents.flatMap(content => content.getNodes(query));
 				const children = groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
-					...managed ? [] : category.settings.map(settingsLayoutItem),
+					...category.settings.filter(setting => !controlled.has(setting.id)).map(settingsLayoutItem),
 					...categoryNodes.flatMap(node => {
 						const group = node.element;
 						// The category heading already labels these rows, including in search results.
-						return group.kind === 'group' && group.title === category.title && !group.header && !group.description
+						return group.kind === 'group' && group.title === category.title && !group.header && !group.frame && !group.description
 							? node.children ?? []
 							: [node];
 					}),
-					...!managed && category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
+					...category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
 				]);
 				return { element: { kind: 'group', id, title: category.title, description: '' }, children };
 			});
 			treeModel.setChildren(nodes);
 			tree.setNavigationTarget(query.isEmpty ? `sessions.category.${categories[activeCategory].id}` : undefined);
 			treeModel.setQuery(query);
-			for (const [index, category] of categories.entries()) {
-				for (const content of categoryContents(category)) content.setVisible(!query.isEmpty || index === activeCategory);
-			}
-			const showHooksHeader = query.isEmpty && categories[activeCategory].id === 'hooks';
-			hooks?.setControlsContainer(showHooksHeader ? hooksHeader : undefined);
+			const activePages = categoryContents(categories[activeCategory]);
+			renderer.updatePageVisibility(treeModel, content.isConnected, page => !query.isEmpty || activePages.includes(page));
 			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
-			heading.hidden = showHooksHeader || treeModel.visibleItems.length === 0;
+			heading.hidden = treeModel.visibleItems.length === 0;
 			empty.hidden = treeModel.visibleItems.length !== 0 || query.isEmpty;
 			for (const [index, button] of buttons.entries()) {
 				const isCurrent = query.isEmpty && index === activeCategory;
@@ -802,10 +663,11 @@ export class SessionsPreferences extends Disposable {
 		for (const [index, category] of categories.entries()) {
 			for (const content of categoryContents(category)) {
 				resources.add(content.onDidChange(render));
-				if (content.onDidRequestReveal) resources.add(content.onDidRequestReveal(() => {
+				if (content.onDidRequestReveal) resources.add(content.onDidRequestReveal(id => {
 					activeCategory = index;
 					searchInput.value = '';
 					render();
+					if (id !== undefined) tree.revealItem(id);
 				}));
 			}
 		}
@@ -837,7 +699,7 @@ export class SessionsPreferences extends Disposable {
 				event.stopPropagation();
 				searchInput.value = '';
 			} else if (event.key === 'ArrowDown') {
-				const target = [...hooksHeader.querySelectorAll<HTMLElement>('button'), ...pageContent.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex="0"]')]
+				const target = [...pageContent.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex="0"]')]
 					.find(element => element.tabIndex >= 0 && !element.hasAttribute('disabled') && element.getClientRects().length > 0);
 				if (!target) return;
 				event.preventDefault();
@@ -853,7 +715,6 @@ export class SessionsPreferences extends Disposable {
 		};
 		resources.add(addDisposableListener(content, 'keydown', closeOnEscape));
 		resources.add(addDisposableListener(sidebar, 'keydown', closeOnEscape));
-		resources.add(addDisposableListener(hooksHeader, 'keydown', closeOnEscape));
 		resources.add(searchInput.onDidChange(() => {
 			if (new SettingsSearchQuery(searchInput.value).languageFilter) {
 				const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
@@ -883,34 +744,33 @@ export class SessionsPreferences extends Disposable {
 			},
 		}));
 
-		for (const element of [content, sidebar, hooksHeader]) resources.add(this.contextKeys.createScoped(element)).createKey('sessionsSettingsFocused', true);
+		for (const element of [content, sidebar]) resources.add(this.contextKeys.createScoped(element)).createKey('sessionsSettingsFocused', true);
 		return Object.assign(toDisposable(() => resources.dispose()), {
 			element: content,
 			navigation: sidebar,
 			inlineNavigation,
-			hooksHeader,
 			setMounted: (mounted: boolean) => {
 				if (mounted) render();
-				else {
-					for (const category of categories) {
-						for (const content of categoryContents(category)) content.setVisible(false);
-					}
-				}
+				else renderer.updatePageVisibility(treeModel, false);
 			},
 			focus: () => {
-				if (hooksHeader.childElementCount) { hooks?.focus(); }
-				else { (heading.hidden ? content : heading).focus({ preventScroll: true }); }
+				(heading.hidden ? content : heading).focus({ preventScroll: true });
 			},
 			focusSearch: () => searchInput.focus(),
 			navigate,
 			applyQuery,
-			canClose: () => !memoryContent?.hasUnsavedChanges || memoryContent.canClose(),
-			hasUnsavedChanges: () => memoryContent?.hasUnsavedChanges ?? false,
+			searchModels: (query: string, focus: boolean) => {
+				const search = contributed.find(page => page.categoryId === MODELS_SETTINGS_SECTION)?.sectionSearch;
+				search?.search(query);
+				if (focus) search?.focus();
+			},
+			canClose: () => renderer.confirmClose(),
+			hasUnsavedChanges: () => renderer.hasUnsavedChanges,
 			hidePopups: () => contextView.hide(),
 		});
 	}
 
-	private sections(dictationContent: SettingsPageRenderer | undefined, githubContent: SettingsPageRenderer | undefined, traceContent: SettingsPageRenderer | undefined, management: ReadonlyMap<string, SettingsPageRenderer<ISetting | SettingsSectionReference>>): readonly SettingsSection[] {
+	private sections(): readonly SettingsSection[] {
 		const defaults = new DefaultSettings();
 		const appearanceGroups: readonly ISettingsGroup[] = [{
 			id: 'layout',
@@ -958,7 +818,7 @@ export class SessionsPreferences extends Disposable {
 		const generalSettings: readonly ISetting[] = [
 			...defaults.all.filter(setting => setting.id === ChatConfiguration.TipsEnabled || setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
 			defaults.get(TerminalSettingId.DefaultLocation),
-			displayLanguageSetting(defaults.get(LocalizationConfiguration.locale), this.localeService, this.languagePackService, this.localizationService, this.configurationService),
+			defaults.get(LocalizationConfiguration.locale),
 		];
 		const designSettings: readonly ISetting[] = [
 			ArtifactCanvasConfiguration.usePointerCursor,
@@ -980,46 +840,49 @@ export class SessionsPreferences extends Disposable {
 		};
 
 		return [{
+			categories: [
+				{ id: MODELS_SETTINGS_SECTION, title: languageModelsTitle(), icon: Lxicon.sparkle, settings: [] },
+			],
+		}, {
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
-				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [], content: management.get('account') },
+				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [] },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
-				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')), content: dictationContent },
+				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 				...isNative ? [{
 					id: 'desktop-app',
 					title: desktopAppSettingsTitle(),
 					icon: Lxicon.layout,
-					settings: defaults.all.filter(setting => setting.id === STARTUP_WINDOW_SETTING).concat(defaults.get(projectMaterialFilesLocation)),
+					settings: defaults.all.filter(setting => setting.id === STARTUP_WINDOW_SETTING),
 				}, { id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [] }] : [],
 			],
 		}, {
 			title: localize('sessions.settings.section.development', 'Development'),
 			categories: [
-				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [], content: management.get('agents') },
-				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [], content: management.get(MEMORY_SETTINGS_CATEGORY) },
-				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [], content: traceContent },
+				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
+				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [] },
+				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [] },
 				{ id: 'design', title: localize('sessions.settings.design', 'Design'), icon: Lxicon.symbolColor, settings: designSettings },
 				{
 					id: 'browser', title: localize('sessions.settings.browser', 'Browser'), icon: Lxicon.global,
 					settings: [
 						defaults.get(BROWSER_FOLLOWS_SESSION_SETTING),
-						...defaults.all.filter(setting => setting.id === BrowserOpenLinksSettingId || setting.id === BrowserDownloadDirectorySetting || setting.id === BrowserDownloadAskSetting),
+						...defaults.all.filter(setting => setting.id === BrowserOpenLinksSettingId || setting.id === BrowserDownloadAskSetting || !isNative && setting.id === BrowserDownloadDirectorySetting),
 						...localDestination ? [localDestination] : [],
 						...defaults.all.filter(setting => setting.id === 'workbench.browser.autoReloadOnFileChange'
 							|| setting.id === 'workbench.browser.autoReloadLocalhostOnFileChange')],
-					content: management.get('browser'),
 				},
 			],
 		}, {
 			title: localize('sessions.settings.section.coding', 'Coding'),
 			categories: [
-				{ id: 'hooks', title: localize('sessions.settings.hooks', 'Hooks'), icon: Lxicon.hook, settings: [], content: management.get('hooks') },
-				...isNative ? [{ id: 'connections', title: localize('sessions.settings.connections', 'Connections'), icon: Lxicon.remote, settings: [], content: management.get('connections') }] : [],
+				{ id: 'hooks', title: localize('sessions.settings.hooks', 'Hooks'), icon: Lxicon.hook, settings: [] },
+				{ id: connectionCategory, title: localize('sessions.settings.connections', 'Connections'), icon: Lxicon.remote, settings: [] },
 				{
 					id: 'github', title: localize('sessions.settings.codexCloudReview', 'Codex PR cloud review'), icon: Lxicon.global,
-					settings: [], content: githubContent,
+					settings: [],
 				},
 				{
 					id: 'code-review', title: localize('sessions.settings.codeReview', 'Code Review'), icon: Lxicon.codeReview,
@@ -1034,15 +897,1707 @@ export class SessionsPreferences extends Disposable {
 						defaults.get(gitHubPullRequestDraft),
 						defaults.get(sessionsCodeReviewDelivery),
 					],
-					content: management.get('git'),
 				},
 				...isNative ? [{
 					id: 'worktrees', title: localize('sessions.settings.worktrees', 'Worktrees'), icon: Lxicon.worktree,
 					settings: [defaults.get(SessionsConfiguration.storageCleanupSuggestion)],
 				}] : [],
-				{ id: 'code-intelligence', title: localize('sessions.settings.codeIntelligence', 'Code Intelligence'), icon: Lxicon.code, settings: [], content: management.get('code-intelligence') },
+				{ id: 'code-intelligence', title: localize('sessions.settings.codeIntelligence', 'Code Intelligence'), icon: Lxicon.code, settings: [] },
 				{ id: 'environment', title: localize('sessions.settings.environment', 'Environment'), icon: Lxicon.terminal, settings: [] },
 			],
 		}];
 	}
 }
+
+
+registerSettingsSection({
+	id: 'sessions.hooks', categoryId: 'hooks', host: 'sessions',
+	accessibleViewProviderId: AccessibleViewProviderId.HooksSettings,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.HooksSettings,
+	createModel: instantiation => {
+		const projects = instantiation.invokeFunction(accessor => accessor.get(IProjectService));
+		const sessions = instantiation.invokeFunction(accessor => accessor.get(ISessionsService));
+		return instantiation.createInstance(HooksSettings, {
+			session: {
+				onDidChange: sessions.onDidChange,
+				getId: () => {
+					// Settings covers the chat surface while retaining its selected Code session.
+					const selected = sessions.activeSelection;
+					return selected?.kind === 'session' && selected.active.session.kind === 'code'
+						? selected.active.session.sessionId : undefined;
+				},
+			},
+			projects: {
+				onDidChange: projects.onDidChange,
+				list: async () => {
+					const summaries = await projects.list('code');
+					const resolved = await Promise.all(summaries.filter(project => !project.archived).map(project =>
+						project.folders ? project : projects.read(project.id, 'code')));
+					return resolved.filter(project => !project.archived).map(project => ({
+						id: project.id, name: project.name, folders: projectFolders(project),
+					}));
+				},
+			},
+		});
+	},
+});
+
+
+const IGitInstructionsSettings = createServiceIdentifier<GitInstructionsSettings>('gitInstructionsSettings');
+const sessionForm = {
+	host: 'sessions',
+	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
+} as const;
+registerSettingsSection({
+	id: 'git.instructions', categoryId: 'git',
+	...sessionForm,
+	createForm: instantiation => instantiation.invokeFunction(accessor => accessor.get(IGitInstructionsSettings)),
+});
+registerSettingsSection({
+	id: 'code-intelligence', categoryId: 'code-intelligence', host: 'sessions', order: 10, model: new SyncDescriptor(LanguageServerEnablementSettingsModel),
+	accessibleViewProviderId: AccessibleViewProviderId.LanguageServers,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.LanguageServers,
+});
+
+type ConnectionForm = ManagementFormModel & { readonly itemId: string; readonly records?: never; };
+type ConnectionRow = {
+	readonly id: string;
+	readonly title: string;
+	readonly address: string;
+	readonly savedSSH?: RemoteConnectionDefinition;
+	readonly savedTunnel?: string;
+	readonly live?: IAgentHostConnectionInfo;
+};
+
+const connectionCategory = 'connections';
+const connectionsNode = 'sessions.connections';
+const sshConnectionNode = (name: string): string => `${connectionsNode}.ssh.${name}`;
+
+function connectionsHelp(): string {
+	return localize('sessions.settings.connections.help', 'Connections settings\nUse Add SSH Connection to save a host alias and workspace. Use Connect with Ash Tunnel to provide an authenticated URL. Use Tab to reach the actions for each connection. Edit opens the saved SSH configuration. Delete asks for confirmation before removing a saved connection. Disconnect closes a live connection. Use Refresh to read the saved catalog again.');
+}
+
+function connectionStatus(state: IAgentHostConnectionInfo['state'] | undefined): string {
+	switch (state) {
+		case 'ready': return localize({ bundle: 'ash.workbench', key: 'agentHosts.status.connected' }, 'Connected');
+		case 'starting':
+		case 'initializing': return localize({ bundle: 'ash.workbench', key: 'agentHosts.status.connecting' }, 'Connecting');
+		case 'restarting': return localize({ bundle: 'ash.workbench', key: 'agentHosts.status.reconnecting' }, 'Reconnecting');
+		case 'stopping': return localize({ bundle: 'ash.workbench', key: 'agentHosts.status.disconnecting' }, 'Disconnecting');
+		case 'stopped':
+		case 'crashed':
+		case undefined: return localize('sessions.remotes.offline', 'Host offline');
+	}
+}
+
+export class ConnectionsSettings extends Disposable implements SettingsCompositionModel {
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private readonly reveal = this._register(new Emitter<string>());
+	readonly onDidRequestReveal = this.reveal.event;
+	readonly loadForSearch = true;
+	private readonly connectionAbort = new AbortController();
+	private readonly forms = new Map<string, ConnectionForm>();
+	private readonly rows = new Map<string, ConnectionRow>();
+	private readonly toolbar: ConnectionForm;
+	private readonly pending = new Set<string>();
+	private saved: readonly RemoteConnectionDefinition[] = [];
+	private loading = false;
+	private readError: string | undefined;
+	private message: string | undefined;
+	private readVersion = 0;
+	private visible = false;
+
+	constructor(
+		private readonly openFormDialog: SettingsSectionContext['openFormDialog'],
+		@IRemoteConnectionService private readonly catalog: IRemoteConnectionService,
+		@IAgentHostConnectionsService private readonly hosts: IAgentHostConnectionsService,
+		@IRemoteAgentHostService private readonly remote: IRemoteAgentHostService,
+		@IStorageService private readonly storage: IStorageService,
+		@ICommandService private readonly commands: ICommandService,
+		@IDialogService private readonly dialogs: IDialogService,
+	) {
+		super();
+		const settings = this;
+		this.toolbar = {
+			itemId: connectionsNode, categoryId: connectionCategory, groupId: null, hideInnerTitle: true, focusable: true,
+			get title() { return localize('sessions.settings.connections', 'Connections'); },
+			description: '', get help() { return connectionsHelp(); },
+			get ariaBusy() { return settings.loading; },
+			get fields() { return settings.toolbarFields(); },
+		};
+		this._register(toDisposable(() => this.connectionAbort.abort()));
+		this._register(hosts.onDidChangeConnections(() => { if (this.visible) this.changed.fire(); }));
+		this._register(onDidChangeSavedTunnelEndpoints(storage)(() => { if (this.visible) this.changed.fire(); }));
+	}
+
+	setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		if (visible) void this.refresh();
+		else { this.readVersion++; this.loading = false; }
+	}
+
+	getItems(): readonly SettingsCompositionItem[] {
+		this.rows.clear();
+		for (const row of this.projectRows()) this.rows.set(row.id, row);
+		for (const id of this.forms.keys()) if (!this.rows.has(id)) this.forms.delete(id);
+		return [{ kind: 'form', model: this.toolbar }, ...[...this.rows.keys()].map(id => ({
+			kind: 'form' as const, model: this.form(id), transient: true,
+		}))];
+	}
+
+	private projectRows(): readonly ConnectionRow[] {
+		const live = new Map(this.hosts.connections.filter(info => !info.isAmbient && info.remoteConnection)
+			.map(info => [agentHostConnectionAddress(info.remoteConnection!), info]));
+		const savedByName = new Map(this.saved.map(target => [target.name, target]));
+		const saved: ConnectionRow[] = this.saved.map(target => {
+			const address = agentHostConnectionAddress(target);
+			const connected = live.get(address);
+			const preferred = connected && savedByName.get(connected.name);
+			const info = preferred && preferred !== target && agentHostConnectionAddress(preferred) === address ? undefined : connected;
+			if (info) live.delete(address);
+			return { id: sshConnectionNode(target.name), title: target.name, address: `${target.host} · ${target.workspace}`, savedSSH: target, live: info };
+		});
+		const tunnels: ConnectionRow[] = listSavedTunnelEndpoints(this.storage).map(endpoint => {
+			const info = live.get(endpoint);
+			live.delete(endpoint);
+			return {
+				id: `${connectionsNode}.tunnel.${tunnelEndpoint(endpoint).port}`, title: tunnelEnvironmentLabel(endpoint),
+				address: endpoint, savedTunnel: endpoint, live: info,
+			};
+		});
+		const active = [...live].map(([identity, info]) => {
+			const target = info.remoteConnection!;
+			const address = isSSHAgentHost(target) ? target.host : target.type === 'wsl' ? target.distro : target.endpoint;
+			return { id: `${connectionsNode}.active.${encodeHex(VSBuffer.fromString(identity))}`, title: info.name, address: `${address} · ${target.workspace}`, live: info };
+		});
+		return [...saved, ...tunnels, ...active];
+	}
+
+	private async refresh(): Promise<void> {
+		if (!this.visible || this.isDisposed) return;
+		const version = ++this.readVersion;
+		this.loading = true;
+		this.readError = undefined;
+		this.changed.fire();
+		try {
+			const saved = await (this.catalog.available ? this.catalog.list() : Promise.resolve([]));
+			if (version === this.readVersion && !this.isDisposed) this.saved = saved;
+		} catch (error) {
+			if (version === this.readVersion && !this.isDisposed) {
+				this.readError = localize('sessions.settings.connections.readFailed', 'Could not load saved connections: {0}', toErrorMessage(error));
+			}
+		} finally {
+			if (version === this.readVersion && !this.isDisposed) {
+				this.loading = false;
+				this.changed.fire();
+			}
+		}
+	}
+
+	private toolbarFields(): readonly ManagementFormField[] {
+		const status = this.message ?? this.readError ?? (this.loading
+			? localize('sessions.remotes.loading', 'Loading saved environments…')
+			: this.rows.size ? '' : localize('sessions.remotes.empty', 'No remote environments'));
+		return [
+			{ id: 'add', kind: 'action', label: localize('sessions.settings.connections.addSSH', 'Add SSH Connection'), presentation: 'heading', hasPopup: 'dialog', hidden: !this.catalog.available, enabled: true, run: () => this.edit() },
+			{ id: 'tunnel', kind: 'action', label: localize('sessions.settings.connections.addTunnel', 'Connect with Ash Tunnel'), presentation: 'heading', enabled: !this.pending.has(connectionsNode), run: () => this.run(connectionsNode, () => this.connectTunnel()) },
+			{ id: 'refresh', kind: 'action', label: localize('sessions.settings.connections.refresh', 'Refresh connections'), presentation: 'heading', iconOnly: true, icon: Lxicon.refresh, tone: 'quiet', enabled: !this.loading, run: () => this.refresh() },
+			{ id: 'status', kind: 'status', text: status, error: !!(this.message || this.readError) },
+		];
+	}
+
+	private form(id: string): ConnectionForm {
+		let form = this.forms.get(id);
+		if (!form) {
+			const settings = this;
+			form = {
+				itemId: id, categoryId: connectionCategory, focusable: true,
+				get title() { return settings.rows.get(id)!.title; },
+				get description() { return settings.rows.get(id)!.address; },
+				get help() { return connectionsHelp(); },
+				get ariaBusy() { return settings.pending.has(id); },
+				get fields() { return settings.fields(settings.rows.get(id)!); },
+			};
+			this.forms.set(id, form);
+		}
+		return form;
+	}
+
+	private fields(row: ConnectionRow): readonly ManagementFormField[] {
+		const { id, live, savedSSH, savedTunnel } = row;
+		const enabled = !this.pending.has(id);
+		const reconnectable = live?.connection && (live.state === 'stopped' || live.state === 'crashed');
+		const action = (actionId: string, label: string, execute: () => Promise<unknown> | void, options: {
+			readonly hidden?: boolean; readonly ariaDescription?: string; readonly tone?: 'danger'; readonly hasPopup?: 'dialog';
+		}): ManagementFormField => ({
+			id: actionId, kind: 'action', label, enabled, ...options,
+			ariaLabel: localize('sessions.remotes.rowAction', '{0}: {1}', label, row.title),
+			run: () => this.run(id, execute),
+		});
+		return [
+			{ id: 'status', kind: 'status', text: connectionStatus(live?.state) },
+			action('reconnect', localize('sessions.remotes.reconnect', 'Reconnect'), () => live && this.remote.reconnect(live.id),
+				{ hidden: !reconnectable, ariaDescription: localize('sessions.remotes.reconnectHelp', 'Try to reconnect to this host.') }),
+			action('disconnect', localize('sessions.remotes.disconnect', 'Disconnect'), () => { if (live) this.remote.disconnect(live.id); },
+				{ hidden: !live, ariaDescription: localize('sessions.remotes.disconnectHelp', 'Close the connection to this host.') }),
+			action('connect', localize('sessions.remotes.connect', 'Connect'), () => savedSSH
+				? this.remote.connect(savedSSH, this.connectionAbort.signal) : this.connectTunnel(savedTunnel),
+				{ hidden: !!live || !(savedSSH || savedTunnel), ariaDescription: localize('sessions.remotes.connectHelp', 'Connect to this saved host.') }),
+			{
+				id: 'edit', kind: 'action', label: localize('sessions.settings.connections.edit', 'Edit'),
+				ariaLabel: localize('sessions.settings.connections.editNamed', 'Edit connection {0}', row.title),
+				enabled, hidden: !savedSSH, hasPopup: 'dialog', run: () => this.edit(savedSSH),
+			},
+			action('delete', localize('sessions.settings.connections.delete', 'Delete'), () => this.remove(row),
+				{ hidden: !(savedSSH || savedTunnel), tone: 'danger', hasPopup: 'dialog' }),
+		];
+	}
+
+	private async edit(original?: RemoteConnectionDefinition): Promise<void> {
+		let saved: RemoteConnectionDefinition | undefined;
+		await this.openFormDialog({
+			createModel: () => new SSHConnectionForm(original, async value => {
+				if (original) await this.assertCurrent(original);
+				saved = original ? await this.catalog.update(original.name, value) : await this.catalog.save(value);
+				if (this.isDisposed) return;
+				this.saved = [...this.saved.filter(target => target.name !== original?.name && target.name !== saved?.name), saved];
+				this.message = undefined;
+				this.changed.fire();
+			}),
+			saveLabel: localize('sessions.environment.save', 'Save'),
+			cancelLabel: localize('sessions.environment.cancel', 'Cancel'),
+		});
+		if (saved && !this.isDisposed) {
+			await this.refresh();
+			if (this.visible) this.reveal.fire(sshConnectionNode(saved.name));
+		}
+	}
+
+	private async assertCurrent(original: RemoteConnectionDefinition): Promise<void> {
+		const current = (await this.catalog.list()).find(target => target.name === original.name);
+		if (this.isDisposed) throw canceled();
+		if (current?.host !== original.host || current.workspace !== original.workspace) {
+			await this.refresh();
+			throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.targetChanged' }, 'Saved Remote connection changed; select the target again'));
+		}
+	}
+
+	private async remove(row: ConnectionRow): Promise<void> {
+		const confirmation = await this.dialogs.confirm({
+			custom: true, destructive: true,
+			message: localize('sessions.settings.connections.deleteConfirmation', 'Delete saved connection {0}?', row.title),
+			detail: row.address,
+			primaryButton: localize('sessions.settings.connections.delete', 'Delete'),
+		});
+		if (!confirmation.confirmed || this.isDisposed || !this.visible) return;
+		if (row.savedSSH) {
+			await this.assertCurrent(row.savedSSH);
+			await this.catalog.remove(row.savedSSH.name);
+			this.saved = this.saved.filter(target => target.name !== row.savedSSH?.name);
+		} else if (row.savedTunnel) await forgetTunnelEndpoint(this.storage, row.savedTunnel);
+		await this.refresh();
+		if (!this.isDisposed && this.visible && !this.rows.has(row.id)) this.reveal.fire(connectionsNode);
+	}
+
+	private async connectTunnel(endpoint?: string): Promise<void> {
+		await this.commands.executeCommand<string>('sessions.action.connectTunnelAgentHost', endpoint);
+	}
+
+	private async run(id: string, execute: () => Promise<unknown> | void): Promise<void> {
+		if (this.pending.has(id) || this.isDisposed || !this.visible) return;
+		this.pending.add(id);
+		this.message = undefined;
+		this.changed.fire();
+		try { await execute(); }
+		catch (error) {
+			if (!isCancellationError(error)) this.message = localize('sessions.settings.connections.actionFailed', 'Could not manage the connection: {0}', toErrorMessage(error));
+		} finally {
+			this.pending.delete(id);
+			if (!this.isDisposed) this.changed.fire();
+		}
+	}
+}
+
+class SSHConnectionForm extends Disposable implements ManagementFormModel {
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	readonly categoryId = connectionCategory;
+	readonly hideInnerTitle = true;
+	readonly description = '';
+	private draft: RemoteConnectionDefinition;
+	private error = '';
+	isSaving = false;
+
+	constructor(private readonly original: RemoteConnectionDefinition | undefined, private readonly write: (value: RemoteConnectionDefinition) => Promise<void>) {
+		super();
+		this.draft = original ?? { name: '', host: '', workspace: '' };
+	}
+	get title(): string {
+		return this.original
+			? localize('sessions.settings.connections.editSSH', 'Edit SSH Connection')
+			: localize('sessions.environment.newSSH', 'New SSH Connection');
+	}
+	get help(): string {
+		return localize('sessions.settings.connections.formHelp', 'Enter a connection name, an OpenSSH host alias, and an absolute workspace path. Use Tab to reach Save and Cancel. Escape cancels editing.');
+	}
+	get hasChanges(): boolean {
+		return this.draft.name !== (this.original?.name ?? '') || this.draft.host !== (this.original?.host ?? '') || this.draft.workspace !== (this.original?.workspace ?? '');
+	}
+	get fields(): readonly ManagementFormField[] {
+		const text = (id: keyof RemoteConnectionDefinition, label: string, placeholder = ''): ManagementFormField => ({
+			id, kind: 'text', label, value: this.draft[id], placeholder, enabled: !this.isSaving,
+			setValue: value => { this.draft = { ...this.draft, [id]: value }; this.error = ''; this.changed.fire(); },
+		});
+		return [
+			text('name', localize('sessions.environment.connectionName', 'Connection name')),
+			text('host', localize('sessions.environment.sshHost', 'OpenSSH host alias')),
+			text('workspace', localize('sessions.environment.workspacePath', 'Absolute workspace path'), '/srv/project'),
+			{ id: 'status', kind: 'status', text: this.error, error: !!this.error },
+		];
+	}
+	async save(): Promise<boolean> {
+		this.isSaving = true;
+		this.error = '';
+		this.changed.fire();
+		try {
+			await this.write(canonicalRemoteConnectionDefinition(this.draft));
+			this.draft = this.original ?? { name: '', host: '', workspace: '' };
+			return true;
+		} catch (error) {
+			this.error = localize('sessions.settings.connections.saveFailed', 'Could not save the SSH connection: {0}', toErrorMessage(error));
+			return false;
+		} finally {
+			this.isSaving = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
+	}
+}
+
+registerSettingsSection({
+	...sessionForm, id: connectionCategory, categoryId: connectionCategory,
+	isAvailable: services => services.getOptional(IRemoteAgentHostService)?.isAvailable === true,
+	createModel: (instantiation, { openFormDialog }) => instantiation.createInstance(ConnectionsSettings, openFormDialog),
+});
+
+if (isNative) {
+	const manage = () => localize({ bundle: 'ash', key: 'sessions.browser.manage' }, 'Manage');
+	const actionSections: readonly SettingsSectionContribution[] = [{
+		...sessionForm, id: 'browser.downloads', categoryId: 'browser',
+		createForm: instantiation => {
+			const { commands, configuration } = instantiation.invokeFunction(accessor => ({
+				commands: accessor.get(ICommandService), configuration: accessor.get(IConfigurationService),
+			}));
+			return {
+				categoryId: 'browser-downloads', groupId: null, itemId: BrowserDownloadDirectorySetting,
+				title: localize({ bundle: 'ash', key: 'downloads.title' }, 'Downloads'), description: '',
+				help: localize({ bundle: 'ash', key: 'downloads.settingsHelp' }, 'Use Change to choose the download folder. The switch asks where to save each file. Manage opens searchable download history. Escape closes the list and returns focus to Manage.'),
+				onDidChange: listener => configuration.onDidChangeConfiguration(event => {
+					if (event.affectsConfiguration(BrowserDownloadDirectorySetting)) listener();
+				}),
+				get fields(): readonly ManagementFormField[] {
+					return [{
+						id: 'download-folder', kind: 'action', presentation: 'setting', enabled: true,
+						label: localize({ bundle: 'ash', key: 'downloads.location' }, 'Download location'),
+						description: configuration.getValue<string>(BrowserDownloadDirectorySetting) || localize({ bundle: 'ash', key: 'downloads.defaultLocation' }, 'System Downloads folder'),
+						actionLabel: localize({ bundle: 'ash', key: 'sessions.browser.change' }, 'Change'),
+						run: () => commands.executeCommand<void>('workbench.action.browser.chooseDownloadDirectory'),
+					}, {
+						id: 'download-history', kind: 'action', presentation: 'setting', enabled: true,
+						label: localize({ bundle: 'ash', key: 'downloads.history' }, 'Download history'), actionLabel: manage(),
+						run: () => commands.executeCommand<void>('workbench.action.browser.showDownloads'),
+					}];
+				},
+			};
+		},
+	}, {
+		...sessionForm, id: 'browser-data', categoryId: 'browser', order: 10,
+		createForm: (instantiation, { runAfterClose }) => {
+			const commands = instantiation.invokeFunction(accessor => accessor.get(ICommandService));
+			return {
+				categoryId: 'browser-data', title: localize('sessions.settings.browser', 'Browser'), hideInnerTitle: true, description: '',
+				help: localize({ bundle: 'ash', key: 'sessions.browser.historyHelp' }, 'Use Manage beside Browsing history to search and clear visits in the current browser storage session. Clear data asks for confirmation before removing built-in browser data. Download history is managed separately in Downloads.'),
+				fields: [{
+					id: 'browsing-history', kind: 'action', label: localize({ bundle: 'ash', key: 'sessions.browser.history' }, 'Browsing history'),
+					actionLabel: manage(), enabled: true, presentation: 'setting',
+					run: async () => { await runAfterClose?.(() => commands.executeCommand<void>('workbench.action.browser.manageHistory'), false); },
+				}, {
+					id: 'clear-browser-data', kind: 'action', label: localize({ bundle: 'ash', key: 'sessions.browser.clearData' }, 'Clear data'),
+					description: localize({ bundle: 'ash', key: 'sessions.browser.clearData.description' }, 'Clear history, passwords, cookies and other data in the built-in browser.'),
+					enabled: true, presentation: 'setting', run: () => commands.executeCommand<void>('workbench.action.browser.clearAllData'),
+				}],
+			};
+		},
+	}];
+	for (const section of actionSections) registerSettingsSection(section);
+}
+
+
+const readPermissions: readonly WorkspaceTrustPermission[] = ['readFiles', 'watchFiles', 'browseFiles', 'searchFiles', 'inspectRepository'];
+const writePermissions: readonly WorkspaceTrustPermission[] = [...readPermissions, 'writeFiles', 'mutateRepository'];
+const commandPermissions: readonly WorkspaceTrustPermission[] = [...writePermissions, 'executeCommands'];
+
+/** Only UI drafts live here. Defaults and directory grants retain their existing backend owners and revisions. */
+export class ExecutionSettingsModel extends Disposable implements ManagementFormModel {
+	readonly categoryId = 'execution-permissions';
+	readonly groupId = null;
+	readonly showDescription = true;
+	readonly hideInnerTitle = true;
+	get title(): string { return localize({ bundle: 'ash.settings', key: 'execution.title' }, 'Execution and permissions'); }
+	get description(): string { return localize({ bundle: 'ash.settings', key: 'execution.description' }, 'Defaults for ordinary chats and Symphony. Directory grants control which host directories tools can access.'); }
+	get help(): string { return localize({ bundle: 'ash.settings', key: 'execution.help' }, 'Execution and permissions settings\nUse Tab to choose the default approval mode, command file access and command network access, then Save execution defaults. New chats and workflows without an explicit approval mode inherit this default. Conversation choices and workflow approval settings override it. Command defaults apply after backend reload to newly prepared commands; running commands are not stopped. Approval or configured execution rules may permit broader command access. Directory grants remain required. Managed network rules still apply. On a trusted desktop host, enter an absolute directory path, choose its file and command permissions and Save directory permissions. Other directory capabilities are preserved. Select a saved directory to review or revoke its grant. Revocation blocks subsequent operations after backend reload; it does not stop already running commands. Web connections can show execution defaults but cannot grant host directory access. Refresh or switching session hosts discards drafts. Changes elsewhere require refreshing before saving. Closing settings releases listeners and ignores late results. Escape closes this help and returns focus.'); }
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private snapshot: ExecutionSettingsSnapshot | undefined;
+	private directories: WorkspaceTrustSnapshot | undefined;
+	private draft: ExecutionSettings = { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' };
+	private path = '';
+	private access = 'read';
+	private visible = false;
+	private busy = false;
+	private refreshRequested = false;
+	private dirty = false;
+	private directoryDirty = false;
+	private stale = false;
+	private generation = 0;
+	private savedText = '';
+	private message = '';
+	private scope: ISessionProviderScope | undefined;
+	private connected = false;
+	private readonly hostListeners = this._register(new DisposableStore());
+
+	constructor(
+		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
+		@IDialogService private readonly dialogs: IDialogService,
+		@ILocalizationService private readonly localization: ILocalizationService,
+	) {
+		super();
+		this._register(scopes.onDidChange(() => this.bindHost()));
+		this._register(scopes.onDidChangeScopes(() => this.bindHost()));
+		this.bindHost();
+	}
+
+	private resetHostState(): void {
+		this.generation++; this.snapshot = undefined; this.directories = undefined; this.dirty = false; this.directoryDirty = false;
+		this.stale = false; this.busy = false; this.refreshRequested = false; this.message = ''; this.savedText = ''; this.path = '';
+		this.draft = { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' };
+	}
+
+	private bindHost(): void {
+		let scope: ISessionProviderScope | undefined;
+		try { scope = this.scopes.getScope(); scope.assertCurrent(); } catch { }
+		if (scope === this.scope) return;
+		this.hostListeners.clear();
+		this.scope = scope;
+		this.connected = false;
+		this.resetHostState();
+		this.changed.fire();
+		if (!scope) return;
+		const host = scope.services.host;
+		const changed = (): void => {
+			if (!this.visible) return;
+			if (this.busy) { this.refreshRequested = true; return; }
+			if (this.dirty || this.directoryDirty) {
+				this.stale = true;
+				this.message = localize({ bundle: 'ash.settings', key: 'execution.changed' }, 'Backend settings changed. Refresh before saving; refresh discards drafts.');
+				this.changed.fire();
+			} else { void this.refresh(); }
+		};
+		this.hostListeners.add(host.executionSettings.onDidChange(changed));
+		this.hostListeners.add(host.workspaceTrust.onDidChangeTrust(changed));
+		let revision = 0;
+		const connectionChanged = (ready: boolean): void => {
+			this.connected = ready;
+			this.resetHostState();
+			if (this.visible && ready) void this.refresh();
+			else this.changed.fire();
+		};
+		const connection = host.appServer.onConnectionState(state => { revision++; connectionChanged(state === 'ready'); });
+		this.hostListeners.add(toDisposable(() => connection.dispose()));
+		const initial = revision;
+		void host.appServer.getConnectionState().then(state => {
+			if (!this.isDisposed && this.scope === scope && revision === initial) connectionChanged(state === 'ready');
+		}, () => { if (!this.isDisposed && this.scope === scope && revision === initial) connectionChanged(false); });
+	}
+
+	get fields(): readonly ManagementFormField[] {
+		const editable = !!this.snapshot && !this.busy && this.connected;
+		const directoryEditable = editable && !!this.directories;
+		const defaults = 'defaults';
+		const grants = 'grants';
+		return [
+			{ id: defaults, kind: 'group', nodeId: 'execution.defaults', label: localize({ bundle: 'ash.settings', key: 'execution.save' }, 'Save execution defaults') },
+			{ id: 'approval', parent: defaults, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.approval' }, 'Default approval mode'), value: this.draft.approvalMode, options: approvalModeDefinitions.map(mode => ({ value: mode.id, label: localize(mode.label.key, mode.label.text) })), enabled: editable, setValue: value => { const mode = approvalModeDefinitions.find(mode => mode.id === value); if (mode) this.edit({ ...this.draft, approvalMode: mode.id }); } },
+			{ id: 'approval-description', parent: defaults, kind: 'status', text: localize(approvalModeDefinition(this.draft.approvalMode).description.key, approvalModeDefinition(this.draft.approvalMode).description.text) },
+			{ id: 'files', parent: defaults, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.files' }, 'Command file access'), value: this.draft.commandFileAccess, options: [{ value: 'readOnly', label: localize({ bundle: 'ash.settings', key: 'execution.readOnly' }, 'Read only') }, { value: 'directoryWrite', label: localize({ bundle: 'ash.settings', key: 'execution.directoryWrite' }, 'Write in authorized directories') }], enabled: editable, setValue: value => { if (value === 'readOnly' || value === 'directoryWrite') this.edit({ ...this.draft, commandFileAccess: value }); } },
+			{ id: 'network', parent: defaults, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.network' }, 'Command network access'), value: this.draft.commandNetworkAccess, options: [{ value: 'denied', label: localize({ bundle: 'ash.settings', key: 'execution.denied' }, 'Blocked') }, { value: 'allowed', label: localize({ bundle: 'ash.settings', key: 'execution.allowed' }, 'Allowed') }], enabled: editable, setValue: value => { if (value === 'denied' || value === 'allowed') this.edit({ ...this.draft, commandNetworkAccess: value }); } },
+			{ id: 'saved', parent: defaults, kind: 'status', text: this.savedText },
+			{ id: 'application', parent: defaults, kind: 'status', text: localize({ bundle: 'ash.settings', key: 'execution.application' }, 'New chats and workflows inherit approval unless overridden. Command defaults apply to newly prepared commands after backend reload. Running commands continue. Approval and execution rules may permit broader command access; directory grants and managed network rules still apply.') },
+			{ id: 'save', parent: defaults, kind: 'action', label: localize({ bundle: 'ash.settings', key: 'execution.save' }, 'Save execution defaults'), enabled: editable && this.dirty && !this.stale, run: () => this.saveDefaults() },
+			{ id: grants, kind: 'group', nodeId: 'execution.directoryGrants', label: localize({ bundle: 'ash.settings', key: 'execution.directories' }, 'Saved directory grants') },
+			{ id: 'directories', parent: grants, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.directories' }, 'Saved directory grants'), value: this.directories?.entries.find(entry => entry.path === this.path)?.dir, options: this.directories?.entries.map(entry => ({ value: entry.dir, label: entry.path ?? entry.dir })) ?? [], enabled: directoryEditable, setValue: value => { const entry = this.directories?.entries.find(entry => entry.dir === value); if (entry?.path) this.selectDirectory(entry.path); } },
+			{ id: 'directory', parent: grants, kind: 'text', label: localize({ bundle: 'ash.settings', key: 'execution.directory' }, 'Directory path on the App Server host'), value: this.path, placeholder: localize({ bundle: 'ash.settings', key: 'execution.pathPlaceholder' }, 'Absolute directory path'), enabled: directoryEditable, setValue: value => { this.path = value; this.directoryDirty = true; this.changed.fire(); } },
+			{ id: 'directory-access', parent: grants, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.directoryAccess' }, 'Directory file and command permissions'), value: this.access, options: [{ value: 'read', label: localize({ bundle: 'ash.settings', key: 'execution.readOnly' }, 'Read only') }, { value: 'write', label: localize({ bundle: 'ash.settings', key: 'execution.readWrite' }, 'Read and write') }, { value: 'commands', label: localize({ bundle: 'ash.settings', key: 'execution.readWriteCommands' }, 'Read, write and run commands') }, { value: 'custom', label: localize({ bundle: 'ash.settings', key: 'execution.custom' }, 'Custom saved permissions') }], enabled: directoryEditable, setValue: value => { this.access = value; this.directoryDirty = true; this.changed.fire(); } },
+			{ id: 'directory-current', parent: grants, kind: 'status', text: this.directoryText() },
+			{ id: 'save-directory', parent: grants, kind: 'action', label: localize({ bundle: 'ash.settings', key: 'execution.saveDirectory' }, 'Save directory permissions'), enabled: directoryEditable && this.directoryDirty && !!this.path.trim() && this.access !== 'custom' && !this.stale, run: () => this.saveDirectory(false) },
+			{ id: 'revoke-directory', parent: grants, kind: 'action', label: localize({ bundle: 'ash.settings', key: 'execution.revokeDirectory' }, 'Revoke directory grant'), enabled: directoryEditable && !!this.directories?.entries.some(entry => entry.path === this.path) && !this.stale, run: () => this.saveDirectory(true) },
+			{ id: 'directory-scope', parent: grants, kind: 'status', text: localize({ bundle: 'ash.settings', key: 'execution.directoryScope' }, 'Directory changes preserve instruction, configuration, skill, plugin and other discovery permissions. Revocation blocks subsequent operations after backend reload; running commands continue. Directory grants can only be edited through a trusted desktop host.') },
+			{ id: 'refresh', nodeId: 'execution.refresh', kind: 'action', label: localize({ bundle: 'ash.settings', key: 'execution.refresh' }, 'Refresh'), enabled: !this.busy, run: () => this.refresh() },
+			{ id: 'status', kind: 'status', text: this.busy ? localize({ bundle: 'ash.settings', key: 'execution.busy' }, 'Reading or saving execution settings…') : this.message },
+		];
+	}
+
+	setVisible(visible: boolean): void {
+		if (visible === this.visible) return;
+		this.visible = visible;
+		if (visible) void this.refresh();
+		else { this.generation++; this.busy = false; }
+	}
+
+	private edit(draft: ExecutionSettings): void { this.draft = draft; this.dirty = true; this.changed.fire(); }
+	private current(generation: number): boolean {
+		if (this.isDisposed || !this.visible || generation !== this.generation || !this.scope) return false;
+		try { this.scope.assertCurrent(); return true; } catch { return false; }
+	}
+	private selectDirectory(path: string): void {
+		this.path = path;
+		const permissions = this.directories?.entries.find(entry => entry.path === path)?.permissions ?? [];
+		this.access = 'custom';
+		for (const [access, preset] of [['read', readPermissions], ['write', writePermissions], ['commands', commandPermissions]] as const) {
+			if (commandPermissions.every(permission => permissions.includes(permission) === preset.includes(permission))) this.access = access;
+		}
+		this.directoryDirty = false;
+		this.changed.fire();
+	}
+	private directoryText(): string {
+		if (!this.directories) return localize({ bundle: 'ash.settings', key: 'execution.directoryUnavailable' }, 'Directory grants require a connected trusted desktop host.');
+		const entry = this.directories.entries.find(entry => entry.path === this.path);
+		return entry ? localize({ bundle: 'ash.settings', key: 'execution.directoryCurrent' }, 'Saved capabilities: {0}', entry.permissions.map(permission => this.localization.translate('ash.settings', `capabilities.permission.${permission}`, workspaceTrustPermissionNames[permission])).join(', ')) : localize({ bundle: 'ash.settings', key: 'execution.directoryNew' }, 'No saved grant selected. Enter a directory to grant file and command access.');
+	}
+	private async refresh(preserveDrafts = false): Promise<void> {
+		if (!this.visible || !this.connected || !this.scope) { this.changed.fire(); return; }
+		const host = this.scope.services.host;
+		const generation = ++this.generation;
+		this.busy = true; this.message = ''; this.changed.fire();
+		try {
+			// A notification may follow an already captured config snapshot; publish only after rereading it.
+			while (this.current(generation)) {
+				this.refreshRequested = false;
+				const [snapshot, catalog] = await Promise.all([host.executionSettings.read(), host.agentCapabilities.read()]);
+				if (!this.current(generation)) return;
+				const directories = catalog.directoryGrantsReadable ? await host.workspaceTrust.listDirectories() : undefined;
+				if (!this.current(generation)) return;
+				if (this.refreshRequested) continue;
+				const draft = this.draft; const dirty = this.dirty; const directoryDirty = this.directoryDirty;
+				this.snapshot = snapshot; this.draft = snapshot.settings; this.directories = directories;
+				this.savedText = localize({ bundle: 'ash.settings', key: 'execution.saved' }, 'Saved defaults: approval {0}; command files {1}; command network {2}.', localize(approvalModeDefinition(snapshot.settings.approvalMode).label.key, approvalModeDefinition(snapshot.settings.approvalMode).label.text), snapshot.settings.commandFileAccess === 'readOnly' ? localize({ bundle: 'ash.settings', key: 'execution.readOnly' }, 'Read only') : localize({ bundle: 'ash.settings', key: 'execution.directoryWrite' }, 'Write in authorized directories'), snapshot.settings.commandNetworkAccess === 'denied' ? localize({ bundle: 'ash.settings', key: 'execution.denied' }, 'Blocked') : localize({ bundle: 'ash.settings', key: 'execution.allowed' }, 'Allowed'));
+				this.dirty = false; this.directoryDirty = false; this.stale = false;
+				if (!preserveDrafts) { this.path = ''; this.access = 'read'; }
+				else if (!directoryDirty && directories?.entries.some(entry => entry.path === this.path)) this.selectDirectory(this.path);
+				if (preserveDrafts) { if (dirty) { this.draft = draft; this.dirty = true; } this.directoryDirty = directoryDirty; }
+				break;
+			}
+		} catch (error) {
+			if (!this.current(generation)) return;
+			this.snapshot = undefined; this.directories = undefined;
+			this.message = localize({ bundle: 'ash.settings', key: 'execution.readFailed' }, 'Could not read execution settings: {0}', String(error));
+		} finally { if (this.current(generation)) { this.busy = false; this.changed.fire(); } }
+	}
+	private async saveDefaults(): Promise<void> {
+		if (!this.snapshot || this.busy || this.stale || !this.dirty || !this.scope || !this.connected) return;
+		const scope = this.scope;
+		const generation = ++this.generation;
+		const snapshot = this.snapshot; const draft = this.draft;
+		this.busy = true; this.changed.fire();
+		try {
+			if (draft.approvalMode !== snapshot.settings.approvalMode && approvalModeDefinition(draft.approvalMode).requiresConfirmation) {
+				const result = await this.dialogs.confirm({ message: localize({ bundle: 'ash.settings', key: 'execution.confirmBypass' }, 'Skip most approvals by default?'), detail: localize({ bundle: 'ash.settings', key: 'execution.confirmBypassDetail' }, 'New chats and workflows may change files and perform external actions without asking. Directory and network access limits still apply.'), primaryButton: localize({ bundle: 'ash.settings', key: 'execution.save' }, 'Save execution defaults') });
+				if (!this.current(generation) || !result.confirmed) return;
+			}
+			if (!this.current(generation)) return;
+			scope.assertCurrent();
+			await scope.services.host.executionSettings.configure(draft, snapshot.revision);
+			if (this.current(generation)) { this.dirty = false; await this.refresh(true); }
+		} catch (error) { if (this.current(generation)) this.saveFailed(error); }
+		finally { if (this.current(generation)) { this.busy = false; this.changed.fire(); } }
+	}
+	private async saveDirectory(revoke: boolean): Promise<void> {
+		if (!this.directories || this.busy || this.stale || !this.scope || !this.connected) return;
+		const scope = this.scope;
+		const workspaceTrust = scope.services.host.workspaceTrust;
+		const generation = ++this.generation;
+		const directories = this.directories; const path = this.path.trim();
+		this.busy = true; this.changed.fire();
+		try {
+			const resolved = await workspaceTrust.readDirectory(path);
+			if (!this.current(generation)) return;
+			scope.assertCurrent();
+			const entry = directories.entries.find(entry => entry.dir === resolved.dir);
+			if (revoke) { if (entry) await workspaceTrust.forgetDirectory(entry.dir, directories.revision); }
+			else {
+				const preset = this.access === 'commands' ? commandPermissions : this.access === 'write' ? writePermissions : readPermissions;
+				const retained = entry?.permissions.filter(permission => !commandPermissions.includes(permission)) ?? [];
+				await workspaceTrust.setDirectoryPermissions(path, [...preset, ...retained], directories.revision);
+			}
+			if (this.current(generation)) {
+				this.directoryDirty = false;
+				const refreshedGeneration = this.generation + 1;
+				await this.refresh(true);
+				if (!this.current(refreshedGeneration)) return;
+				const canonical = this.directories?.entries.find(entry => entry.dir === resolved.dir)?.path;
+				if (!this.isDisposed && this.visible && canonical) this.selectDirectory(canonical);
+			}
+		} catch (error) { if (this.current(generation)) this.saveFailed(error); }
+		finally { if (this.current(generation)) { this.busy = false; this.changed.fire(); } }
+	}
+	private saveFailed(error: unknown): void { this.stale = true; this.message = localize({ bundle: 'ash.settings', key: 'execution.saveFailed' }, 'Could not save settings. Refresh before trying again: {0}', String(error)); }
+}
+
+registerSettingsSection({
+	id: 'execution-permissions', categoryId: 'environment', host: 'sessions', model: new SyncDescriptor(ExecutionSettingsModel),
+	accessibleViewProviderId: AccessibleViewProviderId.ExecutionSettings,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ExecutionSettings,
+});
+
+type InstructionKind = 'commit' | 'pullRequest';
+
+class GitInstructionsSettings extends Disposable implements ManagementFormModel {
+	readonly categoryId = 'git';
+	readonly groupId = null;
+	get title(): string { return localize('sessions.git.instructions', 'Commit message'); }
+	get description(): string { return ''; }
+	get help(): string {
+		return localize('sessions.git.instructions.help', 'Use Tab to reach Commit instructions and Pull request instructions. Enter inserts a new line. Changes save when focus leaves the field. If saving fails, the field keeps the draft and shows an error. Focus the field and leave it again to retry. Commit instructions apply to generated commit messages. Pull request instructions apply when Ash generates a title or description through Send to agent.');
+	}
+
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private readonly drafts: Partial<Record<InstructionKind, { readonly value: string; readonly error?: string; }>> = {};
+	private commitInstructions: string | undefined;
+	private status = '';
+	private generation = 0;
+	private visible = false;
+
+	constructor(
+		@IAgentModelsService private readonly models: IAgentModelsService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+	) {
+		super();
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(sessionsPullRequestInstructions)) this.changed.fire();
+		}));
+		this._register(models.onDidChangeModels(event => {
+			if (event.reason === 'configuration' && this.visible && !this.isSaving('commit')) void this.refresh();
+		}));
+	}
+
+	get fields(): readonly ManagementFormField[] {
+		const { commit, pullRequest } = this.drafts;
+		return [{
+			kind: 'text', id: 'commit-instructions', nodeId: 'git.commitInstructions',
+			label: localize('sessions.git.commitInstructions', 'Commit instructions'),
+			description: localize('sessions.git.commitInstructions.description', 'Guide the format and content of generated commit messages.'),
+			multiline: true, commitOnChange: true, placeholder: '',
+			enabled: (this.commitInstructions !== undefined || commit !== undefined) && !this.isSaving('commit'),
+			value: commit?.value ?? this.commitInstructions ?? '',
+			validationMessage: commit?.error,
+			setValue: value => { void this.saveInstructions('commit', value); },
+		}, {
+			kind: 'text', id: 'pull-request-instructions', nodeId: sessionsPullRequestInstructions,
+			label: localize('sessions.git.pullRequestInstructions', 'Pull request instructions'),
+			description: localize('sessions.git.pullRequestInstructions.description', 'Guide the title and description generated when sending a pull request to the agent.'),
+			multiline: true, commitOnChange: true, placeholder: '',
+			enabled: !this.isSaving('pullRequest'),
+			value: pullRequest?.value ?? this.configuration.getValue<string>(sessionsPullRequestInstructions),
+			validationMessage: pullRequest?.error,
+			setValue: value => { void this.saveInstructions('pullRequest', value); },
+		}, { kind: 'status', id: 'commit-instructions-status', text: this.status }];
+	}
+
+	setVisible(visible: boolean): void {
+		if (visible === this.visible) return;
+		this.visible = visible;
+		if (!visible) this.generation++;
+		else if (!this.isSaving('commit')) void this.refresh();
+	}
+
+	private async refresh(): Promise<void> {
+		const generation = ++this.generation;
+		try {
+			const defaults = await this.models.readDefaults();
+			if (this.isDisposed || generation !== this.generation) return;
+			this.commitInstructions = defaults.commitMessageInstructions ?? '';
+			this.status = '';
+		} catch {
+			if (this.isDisposed || generation !== this.generation) return;
+			this.commitInstructions = undefined;
+			this.status = localize('sessions.git.commitInstructions.loadFailed', 'Could not load commit instructions.');
+		}
+		this.changed.fire();
+	}
+
+	private isSaving(kind: InstructionKind): boolean {
+		const draft = this.drafts[kind];
+		return draft !== undefined && draft.error === undefined;
+	}
+
+	private async saveInstructions(kind: InstructionKind, value: string): Promise<void> {
+		if (this.isDisposed || this.isSaving(kind)) return;
+		try {
+			parseGitInstructions(value);
+		} catch (error) {
+			this.drafts[kind] = { value, error: toErrorMessage(error) };
+			this.changed.fire();
+			return;
+		}
+		const savedValue = kind === 'commit' ? this.commitInstructions : this.configuration.getValue<string>(sessionsPullRequestInstructions);
+		if (value === savedValue) {
+			delete this.drafts[kind];
+			this.changed.fire();
+			return;
+		}
+		if (kind === 'commit') this.generation++;
+		this.drafts[kind] = { value };
+		this.changed.fire();
+		try {
+			if (kind === 'commit') {
+				const { revision } = await this.models.readDefaults();
+				await this.models.configureDefaults({ commitMessageInstructions: value }, revision);
+				this.commitInstructions = value;
+			} else {
+				await this.configuration.updateValue(sessionsPullRequestInstructions, value, ConfigurationTarget.USER);
+			}
+			delete this.drafts[kind];
+		} catch (error) {
+			this.drafts[kind] = { value, error: localize('sessions.git.instructions.saveFailed', 'Could not save instructions. {0}', toErrorMessage(error)) };
+		}
+		if (this.isDisposed) return;
+		this.changed.fire();
+		if (kind === 'commit' && this.visible && !this.isSaving('commit')) void this.refresh();
+	}
+}
+
+const codeConversationDefaultsTitle = () => localize('sessions.code.defaults.title', 'Code conversation defaults');
+
+function sameSelection(left: CodeConversationModel | undefined, right: CodeConversationModel | undefined): boolean {
+	return left?.effort === right?.effort
+		&& left?.model?.provider === right?.model?.provider
+		&& left?.model?.model === right?.model?.model;
+}
+
+export class CodeConversationDefaultsSettings extends Disposable implements ManagementFormModel {
+	readonly categoryId = MEMORY_SETTINGS_CATEGORY;
+	readonly hideInnerTitle = true;
+	get title(): string { return codeConversationDefaultsTitle(); }
+	get description(): string {
+		const { key, path } = this.workspace;
+		return key && path
+			? localize('sessions.code.defaults.workspacePath', 'Workspace defaults apply to new Code conversations in {0}.', path)
+			: localize('sessions.code.defaults.workspaceMissing', 'Select a workspace in Code to set its defaults.');
+	}
+	get help(): string { return localize('sessions.code.defaults.help', 'Use Tab to reach each model or effort selector. Choose Inherit last selection to reuse your last choices. Choose Use personal defaults to clear the workspace override. Select Save to apply the changes to new Code conversations, or Cancel to close without saving.'); }
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private readonly workspace: { readonly key?: string; readonly path?: string; };
+	private originalProfile: CodeConversationModel | undefined;
+	private originalWorkspace: CodeConversationModel | undefined;
+	private profileSelection: CodeConversationModel | undefined;
+	private workspaceSelection: CodeConversationModel | undefined;
+	private models: readonly ModelCatalogEntry[] = [];
+	private visible = false;
+	private loading = false;
+	private saving = false;
+	private loadRevision = 0;
+	private loadFailed = false;
+	private saveFailed = false;
+
+	constructor(
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@ILanguageModelsService private readonly languageModels: ILanguageModelsService,
+		@ISessionsManagementService sessions: ISessionsManagementService,
+	) {
+		super();
+		// Keep the target shown in the form stable until the dialog closes.
+		const draft = sessions.activeUntitledSession;
+		const workspace = sessions.active?.session.workspace;
+		this.workspace = draft
+			? { key: codeConversationWorkspaceKey(draft.workspace), path: 'root' in draft.workspace ? draft.workspace.root : undefined }
+			: { key: agentHostSessionWorkspaceKey(workspace), path: workspace?.root };
+		const defaults = this.read();
+		this.profileSelection = this.originalProfile = defaults.profile;
+		this.workspaceSelection = this.originalWorkspace = this.workspace.key ? defaults.workspaces[this.workspace.key] : undefined;
+		this._register(languageModels.onDidChangeModels(() => { if (this.visible) void this.load(); }));
+	}
+
+	get fields(): readonly ManagementFormField[] {
+		return [
+			...this.fieldsFor(this.profileSelection, false),
+			...(this.workspace.key ? this.fieldsFor(this.workspaceSelection, true) : []),
+			{ id: 'code-conversation-defaults-status', kind: 'status', text: this.status },
+		];
+	}
+
+	get hasChanges(): boolean {
+		return !sameSelection(this.profileSelection, this.originalProfile) || !sameSelection(this.workspaceSelection, this.originalWorkspace);
+	}
+
+	get isSaving(): boolean { return this.saving; }
+
+	private get status(): string {
+		if (this.saveFailed) return localize('sessions.code.defaults.saveFailed', 'Could not save conversation defaults.');
+		if (this.loading) return localize('sessions.code.defaults.loading', 'Loading models…');
+		if (this.loadFailed) return localize('sessions.code.defaults.loadFailed', 'Could not load models.');
+		return '';
+	}
+
+	setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		if (visible) void this.load();
+		else this.loadRevision++;
+	}
+
+	private fieldsFor(saved: CodeConversationModel | undefined, workspace: boolean): readonly ManagementFormField[] {
+		const prefix = workspace ? 'workspace' : 'profile';
+		const enabled = this.visible && !this.loading && !this.saving;
+		const modelValue = saved?.model ? modelRefIdentity(saved.model) : '';
+		const entries = this.models;
+		const entry = entries.find(candidate => modelRefIdentity(candidate.model) === modelValue);
+		const effortOptions = entry?.supportedReasoningEfforts ?? [];
+		const modelOptions = [
+			{ value: '', label: workspace ? localize('sessions.code.defaults.inheritProfile', 'Use personal defaults') : localize('sessions.code.defaults.inheritLast', 'Inherit last selection') },
+			...entries.map(model => ({ value: modelRefIdentity(model.model), label: model.displayName })),
+		];
+		if (saved?.model && !entry) modelOptions.push({ value: modelValue, label: localize('sessions.code.defaults.unavailable', '{0} (unavailable)', saved.model.model) });
+		return [
+			{
+				id: `${prefix}-model`, kind: 'select', value: modelValue, options: modelOptions, enabled,
+				label: workspace ? localize('sessions.code.defaults.workspaceModel', 'Workspace model') : localize('sessions.code.defaults.model', 'Personal default model'),
+				setValue: value => {
+					if (!enabled) return;
+					if (!value) { this.setSelection(workspace, undefined); return; }
+					const next = entries.find(model => modelRefIdentity(model.model) === value);
+					if (!next) return;
+					const effort = next.supportedReasoningEfforts?.find(option => option.effort === saved?.effort)?.effort;
+					this.setSelection(workspace, { model: next.model, effort });
+				},
+			},
+			{
+				id: `${prefix}-effort`, kind: 'select', value: effortOptions.find(option => option.effort === saved?.effort)?.effort ?? '', enabled: enabled && effortOptions.length > 0,
+				label: workspace ? localize('sessions.code.defaults.workspaceEffort', 'Workspace effort') : localize('sessions.code.defaults.effort', 'Personal default effort'),
+				options: [
+					{ value: '', label: localize('sessions.code.defaults.inheritEffort', 'Use default effort') },
+					...effortOptions.map(option => ({ value: option.effort, label: modelPickerEffortLabel(option.effort) })),
+				],
+				setValue: value => {
+					if (!enabled || !entry) return;
+					const effort = effortOptions.find(option => option.effort === value)?.effort;
+					if (value === '' || effort) this.setSelection(workspace, { model: entry.model, effort });
+				},
+			},
+		];
+	}
+
+	private setSelection(workspace: boolean, selection: CodeConversationModel | undefined): void {
+		if (workspace) this.workspaceSelection = selection;
+		else this.profileSelection = selection;
+		this.saveFailed = false;
+		this.changed.fire();
+	}
+
+	private read(): CodeConversationDefaults {
+		return this.configuration.getValue<CodeConversationDefaults>(codeConversationDefaultsSetting) ?? { workspaces: {} };
+	}
+
+	private async load(): Promise<void> {
+		const revision = ++this.loadRevision;
+		this.loading = true;
+		this.changed.fire();
+		try {
+			const models = await this.languageModels.listModels();
+			if (this.visible && revision === this.loadRevision) {
+				this.models = models;
+				this.loadFailed = false;
+			}
+		} catch {
+			if (this.visible && revision === this.loadRevision) this.loadFailed = true;
+		} finally {
+			if (this.visible && revision === this.loadRevision) { this.loading = false; this.changed.fire(); }
+		}
+	}
+
+	async save(): Promise<boolean> {
+		if (!this.visible || this.isDisposed || this.saving || !this.hasChanges) return false;
+		this.saving = true;
+		this.saveFailed = false;
+		this.changed.fire();
+		try {
+			const current = this.read();
+			const workspaces = { ...current.workspaces };
+			const key = this.workspace.key;
+			if (key && !sameSelection(this.workspaceSelection, this.originalWorkspace)) {
+				if (this.workspaceSelection) workspaces[key] = this.workspaceSelection;
+				else delete workspaces[key];
+			}
+			// Retain settings that another window changed while this form was open.
+			const profile = sameSelection(this.profileSelection, this.originalProfile) ? current.profile : this.profileSelection;
+			await this.configuration.updateValue(codeConversationDefaultsSetting, { ...(profile ? { profile } : {}), workspaces }, ConfigurationTarget.USER_LOCAL);
+			this.originalProfile = this.profileSelection;
+			this.originalWorkspace = this.workspaceSelection;
+			return true;
+		} catch {
+			this.saveFailed = true;
+			return false;
+		} finally {
+			this.saving = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
+	}
+}
+
+class CodeConversationDefaultsEntry extends Disposable implements ManagementFormModel {
+	readonly categoryId = MEMORY_SETTINGS_CATEGORY;
+	readonly itemId = codeConversationDefaultsSetting;
+	readonly settingIds = [codeConversationDefaultsSetting];
+	readonly hideInnerTitle = true;
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private models: readonly ModelCatalogEntry[] = [];
+	private visible = false;
+	private catalogRevision = 0;
+
+	constructor(
+		private readonly openForm: () => Promise<void>,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@ILanguageModelsService private readonly languageModels: ILanguageModelsService,
+	) {
+		super();
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(codeConversationDefaultsSetting)) this.changed.fire();
+		}));
+		this._register(languageModels.onDidChangeModels(() => { if (this.visible) void this.refreshCatalog(); }));
+	}
+
+	get title(): string { return codeConversationDefaultsTitle(); }
+	get description(): string { return localize('sessions.code.defaults.description', 'Choose the model and effort for new Code conversations.'); }
+	get help(): string { return this.description; }
+	get keywords(): readonly string[] {
+		return [codeConversationDefaultsSetting, localize('sessions.code.defaults.workspaceModel', 'Workspace model')];
+	}
+	get fields(): readonly ManagementFormField[] {
+		return [{
+			id: 'manage', kind: 'action', presentation: 'setting', label: this.title, enabled: true,
+			description: this.summary(), actionLabel: localize('sessions.code.defaults.manage', 'Manage'),
+			ariaLabel: localize('sessions.code.defaults.manageLabel', 'Manage Code conversation defaults'),
+			hasPopup: 'dialog', run: this.openForm,
+		}];
+	}
+
+	public setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		if (visible) void this.refreshCatalog();
+	}
+
+	private summary(): string {
+		const profile = this.configuration.getValue<CodeConversationDefaults>(codeConversationDefaultsSetting)?.profile;
+		if (!profile?.model) return localize('sessions.code.defaults.inheritLast', 'Inherit last selection');
+		const identity = modelRefIdentity(profile.model);
+		const name = this.models.find(entry => modelRefIdentity(entry.model) === identity)?.displayName ?? profile.model.model;
+		const effort = profile.effort ? modelPickerEffortLabel(profile.effort) : localize('sessions.code.defaults.inheritEffort', 'Use default effort');
+		return localize('sessions.code.defaults.summary', '{0} · {1}', name, effort);
+	}
+
+	private async refreshCatalog(): Promise<void> {
+		const revision = ++this.catalogRevision;
+		const models = await this.languageModels.listModelCatalog().catch(() => undefined);
+		if (this.isDisposed || revision !== this.catalogRevision || !models) return;
+		this.models = models;
+		this.changed.fire();
+	}
+
+}
+
+registerSettingsSection({
+	id: codeConversationDefaultsSetting, categoryId: MEMORY_SETTINGS_CATEGORY, host: 'sessions', order: 100,
+	createForm: (instantiation, { openFormDialog }, owner) => owner.add(instantiation.createInstance(CodeConversationDefaultsEntry, () => openFormDialog({
+		createModel: services => services.createInstance(CodeConversationDefaultsSettings),
+		saveLabel: localize('sessions.code.defaults.save', 'Save'),
+		cancelLabel: localize('sessions.code.defaults.cancel', 'Cancel'),
+	}))),
+	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
+});
+
+const loginMethods = new Map<string, AccountLoginMethod>([
+	['chatgpt-subscription', { type: 'openAiChatGptBrowser' }],
+	['chatgpt-web', { type: 'chatGptWebDeviceCode' }],
+	['kimi-subscription', { type: 'kimiDeviceCode' }],
+	['xai-subscription', { type: 'xaiDeviceCode' }],
+	['bigmodel-coding-plan', { type: 'bigModelBrowser' }],
+	['zai-coding-plan', { type: 'zaiBrowser' }],
+	['bigmodel-start-plan', { type: 'bigModelStartPlanBrowser' }],
+	['zai-start-plan', { type: 'zaiStartPlanBrowser' }],
+	['github', { type: 'gitHubBrowser' }],
+]);
+
+interface AccountEntry {
+	readonly id: string;
+	readonly provider: string;
+	readonly account?: Account;
+	readonly title: string;
+	readonly description: string;
+	readonly status: AccountStatus | 'disconnected';
+	quota: string;
+}
+
+interface AccountOperation {
+	readonly kind: 'connect' | 'disconnect';
+	loginId?: string;
+	cancelling?: boolean;
+}
+
+const accountHelp = () => localize('sessions.account.help', 'Account settings show subscription usage and reset times below each account. Use Tab to reach Connect or Disconnect beside the account name. Connect starts sign-in in the browser. During sign-in, Cancel stops that attempt. Disconnect signs out only the selected account. External client accounts are read-only. Usage updates when this page opens or account state changes. Accessible View reads account details and usage. Escape closes Settings and cancels pending sign-in attempts.');
+const usageKeywords = () => [localize('chat.usage.title', 'Usage'), localize('chat.status.subscriptionQuota', 'Subscription quota'), 'usage', 'quota'];
+
+class AccountSettingsModel extends Disposable implements ManagementFormModel {
+	readonly categoryId = 'account';
+	readonly groupId = null;
+	readonly showDescription = true;
+	readonly keywords = usageKeywords();
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+
+	constructor(readonly itemId: string, private entry: AccountEntry, private readonly activate: () => Promise<void>) { super(); }
+	private operation: AccountOperation | undefined;
+
+	get title(): string { return this.entry.title; }
+	get description(): string { return this.entry.description; }
+	get help(): string { return accountHelp(); }
+	get accessibleContent(): string { return [this.title, this.description, this.entry.quota].filter(Boolean).join('\n'); }
+
+	update(entry: AccountEntry, operation: AccountOperation | undefined): void {
+		this.entry = entry;
+		this.operation = operation;
+		this.changed.fire();
+	}
+
+	get fields(): readonly ManagementFormField[] {
+		const { entry, operation } = this;
+		const fields: ManagementFormField[] = [{ id: 'usage', kind: 'status', text: entry.quota }];
+		if (!loginMethods.has(entry.provider)) return fields;
+		const action = operation
+			? operation.cancelling ? localize('sessions.account.cancelling', 'Cancelling…')
+				: operation.loginId ? localize('sessions.account.cancel', 'Cancel')
+					: operation.kind === 'disconnect' ? localize('sessions.account.disconnecting', 'Disconnecting…')
+						: localize('sessions.account.connecting', 'Connecting…')
+			: entry.status === 'ready' ? localize('sessions.account.disconnect', 'Disconnect') : localize('sessions.account.connect', 'Connect');
+		return [{
+			id: 'connection', kind: 'action', presentation: 'heading', label: action,
+			ariaLabel: localize('sessions.account.actionLabel', '{0}: {1}', action, [entry.title, entry.description].filter(Boolean).join(' · ')),
+			enabled: !operation || !!operation.loginId && !operation.cancelling, run: this.activate,
+		}, ...fields];
+	}
+}
+
+/** Projects identity, authentication actions and quota; the account service owns authentication. */
+class AccountSettings extends Disposable implements SettingsCompositionModel {
+	private readonly changed = this._register(new Emitter<void>());
+	public readonly onDidChange = this.changed.event;
+	private readonly request = this._register(new MutableDisposable());
+	private readonly rows = this._register(new DisposableMap<string, AccountSettingsModel>());
+	private readonly status: Extract<SettingsCompositionItem, { kind: 'form'; }>['model'];
+	private readonly operations = new Map<string, AccountOperation>();
+	private readonly primaryAccounts = new Map<string, string>();
+	private readonly earlyCompletions = new Map<string, AccountLoginCompletion>();
+	private entries: readonly AccountEntry[] = [];
+	private visible = false;
+	private message = '';
+
+	constructor(
+		@IAccountService private readonly accounts: IAccountService,
+		@ILanguageModelsService private readonly languageModels: ILanguageModelsService,
+		@INotificationService private readonly notifications: INotificationService,
+	) {
+		super();
+		const content = this;
+		this.status = {
+			categoryId: 'account', itemId: 'sessions.accounts', title: localize('sessions.settings.account', 'Account'),
+			description: '', hideInnerTitle: true, keywords: usageKeywords(),
+			get help() { return accountHelp(); },
+			get fields(): readonly ManagementFormField[] { return [{ id: 'state', kind: 'status', text: content.message }]; },
+			onDidChange: this.onDidChange,
+		};
+		this._register(accounts.onDidChangeAccounts(state => {
+			if (this.visible) { void this.load(state); }
+		}));
+		this._register(languageModels.onDidChangeModels(() => {
+			if (this.visible) { void this.load(); }
+		}));
+		this._register(accounts.onDidCompleteLogin(completion => {
+			const pending = [...this.operations].find(([, operation]) => operation.loginId === completion.loginId);
+			if (pending) { this.completeLogin(pending[0], completion); }
+			else if ([...this.operations.values()].some(operation => operation.kind === 'connect' && !operation.loginId)) {
+				// The browser handoff may delay startLogin's response past the completion event.
+				this.earlyCompletions.set(completion.loginId, completion);
+			}
+		}));
+		this._register(toDisposable(() => {
+			for (const operation of this.operations.values()) {
+				if (operation.loginId) { void this.accounts.cancelLogin(operation.loginId).catch(() => undefined); }
+			}
+			this.operations.clear();
+			this.earlyCompletions.clear();
+		}));
+	}
+
+	public getItems(): readonly SettingsCompositionItem[] {
+		const status: SettingsCompositionItem[] = this.message ? [{ kind: 'form', model: this.status }] : [];
+		return [...status, ...this.entries.map((entry): SettingsCompositionItem => {
+			let row = this.rows.get(entry.id);
+			if (!row) {
+				row = new AccountSettingsModel(entry.id, entry, () => this.activate(entry.id));
+				this.rows.set(entry.id, row);
+			}
+			return { kind: 'form', model: row, transient: true };
+		})];
+	}
+
+	private publish(): void {
+		for (const entry of this.entries) this.rows.get(entry.id)?.update(entry, this.operations.get(entry.id));
+		this.changed.fire();
+	}
+
+	public setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		if (visible) void this.load();
+		else this.request.clear();
+	}
+
+	private async activate(id: string): Promise<void> {
+		const entry = this.entries.find(entry => entry.id === id);
+		if (!entry) { return; }
+		const pending = this.operations.get(id);
+		if (pending) {
+			if (!pending.loginId || pending.cancelling) { return; }
+			pending.cancelling = true;
+			this.publish();
+			try {
+				await this.accounts.cancelLogin(pending.loginId);
+				if (this.operations.get(id) === pending) { this.operations.delete(id); }
+			} catch {
+				if (this.operations.get(id) === pending) { pending.cancelling = false; }
+				if (!this.isDisposed) { this.notifications.error(localize('sessions.account.cancelFailed', 'Could not cancel sign-in. Try again.')); }
+			}
+			if (!this.isDisposed) { this.publish(); }
+			return;
+		}
+		const method = loginMethods.get(entry.provider);
+		if (!method) { return; }
+		const disconnect = entry.status === 'ready' && entry.account !== undefined;
+		const operation: AccountOperation = { kind: disconnect ? 'disconnect' : 'connect' };
+		this.operations.set(id, operation);
+		this.publish();
+		try {
+			if (disconnect) {
+				await this.accounts.logout(entry.provider, entry.account!.accountId);
+				this.operations.delete(id);
+			} else {
+				const challenge = await this.accounts.startLogin(method);
+				if (this.isDisposed) {
+					if (challenge.type !== 'connected') { await this.accounts.cancelLogin(challenge.loginId); }
+					return;
+				}
+				if (challenge.type === 'connected') { this.operations.delete(id); }
+				else {
+					operation.loginId = challenge.loginId;
+					const completed = this.earlyCompletions.get(challenge.loginId);
+					if (completed) { this.completeLogin(id, completed); }
+				}
+			}
+			if (!this.isDisposed && this.visible) { await this.load(); }
+		} catch {
+			this.operations.delete(id);
+			if (!this.isDisposed) {
+				this.notifications.error(disconnect
+					? localize('sessions.account.disconnectFailed', 'Could not disconnect {0}. Try again.', entry.title)
+					: localize('sessions.account.connectFailed', 'Could not connect {0}. Try again.', entry.title));
+			}
+		} finally {
+			if (![...this.operations.values()].some(operation => operation.kind === 'connect' && !operation.loginId)) { this.earlyCompletions.clear(); }
+			if (!this.isDisposed) { this.publish(); }
+		}
+	}
+
+	private completeLogin(id: string, completion: AccountLoginCompletion): void {
+		this.operations.delete(id);
+		if (completion.status.type === 'failed' && completion.status.failure.code !== 'cancelled') {
+			this.notifications.error(localize('sessions.account.connectFailed', 'Could not connect {0}. Try again.', this.entries.find(entry => entry.id === id)?.title ?? ''));
+		}
+		if (this.visible) { void this.load(completion.account); }
+		else { this.publish(); }
+	}
+
+	private async load(state?: AccountState): Promise<void> {
+		const controller = new AbortController();
+		this.request.value = toDisposable(() => controller.abort());
+		const active = () => !controller.signal.aborted && !this.isDisposed;
+		this.message = this.entries.length ? '' : localize('models.connections.loading', 'Loading subscription accounts…');
+		this.publish();
+		try {
+			const [{ accounts }, providers] = await Promise.all([
+				state ?? this.accounts.read(), this.languageModels.listModelProviders().catch(() => []),
+			]);
+			if (!active()) { return; }
+			const labels = new Map(providers.map(provider => [provider.connection, provider.displayName]));
+			labels.set('github', 'GitHub');
+			const managed = new Set<string>();
+			this.entries = accounts.map(account => {
+				if (!this.primaryAccounts.has(account.provider)) this.primaryAccounts.set(account.provider, account.accountId);
+				const id = this.primaryAccounts.get(account.provider) === account.accountId
+					? `sessions.account.${account.provider}` : `sessions.account.${account.provider}.${encodeURIComponent(account.accountId)}`;
+				managed.add(account.provider);
+				return {
+					account, id, provider: account.provider,
+					title: labels.get(account.provider) ?? getAccountProviderLabel(account.provider) ?? account.provider,
+					description: [account.displayName, account.email ?? account.accountId].filter((value, index, values) => value && values.indexOf(value) === index).join(' · '),
+					status: account.status,
+					quota: account.status === 'ready' && quotaProviders.has(account.provider) ? localize('chat.status.quotaLoading', 'Loading subscription limits…') : '',
+				};
+			});
+			for (const id of this.primaryAccounts.keys()) if (!managed.has(id)) this.primaryAccounts.delete(id);
+			const available = providers.filter(provider => provider.access === 'subscription' && (provider.configured || loginMethods.has(provider.connection)))
+				.map(provider => ({ provider: provider.connection, title: provider.displayName, ready: provider.ready }));
+			available.push({ provider: 'github', title: 'GitHub', ready: false });
+			const webLabel = getAccountProviderLabel('chatgpt-web');
+			if (webLabel) { available.push({ provider: 'chatgpt-web', title: webLabel, ready: false }); }
+			this.entries = [...this.entries, ...available.filter(provider => !managed.has(provider.provider)).map(provider => ({
+				id: `sessions.account.${provider.provider}`, provider: provider.provider, title: provider.title, description: '',
+				status: loginMethods.has(provider.provider) ? 'disconnected' as const : provider.ready ? 'ready' as const : 'unavailable' as const,
+				quota: loginMethods.has(provider.provider) ? '' : [localize('chat.status.subscriptionQuota', 'Subscription quota'), localize('chat.status.notReported', 'Not reported')].join(' · '),
+			}))];
+			const ids = new Set(this.entries.map(entry => entry.id));
+			for (const [id] of this.rows) { if (!ids.has(id)) { this.rows.deleteAndDispose(id); } }
+			this.message = this.entries.length ? '' : localize('models.connections.none', 'No subscription accounts connected.');
+			this.publish();
+			await Promise.all(this.entries.map(async entry => {
+				if (!entry.account || entry.account.status !== 'ready' || !quotaProviders.has(entry.account.provider)) { return; }
+				try {
+					const limits = await this.accounts.readRateLimits(entry.account.provider, entry.account.accountId, controller.signal);
+					if (!active()) { return; }
+					entry.quota = formatSubscriptionQuota(limits, (label, description, detail) => [label, description, detail].filter(Boolean).join(' · ')).join('\n');
+				} catch {
+					if (!active()) { return; }
+					entry.quota = localize('sessions.account.quotaFailed', 'Could not load usage. Reopen Account settings to retry.');
+				}
+				this.publish();
+			}));
+		} catch {
+			if (!active()) { return; }
+			this.message = localize('models.connections.loadFailed', 'Could not load subscription accounts.');
+			this.publish();
+		}
+	}
+}
+
+registerSettingsSection({
+	id: 'sessions.accounts', categoryId: 'account', host: 'sessions',
+	createModel: instantiation => instantiation.createInstance(AccountSettings),
+	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
+});
+
+interface TeamRoleOption {
+	readonly name: string;
+	readonly description: string;
+	readonly role: TeamRole;
+}
+
+const teamsTitle = () => localize('sessions.teams.title', 'Teams');
+const teamsHelp = () => localize('sessions.agents.help', 'Agent settings\nUse Tab to move through Custom Agents and Teams. Teams manages fixed members, their roles, the lead, tasks and discussion. View role opens the custom definition used by a member. Role changes apply to new runs; existing tasks keep their member and definition snapshots. Escape closes help and returns focus.');
+
+type TeamSettingsRecord = Extract<SettingsCompositionItem, { kind: 'form'; }>['model'];
+
+class TeamsSettings extends Disposable implements SettingsCompositionModel {
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private readonly cards = this._register(new DisposableMap<string, TeamSettingsModel>());
+	private readonly toolbar: TeamSettingsRecord;
+	private visible = false;
+	private refreshing = false;
+	private working = false;
+	private selectedId: string | undefined;
+	private details: { id: string; runs: readonly TeamRun[]; messages: readonly TeamMessage[]; } | undefined;
+	private loadVersion = 0;
+	private error = '';
+
+	constructor(
+		private readonly revealSettingsItem: (request: SettingsItemRevealRequest) => void,
+		private readonly openTask: (run: TeamRun) => Promise<void>,
+		@IAgentSessionService private readonly agents: IAgentSessionService,
+		@ITeamsManagementService private readonly teams: ITeamsManagementService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
+	) {
+		super();
+		const settings = this;
+		this.toolbar = {
+			categoryId: 'agents', itemId: 'agents.teams', groupId: null,
+			get title() { return teamsTitle(); },
+			description: '', keywords: ['teams', 'members'],
+			get help() { return teamsHelp(); },
+			get fields(): readonly ManagementFormField[] {
+				return [
+					{ id: 'new', kind: 'action', label: localize('sessions.teams.new', 'New Team'), enabled: !settings.busy, run: () => settings.perform(() => settings.createTeam()) },
+					{ id: 'refresh', kind: 'action', label: localize('sessions.teams.refresh', 'Refresh'), enabled: !settings.busy, run: () => settings.refresh() },
+					{ id: 'status', kind: 'status', text: settings.selectedId ? '' : settings.status, error: !!settings.error },
+				];
+			},
+		};
+		this._register(teams.teams.onDidChange(() => {
+			if (this.visible) this.publish();
+		}));
+	}
+
+	private get busy(): boolean { return this.refreshing || this.working; }
+	get status(): string { return this.error || (this.busy ? localize('sessions.teams.working', 'Working…') : ''); }
+
+	getItems(): readonly SettingsCompositionItem[] {
+		const teamItems = this.teams.teams.get().map((team): SettingsCompositionItem => {
+			let card = this.cards.get(team.teamId);
+			if (!card) {
+				card = new TeamSettingsModel(team, this);
+				this.cards.set(team.teamId, card);
+			}
+			return { kind: 'form', model: card, transient: true };
+		});
+		return [{
+			kind: 'group', group: { kind: 'group', id: 'agents.teams.group', hideHeading: true, title: teamsTitle(), description: '' },
+			children: [{ kind: 'form', model: this.toolbar }, ...teamItems],
+		}];
+	}
+
+	setVisible(visible: boolean): void {
+		if (visible === this.visible) return;
+		this.visible = visible;
+		if (visible) void this.refresh();
+		else this.loadVersion++;
+	}
+
+	isExpanded(id: string): boolean { return id === this.selectedId; }
+
+	setExpanded(id: string, expanded: boolean): void {
+		if (!this.visible || expanded === this.isExpanded(id)) return;
+		this.selectedId = expanded ? id : undefined;
+		this.details = undefined;
+		this.loadVersion++;
+		this.publish();
+		if (expanded) void this.loadSelected().catch(error => this.report(error));
+	}
+
+	private publish(): void {
+		if (this.isDisposed) return;
+		const teams = new Map(this.teams.teams.get().map(team => [team.teamId, team]));
+		for (const [id, card] of this.cards) {
+			const team = teams.get(id);
+			if (team) card.update(team);
+			else this.cards.deleteAndDispose(id);
+		}
+		this.changed.fire();
+	}
+
+	private async refresh(): Promise<void> {
+		if (this.refreshing || this.isDisposed) return;
+		this.refreshing = true;
+		this.error = '';
+		this.publish();
+		try { await this.teams.refresh(); await this.loadSelected(); }
+		catch (error) { this.report(error); }
+		finally {
+			this.refreshing = false;
+			this.publish();
+		}
+	}
+
+	private async perform(operation: () => Promise<void>): Promise<void> {
+		if (this.working || this.isDisposed || !this.visible) return;
+		this.working = true;
+		this.error = '';
+		this.publish();
+		try { await operation(); }
+		catch (error) { this.report(error); }
+		finally {
+			this.working = false;
+			this.publish();
+		}
+	}
+
+	private report(error: unknown): void {
+		if (this.isDisposed) return;
+		this.error = error instanceof Error ? error.message : String(error);
+		this.publish();
+	}
+
+	private async loadSelected(): Promise<void> {
+		const team = this.teams.teams.get().find(team => this.isExpanded(team.teamId));
+		if (!team || !this.visible || this.isDisposed) return;
+		const version = ++this.loadVersion;
+		const id = team.teamId;
+		const isCurrent = () => !this.isDisposed && this.visible && version === this.loadVersion && this.isExpanded(id);
+		try {
+			const [runs, messages] = await Promise.all([this.teams.listRuns(id), this.teams.listMessages(id, team.coordinatorId)]);
+			if (!isCurrent()) return;
+			this.details = { id, runs, messages };
+			this.publish();
+		} catch (error) {
+			if (isCurrent()) throw error;
+		}
+	}
+
+	fields(team: Team): readonly ManagementFormField[] {
+		const isActive = team.status === 'active';
+		const details = this.details?.id === team.teamId ? this.details : undefined;
+		const action = (id: string, label: string, operation: () => Promise<void>, hidden = false): ManagementFormField =>
+			({ id, kind: 'action', parent: 'team-actions', label, enabled: !this.busy, hidden, run: () => this.perform(operation) });
+		return [
+			{ id: 'state', kind: 'status', text: isActive ? localize('sessions.teams.active', 'Active') : localize('sessions.teams.archived', 'Archived') },
+			{ id: 'team-actions', kind: 'group' },
+			action('start', localize('sessions.teams.start', 'Start task'), () => this.startTask(team), !isActive),
+			action('edit', localize('sessions.teams.edit', 'Edit Team'), async () => {
+				const name = await this.input(localize('sessions.teams.name', 'Team name'), team.name);
+				if (!name) return;
+				const description = await this.quickInput.input({ title: localize('sessions.teams.description', 'Team description'), placeHolder: team.description });
+				if (description === undefined || this.isDisposed) return;
+				await this.teams.updateDetails(team, name, description);
+				await this.loadSelected();
+			}, !isActive),
+			action('add', localize('sessions.teams.add', 'Add member'), () => this.addMember(team), !isActive),
+			action('archive', localize('sessions.teams.archive', 'Archive'), async () => {
+				await this.teams.archive(team); await this.loadSelected();
+			}, !isActive),
+			action('restore', localize('sessions.teams.restore', 'Restore'), async () => {
+				await this.teams.restore(team); await this.loadSelected();
+			}, isActive),
+			{
+				id: 'members', kind: 'list', label: localize('sessions.teams.members', 'Members'), actionsEnabled: !this.busy, showTitle: true,
+				rows: team.members.map(member => this.member(team, member, isActive)),
+			},
+			{
+				id: 'tasks', kind: 'list', label: localize('sessions.teams.tasks', 'Tasks'), actionsEnabled: !this.busy, showTitle: true,
+				rows: (details?.runs ?? []).map(run => ({
+					id: run.runId, label: run.objective,
+					actions: [{ label: localize('sessions.teams.openTask', 'Open task'), ariaLabel: run.objective, run: () => this.perform(() => this.openTask(run)) }],
+				})),
+			},
+			{
+				id: 'discussion', kind: 'report', label: localize('sessions.teams.discussion', 'Discussion'),
+				blocks: [{ kind: 'heading', text: localize('sessions.teams.discussion', 'Discussion') },
+				...(details?.messages ?? []).map(message => ({ kind: 'paragraph' as const, text: this.messageText(team, message) }))],
+			},
+			{ id: 'post', kind: 'action', presentation: 'inline', label: localize('sessions.teams.post', 'Post message'), enabled: !this.busy, run: () => this.perform(() => this.postMessage(team)) },
+			{ id: 'operation-status', kind: 'status', text: this.status, error: !!this.error },
+		];
+	}
+
+	private member(team: Team, member: Team['members'][number], active: boolean): ManagementFormListRow {
+		const lead = member.agentId === team.coordinatorId;
+		const role = member.role.type === 'exact' ? member.role.name : localize('sessions.teams.defaultRole', 'Default Agent');
+		const action = (label: string, operation: () => Promise<void>) => ({
+			label, ariaLabel: label, run: () => this.perform(operation),
+		});
+		const actions: ManagementFormListRow['actions'][number][] = [];
+		if (member.role.type === 'exact' && member.role.source.type === 'directory') {
+			const { name, source } = member.role;
+			const itemId = agentRoleSettingsItemId(source.id, name);
+			actions.push(action(localize('sessions.teams.viewRole', 'View role'), async () => {
+				this.revealSettingsItem({
+					sectionId: AgentDefinitionsSettingsId, itemId,
+					unavailableMessage: localize({ bundle: 'ash.settings', key: 'roles.unavailable' }, 'The role is no longer available: {0}', name),
+				});
+			}));
+		}
+		if (active) {
+			actions.push(
+				action(localize('sessions.teams.editMember', 'Edit member'), async () => {
+					const name = await this.input(localize('sessions.teams.memberName', 'Member name'), member.name);
+					if (!name) return;
+					const responsibility = await this.input(localize('sessions.teams.memberResponsibility', 'Member responsibility'), member.responsibility);
+					if (!responsibility || this.isDisposed) return;
+					await this.teams.updateMember(team, { ...member, name, responsibility });
+					await this.loadSelected();
+				}),
+				action(localize('sessions.teams.changeRole', 'Change role'), async () => {
+					const nextRole = await this.pickRole();
+					if (nextRole && !this.isDisposed) { await this.teams.updateMember(team, { ...member, role: nextRole }); await this.loadSelected(); }
+				}),
+			);
+			if (!lead) actions.push(
+				action(localize('sessions.teams.makeLead', 'Make lead'), async () => {
+					await this.teams.setCoordinator(team, member.agentId); await this.loadSelected();
+				}),
+				action(localize('sessions.teams.remove', 'Remove'), async () => {
+					await this.teams.removeMember(team, member.agentId); await this.loadSelected();
+				}),
+			);
+		}
+		return {
+			id: member.agentId,
+			label: [member.name, member.responsibility, lead ? localize('sessions.teams.lead', 'Lead') : ''].filter(Boolean).join(' · '),
+			description: role, actions,
+		};
+	}
+
+	private messageText(team: Team, message: TeamMessage): string {
+		return `${team.members.find(member => member.agentId === message.senderId)?.name ?? message.senderId}: ${message.text}`;
+	}
+
+	accessibleContent(team: Team): string {
+		const details = this.details?.id === team.teamId ? this.details : undefined;
+		return [
+			team.name, team.description, this.error,
+			localize('sessions.teams.members', 'Members'),
+			...team.members.map(member => {
+				const role = member.role.type === 'exact' ? member.role.name : localize('sessions.teams.defaultRole', 'Default Agent');
+				const lead = member.agentId === team.coordinatorId ? localize('sessions.teams.lead', 'Lead') : '';
+				return [`${member.name}: ${member.responsibility}`, role, lead].filter(Boolean).join(' · ');
+			}),
+			localize('sessions.teams.tasks', 'Tasks'), ...(details?.runs ?? []).map(run => run.objective),
+			localize('sessions.teams.discussion', 'Discussion'), ...(details?.messages ?? []).map(message => this.messageText(team, message)),
+		].filter(Boolean).join('\n');
+	}
+
+	private async listRoles(): Promise<readonly TeamRoleOption[]> {
+		return (await this.agents.listAgents()).agents.map(({ name, description, source }) => ({
+			name, description, role: { type: 'exact', name, source },
+		}));
+	}
+
+	private async createTeam(): Promise<void> {
+		const name = await this.input(localize('sessions.teams.name', 'Team name'));
+		if (!name) return;
+		const description = await this.quickInput.input({ title: localize('sessions.teams.description', 'Team description') });
+		if (description === undefined) return;
+		const coordinatorName = await this.input(localize('sessions.teams.coordinatorName', 'Lead name'));
+		if (!coordinatorName) return;
+		const responsibility = await this.input(localize('sessions.teams.coordinatorResponsibility', 'Lead responsibility'));
+		if (!responsibility) return;
+		const role = await this.pickRole();
+		if (!role || this.isDisposed) return;
+		const team = await this.teams.create(name, description, coordinatorName, responsibility, role);
+		this.selectedId = team.teamId;
+		this.details = undefined;
+		await this.loadSelected();
+	}
+
+	private async addMember(team: Team): Promise<void> {
+		const name = await this.input(localize('sessions.teams.memberName', 'Member name'));
+		if (!name) return;
+		const responsibility = await this.input(localize('sessions.teams.memberResponsibility', 'Member responsibility'));
+		if (!responsibility) return;
+		const role = await this.pickRole();
+		if (!role || this.isDisposed) return;
+		await this.teams.addMember(team, name, responsibility, role);
+		await this.loadSelected();
+	}
+
+	private async startTask(team: Team): Promise<void> {
+		const objective = await this.input(localize('sessions.teams.objective', 'Team task'));
+		if (!objective || this.isDisposed) return;
+		const run = await this.teams.startRun(team, objective);
+		await this.loadSelected();
+		await this.openTask(run);
+	}
+
+	private async postMessage(team: Team): Promise<void> {
+		const text = await this.input(localize('sessions.teams.message', 'Team message'));
+		if (!text || this.isDisposed) return;
+		await this.teams.postMessage(team.teamId, null, team.coordinatorId, null, text);
+		await this.loadSelected();
+	}
+
+	private input(title: string, current?: string): Promise<string | undefined> {
+		return this.quickInput.input({ title, placeHolder: current, validateInput: async value => value.trim() ? null : localize('sessions.teams.required', 'Enter a value') });
+	}
+
+	private async pickRole(): Promise<TeamRole | undefined> {
+		const options = [{ name: localize('sessions.teams.defaultRole', 'Default Agent'), description: '', role: { type: 'default' } as TeamRole }, ...await this.listRoles()];
+		interface RoleItem extends IQuickPickItem { readonly role: TeamRole; }
+		const picker = this.quickInput.createQuickPick<RoleItem>();
+		picker.placeholder = localize('sessions.teams.chooseRole', 'Choose Agent role');
+		picker.ariaLabel = picker.placeholder;
+		picker.items = options.map(option => ({ label: option.name, description: option.description, role: option.role }));
+		return new Promise(resolve => {
+			let settled = false;
+			const finish = (role: TeamRole | undefined): void => { if (settled) return; settled = true; resolve(role); picker.hide(); };
+			const accepted = picker.onDidAccept(() => {
+				const item = picker.selectedItems[0];
+				if (!item) return;
+				return finish(item.role);
+			});
+			const hidden = picker.onDidHide(() => { finish(undefined); accepted.dispose(); hidden.dispose(); picker.dispose(); });
+			picker.show();
+		});
+	}
+
+}
+
+class TeamSettingsModel extends Disposable implements ManagementFormModel {
+	readonly categoryId = 'agents';
+	readonly groupId = null;
+	readonly itemId: string;
+	readonly showDescription = true;
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+
+	constructor(private team: Team, private readonly settings: TeamsSettings) {
+		super();
+		this.itemId = `agents.teams.${encodeURIComponent(team.teamId)}`;
+	}
+
+	get title(): string { return this.team.name; }
+	get description(): string { return this.team.description; }
+	get help(): string { return teamsHelp(); }
+	get accessibleContent(): string { return this.settings.accessibleContent(this.team); }
+	get keywords(): readonly string[] { return ['teams', ...this.team.members.map(member => member.name)]; }
+	get disclosure(): NonNullable<ManagementFormModel['disclosure']> {
+		const { teamId, name, members } = this.team;
+		return {
+			label: `${name} · ${members.length}`, expanded: this.settings.isExpanded(teamId),
+			setExpanded: expanded => this.settings.setExpanded(teamId, expanded),
+		};
+	}
+	get fields(): readonly ManagementFormField[] { return this.settings.fields(this.team); }
+
+	update(team: Team): void {
+		this.team = team;
+		this.changed.fire();
+	}
+}
+
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: AccessibilityVerbositySettingId.SessionsAgents,
+	defaultValue: true,
+	parse(value: unknown): boolean {
+		if (typeof value !== 'boolean') throw new TypeError(localize('sessions.agents.verbosityInvalid', 'Agents accessibility verbosity must be boolean.'));
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize('sessions.agents.verbosityTitle', 'Agents accessibility help'); },
+		get description() { return localize('sessions.agents.verbosityDescription', 'Announce how to open accessibility help for Agent roles and teams.'); },
+	},
+});
+
+export const teamsSettingsSection: SettingsSectionContribution = {
+	id: 'agents.teams', categoryId: 'agents', host: 'sessions', order: 100,
+	accessibleViewProviderId: AccessibleViewProviderId.SessionsAgents,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsAgents,
+	createModel: (instantiation, { requestItemReveal, runAfterClose }) => instantiation.createInstance(TeamsSettings, requestItemReveal ?? (() => { }), async (run: TeamRun) => {
+		if (!runAfterClose) return;
+		const sessions = instantiation.invokeFunction(accessor => accessor.get(ISessionsService));
+		await runAfterClose(async () => { await sessions.openThread(run.sessionId, run.coordinatorThreadId, { reveal: 'code' }); }, false);
+	}),
+};
+registerSettingsSection(teamsSettingsSection);

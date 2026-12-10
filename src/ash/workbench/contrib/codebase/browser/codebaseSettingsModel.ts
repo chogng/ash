@@ -78,21 +78,21 @@ export class CodebaseSettingsModel extends Disposable implements ManagementFormM
 		const saving = this.operation?.kind === 'saving' ? this.operation.change : undefined;
 		return [
 			{
-				id: 'grep', kind: 'boolean',
+				id: 'grep', settingId: 'codebase.indexForGrep', kind: 'boolean',
 				label: localize({ bundle: 'ash.settings', key: 'codebase.indexForGrep' }, 'Index repositories for instant Grep'),
 				description: localize({ bundle: 'ash.settings', key: 'codebase.indexForGrepDescription' }, 'Automatically index repositories to speed up Grep searches. All index data is stored locally.'),
 				value: saving?.field === 'grep' ? saving.value : this.snapshot?.grep.engine === 'tgrep', enabled: editable,
 				setValue: value => this.save({ field: 'grep', value }),
 			},
 			{
-				id: 'embedding-model', kind: 'text',
+				id: 'embedding-model', settingId: 'codebase.embeddingModel', kind: 'text',
 				label: localize({ bundle: 'ash.settings', key: 'codebase.embeddingModel' }, 'Embedding model'),
 				description: localize({ bundle: 'ash.settings', key: 'codebase.embeddingDescription' }, 'Use a configured provider on the App Server device. Leave blank to disable semantic search.'),
 				value: formatModel(config?.models?.embeddingModel), placeholder: 'provider/model', enabled: editable, commitOnChange: true,
 				setValue: value => this.save({ field: 'embedding-model', value }),
 			},
 			{
-				id: 'rerank-model', kind: 'text',
+				id: 'rerank-model', settingId: 'codebase.rerankModel', kind: 'text',
 				label: localize({ bundle: 'ash.settings', key: 'codebase.rerankModel' }, 'Rerank model'),
 				description: localize({ bundle: 'ash.settings', key: 'codebase.rerankDescription' }, 'Optional local model for reordering semantic matches.'),
 				value: formatModel(config?.models?.rerankModel), placeholder: 'provider/model', enabled: editable && !!config?.models, commitOnChange: true,

@@ -1,3 +1,6 @@
+import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -12,8 +15,9 @@ import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource
 
 export const archivedChatsSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived Chats');
 
-export class ArchivedChatsSettingsModel extends Disposable implements ManagementFormModel {
+class ArchivedChatsSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'archived-chats';
+	readonly loadForSearch = true;
 	readonly groupId = null;
 	readonly title = localize({ bundle: 'ash.sessions', key: 'sessions.storage.manageArchivedChats' }, 'Manage archived chats');
 	readonly description = '';
@@ -63,7 +67,7 @@ export class ArchivedChatsSettingsModel extends Disposable implements Management
 		const loading = this.pending || !!this.externalRequest;
 		return [
 			{
-				kind: 'select', id: 'kind', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.kind' }, 'Conversation type'),
+				kind: 'select', id: 'kind', nodeId: 'archivedChats.kind', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.kind' }, 'Conversation type'),
 				value: this.kind, options: this.kinds, enabled: true,
 				setValue: value => {
 					if (value !== 'chat' && value !== 'code' || value === this.kind) return;
@@ -78,9 +82,9 @@ export class ArchivedChatsSettingsModel extends Disposable implements Management
 					|| (loading ? localize({ bundle: 'ash.sessions', key: 'sessions.archive.loading' }, 'Loading archived chats…')
 						: this.rows.length ? '' : localize({ bundle: 'ash.sessions', key: 'sessions.archive.empty' }, 'No archived chats')),
 			},
-			{ kind: 'list', id: 'conversations', label: archivedChatsSettingsTitle(), rows: this.rows, actionsEnabled: !this.busy },
+			{ kind: 'list', id: 'conversations', projectRows: true, label: archivedChatsSettingsTitle(), rows: this.rows, actionsEnabled: !this.busy },
 			{
-				kind: 'action', id: 'more', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.more' }, 'Load more'),
+				kind: 'action', id: 'more', nodeId: 'archivedChats.loadMore', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.more' }, 'Load more'),
 				hidden: this.nextOffset === undefined,
 				enabled: this.nextOffset !== undefined && !loading && !this.busy,
 				run: async () => { if (this.nextOffset !== undefined) await this.loadExternal(this.nextOffset); },
@@ -145,12 +149,12 @@ export class ArchivedChatsSettingsModel extends Disposable implements Management
 
 	private updateRows(): void {
 		const rows = this.sessions.sessions.filter(session => session.status === 'archived' && session.kind === this.kind)
-			.map(session => this.row(session.title,
+			.map(session => this.row('local', session.sessionId, session.title,
 				() => this.sessions.restoreSession(session.sessionId),
 				() => this.commands.executeCommand('agentSession.delete', session.sessionId)));
 		const external = this.external;
 		for (const entry of this.remoteEntries) {
-			rows.push(this.row(entry.title,
+			rows.push(this.row('external', entry.id, entry.title,
 				async () => {
 					if (this.external !== external) return;
 					await entry.restore();
@@ -171,9 +175,9 @@ export class ArchivedChatsSettingsModel extends Disposable implements Management
 		this.changed.fire();
 	}
 
-	private row(title: string, restore: () => Promise<unknown>, remove: () => Promise<unknown>): ManagementFormListRow {
+	private row(source: 'local' | 'external', id: string, title: string, restore: () => Promise<unknown>, remove: () => Promise<unknown>): ManagementFormListRow {
 		return {
-			label: title, actions: [
+			nodeId: `archivedChats.${source}.${encodeURIComponent(id)}`, label: title, actions: [
 				{
 					label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.restore' }, 'Restore'),
 					ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.archive.restoreChat' }, 'Restore {0}', title),
@@ -201,3 +205,13 @@ export class ArchivedChatsSettingsModel extends Disposable implements Management
 		}
 	}
 }
+
+registerSettingsSection({
+	id: 'archived-chats',
+	categoryId: 'archived-chats',
+	host: 'sessions',
+	loadOnMount: true,
+	model: new SyncDescriptor(ArchivedChatsSettingsModel),
+	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
+});

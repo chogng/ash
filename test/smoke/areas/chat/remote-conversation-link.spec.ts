@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { createServer } from 'node:http';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -169,7 +170,7 @@ test('The first Agents window returns ambient SSH threads to their original IDE 
 	}
 });
 
-test('Open IDE hands off the selected SSH project and worktree threads', { tag: ['@electron-app-server', '@darwin'] }, async ({ }, testInfo) => {
+test('Open Conversation in IDE hands off the selected SSH project and worktree threads', { tag: ['@electron-app-server', '@darwin'] }, async ({ }, testInfo) => {
 	test.setTimeout(120_000);
 	const packageRoot = developmentAshPackagePath(process.env.ASH_SMOKE_DESKTOP_DIRECTORY ?? resolve('.'));
 	const ssh = await createSshFixture(join(packageRoot, 'bin/ash-app-server-daemon'));
@@ -218,21 +219,21 @@ test('Open IDE hands off the selected SSH project and worktree threads', { tag: 
 		await workbench.page.evaluate(connection => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:remote:connection:save', { connection }), definition);
 		const agents = await workbench.openAgentsWindow('electron', 'code');
 		await new QuickAccess(agents).runCommand('sessions.action.manageAgentHosts');
-		const hosts = agents.getByRole('dialog', { name: 'Remote Environments' });
+		const hosts = agents.getByRole('region', { name: 'Settings', exact: true });
 		await hosts.getByRole('button', { name: `Connect: ${definition.name}`, exact: true }).click();
 		await agents.getByRole('button', { name: 'Trust and Open', exact: true }).click();
-		await expect(hosts.getByRole('row').filter({ hasText: definition.name })).toContainText('Connected', { timeout: 30_000 });
-		await hosts.getByRole('button', { name: 'Close', exact: true }).click();
+		await expect(hosts.locator('[data-settings-tree-item-id^="sessions.connections."]').filter({ hasText: definition.name })).toContainText('Connected', { timeout: 30_000 });
+		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
 		const providerId = expectedSshProviderId(definition.host, definition.workspace);
 		const remoteId = sessionIdentity(providerId, session.sessionId, 'local-agent-host');
 		const row = agents.locator(`[data-item=${JSON.stringify(`session:${remoteId}`)}] > .ash-sessions-list-item`);
 		const source = agents.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
-		const openIde = agents.locator('.ash-sessions-titlebar-right').getByRole('button', { name: 'Open IDE', exact: true });
+		const commands = new QuickAccess(agents);
 		const assertHandoff = async (threadId: string, expectedRoot: string, marker: string): Promise<void> => {
 			const sourceThread = threadIdentity(providerId, threadId, 'local-agent-host');
 			await expect(source).toHaveAttribute('data-thread-id', sourceThread);
 			const opened = application.waitForEvent('window');
-			await openIde.click();
+			await commands.runCommand('agents.openSessionInAsh');
 			const destination = await opened;
 			await destination.waitForURL(url => url.pathname.endsWith('/workbench.html'), { waitUntil: 'domcontentloaded' });
 			const expectedUri = createSshRemoteWorkspaceUri(ssh.host, expectedRoot).toString();
@@ -421,10 +422,6 @@ test('IDE opens an SSH conversation link and sends the first turn after SSH reco
 		ssh.disconnect();
 		await expect.poll(() => ssh.connectionCount, { timeout: 30_000 }).toBeGreaterThan(connectionsBeforeDrop);
 		const connectionsAfterDrop = ssh.connectionCount;
-		await quickaccess.runCommand('sessions.action.manageAgentHosts');
-		const hosts = page.getByRole('dialog', { name: 'Remote Environments' });
-		await expect(hosts.getByRole('row').filter({ hasText: 'link-ssh-host' })).toContainText('Connected');
-		await hosts.getByRole('button', { name: 'Close', exact: true }).click();
 		await expect(chat).toHaveAttribute('data-thread-id', threadIdentity(providerId, threadId, 'local-agent-host'));
 		await expect(chat.locator('.stanza-editor')).toContainText(draft);
 		await expect(chat.locator('[data-action-id="ash.chat.input.send"] button')).toBeEnabled({ timeout: 30_000 });

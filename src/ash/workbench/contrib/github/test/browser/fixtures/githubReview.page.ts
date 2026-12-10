@@ -8,7 +8,7 @@ import { AccountPolicyService, IAccountPolicyService } from '../../../../../serv
 import { IManagedSettingsUpdateService } from '../../../../../services/policies/common/managedSettingsUpdate.js';
 import { ManagedSettingsUpdateService } from '../../../../../services/policies/browser/managedSettingsUpdateService.js';
 import { ILogService, NullLoggerService } from '../../../../../../platform/log/common/log.js';
-import { ManagementFormRenderer } from '../../../../preferences/browser/managementFormRenderer.js';
+import { ManagementFormRenderer } from '../../../../preferences/browser/settingsTree.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { IAppServerRemoteAgentService } from '../../../../../services/remote/common/appServerRemoteAgentService.js';
 import { IPreferencesService } from '../../../../../services/preferences/common/preferences.js';

@@ -10,7 +10,7 @@ test('Network Settings supports search, keyboard help and Chinese labels while d
 	const settings = page.locator('.ash-settings-editor');
 	await workbench.settingsEditor.selectCategory('network');
 	await expect(settings.getByRole('combobox', { name: 'HTTP compatibility mode', exact: true })).toBeDisabled();
-	await expect(settings.locator('.ash-network-settings [role="status"]')).toHaveText('Could not read network configuration. Connect to App Server and refresh.');
+	await expect(settings.locator('[data-settings-tree-item-id="network.diagnostics"] [role="status"]')).toHaveText('Could not read network configuration. Connect to App Server and refresh.');
 	await expect(settings.getByRole('button', { name: 'Run diagnostic', exact: true })).toBeDisabled();
 	const refresh = settings.getByRole('button', { name: 'Refresh', exact: true });
 	await refresh.focus();
@@ -59,7 +59,7 @@ test('Network Settings persists HTTP mode, copies configured domains and reports
 		await workbench.settingsEditor.selectGroup('agents');
 		await workbench.settingsEditor.selectCategory('models');
 		await settings.getByRole('button', { name: 'New provider', exact: true }).click();
-		const card = settings.locator('.ash-chat-models-widget').first();
+		const card = settings.locator('[data-settings-tree-item-id^="models.providers.custom-"]').first();
 		await card.getByRole('textbox', { name: 'Provider name', exact: true }).fill('Network test gateway');
 		const url = card.getByRole('textbox', { name: 'Base URL', exact: true });
 		await url.fill(`http://127.0.0.1:${address.port}/v1`);
@@ -73,13 +73,13 @@ test('Network Settings persists HTTP mode, copies configured domains and reports
 		await expect(mode).toBeEnabled();
 		await mode.click();
 		await page.getByRole('option', { name: 'HTTP/1.1', exact: true }).click();
-		await expect(settings.locator('.ash-network-settings [role="status"]')).toHaveText('HTTP compatibility mode saved. Subsequent requests use the selected mode.');
+		await expect(settings.locator('[data-settings-tree-item-id="network.diagnostics"] [role="status"]')).toHaveText('HTTP compatibility mode saved. Subsequent requests use the selected mode.');
 		await expect(mode).toContainText('HTTP/1.1');
-		const show = settings.getByRole('button', { name: 'Show', exact: true });
+		const show = settings.locator('[data-settings-tree-item-id="network.domains"] summary');
 		await show.focus();
 		await show.press('Enter');
-		await expect(settings.locator('.ash-network-settings-details')).toContainText(`127.0.0.1:${address.port}`);
-		await expect(settings.getByRole('button', { name: 'Hide', exact: true })).toHaveAttribute('aria-expanded', 'true');
+		await expect(settings.locator('[data-settings-tree-item-id="network.domains"] details[open]')).toContainText(`127.0.0.1:${address.port}`);
+		await expect(show).toHaveText('Hide');
 		if (target.kind === 'browser') { await page.context().grantPermissions(['clipboard-read', 'clipboard-write']); }
 		await settings.getByRole('button', { name: 'Copy domains', exact: true }).click();
 		const copied = target.kind === 'electron'
@@ -90,8 +90,8 @@ test('Network Settings persists HTTP mode, copies configured domains and reports
 		const run = settings.getByRole('button', { name: 'Run diagnostic', exact: true });
 		await run.focus();
 		await run.press('Enter');
-		await expect(settings.locator('.ash-network-settings [role="status"]')).toHaveText('Network diagnostic completed.', { timeout: 30_000 });
-		await expect(settings.locator('.ash-network-settings-results')).toContainText('Reachable (HTTP 401)');
+		await expect(settings.locator('[data-settings-tree-item-id="network.diagnostics"] [role="status"]')).toHaveText('Network diagnostic completed.', { timeout: 30_000 });
+		await expect(settings.locator('[data-settings-tree-item-id="network.diagnostics"] ul')).toContainText('Reachable (HTTP 401)');
 		expect(requests.filter(request => request.url === '/')).toEqual([{ url: '/', authorization: undefined, version: '1.1' }]);
 		await run.press('Alt+F2');
 		const accessible = page.getByRole('dialog', { name: 'Accessible View', exact: true });
@@ -107,7 +107,7 @@ test('Network Settings persists HTTP mode, copies configured domains and reports
 		await expect(mode).toBeEnabled();
 		await mode.click();
 		await page.getByRole('option', { name: 'HTTP/2 (recommended)', exact: true }).click();
-		await expect(settings.locator('.ash-network-settings [role="status"]')).toHaveText('HTTP compatibility mode saved. Subsequent requests use the selected mode.');
+		await expect(settings.locator('[data-settings-tree-item-id="network.diagnostics"] [role="status"]')).toHaveText('HTTP compatibility mode saved. Subsequent requests use the selected mode.');
 		await expect(mode).toContainText('HTTP/2');
 		if (target.kind === 'electron') {
 			const profile = await (application as ElectronApplication).evaluate(() => process.env.ASH_HOME);

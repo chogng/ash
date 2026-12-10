@@ -1577,7 +1577,7 @@
     "chatWindow.moveBottom": "将编辑器移到窗口底部",
     "sessions.worktreeStartUnavailable": "此执行主机无法从拉取请求准备会话。",
     "sessions.environment.variablesRuntimeUnavailable": "此执行主机无法向会话应用环境变量。",
-    "agentHosts.help": "通过命令面板中的“Agents：管理已连接宿主”打开远程环境。按 Tab 到达连接操作，按 Escape 关闭对话框。",
+    "agentHosts.help": "从命令面板运行“Agents：管理已连接宿主”可打开设置中的“连接”。按 Tab 前往连接操作，按 Escape 返回应用。",
     "agentHosts.conversationUnavailable": "此对话属于另一个 Agent 宿主。",
     "agentHosts.duplicateLease": "Agent 宿主连接租约已存在",
     "agentHosts.limit": "Agent 宿主连接数已达到上限",

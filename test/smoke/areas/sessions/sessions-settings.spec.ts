@@ -1,7 +1,6 @@
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
-import { captureElectronMenu } from '../../../automation/menus.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -15,18 +14,15 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
 import type { Locator } from '@playwright/test';
 
-test('Agent Window download history opens from Browser management and returns keyboard focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
+test('Agent Window download history opens from Browser settings and returns keyboard focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.keyboard.press('ControlOrMeta+,');
-	const configuration = page.getByRole('region', { name: 'Settings', exact: true });
-	await expect(configuration).toBeVisible();
-	const navigation = sessionsSettingsNavigation(configuration);
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
+	await expect(settings).toBeVisible();
+	const navigation = sessionsSettingsNavigation(settings);
 	await expect(navigation.getByRole('button', { name: 'Downloads', exact: true })).toHaveCount(0);
 	await navigation.getByRole('button', { name: 'Browser', exact: true }).click();
-	await expect(configuration.locator('[data-configuration-key="workbench.browser.askBeforeDownload"]')).toBeVisible();
-	await expect(configuration.getByRole('group', { name: 'Browsing history', exact: true })).toHaveCount(0);
-	await navigation.getByRole('button', { name: 'Management', exact: true }).click();
-	const settings = page.getByRole('region', { name: 'Management', exact: true });
+	await expect(settings.locator('[data-configuration-key="workbench.browser.askBeforeDownload"]')).toBeVisible();
 	const clear = settings.getByRole('group', { name: 'Clear data', exact: true });
 	await expect(clear).toContainText('Clear history, passwords, cookies and other data in the built-in browser.');
 	const clearButton = clear.getByRole('button', { name: 'Clear data', exact: true });
@@ -79,26 +75,54 @@ test('Agent Window download history opens from Browser management and returns ke
 
 test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
-	test('Settings links to Git management and the language model catalog', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
+	test('Settings combines Git preferences and instructions and contains the model catalog', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: '桌面应用', exact: true }).click();
+		const projectFiles = settings.locator('[data-settings-item-id="sessions.projects.localFilesLocation"]');
+		await expect(projectFiles).toHaveCount(1);
+		await expect(projectFiles.getByRole('button', { name: '更改', exact: true })).toBeVisible();
 		await navigation.getByRole('button', { name: 'Git', exact: true }).click();
 		await expect(settings.getByRole('combobox', { name: '审查结果呈现方式', exact: true })).toBeVisible();
-		await navigation.getByRole('button', { name: '管理', exact: true }).press('Enter');
-		const management = page.getByRole('region', { name: '管理', exact: true });
-		await expect(management.getByRole('heading', { name: 'Git', exact: true })).toBeFocused();
-		await expect(management.getByRole('textbox', { name: '提交指令', exact: true })).toBeVisible();
-		await expect(management.getByRole('textbox', { name: 'Pull Request 指令', exact: true })).toBeVisible();
+		await expect(settings.getByRole('textbox', { name: '提交指令', exact: true })).toBeVisible();
+		await expect(settings.getByRole('textbox', { name: 'Pull Request 指令', exact: true })).toBeVisible();
 		await expect(navigation.getByRole('button', { name: '钩子', exact: true })).toBeVisible();
-		await navigation.getByRole('button', { name: '设置', exact: true }).press('Enter');
-		await expect(settings.getByRole('heading', { name: 'Git', exact: true })).toBeFocused();
-		await navigation.getByRole('button', { name: '语言模型', exact: true }).click();
-		const modelSearch = page.locator('.ash-models-management-editor').getByRole('combobox', { name: '搜索模型', exact: true });
+		await expect(navigation.getByRole('button', { name: '管理', exact: true })).toHaveCount(0);
+		const search = navigation.getByRole('searchbox');
+		await search.fill('提交指令');
+		await expect(settings.getByRole('textbox', { name: '提交指令', exact: true })).toBeVisible();
+		await search.fill('审查结果呈现方式');
+		await expect(settings.getByRole('combobox', { name: '审查结果呈现方式', exact: true })).toBeVisible();
+		await search.press('Escape');
+		await expect(settings.getByRole('heading', { name: 'Git', exact: true, level: 1 })).toBeVisible();
+		await navigation.getByRole('button', { name: '你的 Ash', exact: true }).click();
+		const codeDefaults = settings.getByRole('button', { name: '管理 Code 对话默认值', exact: true });
+		await codeDefaults.click();
+		const defaultsDialog = page.getByRole('dialog', { name: 'Code 对话默认值', exact: true });
+		await expect(defaultsDialog.getByRole('combobox', { name: '个人默认模型', exact: true })).toBeVisible();
+		await defaultsDialog.getByRole('button', { name: '取消', exact: true }).click();
+		await expect(codeDefaults).toBeFocused();
+		const models = navigation.getByRole('button', { name: '语言模型', exact: true });
+		await models.press('Enter');
+		await expect(models).toHaveAttribute('aria-current', 'page');
+		await expect(settings.getByRole('heading', { name: '语言模型', exact: true, level: 1 })).toBeVisible();
+		const catalog = settings.locator('.ash-chat-models-catalog');
+		await expect(catalog).toHaveCSS('outline-style', 'solid');
+		await expect(catalog.locator('.ash-chat-models-list')).toHaveCSS('outline-style', 'none');
+		const modelSearch = settings.getByRole('combobox', { name: '搜索模型', exact: true });
 		await expect(modelSearch).toBeInViewport();
 		await modelSearch.fill('Sol');
 		await expect(modelSearch).toHaveValue('Sol');
+		await modelSearch.press('Escape');
+		await expect(modelSearch).toHaveValue('');
+		await expect(models).toHaveAttribute('aria-current', 'page');
+		await navigation.getByRole('button', { name: '通用', exact: true }).click();
+		await expect(modelSearch).toHaveCount(0);
+		await new QuickAccess(page).runCommand('workbench.action.chat.manage');
+		await expect(models).toHaveAttribute('aria-current', 'page');
+		await expect(modelSearch).toBeFocused();
 	});
 
 	test('Built-in Hooks start disabled on a fresh profile and save only their enablement', { tag: ['@electron-app-server'] }, async ({ application, target, workbench }) => {
@@ -107,14 +131,14 @@ test.describe('Settings in Simplified Chinese', () => {
 		if (!profile) throw new Error('Expected the isolated Ash profile');
 		const page = await workbench.openAgentsWindow(target.kind);
 		await new Workbench(page).quickaccess.runCommand('sessions.manage.hooks');
-		const settings = page.getByRole('region', { name: '管理', exact: true });
+		const settings = page.getByRole('region', { name: '设置', exact: true });
 		await expect(page.getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(settings.getByText('33 种事件 · 已配置 3 个 Hook')).toBeVisible();
-		const sessionStart = settings.locator('[data-hook-event="sessionStart"]');
-		await sessionStart.locator('.ash-hooks-event-disclosure').click();
+		const sessionStart = settings.locator('[data-settings-tree-group-id="sessions.hooks.sessionstart.group"]');
+		await sessionStart.locator('button[aria-expanded][aria-controls]').click();
 		await expect(sessionStart.getByRole('switch', { name: '启用钩子 会话开始时记录 Git 状态' })).not.toBeChecked();
-		const stop = settings.locator('[data-hook-event="stop"]');
-		await stop.locator('.ash-hooks-event-disclosure').click();
+		const stop = settings.locator('[data-settings-tree-group-id="sessions.hooks.stop.group"]');
+		await stop.locator('button[aria-expanded][aria-controls]').click();
 		const staged = stop.getByRole('switch', { name: '启用钩子 检查 Git 已暂存补丁' });
 		const unstaged = stop.getByRole('switch', { name: '启用钩子 检查 Git 未暂存补丁' });
 		await expect(staged).not.toBeChecked();
@@ -125,11 +149,11 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(unstaged).not.toBeChecked();
 		const configPath = join(profile, 'hooks.toml');
 		await expect.poll(() => readFile(configPath, 'utf8')).toMatch(/^enabledBuiltins = \[\s*"gitIndexCheckOnStop",?\s*\]\s*$/u);
-		await stop.locator('.ash-hooks-event-header .ash-switch-track').click();
+		await stop.locator('.ash-settings-section-branch-header .ash-switch-track').click();
 		await expect(stop.getByText('已启用 · 整组已暂停')).toBeVisible();
 		const pausedConfig = await readFile(configPath, 'utf8');
 		const view = stop.getByRole('button', { name: '查看 Stop 内置配置', exact: true });
-		await expect(stop.locator('.ash-hooks-toolbar button')).toHaveCount(1);
+		await expect(stop.getByRole('button', { name: '编辑配置', exact: true })).toHaveCount(0);
 		await view.click();
 		const preview = page.getByRole('dialog', { name: 'Stop 内置钩子', exact: true });
 		const previewContents = preview.locator('.view-lines');
@@ -147,7 +171,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(preview).toBeHidden();
 		expect(await readFile(configPath, 'utf8')).toBe(pausedConfig);
 
-		await stop.locator('.ash-hooks-event-header .ash-switch-track').click();
+		await stop.locator('.ash-settings-section-branch-header .ash-switch-track').click();
 		await expect(staged).toBeChecked();
 		await expect(unstaged).not.toBeChecked();
 		await staged.press('Space');
@@ -166,8 +190,8 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(modal).toBeHidden();
 		expect(await readFile(configPath, 'utf8')).toBe(original);
 
-		const empty = settings.locator('[data-hook-event="preToolUse"]');
-		await empty.locator('.ash-hooks-event-disclosure').click();
+		const empty = settings.locator('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]');
+		await empty.locator('button[aria-expanded][aria-controls]').click();
 		await empty.getByRole('button', { name: '编辑 PreToolUse 配置', exact: true }).click();
 		await expect(modal).toBeVisible();
 		await page.keyboard.insertText('# User edit');
@@ -219,13 +243,13 @@ test.describe('Settings in Simplified Chinese', () => {
 			await page.locator(`.ash-sessions-list [data-item="session:${session.sessionId}"] .ash-sessions-list-item`).click();
 			await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat:visible')).toHaveAttribute('data-session-id', session.sessionId);
 			await new Workbench(page).quickaccess.runCommand('sessions.manage.hooks');
-			const settings = page.getByRole('region', { name: '管理', exact: true });
-			const event = settings.locator('[data-hook-event="preToolUse"]');
-			const summary = event.locator('.ash-hooks-event-disclosure');
+			const settings = page.getByRole('region', { name: '设置', exact: true });
+			const event = settings.locator('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]');
+			const summary = event.locator('button[aria-expanded][aria-controls]');
 			await expect(summary.getByRole('switch')).toHaveCount(0);
 			const group = event.getByRole('switch', { name: '启用 PreToolUse 钩子组', exact: true });
-			const groupTrack = event.locator('.ash-hooks-event-header .ash-switch-track');
-			const notification = settings.locator('[data-hook-event="notification"]');
+			const groupTrack = event.locator('.ash-settings-section-branch-header .ash-switch-track');
+			const notification = settings.locator('[data-settings-tree-group-id="sessions.hooks.notification.group"]');
 			await expect(notification.getByRole('switch')).toHaveCount(0);
 			await expect(summary).toHaveAttribute('aria-expanded', 'false');
 			await expect(group).toBeChecked();
@@ -272,11 +296,25 @@ test.describe('Settings in Simplified Chinese', () => {
 			await expect(project).not.toBeChecked();
 			await expect.poll(() => readFile(projectFile, 'utf8')).toBe(projectText);
 			const modal = page.getByRole('dialog', { name: 'hooks.toml', exact: true });
-			await event.getByRole('button', { name: '编辑 PreToolUse 配置', exact: true }).click();
+			const hookId = `sessions.hooks.hook.${encodeURIComponent(projectHook)}`;
+			const hookSearch = settings.getByRole('searchbox', { name: /^搜索事件/u });
+			await hookSearch.fill(projectHook);
+			await expect(project).toBeVisible();
+			await expect(sibling).toHaveCount(0);
+			await hookSearch.clear();
+			await expect(sibling).toBeVisible();
+			const settingsSearch = sessionsSettingsNavigation(settings).getByRole('searchbox');
+			await settingsSearch.fill(`@id:${hookId}`);
+			const hook = settings.locator(`[data-settings-tree-item-id="${hookId}"]`);
+			await expect(hook).toBeVisible();
+			await expect(event.locator('[data-settings-tree-item-id^="sessions.hooks.hook."]')).toHaveCount(1);
+			await expect(sibling).toHaveCount(0);
+			await hook.getByRole('button', { name: `编辑钩子 ${projectHook}`, exact: true }).click();
 			await expect(modal.locator('.view-lines')).toContainText('project-switch');
 			await expect(modal.locator('.view-lines')).not.toContainText(':hook:preToolUse-');
 			await modal.locator('.ash-modal-editor-close button').click();
 			expect(await readFile(projectFile, 'utf8')).toBe(projectText);
+			await settingsSearch.clear();
 			await page.getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局' }).click();
 			await expect(group).not.toBeChecked();
 			await group.press('Space');
@@ -288,7 +326,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		}
 	});
 
-	test('Settings opens without searching and Hooks opens in management', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
+	test('Settings opens without searching and the Hooks command selects its category', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
 		if (target.appServerMode === 'required') {
 			const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 			try {
@@ -306,12 +344,12 @@ test.describe('Settings in Simplified Chinese', () => {
 		const configuration = page.getByRole('region', { name: '设置', exact: true });
 		await expect(configuration.getByRole('heading', { name: '通用', exact: true })).toBeFocused();
 		await expect(sessionsSettingsNavigation(configuration).getByRole('searchbox')).not.toBeFocused();
-		await expect(sessionsSettingsNavigation(configuration).getByRole('button', { name: '钩子', exact: true })).toHaveCount(0);
+		await expect(sessionsSettingsNavigation(configuration).getByRole('button', { name: '钩子', exact: true })).toBeVisible();
 		await new Workbench(page).quickaccess.runCommand('sessions.manage.hooks');
-		const settings = page.getByRole('region', { name: '管理', exact: true });
+		const settings = page.getByRole('region', { name: '设置', exact: true });
 		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
-		await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
-		const tabs = page.locator('.ash-hooks-header').getByRole('tablist', { name: '配置范围' });
+		await expect(settings.locator('[data-settings-tree-group-id^="sessions.hooks."]:not([data-settings-tree-group-id="sessions.hooks.group"])')).toHaveCount(33);
+		const tabs = settings.getByRole('tablist', { name: '配置范围' });
 		const global = tabs.getByRole('tab', { name: '全局', exact: true });
 		await expect(global).toHaveAttribute('aria-selected', 'true');
 		await expect(global).toHaveAccessibleDescription('当前用户配置，跨项目生效');
@@ -329,10 +367,10 @@ test.describe('Settings in Simplified Chinese', () => {
 			await expect(global).toHaveAttribute('aria-selected', 'true');
 			await testInfo.attach('hook-project-scope-tooltip', { body: await page.screenshot(), contentType: 'image/png' });
 		}
-		const beforeTool = settings.locator('[data-hook-event="preToolUse"]');
-		const summary = beforeTool.locator('.ash-hooks-event-disclosure');
+		const beforeTool = settings.locator('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]');
+		const summary = beforeTool.locator('button[aria-expanded][aria-controls]');
 		const badge = summary.locator('.ash-count-badge');
-		const trigger = summary.getByText('工具执行前', { exact: true });
+		const trigger = beforeTool.getByText('工具执行前', { exact: true });
 		await expect(summary).toHaveAttribute('aria-expanded', 'false');
 		await expect(trigger).toBeVisible();
 		await expect(summary).toHaveAccessibleDescription('工具执行前');
@@ -349,17 +387,19 @@ test.describe('Settings in Simplified Chinese', () => {
 			await expect(badge).toBeHidden();
 			await expect(summary).toHaveAccessibleName('PreToolUse');
 		}
-		const notification = settings.locator('[data-hook-event="notification"] .ash-hooks-event-disclosure');
-		const restingBackground = await notification.evaluate(row => getComputedStyle(row).backgroundColor);
-		await notification.hover();
-		await expect(notification).toHaveCSS('background-color', restingBackground);
-		await testInfo.attach('hooks-in-sessions-management', { body: await page.screenshot(), contentType: 'image/png' });
+		await testInfo.attach('hooks-in-sessions-settings', { body: await page.screenshot(), contentType: 'image/png' });
 		await settings.getByRole('searchbox', { name: /^搜索事件/u }).press('Tab');
 		await expect(summary).toBeFocused();
 		await expect(summary).toHaveCSS('outline-style', 'solid');
 		await summary.press('Enter');
 		await expect(summary).toHaveAttribute('aria-expanded', 'true');
 		await expect(beforeTool.getByText('工具执行前', { exact: true })).toHaveCount(1);
+		const settingsSearch = sessionsSettingsNavigation(settings).getByRole('searchbox');
+		await settingsSearch.fill('@id:sessions.hooks.pretooluse');
+		await expect(settings.locator('[data-settings-tree-group-id^="sessions.hooks."]:not([data-settings-tree-group-id="sessions.hooks.group"])')).toHaveCount(1);
+		await expect(beforeTool).toBeVisible();
+		await expect(summary).toHaveAttribute('aria-expanded', 'true');
+		await settingsSearch.clear();
 		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="browser"]').click();
 		await expect(settings.getByRole('heading', { name: '下载', exact: true })).toBeVisible();
 		await expect(settings.getByRole('heading', { name: '可信域名', exact: true })).toHaveCount(0);
@@ -378,10 +418,10 @@ test.describe('Settings in Simplified Chinese', () => {
 	});
 });
 
-test('Sessions Memory guards unsaved changes at management return controls', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
+test('Sessions Memory guards unsaved changes when leaving Settings', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const quickAccess = new QuickAccess(page);
-	const settings = page.getByRole('region', { name: 'Management', exact: true });
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	const memory = settings.locator('.ash-memories');
 	const title = memory.getByRole('textbox', { name: 'Memory title', exact: true });
 	const body = memory.getByRole('textbox', { name: 'Memory content', exact: true });
@@ -426,7 +466,7 @@ test.describe('Sessions Memory in Simplified Chinese', () => {
 	test('Sessions Memory keeps a new draft when the localized discard prompt is cancelled', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await new QuickAccess(page).runCommand('ash.memories.open');
-		const settings = page.getByRole('region', { name: '管理', exact: true });
+		const settings = page.getByRole('region', { name: '设置', exact: true });
 		const body = settings.getByRole('textbox', { name: '记忆内容', exact: true });
 		await settings.getByRole('button', { name: '管理已保存的记忆', exact: true }).click();
 		await settings.getByRole('button', { name: '新建记忆', exact: true }).click();
@@ -797,20 +837,16 @@ test('Workbench and Sessions keep one settings document across edits and window 
 	await expect(sessionsPage.locator('.ash-sessions-window')).toHaveAttribute('data-layout-style', 'flat');
 	await expect(sessionsPage.locator('.ash-sessions-activity-content')).not.toHaveClass(/compact/u);
 	await expect(sessionsPage.locator('[data-part="sidebar"]')).not.toHaveClass(/sidebar-right/u);
-	const accounts = sessionsPage.locator('.ash-sessions-activity-bottom button').last();
-	if ('windows' in application && process.platform === 'darwin') {
-		await captureElectronMenu(application, () => accounts.click(), { label: 'Settings' });
-	} else {
-		await accounts.click();
-		await sessionsPage.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-	}
+	await sessionsPage.getByRole('button', { name: 'Accounts', exact: true }).click();
+	await sessionsPage.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	const settings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
-	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
+	const navigation = sessionsSettingsNavigation(settings);
+	await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
 	await settings.locator('[data-configuration-key="sessions.layoutStyle"]').getByRole('combobox').click();
 	await sessionsPage.getByRole('option', { name: 'Modern', exact: true }).click();
-	await sessionsPage.keyboard.press('Escape');
-	await expect(settings).toBeHidden();
 	await expect(sessionsPage.locator('.ash-sessions-window')).toHaveAttribute('data-layout-style', 'modern');
+	await navigation.getByRole('button', { name: 'Return to App', exact: true }).press('Enter');
+	await expect(settings).toBeHidden();
 	sessionsPage = await workbench.reopenAgentsWindow(application, sessionsPage);
 	await expect(sessionsPage.locator('.ash-sessions-window')).toHaveAttribute('data-layout-style', 'modern');
 
@@ -830,6 +866,7 @@ test('Workbench and Sessions keep one settings document across edits and window 
 		'workbench.sideBar.location': 'right',
 		'workbench.activityBar.compact': true,
 		'workbench.layoutStyle': 'modern',
+		'sessions.layoutStyle': 'modern',
 		'chat.disableAIFeatures': false,
 	});
 	await expect(workbench.page.locator('[data-part="sidebar"]')).toHaveClass(/sidebar-right/u);
