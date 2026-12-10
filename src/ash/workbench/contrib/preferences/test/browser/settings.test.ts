@@ -3995,13 +3995,20 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		[...hooksRoot.querySelectorAll<HTMLElement>('.ash-hooks-event')].filter(row => !row.hidden).map(row => row.dataset.hookEvent),
 		['preToolUse'],
 	);
-	hooksRoot.querySelector<HTMLElement>('summary')?.focus();
-	const contentProvider = AccessibleViewRegistry.getImplementations()
-		.find(provider => provider.name.startsWith('hooksManagement-') && provider.type === AccessibleViewType.View)
-		?.getProvider(editorServices);
-	assert.ok(contentProvider);
-	assert.match(contentProvider.provideContent(), /user:hook:check/);
-	contentProvider.dispose();
+	const hookSummary = hooksRoot.querySelector<HTMLElement>('[data-hook-event="preToolUse"]:not([hidden]) > summary');
+	assert.ok(hookSummary);
+	hookSummary.focus();
+	assert.equal(ownerDocument.activeElement, hookSummary);
+	const hookContext = editorServices.get(IContextKeyService);
+	const implementation = AccessibleViewRegistry.getImplementations().find(candidate =>
+		candidate.type === AccessibleViewType.View && candidate.when && hookContext.contextMatchesRules(candidate.when, hookSummary));
+	assert.ok(implementation);
+	{
+		using provider = implementation.getProvider(editorServices, hookSummary);
+		assert.ok(provider);
+		assert.equal(provider.id, AccessibleViewProviderId.HooksSettings);
+		assert.match(provider.provideContent(), /user:hook:check/);
+	}
 	hooksRoot.querySelector<HTMLButtonElement>('[data-hook-action="edit-scope"]')?.click();
 	await firstHookEditorOpen.p;
 	await nextTurn();

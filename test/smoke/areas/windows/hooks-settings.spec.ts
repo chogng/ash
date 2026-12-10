@@ -40,6 +40,11 @@ test('Hooks management opens from Settings with keyboard search and accessibilit
 	await expect(help.getByRole('textbox')).toHaveValue(/Agent Hooks[\s\S]*without sending it/);
 	await help.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(summary).toBeFocused();
+	await summary.press('Alt+F2');
+	const view = page.getByRole('dialog', { name: 'Accessible View', exact: true });
+	await expect(view.getByRole('textbox')).toHaveValue(/PreToolUse/u);
+	await view.getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(summary).toBeFocused();
 	await search.fill('');
 	await expect(hooks.locator('.ash-hooks-event:not([hidden])')).toHaveCount(33);
 	const themes = new QuickAccess(page);
