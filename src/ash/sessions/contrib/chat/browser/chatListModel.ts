@@ -197,6 +197,7 @@ export interface ChatListProject {
 	/** Revalidates the project's first page if its cached result is stale. */
 	readonly refreshHistory?: () => void;
 	readonly details?: CatalogProjectDetails;
+	readonly startChat?: (signal: AbortSignal) => Promise<void>;
 	readonly composer?: {
 		/** Opaque draft scope. The catalog owner includes the account and project identity. */
 		readonly key: string;
@@ -698,7 +699,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			loading,
 			preview,
 			localProject,
-			canStartChat: !!(localProject || project.project?.composer),
+			startChat: project.project?.startChat,
 			memory: project.project?.details,
 			appearance: project.project?.preferenceKey ? this.projects.getCatalogProjectAppearance(project.project.preferenceKey) : undefined,
 			operations: {

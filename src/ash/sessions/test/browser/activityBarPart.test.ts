@@ -142,7 +142,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 			icon: button.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'),
 			disabled: button.disabled,
 		})), [
-			{ icon: 'add', disabled: false },
+			{ icon: 'new-session-filled', disabled: false },
 			{ icon: 'projects', disabled: false },
 			{ icon: 'artifacts', disabled: false },
 			{ icon: 'briefcase', disabled: false },
@@ -162,7 +162,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		buttons[1]?.click();
 		assert.equal(buttons[1]?.getAttribute('aria-current'), 'page');
 		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
-		assert.equal(buttons[0]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'add');
+		assert.equal(buttons[0]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'new-session');
 		assert.equal(buttons[1]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'projects-filled');
 		buttons[2]?.click();
 		assert.equal(buttons[2]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'artifacts-filled');

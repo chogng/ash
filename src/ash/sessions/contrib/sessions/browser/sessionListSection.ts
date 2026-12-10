@@ -43,7 +43,7 @@ export class SessionListSection extends Disposable {
 	private readonly appearanceIcon: HTMLElement;
 	private readonly actions: MenuWorkbenchToolBar | undefined;
 	private readonly moreAction: IAction | undefined;
-	private canStartSession = false;
+	private startSession: (() => void) | undefined;
 	private readonly projectPinState: IContextKey<typeof SidebarProjectPinStateContext.defaultValue> | undefined;
 	private spinner: HTMLSpanElement | undefined;
 	private open: (() => void) | undefined;
@@ -183,14 +183,15 @@ export class SessionListSection extends Disposable {
 		this.projectPinState?.set(pinned ? (busy ? 'busy' : 'pinned') : 'unpinned');
 	}
 
-	setProjectNewSession(run: (() => Promise<void>) | undefined): void {
-		if (!this.actions || !this.moreAction || this.canStartSession === !!run) return;
-		this.canStartSession = !!run;
+	setProjectNewSession(run: (() => void) | undefined): void {
+		const changed = !!this.startSession !== !!run;
+		this.startSession = run;
+		if (!this.actions || !this.moreAction || !changed) return;
 		const label = this.mode === 'code'
 			? localize('sessions.list.newProjectConversation', 'New conversation in this project')
 			: localize('sessions.list.newProjectChat', 'New chat in this project');
 		this.actions.setTrailingActions(run ? [this.moreAction, {
-			id: 'sessions.list.newProjectSession', label, tooltip: label, icon: Lxicon.add, enabled: true, run,
+			id: 'sessions.list.newProjectSession', label, tooltip: label, icon: Lxicon.add, enabled: true, run: async () => this.startSession?.(),
 		}] : [this.moreAction]);
 	}
 

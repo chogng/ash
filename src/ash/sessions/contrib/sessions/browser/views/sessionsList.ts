@@ -1,6 +1,7 @@
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext, CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
 import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../services/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
@@ -45,7 +46,8 @@ import { INotificationService, Severity } from '../../../../../platform/notifica
 import { ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { ProjectMemoryTarget } from '../../../projects/browser/projectMemoryDialog.js';
@@ -663,6 +665,16 @@ export class SessionsList extends DomWidget {
 			void open();
 		}
 		else { this.openCatalogItem(signal => open({ sidebarContainerId, signal })); }
+	}
+
+	private async startLocalProjectChat(projectId: string): Promise<void> {
+		if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
+			const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { kind: 'chat', projectId });
+			await this.viewService.openUntitledSession(draft.untitledSessionId);
+		} else {
+			this.viewService.openNewSession('', { projectId, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, workspace: { type: 'current' } });
+			await this.commands.executeCommand('sessions.open.chat');
+		}
 	}
 
 	focus(): void {
@@ -1424,7 +1436,7 @@ export class SessionsList extends DomWidget {
 			return item;
 		};
 		const sectionFor = (key: string, title: string, children: readonly HTMLElement[], kind: SessionListSectionKind = 'section',
-			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: SessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly canStartChat?: boolean; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
+			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: SessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly startChat?: SessionsCatalogProject['startChat']; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
 			activeSections.add(key);
 			const { open, group, project, projectAppearance, projectOperations, catalogProjectId } = options ?? {};
 			const projectId = project?.id ?? catalogProjectId;
@@ -1453,14 +1465,16 @@ export class SessionsList extends DomWidget {
 			}
 			if (kind === 'project') {
 				if (projectId) section.setProjectPinState(this.projectPreferences.isPinned(projectId), this.projectsOnly && this.projectPreferences.state.get().busy);
-				section.setProjectNewSession(projectId && (project || options?.canStartChat) ? async () => {
-					this.openingCatalogItem.clear();
-					try {
+				const start = options?.startChat;
+				section.setProjectNewSession(projectId && (project || start) ? () => {
+					this.openCatalogItem(async signal => {
+						if (signal.aborted) return;
 						if (this.mode === 'code') await this.commands.executeCommand(NEW_CODE_SESSION_IN_PROJECT_COMMAND, { projectId });
-						else await this.commands.executeCommand('sessions.open.projects', projectId, 'newProjectChat');
-					} catch (error) {
-						this.notifications.error(toErrorMessage(error));
-					}
+						else if (this.contextKeys?.getValue(AgentWindowModeContext.key) !== 'code') {
+							if (project) await this.startLocalProjectChat(projectId);
+							else await start?.(signal);
+						}
+					});
 				} : undefined);
 				if (options?.preview) section.preview?.update(this.hoverService, options.preview);
 				if (project) {
@@ -1603,7 +1617,7 @@ export class SessionsList extends DomWidget {
 						void projectsView.revealProjectPage().catch(error => this.notifications.error(toErrorMessage(error)));
 					} : undefined,
 					project: project.localProject, catalogProjectId: project.key, projectAppearance: project.appearance,
-					canStartChat: project.canStartChat,
+					startChat: project.startChat,
 					preview: { kind: 'project', title: project.title, details: project.preview },
 					projectOperations: project.operations && {
 						...project.operations,

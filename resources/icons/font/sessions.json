@@ -51,6 +51,7 @@
     "model-filled": [0],
     "new-file": [1],
     "new-folder": [1],
+    "new-session": [1],
     "open-in-window": [1],
     "openai": [0],
     "open-preview": [2],

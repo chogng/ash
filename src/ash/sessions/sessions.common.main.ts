@@ -144,7 +144,7 @@ for (const [title, when, toggled] of [
 	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-		command: { id: 'sessions.newSession', title, icon: Lxicon.add, toggled },
+		command: { id: 'sessions.newSession', title, icon: Lxicon.newSession, toggled: { condition: toggled, icon: Lxicon.newSessionFilled } },
 		group: 'navigation', order: 10, when,
 	});
 }

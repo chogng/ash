@@ -517,6 +517,20 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await chatToolbar.getByRole('button', { name: 'Unpin project', exact: true }).press('Enter');
 		await expect(chatProjectRow).toHaveAttribute('data-parent-section', 'projects');
 		await expect(chatToolbar.getByRole('button', { name: 'More project actions', exact: true })).toBeFocused();
+
+		const newChat = chatToolbar.getByRole('button', { name: 'New chat in this project', exact: true });
+		await newChat.press('Enter');
+		const projectDraft = new Editor(activeChat());
+		await expect(projectDraft.input).toBeFocused();
+		await expect(page.locator('.ash-projects')).toBeHidden();
+		await expect(page.locator('.ash-native-chat-widget:visible .ash-session-workspace-status')).toHaveText(project.name);
+		await expect(chatSidebar.locator(projectChatRows)).toHaveCount(2);
+		await activeChat().getByRole('button', { name: 'Select model', exact: true }).click();
+		await page.getByRole('dialog', { name: 'Choose a chat model' }).getByRole('menuitemradio', { name: model.model, exact: true }).click();
+		const newPrompt = 'Start a different chat from the project row.';
+		await send(projectDraft, newPrompt);
+		await expect(activeChat()).toContainText(reply);
+		await expect(chatSidebar.locator(projectChatRows)).toHaveText([newPrompt, ...prompts]);
 	} finally {
 		try { await connection?.close(); }
 		finally {

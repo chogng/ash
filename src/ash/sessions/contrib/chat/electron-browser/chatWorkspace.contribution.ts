@@ -99,11 +99,16 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 
 	override get inputState() {
 		const state = super.inputState;
-		return this.untitledSessionId ? { ...state, models: [...state.models, ...this.draftModels.models.get()] } : state;
+		return this.canSwitchDraftSource ? { ...state, models: [...state.models, ...this.draftModels.models.get()] } : state;
+	}
+
+	private get canSwitchDraftSource(): boolean {
+		const selection = this.view.getChatSelection();
+		return !!this.untitledSessionId && selection?.kind === 'untitled' && !selection.session.projectId;
 	}
 
 	override async selectModel(model: ModelRef): Promise<void> {
-		if (this.untitledSessionId && this.draftModels.models.get().some(entry => modelRefIdentity(entry.model) === modelRefIdentity(model))) {
+		if (this.canSwitchDraftSource && this.draftModels.models.get().some(entry => modelRefIdentity(entry.model) === modelRefIdentity(model))) {
 			return this.draftModels.selectModel(model, this);
 		}
 		const generation = this.composerGeneration;

@@ -310,12 +310,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		}
 	}
 
-	public focusProjectChat(projectId: string): void {
-		if (!this.isVisible() || this.projectDetail.value?.element.dataset.projectDetail !== projectId || !this.activeProjectInput) return;
-		this.selectTab('overview');
-		this.activeProjectInput.focus();
-	}
-
 	private focusPage(): void {
 		this.domNode.scrollTop = 0;
 		this.domNode.focus();

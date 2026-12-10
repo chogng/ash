@@ -270,6 +270,18 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 							if (isCurrentAccount()) void this.chat.loadProjectConversations(project.id, 'refresh');
 						} : undefined,
 						details: scope ? this.projectDetails(project.id, scope, online) : undefined,
+						startChat: scope ? async signal => {
+							const isCurrent = () => !signal.aborted && isCurrentAccount()
+								&& contextKeys.getValue(AgentWindowModeContext.key) !== 'code';
+							if (!isCurrent()) return;
+							const draftId = crypto.randomUUID();
+							await chat.selectDraft(draftId, signal);
+							if (!isCurrent() || chat.state.get().localConversationId !== draftId) return;
+							chat.setDraftTarget({ projectId: project.id });
+							if (chat.state.get().draftTarget?.projectId === project.id && await this.showChat(signal)) {
+								this.conversation.focus();
+							}
+						} : undefined,
 						composer: scope ? {
 							key: JSON.stringify([chat.native === true, scope, project.id]),
 							create: isVisible => instantiation.createInstance(ChatGPTProjectDraftModel, project.id, scope, isVisible,
@@ -421,9 +433,13 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		}
 	}
 
-	private async open(id: string, signal: AbortSignal, sidebarContainerId?: string): Promise<void> {
+	private showChat(signal: AbortSignal, sidebarContainerId?: string): Promise<boolean> {
 		const command = this.chat.native ? SHOW_EXPERIMENTAL_CHATGPT : 'sessions.show.chatgpt';
-		if (!await showChatListConversation(this.commands, this.agentWindow, command, signal, sidebarContainerId)) return;
+		return showChatListConversation(this.commands, this.agentWindow, command, signal, sidebarContainerId);
+	}
+
+	private async open(id: string, signal: AbortSignal, sidebarContainerId?: string): Promise<void> {
+		if (!await this.showChat(signal, sidebarContainerId)) return;
 		await this.chat.select(id);
 		if (!signal.aborted) this.conversation.focus();
 	}

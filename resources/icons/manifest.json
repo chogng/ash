@@ -1207,6 +1207,16 @@
       "rendering": "symbolic"
     },
     {
+      "id": "new-session",
+      "file": "new-session.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "new-session-filled",
+      "file": "new-session-filled.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "note",
       "file": "note.svg",
       "rendering": "symbolic"

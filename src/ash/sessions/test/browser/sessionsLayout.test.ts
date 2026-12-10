@@ -370,6 +370,7 @@ suite('sessions browser component', () => {
 		await expect(newSession).toHaveText('新建会话');
 		await newSession.click();
 		await expect(newSession).toHaveAttribute('aria-current', 'page');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-session-filled');
 		await expect(sessionTitle).toBeHidden();
 		await row.hover({ position: { x: 2, y: 16 } });
 		const transparent = 'rgba(0, 0, 0, 0)';
@@ -385,6 +386,7 @@ suite('sessions browser component', () => {
 		await expect(conversation).toHaveAttribute('aria-current', 'page');
 		await expect(row).toHaveAttribute('aria-selected', 'true');
 		await expect(newSession).not.toHaveAttribute('aria-current');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-session');
 		await expect(sessionTitle.getByRole('button', { name: '重命名会话（Task from Host A）' })).toBeVisible();
 		await expect(sessionTitle.getByRole('button', { name: '更多会话操作' })).toBeVisible();
 		await newSession.click();
@@ -401,7 +403,7 @@ suite('sessions browser component', () => {
 			const button = page.locator('[data-action-id="sessions.newSession"] > button');
 			const modes = page.locator('.ash-window-mode-control');
 			const checkLabel = async (label: string) => {
-				await expect(button.locator('[data-ash-icon-id="add"]')).toBeVisible();
+				await expect(button.locator('[data-ash-icon-id^="new-session"]')).toBeVisible();
 				await expect(button).toHaveAccessibleName(label);
 				await expect(button).toHaveText(label);
 				await button.hover();
@@ -427,7 +429,7 @@ suite('sessions browser component', () => {
 		await expectActivityIconSize(activityNavigation, 24, 'default', 5);
 		const newSession = activityNavigation.getByRole('button', { name: 'New Chat', exact: true });
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-session-filled');
 		await expect(activityNavigation.getByRole('button', { name: 'Customize', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
 		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await expect(codeMode.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');

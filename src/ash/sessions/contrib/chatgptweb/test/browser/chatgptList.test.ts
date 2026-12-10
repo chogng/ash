@@ -2318,11 +2318,9 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const composer = projects.getByRole('region', { name: zh ? '在项目中新建聊天' : 'New chat in project' });
 			const editor = new Editor(composer);
 			const send = composer.getByRole('button', { name: zh ? '发送' : 'Send', exact: true });
-			await card('Research').hover();
-			const research = projectsSidebar(page).locator('[data-project-id="g-p-research"]');
-			await research.getByRole('button', { name: zh ? '在此项目中新建聊天' : 'New chat in this project', exact: true }).click();
+			await card('Research').click();
 			await expect(composer.locator('.ash-chat-input-container .ash-chat-input-model-action')).toBeVisible();
-			await expect(editor.input).toBeFocused();
+			await editor.input.focus();
 			await editor.waitForTypeInEditor('Research draft');
 			await page.evaluate(() => window.ashChatGPTIntegration.openProjects());
 			await card('Writing').click();
@@ -2359,6 +2357,48 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await page.evaluate(() => window.ashChatGPTIntegration.openProjects());
 			await card('Research').click();
 			await editor.waitForEditorContents(text => text === 'Research draft');
+		});
+
+		test(`Chat project row add opens a fresh project draft in Chat (${locale})`, async () => {
+			const { page } = browserTests;
+			const zh = locale === 'zh-CN';
+			await mockChatGPTRequests(page);
+			await page.route('**/service/backend-api/gizmos/snorlax/sidebar?*', route => route.fulfill({
+				json: { items: [{ gizmo: { id: 'g-p-research', display: { name: 'Research' } } }], cursor: null },
+			}));
+			const sends: unknown[] = [];
+			const moves: unknown[] = [];
+			await page.route('**/service/backend-api/f/conversation', route => {
+				sends.push(route.request().postDataJSON());
+				return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"conversation_id":"fixture-chat"}\n\ndata: [DONE]\n\n' });
+			});
+			await page.route('**/service/backend-api/conversation/fixture-chat', route => {
+				if (route.request().method() !== 'PATCH') return route.fallback();
+				moves.push(route.request().postDataJSON());
+				return route.fulfill({ json: {} });
+			});
+			await page.goto(`/chatgptNavigation.html?locale=${locale}`);
+			const chat = page.locator('.ash-chatgpt-widget');
+			const editor = new Editor(chat);
+			await editor.input.focus();
+			await editor.waitForTypeInEditor('Unrelated draft');
+			const research = page.locator('.ash-chat-navigation-list [data-project-id="g-p-research"]');
+			await research.getByRole('button', { name: 'Research', exact: true }).hover();
+			const add = research.getByRole('button', { name: zh ? '在此项目中新建聊天' : 'New chat in this project', exact: true });
+			if (zh) await add.press('Enter');
+			else await add.click();
+			await expect(page.locator('.ash-projects')).toBeHidden();
+			await expect(editor.input).toBeFocused();
+			await editor.waitForEditorContents(text => text === '');
+			await expect(chat.locator('.ash-chat-input-workspace-picker')).toHaveText('Research');
+			expect(sends).toEqual([]);
+			await editor.waitForTypeInEditor('Start in Research');
+			await chat.getByRole('button', { name: zh ? '发送' : 'Send', exact: true }).click();
+			await expect.poll(() => sends).toMatchObject([{
+				conversation_mode: { kind: 'gizmo_interaction', gizmo_id: 'g-p-research' },
+				messages: [{ content: { parts: ['Start in Research'] } }],
+			}]);
+			await expect.poll(() => moves).toEqual([{ gizmo_id: 'g-p-research' }]);
 		});
 
 		test(`ChatGPT row actions manage the addressed chat and project submenu (${locale})`, async function () {

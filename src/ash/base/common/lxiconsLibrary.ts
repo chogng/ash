@@ -245,6 +245,8 @@ export const lxiconsLibrary = {
 	mute: registerLxicon("mute", 0xe0be),
 	newFile: registerLxicon("new-file", 0xe0bf),
 	newFolder: registerLxicon("new-folder", 0xe0c0),
+	newSession: registerLxicon("new-session", 0xe1a2),
+	newSessionFilled: registerLxicon("new-session-filled", 0xe1a1),
 	note: registerLxicon("note", 0xe192),
 	openInProduct: registerLxicon("open-in-product", 0xe147),
 	openInWindow: registerLxicon("open-in-window", 0xe169),

@@ -507,7 +507,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	const help = page.locator('.ash-accessible-view-content');
 	const commands = new QuickAccess(page);
 	const entries = [
-		['sessions.newSession', 'add', 'add'],
+		['sessions.newSession', 'new-session', 'new-session-filled'],
 		['sessions.open.projects', 'projects', 'projects-filled'],
 		['sessions.open.customize', 'briefcase', 'briefcase-filled'],
 	] as const;

@@ -50,9 +50,9 @@ function projectResources(message: ChatGPTMessage, decoded: ReturnType<typeof de
 }
 
 export function canUseAshModels(state: ChatGPTState): boolean {
-	// Existing conversations and drafts with provider-owned attachments keep their reply route.
+	// Existing conversations and drafts with ChatGPT projects or attachments keep their reply route.
 	return !selectedChatConversationId(state) && !state.pendingCreation && !state.uncertain
-		&& state.loading?.kind !== 'conversation' && !state.messages.length && !state.linkedTasks.length && !state.attachments.length;
+		&& !state.draftTarget?.projectId && state.loading?.kind !== 'conversation' && !state.messages.length && !state.linkedTasks.length && !state.attachments.length;
 }
 
 export function chatGPTModelEntries(backend: IChatGPTService): IObservable<readonly ModelCatalogEntry[]> {
