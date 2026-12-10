@@ -2,7 +2,7 @@ import type { IJSONSchemaSnippet, JsonSchema } from '../../../base/common/jsonSc
 import { EDITOR_MODEL_DEFAULTS } from '../core/misc/textModelDefaults.js';
 import { EDITOR_FONT_DEFAULTS } from './fontInfo.js';
 import { diffEditorDefaultOptions } from './diffEditor.js';
-import { editorOptionsRegistry, EditorLineWrapping } from './editorOptions.js';
+import { editorOptionsRegistry, EditorLineWrapping, type IEditorOptions } from './editorOptions.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationPropertySchema, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { localize } from '../../../nls.js';
@@ -613,6 +613,17 @@ configurationRegistry.registerConfiguration<boolean>({
 		valueType: 'boolean',
 		get title() { return localize('editor.formatOnType.title', 'Format on type'); },
 		get description() { return localize('editor.formatOnType.description', 'Format the current line after typing a character supported by the language formatter.'); },
+	},
+});
+
+configurationRegistry.registerConfiguration<NonNullable<IEditorOptions['tabCompletion']>>({
+	key: 'editor.tabCompletion',
+	defaultValue: 'off',
+	scope: ConfigurationScope.LANGUAGE_OVERRIDABLE,
+	schema: properties['editor.tabCompletion'],
+	parse: value => {
+		if (value === 'off' || value === 'on' || value === 'onlySnippets') return value;
+		throw new TypeError('editor.tabCompletion must be off, on, or onlySnippets');
 	},
 });
 

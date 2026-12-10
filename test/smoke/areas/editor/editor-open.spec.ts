@@ -986,6 +986,24 @@ test('Code highlights Rust locally and obtains document symbols asynchronously',
 	await expect(page.locator('.ash-quick-pick-row-label')).toContainText('main');
 });
 
+test.describe('snippet Tab completion', () => {
+	test.use({ electronUserSettings: { 'editor.tabCompletion': 'onlySnippets' } });
+
+	test('Tab expands a bundled TypeScript snippet from a saved prefix', { tag: ['@electron-app-server'] }, async ({ testWorkspace, workbench }) => {
+		await workbench.page.waitForFunction(() => performance.getEntriesByName('ash.workbench.extension-assets-ready').length > 0);
+		await writeFile(join(testWorkspace.directory, 'snippet-tab.ts'), 'log');
+		await workbench.page.locator('.ash-explorer').getByRole('treeitem', { name: 'snippet-tab.ts', exact: true }).dblclick();
+		const editor = workbench.editors.groupAt(0).editor;
+		await editor.waitForEditorContents(content => content === 'log');
+		await editor.input.focus();
+		await editor.input.press('End');
+		await editor.input.press('Tab');
+		await expect(editor.lines).toHaveText(['console.log();', '']);
+		await workbench.page.keyboard.insertText('value');
+		await expect(editor.lines).toHaveText(['console.log(value);', '']);
+	});
+});
+
 test('Git files load bundled highlighting through the product extension catalog', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, testWorkspace, workbench }) => {
 	const samples = [
 		['.gitignore', '# generated\n!keep.log\n**/*.log', 'ignore', '!'],

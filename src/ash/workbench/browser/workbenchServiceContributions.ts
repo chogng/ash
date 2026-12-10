@@ -14,16 +14,21 @@ export interface WorkbenchServiceContribution<T> {
 	readonly install: (context: WorkbenchServiceContributionContext) => T;
 }
 
-export class WorkbenchServiceContributionRegistry {
-	private readonly contributions: WorkbenchServiceContribution<unknown>[] = [];
+export const enum WorkbenchServiceContributionPhase {
+	BeforeExtensionActivation,
+	BeforeRestore,
+}
 
-	register<T>(contribution: WorkbenchServiceContribution<T>): void {
-		if (this.contributions.some(candidate => candidate.service === contribution.service)) throw new Error(`Workbench service '${serviceName(contribution.service)}' was contributed more than once`);
-		this.contributions.push(contribution as WorkbenchServiceContribution<unknown>);
+export class WorkbenchServiceContributionRegistry {
+	private readonly contributions: { readonly contribution: WorkbenchServiceContribution<unknown>; readonly phase: WorkbenchServiceContributionPhase; }[] = [];
+
+	register<T>(contribution: WorkbenchServiceContribution<T>, phase = WorkbenchServiceContributionPhase.BeforeRestore): void {
+		if (this.contributions.some(candidate => candidate.contribution.service === contribution.service)) throw new Error(`Workbench service '${serviceName(contribution.service)}' was contributed more than once`);
+		this.contributions.push({ contribution: contribution as WorkbenchServiceContribution<unknown>, phase });
 	}
 
-	install(context: WorkbenchServiceContributionContext): void {
-		const pending = [...this.contributions];
+	install(context: WorkbenchServiceContributionContext, phase = WorkbenchServiceContributionPhase.BeforeRestore): void {
+		const pending = this.contributions.filter(entry => entry.phase === phase).map(entry => entry.contribution);
 		while (pending.length > 0) {
 			const readyIndex = pending.findIndex(contribution => contribution.dependencies.every(dependency => context.container.has(dependency)));
 			if (readyIndex < 0) {
@@ -40,12 +45,12 @@ export class WorkbenchServiceContributionRegistry {
 export const WorkbenchServiceContributionsRegistry = new WorkbenchServiceContributionRegistry();
 
 /** Registers services owned by a statically selected Workbench mode bundle. */
-export function registerWorkbenchServiceContribution<T>(contribution: WorkbenchServiceContribution<T>): void {
-	WorkbenchServiceContributionsRegistry.register(contribution);
+export function registerWorkbenchServiceContribution<T>(contribution: WorkbenchServiceContribution<T>, phase?: WorkbenchServiceContributionPhase): void {
+	WorkbenchServiceContributionsRegistry.register(contribution, phase);
 }
 
-export function installWorkbenchServiceContributions(context: WorkbenchServiceContributionContext): void {
-	WorkbenchServiceContributionsRegistry.install(context);
+export function installWorkbenchServiceContributions(context: WorkbenchServiceContributionContext, phase?: WorkbenchServiceContributionPhase): void {
+	WorkbenchServiceContributionsRegistry.install(context, phase);
 }
 
 function serviceName(service: ServiceIdentifier<unknown>): string {

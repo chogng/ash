@@ -41,6 +41,7 @@ import { toEditorPaneSelectionChangeReason } from './textEditor.js';
 
 const lineNumbersConfiguration = 'editor.lineNumbers';
 const wordWrapConfiguration = 'editor.wordWrap';
+const tabCompletionConfiguration = 'editor.tabCompletion';
 const renderWhitespaceConfiguration = 'editor.renderWhitespace';
 const renderControlCharactersConfiguration = 'editor.renderControlCharacters';
 
@@ -199,6 +200,7 @@ export class TextResourceEditor extends AbstractTextCodeEditor<EditorPanePart> i
 				lineNumbers?: IEditorOptions['lineNumbers'];
 				wordWrap?: IEditorOptions['wordWrap'];
 				wordWrapColumn?: IEditorOptions['wordWrapColumn'];
+				tabCompletion?: IEditorOptions['tabCompletion'];
 				minimap?: IEditorOptions['minimap'];
 				renderWhitespace?: IEditorOptions['renderWhitespace'];
 				renderControlCharacters?: IEditorOptions['renderControlCharacters'];
@@ -239,6 +241,9 @@ export class TextResourceEditor extends AbstractTextCodeEditor<EditorPanePart> i
 			}
 			if (event.affectsConfiguration('editor.wordWrapColumn', fontOverrides)) {
 				update.wordWrapColumn = this.configurationService.getValue('editor.wordWrapColumn', fontOverrides);
+			}
+			if (event.affectsConfiguration(tabCompletionConfiguration, fontOverrides)) {
+				update.tabCompletion = this.configurationService.getValue(tabCompletionConfiguration, fontOverrides);
 			}
 			if (this.options.minimap === undefined && Object.values(EditorMinimapConfiguration).some(key => event.affectsConfiguration(key, fontOverrides))) {
 				update.minimap = this.readMinimapOptions(fontOverrides);
@@ -335,6 +340,7 @@ export class TextResourceEditor extends AbstractTextCodeEditor<EditorPanePart> i
 				lineWrapping: this.options.lineWrapping,
 				wordWrap: this.options.lineWrapping ?? this.configurationService.getValue(wordWrapConfiguration, fontOverrides),
 				wordWrapColumn: this.configurationService.getValue('editor.wordWrapColumn', fontOverrides),
+				tabCompletion: this.configurationService.getValue(tabCompletionConfiguration, fontOverrides),
 				formatOnType: this.configurationService.getValue<boolean>('editor.formatOnType', fontOverrides),
 				wrappingIndent: this.options.wrappingIndent,
 				fontFamily: this.options.fontFamily ?? (this.configurationService.getValue<string>('editor.fontFamily', fontOverrides) || undefined),
@@ -423,6 +429,7 @@ export class TextResourceEditor extends AbstractTextCodeEditor<EditorPanePart> i
 				fontSize: this.options.fontSize ?? this.configurationService.getValue<number>('editor.fontSize', fontOverrides),
 				wordWrap: this.options.lineWrapping ?? this.configurationService.getValue(wordWrapConfiguration, fontOverrides),
 				wordWrapColumn: this.configurationService.getValue('editor.wordWrapColumn', fontOverrides),
+				tabCompletion: this.configurationService.getValue(tabCompletionConfiguration, fontOverrides),
 				formatOnType: this.configurationService.getValue<boolean>('editor.formatOnType', fontOverrides),
 			});
 			this.statusChangeEmitter.fire();

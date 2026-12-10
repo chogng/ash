@@ -234,6 +234,7 @@
     "accessibility.editorRead": "用方向键阅读文本，按住 Shift 并使用方向键选择文本，按 Ctrl+C 或 Command+C 复制。<keybinding:actions.find> 打开查找。",
     "accessibility.editorTabFocus": "Tab 将焦点移到下一个控件。<keybinding:editor.action.toggleTabFocusMode> 更改此行为。",
     "accessibility.editorTabIndent": "Tab 插入缩进。<keybinding:editor.action.toggleTabFocusMode> 可让 Tab 将焦点移到下一个控件。",
+    "accessibility.editorTabSnippets": "Tab 展开匹配的代码片段前缀或插入缩进。在代码片段中，Tab 和 Shift+Tab 在占位符之间移动。<keybinding:editor.action.toggleTabFocusMode> 可让 Tab 将焦点移到下一个控件。",
     "accessibility.editorMode": "<keybinding:editor.action.toggleScreenReaderAccessibilityMode> 切换屏幕阅读器优化。",
     "accessibility.editorCloseHelp": "Escape 关闭帮助并将焦点返回编辑器。<keybinding:editor.action.accessibleViewDisableHint> 停止播报编辑器帮助提示。",
     "accessibility.toggleScreenReader": "切换屏幕阅读器无障碍模式",

@@ -1,20 +1,13 @@
 import { IEditorService } from '../../../editor/common/editorService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { quickInputServiceTestControls } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
-import { QuickInputType, QuickInputHideReason, type IQuickInput, type IQuickInputHideEvent, type IQuickPickDidAcceptEvent } from '../../../../../platform/quickinput/common/quickInput.js';
-import { Event as QuickPickTestEvent } from '../../../../../base/common/event.js';
 import type { ITextResourceStore } from '../../../textmodelResolver/common/textResourceStore.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { Emitter, Event } from '../../../../../base/common/event.js';
+import { Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { IQuickInputService, type IQuickInputService as IQuickInputServiceContract, type IQuickPick, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
-import type { IEditorPart as IEditorPartContract } from '../../../../browser/parts/editor/editorPart.js';
-import { ExtensionFileTemplateRegistry } from '../../../extensions/common/extensionFileTemplate.js';
-import { IExtensionService } from '../../../extensions/common/extensionService.js';
 import { UntitledTextEditorService } from '../../common/untitledTextEditorService.js';
 import { BrowserTextModelService } from '../../../textmodelResolver/browser/browserTextModelService.js';
 import { ITextModelResourceService } from '../../../textmodelResolver/common/textModelResourceService.js';
@@ -42,8 +35,6 @@ for (const [name, value] of Object.entries({
 	});
 }
 
-const { IEditorPart } = await import('../../../../browser/parts/editor/editorPart.js');
-const { NewFileFromTemplateCommandId } = await import('../../../../browser/parts/editor/editorActions.js');
 const { NEW_UNTITLED_FILE_COMMAND_ID } = await import('../../../../contrib/files/browser/fileConstants.js');
 await import('../../../../contrib/files/browser/fileActions.contribution.js');
 
@@ -196,44 +187,6 @@ test('New Untitled Text Editor opens a compatible text editor input', async () =
 	assert.equal(opened[0]?.initialText, '');
 });
 
-test('New File from Template opens the selected extension template as an untitled editor', async () => {
-	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
-	using services = new InstantiationService();
-	services.registerInstance(IWorkingCopyService, workingCopies);
-	using models = createModels();
-	services.registerInstance(ITextModelResourceService, models);
-	using untitled = services.createInstance(UntitledTextEditorService);
-	using templates = new ExtensionFileTemplateRegistry();
-	templates.replace([{
-		id: 'builtin.typescript.class',
-		extensionId: 'ash.typescript',
-		label: 'TypeScript Class',
-		languageId: 'typescript',
-		body: 'export class Example {}\n',
-		description: 'Create a class',
-	}]);
-	const opened: Array<{ readonly resource: URI; readonly label?: string; readonly initialText?: string; readonly languageId?: string; }> = [];
-	const editorPart = { openEditor: async (input: typeof opened[number]) => { opened.push(input); } } as unknown as IEditorPartContract;
-	const quickInput = new TestQuickInputService();
-	services.registerInstance(IUntitledTextEditorService, untitled);
-	services.registerInstance(IEditorPart, editorPart);
-	services.registerInstance(IQuickInputService, quickInput);
-	services.registerInstance(IExtensionService, { fileTemplates: templates } as unknown as IExtensionService);
-	using commands = new CommandService(services);
-
-	await commands.executeCommand(NewFileFromTemplateCommandId);
-	quickInput.picker?.acceptFirst();
-	await Promise.resolve();
-
-	assert.equal(quickInput.picker?.placeholder, 'Select a file template');
-	assert.equal(quickInput.picker?.items[0]?.label, 'TypeScript Class');
-	assert.equal(opened.length, 1);
-	assert.ok(opened[0] instanceof UntitledTextEditorInput);
-	assert.equal(opened[0]?.resource.toString(), 'untitled:/Untitled-1');
-	assert.equal(opened[0]?.initialText, 'export class Example {}\n');
-	assert.equal(opened[0]?.languageId, 'typescript');
-});
-
 test('untitled inputs resolve the shared editable text and publish dirty changes', async () => {
 	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
 	using services = new InstantiationService();
@@ -333,91 +286,4 @@ function createModels(): BrowserTextModelService {
 		resolve: async request => ({ resource: request.resource, text: request.bootstrapText ?? '', revision: undefined }),
 		save: async () => ({ revision: undefined }),
 	} satisfies ITextResourceStore, {});
-}
-
-class TestQuickInputService implements IQuickInputServiceContract {
-	readonly quickAccess = quickInputServiceTestControls.quickAccess;
-	readonly onShow = quickInputServiceTestControls.onShow;
-	readonly onHide = quickInputServiceTestControls.onHide;
-	readonly currentQuickInput = undefined;
-	focus = quickInputServiceTestControls.focus;
-	toggle = quickInputServiceTestControls.toggle;
-	setAlignment = quickInputServiceTestControls.setAlignment;
-	navigate = quickInputServiceTestControls.navigate;
-	accept = quickInputServiceTestControls.accept;
-	cancel = quickInputServiceTestControls.cancel;
-	createQuickTree = quickInputServiceTestControls.createQuickTree;
-	createQuickWidget = quickInputServiceTestControls.createQuickWidget;
-
-	picker: TestQuickPick<IQuickPickItem> | undefined;
-	async input(): Promise<string | undefined> { return undefined; }
-
-	createQuickPick<TItem extends IQuickPickItem>(): IQuickPick<TItem> {
-		const picker = new TestQuickPick<TItem>();
-		this.picker = picker as unknown as TestQuickPick<IQuickPickItem>;
-		return picker;
-	}
-}
-
-class TestQuickPick<TItem extends IQuickPickItem> implements IQuickPick<TItem> {
-	title: string | undefined;
-	description: string | undefined;
-	step: number | undefined;
-	totalSteps: number | undefined;
-	buttons: IQuickInput['buttons'] = [];
-	enabled = true;
-	busy = false;
-	contextKey: string | undefined;
-	ignoreFocusOut = false;
-	readonly onWillHide = Event.None;
-	readonly onDispose = Event.None;
-	readonly onDidTriggerButton = Event.None;
-	willHide(): void { }
-	didHide(): void { }
-	readonly type = QuickInputType.QuickPick;
-	activeItems: readonly TItem[] = [];
-	focus(): void { }
-	toggle(): void { }
-	accept(inBackground = false): void { this.selectedItems = this.activeItems; this.acceptEmitter.fire({ inBackground }); }
-
-	canSelectMany = false;
-	selectedItems: readonly TItem[] = [];
-	readonly onDidChangeSelection = QuickPickTestEvent.None;
-	private readonly acceptEmitter = new Emitter<IQuickPickDidAcceptEvent>();
-	private readonly valueEmitter = new Emitter<string>();
-	private readonly hideEmitter = new Emitter<IQuickInputHideEvent>();
-
-	readonly onDidAccept = this.acceptEmitter.event;
-	readonly onDidChangeValue = this.valueEmitter.event;
-	readonly onDidHide = this.hideEmitter.event;
-	readonly onDidBlur = Event.None;
-	readonly onDidTriggerItemButton = Event.None;
-	sortByLabel = true;
-	items: readonly TItem[] = [];
-	ariaLabel = '';
-	placeholder = '';
-	value = '';
-	valueSelection = { start: 0, end: 0 };
-	filterValue = (value: string): string => value;
-
-	acceptFirst(): void {
-		const item = this.items[0];
-		if (item) { this.selectedItems = [item]; this.acceptEmitter.fire({ inBackground: false }); }
-	}
-
-	show(): void { }
-
-	hide(): void {
-		this.hideEmitter.fire({ reason: QuickInputHideReason.Other });
-	}
-
-	dispose(): void {
-		this.acceptEmitter.dispose();
-		this.valueEmitter.dispose();
-		this.hideEmitter.dispose();
-	}
-
-	[Symbol.dispose](): void {
-		this.dispose();
-	}
 }

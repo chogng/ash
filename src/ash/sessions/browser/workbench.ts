@@ -73,7 +73,6 @@ import { IMarkerDecorationsService } from '../../editor/common/services/markerDe
 import { MarkerDecorationsService } from '../../editor/common/services/markerDecorationsService.js';
 import { ILanguageServerService } from '../../platform/language/common/languageServerService.js';
 import { INetworkDiagnosticsService } from '../../platform/networkDiagnostics/common/networkDiagnosticsService.js';
-import { ISnippetsService } from '../../workbench/contrib/snippets/browser/snippets.js';
 import { IMessageHistoryService } from '../../platform/messageHistory/common/messageHistory.js';
 import { GlobalExtensionEnablementService } from '../../platform/extensionManagement/common/extensionEnablementService.js';
 import { IGlobalExtensionEnablementService } from '../../platform/extensionManagement/common/extensionManagement.js';
@@ -385,7 +384,7 @@ import { ITerminalProcessService } from '../../platform/terminal/common/terminal
 import { ISessionEditorWorkingSetService } from '../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { restoreLegacyCodeBrowserEditors } from '../contrib/browserView/browser/sessionBrowserView.js';
 import { registerSideChatAction } from '../contrib/chat/browser/sideChatActions.js';
-import { installWorkbenchServiceContributions } from '../../workbench/browser/workbenchServiceContributions.js';
+import { installWorkbenchServiceContributions, WorkbenchServiceContributionPhase } from '../../workbench/browser/workbenchServiceContributions.js';
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
 import { PanelPart } from '../../workbench/browser/parts/panel/panelPart.js';
 import { disposableWindowTimeout } from '../../base/browser/scheduler.js';
@@ -638,11 +637,12 @@ export abstract class Workbench extends Disposable {
 		const themeService = this.registerHostServices(services, options, configurationService, enabledExtensions, ownerWindow);
 		const primary = this.registerPrimarySessionServices(services, options, configurationService);
 		const systemPolicies = hostServices.has(IPolicyService) ? hostServices.get(IPolicyService) : new NullPolicyService();
-		const { editorDeclarationsReady, extensionAssetsReady } = this.registerWorkspaceServices(services, options, themes, themeService, primary.files, loadStartupAssetsAfter);
+		const serviceContributionReady: Promise<void>[] = [];
+		const { editorDeclarationsReady, extensionAssetsReady } = this.registerWorkspaceServices(services, options, themes, themeService, primary.files, loadStartupAssetsAfter, serviceContributionReady);
 		const { languageDiagnosticsService, configurationReady } = this.registerProviderRouting(
 			services, options, configurationService, primary, systemPolicies, editorDeclarationsReady, extensionAssetsReady,
 		);
-		const serviceContributionReady = [configurationReady];
+		serviceContributionReady.push(configurationReady);
 		services.registerInstance(IArtifactIntegrationRegistry, this._register(new ArtifactIntegrationRegistry()));
 		services.registerInstance(IArtifactIntegrationService, this._register(services.createInstance(ArtifactIntegrationService)));
 		const sessionGitHub = this._register(services.createInstance(SessionsGitHubService));
@@ -833,6 +833,7 @@ export abstract class Workbench extends Disposable {
 		themeService: WorkbenchThemeService,
 		files: SessionFileService,
 		loadStartupAssetsAfter: Promise<void>,
+		serviceContributionReady: Promise<void>[],
 	): { editorDeclarationsReady: Promise<void>; extensionAssetsReady: Promise<void>; } {
 		const configurationService = services.get(IConfigurationService);
 		const fileService = services.get(IFileService);
@@ -868,7 +869,11 @@ export abstract class Workbench extends Disposable {
 			api: enabledExtensions, eventApi: options.api.events, languageService, languageConfigurationService: services.get(ILanguageConfigurationService), loadStartupAssetsAfter,
 		}));
 		services.registerInstance(IExtensionService, extensionService);
-		services.get(ISnippetsService);
+		installWorkbenchServiceContributions({
+			container: services,
+			register: value => this._register(value),
+			blockRestorationUntil: operation => { serviceContributionReady.push(operation); },
+		}, WorkbenchServiceContributionPhase.BeforeExtensionActivation);
 		const extensionAssetsReady = extensionService.start();
 		void extensionAssetsReady.catch(error => this.logService.error('extensions', 'Declarative extension activation failed', error));
 		const textModels = this._register(getBrowserTextModelService(getBrowserTextResourceStore(textFiles), services, {

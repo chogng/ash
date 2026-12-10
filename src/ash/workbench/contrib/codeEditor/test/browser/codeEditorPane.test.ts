@@ -313,7 +313,7 @@ test('open code editor applies live view settings and actions without replacing 
 	assert.equal(control.getOption(EditorOption.minimap).enabled, true);
 });
 
-test('font, wrapping and format-on-type settings follow resource language without replacing the control', async () => {
+test('font, wrapping, Tab completion and format-on-type settings follow resource language without replacing the control', async () => {
 	const dom = createTestDom('<!doctype html><body><main></main></body>');
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	using closeWindow = toDisposable(() => dom.window.close());
@@ -321,7 +321,27 @@ test('font, wrapping and format-on-type settings follow resource language withou
 	using models = uriIdentityServices.createInstance(BrowserTextModelService, resourceStore, {});
 	using parentServices = paneServices(models);
 	using services = parentServices.createChild();
-	using configuration = new WorkbenchConfigurationService({ source: '{ "editor.fontSize": 17, "[plaintext]": { "editor.fontSize": 23, "editor.fontFamily": "Arial", "editor.wordWrap": "bounded", "editor.wordWrapColumn": 36, "editor.minimap.maxColumn": 20, "editor.formatOnType": true }, "[settings-font-other]": { "editor.fontSize": 29, "editor.minimap.maxColumn": 60, "editor.wordWrap": "off", "editor.formatOnType": false } }' });
+	using configuration = new WorkbenchConfigurationService({
+		source: JSON.stringify({
+			'editor.fontSize': 17,
+			'[plaintext]': {
+				'editor.fontSize': 23,
+				'editor.fontFamily': 'Arial',
+				'editor.wordWrap': 'bounded',
+				'editor.wordWrapColumn': 36,
+				'editor.minimap.maxColumn': 20,
+				'editor.formatOnType': true,
+				'editor.tabCompletion': 'onlySnippets',
+			},
+			'[settings-font-other]': {
+				'editor.fontSize': 29,
+				'editor.minimap.maxColumn': 60,
+				'editor.wordWrap': 'off',
+				'editor.formatOnType': false,
+				'editor.tabCompletion': 'off',
+			},
+		})
+	});
 	services.registerInstance(IConfigurationService, configuration);
 	using language = services.get(ILanguageService).registerLanguage({ id: 'settings-font-other' });
 	using pane = createPane(services, resourceStore, {});
@@ -334,6 +354,7 @@ test('font, wrapping and format-on-type settings follow resource language withou
 	assert.equal(control.getOption(EditorOption.wordWrapColumn), 36);
 	assert.equal(control.getOption(EditorOption.minimap).maxColumn, 20);
 	assert.equal(control.getOption(EditorOption.formatOnType), true);
+	assert.equal(control.getOption(EditorOption.tabCompletion), 'onlySnippets');
 	await configuration.updateValue('editor.fontSize', 26, { overrideIdentifier: 'plaintext' }, ConfigurationTarget.USER_LOCAL);
 	await configuration.updateValue('editor.wordWrap', 'on', { overrideIdentifier: 'plaintext' }, ConfigurationTarget.USER_LOCAL);
 	assert.equal(control.getOption(EditorOption.wordWrap), 'on');
@@ -344,16 +365,22 @@ test('font, wrapping and format-on-type settings follow resource language withou
 	assert.equal(control.getOption(EditorOption.minimap).maxColumn, 60);
 	assert.equal(control.getOption(EditorOption.fontSize), 29);
 	assert.equal(control.getOption(EditorOption.formatOnType), false);
+	assert.equal(control.getOption(EditorOption.tabCompletion), 'off');
 	assert.equal(control.getOption(EditorOption.wordWrap), 'off');
 	await configuration.updateValue('editor.fontSize', 28, { overrideIdentifier: 'plaintext' }, ConfigurationTarget.USER_LOCAL);
 	assert.equal(control.getOption(EditorOption.fontSize), 29, 'an unrelated language cannot update this control');
 	await configuration.updateValue('editor.wordWrapColumn', 48, { overrideIdentifier: 'plaintext' }, ConfigurationTarget.USER_LOCAL);
+	await configuration.updateValue('editor.tabCompletion', 'on', { overrideIdentifier: 'plaintext' }, ConfigurationTarget.USER_LOCAL);
 	assert.equal(control.getOption(EditorOption.wordWrap), 'off');
+	assert.equal(control.getOption(EditorOption.tabCompletion), 'off');
 	control.getModel()!.setLanguage('plaintext');
 	assert.equal(control.getOption(EditorOption.fontSize), 28);
 	assert.equal(control.getOption(EditorOption.wordWrap), 'on');
 	assert.equal(control.getOption(EditorOption.wordWrapColumn), 48);
 	assert.equal(control.getOption(EditorOption.formatOnType), true);
+	assert.equal(control.getOption(EditorOption.tabCompletion), 'on');
+	await configuration.updateValue('editor.tabCompletion', 'onlySnippets', { overrideIdentifier: 'plaintext' }, ConfigurationTarget.USER_LOCAL);
+	assert.equal(control.getOption(EditorOption.tabCompletion), 'onlySnippets');
 	await configuration.updateValue('editor.formatOnType', false, { overrideIdentifier: 'plaintext' }, ConfigurationTarget.USER_LOCAL);
 	assert.equal(control.getOption(EditorOption.formatOnType), false);
 	assert.equal(pane.getControl(), control);

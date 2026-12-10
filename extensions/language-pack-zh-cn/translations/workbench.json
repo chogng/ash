@@ -650,6 +650,7 @@
     "files.createWorkspaceFile": "在工作区中新建文件...",
     "files.newUntitledShortTitle": "新建文件",
     "workbench.newFileFromTemplate": "从模板新建文件",
+    "workbench.newFileFromTemplate.placeholder": "选择文件模板",
     "workbench.openFolder": "打开文件夹...",
     "workbench.toggleDeveloperTools": "开发者：切换开发者工具",
     "workbench.closeWindow": "关闭窗口",

@@ -1,5 +1,5 @@
 import { AdapterManager } from '../../../debug/browser/debugAdapterManager.js';
-import '../../../../../editor/test/browser/testEditorDom.js';
+import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'mocha';
@@ -9,20 +9,23 @@ import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { Selection } from '../../../../../editor/common/core/selection.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
-import { LanguageCompletionTriggerKind } from '../../../../../editor/common/languages.js';
+import { LanguageCompletionItemKind, LanguageCompletionTriggerKind } from '../../../../../editor/common/languages.js';
+import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { LanguageService } from '../../../../../editor/common/services/languageService.js';
 import { TestLanguageFeaturesService } from '../../../../../editor/test/common/testLanguageFeaturesService.js';
 import { LanguageCompletionService } from '../../../../../editor/contrib/suggest/browser/suggest.js';
 import { SuggestModel } from '../../../../../editor/contrib/suggest/browser/suggestModel.js';
 import { SnippetController2 } from '../../../../../editor/contrib/snippet/browser/snippetController2.js';
+import { SuggestController } from '../../../../../editor/contrib/suggest/browser/suggestController.js';
 import { EditorContributionInstantiation } from '../../../../../editor/browser/editorExtensions.js';
+import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { createTestCodeEditor } from '../../../../../editor/test/browser/testCodeEditor.js';
 import type { ExtensionCatalog, ExtensionDescriptor, ExtensionResourceRequest } from '../../../../../platform/extensions/common/extensionApi.js';
 import { ExtensionResourceLoaderService } from '../../../../../platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
-import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
-import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { StandaloneCodeEditorService } from '../../../../../editor/standalone/browser/standaloneCodeEditorService.js';
+import { installWorkbenchServiceContributions, WorkbenchServiceContributionPhase } from '../../../../browser/workbenchServiceContributions.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 import { AppServerExtensionService } from '../../../../services/extensions/browser/appServerExtensionService.js';
 import { IExtensionService } from '../../../../services/extensions/common/extensionService.js';
@@ -68,6 +71,118 @@ test('extension snippets reach completion acceptance, placeholder navigation and
 	assert.equal(model.getText(), 'first line\n  lo');
 	assert.deepEqual(editor.getSelection(), new Selection(2, 5, 2, 5));
 });
+
+test('onlySnippets expands a full prefix through Tab, navigates placeholders and undoes once', async () => {
+	using fixture = createFixture({ Log: { prefix: 'log', body: 'console.${1:method}(${2:value})$0' } });
+	await fixture.extensions.start();
+	using model = new TextModel('  log', { languageId: 'typescript' });
+	using editor = createTabEditor(fixture.services, model);
+	editor.setPosition(new Position(1, 6));
+
+	assert.equal(pressTab(editor).defaultPrevented, true);
+	assert.equal(model.getText(), '  console.method(value)');
+	assert.deepEqual(editor.getSelection(), new Selection(1, 11, 1, 17));
+	assert.equal(pressTab(editor).defaultPrevented, true);
+	assert.deepEqual(editor.getSelection(), new Selection(1, 18, 1, 23));
+	assert.equal(pressTab(editor, { shiftKey: true }).defaultPrevented, true);
+	assert.deepEqual(editor.getSelection(), new Selection(1, 11, 1, 17));
+	model.undo();
+	assert.equal(model.getText(), '  log');
+	assert.deepEqual(editor.getSelection(), new Selection(1, 6, 1, 6));
+});
+
+test('onlySnippets preserves indentation, Tab focus mode, and the off setting', async () => {
+	using fixture = createFixture({ Log: { prefix: 'log', body: 'logger($1)$0' } });
+	await fixture.extensions.start();
+	for (const { text, tabCompletion, tabFocusMode } of [
+		{ text: 'lo', tabCompletion: 'onlySnippets', tabFocusMode: false },
+		{ text: 'catalog', tabCompletion: 'onlySnippets', tabFocusMode: false },
+		{ text: 'log', tabCompletion: 'off', tabFocusMode: false },
+		{ text: 'log', tabCompletion: 'on', tabFocusMode: false },
+		{ text: 'log', tabCompletion: 'onlySnippets', tabFocusMode: true },
+	] as const) {
+		using model = new TextModel(text, { languageId: 'typescript', insertSpaces: false });
+		using editor = createTabEditor(fixture.services, model);
+		editor.updateOptions({ tabCompletion, tabFocusMode });
+		editor.setPosition(new Position(1, text.length + 1));
+		assert.equal(pressTab(editor).defaultPrevented, !tabFocusMode);
+		assert.equal(model.getText(), tabFocusMode ? text : text + '\t');
+	}
+});
+
+test('onlySnippets yields to an existing suggestion and can replace an exact selected prefix', async () => {
+	using fixture = createFixture({ Log: { prefix: 'log', body: 'selected(${TM_SELECTED_TEXT})$0' } });
+	await fixture.extensions.start();
+	using model = new TextModel('log', { languageId: 'typescript' });
+	using editor = createTabEditor(fixture.services, model);
+	editor.setPosition(new Position(1, 4));
+	using preferred = fixture.features.completionProvider.register({
+		id: 'test.preferred',
+		languageIds: ['typescript'],
+		provideCompletions: () => ({
+			items: [{ id: 'generic', label: 'generic', kind: LanguageCompletionItemKind.Keyword, insertText: 'generic', range: new Range(1, 1, 1, 4), preselect: true }],
+			isIncomplete: false,
+		}),
+	});
+	using completion = new LanguageCompletionService(model, fixture.features.completionProvider);
+	using session = new SuggestModel(completion.results, editor);
+	using suggest = fixture.services.createInstance(SuggestController, editor, editor.view.controller, completion, session, {});
+	await completion.request('typescript', editor.getPosition()!, invoke);
+	assert.equal(suggest.widget.visible, true);
+	assert.equal(pressTab(editor).defaultPrevented, true);
+	assert.equal(model.getText(), 'generic');
+
+	model.undo();
+	editor.setSelection(new Selection(1, 1, 1, 4));
+	assert.equal(pressTab(editor).defaultPrevented, true);
+	assert.equal(model.getText(), 'selected(log)');
+});
+
+test('Tab reads the last committed snippet generation and releases its editor listener with the contribution', async () => {
+	using fixture = createFixture({ Log: { prefix: 'log', body: 'old()' } });
+	await fixture.extensions.start();
+	using model = new TextModel('log', { languageId: 'typescript', insertSpaces: false });
+	using editor = createTabEditor(fixture.services, model);
+	editor.setPosition(new Position(1, 4));
+	fixture.replace({ Log: { prefix: 'log', body: false } });
+	await assert.rejects(fixture.extensions.reload(), /body/u);
+	pressTab(editor);
+	assert.equal(model.getText(), 'old()');
+
+	model.undo();
+	fixture.replace({ Log: { prefix: 'log', body: 'updated()' } });
+	await fixture.extensions.reload();
+	pressTab(editor);
+	assert.equal(model.getText(), 'updated()');
+
+	model.undo();
+	fixture.contributions.dispose();
+	pressTab(editor);
+	assert.equal(model.getText(), 'log\t');
+});
+
+function createTabEditor(services: InstantiationService, model: TextModel) {
+	const container = document.body.appendChild(document.createElement('div'));
+	const editor = createTestCodeEditor({
+		container,
+		model,
+		tabCompletion: 'onlySnippets',
+		instantiationService: services,
+		contributions: [{ id: SnippetController2.ID, ctor: SnippetController2, instantiation: EditorContributionInstantiation.Eager }],
+	});
+	editor.onDidDispose(() => container.remove());
+	editor.view.layout({ width: 400, height: 100 });
+	editor.focus();
+	return editor;
+}
+
+function pressTab(editor: ReturnType<typeof createTabEditor>, options: KeyboardEventInit = {}): KeyboardEvent {
+	const event = new browserEnvironment.window.KeyboardEvent('keydown', {
+		key: 'Tab', bubbles: true, cancelable: true, ...options,
+	}) as unknown as KeyboardEvent;
+	editor.view.controller.element.dispatchEvent(event);
+	return event;
+}
 
 test('punctuated snippets rank the exact case first in either registration order', async () => {
 	for (const prefixes of [['\\A', '\\a'], ['\\a', '\\A']]) {
@@ -243,12 +358,21 @@ test('extension disposal clears the snippet owner and contribution disposal remo
 });
 
 test('production creation rejects missing required services and duplicate snippet owners', () => {
+	using resources = new DisposableStore();
 	using services = new InstantiationService();
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === ISnippetsService)![1];
-	assert.throws(() => services.createInstance(descriptor), /Unknown service/);
+	assert.throws(() => installSnippetOwner(services, resources), /missing or cyclic dependencies.*snippetService/u);
 	using fixture = createFixture({});
-	assert.throws(() => fixture.services.createInstance(descriptor), /already registered/);
+	assert.throws(() => fixture.services.createInstance(SnippetsService), /already registered/);
 });
+
+function installSnippetOwner(services: InstantiationService, resources: DisposableStore): ISnippetsService {
+	installWorkbenchServiceContributions({
+		container: services,
+		register: value => resources.add(value),
+		blockRestorationUntil: () => undefined,
+	}, WorkbenchServiceContributionPhase.BeforeExtensionActivation);
+	return services.get(ISnippetsService);
+}
 
 function createFixture(initial: Record<string, unknown>, duplicateResource = false, configurationProperties?: () => Record<string, unknown>, startCompletionProvider = true) {
 	const resources = new DisposableStore();
@@ -281,9 +405,9 @@ function createFixture(initial: Record<string, unknown>, duplicateResource = fal
 	}, createEmptyTestLanguagePacks(), resources.add(new AdapterManager())));
 	services.registerInstance(IExtensionService, extensions);
 	services.registerInstance(ILanguageFeaturesService, features);
-	const registration = getSingletonServiceDescriptors().find(([id]) => id === ISnippetsService)![1];
-	services.registerCollection(new ServiceCollection([ISnippetsService, registration]));
-	const snippets = services.get(ISnippetsService);
+	services.registerInstance(ICodeEditorService, resources.add(new StandaloneCodeEditorService()));
+	services.registerInstance(ILanguageService, languages);
+	const snippets = installSnippetOwner(services, resources);
 	const contributions = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.snippets']));
 	if (startCompletionProvider) contributions.advance(WorkbenchPhase.BlockStartup);
 	return {
@@ -297,8 +421,8 @@ function createFixture(initial: Record<string, unknown>, duplicateResource = fal
 		replaceOwner(): ISnippetsService {
 			(snippets as SnippetsService).dispose();
 			contributions.dispose();
-			const scope = resources.add(services.createChild(new ServiceCollection([ISnippetsService, registration])));
-			const replacement = scope.get(ISnippetsService);
+			const scope = resources.add(services.createChild());
+			const replacement = installSnippetOwner(scope, resources);
 			const host = resources.add(WorkbenchContributionsRegistry.createHost(scope, error => { throw error; }, ['workbench.contrib.snippets']));
 			host.advance(WorkbenchPhase.BlockStartup);
 			return replacement;

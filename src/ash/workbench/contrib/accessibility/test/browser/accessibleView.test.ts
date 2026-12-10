@@ -203,6 +203,7 @@ test('editor help reads the editor state and its focus hint respects verbosity a
 	using fixture = new AccessibleViewFixture();
 	using focused = new Emitter<void>();
 	let readOnly = true;
+	let tabFocus = true;
 	let restored = 0;
 	const editor = {
 		getId: () => 'test.editor',
@@ -212,7 +213,12 @@ test('editor help reads the editor state and its focus hint respects verbosity a
 		hasWidgetFocus: () => false,
 		onDidFocusEditorText: focused.event,
 		onDidFocusEditorWidget: Event.None,
-		getOption: (option: EditorOption) => option === EditorOption.readOnly ? readOnly : option === EditorOption.tabFocusMode,
+		getOption: (option: EditorOption) => {
+			if (option === EditorOption.readOnly) return readOnly;
+			if (option === EditorOption.tabFocusMode) return tabFocus;
+			if (option === EditorOption.tabCompletion) return 'onlySnippets';
+			return undefined;
+		},
 		focus: () => { restored++; },
 	} as unknown as ICodeEditor;
 	fixture.codeEditors.addCodeEditor(editor);
@@ -235,8 +241,18 @@ test('editor help reads the editor state and its focus hint respects verbosity a
 	await Promise.resolve();
 	assert.equal(restored, 1);
 	readOnly = false;
+	tabFocus = false;
 	await fixture.commands.executeCommand(AccessibilityCommandId.OpenAccessibilityHelp);
-	assert.match(fixture.browser.window.document.querySelector('textarea')!.value, /editable text editor/u);
+	assert.match(fixture.browser.window.document.querySelector('textarea')!.value, /editable text editor[\s\S]*Tab expands a matching snippet prefix/u);
+	fixture.browser.window.document.querySelector('dialog')!.close();
+	await Promise.resolve();
+	initializeTestLocalization('zh-CN');
+	try {
+		await fixture.commands.executeCommand(AccessibilityCommandId.OpenAccessibilityHelp);
+		assert.match(fixture.browser.window.document.querySelector('textarea')!.value, /Tab 展开匹配的代码片段前缀/u);
+	} finally {
+		resetNlsResolver();
+	}
 	await fixture.commands.executeCommand(AccessibilityCommandId.DisableVerbosityHint);
 	focused.fire();
 	assert.equal(messages.length, 1);

@@ -252,7 +252,6 @@ import { TextFileService } from '../services/textfile/browser/textFileService.js
 import { Event } from '../../base/common/event.js';
 import { AppServerExtensionService, type AppServerExtensionServiceOptions } from '../services/extensions/browser/appServerExtensionService.js';
 import { IExtensionService } from '../services/extensions/common/extensionService.js';
-import { ISnippetsService } from '../contrib/snippets/browser/snippets.js';
 import { AppServerRemoteAgentService } from '../services/remote/browser/appServerRemoteAgentService.js';
 import { IAppServerRemoteAgentService } from '../services/remote/common/appServerRemoteAgentService.js';
 import { ILanguageFeaturesService } from '../../editor/common/services/languageFeatures.js';
@@ -330,7 +329,7 @@ import type { StartupEditorRestoration, StartupEditorViewState } from '../servic
 import { IUriIdentityService } from '../../platform/uriIdentity/common/uriIdentity.js';
 import { TextEditorSelectionSource } from '../../platform/editor/common/editor.js';
 import { IEditorGroupsService, type IEditorGroupsContainer } from '../services/editor/common/editorGroupsService.js';
-import { installWorkbenchServiceContributions } from './workbenchServiceContributions.js';
+import { installWorkbenchServiceContributions, WorkbenchServiceContributionPhase } from './workbenchServiceContributions.js';
 import { setHoverDelegate } from '../../base/browser/ui/hover/hoverDelegate.js';
 import { IMenuService } from '../../platform/actions/common/actions.js';
 import { MenuService } from '../../platform/actions/common/menuService.js';
@@ -919,7 +918,13 @@ export class Workbench extends Disposable {
 			replaceTreeSitterGrammars: grammars => treeSitterLibrary.replaceExtensionGrammars(grammars),
 		} satisfies AppServerExtensionServiceOptions));
 		services.registerInstance(IExtensionService, extensionService);
-		services.get(ISnippetsService);
+		const serviceContributionReady: Promise<void>[] = [];
+		const serviceContributionContext = {
+			container: services,
+			register: <T extends IDisposable>(value: T) => this._register(value),
+			blockRestorationUntil: (operation: Promise<void>) => { serviceContributionReady.push(operation); },
+		};
+		installWorkbenchServiceContributions(serviceContributionContext, WorkbenchServiceContributionPhase.BeforeExtensionActivation);
 		const extensionReady = extensionService.start();
 		const editorDeclarationsReady = extensionService.whenEditorContributionsReady();
 		void extensionReady.catch(error => logService.error('extensions', 'Declarative extension activation failed', error));
@@ -1046,7 +1051,6 @@ export class Workbench extends Disposable {
 		services.get(IDefaultLogLevelsService);
 		const systemOutputService = this._register(new SystemOutputService(outputService, api.appServer, logService, services.get(ILoggerService).files));
 		this._register(logService.registerSink(systemOutputService, true));
-		const serviceContributionReady: Promise<void>[] = [];
 		services.registerInstance(IAccessibleViewInformationService, this._register(new AccessibleViewInformationService(storage)));
 		services.registerInstance(IUserThemeService, userThemeService ?? UnavailableUserThemeService);
 		services.registerInstance(IResourceIconRenderer, themeService);
@@ -1558,7 +1562,7 @@ export class Workbench extends Disposable {
 		if (api.appServer.isAvailable) services.get(ILanguageServerStatusService);
 		this._register(services.createInstance(ViewDragAndDropController, workbenchRoot));
 		// Extension adapters require the completed editor and view service graph.
-		installWorkbenchServiceContributions({ container: services, register: value => this._register(value), blockRestorationUntil: operation => serviceContributionReady.push(operation) });
+		installWorkbenchServiceContributions(serviceContributionContext);
 		performance.mark('ash.workbench.services-ready');
 		const deferredPaneLocations = new Map<WorkbenchPartId, ViewContainerLocation>();
 		this._register(layout.onDidChangePartVisibility(({ partId, visible }) => {
