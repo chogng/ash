@@ -442,7 +442,7 @@ suite('Registered Chat reference attachments', () => {
 		using tools = services.createInstance(ToolSetOrToolItemAttachmentWidget, { ...attachment, kind: 'toolSelection', resource: undefined }, { supportsDeletion: true, shouldFocusClearButton: false }, container);
 		for (const widget of [folder, prompt, tools]) widget.element.querySelector('button')!.click();
 		await new Promise<void>(resolve => setTimeout(resolve, 0));
-		assert.deepEqual(calls, [['revealInExplorer', directory], [instruction, { fromUserGesture: true, openExternal: false }], ['workbench.action.openSettings', { section: 'tools' }]]);
+		assert.deepEqual(calls, [['revealInExplorer', directory], [instruction, { fromUserGesture: true, openExternal: false }], ['workbench.action.chat.showToolCatalog']]);
 	});
 
 	test('source-less default controls emit an open intent and missing instruction sources remain removable', async () => {

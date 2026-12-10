@@ -1,3 +1,6 @@
+import '../../contrib/preferences/browser/archivedChatsSettings.contribution.js';
+import '../../contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
+import '../../contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
 import { IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
 import '../../../workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
@@ -95,7 +98,7 @@ import { ILocaleService, LocalizationConfiguration } from '../../../workbench/se
 import { createEmptyTestLanguagePacks, createTestLocaleService } from '../../../workbench/services/localization/test/common/localizationTestUtils.js';
 import { localize } from '../../../nls.js';
 import { ILocalizationService } from '../../../workbench/services/localization/common/localizationService.js';
-import { IChatListCatalog } from '../../contrib/chat/browser/chatListModel.js';
+import { IChatListCatalog, type ArchivedCatalogConversation } from '../../contrib/chat/browser/chatListModel.js';
 import type { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import type { IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
 import type { IChatService } from '../../../workbench/services/chat/common/chatService.js';
@@ -175,7 +178,7 @@ test('Sessions modified filtering excludes window defaults, fixed values and lan
 	assert.deepEqual(tree.visibleItems.map(item => item.id), []);
 });
 
-test('Sessions preferences reuses Workbench owners and preserves navigation, search, models and localization', async () => {
+test('Sessions preferences keeps registered settings separate from localized management views', async () => {
 	const unexpectedErrors: unknown[] = [];
 	const previousErrorHandler = errorHandler.getUnexpectedErrorHandler();
 	errorHandler.setUnexpectedErrorHandler(error => unexpectedErrors.push(error));
@@ -199,7 +202,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await import('../../browser/activityBarAccessibility.js');
 	await import('../../contrib/artifact/browser/artifactCanvasEditor.contribution.js');
 	await import('../../../workbench/contrib/preferences/browser/preferencesActions.js');
-	const [{ SessionsPreferences }, { testConfigurationService }, { ContextKeyService, IContextKeyService }] = await Promise.all([
+	const [{ SessionsPreferences, ISessionsPreferences }, { testConfigurationService }, { ContextKeyService, IContextKeyService }] = await Promise.all([
 		import('../../contrib/preferences/browser/sessionsPreferences.js'),
 		import('../../../workbench/services/configuration/test/common/testServices.js'),
 		import('../../../platform/contextkey/browser/contextKeyService.js'),
@@ -441,7 +444,28 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		{ sessionId: 'archived-code', title: 'Archived Code fixture', kind: 'code', status: 'archived' },
 	];
 	const restored: string[] = [];
-	services.registerInstance(IChatListCatalog, { sources: [], attach: () => toDisposable(() => { }) });
+	const archiveScope = observableValue<string | undefined>('archive fixture scope', undefined);
+	const archivedPage = new DeferredPromise<{ entries: readonly ArchivedCatalogConversation[]; }>();
+	let pagingSignal: AbortSignal | undefined;
+	const archiveEntry = (id: string): ArchivedCatalogConversation => ({
+		id, title: id,
+		restore: async () => assert.fail('Unexpected external archive restore'),
+		remove: async () => assert.fail('Unexpected external archive deletion'),
+	});
+	services.registerInstance(IChatListCatalog, {
+		sources: [{
+			snapshot: constObservable({ entries: [] }),
+			archives: {
+				scope: archiveScope,
+				read: async (scope, offset, signal) => {
+					if (!offset) return { entries: [archiveEntry(scope)], nextOffset: scope === 'First account archive' ? 1 : undefined };
+					pagingSignal = signal;
+					return archivedPage.p;
+				},
+			},
+		}],
+		attach: () => toDisposable(() => { }),
+	});
 	services.registerInstance(ISessionsManagementService, {
 		onDidChange: Event.None, sessions: archived, initialize: async () => { },
 		restoreSession: async (id: string) => {
@@ -461,13 +485,12 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), webviewExternalEndpoint: '' });
 	let storageReads = 0;
 	let cacheCleanups = 0;
-	let archivedWorktrees = ['clean', 'dirty', 'replaced', 'unselected'].map(id => ({
+	const archivedWorktrees = ['archived-checkout'].map(id => ({
 		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
 	}));
 	let worktreeRevision = 1;
 	let worktreePreferences: WorktreePreferences = { root: null, fetchBeforeCreate: false, autoCleanupEnabled: true, keepCount: 15, confirmDelete: true };
 	let rejectRootChange = false;
-	const cleanupRequests: string[] = [];
 	const storageOverview = observableValue<ProfileStorageOverview | undefined>('device storage', undefined);
 	const measureStorage = async (): Promise<ProfileStorageOverview> => {
 		storageReads++;
@@ -497,15 +520,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 			worktreeRevision++;
 			worktreePreferences = preferences;
 		},
-		cleanWorktree: async worktree => {
-			cleanupRequests.push(worktree.threadId);
-			if (worktree.threadId === 'dirty' && cleanupRequests.length === 2) throw new Error('Uncommitted changes');
-			if (worktree.threadId === 'replaced') {
-				archivedWorktrees = archivedWorktrees.map(value => value.threadId === 'replaced' ? { ...value, revision: 2 } : value);
-				throw new Error('Revision changed');
-			}
-			archivedWorktrees = archivedWorktrees.filter(value => value.threadId !== worktree.threadId);
-		},
+		cleanWorktree: async () => assert.fail('Settings does not clean up worktrees'),
 	});
 	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => localize({ bundle, key }, fallback) });
 	const languagePacks = createEmptyTestLanguagePacks();
@@ -533,7 +548,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	});
 	const memoryNavigation = new MemorySettingsNavigation();
 	services.registerInstance(IMemorySettingsNavigation, memoryNavigation);
-	using memoriesCommand = CommandsRegistry.register(OPEN_MEMORIES_COMMAND_ID, () => memoryNavigation.open(services.get(IPreferencesService)));
+	using memoriesCommand = CommandsRegistry.register(OPEN_MEMORIES_COMMAND_ID, () => memoryNavigation.open(services.get(ICommandService)));
 	const unusedMemoryOperation = async (): Promise<never> => { throw new Error('Unexpected memory operation'); };
 	services.registerInstance(IMemoriesService, {
 		onDidChange: Event.None,
@@ -606,12 +621,13 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		editorRevealing = false;
 		editorReveals++;
 	}, async () => { });
+	services.registerInstance(ISessionsPreferences, preferences);
 	using view = new MutableDisposable();
 	const toolbar = window.document.createElement('div');
 	window.document.body.append(toolbar);
 	using viewHost = autorun(reader => {
 		const descriptor = views.activeCustomView.read(reader);
-		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body, toolbar) : undefined;
+		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body, toolbar, descriptor.id === 'management') : undefined;
 		if (descriptor?.editorInput) preferences.focus();
 	});
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
@@ -646,12 +662,12 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await configuration.updateValue('accessibility.verbosity.designCanvas', false);
 	const categoryButton = (id: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-category-id="${id}"]`)!;
 	assert.equal(categoryButton('worktree'), null, 'unsupported worktree management is not offered as an empty page');
-	assert.ok(categoryButton('archived-chats'));
+	assert.equal(categoryButton('archived-chats'), null);
 	assert.equal(categoryButton('projects'), null);
 	assert.equal(categoryButton('keyboard-shortcuts'), null);
-	assert.ok(categoryButton('storage'));
+	assert.equal(categoryButton('storage'), null);
 	assert.equal(categoryButton('tab'), null);
-	for (const id of ['execution-trace', 'appearance', 'browser', 'code-intelligence', 'environment', 'desktop-app', 'account', 'design', 'dictation', 'general']) {
+	for (const id of ['appearance', 'desktop-app', 'design', 'dictation', 'general']) {
 		await preferences.open({ section: id });
 		assert.equal(categoryButton(id).getAttribute('aria-current'), 'page', `reopening navigates to ${id}`);
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
@@ -680,10 +696,10 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await preferences.open({ section: 'dictation' });
 	assert.equal(categoryButton('dictation').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('dictation').textContent, 'Voice');
-	assert.ok(window.document.querySelector('.ash-local-transcription-model-controls'), 'dictation deep links open the Voice page');
+	assert.equal(window.document.querySelector('.ash-local-transcription-model-controls'), null);
 	await preferences.open({ section: 'unavailable' });
 	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
-	await preferences.open({ section: 'hooks' });
+	await preferences.openManagement('hooks');
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Coding');
 	assert.equal(categoryButton('hooks').querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'hook');
@@ -692,7 +708,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.match(window.document.querySelector('[data-hook-event="preToolUse"]')?.textContent ?? '', /user:hook:fixture/u);
 	assert.deepEqual([...window.document.querySelectorAll('.ash-hooks-header [role="tab"]')].map(tab => tab.textContent),
 		['Global', 'First Code project', 'Second Code project']);
-	await preferences.open({ section: 'git' });
+	await preferences.openManagement('git');
 	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
 	const instructionField = (label: string) => {
 		const field = window.document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
@@ -722,7 +738,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), savedPullRequest);
 	await preferences.close();
 	assert.equal(settingsPage(), null);
-	await preferences.open({ section: 'git' });
+	await preferences.openManagement('git');
 	const commitInstructions = instructionField('Commit instructions');
 	const pullRequestInstructions = instructionField('Pull request instructions');
 	const validationMessage = (field: HTMLTextAreaElement) => {
@@ -748,6 +764,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(commitInstructions.hasAttribute('aria-invalid'), false);
 	assert.equal(pullRequestInstructions.hasAttribute('aria-invalid'), false);
 	assert.deepEqual(modelWrites, [{ commitMessageInstructions: savedCommit }, { commitMessageInstructions: commitDraft }]);
+	await preferences.open({ section: 'general' });
 	const settingsSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input')!;
 	settingsSearch.value = 'compact';
 	settingsSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
@@ -758,9 +775,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.ok(settingsPage(), 'clearing a search keeps the page open');
 	categoryButton('general').focus();
 	categoryButton('general').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
-	assert.equal(window.document.activeElement, categoryButton('environment'));
-	assert.equal(categoryButton('environment').getAttribute('aria-current'), 'page');
-	categoryButton('environment').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+	assert.ok(window.document.activeElement?.hasAttribute('data-settings-category-id'));
+	window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 	assert.equal(window.document.activeElement, categoryButton('general'));
 	await preferences.open({ section: 'general' });
 	const openCopyMenu = (category = 'Design', copyLabel = 'Copy Setting as JSON') => {
@@ -791,7 +807,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(cancelledMenu.menu.isConnected, false);
 	assert.equal(window.document.activeElement, cancelledMenu.control);
 	assert.equal([...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Tools'), false);
-	await preferences.open({ section: 'chat-usage' });
+	await preferences.openManagement('chat-usage');
 	assert.equal(categoryButton('account').getAttribute('aria-current'), 'page', 'old Usage links open Account');
 	assert.equal([...window.document.querySelectorAll('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Usage' || button.textContent === 'Customize'), false);
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -889,11 +905,9 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	accountState = initialAccounts;
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	await preferences.open({ query: 'usage' });
-	assert.equal(window.document.querySelectorAll('[data-settings-item-id^="sessions.account."]').length, 4, 'usage search discovers each account’s quota');
-	await preferences.open({ section: 'models' });
-	assert.equal(window.document.querySelector('.ash-models-settings-subscription-row'), null);
-	assert.equal(window.document.querySelector('[data-settings-group-id="models.subscriptions"]'), null);
+	await preferences.open({ section: 'design' });
+	assert.equal(categoryButton('models'), null);
+	assert.equal(window.document.querySelector('[data-settings-item-id^="sessions.account."]'), null);
 	const designButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === 'Design');
 	assert.ok(designButton);
 	designButton.click();
@@ -911,48 +925,13 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await pointerSaved;
 	assert.equal(configuration.getValue('sessions.design.usePointerCursor'), false);
 	assert.ok(window.document.querySelector('[data-configuration-key="accessibility.verbosity.designCanvas"]'));
-	const modelsButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent?.includes('Models'));
-	assert.ok(modelsButton);
-	modelsButton.click();
-	assert.equal(window.document.querySelector('.ash-local-transcription-model-controls'), null);
-	await Promise.resolve();
-	const voiceButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === 'Voice');
-	assert.ok(voiceButton);
-	voiceButton.click();
-	assert.equal(window.document.querySelector('[data-configuration-key="dictation.model"]'), null);
-	assert.ok(window.document.querySelector('[role="group"][aria-label="Local dictation models"]'));
+	await preferences.openManagement('dictation');
 	assert.ok(window.document.querySelector('.ash-local-transcription-model-controls'));
-	assert.equal(window.document.querySelector('[data-configuration-key="dictation.cloudProvider"]'), null);
 	await configuration.updateValue('dictation.backend', 'cloud');
 	assert.ok(window.document.querySelector('[data-configuration-key="dictation.cloudProvider"]'));
 	assert.equal(window.document.querySelector('.ash-local-transcription-model-controls'), null);
-	modelsButton.click();
-	await new Promise<void>(resolve => setImmediate(resolve));
-	const apiInput = window.document.querySelector<HTMLInputElement>('.ash-models-settings-api-row input[type="password"]');
-	assert.ok(apiInput);
-	assert.equal(window.document.querySelector('.ash-models-settings-api-row button'), null);
-	apiInput.value = 'test-secret';
-	apiInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-	apiInput.dispatchEvent(new window.Event('blur'));
-	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.deepEqual(savedKeys, ['test-secret']);
-	assert.equal(apiInput.value, '••••••••');
-	assert.equal(window.document.body.textContent?.includes('test-secret'), false);
-	apiInput.value = '';
-	apiInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-	apiInput.dispatchEvent(new window.Event('blur'));
-	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.deepEqual(removedKeys, ['openai']);
-	const modelSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]');
-	assert.ok(modelSearch);
-	await preferences.open({ section: 'models', query: '', sectionQuery: '@provider:openai @capability:vision', focusSearch: true });
-	const scopedSearch = window.document.querySelector<HTMLInputElement>('.ash-chat-models-catalog [role="combobox"]')!;
-	assert.equal(scopedSearch.value, '@provider:openai @capability:vision');
-	assert.equal(modelSearch.value, '');
-	assert.equal(window.document.activeElement, scopedSearch);
-	await preferences.open({ section: 'models', query: '', sectionQuery: '', focusSearch: false });
-	assert.equal(window.document.activeElement, scopedSearch);
-	await assert.rejects(preferences.open({ section: 'general', sectionQuery: 'unsupported' }), /does not provide its own search/);
+	await preferences.open({ section: 'design' });
+	const modelSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]')!;
 
 	await commands.executeCommand('workbench.action.openSettings', 'accessibility.verbosity.designCanvas');
 	assert.equal(window.document.querySelector('.ash-sessions-settings-search input[type="search"]'), modelSearch);
@@ -981,36 +960,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.ok(window.document.querySelector('[data-settings-item-id="accessibility.verbosity.designCanvas"]'));
 	modelSearch.value = '';
 	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
-	assert.equal(window.document.querySelectorAll('input[type="search"]').length, 2);
-	const rows = [...window.document.querySelectorAll<HTMLElement>('.ash-models-settings-model-row')];
-	assert.equal(rows.length, 2);
-	modelSearch.value = 'anthropic/claude';
-	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
-	assert.deepEqual(rows.map(row => row.isConnected), [false, true]);
-	modelSearch.value = 'missing';
-	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
-	assert.equal(window.document.querySelector('.ash-models-settings-model-row'), null);
-	assert.equal(window.document.querySelector<HTMLElement>('.ash-sessions-settings-empty')?.hidden, false);
-	modelSearch.value = 'Cloud connection';
-	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
-	assert.ok(window.document.querySelector('[data-settings-item-id="dictation.connection"]'));
-	modelSearch.value = 'OpenAI API';
-	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
-	assert.ok(window.document.querySelector('.ash-models-settings-api-row'));
-	modelSearch.value = 'GPT';
-	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
-	assert.deepEqual(rows.map(row => row.isConnected), [true, false]);
-	const switchInput = window.document.querySelector<HTMLInputElement>('.ash-models-settings-model-row input[role="switch"]');
-	assert.ok(switchInput);
-	assert.equal(switchInput.getAttribute('aria-label'), 'Show GPT Test in model picker');
-	assert.equal(switchInput.getAttribute('aria-checked'), 'true');
-	switchInput.checked = false;
-	switchInput.dispatchEvent(new window.Event('change', { bubbles: true }));
-	await Promise.resolve();
-	assert.deepEqual(writes, [false]);
-	assert.equal(switchInput.getAttribute('aria-checked'), 'false');
-	modelSearch.value = '';
-	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
+	assert.equal(window.document.querySelectorAll('input[type="search"]').length, 1);
+	await preferences.openManagement('agents');
 	const agentsButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === 'Agents');
 	assert.ok(agentsButton);
 	agentsButton.click();
@@ -1019,7 +970,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(window.document.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] [role="switch"]'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id="codebase"]'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id="languageServers.enabled"]'), null);
-	await preferences.open({ section: 'code-intelligence' });
+	await preferences.openManagement('code-intelligence');
 	await new Promise(resolve => setImmediate(resolve));
 	const codebase = window.document.querySelector<HTMLElement>('[data-settings-item-id="codebase"]')!;
 	const grep = codebase.querySelector<HTMLInputElement>('[role="switch"][aria-label="Index repositories for instant Grep"]')!;
@@ -1080,14 +1031,14 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(enableLsps.checked, true);
 	assert.equal(enableWorktreeLsps.checked, true);
 	assert.equal(enableWorktreeLsps.disabled, false);
-	await preferences.open({ section: 'agents' });
+	await preferences.openManagement('agents');
 	await Promise.resolve();
 	const titleSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadTitle"] button[aria-haspopup="menu"]');
 	assert.ok(titleSelector);
 	assert.equal(titleSelector.textContent?.trim(), 'Automatic');
 	const recapSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadRecap"] button[aria-haspopup="menu"]');
 	assert.equal(recapSelector?.textContent?.trim(), 'Automatic');
-	await preferences.open({ section: 'code-review' });
+	await preferences.openManagement('code-review');
 	await Promise.resolve();
 	const reviewSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.codeReview"] button[aria-haspopup="menu"]')!;
 	assert.equal(reviewSelector.textContent?.trim(), 'Claude Test');
@@ -1097,7 +1048,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await new Promise(resolve => setImmediate(resolve));
 	assert.deepEqual(modelWrites.filter(update => 'codeReviewModel' in update), [{ codeReviewModel: null }]);
 	assert.equal(reviewSelector.textContent?.trim(), 'Follow Current Model');
-	await preferences.open({ section: 'agents' });
+	await preferences.openManagement('agents');
 	await new Promise(resolve => setImmediate(resolve));
 	const advisorSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.advisor"] button[aria-haspopup="menu"]');
 	assert.ok(advisorSelector);
@@ -1107,6 +1058,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	off.click();
 	await Promise.resolve();
 	assert.deepEqual(advisorWrites, [{ model: advisorModel, enabled: false, maxCalls: 5, maxOutputTokens: 4096, reasoningEffort: 'high' }]);
+	await preferences.open({ section: 'design' });
 	const closingMenu = openCopyMenu();
 	back();
 	assert.equal(closingMenu.menu.isConnected, false);
@@ -1145,9 +1097,9 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(window.document.activeElement, reopenedMenu.control);
 		await preferences.open({ section: 'general' });
 		assert.equal(window.document.querySelector('[data-configuration-key="workbench.locale"] [role="combobox"]')?.getAttribute('aria-label'), '界面语言');
-		await preferences.open({ query: '重排序模型' });
+		await preferences.openManagement('code-intelligence');
+		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="codebase"] input[aria-label="重排序模型"]')?.value, 'local/rank');
-		await preferences.open({ query: '启用语言服务器' });
 		await Promise.resolve();
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="languageServers.enabled"] [role="switch"][aria-label="启用语言服务器"]')?.checked, true);
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="languageServers.enabled"] [role="switch"][aria-label="为 Worktree 启用语言服务器"]')?.checked, true);
@@ -1159,6 +1111,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.model"] [role="combobox"]')?.getAttribute('aria-label'), '语音模型');
 		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.showButton"][role="switch"]')?.getAttribute('aria-label'), '显示语音对话按钮');
 		assert.ok(window.document.querySelector('[data-configuration-key="dictation.backend"]'));
+		await preferences.openManagement('dictation');
+		await new Promise<void>(resolve => setImmediate(resolve));
 		const microphone = window.document.querySelector<HTMLButtonElement>('[data-settings-item-id="dictation.inputDevice"] [role="combobox"]')!;
 		assert.equal(microphone.getAttribute('aria-label'), '麦克风');
 		assert.equal(microphone.textContent, 'MacBook Pro 的麦克风（系统默认）');
@@ -1170,6 +1124,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(configuration.getValue('dictation.inputDevice'), 'iphone');
 		assert.equal(window.document.querySelector('[data-settings-item-id="dictation.language"]'), null);
 		assert.equal(window.document.querySelector('[data-settings-item-id="accessibility.verbosity.dictationModels"]'), null);
+		await preferences.open({ section: 'design' });
 		const translatedDesign = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === '设计');
 		assert.ok(translatedDesign);
 		translatedDesign.click();
@@ -1181,23 +1136,23 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		await preferences.open({ section: 'desktop-app' });
 		assert.equal(categoryButton('desktop-app').textContent, '桌面应用');
 		assert.equal(storageReads, 0, 'viewing Desktop App does not measure storage');
-		await preferences.open({ section: 'storage', query: '' });
+		await preferences.openManagement('storage');
 		await new Promise(resolve => setTimeout(resolve, 0));
-		const storagePanel = window.document.querySelector<HTMLElement>('.ash-sessions-storage')!;
+		const storagePanel = window.document.querySelector<HTMLElement>('[data-settings-item-id="storage.section"]')!;
 		assert.equal(categoryButton('storage').textContent, '设备存储');
 		assert.equal(storageReads, 1);
-		const header = storagePanel.querySelector('.ash-sessions-storage-header')!;
-		assert.equal(header.querySelector('.ash-sessions-storage-usage h3')?.textContent, '磁盘占用');
+		const breakdown = storagePanel.querySelector('.ash-settings-section-breakdown')!;
+		assert.equal(breakdown.getAttribute('aria-label'), '磁盘占用');
 		const kb = (bytes: number) => new Intl.NumberFormat(undefined, { style: 'unit', unit: 'kilobyte', unitDisplay: 'short' }).format(bytes / 1000);
-		assert.equal(header.querySelector('.ash-sessions-storage-usage .ash-sessions-storage-total')?.textContent, kb(10_000));
-		assert.deepEqual([...storagePanel.querySelectorAll('.ash-sessions-storage-legend > li')].map(row => row.textContent), [
+		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
+		assert.deepEqual([...storagePanel.querySelectorAll('.ash-settings-breakdown-legend > li')].map(row => row.textContent), [
 			`工作树 · ${kb(1_000)}`, `会话数据 · ${kb(2_000)}`, `其他 Ash 资料 · ${kb(3_000)}`, `桌面应用数据 · ${kb(4_000)}`,
 		]);
-		await preferences.open({ section: 'desktop-app' });
-		await preferences.open({ section: 'storage' });
-		assert.equal(header.querySelector('.ash-sessions-storage-total')?.textContent, kb(10_000));
+		await preferences.openManagement('desktop-app');
+		await preferences.openManagement('storage');
+		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
 		assert.equal(storageReads, 1, 'returning to storage shows the previous measurement');
-		const refresh = header.querySelector<HTMLButtonElement>('button')!;
+		const refresh = [...storagePanel.querySelectorAll('button')].find(button => button.textContent === '刷新')!;
 		assert.equal(refresh.textContent?.trim(), '刷新');
 		refresh.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
@@ -1211,22 +1166,22 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 			'桌面应用数据（Chromium 缓存、网站数据和日志）\n/desktop',
 		]);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
-		const management = storagePanel.querySelector('.ash-sessions-storage-management')!;
-		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档聊天', '桌面应用数据']);
-		assert.deepEqual([...management.querySelectorAll('button')].map(button => button.textContent), ['管理', '管理', '清理缓存']);
+		const management = storagePanel.querySelector('.ash-settings-card')!;
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['存储统计', '工作树', '已归档聊天', '桌面应用数据']);
+		assert.deepEqual([...management.querySelectorAll('button')].map(button => button.textContent), ['刷新', '配置', '管理', '清理缓存']);
 		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
 		clearCache.click();
 		clearCache.click();
-		assert.equal(clearCache.getAttribute('aria-disabled'), 'true');
+		assert.equal(clearCache.disabled, true);
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(cacheCleanups, 1);
 		assert.equal(storageReads, 3, 'cleanup remeasures storage');
-		assert.equal(management.querySelector('[role="status"]')?.textContent, 'Chromium 缓存已清理。');
-		assert.equal(clearCache.getAttribute('aria-disabled'), null);
-		management.querySelector<HTMLButtonElement>('button[aria-label="管理工作树"]')!.click();
+		assert.equal(management.querySelectorAll('[role="status"]')[1]?.textContent, 'Chromium 缓存已清理。');
+		assert.equal(clearCache.disabled, false);
+		management.querySelector<HTMLButtonElement>('button[aria-label="打开工作树设置"]')!.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(categoryButton('worktrees').getAttribute('aria-current'), 'page');
-		const worktreePanel = window.document.querySelector<HTMLElement>('.ash-sessions-management-page')!;
+		const worktreePanel = window.document.querySelector<HTMLElement>('.ash-settings-section[aria-labelledby]')!;
 		const fields = worktreePanel.querySelector('.ash-settings-card')!;
 		const changeRoot = fields.querySelector<HTMLButtonElement>('.ash-settings-action-row button')!;
 		const rootPath = window.document.getElementById(changeRoot.getAttribute('aria-describedby')!)!;
@@ -1264,30 +1219,16 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		limit.dispatchEvent(new window.Event('change', { bubbles: true }));
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(worktreePreferences.keepCount, 9);
-		const worktreeList = worktreePanel.querySelector('.ash-sessions-management-list')!;
-		assert.match(worktreeList.textContent ?? '', /使用中/u);
-		const checkboxes = () => [...worktreeList.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-		const cleanSelection = async () => {
-			[...worktreePanel.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '清理')!.click();
-			const confirm = [...window.document.querySelectorAll<HTMLButtonElement>('dialog[open] .ash-dialog-actions button')].find(button => button.textContent === '清理');
-			assert.ok(confirm);
-			confirm.click();
-			await new Promise(resolve => setTimeout(resolve, 0));
-		};
-		for (const checkbox of checkboxes().slice(0, 3)) checkbox.click();
-		await cleanSelection();
-		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced']);
-		assert.deepEqual(checkboxes().map(checkbox => checkbox.checked), [true, false, false]);
-		await cleanSelection();
-		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced', 'dirty']);
-		await preferences.open({ section: 'storage' });
+		assert.equal(worktreePanel.querySelector('.ash-sessions-management-list'), null);
+		assert.doesNotMatch(worktreePanel.textContent ?? '', /archived-checkout/u);
+		await preferences.openManagement('storage');
 		management.querySelector<HTMLButtonElement>('button[aria-label="管理已归档聊天"]')!.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(categoryButton('archived-chats').textContent, '已归档聊天');
 		assert.equal(categoryButton('archived-chats').getAttribute('aria-current'), 'page');
 		assert.equal(window.document.activeElement?.textContent, '已归档聊天');
-		assert.deepEqual([...window.document.querySelectorAll('[role="tablist"] [role="tab"]')].map(tab => tab.textContent), ['Chat', 'Code']);
-		await preferences.open({ section: 'memory' });
+		assert.equal(window.document.querySelector('[role="combobox"][aria-label="对话类型"]')?.textContent, 'Chat');
+		await preferences.openManagement('memory');
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const memory = window.document.querySelector('.ash-sessions-settings-page .ash-memories')!;
@@ -1305,7 +1246,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(manage.getAttribute('aria-expanded'), 'true');
 		const manager = window.document.getElementById(manage.getAttribute('aria-controls')!)!;
 		assert.match(manager.textContent ?? '', /主题.*选择记忆范围/u);
-		await preferences.open({ section: 'account' });
+		await preferences.openManagement('account');
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(categoryButton('account').textContent, '账号');
 		assert.match(window.document.querySelector('[data-settings-item-id^="sessions.account."]')?.textContent ?? '', /剩余 63%.*已用 37%/u);
@@ -1323,26 +1264,42 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(categoryButton('desktop-app').getAttribute('aria-current'), 'page');
 	back();
 	const revealsBeforeRestore = editorReveals;
-	await preferences.open({ section: 'memory' });
+	await preferences.openManagement('memory');
 	assert.ok(settingsPage()?.querySelector('.ash-sessions-settings-page .ash-memories'));
 	assert.equal(window.document.querySelectorAll('.ash-memories').length, 1);
 	assert.equal(editorReveals, revealsBeforeRestore, 'memory management preserves the current document layout');
 	back();
-	await preferences.open({ section: 'archived-chats' });
-	const archivePanel = () => window.document.querySelector<HTMLElement>('.ash-sessions-management-page')!;
+	await preferences.openManagement('archived-chats');
+	const archivePanel = () => window.document.querySelector<HTMLElement>('[data-settings-item-id="archived-chats.section"]')!;
+	const pickArchiveKind = (kind: 'Chat' | 'Code'): void => {
+		archivePanel().querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Conversation type"]')!.click();
+		const option = [...window.document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')].find(item => item.textContent === kind);
+		assert.ok(option);
+		option.click();
+	};
 	assert.match(archivePanel().textContent ?? '', /Archived Chat fixture/u);
 	assert.doesNotMatch(archivePanel().textContent ?? '', /Archived Code fixture/u);
-	const codeTab = [...archivePanel().querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === 'Code')!;
-	codeTab.click();
+	pickArchiveKind('Code');
 	assert.doesNotMatch(archivePanel().textContent ?? '', /Archived Chat fixture/u);
 	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Delete Archived Code fixture"]')!.click();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.deepEqual(deleted, ['archived-code']);
-	[...archivePanel().querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === 'Chat')!.click();
+	pickArchiveKind('Chat');
 	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Restore Archived Chat fixture"]')!.click();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.deepEqual(restored, ['archived-chat']);
 	assert.equal(editorReveals, revealsBeforeRestore, 'restoring a chat preserves the underlying workspace');
+	archiveScope.set('First account archive', undefined);
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.match(archivePanel().textContent ?? '', /First account archive/u);
+	const more = [...archivePanel().querySelectorAll('button')].find(button => button.textContent === 'Load more');
+	assert.ok(more && !more.hidden && !more.disabled);
+	more.click();
+	archiveScope.set('Second account archive', undefined);
+	assert.equal(pagingSignal?.aborted, true);
+	await archivedPage.complete({ entries: [archiveEntry('Late result from first account')] });
+	assert.match(archivePanel().textContent ?? '', /Second account archive/u);
+	assert.doesNotMatch(archivePanel().textContent ?? '', /First account archive|Late result from first account/u);
 	back();
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens, [{ user: { jsonEditor: true } }]);
@@ -1365,7 +1322,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	}
 	back();
 
-	await preferences.open({ section: 'environment' });
+	await preferences.openManagement('environment');
 	const environmentPage = settingsPage()!;
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="sessions.terminal."]'), null);
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="terminal.integrated."]'), null);
@@ -1397,7 +1354,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.ok(settingsPage(), 'explicit UI remains available with a JSON default');
 	back();
 	beginLogin = async () => ({ type: 'browser', loginId: 'closed-login', authorizationUrl: 'https://example.invalid/auth' });
-	const pendingAccountOpen = preferences.open({ section: 'account' });
+	const pendingAccountOpen = preferences.openManagement('account');
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -1406,7 +1363,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.ok(cancelledLogins.includes('closed-login'), 'closing Settings cancels its pending login');
 	const lateStart = new DeferredPromise<AccountLoginChallenge>();
 	beginLogin = () => lateStart.p;
-	const lateAccountOpen = preferences.open({ section: 'account' });
+	const lateAccountOpen = preferences.openManagement('account');
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	back();

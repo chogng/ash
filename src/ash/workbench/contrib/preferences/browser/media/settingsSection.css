@@ -123,3 +123,106 @@
 	justify-self: end;
 	max-width: 100%;
 }
+
+.ash-settings-section-breakdown,
+.ash-settings-section-details {
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+	color: var(--ash-description-foreground);
+}
+
+.ash-settings-section-breakdown:not([hidden]) {
+	display: grid;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-settings-breakdown-total {
+	margin: 0;
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-heading3);
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-settings-breakdown-chart:not([hidden]) {
+	display: flex;
+	overflow: hidden;
+	gap: var(--ash-strokeThickness);
+	block-size: var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-medium);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+}
+
+.ash-settings-breakdown-chart > [data-series="0"],
+.ash-settings-breakdown-legend [data-series="0"] {
+	background-color: var(--ash-charts-green);
+}
+
+.ash-settings-breakdown-chart > [data-series="1"],
+.ash-settings-breakdown-legend [data-series="1"] {
+	background-color: var(--ash-charts-blue);
+}
+
+.ash-settings-breakdown-chart > [data-series="2"],
+.ash-settings-breakdown-legend [data-series="2"] {
+	background-color: var(--ash-description-foreground);
+}
+
+.ash-settings-breakdown-chart > [data-series="3"],
+.ash-settings-breakdown-legend [data-series="3"] {
+	background-color: var(--ash-charts-purple);
+}
+
+.ash-settings-breakdown-legend > li > span {
+	inline-size: var(--ash-spacing-size80);
+	block-size: var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-small);
+}
+
+.ash-settings-breakdown-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80) var(--ash-spacing-size200);
+	margin: 0;
+	padding: 0;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+	list-style: none;
+}
+
+.ash-settings-breakdown-legend > li {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-settings-section-details > summary {
+	inline-size: fit-content;
+	min-block-size: var(--ash-spacing-size240);
+	cursor: pointer;
+}
+
+.ash-settings-section-details > summary:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+}
+
+.ash-settings-section-details p {
+	margin-block: var(--ash-spacing-size80) 0;
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
+.ash-settings-card > .ash-settings-section-list {
+	padding-inline: var(--ash-spacing-size160);
+}
+
+.ash-settings-card > .ash-settings-section-list > li + li {
+	border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-settings-card > .ash-settings-section-actions:not(:has(> :not([hidden]))) {
+	display: none;
+}
+
+.ash-settings-card > .ash-settings-section-actions {
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
+}

@@ -1211,7 +1211,7 @@ suite('chatContextActions browser component', () => {
 			await expect(page.getByLabel('Opened sources')).toHaveText(JSON.stringify([
 				{ command: 'revealInExplorer', resource: 'file:///workspace/src' },
 				{ resource: 'file:///workspace/.ash/instructions/review.md', options: { fromUserGesture: true, openExternal: false } },
-				{ command: 'workbench.action.openSettings', resource: { section: 'tools' } },
+				{ command: 'workbench.action.chat.showToolCatalog' },
 				{ command: 'workbench.action.findInFiles' },
 			]));
 			await expect(page.getByLabel('Opened saved content')).toHaveText('[]');
@@ -1736,7 +1736,7 @@ suite('chatContextActions browser component', () => {
 			const attachments = page.locator('.ash-chat-input-editor');
 			await expect(attachments.getByRole('button', { name: /^(Remove|移除)/ })).toHaveCount(2);
 			await attachments.getByRole('button', { name: chinese ? '打开 工具：read_file' : 'Open Tool: read_file', exact: true }).press('Enter');
-			await expect(page.getByLabel('Opened sources')).toHaveText(JSON.stringify([{ command: 'workbench.action.openSettings', resource: { section: 'tools' } }]));
+			await expect(page.getByLabel('Opened sources')).toHaveText(JSON.stringify([{ command: 'workbench.action.chat.showToolCatalog' }]));
 			await page.locator('[data-action-id="ash.chat.input.send"] button').press('Enter');
 			const contexts = JSON.parse((await page.getByLabel('Submission').textContent())!);
 			expect(contexts.map((context: { content: string; }) => JSON.parse(context.content))).toEqual([

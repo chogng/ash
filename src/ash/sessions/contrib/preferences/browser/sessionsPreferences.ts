@@ -1,3 +1,6 @@
+import { projectMaterialFilesLocation } from '../../../../platform/projects/common/projectMaterialFiles.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -7,9 +10,7 @@ import { GitInstructionsSettings } from './gitInstructionsSettings.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
 import { GitHubSettingsModel } from '../../../../workbench/contrib/github/browser/githubSettingsModel.js';
 import { TraceSettingsModel } from '../../../../workbench/contrib/trace/browser/traceSettingsModel.js';
-import { createContributedSettingsSections, SettingsSectionRenderer } from '../../../../workbench/contrib/preferences/browser/settingsSectionRenderer.js';
-import { trustedDomainsSetting } from '../../../../workbench/contrib/url/browser/trustedDomains.js';
-import { ITrustedDomainService } from '../../../../workbench/contrib/url/common/trustedDomainService.js';
+import { createContributedManagementSections, ManagementFormRenderer } from '../../../../workbench/contrib/preferences/browser/managementFormRenderer.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { MemorySettingsRenderer } from '../../../../workbench/contrib/preferences/browser/memorySettingsRenderer.js';
 import { CodeConversationDefaultsEntry } from './codeConversationDefaultsEntry.js';
@@ -43,7 +44,7 @@ import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } fr
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import { TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
@@ -64,8 +65,7 @@ import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js
 import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegistry.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
 import { SettingsRenderer, type SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
-import type { SettingsSectionField } from '../../../../workbench/services/preferences/common/preferences.js';
-import { ModelSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/modelSettingsRenderer.js';
+import type { ManagementFormField } from '../../../../workbench/services/management/common/managementForms.js';
 import { DictationSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/dictationSettingsRenderer.js';
 import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../../workbench/contrib/preferences/browser/settingsLayout.js';
 import { SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
@@ -80,10 +80,9 @@ import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessio
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { AccountSettings } from './accountSettings.js';
 import { AgentsSettingsWidget } from './agentsSettingsWidget.js';
-import { ArchivedChatsSettings, archivedChatsSettingsTitle } from './archivedChatsSettings.js';
-import { DeviceStorageSettings, storageSettingsTitle } from './deviceStorageSettings.js';
+import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
+import { storageSettingsTitle } from './deviceStorageSettingsModel.js';
 import { HooksSettingsWidget } from './hooksSettingsWidget.js';
-import { WorktreesSettings } from './worktreesSettings.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import type { TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
@@ -132,6 +131,10 @@ interface SettingsSection {
 const desktopAppSettingsTitle = () => localize('sessions.settings.desktopApp', 'Desktop App');
 
 const settingsViewId = 'settings';
+const managementViewId = 'management';
+const managementResource = URI.from({ scheme: 'ash-sessions-management', path: '/page' });
+const managementEditorId = 'sessions.editor.management';
+const managementTitle = () => localize({ bundle: 'ash.settings', key: 'management.title' }, 'Management');
 const settingsNavigationContainer = 'sessions.settings.navigation';
 const settingsEditorId = 'sessions.editor.settings';
 const settingsResource = URI.from({ scheme: 'ash-sessions-settings', path: '/page' });
@@ -150,25 +153,26 @@ interface SettingsPage extends IDisposable {
 	focusSearch(): void;
 	navigate(categoryId: string): void;
 	applyQuery(query: string, focus: boolean): void;
-	applySectionQuery(options: IOpenSettingsOptions): void;
 	canClose(): boolean | Promise<boolean>;
 	hasUnsavedChanges(): boolean;
 	hidePopups(): void;
 }
 
 class SessionsSettingsEditor extends EditorPane {
-	public readonly id = settingsEditorId;
+	public readonly id: string;
 	public readonly showEditorTab = false;
 	public readonly editorTitlePresentation = 'toolbar';
 	private readonly mount = this._register(new MutableDisposable());
 	private toolbar!: HTMLElement;
 
 	constructor(
+		private readonly management: boolean,
 		@ISessionsPreferences private readonly preferences: SessionsPreferences,
 		@IThemeService theme: IThemeService,
 		@IStorageService storage: IStorageService,
 	) {
-		super(settingsEditorId, theme, storage);
+		super(management ? managementEditorId : settingsEditorId, theme, storage);
+		this.id = management ? managementEditorId : settingsEditorId;
 	}
 
 	override create(parent: HTMLElement): void {
@@ -180,7 +184,7 @@ class SessionsSettingsEditor extends EditorPane {
 	async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		if (signal.aborted) return;
 		this.mount.clear();
-		this.mount.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar);
+		this.mount.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar, this.management);
 	}
 
 	clearInput(): void { this.mount.clear(); }
@@ -208,8 +212,49 @@ SessionsViewRegistry.registerViews(settingsNavigationContainer, [{
 registerEditorPane({
 	id: settingsEditorId, name: settingsTitle(),
 	canOpen: input => input.resource.toString() === settingsResource.toString() ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor),
+	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor, false),
 });
+
+registerEditorPane({
+	id: managementEditorId, name: managementTitle(),
+	canOpen: input => input.resource.toString() === managementResource.toString() ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor, true),
+});
+
+CommandsRegistry.register('sessions.action.openManagement', (accessor, section) => {
+	if (typeof section !== 'string') throw new TypeError('Management section must be a string');
+	return accessor.get(ISessionsPreferences).openManagement(section);
+});
+
+const sessionManagementActions = [
+	['account', () => localize('sessions.settings.account', 'Account')],
+	['archived-chats', archivedChatsSettingsTitle],
+	['dictation', () => localize('sessions.settings.voice', 'Voice')],
+	['agents', () => localize('sessions.settings.agents', 'Agents')],
+	[MEMORY_SETTINGS_CATEGORY, memorySettingsTitle],
+	['execution-trace', () => localize('sessions.settings.executionTrace', 'Execution trace')],
+	['github', () => localize('sessions.settings.codexCloudReview', 'Codex PR cloud review')],
+	['hooks', () => localize('sessions.settings.hooks', 'Hooks')],
+	['code-review', () => localize('sessions.settings.codeReview', 'Code Review')],
+	['git', () => 'Git'],
+	['code-intelligence', () => localize('sessions.settings.codeIntelligence', 'Code Intelligence')],
+	['environment', () => localize('sessions.settings.environment', 'Environment')],
+	...isNative ? [
+		['desktop-app', desktopAppSettingsTitle],
+		['storage', storageSettingsTitle],
+		['worktrees', () => localize('sessions.settings.worktrees', 'Worktrees')],
+		['browser', () => localize('sessions.settings.browser', 'Browser')],
+	] as const : [],
+] as const;
+
+for (const [section, title] of sessionManagementActions) {
+	registerAction2(class OpenSessionManagement extends Action2 {
+		constructor() { super({ id: 'sessions.manage.' + section, title: title(), f1: true }); }
+		override run(accessor: ServicesAccessor): Promise<void> {
+			return accessor.get(ISessionsPreferences).openManagement(section);
+		}
+	});
+}
 
 /** Routes Agent Window preferences and owns the settings page's contents. */
 export class SessionsPreferences extends Disposable {
@@ -218,7 +263,8 @@ export class SessionsPreferences extends Disposable {
 	private navigationHost: HTMLElement | undefined;
 
 	private get visible(): boolean {
-		return this.customViews.activeCustomView.get()?.id === settingsViewId;
+		const id = this.customViews.activeCustomView.get()?.id;
+		return id === settingsViewId || id === managementViewId;
 	}
 
 	constructor(
@@ -232,27 +278,26 @@ export class SessionsPreferences extends Disposable {
 		@ILocaleService private readonly localeService: ILocaleService,
 		@ILanguagePackService private readonly languagePackService: ILanguagePackService,
 		@ILocalizationService private readonly localizationService: ILocalizationService,
-		@ITrustedDomainService private readonly trustedDomains: ITrustedDomainService,
 		@ICustomViewService private readonly customViews: ICustomViewService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ILayoutService private readonly layout: IAgentWorkbenchLayoutService,
 	) {
 		super();
-		this._register(this.customViews.registerCustomView({
-			id: settingsViewId,
-			editorInput: {
-				resource: settingsResource, label: settingsTitle(), showBreadcrumbs: false, readOnly: true,
-				capabilities: EditorInputCapabilities.CannotClose,
-			},
-			sidebarContainerId: settingsNavigationContainer,
-			hideActivityBarRail: true,
-			hideWindowModeControl: true,
-			preserveCoveredWorkspace: true,
-			confirmLeave: () => this.page.value?.canClose() ?? true,
-		}, { restore: false }));
+		for (const [id, resource, label] of [[settingsViewId, settingsResource, settingsTitle()], [managementViewId, managementResource, managementTitle()]] as const) {
+			this._register(this.customViews.registerCustomView({
+				id, editorInput: { resource, label, showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose },
+				sidebarContainerId: settingsNavigationContainer,
+				hideActivityBarRail: true,
+				hideWindowModeControl: true,
+				preserveCoveredWorkspace: true,
+				confirmLeave: () => this.page.value?.canClose() ?? true,
+			}, { restore: false }));
+		}
+
 		const settingsVisible = contextKeys.createKey<boolean>(settingsVisibleContext, false);
 		this._register(autorun(reader => {
-			settingsVisible.set(this.customViews.activeCustomView.read(reader)?.id === settingsViewId);
+			const id = this.customViews.activeCustomView.read(reader)?.id;
+			settingsVisible.set(id === settingsViewId || id === managementViewId);
 		}));
 		this._register(toDisposable(() => settingsVisible.reset()));
 		this._register(layout.onDidChangePartVisibility(event => {
@@ -265,20 +310,23 @@ export class SessionsPreferences extends Disposable {
 			when: ContextKeyExpr.has('sessionsSettingsFocused'),
 			getProvider: () => {
 				const focused = this.container.ownerDocument.activeElement as HTMLElement;
+				if (this.customViews.activeCustomView.get()?.id === managementViewId) {
+					return new AccessibleContentProvider(
+						AccessibleViewProviderId.SessionsSettings, { type: AccessibleViewType.Help },
+						() => localize({ bundle: 'ash.settings', key: 'management.help' }, 'Search or browse management categories. Use Tab to reach controls and actions. Use Return to App or Escape to go back to your workspace.'),
+						() => focused.focus(), AccessibilityVerbositySettingId.SessionsSettings,
+					);
+				}
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
-					() => localize('sessions.settings.help', 'Search and categories are in the sidebar. When the sidebar is hidden, they appear above the settings. In Appearance, use Interface font, Message body font, and Code block font to choose typography for each part of the window. Use the arrow keys to browse font choices and Enter to select one. In Appearance, Automatically follow new replies controls whether chat follows replies at the bottom. In General, Terminal default location chooses where new terminals open. Interface language takes effect after restarting Ash or refreshing the page. Voice contains settings for dictation and two-way voice conversations. Account contains connected subscription accounts, their usage and reset times. Use Connect or Disconnect beside an account name to sign in or out. External client accounts are read-only. Models contains chat models and API connections. In Your Ash, use Manage under Code conversation defaults to edit and save your personal or workspace defaults. Run Developer: Show Agent Tool Catalog to inspect a grouped read-only tool snapshot. Coding contains Hooks, Git, Code Review and Codex PR cloud review. Git contains branch, push, pull request and review defaults followed by multiline instructions. Use Tab to move between controls. Press Enter to add a line to an instruction and Tab to save it. Agents contains the Advisor model, conversation title and recap settings, Agent definitions, and Teams. Teams manages fixed members, roles, tasks and discussion. Select a model to enable Advisor or Disable to turn it off. Execution trace shows the running recorder, detailed recording switch and save directory. Save trace settings explicitly, then restart the owning App Server to apply them. Other changes are saved immediately. Design contains canvas cursor and accessibility settings. The sidebar Customize entry manages plugins, skills and connections. Hooks lists built-in events and declarations in the selected configuration scope. Choose a scope at the top, use Refresh to reload it, or search for an event or Hook. Use Up and Down, Home or End to navigate categories. Browser has the Browser follows session switch, separate opening locations for web links and local development sites, trusted domains and Clear data. Clear data asks for confirmation before removing history, saved passwords, cookies and other built-in browser data. Browser settings are grouped into Browser, Downloads and Trusted domains. Browsing history and Download history have separate Manage buttons. In Downloads, Change chooses the save folder and the switch asks where to save each file. In Code Intelligence, edit Codebase settings and control language servers with Enable LSPs and Enable LSPs for Worktrees. Environment contains execution and permissions settings. Use search to filter settings and Down to focus the first result. Right-click a configuration setting, or focus its control and press Shift+F10 to open the setting menu. Choose Copy Setting as JSON to copy the key and current value without saving settings. Local dictation settings list available and installed models. Use the Dictation models selector to switch between installed models. Use Tab to reach Install, Cancel, or Uninstall. Preparation continues after Settings closes. Cloud dictation and Voice Mode use API connections in Models. ChatGPT dictation uses the Codex login in Account. Use Return to App or press Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses which window opens when Ash starts. Project files shows the local save folder. Activate Change to choose a different folder.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + (isNative ? ' ' + localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Device Storage shows the last measurement and updates it when local data changes. Use Refresh to measure now, or expand Storage locations to see where files are stored. Use Clear cache beside Desktop app data to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Manage beside Worktrees or Archived Chats to open that settings page. In Worktrees, use Space to select archived worktrees for cleanup. In Archived Chats, use the Chat or Code tab to restore or permanently delete a chat.') : '') + '\n\n'
+					() => localize('sessions.settings.help', 'Search or browse categories to find configuration. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses the initial window. Project files sets the local folder for saved project files.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
 				);
 			},
 		}));
-	}
-
-	public openWorktrees(): Promise<void> {
-		return this.open({ section: 'worktrees' });
 	}
 
 	public async open(options: IOpenSettingsOptions = {}): Promise<void> {
@@ -306,27 +354,37 @@ export class SessionsPreferences extends Disposable {
 		const categoryId = validated.section === 'chat-appearance' ? 'appearance' : validated.section;
 		const query = validated.query ?? (validated.revealSetting ? `@id:${validated.revealSetting.key}` : undefined);
 		const focusSearch = !validated.preserveFocus && (validated.focusSearch ?? query !== undefined);
-		if (!this.visible) this.customViews.showCustomView(settingsViewId);
+		if (this.customViews.activeCustomView.get()?.id !== settingsViewId) {
+			if (this.visible && !await this.close()) return;
+			this.customViews.showCustomView(settingsViewId);
+		}
 		await this.whenPresentationReady();
 		const page = this.page.value;
-		if (!this.visible || !page) return;
-		if (validated.sectionQuery !== undefined) {
-			page.applySectionQuery(validated);
-			return;
-		}
+		if (this.customViews.activeCustomView.get()?.id !== settingsViewId || !page) return;
 		if (categoryId) page.navigate(categoryId);
 		if (query !== undefined) page.applyQuery(query, focusSearch);
 		else if (focusSearch) page.focusSearch();
 		if (!validated.preserveFocus && !focusSearch && validated.focusSearch !== false) page.focus();
 	}
 
-	mountEditor(container: HTMLElement, toolbar: HTMLElement): IDisposable {
+	public async openManagement(section: string): Promise<void> {
+		if (this.customViews.activeCustomView.get()?.id !== managementViewId) {
+			if (this.visible && !await this.close()) return;
+			this.customViews.showCustomView(managementViewId);
+		}
+		await this.whenPresentationReady();
+		if (this.customViews.activeCustomView.get()?.id !== managementViewId) return;
+		this.page.value?.navigate(section);
+		this.page.value?.focus();
+	}
+
+	mountEditor(container: HTMLElement, toolbar: HTMLElement, management: boolean): IDisposable {
 		const retained = this.page.value;
-		const page = retained ?? this.createPage(container.ownerDocument);
+		const page = retained ?? this.createPage(container.ownerDocument, management);
 		this.page.value = page;
 		toolbar.append(page.hooksHeader);
 		container.append(page.element);
-		if (retained) page.setMounted(true);
+		page.setMounted(true);
 		this.updateNavigationHost();
 		return toDisposable(() => {
 			if (page.element.parentElement !== container || page.hooksHeader.parentElement !== toolbar) return;
@@ -386,13 +444,17 @@ export class SessionsPreferences extends Disposable {
 	}
 
 	public async close(): Promise<boolean> {
-		if (!this.visible) return true;
-		await this.back();
-		return !this.visible;
+		while (this.visible) {
+			const opening = this.customViews.activeCustomViewOpen.get();
+			await this.back();
+			const current = this.customViews.activeCustomViewOpen.get();
+			if (this.visible && (current === opening || current?.source !== 'history')) return false;
+		}
+		return true;
 	}
 
-	private createPage(ownerDocument: Document): SettingsPage {
-		const content = h(ownerDocument, 'section', { attributes: { 'aria-label': settingsTitle(), tabindex: '-1' } });
+	private createPage(ownerDocument: Document, managed: boolean): SettingsPage {
+		const content = h(ownerDocument, 'section', { attributes: { 'aria-label': managed ? managementTitle() : settingsTitle(), tabindex: '-1' } });
 		content.className = 'ash-sessions-settings';
 		const hooksHeader = h(ownerDocument, 'div', { className: 'ash-sessions-settings-hooks-header' });
 		const inlineNavigation = h(ownerDocument, 'div', { className: 'ash-sessions-settings-inline-navigation' });
@@ -404,7 +466,7 @@ export class SessionsPreferences extends Disposable {
 		search.setAttribute('role', 'search');
 		const navigation = h(ownerDocument, 'nav');
 		navigation.className = 'ash-sessions-settings-navigation';
-		navigation.setAttribute('aria-label', settingsCategories());
+		navigation.setAttribute('aria-label', managed ? managementTitle() : settingsCategories());
 		const navigationContent = h(ownerDocument, 'div');
 		navigationContent.className = 'ash-sessions-settings-navigation-content';
 		const back = resources.add(new Button(sidebar, {
@@ -412,7 +474,7 @@ export class SessionsPreferences extends Disposable {
 			label: localize('sessions.settings.returnToApp', 'Return to App'),
 			icon: Lxicon.arrowLeft,
 			presentation: 'quiet',
-			onClick: () => { void this.back(); },
+			onClick: () => { void this.close(); },
 		}));
 		back.element.classList.add('ash-sessions-settings-back', 'ash-sessions-settings-navigation-item');
 		sidebar.append(search, navigation);
@@ -430,7 +492,9 @@ export class SessionsPreferences extends Disposable {
 		const empty = h(ownerDocument, 'p');
 		empty.className = 'ash-sessions-settings-empty';
 		empty.setAttribute('role', 'status');
-		empty.textContent = localize('sessions.settings.noResults', 'No settings found.');
+		empty.textContent = managed
+			? localize({ bundle: 'ash.settings', key: 'management.noResults' }, 'No matching management items.')
+			: localize('sessions.settings.noResults', 'No settings found.');
 		const status = h(ownerDocument, 'p');
 		status.className = 'ash-sessions-settings-status';
 		status.setAttribute('role', 'status');
@@ -459,7 +523,7 @@ export class SessionsPreferences extends Disposable {
 			leadingIcon: Lxicon.search,
 			presentation: 'search',
 			placeholder: localize('sessions.settings.searchPlaceholder', 'Search'),
-			ariaLabel: localize('sessions.settings.search', 'Search settings'),
+			ariaLabel: managed ? localize({ bundle: 'ash.settings', key: 'management.search' }, 'Search management') : localize('sessions.settings.search', 'Search settings'),
 			ariaControls: page.id,
 		}));
 		let memoryContent: MemorySettingsRenderer | undefined;
@@ -488,8 +552,8 @@ export class SessionsPreferences extends Disposable {
 			const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
 			return handoff(() => preferences.openUserSettings({ jsonEditor: true, ...(key ? { revealSetting: { key, edit: true } } : {}) }));
 		};
-		const managementContent = (id: string, title: string, description: string, fields: readonly SettingsSectionField[], help = description): SettingsPageRenderer =>
-			resources.add(contentServices.createInstance(SettingsSectionRenderer, list, {
+		const managementContent = (id: string, title: string, description: string, fields: readonly ManagementFormField[], help = description): SettingsPageRenderer =>
+			resources.add(contentServices.createInstance(ManagementFormRenderer, list, {
 				categoryId: id, title, description, help, fields, hideInnerTitle: true,
 			}, AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings));
 		const settingOptions: SettingWidgetOptions = {
@@ -503,123 +567,123 @@ export class SessionsPreferences extends Disposable {
 			},
 		};
 		const renderer = resources.add(contentServices.createInstance(SettingsRenderer, list, settingOptions));
-		const modelContent = resources.add(contentServices.createInstance(ModelSettingsRenderer, { container: list, showSubscriptions: false }));
-		const dictationContent = resources.add(contentServices.createInstance(DictationSettingsRenderer, list, { showGroupHeader: false }));
-		const githubSettings = resources.add(contentServices.createInstance(GitHubSettingsModel, closeSettings));
-		const githubContent = resources.add(contentServices.createInstance(SettingsSectionRenderer, list, githubSettings, AccessibleViewProviderId.GitHubSettings, AccessibilityVerbositySettingId.GitHubSettings));
-		const traceSettings = resources.add(contentServices.createInstance(TraceSettingsModel));
-		const traceContent = resources.add(contentServices.createInstance(SettingsSectionRenderer, { container: list, hideInnerTitle: true }, traceSettings, AccessibleViewProviderId.TraceSettings, AccessibilityVerbositySettingId.TraceSettings));
-		const executionSettings = resources.add(contentServices.createInstance(ExecutionSettingsModel));
-		const executionContent = resources.add(contentServices.createInstance(SettingsSectionRenderer, list, executionSettings, AccessibleViewProviderId.ExecutionSettings, AccessibilityVerbositySettingId.ExecutionSettings));
 		const management = new Map<string, SettingsPageRenderer>();
-		// Failed drafts belong to the window so users can reopen Settings to correct them.
-		const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
-		management.set('git', resources.add(contentServices.createInstance(SettingsSectionRenderer, list,
-			gitInstructions,
-			AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings)));
-		if (isNative) {
-			const title = localize('sessions.settings.connections', 'Connections');
-			const description = localize('sessions.settings.connections.description', 'Manage the remote hosts available to Code.');
-			management.set('connections', managementContent('connections', title, '', [{
-				id: 'manage', kind: 'action', presentation: 'setting', label: title, description, enabled: true,
-				actionLabel: localize('sessions.settings.manage', 'Manage'),
-				run: () => handoff(async () => { await runCommand('sessions.action.manageAgentHosts'); }, false),
-			}]));
-		}
-		management.set('code-intelligence', resources.add(contentServices.createInstance(SettingsSectionRenderer,
-			{ container: list, rowPresentation: 'general' }, resources.add(contentServices.createInstance(LspSettingsModel)),
-			AccessibleViewProviderId.LanguageServers, AccessibilityVerbositySettingId.LanguageServers)));
-		const contributed = createContributedSettingsSections(contentServices, resources, list, 'sessions', section => {
-			const categoryId = section.id === 'chat.codeReview' ? 'code-review'
-				: section.categoryId === 'editor-suggestions' ? 'code-intelligence' : section.categoryId;
-			return {
-				categoryId,
-				rowPresentation: categoryId === 'agents' || categoryId === 'code-intelligence' ? 'general' : undefined,
-			};
-		});
-		const runCommand = (id: string) => this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(id));
-		if (isNative) {
-			const clearData = localize({ bundle: 'ash', key: 'sessions.browser.clearData' }, 'Clear data');
-			const description = localize({ bundle: 'ash', key: 'sessions.browser.clearData.description' }, 'Clear history, passwords, cookies and other data in the built-in browser.');
-			const manage = localize({ bundle: 'ash', key: 'sessions.browser.manage' }, 'Manage');
-			const configuration = this.configurationService;
-			management.set('downloads', resources.add(contentServices.createInstance(SettingsSectionRenderer,
-				{ container: list, rowPresentation: 'general' }, {
-				categoryId: 'browser-downloads', groupId: null,
-				title: localize({ bundle: 'ash', key: 'downloads.title' }, 'Downloads'), description: '',
-				help: localize({ bundle: 'ash', key: 'downloads.settingsHelp' }, 'Use Change to choose the download folder. The switch asks where to save each file. Manage opens searchable download history. Escape closes the list and returns focus to Manage.'),
-				onDidChange: (listener: () => void) => configuration.onDidChangeConfiguration(event => {
-					if (event.affectsConfiguration(BrowserDownloadDirectorySetting) || event.affectsConfiguration(BrowserDownloadAskSetting)) listener();
-				}),
-				get fields(): readonly SettingsSectionField[] {
-					return [{
-						id: 'download-folder', kind: 'action', presentation: 'setting', enabled: true,
-						label: localize({ bundle: 'ash', key: 'downloads.location' }, 'Download location'),
-						description: configuration.getValue<string>(BrowserDownloadDirectorySetting) || localize({ bundle: 'ash', key: 'downloads.defaultLocation' }, 'System Downloads folder'),
-						actionLabel: localize({ bundle: 'ash', key: 'sessions.browser.change' }, 'Change'),
-						run: async () => { await runCommand('workbench.action.browser.chooseDownloadDirectory'); },
-					}, {
-						id: 'download-ask', kind: 'boolean', enabled: true,
-						label: localize({ bundle: 'ash', key: 'downloads.ask' }, 'Ask where to save each file before downloading'),
-						description: localize({ bundle: 'ash', key: 'downloads.ask.description' }, 'Choose a save location for each download.'),
-						value: configuration.getValue<boolean>(BrowserDownloadAskSetting),
-						setValue: value => { void configuration.updateValue(BrowserDownloadAskSetting, value, ConfigurationTarget.USER).catch(error => notifications.error(error)); },
-					}, {
-						id: 'download-history', kind: 'action', presentation: 'setting', enabled: true,
-						label: localize({ bundle: 'ash', key: 'downloads.history' }, 'Download history'), actionLabel: manage,
-						run: async () => { await runCommand('workbench.action.browser.showDownloads'); },
-					}];
-				},
-			}, AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings)));
-			management.set('browser', managementContent('browser-data', localize('sessions.settings.browser', 'Browser'), '', [{
-				id: 'browsing-history', kind: 'action', label: localize({ bundle: 'ash', key: 'sessions.browser.history' }, 'Browsing history'),
-				actionLabel: manage, enabled: true, presentation: 'setting',
-				run: () => handoff(async () => { await runCommand('workbench.action.browser.manageHistory'); }, false),
-			}, {
-				id: 'clear-browser-data', kind: 'action', label: clearData, description, enabled: true, presentation: 'setting',
-				run: async () => { await runCommand('workbench.action.browser.clearAllData'); },
-			}], localize({ bundle: 'ash', key: 'sessions.browser.historyHelp' }, 'Use Manage beside Browsing history to search and clear visits in the current browser storage session. Clear data asks for confirmation before removing built-in browser data. Download history is managed separately in Downloads.')));
-		}
-		memoryContent = resources.add(contentServices.createInstance(MemorySettingsRenderer, list,
-			() => this.contextKeys.getValue(AgentWindowModeContext.key) === 'chat' ? 'chat' : 'code', closeSettings, this.showEditor));
-		management.set(MEMORY_SETTINGS_CATEGORY, memoryContent);
-		const codeDefaults = resources.add(contentServices.createInstance(CodeConversationDefaultsEntry, content));
-		const sessions = this.instantiationService.invokeFunction(accessor => accessor.get(ISessionsService));
-		const account = resources.add(contentServices.createInstance(AccountSettings, list));
-		management.set(account.categoryId, account);
-		const archivedChats = resources.add(contentServices.createInstance(ArchivedChatsSettings, list));
-		management.set(archivedChats.categoryId, archivedChats);
-		const agents = resources.add(contentServices.createInstance(AgentsSettingsWidget, list,
-			async () => { if (await closeSettings()) await this.showEditor(); },
-			(run: TeamRun) => handoff(async () => {
-				await sessions.openThread(run.sessionId, run.coordinatorThreadId, { reveal: 'code' });
-			}, false),
-			(error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
-		));
-		management.set(agents.categoryId, agents);
-		const hooks = resources.add(contentServices.createInstance(HooksSettingsWidget, ownerDocument));
-		management.set(hooks.categoryId, hooks);
-		if (isNative) {
-			const storage = resources.add(contentServices.createInstance(DeviceStorageSettings, list,
-				() => { void this.openWorktrees(); },
-				() => { void this.open({ section: 'archived-chats' }); },
+		let contributed: readonly SettingsPageRenderer[] = [];
+		let dictationContent: SettingsPageRenderer | undefined;
+		let githubContent: SettingsPageRenderer | undefined;
+		let traceContent: SettingsPageRenderer | undefined;
+		let executionContent: SettingsPageRenderer | undefined;
+		let codeDefaults: SettingsPageRenderer | undefined;
+		let hooks: HooksSettingsWidget | undefined;
+		if (managed) {
+			dictationContent = resources.add(contentServices.createInstance(DictationSettingsRenderer, list, { showGroupHeader: false }));
+			const githubSettings = resources.add(contentServices.createInstance(GitHubSettingsModel, closeSettings));
+			githubContent = resources.add(contentServices.createInstance(ManagementFormRenderer, list, githubSettings, AccessibleViewProviderId.GitHubSettings, AccessibilityVerbositySettingId.GitHubSettings));
+			const traceSettings = resources.add(contentServices.createInstance(TraceSettingsModel));
+			traceContent = resources.add(contentServices.createInstance(ManagementFormRenderer, { container: list, hideInnerTitle: true }, traceSettings, AccessibleViewProviderId.TraceSettings, AccessibilityVerbositySettingId.TraceSettings));
+			const executionSettings = resources.add(contentServices.createInstance(ExecutionSettingsModel));
+			executionContent = resources.add(contentServices.createInstance(ManagementFormRenderer, list, executionSettings, AccessibleViewProviderId.ExecutionSettings, AccessibilityVerbositySettingId.ExecutionSettings));
+			// Failed drafts belong to the window so users can reopen Settings to correct them.
+			const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
+			management.set('git', resources.add(contentServices.createInstance(ManagementFormRenderer, list,
+				gitInstructions,
+				AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings)));
+			if (isNative) {
+				const title = localize('sessions.settings.connections', 'Connections');
+				const description = localize('sessions.settings.connections.description', 'Manage the remote hosts available to Code.');
+				management.set('connections', managementContent('connections', title, '', [{
+					id: 'manage', kind: 'action', presentation: 'setting', label: title, description, enabled: true,
+					actionLabel: localize('sessions.settings.manage', 'Manage'),
+					run: () => handoff(async () => { await runCommand('sessions.action.manageAgentHosts'); }, false),
+				}]));
+			}
+			management.set('code-intelligence', resources.add(contentServices.createInstance(ManagementFormRenderer,
+				{ container: list, rowPresentation: 'general' }, resources.add(contentServices.createInstance(LspSettingsModel)),
+				AccessibleViewProviderId.LanguageServers, AccessibilityVerbositySettingId.LanguageServers)));
+			contributed = createContributedManagementSections(contentServices, resources, list, 'sessions', section => {
+				const categoryId = section.id === 'chat.codeReview' ? 'code-review'
+					: section.categoryId === 'editor-suggestions' ? 'code-intelligence' : section.categoryId;
+				return {
+					categoryId,
+					rowPresentation: categoryId === 'agents' || categoryId === 'code-intelligence' || categoryId === 'worktrees' || categoryId === 'archived-chats' ? 'general' : undefined,
+				};
+			});
+			const runCommand = (id: string) => this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(id));
+			if (isNative) {
+				const clearData = localize({ bundle: 'ash', key: 'sessions.browser.clearData' }, 'Clear data');
+				const description = localize({ bundle: 'ash', key: 'sessions.browser.clearData.description' }, 'Clear history, passwords, cookies and other data in the built-in browser.');
+				const manage = localize({ bundle: 'ash', key: 'sessions.browser.manage' }, 'Manage');
+				const configuration = this.configurationService;
+				management.set('downloads', resources.add(contentServices.createInstance(ManagementFormRenderer,
+					{ container: list, rowPresentation: 'general' }, {
+					categoryId: 'browser-downloads', groupId: null,
+					title: localize({ bundle: 'ash', key: 'downloads.title' }, 'Downloads'), description: '',
+					help: localize({ bundle: 'ash', key: 'downloads.settingsHelp' }, 'Use Change to choose the download folder. The switch asks where to save each file. Manage opens searchable download history. Escape closes the list and returns focus to Manage.'),
+					onDidChange: (listener: () => void) => configuration.onDidChangeConfiguration(event => {
+						if (event.affectsConfiguration(BrowserDownloadDirectorySetting) || event.affectsConfiguration(BrowserDownloadAskSetting)) listener();
+					}),
+					get fields(): readonly ManagementFormField[] {
+						return [{
+							id: 'download-folder', kind: 'action', presentation: 'setting', enabled: true,
+							label: localize({ bundle: 'ash', key: 'downloads.location' }, 'Download location'),
+							description: configuration.getValue<string>(BrowserDownloadDirectorySetting) || localize({ bundle: 'ash', key: 'downloads.defaultLocation' }, 'System Downloads folder'),
+							actionLabel: localize({ bundle: 'ash', key: 'sessions.browser.change' }, 'Change'),
+							run: async () => { await runCommand('workbench.action.browser.chooseDownloadDirectory'); },
+						}, {
+							id: 'download-ask', kind: 'boolean', enabled: true,
+							label: localize({ bundle: 'ash', key: 'downloads.ask' }, 'Ask where to save each file before downloading'),
+							description: localize({ bundle: 'ash', key: 'downloads.ask.description' }, 'Choose a save location for each download.'),
+							value: configuration.getValue<boolean>(BrowserDownloadAskSetting),
+							setValue: value => { void configuration.updateValue(BrowserDownloadAskSetting, value, ConfigurationTarget.USER).catch(error => notifications.error(error)); },
+						}, {
+							id: 'download-history', kind: 'action', presentation: 'setting', enabled: true,
+							label: localize({ bundle: 'ash', key: 'downloads.history' }, 'Download history'), actionLabel: manage,
+							run: async () => { await runCommand('workbench.action.browser.showDownloads'); },
+						}];
+					},
+				}, AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings)));
+				management.set('browser', managementContent('browser-data', localize('sessions.settings.browser', 'Browser'), '', [{
+					id: 'browsing-history', kind: 'action', label: localize({ bundle: 'ash', key: 'sessions.browser.history' }, 'Browsing history'),
+					actionLabel: manage, enabled: true, presentation: 'setting',
+					run: () => handoff(async () => { await runCommand('workbench.action.browser.manageHistory'); }, false),
+				}, {
+					id: 'clear-browser-data', kind: 'action', label: clearData, description, enabled: true, presentation: 'setting',
+					run: async () => { await runCommand('workbench.action.browser.clearAllData'); },
+				}], localize({ bundle: 'ash', key: 'sessions.browser.historyHelp' }, 'Use Manage beside Browsing history to search and clear visits in the current browser storage session. Clear data asks for confirmation before removing built-in browser data. Download history is managed separately in Downloads.')));
+			}
+			memoryContent = resources.add(contentServices.createInstance(MemorySettingsRenderer, list,
+				() => this.contextKeys.getValue(AgentWindowModeContext.key) === 'chat' ? 'chat' : 'code', closeSettings, this.showEditor));
+			management.set(MEMORY_SETTINGS_CATEGORY, memoryContent);
+			codeDefaults = resources.add(contentServices.createInstance(CodeConversationDefaultsEntry, content));
+			const sessions = this.instantiationService.invokeFunction(accessor => accessor.get(ISessionsService));
+			const account = resources.add(contentServices.createInstance(AccountSettings, list));
+			management.set(account.categoryId, account);
+			const agents = resources.add(contentServices.createInstance(AgentsSettingsWidget, list,
+				async () => { if (await closeSettings()) await this.showEditor(); },
+				(run: TeamRun) => handoff(async () => {
+					await sessions.openThread(run.sessionId, run.coordinatorThreadId, { reveal: 'code' });
+				}, false),
+				(error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
 			));
-			management.set(storage.categoryId, storage);
-			const worktrees = resources.add(contentServices.createInstance(WorktreesSettings, list));
-			management.set(worktrees.categoryId, worktrees);
+			management.set(agents.categoryId, agents);
+			hooks = resources.add(contentServices.createInstance(HooksSettingsWidget, ownerDocument));
+			management.set(hooks.categoryId, hooks);
 		}
-		const sections = this.sections(modelContent, dictationContent, githubContent, traceContent, management);
-		const categories = sections.flatMap(section => section.categories);
 		const categoryContents = (category: SettingsCategory): readonly SettingsPageRenderer[] => {
 			const pages = contributed.filter(section => section.categoryId === category.id);
 			const downloadActions = category.id === 'browser' ? management.get('downloads') : undefined;
 			const content = [...category.content ? [category.content] : [], ...downloadActions ? [downloadActions] : []];
 			return [
-				...category.id === 'environment' ? [executionContent] : [],
+				...category.id === 'environment' && executionContent ? [executionContent] : [],
 				...category.id === 'agents' || category.id === 'code-intelligence' ? [...pages, ...content] : [...content, ...pages],
-				...category.id === MEMORY_SETTINGS_CATEGORY ? [codeDefaults] : [],
+				...category.id === MEMORY_SETTINGS_CATEGORY && codeDefaults ? [codeDefaults] : [],
 			];
 		};
+		const sections = this.sections(dictationContent, githubContent, traceContent, management).map(section => ({
+			...section,
+			categories: section.categories.filter(category => managed ? !!categoryContents(category).length : !!(category.settings.length || category.settingGroups?.length)),
+		}));
+		const categories = sections.flatMap(section => section.categories);
 		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
 			const target = id === 'chat-usage' ? 'account' : id === 'execution-permissions' ? 'environment' : id;
@@ -677,7 +741,7 @@ export class SessionsPreferences extends Disposable {
 				const id = `sessions.category.${category.id}`;
 				const categoryNodes = categoryContents(category).flatMap(content => content.getNodes(query));
 				const children = groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
-					...category.settings.map(settingsLayoutItem),
+					...managed ? [] : category.settings.map(settingsLayoutItem),
 					...categoryNodes.flatMap(node => {
 						const group = node.element;
 						// The category heading already labels these rows, including in search results.
@@ -685,7 +749,7 @@ export class SessionsPreferences extends Disposable {
 							? node.children ?? []
 							: [node];
 					}),
-					...category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
+					...!managed && category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
 				]);
 				return { element: { kind: 'group', id, title: category.title, description: '' }, children };
 			});
@@ -696,7 +760,7 @@ export class SessionsPreferences extends Disposable {
 				for (const content of categoryContents(category)) content.setVisible(!query.isEmpty || index === activeCategory);
 			}
 			const showHooksHeader = query.isEmpty && categories[activeCategory].id === 'hooks';
-			hooks.setControlsContainer(showHooksHeader ? hooksHeader : undefined);
+			hooks?.setControlsContainer(showHooksHeader ? hooksHeader : undefined);
 			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
 			heading.hidden = showHooksHeader || treeModel.visibleItems.length === 0;
 			empty.hidden = treeModel.visibleItems.length !== 0 || query.isEmpty;
@@ -758,7 +822,7 @@ export class SessionsPreferences extends Disposable {
 			if (event.key !== 'Escape' || event.defaultPrevented) return;
 			event.preventDefault();
 			event.stopPropagation();
-			void this.back();
+			void this.close();
 		};
 		resources.add(addDisposableListener(content, 'keydown', closeOnEscape));
 		resources.add(addDisposableListener(sidebar, 'keydown', closeOnEscape));
@@ -775,14 +839,6 @@ export class SessionsPreferences extends Disposable {
 		const applyQuery = (query: string, focus: boolean): void => {
 			searchInput.value = query;
 			if (focus) searchInput.focus();
-		};
-		const applySectionQuery = (options: IOpenSettingsOptions): void => {
-			const sectionSearch = categoryContents(categories[categoryIndex(options.section)]).find(content => content.sectionSearch)?.sectionSearch;
-			if (!sectionSearch) { throw new RangeError(localize({ bundle: 'ash.settings', key: 'open.unsupportedSectionSearch' }, 'This Settings section does not provide its own search.')); }
-			navigate(options.section!);
-			if (options.query !== undefined) { applyQuery(options.query, false); }
-			sectionSearch.search(options.sectionQuery!);
-			if (!options.preserveFocus && options.focusSearch !== false) { sectionSearch.focus(); }
 		};
 		render();
 		const hint = this.accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.SessionsSettings);
@@ -815,20 +871,19 @@ export class SessionsPreferences extends Disposable {
 				}
 			},
 			focus: () => {
-				if (hooksHeader.childElementCount) { hooks.focus(); }
+				if (hooksHeader.childElementCount) { hooks?.focus(); }
 				else { (heading.hidden ? content : heading).focus({ preventScroll: true }); }
 			},
 			focusSearch: () => searchInput.focus(),
 			navigate,
 			applyQuery,
-			applySectionQuery,
 			canClose: () => !memoryContent?.hasUnsavedChanges || memoryContent.canClose(),
 			hasUnsavedChanges: () => memoryContent?.hasUnsavedChanges ?? false,
 			hidePopups: () => contextView.hide(),
 		});
 	}
 
-	private sections(modelContent: SettingsPageRenderer<ISetting | SettingsSectionReference>, dictationContent: SettingsPageRenderer<ISetting | SettingsSectionReference>, githubContent: SettingsPageRenderer<ISetting | SettingsSectionReference>, traceContent: SettingsPageRenderer<ISetting | SettingsSectionReference>, management: ReadonlyMap<string, SettingsPageRenderer<ISetting | SettingsSectionReference>>): readonly SettingsSection[] {
+	private sections(dictationContent: SettingsPageRenderer | undefined, githubContent: SettingsPageRenderer | undefined, traceContent: SettingsPageRenderer | undefined, management: ReadonlyMap<string, SettingsPageRenderer<ISetting | SettingsSectionReference>>): readonly SettingsSection[] {
 		const defaults = new DefaultSettings();
 		const appearanceGroups: readonly ISettingsGroup[] = [{
 			id: 'layout',
@@ -882,7 +937,6 @@ export class SessionsPreferences extends Disposable {
 			ArtifactCanvasConfiguration.usePointerCursor,
 			AccessibilityVerbositySettingId.DesignCanvas
 		].map(id => defaults.get(id));
-		const trustedDomains = trustedDomainsSetting(this.trustedDomains);
 		const localLinks = defaults.all.find(setting => setting.id === BrowserOpenLocalhostLinksSettingId);
 		if (localLinks && localLinks.valueType !== 'boolean') throw new TypeError('Local link configuration must be boolean');
 		// Keep the existing routing preference; only the Agent Window presents it as a destination selector.
@@ -904,14 +958,14 @@ export class SessionsPreferences extends Disposable {
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
 				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [], content: management.get('account') },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
-				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [], content: management.get('archived-chats') },
-				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: [], content: dictationContent },
+				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
+				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')), content: dictationContent },
 				...isNative ? [{
 					id: 'desktop-app',
 					title: desktopAppSettingsTitle(),
 					icon: Lxicon.layout,
-					settings: defaults.all.filter(setting => setting.id === STARTUP_WINDOW_SETTING),
-				}, { id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [], content: management.get('storage') }] : [],
+					settings: defaults.all.filter(setting => setting.id === STARTUP_WINDOW_SETTING).concat(defaults.get(projectMaterialFilesLocation)),
+				}, { id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [] }] : [],
 			],
 		}, {
 			title: localize('sessions.settings.section.development', 'Development'),
@@ -920,17 +974,15 @@ export class SessionsPreferences extends Disposable {
 				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [], content: management.get(MEMORY_SETTINGS_CATEGORY) },
 				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [], content: traceContent },
 				{ id: 'design', title: localize('sessions.settings.design', 'Design'), icon: Lxicon.symbolColor, settings: designSettings },
-				{ id: 'models', title: localize('sessions.settings.models', 'Models'), icon: Lxicon.model, settings: [], content: modelContent },
 				{
 					id: 'browser', title: localize('sessions.settings.browser', 'Browser'), icon: Lxicon.global,
 					settings: [
 						defaults.get(BROWSER_FOLLOWS_SESSION_SETTING),
-						...defaults.all.filter(setting => setting.id === BrowserOpenLinksSettingId),
+						...defaults.all.filter(setting => setting.id === BrowserOpenLinksSettingId || setting.id === BrowserDownloadDirectorySetting || setting.id === BrowserDownloadAskSetting),
 						...localDestination ? [localDestination] : [],
 						...defaults.all.filter(setting => setting.id === 'workbench.browser.autoReloadOnFileChange'
 							|| setting.id === 'workbench.browser.autoReloadLocalhostOnFileChange')],
 					content: management.get('browser'),
-					settingGroups: [{ id: 'trusted-domains', title: trustedDomains.title, description: '', settings: [trustedDomains] }],
 				},
 			],
 		}, {
@@ -960,7 +1012,6 @@ export class SessionsPreferences extends Disposable {
 				...isNative ? [{
 					id: 'worktrees', title: localize('sessions.settings.worktrees', 'Worktrees'), icon: Lxicon.worktree,
 					settings: [defaults.get(SessionsConfiguration.storageCleanupSuggestion)],
-					content: management.get('worktrees'),
 				}] : [],
 				{ id: 'code-intelligence', title: localize('sessions.settings.codeIntelligence', 'Code Intelligence'), icon: Lxicon.code, settings: [], content: management.get('code-intelligence') },
 				{ id: 'environment', title: localize('sessions.settings.environment', 'Environment'), icon: Lxicon.terminal, settings: [] },

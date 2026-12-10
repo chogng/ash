@@ -15,7 +15,7 @@ import { BrowserContextViewService } from '../../../../../platform/contextview/b
 import type { AdvisorConfig, IChatService } from '../../../../services/chat/common/chatService.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { AdvisorSettingsModel } from '../../browser/advisorSettingsModel.js';
-import { SettingsSectionRenderer } from '../../../preferences/browser/settingsSectionRenderer.js';
+import { ManagementFormRenderer } from '../../../preferences/browser/managementFormRenderer.js';
 import { ModelPurpose } from '../../../../../platform/models/common/agentModels.js';
 import type { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 
@@ -161,7 +161,7 @@ test('Advisor shows the saved or catalog effort on the model row and only offers
 	assert.equal(button.textContent, 'Disable');
 	await choose('Inherit from chat');
 });
-function advisorLoaded(content: SettingsSectionRenderer): Promise<void> {
+function advisorLoaded(content: ManagementFormRenderer): Promise<void> {
 	return new Promise(resolve => { const listener = content.onDidChange(() => { if (elementOf(content).querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.disabled === false) { listener.dispose(); resolve(); } }); });
 }
 
@@ -215,7 +215,7 @@ test('Advisor rechecks a backend update received while its first read is still p
 	assert.equal(reads, 2);
 });
 
-function elementOf(content: SettingsSectionRenderer): HTMLElement {
+function elementOf(content: ManagementFormRenderer): HTMLElement {
 	const node = content.getNodes()[0].element;
 	assert.equal(node.kind, 'item');
 	if (node.kind !== 'item') { throw new Error('Expected Advisor section'); }
@@ -232,7 +232,7 @@ function advisorRenderer(resources: DisposableStore, document: Document, chat: I
 		showContextMenu: delegate => { if ('getAnchor' in delegate && delegate.getActions) handler.showContextMenu({ ...delegate, getActions: delegate.getActions }); },
 		hideContextMenu: () => handler.hideContextMenu(),
 	} satisfies IContextMenuService;
-	const content = resources.add(new SettingsSectionRenderer(document.body, model,
+	const content = resources.add(new ManagementFormRenderer(document.body, model,
 		AccessibleViewProviderId.ChatModelConfiguration, AccessibilityVerbositySettingId.ChatModelConfiguration,
 		views, menus,
 		resources.add(new InMemoryConfigurationService()), resources.add(new ContextKeyService()),

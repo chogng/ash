@@ -21,7 +21,7 @@ export function getDictationContextMenuActions(commandService: ICommandService, 
 		action('dictation.disable', localize('dictation.disable', 'Disable dictation'), async () => { await commandService.executeCommand('workbench.action.chat.cancelSpeechToText'); await configurationService.updateValue('dictation.enabled', false); }),
 		new Separator(),
 		action(SELECT_MICROPHONE_COMMAND, localize('dictation.selectMicrophone', 'Select microphone'), () => commandService.executeCommand(SELECT_MICROPHONE_COMMAND)),
-		action('dictation.openSettings', localize('dictation.openSettings', 'Dictation settings'), () => commandService.executeCommand(OpenSettingsCommandId, { section: 'dictation' })),
+		action('dictation.openSettings', localize('dictation.openSettings', 'Dictation settings'), () => commandService.executeCommand(OpenSettingsCommandId, { query: 'dictation' })),
 	];
 }
 

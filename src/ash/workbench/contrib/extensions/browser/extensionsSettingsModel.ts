@@ -2,10 +2,10 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IExtensionManagementService, type ExtensionUpdatePolicy, type ExtensionUpdatesSnapshot } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 
 /** Projects profile update policy; Preferences owns all controls. */
-export class ExtensionsSettingsModel extends Disposable implements SettingsSectionModel {
+export class ExtensionsSettingsModel extends Disposable implements ManagementFormModel {
 	public readonly categoryId = 'extensions';
 	public readonly groupId = null;
 	public readonly itemId = 'extensions.management';
@@ -29,7 +29,7 @@ export class ExtensionsSettingsModel extends Disposable implements SettingsSecti
 		this._register(toDisposable(() => { this.readVersion++; }));
 	}
 
-	public get fields(): readonly SettingsSectionField[] {
+	public get fields(): readonly ManagementFormField[] {
 		const enabled = !this.busy && !!this.snapshot?.canManage && !this.snapshot.checking;
 		return [
 			{

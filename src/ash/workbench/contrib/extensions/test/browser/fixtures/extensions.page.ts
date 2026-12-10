@@ -13,7 +13,7 @@ import { parseExtensionManifest } from '../../../../../services/extensions/commo
 import { DefaultSettings } from '../../../../../services/preferences/common/preferencesModels.js';
 import { createSettingsLayout, settingsRootNodes } from '../../../../preferences/browser/settingsLayout.js';
 import { SettingsRenderer } from '../../../../preferences/browser/settingsRenderers.js';
-import { SettingsTreeModel, type SettingsSectionReference } from '../../../../preferences/browser/settingsTreeModels.js';
+import { SettingsTreeModel } from '../../../../preferences/browser/settingsTreeModels.js';
 import { TOCTree, TOCTreeModel } from '../../../../preferences/browser/tocTree.js';
 import type { ISetting } from '../../../../../services/preferences/common/preferences.js';
 import '../../../../preferences/browser/media/settingsEditor.css';
@@ -70,7 +70,7 @@ import { IEditorService } from '../../../../../services/editor/common/editorServ
 import { ILanguagePackService } from '../../../../../../platform/languagePacks/common/languagePacks.js';
 import { ILocalizationService } from '../../../../../services/localization/common/localizationService.js';
 import { IAppServerRemoteAgentService } from '../../../../../services/remote/common/appServerRemoteAgentService.js';
-import { createSettingsEditorInput } from '../../../../../services/preferences/common/settingsEditorInput.js';
+import { managementEditorInput } from '../../../../preferences/browser/managementEditor.js';
 import { CLOSE_EDITOR_COMMAND_ID } from '../../../../../browser/parts/editor/editorCommands.js';
 import { AppServerExtensionManagementService } from '../../../../../services/extensionManagement/browser/appServerExtensionManagementService.js';
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
@@ -128,7 +128,7 @@ import { LanguageServerSettingsRenderer } from '../../../../preferences/browser/
 import { setNlsMessages } from '../../../../../../nls.js';
 import { IAgentExecutionSettingsService, type ExecutionSettings } from '../../../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { SandboxSettingsModel } from '../../../../preferences/browser/sandboxSettingsModel.js';
-import { SettingsSectionRenderer } from '../../../../preferences/browser/settingsSectionRenderer.js';
+import { ManagementFormRenderer } from '../../../../preferences/browser/managementFormRenderer.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { AgentCapabilitiesSettings } from '../../../../preferences/browser/agentCapabilitiesSettings.js';
 import { SettingsNavigation } from '../../../../preferences/browser/settingsLayout.js';
@@ -658,7 +658,7 @@ disposables.add(registerSkillActions());
 const commands = disposables.add(new CommandService(services));
 const lsp = disposables.add(services.createInstance(LanguageServerSettingsRenderer, document.getElementById('lsp')!));
 document.getElementById('lsp')!.append(lsp.domNode);
-lsp.setInput(createSettingsEditorInput());
+lsp.setInput(managementEditorInput('editor-language'));
 lsp.setVisible(true);
 
 let settingsConfiguration: WorkbenchConfigurationService | undefined;
@@ -702,7 +702,7 @@ function prepareSettings(): void {
 	settingServices.registerInstance(IClipboardService, disposables.add(new BrowserClipboardService(navigator.clipboard)));
 	settingServices.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
 	const layout = createSettingsLayout(new DefaultSettings(registry).all).filter(entry => entry.id.startsWith('extension.'));
-	const model = disposables.add(new SettingsTreeModel<ISetting | SettingsSectionReference>());
+	const model = disposables.add(new SettingsTreeModel<ISetting>());
 	model.setChildren(settingsRootNodes(layout));
 	model.setNavigationTarget('extension.test.sample');
 	const renderer = disposables.add(settingServices.createInstance(SettingsRenderer, content, {
@@ -826,7 +826,7 @@ window.ashSandboxIntegration = {
 		});
 		child.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService);
 		const model = disposables.add(child.createInstance(SandboxSettingsModel));
-		const renderer = disposables.add(child.createInstance(SettingsSectionRenderer, host, model, AccessibleViewProviderId.SandboxSettings, AccessibilityVerbositySettingId.SandboxSettings));
+		const renderer = disposables.add(child.createInstance(ManagementFormRenderer, host, model, AccessibleViewProviderId.SandboxSettings, AccessibilityVerbositySettingId.SandboxSettings));
 		for (const group of renderer.getNodes()) for (const node of group.children ?? []) {
 			if (node.element.kind === 'item' && 'rendererId' in node.element.value) host.append(renderer.renderItem(node.element.value));
 		}

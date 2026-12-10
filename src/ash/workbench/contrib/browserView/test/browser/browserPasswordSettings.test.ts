@@ -18,8 +18,8 @@ import { BrowserContextViewService } from '../../../../../platform/contextview/b
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { getSettingsSections } from '../../../../services/preferences/browser/settingsSections.js';
-import { SettingsSectionRenderer } from '../../../preferences/browser/settingsSectionRenderer.js';
+import { getManagementSections } from '../../../../services/management/browser/managementSections.js';
+import { ManagementFormRenderer } from '../../../preferences/browser/managementFormRenderer.js';
 import '../../browser/browserView.contribution.js';
 
 suite('Saved website password settings', () => {
@@ -46,9 +46,9 @@ suite('Saved website password settings', () => {
 		services.registerInstance(IContextViewService, store.add(new BrowserContextViewService(node)));
 		services.registerInstance(IContextMenuService, {} as IContextMenuService);
 		services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
-		const section = getSettingsSections('workbench').find(section => section.id === 'browser.savedPasswords')!;
+		const section = getManagementSections('workbench').find(section => section.id === 'browser.savedPasswords')!;
 		const model = store.add(services.createInstance(section.model));
-		const renderer = store.add(services.createInstance(SettingsSectionRenderer, node, model,
+		const renderer = store.add(services.createInstance(ManagementFormRenderer, node, model,
 			section.accessibleViewProviderId, section.accessibilityVerbositySettingId));
 		const card = renderer.renderSection();
 		node.append(card);

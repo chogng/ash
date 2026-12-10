@@ -1,5 +1,7 @@
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
+import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';
+import './contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../workbench/contrib/splash/electron-browser/nativeSplashStorageService.js';
 import './contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js';
 import '../workbench/services/imageEditor/electron-browser/nativeImageEditorService.js';
@@ -41,6 +43,7 @@ import { registerOpenAgentsWindowCommand } from './contrib/openAgentsWindow/elec
 import { OpenAshWindowAction, OpenSessionInAshAction } from './electron-browser/actions/ashActions.js';
 import { MenusRegistry, registerAction2 } from '../platform/actions/common/actions.js';
 import { Menus } from './browser/menus.js';
+import { WorktreeCleanupAction } from './contrib/sessions/browser/worktreeCleanupAction.js';
 import { IHostService } from '../workbench/services/host/browser/host.js';
 import { NativeHostService } from '../workbench/services/host/electron-browser/nativeHostService.js';
 import { ILanguagePackStore } from '../platform/languagePacks/common/languagePackStore.js';
@@ -62,6 +65,7 @@ registerOpenAgentsWindowCommand();
 registerAction2(OpenAshWindowAction);
 registerAction2(OpenSessionInAshAction);
 registerAction2(ReloadWindowAction);
+registerAction2(WorktreeCleanupAction);
 registerWorkbenchContribution(AgentsWindowInvitationContribution.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(AgentsWindowInvitationContribution));
 
 MenusRegistry.appendMenuItem(Menus.MenubarFileMenu, {

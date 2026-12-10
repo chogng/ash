@@ -3,10 +3,10 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAgentExecutionSettingsService, type ExecutionSettings, type ExecutionSettingsSnapshot } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 
 /** Edits command defaults in the backend profile; grants and effective policy stay backend-owned. */
-export class SandboxSettingsModel extends Disposable implements SettingsSectionModel {
+export class SandboxSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'sandbox';
 	get title(): string { return localize({ bundle: 'ash.settings', key: 'sandbox.title' }, 'Sandbox'); }
 	get description(): string { return localize({ bundle: 'ash.settings', key: 'sandbox.description' }, 'Set file and network access defaults for Agent commands on the connected host.'); }
@@ -48,7 +48,7 @@ export class SandboxSettingsModel extends Disposable implements SettingsSectionM
 		this._register(remote.onDidChangeConnectionState(connectionChanged));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		const editable = !!this.snapshot && !this.busy && this.remote.connectionState === 'connected';
 		return [
 			{ id: 'files', kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.files' }, 'Command file access'), value: this.draft?.commandFileAccess ?? 'readOnly', options: [{ value: 'readOnly', label: localize({ bundle: 'ash.settings', key: 'execution.readOnly' }, 'Read only') }, { value: 'directoryWrite', label: localize({ bundle: 'ash.settings', key: 'execution.directoryWrite' }, 'Write in authorized directories') }], enabled: editable, setValue: value => { if (this.draft && (value === 'readOnly' || value === 'directoryWrite')) this.edit({ ...this.draft, commandFileAccess: value }); } },

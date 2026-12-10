@@ -1,11 +1,10 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { AGENT_WINDOW_CONTRIBUTION_ID, IAgentWindowService, OPEN_AGENT_WINDOW_MODE_COMMAND, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { IPreferencesService } from '../../../../workbench/services/preferences/common/preferences.js';
 import { COLLAB_CONTAINER_ID } from '../../../../workbench/contrib/collab/common/collab.js';
 import { AgentWindowService, documentEntry } from './agentWindowService.js';
 import { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID } from '../../../common/chatWorkspace.js';
@@ -23,10 +22,10 @@ class AgentWindowContribution extends Disposable {
 			const options: IAgentWindowEntryOpenOptions | undefined = source === 'conversation' ? { focus: 'conversation' } : source === 'restore' ? { source } : undefined;
 			return options ? agentWindow.openEntry(documentEntry, undefined, options) : agentWindow.open('code');
 		}));
-		// Retire the saved sidebar entry; explicit legacy commands now open its Settings owner.
+		// Retire the saved sidebar entry; explicit legacy commands now open agent management.
 		this._register(CommandsRegistry.register('sessions.open.teams', async (accessor, source) => {
 			await agentWindow.openEntry(documentEntry, undefined, source === 'restore' ? { source } : undefined);
-			if (source !== 'restore') await accessor.get(IPreferencesService).openUserSettings({ section: 'agents' });
+			if (source !== 'restore') await accessor.get(ICommandService).executeCommand('sessions.action.openManagement', 'agents');
 		}));
 		const chatSidebar = SessionsViewRegistry.getViewContainer(CHAT_WORKSPACE_NAVIGATION_ID)?.id ?? SESSIONS_NAVIGATION_CONTAINER_ID;
 		for (const [id, sidebar, focus] of [

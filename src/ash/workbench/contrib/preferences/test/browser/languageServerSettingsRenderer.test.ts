@@ -1,4 +1,3 @@
-import { LanguageServerSettingsTarget } from '../../common/preferences.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
@@ -22,7 +21,7 @@ import { CommandService } from '../../../../services/commands/common/commandServ
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 import { ILocalizationService } from '../../../../services/localization/common/localizationService.js';
-import { createSettingsEditorInput } from '../../../../services/preferences/common/settingsEditorInput.js';
+import { managementEditorInput } from '../../browser/managementEditor.js';
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import { SettingsSearchQuery } from '../../browser/settingsSearch.js';
@@ -83,7 +82,7 @@ class SettingsFixture extends DisposableStore {
 		this.services.registerInstance(IEditorService, { openEditor: async (input: IResourceEditorInput) => { this.inputs.push(input); this.content.setInput(input); } } as IEditorService);
 		this.content = this.add(this.services.createInstance(LanguageServerSettingsRenderer, this.root));
 		this.root.append(this.content.domNode);
-		this.content.setInput(createSettingsEditorInput());
+		this.content.setInput(managementEditorInput('editor-language'));
 	}
 
 	public field(label: string): HTMLInputElement {
@@ -103,11 +102,11 @@ class SettingsFixture extends DisposableStore {
 
 async function settle(): Promise<void> { await new Promise<void>(resolve => setImmediate(resolve)); }
 
-test('LSP command opens the editor Settings section with the requested language', async () => {
+test('LSP command opens standalone management with the requested language', async () => {
 	using fixture = new SettingsFixture();
 	using commands = new CommandService(fixture.services);
 	await commands.executeCommand(OPEN_LANGUAGE_SERVERS_COMMAND_ID, 'python');
-	assert.equal(new URLSearchParams(fixture.inputs[0]!.resource.query).get('target'), LanguageServerSettingsTarget);
+	assert.equal(fixture.inputs[0]!.resource.path, '/editor-language');
 	assert.equal(fixture.field('Language ID').value, 'python');
 	await commands.executeCommand(OPEN_LANGUAGE_SERVERS_COMMAND_ID);
 	assert.equal(fixture.field('Language ID').value, 'rust');

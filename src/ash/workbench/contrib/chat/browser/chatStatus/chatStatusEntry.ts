@@ -170,8 +170,8 @@ export class ChatStatusBarEntry extends Disposable implements IWorkbenchContribu
 				{ kind: 'command', label: localize('chat.status.models', 'Configure Model Connections'), commandId: MANAGE_CHAT_COMMAND_ID },
 				{
 					kind: 'command',
-					label: localize('chat.status.usage', 'View Chat Usage'), commandId: 'workbench.action.openSettings',
-					args: [{ section: 'chat-usage', jsonEditor: false }],
+					label: localize('chat.status.usage', 'View Chat Usage'), commandId: 'workbench.action.openManagement',
+					args: ['chat-usage'],
 				},
 				{ kind: 'refresh', label: localize('chat.status.refresh', 'Refresh Account Status and Limits') },
 			];

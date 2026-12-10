@@ -4,11 +4,11 @@ import { localize } from '../../../../nls.js';
 import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../../platform/models/common/agentModels.js';
 import { ILanguageModelsService } from '../common/languageModels.js';
 import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../services/chat/common/modelCatalog.js';
-import type { SettingsMenuOption, SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementMenuOption, ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { taskModelMenuRows } from './taskModelMenu.js';
 
 /** Edits a backend task default without changing the conversation model. */
-export class AgentTaskModelSettingsModel extends Disposable implements SettingsSectionModel {
+export class AgentTaskModelSettingsModel extends Disposable implements ManagementFormModel {
 	public readonly categoryId = 'agents';
 	public readonly groupId = null;
 	public get itemId(): string {
@@ -81,7 +81,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements SettingsS
 		}));
 	}
 
-	public get fields(): readonly SettingsSectionField[] {
+	public get fields(): readonly ManagementFormField[] {
 		const selected = this.snapshot?.[this.kind];
 		const [purpose, fieldId, defaultLabel] = this.kind === 'threadRecapModel'
 			? [ModelPurpose.ThreadRecap, 'thread-recap-model', localize('threadTitle.settings.automatic', 'Automatic')]
@@ -111,7 +111,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements SettingsS
 			enabled: !!this.snapshot && !this.busy,
 		};
 		const automatic = { value: '', label: defaultLabel };
-		const selector: SettingsSectionField = this.kind === 'commitMessageModel' ? {
+		const selector: ManagementFormField = this.kind === 'commitMessageModel' ? {
 			...common, kind: 'select', value: selectedId,
 			options: [automatic, ...entries.map(entry => ({ value: modelRefIdentity(entry.model), label: entry.displayName }))],
 			setValue: value => {
@@ -120,7 +120,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements SettingsS
 				void this.save({ commitMessageModel: model ?? null });
 			},
 		} : this.modelMenu(common, automatic, entries);
-		const fields: SettingsSectionField[] = [
+		const fields: ManagementFormField[] = [
 			selector,
 			{ id: fieldId.replace(/-model$/, '-status'), kind: 'status', text: this.message },
 		];
@@ -143,7 +143,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements SettingsS
 		return fields;
 	}
 
-	private modelMenu(common: { id: string; label: string; description: string; enabled: boolean; }, automatic: { value: string; label: string; }, entries: readonly ModelCatalogEntry[]): SettingsSectionField {
+	private modelMenu(common: { id: string; label: string; description: string; enabled: boolean; }, automatic: { value: string; label: string; }, entries: readonly ModelCatalogEntry[]): ManagementFormField {
 		const kind = this.kind;
 		const saved = this.snapshot?.[kind];
 		const savedId = saved && modelRefIdentity(saved);
@@ -151,7 +151,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements SettingsS
 			? entry => entry.effectiveReasoningEffort ?? entry.defaultReasoningEffort
 			: shortTextDefaultEffort);
 		const summary = rows.find(row => row.id === savedId)?.summary;
-		const options: SettingsMenuOption[] = [automatic];
+		const options: ManagementMenuOption[] = [automatic];
 		if (rows.length) options.push({ separator: true }, ...rows.map(row => row.option));
 		return {
 			...common, kind: 'menu', options, value: summary?.value ?? automatic.value,

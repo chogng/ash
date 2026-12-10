@@ -6,11 +6,11 @@ import {
 	getContextInputBudget, IChatService,
 	type ChatContextUsage, type ModelUsageSummary, type ModelUsageTotal,
 } from '../../../services/chat/common/chatService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { IChatWidgetService } from './chat.js';
 
 /** Read-only presentation snapshots; Chat remains the owner of context and recorded usage. */
-export class ChatUsageSettingsModel extends Disposable implements SettingsSectionModel {
+export class ChatUsageSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'chat-usage';
 	readonly itemId = 'chat.usage';
 	readonly groupId = null;
@@ -48,14 +48,14 @@ export class ChatUsageSettingsModel extends Disposable implements SettingsSectio
 		}));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		const snapshot = this.snapshot;
 		const context = snapshot?.context;
 		const budget = context && getContextInputBudget(context);
 		const unavailable = localize('chat.usage.unavailable', 'Unavailable');
 		const count = (value: number | undefined): string => value === undefined ? unavailable : value.toLocaleString();
 		const tokenCount = (value: number | undefined): string => value === undefined ? unavailable : localize('chat.usage.tokens', '{0} tokens', value.toLocaleString());
-		const status = (id: string, text: string): SettingsSectionField => ({ id, kind: 'status', text });
+		const status = (id: string, text: string): ManagementFormField => ({ id, kind: 'status', text });
 		const categories: readonly [ChatContextUsage['categories'][number]['category'], string][] = [
 			['systemPrompt', localize('chat.input.context.systemPrompt', 'System prompt')],
 			['systemTools', localize('chat.input.context.systemTools', 'Tools')],

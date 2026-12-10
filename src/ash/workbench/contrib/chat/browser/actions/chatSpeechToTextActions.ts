@@ -10,7 +10,7 @@ import { KeybindingWeight } from '../../../../../platform/keybinding/common/keyb
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { ILocalTranscriptionModelService, isModelPreparing } from '../../../../../platform/localTranscription/common/localTranscription.js';
-import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ISpeechService } from '../../../speech/common/speechService.js';
 import { readDictationMicrophones, readDictationPreparation } from '../speechToText/dictationInput.js';
 import { activeDictationEditor, cancelDictation, isDictating, onDidChangeDictationEditor, startDictation, stopDictation } from '../speechToText/dictationSession.js';
@@ -73,7 +73,7 @@ async function record(accessor: ServicesAccessor, widget: IChatWidget, released?
 	const configuration = accessor.get(IConfigurationService);
 	const local = accessor.get(ILocalTranscriptionModelService);
 	const speech = accessor.get(ISpeechService);
-	const preferences = accessor.get(IPreferencesService);
+	const commands = accessor.get(ICommandService);
 	const log = accessor.get(ILogService);
 	const lifetime = new DisposableStore();
 	const controller = new AbortController();
@@ -106,7 +106,7 @@ async function record(accessor: ServicesAccessor, widget: IChatWidget, released?
 	try {
 		const model = await readDictationPreparation(configuration, local, speech);
 		if (controller.signal.aborted || !widget.visible || widget.isTranscriptProgressActive || !widgets.getAllWidgets().includes(widget) || service.isBusy || isDictating()) return;
-		if (model && (isModelPreparing(model.status) || !model.available && model.downloadSizeBytes === undefined)) { await preferences.openSettings({ section: 'dictation' }); return; }
+		if (model && (isModelPreparing(model.status) || !model.available && model.downloadSizeBytes === undefined)) { await commands.executeCommand('workbench.action.openManagement', 'dictation'); return; }
 		if (preparations.get(service) === preparation) preparations.delete(service);
 		await startDictation(service, editor, editor.getContainerDomNode().ownerDocument.defaultView as Window & typeof globalThis, log, 'chat', controller.signal);
 		if (release) {

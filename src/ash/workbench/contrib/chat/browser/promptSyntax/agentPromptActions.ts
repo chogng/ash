@@ -1,3 +1,4 @@
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
@@ -32,7 +33,7 @@ export function registerAgentActions(): DisposableStore {
 		}
 		public override async run(accessor: ServicesAccessor): Promise<void> {
 			if (accessor.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId)) return;
-			await accessor.get(IPreferencesService).openSettings({ section: 'agents', jsonEditor: false });
+			await accessor.get(ICommandService).executeCommand('workbench.action.openManagement', 'agents');
 		}
 	}));
 	registrations.add(registerAction2(class extends Action2 {

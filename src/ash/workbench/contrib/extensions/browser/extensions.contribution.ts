@@ -21,7 +21,7 @@ import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { registerExtensionManagementActions } from './extensionsActions.js';
 import { openExtensionsView, registerExtensionsViewContainer } from './extensionsViewlet.js';
 import { ExtensionsSettingsModel } from './extensionsSettingsModel.js';
-import { registerSettingsSection } from '../../../services/preferences/browser/settingsSections.js';
+import { registerManagementSection } from '../../../services/management/browser/managementSections.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { EditorPanes } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
@@ -30,7 +30,7 @@ import { ExtensionsInput, ExtensionsCapabilityInput, extensionsInputSerializer, 
 import { agentPluginEditorInputSerializer } from '../common/agentPluginEditorInput.js';
 import { ExtensionEditor } from './extensionEditor.js';
 
-registerSettingsSection({
+registerManagementSection({
 	id: 'extensions.management', categoryId: 'extensions', model: new SyncDescriptor(ExtensionsSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.Extensions,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.Extensions,

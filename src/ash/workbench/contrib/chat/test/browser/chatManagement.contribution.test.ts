@@ -16,7 +16,8 @@ import { EditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { CommandService } from '../../../../services/commands/common/commandService.js';
 import { initializeTestLocalization } from '../../../../services/localization/test/common/localizationTestUtils.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
-import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { ModelsManagementEditorInput } from '../../browser/chatManagement/chatManagementEditorInput.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { createTestEditorServices } from '../../../../test/common/testEditorServices.js';
 import { ChatModelsWidget } from '../../browser/chatManagement/chatModelsWidget.js';
@@ -66,32 +67,28 @@ function setup(resources: DisposableStore, read: () => Promise<readonly ModelCat
 		},
 	};
 	services.registerInstance(ILanguageModelsService, models as ILanguageModelsService);
-	const settings: unknown[] = [];
-	services.registerInstance(IPreferencesService, { openSettings: async options => { settings.push(options); } } as IPreferencesService);
+	const opened: unknown[] = [];
+	services.registerInstance(IEditorService, { openEditor: async (input, _options, group) => { opened.push([input.resource?.toString(), group]); } } as IEditorService);
 	const root = document.createElement('main');
 	document.body.append(root);
 	resources.add(toDisposable(() => root.remove()));
-	return { services, root, enabled, notifications, changes, settings, writes, models, menus };
+	return { services, root, enabled, notifications, changes, opened, writes, models, menus };
 }
 
 const nextTurn = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
-test('Models management and Add Models open graphical Models settings and forward or clear the search', async () => {
+test('Models management and Add Models open the language models editor', async () => {
 	using resources = new DisposableStore();
-	const { services, settings } = setup(resources);
+	const { services, opened } = setup(resources);
 	const commands = resources.add(new CommandService(services));
 	services.registerInstance(ICommandService, commands);
 	await assert.rejects(commands.executeCommand(MANAGE_CHAT_COMMAND_ID, 12), /Model search must be a string/);
-	assert.deepEqual(settings, []);
+	assert.deepEqual(opened, []);
 	await commands.executeCommand(MANAGE_CHAT_COMMAND_ID, 'openai/older');
 	await commands.executeCommand(MANAGE_CHAT_COMMAND_ID);
 	await createManageModelsAction(commands).run();
-	assert.deepEqual(settings, [
-		{ section: 'models', query: '', sectionQuery: 'openai/older', jsonEditor: false, focusSearch: true },
-		{ section: 'models', query: '', sectionQuery: '', jsonEditor: false, focusSearch: true },
-		{ section: 'models', query: '', sectionQuery: '', jsonEditor: false, focusSearch: true },
-	]);
-	assert.equal(EditorPanes.getEditorPanes().some(pane => pane.id === 'workbench.editor.modelsManagement'), false);
+	assert.deepEqual(opened, Array.from({ length: 3 }, () => [ModelsManagementEditorInput.resource.toString(), 'modalGroup']));
+	assert.equal(EditorPanes.getEditorPanes().some(pane => pane.id === 'workbench.editor.modelsManagement'), true);
 });
 
 test('The shared catalog keeps local search independent of host search and restores switch focus after saving', async () => {

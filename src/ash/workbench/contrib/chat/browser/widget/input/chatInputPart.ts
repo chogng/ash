@@ -122,7 +122,6 @@ import {
 import { ChatInputNoticeHost } from './chatInputNoticeHost.js';
 import { IChatInputNoticeHubService } from './chatInputNoticeHub.js';
 import { registerChatInputOnboardingHosts } from './chatInputOnboardingHosts.js';
-import { OpenSettingsCommandId } from '../../../../preferences/common/preferences.js';
 import { getChatInputAccessibilityHelp, getReplyInputAccessibilityHelp } from '../../actions/chatAccessibilityHelp.js';
 import { ChatInputNotificationWidget } from './chatInputNotificationWidget.js';
 import { ChatInputNotificationActionKind, ChatInputNotificationSeverity, IChatInputNotificationService } from './chatInputNotificationService.js';
@@ -2267,7 +2266,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			id: this.notificationId('dictation'), inputUri: this.notificationUri,
 			severity: ChatInputNotificationSeverity.Error,
 			message: localize('chat.input.dictationFailed', 'Dictation failed: {0}', String(error)),
-			actions: [{ kind: ChatInputNotificationActionKind.Command, commandId: OpenSettingsCommandId, commandArgs: [{ section: 'dictation' }], label: localize('dictation.openSettings', 'Dictation settings') }],
+			actions: [{ kind: ChatInputNotificationActionKind.Command, commandId: 'workbench.action.openManagement', commandArgs: ['dictation'], label: localize('dictation.openSettings', 'Dictation settings') }],
 			dismissible: true, autoDismissOnMessage: true,
 		});
 	}

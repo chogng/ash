@@ -6,10 +6,10 @@ import { taskModelMenuRows } from '../../chat/browser/taskModelMenu.js';
 import { updateAdvisorConfig } from '../../../services/chat/common/advisor.js';
 import { IChatService, type AdvisorConfig } from '../../../services/chat/common/chatService.js';
 import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
-import type { SettingsMenuOption, SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementMenuOption, ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 
 /** Advisor settings data; each host supplies the shared Preferences renderer. */
-export class AdvisorSettingsModel extends Disposable implements SettingsSectionModel {
+export class AdvisorSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'agents';
 	readonly groupId = null;
 	readonly itemId = 'chat.advisor';
@@ -41,12 +41,12 @@ export class AdvisorSettingsModel extends Disposable implements SettingsSectionM
 		}));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		const advisor = this.savedAdvisor;
 		const models = this.modelChoices();
 		const inherit = { value: 'inherit', label: localize('advisor.settings.inherit', 'Inherit from chat') };
 		const disabled = { value: '', label: localize('advisor.settings.disabled', 'Disable') };
-		const options: SettingsMenuOption[] = [inherit, disabled];
+		const options: ManagementMenuOption[] = [inherit, disabled];
 		if (models.length) options.push({ separator: true });
 		let selected: { value: string; label: string; labelDescription?: string; } = advisor?.enabled ? inherit : disabled;
 		const savedModel = advisor?.model;

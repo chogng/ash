@@ -56,12 +56,13 @@ for (const locale of ['en', 'zh-CN']) {
 		}
 		await workbench.quickaccess.runCommand('workbench.action.openGlobalKeybindingsFile');
 		const group = workbench.editors.groupAt(0);
+		await group.editor.waitForEditorFocus();
 		await group.editor.input.press('ControlOrMeta+A');
 		await pasteJson(group.editor.input, JSON.stringify([
 			{ key: 'ctrl+alt+y', command: 'workbench.action.openSettings', args: 'editor.fontSize' },
 			{ key: 'ctrl+alt+u', command: 'workbench.action.openSettings', args: { query: '@id:editor.fontSize', target: 3 } },
 			{ key: 'ctrl+alt+i', command: 'workbench.action.openSettings', args: { query: '' } },
-			{ key: 'ctrl+alt+o', command: 'workbench.action.openSettings', args: { section: 'models' } },
+			{ key: 'ctrl+alt+o', command: 'workbench.action.openSettings', args: { section: 'appearance' } },
 		], null, 2));
 		await group.editor.input.press('ControlOrMeta+S');
 		await expect(group.tabs.filter({ hasText: chinese ? '键盘快捷方式（JSON）' : 'Keyboard Shortcuts (JSON)' }).locator('..')).not.toHaveAttribute('data-state', /dirty|conflict/u);
@@ -100,9 +101,9 @@ for (const locale of ['en', 'zh-CN']) {
 		await settings.getByRole('searchbox').press('Control+Alt+I');
 		await expect(settings.getByRole('searchbox')).toHaveValue('');
 		await expect(settings.getByRole('searchbox')).toBeFocused();
-		await expect(settings.locator('.ash-settings-content-tree [data-settings-item-id]')).not.toHaveCount(1);
+		await expect(settings.locator('[data-settings-item-id="editor.fontSize"]')).toHaveCount(0);
 		await settings.getByRole('searchbox').press('Control+Alt+O');
-		await expect(settings.locator('[data-settings-container]')).toHaveAttribute('data-active-settings-category', 'models');
+		await expect(settings.locator('[data-settings-container]')).toHaveAttribute('data-active-settings-category', 'appearance');
 		await settings.locator('.ash-modal-editor-close').click();
 		await openQuery();
 		await expect(workbench.settingsEditor.element.locator('[data-settings-item-id="editor.fontSize"]').getByRole('spinbutton')).toHaveValue('26');

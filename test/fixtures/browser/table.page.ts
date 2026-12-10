@@ -17,7 +17,7 @@ import { TestHostService } from '../../../src/ash/workbench/services/host/test/b
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { CodebaseSettingsModel } from '../../../src/ash/workbench/contrib/codebase/browser/codebaseSettingsModel.js';
 import { ICodebaseService } from '../../../src/ash/platform/codebase/common/codebaseService.js';
-import { SettingsSectionRenderer } from '../../../src/ash/workbench/contrib/preferences/browser/settingsSectionRenderer.js';
+import { ManagementFormRenderer } from '../../../src/ash/workbench/contrib/preferences/browser/managementFormRenderer.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
 import { IContentSearchConfigurationService } from '../../../src/ash/platform/search/common/search.js';
 import { IAppServerRemoteAgentService } from '../../../src/ash/workbench/services/remote/common/appServerRemoteAgentService.js';
@@ -88,7 +88,7 @@ import { IDialogService } from '../../../src/ash/platform/dialogs/common/dialogs
 import { DialogService } from '../../../src/ash/workbench/services/dialogs/common/dialogService.js';
 import { BrowserDialogHandler } from '../../../src/ash/workbench/browser/parts/dialogs/dialogHandler.js';
 import { DialogHandlerContribution } from '../../../src/ash/workbench/browser/parts/dialogs/dialog.web.contribution.js';
-import { ModelSettingsRenderer } from '../../../src/ash/workbench/contrib/preferences/browser/modelSettingsRenderer.js';
+import { ModelSettingsRenderer } from '../../../src/ash/workbench/contrib/chat/browser/chatManagement/modelSettingsRenderer.js';
 import { SettingsTreeModel, type SettingsSectionReference } from '../../../src/ash/workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { SettingsTree } from '../../../src/ash/workbench/contrib/preferences/browser/settingsTree.js';
 import { ConfigurationRegistry } from '../../../src/ash/platform/configuration/common/configurationRegistry.js';
@@ -455,7 +455,7 @@ window.ashTableIntegration = {
 		root.id = 'codebase-settings';
 		document.body.append(root);
 		const model = resources.add(services.createInstance(CodebaseSettingsModel));
-		const renderer = resources.add(services.createInstance(SettingsSectionRenderer, root, model, AccessibleViewProviderId.ContentSearchSettings, AccessibilityVerbositySettingId.ContentSearchSettings));
+		const renderer = resources.add(services.createInstance(ManagementFormRenderer, root, model, AccessibleViewProviderId.ContentSearchSettings, AccessibilityVerbositySettingId.ContentSearchSettings));
 		const node = renderer.getNodes()[0].element;
 		if (node.kind !== 'item' || !('rendererId' in node.value)) throw new Error('Missing Codebase settings');
 		root.append(renderer.renderItem(node.value));

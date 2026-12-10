@@ -2,10 +2,10 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAccountService, type AccountState } from '../../../../platform/accounts/common/accountService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { formatSubscriptionQuota, quotaProviders } from './chatStatus/subscriptionQuota.js';
 
-export class SubscriptionUsageSettingsModel extends Disposable implements SettingsSectionModel {
+export class SubscriptionUsageSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'chat-usage';
 	readonly itemId = 'chat.subscriptionUsage';
 	readonly groupId = null;
@@ -28,7 +28,7 @@ export class SubscriptionUsageSettingsModel extends Disposable implements Settin
 		}));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		return [
 			{ id: 'quota', kind: 'status', text: this.text },
 			{ id: 'refresh', kind: 'action', label: localize('chat.usage.refresh', 'Refresh'), enabled: this.visible, run: () => this.load() },

@@ -20,19 +20,6 @@ export class SettingsEditorInput extends Disposable implements IResourceEditorIn
 	public getIcon(): typeof Lxicon.settings { return Lxicon.settings; }
 }
 
-/** Creates the singleton input routed to the Workbench Settings editor. */
-export function createSettingsEditorInput(target?: string, parameters: Readonly<Record<string, string>> = {}): IResourceEditorInput {
-	const query = Object.entries(target ? { ...parameters, target } : parameters)
-		.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
-	return {
-		resource: SettingsEditorResource.with({ query }),
-		contentType: SettingsEditorContentType,
-		get label(): string { return localize({ bundle: 'ash.settings', key: 'chrome.modalTitle' }, 'Ash Settings'); },
-		getIcon: () => Lxicon.settings,
-		readOnly: true,
-	};
-}
-
 export function isSettingsEditorInput(input: IResourceEditorInput): boolean {
 	return input.contentType === SettingsEditorContentType || input.resource.toString() === SettingsEditorResource.toString();
 }

@@ -116,7 +116,7 @@ export class GlobalCompositeBar extends Disposable {
 				actions: {
 					primary: [{
 						id: 'workbench.accounts.openCredentialSettings', label, tooltip: label, enabled: true,
-						run: () => this.commandService.executeCommand('workbench.action.openSettings', { section: 'models' }),
+						run: () => this.commandService.executeCommand('workbench.action.chat.manage'),
 					}],
 				},
 			});

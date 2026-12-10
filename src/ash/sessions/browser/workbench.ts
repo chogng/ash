@@ -361,6 +361,7 @@ import { SessionsAccountMenu } from '../contrib/accounts/browser/sessionsAccount
 import { SessionsModernUIContribution } from '../contrib/modernUI/browser/modernUI.contribution.js';
 import { ISessionsPreferences, SessionsPreferences } from '../contrib/preferences/browser/sessionsPreferences.js';
 import { registerWorktreeStorageSuggestion } from '../contrib/sessions/browser/worktreeStorageSuggestion.js';
+import { WorktreeCleanupAction } from '../contrib/sessions/browser/worktreeCleanupAction.js';
 import { IProfileStorageService } from '../../platform/storage/common/profileStorageService.js';
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../common/windowNavigation.js';
@@ -1144,10 +1145,16 @@ export abstract class Workbench extends Disposable {
 			event.veto(Promise.resolve(preferences.confirmClose()).then(confirmed => !confirmed), 'Sessions settings edits');
 		}));
 		if (services.has(IProfileStorageService)) {
+			const contextKeys = services.get(IContextKeyService);
 			this._register(registerWorktreeStorageSuggestion(
 				services.get(ISessionsManagementService), services.get(IProfileStorageService), services.get(INotificationService),
 				services.get(ISessionsListModelService), this.configurationService,
-				() => preferences.openWorktrees(),
+				async () => {
+					if (contextKeys.getValue(AgentWindowModeContext.key) !== 'code') {
+						await commandService.executeCommand('sessions.open.code');
+					}
+					await commandService.executeCommand(WorktreeCleanupAction.ID);
+				},
 			));
 		}
 		const openExtensions = async (options: ExtensionsOpenOptions): Promise<void> => {

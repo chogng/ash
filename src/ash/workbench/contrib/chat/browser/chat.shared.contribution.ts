@@ -93,7 +93,7 @@ import { LanguageModelToolsService } from './tools/languageModelToolsService.js'
 import { IChatWidgetService } from './chat.js';
 import { SubscriptionUsageSettingsModel } from './subscriptionUsageSettingsModel.js';
 import { ChatUsageSettingsModel } from './chatUsageSettingsModel.js';
-import { registerSettingsSection } from '../../../services/preferences/browser/settingsSections.js';
+import { registerManagementSection } from '../../../services/management/browser/managementSections.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ChatWidgetService } from './widget/chatWidgetService.js';
 import { IQuickChatService } from './chat.js';
@@ -165,27 +165,27 @@ registerSingleton(IChatSpeechToTextService, ChatSpeechToTextService, Instantiati
 registerSingleton(IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient, InstantiationType.Delayed);
 registerSingleton(IChatWidgetService, ChatWidgetService, InstantiationType.Delayed);
 registerSingleton(IChatLayoutService, ChatLayoutService, InstantiationType.Delayed);
-registerSettingsSection({
+registerManagementSection({
 	id: 'chat.threadTitle', categoryId: 'agents', model: new SyncDescriptor(AgentTaskModelSettingsModel, ['threadTitleModel']),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
 });
-registerSettingsSection({
+registerManagementSection({
 	id: 'chat.threadRecap', categoryId: 'agents', model: new SyncDescriptor(AgentTaskModelSettingsModel, ['threadRecapModel']),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
 });
-registerSettingsSection({
+registerManagementSection({
 	id: 'chat.codeReview', categoryId: 'agents', model: new SyncDescriptor(AgentTaskModelSettingsModel, ['codeReviewModel']),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
 });
-registerSettingsSection({
+registerManagementSection({
 	id: 'chat.subscriptionUsage', categoryId: 'chat-usage', host: 'workbench', model: new SyncDescriptor(SubscriptionUsageSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatUsage,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatUsage,
 });
-registerSettingsSection({
+registerManagementSection({
 	id: 'chat.usage', categoryId: 'chat-usage', host: 'workbench', model: new SyncDescriptor(ChatUsageSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatUsage,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatUsage,

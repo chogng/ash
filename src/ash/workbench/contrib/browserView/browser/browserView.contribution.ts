@@ -4,8 +4,8 @@ import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../..
 import { IBrowserPasswordService, type BrowserPasswordState, type BrowserSavedPassword } from '../../../../platform/browserView/common/browserPasswordService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
-import { registerSettingsSection } from '../../../services/preferences/browser/settingsSections.js';
-import type { SettingsSectionField, SettingsSectionListRow, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import { registerManagementSection } from '../../../services/management/browser/managementSections.js';
+import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { posix, win32 } from '../../../../base/common/path.js';
 import { isWindows } from '../../../../base/common/platform.js';
@@ -119,7 +119,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 });
 
 /** Supplies account metadata and confirmed mutations to the shared settings section. */
-class BrowserPasswords extends Disposable implements SettingsSectionModel {
+class BrowserPasswords extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'browser';
 	readonly itemId = 'browser.savedPasswords';
 	readonly groupId = 'browser.passwords';
@@ -131,7 +131,7 @@ class BrowserPasswords extends Disposable implements SettingsSectionModel {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private state: BrowserPasswordState = { available: false, entries: [], corrupted: 0 };
-	private rows: readonly SettingsSectionListRow[] = [];
+	private rows: readonly ManagementFormListRow[] = [];
 	private query = '';
 	private status = '';
 	private visible = false;
@@ -145,7 +145,7 @@ class BrowserPasswords extends Disposable implements SettingsSectionModel {
 		this._register(passwords.onDidChange(() => { if (this.visible) { void this.load(); } }));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		const search = localize('browser.passwords.search', 'Search saved accounts');
 		return [
 			{
@@ -251,7 +251,7 @@ class BrowserPasswords extends Disposable implements SettingsSectionModel {
 	}
 }
 
-registerSettingsSection({
+registerManagementSection({
 	id: 'browser.savedPasswords',
 	categoryId: 'browser',
 	host: 'workbench',

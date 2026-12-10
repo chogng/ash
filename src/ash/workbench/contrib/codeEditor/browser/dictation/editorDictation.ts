@@ -16,7 +16,7 @@ import { MenuId, registerAction2 } from '../../../../../platform/actions/common/
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
-import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IChatSpeechToTextService, ChatSpeechToTextState } from '../../../chat/browser/speechToText/chatSpeechToTextService.js';
 import { DictationInput, DictationAccessibilityHelp } from '../../../chat/browser/speechToText/dictationInputController.js';
 
@@ -31,7 +31,7 @@ export class EditorDictation extends Disposable {
 		@IInstantiationService instantiation: IInstantiationService,
 		@IChatSpeechToTextService speech: IChatSpeechToTextService,
 		@IEditorService editorService: IEditorService,
-		@IPreferencesService preferences: IPreferencesService,
+		@ICommandService commands: ICommandService,
 		@INotificationService notifications: INotificationService,
 	) {
 		super();
@@ -59,7 +59,7 @@ export class EditorDictation extends Disposable {
 			target,
 			preview,
 			() => !this.isDisposed && !editor.getContainerDomNode().closest('[hidden]') && !editor.getOption(EditorOption.readOnly),
-			async () => { await preferences.openSettings({ section: 'dictation' }); },
+			async () => { await commands.executeCommand('workbench.action.openManagement', 'dictation'); },
 			'editor',
 		));
 		this._register(instantiation.createInstance(DictationAccessibilityHelp, this.session, editor.getContainerDomNode(), controls));

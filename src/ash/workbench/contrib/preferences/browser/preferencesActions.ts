@@ -1,3 +1,10 @@
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
+import { managementEditorInput } from './managementEditor.js';
+import { SettingsCategories } from './settingsLayout.js';
 import { resolveCommandsContext } from '../../../browser/parts/editor/editorCommandsContext.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -20,6 +27,43 @@ import {
 	KEYBINDINGS_EDITOR_COMMAND_RECORD_SEARCH_KEYS, KEYBINDINGS_EDITOR_COMMAND_SORTBY_PRECEDENCE, KEYBINDINGS_EDITOR_COMMAND_CLEAR_SEARCH_RESULTS,
 } from '../common/preferences.js';
 import { KeybindingsEditor } from './keybindingsEditor.js';
+
+const managementSections = new Set(['agents', 'browser', 'chat-usage', 'dictation', 'editor-language', 'editor-suggestions', 'execution-trace', 'extensions', 'github', 'hooks', 'memory', 'network', 'sandbox', 'screenshot']);
+
+registerAction2(class OpenManagementAction extends Action2 {
+	constructor() {
+		super({ id: 'workbench.action.openManagement', title: localize2({ bundle: 'ash.settings', key: 'management.open' }, 'Open Management'), f1: true });
+	}
+
+	override async run(accessor: ServicesAccessor, section?: unknown): Promise<void> {
+		const editors = accessor.get(IEditorService);
+		const commands = accessor.get(ICommandService);
+		const sessions = !!accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key);
+		if (section === undefined) {
+			using resources = new DisposableStore();
+			const picker = resources.add(accessor.get(IQuickInputService).createQuickPick<{ label: string; id: string; }>());
+			picker.ariaLabel = typeof this.desc.title === 'string' ? this.desc.title : this.desc.title.value;
+			picker.items = SettingsCategories.map(category => ({ label: category.label, id: category.id === 'voice-input' ? 'dictation' : category.id }))
+				.filter(category => managementSections.has(category.id));
+			section = await new Promise(resolve => {
+				resources.add(picker.onDidAccept(() => { resolve(picker.selectedItems[0]?.id); picker.hide(); }));
+				resources.add(picker.onDidHide(() => resolve(undefined)));
+				picker.show();
+			});
+			if (section === undefined) return;
+		}
+		if (typeof section !== 'string' || !managementSections.has(section)) throw new RangeError('Unknown management section');
+		if (sessions && section === 'editor-suggestions') {
+			await commands.executeCommand('sessions.action.openManagement', 'code-intelligence');
+		} else if (sessions && ['agents', 'browser', 'chat-usage', 'dictation', 'execution-trace', 'github', 'memory'].includes(section)) {
+			await commands.executeCommand('sessions.action.openManagement', section === 'chat-usage' ? 'account' : section);
+		} else if (section === 'hooks') {
+			await commands.executeCommand('aiCustomization.openManagementEditor');
+		} else {
+			await editors.openEditor(managementEditorInput(section), { pinned: true }, 'modalGroup');
+		}
+	}
+});
 
 registerAction2(class RecordSearchKeysAction extends Action2 {
 	constructor() {

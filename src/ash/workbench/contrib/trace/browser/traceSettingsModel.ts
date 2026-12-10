@@ -4,10 +4,10 @@ import { localize } from '../../../../nls.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ITraceSettingsService, type TraceSettingsSnapshot } from '../../../../platform/trace/common/traceSettingsService.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 
 /** Keeps only an unsaved draft; the connected backend owns configuration and recording state. */
-export class TraceSettingsModel extends Disposable implements SettingsSectionModel {
+export class TraceSettingsModel extends Disposable implements ManagementFormModel {
 	public readonly categoryId = 'execution-trace';
 	public get title(): string { return localize({ bundle: 'ash.settings', key: 'trace.title' }, 'Execution trace'); }
 	public get description(): string { return localize({ bundle: 'ash.settings', key: 'trace.description' }, 'Manage local request and response recording for the connected App Server profile. Execution history remains available when detailed recording is off.'); }
@@ -42,7 +42,7 @@ export class TraceSettingsModel extends Disposable implements SettingsSectionMod
 		this._register(remote.onDidChangeConnectionState(() => this.connectionChanged()));
 	}
 
-	public get fields(): readonly SettingsSectionField[] {
+	public get fields(): readonly ManagementFormField[] {
 		const connected = this.remote.connectionState === 'connected';
 		const editable = connected && !!this.snapshot && !this.busy;
 		return [

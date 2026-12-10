@@ -1,21 +1,12 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { MemorySettingsRenderer } from './memorySettingsRenderer.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { ExtensionSettingBinding } from './extensionSettingBinding.js';
-import { GitHubSettingsModel } from '../../github/browser/githubSettingsModel.js';
-import { TraceSettingsModel } from '../../trace/browser/traceSettingsModel.js';
-import { createContributedSettingsSections, SettingsSectionRenderer } from './settingsSectionRenderer.js';
-import { AgentRolesSettingsRenderer } from './agentRolesSettingsRenderer.js';
-import { ScreenshotSettingsRenderer } from './screenshotSettingsRenderer.js';
-import { trustedDomainsSetting } from '../../url/browser/trustedDomains.js';
-import { ITrustedDomainService } from '../../url/common/trustedDomainService.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
-import { NetworkSettingsRenderer } from './networkSettingsRenderer.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { CLOSE_EDITOR_COMMAND_ID } from '../../../browser/parts/editor/editorCommands.js';
 import './media/settingsEditor.css';
@@ -29,13 +20,8 @@ import type { IDimension } from '../../../../base/browser/dom.js';
 import type { IContextViewProvider } from '../../../../base/browser/ui/contextview/contextview.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { DisposableMap, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { IWorkspaceTrustApi } from '../../../../platform/workspace/common/workspaceTrust.js';
-import { IAgentCapabilitiesService } from '../../../../platform/agentCapabilities/common/agentCapabilitiesService.js';
 import { ConfigurationTarget, IConfigurationService, type IConfigurationOverrides } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
-import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
-import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILanguagePackService } from '../../../../platform/languagePacks/common/languagePacks.js';
 import type { IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -44,7 +30,6 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { DESKTOP_UPDATE_POLICY_SETTING, type DesktopUpdatePolicy } from '../../../../platform/update/common/updateService.js';
 import { localize } from '../../../../nls.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
-import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
 import { displayLanguageSetting } from './displayLanguageSetting.js';
 import { ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import { ILocaleService, LocalizationConfiguration } from '../../../services/localization/common/locale.js';
@@ -53,21 +38,13 @@ import type { IOpenSettingsOptions, ISetting } from '../../../services/preferenc
 import { isSettingsEditorInput } from '../../../services/preferences/common/settingsEditorInput.js';
 import { configurationSettingBinding, DefaultSettings, SettingsEditorModel } from '../../../services/preferences/common/preferencesModels.js';
 import type { SettingWidgetOptions } from './settingsWidgets.js';
-import { SettingsRenderer, type SettingsPageRenderer } from './settingsRenderers.js';
-import { AICustomizationManagementEditorInput } from '../../chat/browser/aiCustomization/aiCustomizationManagementEditorInput.js';
+import { SettingsRenderer } from './settingsRenderers.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { LanguageServerSettingsRenderer } from './languageServerSettingsRenderer.js';
-import { AgentTaskModelSettingsModel } from '../../chat/browser/agentTaskModelSettingsModel.js';
-import { ModelSettingsRenderer } from './modelSettingsRenderer.js';
-import { DictationSettingsRenderer } from './dictationSettingsRenderer.js';
-import { AgentCapabilitiesSettings } from './agentCapabilitiesSettings.js';
-import { SandboxSettingsModel } from './sandboxSettingsModel.js';
-import { IAgentExecutionSettingsService } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { SettingsSearchQuery } from './settingsSearch.js';
 import { SearchWidget } from './preferencesWidgets.js';
 import { createSettingsLayout, settingsRootNodes, SettingsCategories, SettingsNavigation, type SettingsLayoutCategory, type SettingsNavigationDescriptor, type SettingsCategoryDescriptor, type SettingsCategoryGroupDescriptor } from './settingsLayout.js';
 import type { SettingsTree } from './settingsTree.js';
-import { SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from './settingsTreeModels.js';
+import { SettingsTreeModel } from './settingsTreeModels.js';
 import { TOCTree, TOCTreeModel, type SettingsTOCOpenEntry } from './tocTree.js';
 
 const defaultSettingsCategory = SettingsCategories.find(category => category.id === 'display-language')!;
@@ -93,19 +70,15 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	private readonly settingsModel: SettingsEditorModel;
 	private settingsLayout: readonly SettingsLayoutCategory[] = [];
 	private readonly extensionBindings = this._register(new DisposableMap<string, ExtensionSettingBinding>());
-	private agentCapabilitiesSettings!: AgentCapabilitiesSettings;
-	private languageServerSettings!: LanguageServerSettingsRenderer;
-	private readonly contents: SettingsPageRenderer[] = [];
-	private settingsTree!: SettingsTree<ISetting | SettingsSectionReference>;
+	private settingsTree!: SettingsTree<ISetting>;
 	private settingsRenderer!: SettingsRenderer;
 	private tocTree!: TOCTree;
-	private treeModel!: SettingsTreeModel<ISetting | SettingsSectionReference>;
+	private treeModel!: SettingsTreeModel<ISetting>;
 	private activeCategory!: SettingsCategoryDescriptor;
 	private rootDomNode: HTMLDivElement | undefined;
 	private searchWidget: SearchWidget | undefined;
 	private visible = false;
 	private sectionToReveal: string | undefined;
-	private sectionSearch: SettingsPageRenderer['sectionSearch'];
 	private target = ConfigurationTarget.USER_LOCAL;
 	private folderUri: URI | undefined;
 	private targetControls!: HTMLDivElement;
@@ -130,17 +103,12 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		@ILocalizationService localizationService: ILocalizationService,
 		@ILocaleService private readonly localeService: ILocaleService,
 		@ILanguagePackService private readonly languagePackService: ILanguagePackService,
-		@IAgentCapabilitiesService private readonly agentCapabilitiesService: IAgentCapabilitiesService,
-		@IAppServerRemoteAgentService private readonly remoteAgentService: IAppServerRemoteAgentService,
-		@IAgentExecutionSettingsService private readonly executionSettings: IAgentExecutionSettingsService,
-		@IWorkspaceTrustApi private readonly workspaceTrust: IWorkspaceTrustApi,
 		@IPreferencesService private readonly preferencesService: IPreferencesService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
 		@ILanguageService private readonly languageService: ILanguageService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
-		@ITrustedDomainService private readonly trustedDomains: ITrustedDomainService,
 	) {
 		super(SettingsEditorId, themeService, storageService);
 		this.configurationService = configurationService;
@@ -154,7 +122,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		if (this.rootDomNode) throw new Error('Settings editor has already been created');
 		this.settingsLayout = createSettingsLayout(this.settingsModel.settings);
 		const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
-		this.treeModel = this._register(new SettingsTreeModel<ISetting | SettingsSectionReference>(id => {
+		this.treeModel = this._register(new SettingsTreeModel<ISetting>(id => {
 			const configuration = configurationRegistry.getConfiguration(id);
 			// Service-owned rows have no configuration key; explicit defaults still count as configured.
 			if (!configuration) return false;
@@ -259,60 +227,10 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		container.append(rootDomNode);
 		super.create(rootDomNode);
 		this.rootDomNode = rootDomNode;
-		// Model menus and their submenus share the Settings pane's overlay lifetime and layer.
-		const modelViews = this._register(new BrowserContextViewService(rootDomNode));
-		const modelServices = this._register(this.instantiationService.createChild(new ServiceCollection([IContextViewService, modelViews])));
-		modelServices.registerInstance(IContextMenuService, this._register(modelServices.createInstance(BrowserContextMenuService)));
 
 		const initialCategory = defaultSettingsCategory;
 		if (!initialCategory) throw new Error('Settings requires at least one category');
 		this.activeCategory = initialCategory;
-		const githubSettings = this._register(this.instantiationService.createInstance(GitHubSettingsModel, async () => { await this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(CLOSE_EDITOR_COMMAND_ID)); }));
-		const traceSettings = this._register(this.instantiationService.createInstance(TraceSettingsModel));
-		const sandboxSettings = this._register(this.instantiationService.createInstance(SandboxSettingsModel));
-		this.contents.push(
-			this._register(this.instantiationService.createInstance(AgentRolesSettingsRenderer, settingsContent)),
-			this._register(this.instantiationService.createInstance(ScreenshotSettingsRenderer, settingsContent)),
-			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, sandboxSettings, AccessibleViewProviderId.SandboxSettings, AccessibilityVerbositySettingId.SandboxSettings)),
-			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, traceSettings, AccessibleViewProviderId.TraceSettings, AccessibilityVerbositySettingId.TraceSettings)),
-			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, githubSettings, AccessibleViewProviderId.GitHubSettings, AccessibilityVerbositySettingId.GitHubSettings)),
-			this._register(this.instantiationService.createInstance(MemorySettingsRenderer, settingsContent, () => 'code', async () => {
-				await this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(CLOSE_EDITOR_COMMAND_ID));
-			}, undefined)),
-			this._register(this.instantiationService.createInstance(NetworkSettingsRenderer, settingsContent)),
-			...createContributedSettingsSections(this.instantiationService, this._store, settingsContent, 'workbench'),
-			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, this._register(this.instantiationService.createInstance(AgentTaskModelSettingsModel, 'commitMessageModel')), AccessibleViewProviderId.ChatModelConfiguration, AccessibilityVerbositySettingId.ChatModelConfiguration)),
-			this._register(modelServices.createInstance(ModelSettingsRenderer, settingsContent)),
-			this._register(this.instantiationService.createInstance(DictationSettingsRenderer, settingsContent, { showGroupHeader: true })),
-			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, {
-				categoryId: 'hooks',
-				title: localize({ bundle: 'ash.settings', key: 'hooks.aria' }, 'Agent Hooks'),
-				description: localize({ bundle: 'ash.settings', key: 'hooks.managementLink' }, 'Manage Hooks in Agent Customizations.'),
-				help: localize({ bundle: 'ash.settings', key: 'hooks.managementLinkHelp' }, 'Open Manage Hooks to search events, inspect declarations, edit TOML, or ask Ash to configure a Hook.'),
-				fields: [{
-					id: 'manage', kind: 'action', label: localize({ bundle: 'ash.settings', key: 'hooks.manage' }, 'Manage Hooks'), enabled: true, run: () => this.instantiationService.invokeFunction(async accessor => {
-						const commands = accessor.get(ICommandService);
-						const editors = accessor.get(IEditorService);
-						await commands.executeCommand(CLOSE_EDITOR_COMMAND_ID);
-						await editors.openEditor(new AICustomizationManagementEditorInput(), { pinned: true });
-					})
-				}],
-			}, AccessibleViewProviderId.HooksSettings, AccessibilityVerbositySettingId.HooksSettings)),
-		);
-		this.languageServerSettings = this._register(this.instantiationService.createInstance(LanguageServerSettingsRenderer, settingsContent));
-		this.contents.push(this.languageServerSettings);
-		this._register(settingsRenderer.registerPages(this.contents));
-		this.rebuildContent();
-		for (const content of this.contents) {
-			this._register(content.onDidChange(() => this.rebuildContent()));
-			if (content.onDidRequestReveal) {
-				this._register(content.onDidRequestReveal(() => {
-					this.searchWidget!.value = '';
-					this.search('');
-					this.treeModel.setNavigationTarget(content.categoryId);
-				}));
-			}
-		}
 		this.treeModel.setNavigationTarget(initialCategory.id);
 		this.settingsTree = this._register(settingsRenderer.createTree(settingsContent, {
 			model: this.treeModel,
@@ -322,7 +240,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			itemsClassName: 'ash-configuration-settings-list',
 		}));
 		this._register(this.treeModel.onDidChange(() => this.updateSearchPresentation()));
-		this.agentCapabilitiesSettings = this._register(new AgentCapabilitiesSettings(settingsContent, this.agentCapabilitiesService, this.remoteAgentService, this.workspaceTrust, this.localizationService, this.executionSettings));
+		this.rebuildContent();
 		this.renderCategory(initialCategory);
 		this._register(configurationRegistry.onDidUpdateConfiguration(({ properties }) => {
 			// Remove changed schemas first so keyed controls release their old value bindings.
@@ -376,10 +294,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	public override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		if (!isSettingsEditorInput(input)) throw new TypeError(`Settings editor cannot open ${input.resource}`);
 		if (signal.aborted) throw signal.reason;
-		this.languageServerSettings.setInput(input);
 		this.search(this.searchWidget?.value ?? '');
-		const parameters = new URLSearchParams(input.resource.query);
-		this.setOptions({ section: parameters.get('target') ?? undefined, query: parameters.get('query') ?? undefined });
 	}
 
 	private openSettingsJson(key?: string): Promise<void> {
@@ -469,7 +384,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	}
 
 	public setOptions(options: IOpenSettingsOptions): void {
-		this.sectionSearch = undefined;
 		const target = options.target === ConfigurationTarget.USER ? ConfigurationTarget.USER_LOCAL : options.target ?? this.target;
 		const folderUri = target === ConfigurationTarget.WORKSPACE_FOLDER ? options.folderUri ?? this.folderUri : undefined;
 		if (target !== this.target || folderUri?.toString() !== this.folderUri?.toString()) {
@@ -485,10 +399,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			let root = target;
 			while (root.parent?.element) root = root.parent;
 			const category = this.settingsLayout.find(candidate => candidate.id === root.element.id)!.descriptor;
-			if (options.sectionQuery !== undefined) {
-				this.sectionSearch = this.contents.find(content => content.categoryId === category.id)?.sectionSearch;
-				if (!this.sectionSearch) { throw new RangeError(localize({ bundle: 'ash.settings', key: 'open.unsupportedSectionSearch' }, 'This Settings section does not provide its own search.')); }
-			}
 			this.searchWidget!.value = '';
 			this.search('');
 			this.renderCategory(category);
@@ -499,7 +409,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			this.searchWidget!.value = options.query;
 			if (!options.preserveFocus && options.focusSearch !== false) this.focus();
 		}
-		if (options.sectionQuery !== undefined) { this.sectionSearch!.search(options.sectionQuery); }
 		if (!options.preserveFocus && options.focusSearch === true) this.focus();
 	}
 
@@ -516,14 +425,12 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	public override setVisible(visibility: boolean): void {
 		super.setVisible(visibility);
 		this.visible = visibility;
-		this.updateContentVisibility();
 		this.revealSection();
 	}
 
 	public override focus(): void {
 		if (!this.visible) return;
-		if (this.sectionSearch) { this.sectionSearch.focus(); }
-		else { this.searchWidget?.focus(); }
+		this.searchWidget?.focus();
 	}
 
 	private revealSection(): void {
@@ -578,8 +485,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		this.rebuildContent();
 		this.settingsTree.setNavigationTarget(query.isEmpty && this.treeModel.has(this.activeCategory.id) ? this.activeCategory.id : undefined);
 		this.updateSearchPresentation();
-		this.updateContentVisibility();
-		this.agentCapabilitiesSettings.setView(query.isEmpty && this.activeCategory.id === 'sandbox' ? this.activeCategory.id : undefined);
 		this.navigationScrollable.scrollTo(0, 0);
 		this.navigationScrollable.layout();
 		this.contentScrollable.scrollTo(0, 0);
@@ -600,20 +505,21 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			}
 			return setting;
 		});
-		return [...settings, trustedDomainsSetting(this.trustedDomains)];
+		return settings;
 	}
 
 	private navigation(): readonly SettingsNavigationDescriptor[] {
-		const categories = this.settingsLayout.filter(entry => entry.id.startsWith('extension.')).map(entry => entry.descriptor);
-		if (categories.length === 0) return SettingsNavigation;
-		return SettingsNavigation.map(entry => entry.id === 'extensions'
-			? { ...entry, categories: [...entry.categories, ...categories] }
-			: entry);
+		const available = this.settingsLayout.filter(category => category.groups.length > 0);
+		const ids = new Set(available.map(category => category.id));
+		const extensions = available.filter(category => category.id.startsWith('extension.')).map(category => category.descriptor);
+		return SettingsNavigation.map(entry => ({
+			...entry,
+			categories: [...entry.categories.filter(category => ids.has(category.id)), ...entry.id === 'extensions' ? extensions : []],
+		})).filter(entry => entry.categories.length > 0);
 	}
 
 	private rebuildContent(): void {
 		const query = new SettingsSearchQuery(this.searchWidget?.value ?? '');
-		const ownedSettings = new Set(this.contents.flatMap(content => content.settingIds ?? []));
 		const scoped = this.target !== ConfigurationTarget.USER_LOCAL || !!query.languageFilter;
 		const settings = this.settingsModel.settings.filter(setting => {
 			if (!scoped) return true;
@@ -625,14 +531,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 				|| scope === ConfigurationScope.MACHINE_OVERRIDABLE || this.target === ConfigurationTarget.WORKSPACE && scope === ConfigurationScope.WINDOW;
 		});
 		this.settingsLayout = createSettingsLayout(settings);
-		const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = settingsRootNodes(this.settingsLayout).map(root => ({
-			...root,
-			children: [
-				...(root.children ?? []).map(group => ({ ...group, children: group.children?.filter(item => (scoped || !ownedSettings.has(item.element.id))) })).filter(group => (group.children?.length ?? 0) > 0),
-				...this.contents.filter(content => !scoped && content.categoryId === root.element.id).flatMap(content => content.getNodes(query)),
-			],
-		}));
-		this.treeModel.setChildren(nodes);
+		this.treeModel.setChildren(settingsRootNodes(this.settingsLayout));
 	}
 
 	private updateSearchPresentation(): void {
@@ -641,7 +540,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		this.contentDescription.textContent = searching ? '' : this.localizedCategoryDescription(this.activeCategory);
 		this.contentDescription.hidden = !this.contentDescription.textContent;
 		this.contentEmpty.textContent = this.localized('chrome.noResults', 'No settings found.');
-		this.contentEmpty.hidden = !searching || this.treeModel.visibleItems.some(item => !('rendererId' in item.value) || !item.value.hidden);
+		this.contentEmpty.hidden = !searching || this.treeModel.visibleItems.length > 0;
 		this.tocTree.refresh();
 		this.tocTree.setFindPattern(this.treeModel.query);
 		if (searching) {
@@ -656,14 +555,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		}
 	}
 
-	private updateContentVisibility(): void {
-		const query = new SettingsSearchQuery(this.searchWidget?.value ?? '');
-		// A global query loads each catalog so model names and Hook commands can become searchable.
-		for (const content of this.contents) {
-			content.setVisible(this.visible && this.target === ConfigurationTarget.USER_LOCAL && !query.languageFilter && (!query.isEmpty || content.categoryId === this.activeCategory.id));
-		}
-	}
-
 	private focusResults(): void {
 		this.tocTree.domFocus();
 	}
@@ -674,8 +565,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		this.tocTree.setSelection([category.id]);
 		this.content.dataset.activeSettingsCategory = category.id;
 		this.settingsTree.setNavigationTarget(new SettingsSearchQuery(this.searchWidget?.value ?? '').isEmpty ? category.id : undefined);
-		this.updateContentVisibility();
-		this.agentCapabilitiesSettings.setView(!this.searchWidget?.value && category.id === 'sandbox' ? category.id : undefined);
 		this.updateSearchPresentation();
 		this.tocTree.setSelection([category.id]);
 		this.contentScrollable.scrollTo(0, 0);

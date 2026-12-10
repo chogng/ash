@@ -1,5 +1,5 @@
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IMemorySettingsNavigation, MEMORIES_FOCUS_CONTEXT, MemorySettingsNavigation, OPEN_MEMORIES_COMMAND_ID } from './memorySettings.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -27,7 +27,7 @@ export function registerMemoryManagement(): void {
 		registrations.add(registerAction2(class OpenMemories extends Action2 {
 			constructor() { super({ id: OPEN_MEMORIES_COMMAND_ID, title: localize2({ bundle: 'ash.workbench', key: 'command.OpenMemories' }, 'Open memories'), f1: true }); }
 			public override run(services: ServicesAccessor): Promise<void> {
-				return services.get(IMemorySettingsNavigation).open(services.get(IPreferencesService));
+				return services.get(IMemorySettingsNavigation).open(services.get(ICommandService));
 			}
 		}));
 		registrations.add(registerAction2(class SaveMemory extends Action2 {
@@ -37,7 +37,7 @@ export function registerMemoryManagement(): void {
 		registrations.add(registerAction2(class OpenMemoryReference extends Action2 {
 			constructor() { super({ id: 'ash.memories.openReference', title: localize2({ bundle: 'ash.workbench', key: 'command.OpenMemoryReference' }, 'Open memory reference') }); }
 			public override run(services: ServicesAccessor, reference: string): Promise<void> {
-				return services.get(IMemorySettingsNavigation).open(services.get(IPreferencesService), { kind: 'reference', reference });
+				return services.get(IMemorySettingsNavigation).open(services.get(ICommandService), { kind: 'reference', reference });
 			}
 		}));
 		return registrations;

@@ -13,7 +13,7 @@ import { IAgentSessionService } from '../../../../../platform/agentHost/common/a
 import type { AgentRoleCatalog } from '../../../../../platform/agentHost/common/agent.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
-import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IDialogService, type IInputDialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
@@ -25,7 +25,6 @@ import { IQuickInputService, type IInputOptions } from '../../../../../platform/
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
-import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { registerAgentActions } from '../../browser/promptSyntax/agentPromptActions.js';
 import { NEW_AGENT_COMMAND_ID, NEW_INSTRUCTIONS_COMMAND_ID, registerNewPromptFileActions } from '../../browser/promptSyntax/newPromptFileActions.js';
 import { PromptFileParser } from '../../common/promptSyntax/promptFileParser.js';
@@ -162,16 +161,16 @@ suite('Definition creation browser interaction', () => {
 });
 
 
-test('Configure Custom Agents opens the existing Settings owner and respects AI disablement', async () => {
+test('Configure Custom Agents opens agent management and respects AI disablement', async () => {
 	using services = new InstantiationService();
 	using registration = registerAgentActions();
 	const openings: unknown[] = [];
 	let disabled = false;
 	services.registerInstance(IConfigurationService, { getValue: () => disabled } as unknown as IConfigurationService);
-	services.registerInstance(IPreferencesService, { openSettings: async (options: unknown) => { openings.push(options); } } as unknown as IPreferencesService);
+	services.registerInstance(ICommandService, { executeCommand: async (command, ...args) => { openings.push([command, ...args]); } } as ICommandService);
 	const command = CommandsRegistry.getCommand('workbench.action.chat.configure.customagents')!;
 	await services.invokeFunction(command);
-	assert.deepEqual(openings, [{ section: 'agents', jsonEditor: false }]);
+	assert.deepEqual(openings, [['workbench.action.openManagement', 'agents']]);
 	disabled = true;
 	await services.invokeFunction(command);
 	assert.equal(openings.length, 1);

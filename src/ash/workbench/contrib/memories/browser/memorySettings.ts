@@ -1,6 +1,6 @@
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { IPreferencesService } from '../../../services/preferences/common/preferences.js';
+import type { ICommandService } from '../../../../platform/commands/common/commands.js';
 
 export const OPEN_MEMORIES_COMMAND_ID = 'ash.memories.open';
 export const MEMORY_SETTINGS_CATEGORY = 'memory';
@@ -14,15 +14,15 @@ interface MemorySettingsRequest { readonly kind: 'reference'; readonly reference
 
 export const IMemorySettingsNavigation = createServiceIdentifier<MemorySettingsNavigation>('memorySettingsNavigation');
 
-/** Hands a chat action to the Settings page opened in the same window. */
+/** Hands a chat action to the management view opened in the same window. */
 export class MemorySettingsNavigation {
 	private pending: MemorySettingsRequest | undefined;
 	private focusedSave: (() => Promise<void>) | undefined;
 
-	async open(preferences: IPreferencesService, request?: MemorySettingsRequest): Promise<void> {
+	async open(commands: ICommandService, request?: MemorySettingsRequest): Promise<void> {
 		this.pending = request;
 		try {
-			await preferences.openSettings({ section: MEMORY_SETTINGS_CATEGORY, query: '', jsonEditor: false });
+			await commands.executeCommand('workbench.action.openManagement', MEMORY_SETTINGS_CATEGORY);
 		} finally {
 			if (this.pending === request) { this.pending = undefined; }
 		}

@@ -99,7 +99,7 @@ export class ChatContextUsageWidget extends Disposable {
 		}
 		const details = new ChatContextUsageDetails(this.domNode.ownerDocument, () => {
 			this.hideDetails();
-			void this.commands.executeCommand(OpenSettingsCommandId, { section: 'chat-usage', jsonEditor: false }).catch(onUnexpectedError);
+			void this.commands.executeCommand('workbench.action.openManagement', 'chat-usage').catch(onUnexpectedError);
 		});
 		details.update(this.usage);
 		this.details.value = details;

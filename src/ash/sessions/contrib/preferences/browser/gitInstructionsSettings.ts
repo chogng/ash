@@ -4,12 +4,12 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../../workbench/services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 
 type InstructionKind = 'commit' | 'pullRequest';
 
-export class GitInstructionsSettings extends Disposable implements SettingsSectionModel {
+export class GitInstructionsSettings extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'git';
 	readonly groupId = null;
 	get title(): string { return localize('sessions.git.instructions', 'Commit message'); }
@@ -39,7 +39,7 @@ export class GitInstructionsSettings extends Disposable implements SettingsSecti
 		}));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		const { commit, pullRequest } = this.drafts;
 		return [{
 			kind: 'text', id: 'commit-instructions',

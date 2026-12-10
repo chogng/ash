@@ -54,7 +54,7 @@
     "chat.models.accessNotReady": "尚未就绪",
     "chat.models.updateKey": "设置 API 密钥…",
     "chat.models.removeKey": "移除 API 密钥…",
-    "chat.models.accessSettings": "打开模型设置",
+    "chat.models.accessSettings": "打开语言模型",
     "chat.models.keyFor": "{0} 的 API 密钥",
     "chat.models.emptyKey": "请输入 API 密钥。",
     "chat.models.confirmRemoveKey": "要移除 {0} 的 API 密钥吗？",

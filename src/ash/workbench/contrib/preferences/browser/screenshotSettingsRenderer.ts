@@ -9,8 +9,8 @@ import { DefaultSettings } from '../../../services/preferences/common/preference
 import { ScreenshotCommandId } from '../../chat/common/constants.js';
 import { SettingsLayout } from './settingsLayout.js';
 import { SettingsPageRenderer } from './settingsRenderers.js';
-import { SettingsSectionRenderer } from './settingsSectionRenderer.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import { ManagementFormRenderer } from './managementFormRenderer.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import type { SettingsSectionReference, SettingsTreeNode } from './settingsTreeModels.js';
 import './media/screenshotSettings.css';
 
@@ -19,7 +19,7 @@ export class ScreenshotSettingsRenderer extends SettingsPageRenderer {
 	readonly categoryId = 'screenshot';
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
-	private readonly shortcuts: readonly SettingsSectionRenderer[];
+	private readonly shortcuts: readonly ManagementFormRenderer[];
 	private get settings(): readonly ISetting[] {
 		return new DefaultSettings().all.filter(setting => setting.id.startsWith('snapshot.code.') || setting.id === 'screenshot.globalShortcut' || setting.id === 'chat.appWindowScreenshots.enabled' || setting.id === 'accessibility.verbosity.chatScreenshot');
 	}
@@ -33,14 +33,14 @@ export class ScreenshotSettingsRenderer extends SettingsPageRenderer {
 		super();
 		this.shortcuts = [ScreenshotCommandId, 'snapshot.code'].map((command, index) => {
 			const categoryId = this.categoryId;
-			const model: SettingsSectionModel = {
+			const model: ManagementFormModel = {
 				categoryId,
 				itemId: `snapshot.${index === 0 ? 'screen' : 'code'}.shortcut`,
 				title: localize({ bundle: 'ash.settings', key: 'snapshot.shortcut' }, 'Keyboard shortcut'),
 				description: '',
 				help: localize({ bundle: 'ash.settings', key: 'snapshot.shortcutHelp' }, 'Screenshot shortcuts\nUse Tab to reach Change Shortcut and press Enter to open this command in Keyboard Shortcuts. Changes apply to the shortcut shown here. Screen captures can be copied, saved, or added to chat. The background shortcut uses the same screen capture binding. Code images render selected editor text without screen recording permission. Escape closes help and restores focus.'),
 				onDidChange: keybindings.onDidUpdateKeybindings,
-				get fields(): readonly SettingsSectionField[] {
+				get fields(): readonly ManagementFormField[] {
 					const binding = keybindings.lookupKeybinding(command);
 					const label = binding ? getKeybindingLabel(binding) : localize({ bundle: 'ash.settings', key: 'snapshot.unassigned' }, 'Not set');
 					return [{ id: 'binding', kind: 'status', text: label }, {
@@ -50,7 +50,7 @@ export class ScreenshotSettingsRenderer extends SettingsPageRenderer {
 					}];
 				},
 			};
-			const renderer = this._register(instantiation.createInstance(SettingsSectionRenderer, container, model, AccessibleViewProviderId.ChatScreenshot, AccessibilityVerbositySettingId.ChatScreenshot));
+			const renderer = this._register(instantiation.createInstance(ManagementFormRenderer, container, model, AccessibleViewProviderId.ChatScreenshot, AccessibilityVerbositySettingId.ChatScreenshot));
 			this._register(renderer.onDidChange(() => this.changed.fire()));
 			return renderer;
 		});

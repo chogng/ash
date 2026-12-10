@@ -13,7 +13,7 @@ import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { DictationConfiguration, dictationBackend } from '../../chat/common/constants.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { DefaultSettings } from '../../../services/preferences/common/preferencesModels.js';
 import type { ISetting } from '../../../services/preferences/common/preferences.js';
 import type { SettingsSectionReference, SettingsTreeNode } from './settingsTreeModels.js';
@@ -74,7 +74,7 @@ export class DictationSettingsRenderer extends SettingsPageRenderer<ISetting | S
 		private readonly options: { readonly showGroupHeader: boolean; },
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ILanguageModelsService private readonly chat: ILanguageModelsService,
-		@IPreferencesService preferences: IPreferencesService,
+		@ICommandService commands: ICommandService,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IContextViewService contextViewProvider: IContextViewService,
@@ -119,7 +119,7 @@ export class DictationSettingsRenderer extends SettingsPageRenderer<ISetting | S
 			label: localize('dictation.connections.manage', 'Manage API connections'),
 			presentation: 'secondary',
 		}));
-		this._register(connections.onDidClick(() => { void preferences.openSettings({ section: 'models' }); }));
+		this._register(connections.onDidClick(() => { void commands.executeCommand('workbench.action.chat.manage'); }));
 		this.subscriptionTitle = localize('dictation.subscription.title', 'ChatGPT dictation');
 		this.subscriptionDescription = localize('dictation.subscription.description', 'Uses your Codex login from Models to transcribe while you speak. Stop to review the final text.');
 		this.subscription = h(document, 'div');

@@ -11,15 +11,14 @@ import { ICodeEditorService } from '../../../../editor/browser/services/codeEdit
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { OPEN_LANGUAGE_SERVERS_COMMAND_ID } from '../../../../platform/language/common/languageServerService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { createSettingsEditorInput } from '../../../services/preferences/common/settingsEditorInput.js';
-import { LanguageServerSettingsTarget } from '../../preferences/common/preferences.js';
+import { managementEditorInput } from '../../preferences/browser/managementEditor.js';
 
 registerAction2(class OpenLanguageServerSettings extends Action2 {
 	constructor() { super({ id: OPEN_LANGUAGE_SERVERS_COMMAND_ID, title: localize2({ bundle: 'ash.settings', key: 'lsp.open' }, 'Configure Language Servers'), f1: true }); }
 
 	public override async run(accessor: ServicesAccessor, languageId?: string): Promise<void> {
 		const language = languageId ?? accessor.get(ICodeEditorService).getActiveCodeEditor()?.getModel()?.getLanguageId();
-		const input = createSettingsEditorInput(LanguageServerSettingsTarget, language ? { languageId: language } : {});
+		const input = managementEditorInput('editor-language', language ? { languageId: language } : undefined);
 		await accessor.get(IEditorService).openEditor(input, { pinned: true }, 'modalGroup');
 	}
 });

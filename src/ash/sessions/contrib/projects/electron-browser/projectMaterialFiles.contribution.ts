@@ -6,10 +6,10 @@ import { IMainProcessService } from '../../../../platform/ipc/common/mainProcess
 import { projectMaterialFilesChannel, projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { registerSettingsSection } from '../../../../workbench/services/preferences/browser/settingsSections.js';
+import { registerManagementSection } from '../../../../workbench/services/management/browser/managementSections.js';
 import { ProjectMaterialFilesSettings } from './projectMaterialFilesSettings.js';
 
-registerSettingsSection({
+registerManagementSection({
 	id: 'project-material-files',
 	categoryId: 'desktop-app',
 	model: new SyncDescriptor(ProjectMaterialFilesSettings),

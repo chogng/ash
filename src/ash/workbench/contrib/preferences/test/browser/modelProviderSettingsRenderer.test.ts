@@ -13,7 +13,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
-import { ModelProviderSettingsRenderer } from '../../browser/modelProviderSettingsRenderer.js';
+import { ModelProviderSettingsRenderer } from '../../../chat/browser/chatManagement/modelProviderSettingsRenderer.js';
 
 const provider: CustomModelProvider = { id: 'custom-test', name: 'Test gateway', baseUrl: 'https://test.example/v1', apiFormat: 'chatCompletions', order: 1, models: [] };
 const discovered = (id: string): ModelCatalogEntry => ({ model: { provider: provider.id, model: id }, displayName: id, longContext: null, discovered: true });

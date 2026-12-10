@@ -64,7 +64,7 @@ import { Schemas } from '../../../../../base/common/network.js';
 import { ASH_REMOTE_SCHEME, createSshRemoteWorkspaceUri, getRemoteWorkspacePath } from '../../../../../platform/remote/common/remote.js';
 import { NEW_CHAT_COMMAND_ID, OPEN_CHAT_CHANGES_COMMAND_ID, OPEN_CHAT_PERMISSIONS_COMMAND_ID, OPEN_GUARDIAN_SETUP_COMMAND_ID } from '../../common/chat.js';
 import { CONFIGURE_ADVISOR_COMMAND_ID } from '../../../advisor/browser/advisor.js';
-import { OpenSettingsCommandId } from '../../../preferences/common/preferences.js';
+import { MANAGE_CHAT_COMMAND_ID } from '../../common/constants.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ChatQueueEditor } from './input/chatInputPart.js';
 import { ChatInputEditors } from './input/chatInputEditorRegistry.js';
@@ -442,7 +442,9 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 						&& identity === (this.model.threadId ?? this.model.untitledSessionId) && !this.model.inputState.aiDisabled,
 					selected => model.selectApprovalMode!(selected));
 			}),
-			openModelSettings: (category = 'models') => commandService.executeCommand(OpenSettingsCommandId, { section: category }),
+			openModelSettings: category => category === 'dictation'
+				? commandService.executeCommand('workbench.action.openManagement', 'dictation')
+				: commandService.executeCommand(MANAGE_CHAT_COMMAND_ID),
 			resolveInteraction: (response, expectedRequestId) => model.resolveInteraction?.(response, expectedRequestId) ?? Promise.resolve(),
 		};
 		this.input = this._register(createInputPart

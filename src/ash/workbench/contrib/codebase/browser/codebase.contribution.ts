@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { registerSettingsSection } from '../../../services/preferences/browser/settingsSections.js';
+import { registerManagementSection } from '../../../services/management/browser/managementSections.js';
 import { CodebaseSettingsModel } from './codebaseSettingsModel.js';
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
@@ -23,7 +23,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 });
 
-registerSettingsSection({
+registerManagementSection({
 	id: CodebaseSettingId,
 	categoryId: 'editor-suggestions',
 	model: new SyncDescriptor(CodebaseSettingsModel),

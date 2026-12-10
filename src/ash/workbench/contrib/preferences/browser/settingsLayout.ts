@@ -5,7 +5,6 @@ import { BrowserDownloadAskSetting, BrowserDownloadDirectorySetting } from '../.
 import { BrowserNewTabPlacementSettingId } from '../../browserView/common/browserView.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../comments/common/commentsConfiguration.js';
 import type { IConfiguredSetting, ISetting, ISettingsGroup, SettingsPresentation } from '../../../services/preferences/common/preferences.js';
-import { TRUSTED_DOMAINS_SETTING_ID } from '../../url/browser/trustedDomains.js';
 import { localize } from '../../../../nls.js';
 import type { SettingsTreeGroup, SettingsTreeNode } from './settingsTreeModels.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../memories/browser/memorySettings.js';
@@ -238,12 +237,6 @@ export const SettingsNavigation = [
 						label: localize({ bundle: 'ash.settings', key: 'browser.chatgpt.label' }, 'ChatGPT'),
 						description: localize({ bundle: 'ash.settings', key: 'browser.chatgpt.description' }, 'Configure ChatGPT in this window.'),
 						settings: ['sessions.chatgpt.defaultBackend', 'sessions.chatgpt.optimizeScrolling'],
-					},
-					{
-						id: 'trusted-domains',
-						label: localize({ bundle: 'ash.settings', key: 'trustedDomains.title' }, 'Trusted domains'),
-						description: '',
-						settings: [TRUSTED_DOMAINS_SETTING_ID],
 					},
 				],
 			},
@@ -598,7 +591,7 @@ export const SettingsNavigation = [
 			{
 				id: 'voice-input',
 				label: localize({ bundle: 'ash.settings', key: 'categories.voice-input.label' }, 'Voice input'),
-				description: localize({ bundle: 'ash.settings', key: 'categories.voice-input.description' }, 'Choose local or cloud transcription and manage dictation models.'),
+				description: localize({ bundle: 'ash.settings', key: 'categories.voice-input.description' }, 'Configure voice input and transcription preferences.'),
 				keywords: ['dictation', 'speech', 'transcription'],
 				presentation: 'general',
 				groups: [

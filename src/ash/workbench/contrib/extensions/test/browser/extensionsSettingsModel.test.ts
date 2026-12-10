@@ -3,13 +3,13 @@ import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IExtensionManagementService, type ExtensionUpdatePolicy, type ExtensionUpdatesSnapshot } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import type { SettingsSectionField } from '../../../../services/preferences/common/preferences.js';
+import type { ManagementFormField } from '../../../../services/management/common/managementForms.js';
 import { ExtensionsSettingsModel } from '../../browser/extensionsSettingsModel.js';
 
-function field<K extends SettingsSectionField['kind']>(model: ExtensionsSettingsModel, id: string, kind: K): Extract<SettingsSectionField, { kind: K; }> {
+function field<K extends ManagementFormField['kind']>(model: ExtensionsSettingsModel, id: string, kind: K): Extract<ManagementFormField, { kind: K; }> {
 	const result = model.fields.find(field => field.id === id);
 	assert.equal(result?.kind, kind);
-	return result as Extract<SettingsSectionField, { kind: K; }>;
+	return result as Extract<ManagementFormField, { kind: K; }>;
 }
 
 function changed(model: ExtensionsSettingsModel, predicate: () => boolean = () => true): Promise<void> {

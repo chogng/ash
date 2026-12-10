@@ -1,7 +1,6 @@
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { DetachedTerminalSnapshotMirror } from '../../../terminal/browser/chatTerminalCommandMirror.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { OpenSettingsCommandId } from '../../../preferences/common/preferences.js';
 import './chatAttachmentWidgets.css';
 import { h, addDisposableListener, getWindow } from '../../../../../base/browser/dom.js';
 import { createObjectUrl } from '../../../../../base/browser/fileAccess.js';
@@ -303,7 +302,7 @@ export class ToolSetOrToolItemAttachmentWidget extends Disposable implements ICh
 		const control = this._register(createSourceAttachmentControl(attachment, Lxicon.settings, container));
 		this.element = control.element;
 		this._register(wireSourceAttachmentActions(this, control.element, control.source, attachment, options,
-			() => commands.executeCommand(OpenSettingsCommandId, { section: 'tools' }),
+			() => commands.executeCommand('workbench.action.chat.showToolCatalog'),
 			this.opened, this.deleted, notifications));
 	}
 }

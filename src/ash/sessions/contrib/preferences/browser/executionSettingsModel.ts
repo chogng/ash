@@ -8,14 +8,14 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { type ExecutionSettings, type ExecutionSettingsSnapshot } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { approvalModeDefinition, approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../../workbench/services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 
 const readPermissions: readonly WorkspaceTrustPermission[] = ['readFiles', 'watchFiles', 'browseFiles', 'searchFiles', 'inspectRepository'];
 const writePermissions: readonly WorkspaceTrustPermission[] = [...readPermissions, 'writeFiles', 'mutateRepository'];
 const commandPermissions: readonly WorkspaceTrustPermission[] = [...writePermissions, 'executeCommands'];
 
 /** Only UI drafts live here. Defaults and directory grants retain their existing backend owners and revisions. */
-export class ExecutionSettingsModel extends Disposable implements SettingsSectionModel {
+export class ExecutionSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'execution-permissions';
 	readonly hideInnerTitle = true;
 	get title(): string { return localize({ bundle: 'ash.settings', key: 'execution.title' }, 'Execution and permissions'); }
@@ -95,7 +95,7 @@ export class ExecutionSettingsModel extends Disposable implements SettingsSectio
 		}, () => { if (!this.isDisposed && this.scope === scope && revision === initial) connectionChanged(false); });
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		const editable = !!this.snapshot && !this.busy && this.connected;
 		const directoryEditable = editable && !!this.directories;
 		return [

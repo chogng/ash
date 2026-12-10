@@ -49,15 +49,15 @@ import { IGitHubService } from '../../../../../platform/github/common/githubServ
 import { IAccountPolicyService } from '../../../../services/policies/common/accountPolicyService.js';
 import { IManagedSettingsUpdateService } from '../../../../services/policies/common/managedSettingsUpdate.js';
 import { ManagedSettingsUpdateService } from '../../../../services/policies/browser/managedSettingsUpdateService.js';
-import { IGitHubConnectionService } from '../../../../../workbench/services/accounts/common/gitHubConnectionService.js';
-import { GitHubReviewModel, IGitHubReviewModel } from '../../../../../workbench/contrib/github/browser/githubReviewModel.js';
+import { IGitHubConnectionService } from '../../../../services/accounts/common/gitHubConnectionService.js';
+import { GitHubReviewModel, IGitHubReviewModel } from '../../../github/browser/githubReviewModel.js';
 import { KeybindingTestServices } from '../../../../services/keybinding/test/browser/keybindingTestServices.js';
 import { createTestLocaleService } from '../../../../services/localization/test/common/localizationTestUtils.js';
 import '../../../chat/common/languageModelsConfiguration.js';
 import '../../../terminal/common/terminalConfiguration.js';
 import '../../../debug/browser/debug.contribution.js';
 import '../../../chat/browser/chat.shared.contribution.js';
-import { ILanguageModelsService } from '../../../../contrib/chat/common/languageModels.js';
+import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 import type { SettingsSectionReference } from '../../browser/settingsTreeModels.js';
 import { IFileTextModelService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
 import { IPreferencesService, type ISetting } from '../../../../services/preferences/common/preferences.js';
@@ -206,6 +206,9 @@ const { EditorPart } = await import('../../../../browser/parts/editor/editorPart
 const { EditorPaneRegistry, EditorPanes } = await import('../../../../browser/editor.js');
 const { SettingsSearchQuery } = await import('../../browser/settingsSearch.js');
 await import('../../browser/preferencesActions.js');
+await import('../../../chat/browser/chatManagement/chatManagement.contribution.js');
+const { EditorPaneMatch } = await import('../../../../browser/parts/editor/editorPane.js');
+const { ManagementEditor, managementEditorScheme } = await import('../../browser/managementEditor.js');
 await import('../../../../browser/actions/layoutActions.js');
 await import('../../../extensions/browser/extensions.contribution.js');
 await import('../../../chat/browser/aiCustomization/customizationMarketplace.contribution.js');
@@ -225,7 +228,7 @@ await import('../../../chat/browser/aiCustomization/aiCustomizationManagement.co
 const { AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID } = await import('../../../chat/browser/aiCustomization/aiCustomizationManagement.js');
 const { ILocalTranscriptionService, ILocalTranscriptionModelService, DictationModelState } = await import('../../../../../platform/localTranscription/common/localTranscription.js');
 const { NullLocalTranscriptionService } = await import('../../../../services/localTranscription/browser/localTranscriptionService.js');
-const { ModelSettingsRenderer } = await import('../../browser/modelSettingsRenderer.js');
+const { ModelSettingsRenderer } = await import('../../../chat/browser/chatManagement/modelSettingsRenderer.js');
 const { LocalTranscriptionModelControls } = await import('../../browser/localTranscriptionModelControls.js');
 const { SettingsTree } = await import('../../browser/settingsTree.js');
 const { SettingsTreeModel } = await import('../../browser/settingsTreeModels.js');
@@ -411,7 +414,7 @@ test('developer command opens a grouped read-only tool snapshot outside ordinary
 test('Chinese Codebase settings explain indexed Grep in the control and accessibility help', async () => {
 	using resources = new DisposableStore();
 	const { CodebaseSettingsModel } = await import('../../../codebase/browser/codebaseSettingsModel.js');
-	const { SettingsSectionRenderer } = await import('../../browser/settingsSectionRenderer.js');
+	const { ManagementFormRenderer } = await import('../../browser/managementFormRenderer.js');
 	const { ContextKeyService, IContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
@@ -449,7 +452,7 @@ test('Chinese Codebase settings explain indexed Grep in the control and accessib
 	});
 	const content = resources.add(
 		services.createInstance(
-			SettingsSectionRenderer,
+			ManagementFormRenderer,
 			root,
 			resources.add(services.createInstance(CodebaseSettingsModel)),
 			AccessibleViewProviderId.ContentSearchSettings,
@@ -919,7 +922,7 @@ test('Built-in Git, Markdown and Media settings localize, persist and reset thro
 		['markdown.validate', '验证'],
 		['markdown.preview', '预览'],
 	]);
-	using tree = new SettingsTreeModel<ISetting | SettingsSectionReference>();
+	using tree = new SettingsTreeModel<ISetting>();
 	tree.setChildren(settingsRootNodes(layout));
 	const gitToc = new TOCTreeModel(tree, () => [git.descriptor, sourceControl.descriptor]);
 	assert.equal([...gitToc.children[0].children!].length, 8);
@@ -2182,7 +2185,7 @@ test('settingsLayout is the single projection from registered settings to catego
 		assert.equal(findSettingCategory(layout, setting.id), category, setting.id);
 		assert.equal(layout.flatMap(category => category.groups.flatMap(group => group.settings)).filter(item => item.id === setting.id).length, 1, setting.id);
 	}
-	using tree = new SettingsTreeModel<ISetting | SettingsSectionReference>();
+	using tree = new SettingsTreeModel<ISetting>();
 	tree.setChildren(settingsRootNodes(layout));
 	const features = new TOCTreeModel(tree).children.find(node => node.element.id === 'group.features');
 	assert.ok(features);
@@ -2577,7 +2580,7 @@ test('Modified Settings derives membership from accepted local overrides through
 
 test('Settings table of contents follows modified result counts through reset', async () => {
 	using configuration = new WorkspaceService();
-	using tree = new SettingsTreeModel<ISetting | SettingsSectionReference>(id => configurationRegistry.getConfiguration(id) !== undefined && configuration.inspect(id).userLocalValue !== undefined);
+	using tree = new SettingsTreeModel<ISetting>(id => configurationRegistry.getConfiguration(id) !== undefined && configuration.inspect(id).userLocalValue !== undefined);
 	tree.setChildren(settingsRootNodes(createSettingsLayout(new DefaultSettings().all)));
 	using listener = configuration.onDidChangeConfiguration(() => tree.refilter());
 	const toc = new TOCTreeModel(tree);
@@ -2599,7 +2602,7 @@ test('Settings table of contents follows modified result counts through reset', 
 });
 
 test('Settings search categories follow matched settings for text and ID filters', () => {
-	using tree = new SettingsTreeModel<ISetting | SettingsSectionReference>();
+	using tree = new SettingsTreeModel<ISetting>();
 	tree.setChildren(settingsRootNodes(createSettingsLayout(new DefaultSettings().all)));
 	const toc = new TOCTreeModel(tree);
 	const categories = () => toc.children.flatMap(node => node.children ?? [node]).map(node => node.element.id);
@@ -3264,7 +3267,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	services.registerInstance(ILocaleService, locale);
 	assert.throws(() => descriptor.create({ instantiationService: services }), /Unknown service: languagePackService/);
 	services.registerInstance(LanguagePackServiceId, languagePacks);
-	assert.throws(() => descriptor.create({ instantiationService: services }), /Unknown service: agentCapabilitiesService/);
+	assert.throws(() => descriptor.create({ instantiationService: services }), /Unknown service: preferencesService/);
 	let capabilityReads = 0;
 	services.registerInstance(IAgentCapabilitiesService, {
 		isAvailable: true,
@@ -3307,7 +3310,6 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 			},
 		}),
 	);
-	assert.throws(() => descriptor.create({ instantiationService: services }), /Unknown service: appServerRemoteAgentService/);
 	const connectionChanged = disposables.add(new Emitter<RemoteConnectionState>());
 	const connectionIdentityChanged = disposables.add(new Emitter<RemoteAgentConnection>());
 	let connectionIdentity: RemoteAgentConnection = { kind: 'local', generation: 1 };
@@ -3423,6 +3425,13 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	disposables.add(editorPanes.registerEditorPane(descriptor));
 	const managementDescriptor = EditorPanes.getEditorPanes().find(candidate => candidate.id === AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID)!;
 	disposables.add(editorPanes.registerEditorPane(managementDescriptor));
+	const modelsDescriptor = EditorPanes.getEditorPanes().find(candidate => candidate.id === 'workbench.editor.modelsManagement')!;
+	disposables.add(editorPanes.registerEditorPane(modelsDescriptor));
+	disposables.add(editorPanes.registerEditorPane({
+		id: ManagementEditor.ID, name: 'Management',
+		canOpen: input => input.resource.scheme === managementEditorScheme ? EditorPaneMatch.Default : EditorPaneMatch.None,
+		create: options => options.instantiationService!.createInstance(ManagementEditor),
+	}));
 	const memoryNavigation = new MemorySettingsNavigation();
 	services.registerInstance(IMemorySettingsNavigation, memoryNavigation);
 	const editorServices = disposables.add(createTestEditorServices(undefined, services));
@@ -3510,6 +3519,8 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		getScreenshot: async () => undefined,
 	});
 
+	const commands = editorServices.get(ICommandService);
+	const openManagement = (section: string) => commands.executeCommand('workbench.action.openManagement', section);
 	await preferences.openSettings();
 	const host = root.querySelector<HTMLElement>('.ash-modal-editor-host');
 	assert.ok(host);
@@ -3518,7 +3529,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector('.ash-agent-roles-settings'), null, 'Agent definitions must not leak into Display Language settings');
 	assert.deepEqual(
 		[...root.querySelectorAll<HTMLElement>('[data-settings-category-id]')].map(element => element.dataset.settingsCategoryId),
-		['display-language', 'updates', 'network', 'interaction'],
+		['display-language', 'updates', 'interaction'],
 	);
 	const workbenchGroup = root.querySelector<HTMLElement>('[data-settings-group-id="workbench"]');
 	assert.ok(workbenchGroup);
@@ -3535,31 +3546,14 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(applicationGroup.closest('.ash-tree-row')?.getAttribute('aria-expanded'), 'true');
 	assert.deepEqual(
 		[...root.querySelectorAll<HTMLElement>('[data-settings-category-id]')].map(element => element.dataset.settingsCategoryId),
-		['appearance', 'layout', 'screenshot', 'debugging', 'settings-editor', 'startup', 'browser', 'display-language', 'updates', 'network', 'interaction'],
+		['appearance', 'layout', 'screenshot', 'debugging', 'settings-editor', 'startup', 'browser', 'display-language', 'updates', 'interaction'],
 	);
-	for (const categoryId of ['display-language', 'updates', 'network', 'interaction']) {
+	for (const categoryId of ['display-language', 'updates', 'interaction']) {
 		assert.equal(root.querySelector(`[data-settings-category-id="${categoryId}"]`)?.closest('.ash-tree-row')?.getAttribute('aria-level'), '2');
 	}
-	const passwordSetting = '[data-settings-tree-item-id="browser.savedPasswords"]';
 	await preferences.openSettings({ query: '@id:browser.savedPasswords' });
-	const savedPasswords = root.querySelector(passwordSetting);
-	assert.ok(savedPasswords);
-	assert.equal(root.querySelectorAll('[data-settings-tree-item-id]').length, 1);
-	await preferences.openSettings({ section: 'browser', query: '' });
-	assert.equal(root.querySelector(passwordSetting), savedPasswords);
-	const domains = editorServices.get(ITrustedDomainService);
-	const trustedDomains = root.querySelector<HTMLElement>('[data-settings-item-id="workbench.trustedDomains"]')!;
-	assert.ok(trustedDomains.closest('.ash-settings-card'));
-	assert.equal(trustedDomains.querySelector('button[aria-label="Edit https://github.com/"]'), null);
-	const form = trustedDomains.querySelector('form')!;
-	form.querySelector('input')!.value = 'https://example.test/ide';
-	const domainSaved = new Promise<void>(resolve => { disposables.add(AshEvent.once(domains.onDidChangeTrustedDomains)(resolve)); });
-	form.dispatchEvent(new browserEnvironment.window.Event('submit', { cancelable: true }));
-	await domainSaved;
-	assert.ok(trustedDomains.querySelector('button[aria-label="Edit https://example.test/ide"].icon-only'));
-	assert.match(domains.content, /"https:\/\/example\.test\/ide"/u);
-	await domains.setTrustedDomains('// Saved in the JSONC editor\n["https://example.test/jsonc"]');
-	assert.equal(trustedDomains.querySelector('tbody td')?.textContent, 'https://example.test/jsonc');
+	assert.equal(root.querySelector('[data-settings-tree-item-id="browser.savedPasswords"]'), null);
+	assert.equal(root.querySelector('[data-settings-item-id="workbench.trustedDomains"]'), null);
 	await preferences.openSettings({ section: 'updates' });
 	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Updates');
 	assert.ok(root.querySelector('[data-settings-item-id="update.policy"]'));
@@ -3569,9 +3563,9 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Interaction');
 	assert.ok(root.querySelector(`[data-settings-item-id="${HoverConfiguration.delay}"]`));
 	assert.equal(root.querySelector('[data-settings-item-id="update.policy"]'), null);
-	assert.equal(root.querySelector('[data-settings-category-id="appearance"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded'), false);
-	assert.equal(root.querySelector('[data-settings-category-id="layout"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded'), false);
-	assert.equal(root.querySelector('[data-settings-category-id="startup"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded'), false);
+	assert.equal(root.querySelector('[data-settings-category-id="appearance"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded') ?? false, false);
+	assert.equal(root.querySelector('[data-settings-category-id="layout"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded') ?? false, false);
+	assert.equal(root.querySelector('[data-settings-category-id="startup"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded') ?? false, false);
 	assert.equal(root.querySelector('[data-settings-target-id="appearance.group.theme"]'), null);
 	assert.equal(root.querySelector('[data-settings-target-id="layout.group.layout"]'), null);
 	assert.equal(root.querySelector('[data-settings-target-id="startup.group.startup-windows"]'), null);
@@ -3581,10 +3575,9 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(agentsGroup.textContent, 'Chat');
 	assert.equal(agentsGroup.closest('.ash-tree-row')?.getAttribute('aria-expanded'), 'false');
 	assert.equal(root.querySelector('[data-settings-category-id="models"]'), null);
-	await preferences.openSettings({ section: 'chat-usage' });
-	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Usage');
-	assert.ok(root.querySelector('[data-settings-item-id="chat.usage"]'));
-	assert.match(root.querySelector('[data-settings-item-id="chat.usage"]')!.textContent!, /Open a chat/u);
+	await openManagement('chat-usage');
+	assert.match(root.querySelector('.ash-management-tree [data-settings-item-id="chat.usage"]')?.textContent ?? '', /Open a chat/u);
+	await commands.executeCommand('workbench.action.closeActiveEditor');
 	await preferences.openSettings({ section: 'chat-appearance' });
 	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Appearance');
 	assert.equal(root.querySelector('[data-settings-category-id="chat-appearance"]')?.closest('.ash-tree-row')?.getAttribute('aria-level'), '2');
@@ -3607,29 +3600,20 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	for (const key of ['extensions.ignoreRecommendations', 'extensions.showRecommendationsOnlyOnDemand']) {
 		assert.ok(root.querySelector(`[data-settings-item-id="${key}"] [role="switch"]`));
 	}
-	await preferences.openSettings({ section: 'github' });
-	assert.equal(root.querySelectorAll('[data-settings-group-id="extensions"]').length, 1);
-	assert.equal(root.querySelector('[data-settings-group-id="extensions"]')?.closest('.ash-tree-row')?.getAttribute('aria-expanded'), 'true');
-	assert.equal(root.querySelector('[data-settings-category-id="github"]')?.closest('.ash-tree-row')?.getAttribute('aria-level'), '2');
-	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'GitHub');
-	assert.deepEqual([...root.querySelectorAll('.ash-settings-content-tree h4')].map(heading => heading.textContent).filter(title => title === 'Codex PR cloud review'), ['Codex PR cloud review']);
-	assert.equal(root.querySelector('.ash-settings-content-tree .ash-settings-section h5'), null);
-	assert.equal(root.querySelector('.ash-agent-roles-settings'), null, 'GitHub settings must not contain Agent definitions');
+	await openManagement('github');
+	assert.ok(root.querySelector('.ash-management-tree [data-settings-item-id^="github"]'));
+	assert.equal(root.querySelector('.ash-management-tree .ash-agent-roles-settings'), null);
+	await commands.executeCommand('workbench.action.closeActiveEditor');
 	await nextTurn();
 	await configuration.updateValue(AccessibilityVerbositySettingId.ChatScreenshot, false);
 	await preferences.openSettings({ section: 'screenshot' });
 	await nextTurn();
 	assert.equal(root.querySelector('[data-settings-item-id="screenshot.section"]'), null);
 	assert.equal(root.querySelector('[data-settings-category-id="screenshot"]')?.textContent, 'Screenshot');
-	const screenSettings = root.querySelector<HTMLElement>('[data-settings-tree-group-id="screenshot.group.screen"]')!;
-	const codeSettings = root.querySelector<HTMLElement>('[data-settings-tree-group-id="screenshot.group.code"]')!;
-	assert.ok(screenSettings);
-	assert.ok(screenSettings.querySelector('[data-configuration-key="chat.appWindowScreenshots.enabled"]'));
-	assert.ok(codeSettings);
-	assert.ok(screenSettings.querySelector('[data-settings-item-id="snapshot.screen.shortcut"]')?.textContent?.includes('Not set'));
-	assert.ok(codeSettings.querySelector('[data-settings-item-id="snapshot.code.shortcut"]')?.textContent?.includes('Not set'));
-	assert.ok(codeSettings.textContent?.includes('Resolution scale'));
-	assert.equal(screenSettings.querySelector('[data-configuration-key="snapshot.code.padding"]'), null);
+	assert.ok(root.querySelector('[data-configuration-key="chat.appWindowScreenshots.enabled"]'));
+	assert.ok(root.querySelector('[data-configuration-key="snapshot.code.padding"]'));
+	assert.equal(root.querySelector('[data-settings-item-id="snapshot.screen.shortcut"]'), null);
+	assert.equal(root.querySelector('[data-settings-item-id="snapshot.code.shortcut"]'), null);
 	const globalScreenshot = root.querySelector<HTMLElement>(`[data-configuration-key="${ScreenshotGlobalShortcutSetting}"]`)!;
 	assert.ok(globalScreenshot);
 	assert.equal(globalScreenshot.getAttribute('aria-checked'), 'false');
@@ -3837,19 +3821,17 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 
 	root.querySelector<HTMLElement>('[data-settings-group-id="agents"]')?.closest<HTMLElement>('.ash-tree-row')?.click();
 	assert.equal(root.querySelector('[data-tree-id="group.agents"]')?.getAttribute('aria-expanded'), 'true');
-	assert.deepEqual(
-		['agents', 'teams', 'memory', 'agent-defaults', 'models', 'rules', 'sandbox', 'execution-trace', 'hooks'].map(
-			categoryId => root.querySelector<HTMLElement>(`[data-settings-category-id="${categoryId}"]`)?.textContent,
-		),
-		['Agents', 'Teams', 'Your Ash', 'Defaults', 'Models', 'Rules', 'Sandbox', 'Execution trace', 'Hooks'],
-	);
+	assert.equal(root.querySelector('[data-settings-category-id="agent-defaults"]')?.textContent, 'Defaults');
+	for (const id of ['agents', 'teams', 'memory', 'models', 'rules', 'sandbox', 'execution-trace', 'hooks']) {
+		assert.equal(root.querySelector(`[data-settings-category-id="${id}"]`), null);
+	}
 	assert.equal(root.querySelector('[data-tree-id="interaction"]')?.getAttribute('aria-selected'), 'true');
 	assert.equal(root.querySelector('[data-settings-category-id="skills"]'), null);
 	assert.deepEqual(skillScopes, []);
 	assert.deepEqual(skillMutations, []);
 	root.querySelector<HTMLElement>('[data-settings-category-id="agents"]')?.click();
 	assert.equal(root.querySelector('[data-settings-item-id="codebase"]'), null);
-	await preferences.openSettings({ section: 'editor-suggestions' });
+	await openManagement('editor-suggestions');
 	await nextTurn();
 	const codebase = root.querySelector<HTMLElement>('[data-settings-item-id="codebase"]')!;
 	const embedding = codebase.querySelector<HTMLInputElement>('input[aria-label="Embedding model"]')!;
@@ -3882,10 +3864,9 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	embedding.dispatchEvent(new ownerDocument.defaultView!.Event('change', { bubbles: true }));
 	await nextTurn();
 	assert.deepEqual(codebaseConfig, { revision: 8, generation: 10, codebase: { models: undefined, automaticContext: 'firstInvocation' } });
-	await preferences.openSettings({ section: 'agents' });
+	await openManagement('agents');
 	await nextTurn();
-	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Agents');
-	assert.ok(root.querySelector('.ash-settings-content-tree [data-settings-item-id="agents.definitions"] .ash-agent-roles-actions'));
+	assert.ok(root.querySelector('.ash-management-tree [data-settings-item-id="agents.definitions"] .ash-agent-roles-actions'));
 	assert.equal(root.querySelector('[data-settings-item-id="chat.codeReview"] button[aria-haspopup="menu"]')?.textContent, 'Follow Current Model');
 	assert.equal(root.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] [role="switch"]'), null);
 	const selectAdvisor = (label: string, effort?: string): void => {
@@ -3944,7 +3925,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.ok(root.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] > .ash-settings-card'));
 	assert.equal(root.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"]')?.textContent?.includes('Refresh'), false);
 	assert.equal(root.querySelector('[data-settings-category-id="tools"]'), null);
-	root.querySelector<HTMLElement>('[data-settings-category-id="sandbox"]')?.click();
+	await openManagement('sandbox');
 	await nextTurn();
 	assert.equal(root.querySelector('.ash-agent-roles-settings'), null, 'Agent definitions leave the page when navigating away');
 	assert.match(root.querySelector('.ash-agent-capabilities-settings')?.textContent ?? '', /\/workspace/);
@@ -3960,16 +3941,13 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await nextTurn();
 	assert.equal(capabilityReads, 2);
 	assert.match(root.querySelector('.ash-agent-capabilities-settings')?.textContent ?? '', /Policy unsupported/);
-	root.querySelector<HTMLElement>('[data-settings-category-id="hooks"]')?.click();
-	await nextTurn();
-	assert.equal(hookReads, 0, 'Settings only links to the Chat-owned editor');
+	await commands.executeCommand('workbench.action.closeActiveEditor');
+	assert.equal(hookReads, 0);
 	const managementOpened = new DeferredPromise<void>();
 	using managementListener = editorServices.get(IEditorService).onDidActiveEditorChange(() => {
 		if (editor.activePane?.id === AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID) void managementOpened.complete();
 	});
-	const manageHooks = [...root.querySelectorAll<HTMLButtonElement>('.ash-settings-section button')].find(button => button.textContent === 'Manage Hooks');
-	assert.ok(manageHooks, [...root.querySelectorAll<HTMLButtonElement>('.ash-settings-section button')].map(button => button.textContent).join(', '));
-	manageHooks.click();
+	await openManagement('hooks');
 	await managementOpened.p;
 	await firstHookRead.p;
 	await nextTurn();
@@ -4086,26 +4064,11 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.match(prompts[0] ?? '', /\/profile\/hooks.toml.*namespace \(user\)/);
 	trigger.focus();
 	await preferences.openSettings();
-	await preferences.openSettings({ section: 'dictation' });
+	await preferences.openSettings({ section: 'voice-input' });
 	assert.equal(root.querySelector('[data-settings-container]')?.getAttribute('data-active-settings-category'), 'voice-input');
-	assert.equal(root.querySelector('[data-tree-id="voice-input"]')?.getAttribute('aria-selected'), 'true');
-	assert.equal(root.querySelector('[data-settings-category-id="dictation"]'), null);
-	assert.equal(root.querySelector('[data-settings-target-id]'), null);
-	assert.equal(root.querySelector('[data-settings-tree-group-id="dictation"] .ash-settings-tree-group-title')?.textContent, 'Voice input');
-	assert.equal(root.querySelector('[data-settings-tree-group-id="voice-mode"]'), null);
-	assert.equal(root.querySelector('[data-settings-item-id="dictation.voiceMode.status"]'), null);
-	assert.match(root.querySelector('[data-configuration-key="agents.voice.model"]')?.textContent ?? '', /GPT-Live 1/);
-	assert.ok(root.querySelector('[data-configuration-key="agents.voice.showButton"][role="switch"]'));
-	await configuration.updateValue(LocalizationConfiguration.locale, 'zh-CN');
-	assert.equal(root.querySelector('[data-settings-tree-group-id="dictation"] .ash-settings-tree-group-title')?.textContent, 'Voice input');
-	const dictationSearch = root.querySelector<HTMLInputElement>('.ash-settings-search input')!;
-	dictationSearch.value = 'dictation';
-	dictationSearch.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
-	assert.ok(root.querySelector('[role="group"][aria-label="Local dictation models"]'));
-	assert.ok(root.querySelector('[data-settings-category-id="voice-input"]'));
-	dictationSearch.value = '';
-	dictationSearch.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
-	await configuration.updateValue(LocalizationConfiguration.locale, 'en');
+	assert.ok(root.querySelector('[data-configuration-key="agents.voice.showButton"]'));
+	assert.equal(root.querySelector('.ash-local-transcription-model-controls'), null);
+	await openManagement('dictation');
 	assert.equal(root.querySelector('[data-configuration-key="dictation.model"]'), null);
 	assert.ok(root.querySelector('[role="group"][aria-label="Local dictation models"]'));
 	await configuration.updateValue('dictation.backend', 'codex');
@@ -4129,10 +4092,9 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector(`[data-settings-item-id="${dictationVerbosityId}"]`), null);
 	await preferences.openSettings({ section: 'accessibility' });
 	assert.ok(root.querySelector(`[data-settings-item-id="${dictationVerbosityId}"]`));
-	root.querySelector<HTMLElement>('[data-settings-group-id="agents"]')?.click();
-	root.querySelector<HTMLElement>('[data-settings-category-id="models"]')?.click();
+	await commands.executeCommand('workbench.action.chat.manage');
 	await nextTurn();
-	assert.equal(root.querySelector('[data-settings-container]')?.getAttribute('data-active-settings-category'), 'models');
+	assert.ok(root.querySelector('.ash-models-management-editor'));
 	assert.equal(root.querySelector('[data-configuration-key="dictation.model"]'), null);
 	const modelSwitch = root.querySelector<HTMLInputElement>('.ash-models-settings-model-row input[aria-label="Show GPT Test in model picker"]');
 	assert.ok(modelSwitch);
@@ -4141,7 +4103,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await nextTurn();
 	assert.deepEqual(modelWrites, [false]);
 	assert.equal(modelSwitch.getAttribute('aria-checked'), 'false');
-	const modelSearch = root.querySelector<HTMLInputElement>('.ash-settings-search input');
+	const modelSearch = root.querySelector<HTMLInputElement>('.ash-chat-models-catalog [role="combobox"]');
 	assert.ok(modelSearch);
 	modelSearch.value = 'missing';
 	modelSearch.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
@@ -4157,15 +4119,9 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await nextTurn();
 	assert.deepEqual(savedKeys, ['test-secret']);
 	assert.equal(root.textContent?.includes('test-secret'), false);
-	root.querySelector<HTMLElement>('[data-settings-category-id="teams"]')?.click();
-	assert.equal(root.querySelector<HTMLElement>('[data-settings-container]')?.dataset.activeSettingsCategory, 'teams');
-	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Teams');
-	assert.equal(root.querySelectorAll('.ash-settings-content-tree [data-settings-item-id]').length, 0);
-	root.querySelector<HTMLElement>('[data-settings-group-id="agents"]')?.closest<HTMLElement>('.ash-tree-row')?.click();
-	assert.equal(root.querySelector('[data-tree-id="group.agents"]')?.getAttribute('aria-selected'), 'true');
-	root.querySelector<HTMLElement>('[data-settings-group-id="agents"]')?.closest<HTMLElement>('.ash-tree-row')?.click();
-	assert.equal(root.querySelector('[data-tree-id="teams"]')?.getAttribute('aria-selected'), 'true');
-
+	await commands.executeCommand('workbench.action.closeActiveEditor');
+	await preferences.openSettings({ section: 'appearance' });
+	assert.equal(root.querySelector('[data-settings-category-id="teams"]'), null);
 	const search = root.querySelector<HTMLInputElement>('.ash-settings-search input');
 	assert.ok(search);
 	const searchFor = (query: string) => {
@@ -4185,10 +4141,10 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.ok(root.querySelector('[data-settings-item-id="editor.fontSize"]'));
 	assert.equal(root.querySelector<HTMLElement>('.ash-settings-content-empty')?.hidden, true);
 	searchFor('');
-	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Teams');
+	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Appearance');
 	search.value = 'advisor';
 	search.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
-	assert.equal(root.querySelector('[data-settings-category-id="agents"]')?.textContent, 'Agents');
+	assert.equal(root.querySelector('[data-settings-category-id="agents"]'), null);
 	assert.equal(root.querySelector('[data-settings-category-id="teams"]'), null);
 	search.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
 	assert.equal(search.value, '');
@@ -4265,7 +4221,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	search.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
 	assert.equal(search.value, '');
 	assert.ok(root.querySelectorAll('.ash-settings-content-tree [data-settings-item-id]').length > 1);
-	const commands = editorServices.get(ICommandService);
+
 	await preferences.openSettings({ query: `@id:${WorkbenchConfiguration.modernUIEditorTabStyle}` });
 	const styleBeforeNavigation = configuration.getValue(WorkbenchConfiguration.layoutStyle);
 	const tabStyleRow = root.querySelector<HTMLElement>(`[data-settings-item-id="${WorkbenchConfiguration.modernUIEditorTabStyle}"]`)!;
@@ -4316,17 +4272,11 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(search.value, '');
 	assert.equal(ownerDocument.activeElement, search);
 	assert.ok(root.querySelectorAll('.ash-settings-content-tree [data-settings-item-id]').length > 1);
-	await preferences.openSettings({ section: 'models' });
-	assert.equal(root.querySelector<HTMLElement>('[data-settings-container]')?.dataset.activeSettingsCategory, 'models');
-	await preferences.openSettings({ section: 'models', query: '', sectionQuery: '@provider:openai @capability:vision', focusSearch: true });
+	await commands.executeCommand('workbench.action.chat.manage', '@provider:openai @capability:vision');
 	const scopedSearch = root.querySelector<HTMLInputElement>('.ash-chat-models-catalog [role="combobox"]')!;
 	assert.equal(scopedSearch.value, '@provider:openai @capability:vision');
-	assert.equal(search.value, '');
 	assert.equal(ownerDocument.activeElement, scopedSearch);
-	await preferences.openSettings({ section: 'models', sectionQuery: '', focusSearch: false });
-	assert.equal(ownerDocument.activeElement, scopedSearch);
-	await assert.rejects(preferences.openSettings({ section: 'interaction', sectionQuery: 'unsupported' }), /does not provide its own search/);
-
+	await commands.executeCommand('workbench.action.closeActiveEditor');
 
 	using language = editorServices.get(ILanguageService).registerLanguage({ id: 'settings-test-language' });
 	await commands.executeCommand('workbench.action.openSettings', {
@@ -4388,10 +4338,10 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 			return { title: 'Reference', body: 'Exact source text', revision: 1 };
 		},
 	});
-	disposables.add(CommandsRegistry.register(OPEN_MEMORIES_COMMAND_ID, () => memoryNavigation.open(preferences)));
-	await preferences.openSettings({ section: 'memory' });
+	disposables.add(CommandsRegistry.register(OPEN_MEMORIES_COMMAND_ID, () => memoryNavigation.open(commands)));
+	await openManagement('memory');
 	await nextTurn();
-	const memories = root.querySelector<HTMLElement>('.ash-settings-editor .ash-memories')!;
+	const memories = root.querySelector<HTMLElement>('.ash-management-tree .ash-memories')!;
 	assert.ok(memories);
 	assert.equal(host.hidden, false);
 	assert.equal(root.querySelectorAll('.ash-memories').length, 1);
@@ -4446,7 +4396,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	manage.click();
 	await nextTurn();
 	assert.equal(manager.hidden, true);
-	await memoryNavigation.open(preferences, { kind: 'reference', reference: 'memory:sample' });
+	await memoryNavigation.open(commands, { kind: 'reference', reference: 'memory:sample' });
 	await nextTurn();
 	assert.equal(memoryBody.value, 'Exact source text');
 	assert.equal(memoryBody.readOnly, true);

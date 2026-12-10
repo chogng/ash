@@ -4,7 +4,6 @@ import {
 	defaultSelectBoxStyles,
 } from '../../../../platform/theme/browser/defaultStyles.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../services/github/common/githubConfiguration.js';
-import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import './githubEditor.css';
@@ -132,7 +131,6 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 		@IContextViewService private readonly contextView: IContextViewService,
 		@ITextModelResourceService private readonly models: ITextModelResourceService,
 		@IOpenerService private readonly opener: IOpenerService,
-		@IPreferencesService private readonly preferences: IPreferencesService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
@@ -359,7 +357,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 		const model = this.model;
 		this.codexActions.setActions([
 			this.action('requestCodexReview', localize('github.editor.requestCodex', 'Request Codex PR cloud review'), model.canWrite && !model.codexReviewRequested && model.repository?.host === 'github.com', () => model.requestCodexReview()),
-			this.action('codexSettings', localize('github.editor.codexSettings', 'Codex PR cloud review settings'), true, () => this.preferences.openSettings({ section: 'github' })),
+			this.action('codexSettings', localize('github.editor.codexSettings', 'Codex PR cloud review settings'), true, () => this.commands.executeCommand<void>('workbench.action.openManagement', 'github')),
 		]);
 		this.codexNotice.textContent = model.codexReviewRequested
 			? localize('github.editor.codexRequested', 'Posted @codex review to request a cloud review. Refresh to read PR comments and review discussions. The official Connector must be authorized for this repository.')

@@ -5,7 +5,7 @@ import { localize } from '../../../../nls.js';
 import { CodebaseSettingId, ICodebaseService, type CodebaseConfigurationSnapshot, type CodebaseModels } from '../../../../platform/codebase/common/codebaseService.js';
 import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
 import { IContentSearchConfigurationService, type ContentSearchConfiguration } from '../../../../platform/search/common/search.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
 
 interface CodebaseSettingsSnapshot {
@@ -22,7 +22,7 @@ type CodebaseSettingsOperation =
 	| { readonly kind: 'saving'; readonly change: CodebaseSettingChange; };
 
 /** Projects the connected App Server's profile settings and serializes edits to its shared revision. */
-export class CodebaseSettingsModel extends Disposable implements SettingsSectionModel {
+export class CodebaseSettingsModel extends Disposable implements ManagementFormModel {
 	public readonly categoryId = 'editor-suggestions';
 	public readonly groupId = null;
 	public readonly itemId = CodebaseSettingId;
@@ -72,7 +72,7 @@ export class CodebaseSettingsModel extends Disposable implements SettingsSection
 		return localize({ bundle: 'ash.settings', key: 'codebase.help' }, 'Codebase settings\nUse Tab to reach each setting and Space to toggle repository indexing. Ash prepares the index in the background after you open an authorized repository. Enter model IDs as provider/model and press Enter or leave the field to save. Clear Embedding model to disable semantic search and clear its reranker. Changes save to the connected App Server profile. Press Escape to close help and return to the control.');
 	}
 
-	public get fields(): readonly SettingsSectionField[] {
+	public get fields(): readonly ManagementFormField[] {
 		const config = this.snapshot?.codebase.codebase;
 		const editable = !!this.snapshot;
 		const saving = this.operation?.kind === 'saving' ? this.operation.change : undefined;

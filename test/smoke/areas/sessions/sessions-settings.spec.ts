@@ -15,14 +15,18 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
 import type { Locator } from '@playwright/test';
 
-test('Agent Window download history opens inside Settings and returns keyboard focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
+test('Agent Window download history opens from Browser management and returns keyboard focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.keyboard.press('ControlOrMeta+,');
-	const settings = page.locator('.ash-sessions-settings');
-	await expect(settings).toBeVisible();
-	const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
+	const configuration = page.getByRole('region', { name: 'Settings', exact: true });
+	await expect(configuration).toBeVisible();
+	const navigation = sessionsSettingsNavigation(configuration);
 	await expect(navigation.getByRole('button', { name: 'Downloads', exact: true })).toHaveCount(0);
 	await navigation.getByRole('button', { name: 'Browser', exact: true }).click();
+	await expect(configuration.locator('[data-configuration-key="workbench.browser.askBeforeDownload"]')).toBeVisible();
+	await expect(configuration.getByRole('group', { name: 'Browsing history', exact: true })).toHaveCount(0);
+	await new Workbench(page).quickaccess.runCommand('sessions.manage.browser');
+	const settings = page.getByRole('region', { name: 'Management', exact: true });
 	const clear = settings.getByRole('group', { name: 'Clear data', exact: true });
 	await expect(clear).toContainText('Clear history, passwords, cookies and other data in the built-in browser.');
 	const clearButton = clear.getByRole('button', { name: 'Clear data', exact: true });
@@ -37,15 +41,12 @@ test('Agent Window download history opens inside Settings and returns keyboard f
 	const browsing = settings.getByRole('group', { name: 'Browsing history', exact: true });
 	await expect(browsing.getByRole('button', { name: 'Manage', exact: true })).toBeVisible();
 	const cards = settings.locator('.ash-settings-card');
-	const preferences = cards.filter({ has: page.getByRole('switch', { name: 'Browser follows session', exact: true }) });
+	const preferences = cards.filter({ has: page.getByRole('group', { name: 'Browsing history', exact: true }) });
 	const downloads = cards.filter({ has: page.getByRole('group', { name: 'Download location', exact: true }) });
-	const trustedDomains = page.getByRole('group', { name: 'Trusted domains', exact: true });
-	const domains = cards.filter({ has: trustedDomains });
-	await expect(preferences.getByRole('group', { name: 'Browsing history', exact: true })).toBeVisible();
 	await expect(preferences.getByRole('group', { name: 'Clear data', exact: true })).toBeVisible();
 	await expect(preferences.getByRole('heading')).toHaveCount(0);
 	const reference = (await preferences.boundingBox())!;
-	for (const card of [preferences, downloads, domains]) {
+	for (const card of [preferences, downloads]) {
 		await expect(card).toHaveCSS('outline-style', 'solid');
 		const bounds = (await card.boundingBox())!;
 		expect(bounds.x).toBeCloseTo(reference.x, 0);
@@ -53,12 +54,7 @@ test('Agent Window download history opens inside Settings and returns keyboard f
 	}
 	const referenceCopy = (await location.locator('.ash-configuration-setting-copy').boundingBox())!;
 	expect(copy!.x).toBeCloseTo(referenceCopy.x, 0);
-	const domainInput = trustedDomains.locator('.ash-settings-array-table-form > .ash-input-box');
-	await expect(domainInput.getByRole('textbox', { name: 'Domain to trust' })).toBeVisible();
-	expect((await domainInput.boundingBox())!.x).toBeCloseTo(referenceCopy.x, 0);
-	expect((await trustedDomains.locator('p').first().boundingBox())!.x).toBeCloseTo(referenceCopy.x, 0);
 	const dividerStyle = (row: Locator) => row.evaluate(element => getComputedStyle(element, '::before').borderTopStyle);
-	expect(await dividerStyle(preferences.locator('.ash-settings-section'))).toBe('solid');
 	expect(await dividerStyle(browsing)).toBe('none');
 	expect(await dividerStyle(clear)).toBe('solid');
 	await expect(settings.getByRole('switch', { name: 'Ask where to save each file before downloading', exact: true })).toBeVisible();
@@ -88,9 +84,8 @@ test.describe('Settings in Simplified Chinese', () => {
 		const profile = await application.evaluate(() => process.env.ASH_HOME);
 		if (!profile) throw new Error('Expected the isolated Ash profile');
 		const page = await workbench.openAgentsWindow(target.kind);
-		await page.keyboard.press('ControlOrMeta+,');
-		const settings = page.getByRole('region', { name: '设置', exact: true });
-		await sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).click();
+		await new Workbench(page).quickaccess.runCommand('sessions.manage.hooks');
+		const settings = page.getByRole('region', { name: '管理', exact: true });
 		await expect(page.getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(settings.getByText('33 种事件 · 已配置 3 个 Hook')).toBeVisible();
 		const sessionStart = settings.locator('[data-hook-event="sessionStart"]');
@@ -198,13 +193,11 @@ test.describe('Settings in Simplified Chinese', () => {
 			await writeFile(globalFile, declaration(userHook));
 			await writeFile(projectFile, projectText);
 
-			const page = await workbench.openAgentsWindow(target.kind);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			const page = await workbench.openAgentsWindow(target.kind, 'code');
 			await page.locator(`.ash-sessions-list [data-item="session:${session.sessionId}"] .ash-sessions-list-item`).click();
 			await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat:visible')).toHaveAttribute('data-session-id', session.sessionId);
-			await page.keyboard.press('ControlOrMeta+,');
-			const settings = page.getByRole('region', { name: '设置', exact: true });
-			await sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).click();
+			await new Workbench(page).quickaccess.runCommand('sessions.manage.hooks');
+			const settings = page.getByRole('region', { name: '管理', exact: true });
 			const event = settings.locator('[data-hook-event="preToolUse"]');
 			const summary = event.locator('.ash-hooks-event-disclosure');
 			await expect(summary.getByRole('switch')).toHaveCount(0);
@@ -273,7 +266,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		}
 	});
 
-	test('Settings opens without searching and shows Hooks alongside the browser categories', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
+	test('Settings opens without searching and Hooks opens in management', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
 		if (target.appServerMode === 'required') {
 			const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 			try {
@@ -288,12 +281,13 @@ test.describe('Settings in Simplified Chinese', () => {
 		}
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.keyboard.press('ControlOrMeta+,');
-		const settings = page.getByRole('region', { name: '设置', exact: true });
-		await expect(settings.getByRole('heading', { name: '通用', exact: true })).toBeFocused();
-		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).not.toBeFocused();
-		const hooks = sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true });
-		await expect(hooks.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
-		await hooks.click();
+		const configuration = page.getByRole('region', { name: '设置', exact: true });
+		await expect(configuration.getByRole('heading', { name: '通用', exact: true })).toBeFocused();
+		await expect(sessionsSettingsNavigation(configuration).getByRole('searchbox')).not.toBeFocused();
+		await expect(sessionsSettingsNavigation(configuration).getByRole('button', { name: '钩子', exact: true })).toHaveCount(0);
+		await new Workbench(page).quickaccess.runCommand('sessions.manage.hooks');
+		const settings = page.getByRole('region', { name: '管理', exact: true });
+		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
 		await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
 		const tabs = page.locator('.ash-hooks-header').getByRole('tablist', { name: '配置范围' });
 		const global = tabs.getByRole('tab', { name: '全局', exact: true });
@@ -337,7 +331,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		const restingBackground = await notification.evaluate(row => getComputedStyle(row).backgroundColor);
 		await notification.hover();
 		await expect(notification).toHaveCSS('background-color', restingBackground);
-		await testInfo.attach('hooks-in-sessions-settings', { body: await page.screenshot(), contentType: 'image/png' });
+		await testInfo.attach('hooks-in-sessions-management', { body: await page.screenshot(), contentType: 'image/png' });
 		await settings.getByRole('searchbox', { name: /^搜索事件/u }).press('Tab');
 		await expect(summary).toBeFocused();
 		await expect(summary).toHaveCSS('outline-style', 'solid');
@@ -346,7 +340,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(beforeTool.getByText('工具执行前', { exact: true })).toHaveCount(1);
 		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="browser"]').click();
 		await expect(settings.getByRole('heading', { name: '下载', exact: true })).toBeVisible();
-		await expect(settings.getByRole('heading', { name: '可信域名', exact: true })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: '可信域名', exact: true })).toHaveCount(0);
 		await expect(settings.getByRole('group', { name: '下载位置', exact: true }).getByRole('button', { name: '更改', exact: true })).toBeVisible();
 		await expect(settings.getByRole('group', { name: '浏览记录', exact: true }).getByRole('button', { name: '管理', exact: true })).toBeVisible();
 		const clear = settings.getByRole('group', { name: '清除数据', exact: true });
@@ -362,10 +356,10 @@ test.describe('Settings in Simplified Chinese', () => {
 	});
 });
 
-test('Sessions Memory guards unsaved changes at Settings return controls', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
+test('Sessions Memory guards unsaved changes at management return controls', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const quickAccess = new QuickAccess(page);
-	const settings = page.getByRole('region', { name: 'Settings', exact: true });
+	const settings = page.getByRole('region', { name: 'Management', exact: true });
 	const memory = settings.locator('.ash-memories');
 	const title = memory.getByRole('textbox', { name: 'Memory title', exact: true });
 	const body = memory.getByRole('textbox', { name: 'Memory content', exact: true });
@@ -410,7 +404,7 @@ test.describe('Sessions Memory in Simplified Chinese', () => {
 	test('Sessions Memory keeps a new draft when the localized discard prompt is cancelled', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await new QuickAccess(page).runCommand('ash.memories.open');
-		const settings = page.getByRole('region', { name: '设置', exact: true });
+		const settings = page.getByRole('region', { name: '管理', exact: true });
 		const body = settings.getByRole('textbox', { name: '记忆内容', exact: true });
 		await settings.getByRole('button', { name: '管理已保存的记忆', exact: true }).click();
 		await settings.getByRole('button', { name: '新建记忆', exact: true }).click();
@@ -453,6 +447,7 @@ test('Sessions Settings command queries reuse search and restore saved values af
 	const settingId = 'chat.tips.enabled';
 	await workbench.quickaccess.runCommand('workbench.action.openGlobalKeybindingsFile');
 	const group = workbench.editors.groupAt(0);
+	await group.editor.waitForEditorFocus();
 	await group.editor.input.press('ControlOrMeta+A');
 	await group.editor.input.evaluate((element, source) => {
 		const clipboardData = new DataTransfer();
@@ -462,7 +457,7 @@ test('Sessions Settings command queries reuse search and restore saved values af
 		{ key: 'ctrl+alt+y', command: 'workbench.action.openSettings', args: settingId },
 		{ key: 'ctrl+alt+u', command: 'workbench.action.openSettings', args: { query: `@id:${settingId}`, target: 3 } },
 		{ key: 'ctrl+alt+i', command: 'workbench.action.openSettings', args: { query: '' } },
-		{ key: 'ctrl+alt+o', command: 'workbench.action.openSettings', args: { section: 'models' } },
+		{ key: 'ctrl+alt+o', command: 'workbench.action.openSettings', args: { section: 'appearance' } },
 		{ key: 'ctrl+alt+p', command: 'workbench.action.openSettings', args: { openToSide: true, query: '@id:editor.fontSize' } },
 	]));
 	await group.editor.input.press('ControlOrMeta+S');
@@ -502,7 +497,7 @@ test('Sessions Settings command queries reuse search and restore saved values af
 	await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveValue('');
 	await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toBeFocused();
 	await sessionsSettingsNavigation(settings).getByRole('searchbox').press('Control+Alt+O');
-	await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Models', exact: true })).toHaveAttribute('aria-current', 'page');
+	await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 	await expect(settings).toHaveCount(0);
 	await openQuery();

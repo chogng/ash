@@ -1,6 +1,6 @@
 # Settings 接入与渲染边界
 
-功能模块注册配置项，Preferences 根据配置数据统一建模和渲染。功能模块不得为设置页提供 DOM、widget 或渲染回调。此规则适用于 Workbench 和 Sessions 的设置入口，包括普通配置、账号状态、管理操作和复杂设置区域。
+功能模块注册配置项，Preferences 根据配置数据统一建模和渲染。功能模块不得为设置页提供 DOM、widget 或渲染回调。此规则适用于 Workbench 和 Sessions 的设置入口。
 
 本文是设置接入的职责约束。现有实现尚未全部符合这些约束；未迁移的实现不能作为新增接入的范例。偏好入口、JSON 编辑与存储路径见 [Preferences 与 Settings 的职责](../../../../../docs/preferences-and-settings.md)。
 
@@ -30,49 +30,16 @@ Preferences 拥有设置页的呈现模型，不接管领域业务状态。配�
 
 主要入口是 [Configuration Registry](../../../platform/configuration/common/configurationRegistry.ts)、[Settings 模型](../../services/preferences/common/preferencesModels.ts)、[分类布局](browser/settingsLayout.ts) 和 [设置 renderer](browser/settingsRenderers.ts)。普通配置不得绕过这条链路，另造一套仅在图形页面中可用的读写与渲染机制。
 
-## 非配置内容：提供数据和操作
+## 管理操作和服务状态
 
-账号登录状态、仓库访问检查、临时输入和外部管理操作不是持久化配置。不要为了让它们出现在设置页而编造 setting ID，也不要把密钥或远端权限状态写入普通用户设置。
+Settings 只接收 Configuration Registry 注册的配置。Models、账号、归档聊天、设备存储及其他需要领域服务的操作由各功能的编辑器或命令打开。后端默认值通过所属服务管理，也不在本地 settings.json 中建立副本。
 
-功能模块通过数据契约提供稳定的字段标识、文字、值、选项、可用状态、变更事件和领域操作。操作可以调用所属服务，但不得接收 DOM 容器或负责创建控件。Preferences 将这些数据纳入设置模型，统一处理搜索、控件更新、焦点、错误呈现和无障碍交互。
-
-功能通过 [设置区域注册](../../services/preferences/browser/settingsSections.ts) 声明 [SettingsSectionModel](../../services/preferences/common/preferences.ts) 及其无障碍标识。Workbench 和 Sessions 通过 [共享入口](browser/settingsSectionRenderer.ts) 为每次设置页面打开创建并释放区块与模型。宿主可以指定区块的分类和行样式。独立弹窗可以直接创建 `SettingsSectionRenderer`。
-
-字符串数组通过通用设置控件编辑。可信域名绑定同一控件的行操作，通过可信域名服务编辑现有 JSONC。JSONC 编辑器与表格共用服务的校验和保存逻辑。
-
-## 禁止把页面实现穿过接入边界
-
-功能模块向 Preferences 提供的配置或数据契约不得包含：
-
-- `HTMLElement`、`domNode`、`titleDomNode` 等页面节点。
-- widget 实例、DOM 容器参数、创建 DOM 的工厂或 `render(container)` 回调。
-- 设置页专用的 CSS 类名、布局指令或由功能模块维护的控件生命周期。
-- 表面上名为 Model、实际仍持有或返回设置页 DOM 的对象。
-
-需要表格、列表或更复杂的编辑控件时，先确定领域数据与操作，再扩展 Preferences 的模型和共享 renderer。renderer 在 Preferences 内部可以创建 DOM、复用基础控件并拥有对应 CSS；它不能把领域模块提供的完整页面挂进设置树。
-
-仅把 `*SettingsContent` 改名为 `*SettingsModel`，或把功能页面包进一个通用容器，都没有修复职责边界。判断标准是功能模块是否只提供配置、数据与操作，页面是否由 Preferences 建模并渲染。
-
-## 生命周期与两个设置宿主
-
-Workbench 与 Sessions 复用同一配置定义、领域数据契约和 Preferences renderer，不分别实现同一设置区域的页面。每个宿主可以拥有自己的页面实例；共享的是契约与实现，不是跨窗口共享 DOM。
-
-Preferences 负责页面控件、监听、焦点与其他 UI 资源的释放。页面可见性和销毁通过数据契约通知领域模型；领域模型负责相应读取任务的取消、请求资源的释放和迟到结果失效。账号或目标变化后，旧结果不能更新新的状态。隐藏页面是否停止其他正在执行的领域操作，按该操作的既有契约决定，不能由 renderer 擅自改变。
-
-配置何时生效、是否需要重载以及失败如何反馈，由配置或领域契约说明。Preferences 负责呈现这些信息，不在控件中复制领域规则。
-
-## 当前实现
-
-GitHub、Trace、Sandbox 和 Search 通过数据模型交给共享 `SettingsSectionRenderer`；Hooks 使用同一 renderer 提供 Agent Customizations 管理入口。Advisor 在 `contrib/advisor` 注册设置模型，并由同一 renderer 展示；模型切换、启停及默认参数规则由共享 Chat 层维护，配置仍通过 Chat 服务持久化。Models、Dictation、Language Server 与 Network 的呈现和 CSS 均位于 Preferences，调用既有领域服务；模型管理的 `ChatModelsViewModel` 继续拥有发现列表和测试状态。
-
-设置树的条目与交互标题携带 `SettingsSectionReference`，不携带 DOM。当前页面实例在 `SettingsRenderer` 注册其 Preferences renderer，后者保留控件以保持搜索、重排和更新时的焦点。`SettingsPageRenderer` 是 Preferences 内部的呈现基类，不能由领域模块实现或作为功能接入端口。
-
-Workbench 与 Sessions 使用这些 renderer；Sessions 的普通设置只列注册 ID，由 `DefaultSettings` 取得完整定义。注册元数据的 `included: false` 表示不进入自动目录，宿主仍可按 ID 显式选择该条目；它不改变配置作用域、默认值或持久化路径。
+工作台和 Sessions 可以共享管理表单和 UI 控件。管理表单的注册和字段协议只供独立管理入口消费。Settings 不为管理功能提供区块注册、DOM、renderer 注入或加载时机。
 
 ## 接入核对
 
 - 配置注册已进入实际产品加载链路，布局引用的 setting ID 能在注册表中解析，默认值、校验和作用域只有一个来源。
 - 功能模块的设置接入只提供配置、数据与操作，不传入 DOM、widget、CSS 或渲染回调。
-- Preferences 统一处理搜索、分类、修改、重置和配置错误；非配置状态与操作也参与适用的导航和交互。
-- Workbench 与 Sessions 复用同一模型和 renderer；验证相关入口，而非只验证局部控件。
+- Preferences 统一处理搜索、分类、修改、重置和配置错误；管理功能使用所属功能的入口。
+- Workbench 与 Sessions 复用配置注册表和设置控件；从真实入口验证。
 - 代码变更按对应范围验证 Web 与 Electron 的实际行为，包括键盘、焦点、无障碍帮助和非默认语言；涉及异步状态时验证隐藏、销毁及账号或目标变化后的结果失效。

@@ -76,7 +76,7 @@ for (const locale of ['en', 'zh-CN']) {
 		}
 		assert.deepEqual(f.commands, [
 			['workbench.action.manageAccounts'], ['workbench.action.chat.manage'],
-			['workbench.action.openSettings', { section: 'chat-usage', jsonEditor: false }],
+			['workbench.action.openManagement', 'chat-usage'],
 		]);
 		f.entry()!.run!();
 		await f.configuration.updateValue(ChatAIDisabledSettingId, true);

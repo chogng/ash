@@ -6,11 +6,11 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IAgentModelsService, ModelPurpose, type AgentModelDefaults } from '../../../../../platform/models/common/agentModels.js';
 import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 import { AgentTaskModelSettingsModel } from '../../../chat/browser/agentTaskModelSettingsModel.js';
-import type { SettingsSectionField } from '../../../../services/preferences/common/preferences.js';
+import type { ManagementFormField } from '../../../../services/management/common/managementForms.js';
 import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 
-function modelSelector(model: AgentTaskModelSettingsModel): Extract<SettingsSectionField, { kind: 'select' | 'menu'; }> {
+function modelSelector(model: AgentTaskModelSettingsModel): Extract<ManagementFormField, { kind: 'select' | 'menu'; }> {
 	const field = model.fields.find(field => field.kind === 'select' || field.kind === 'menu');
 	assert.ok(field?.kind === 'select' || field?.kind === 'menu');
 	return field;
@@ -134,14 +134,14 @@ for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel',
 		assert.equal(snapshot[kind === 'codeReviewModel' ? 'commitMessageModel' : 'codeReviewModel'], null);
 		assert.deepEqual(writes, [{ [kind]: expected }, { [kind]: null }]);
 		if (kind === 'threadRecapModel') {
-			const toggle = () => model.fields.find(field => field.kind === 'boolean') as Extract<SettingsSectionField, { kind: 'boolean'; }>;
+			const toggle = () => model.fields.find(field => field.kind === 'boolean') as Extract<ManagementFormField, { kind: 'boolean'; }>;
 			assert.equal(toggle().value, false);
 			pending = settled(); toggle().setValue(true); await pending;
 			assert.equal(toggle().value, true);
 			assert.deepEqual(writes.at(-1), { threadRecapEnabled: true });
 		}
 		if (kind === 'commitMessageModel') {
-			const toggle = () => model.fields.find(field => field.kind === 'boolean') as Extract<SettingsSectionField, { kind: 'boolean'; }>;
+			const toggle = () => model.fields.find(field => field.kind === 'boolean') as Extract<ManagementFormField, { kind: 'boolean'; }>;
 			pending = settled(); selector().setValue(high.value); await pending;
 			pending = settled(); toggle().setValue(true); await pending;
 			assert.equal(toggle().value, true);
@@ -166,7 +166,7 @@ test('Task model labels and help use Chinese localization', () => {
 		assert.equal(commit.title, '提交');
 		assert.ok(commit.description.includes('授权'));
 		assert.ok(commit.help.startsWith('提交信息设置'));
-		const commitSelector = commit.fields.find(field => field.kind === 'select') as Extract<SettingsSectionField, { kind: 'select'; }>;
+		const commitSelector = commit.fields.find(field => field.kind === 'select') as Extract<ManagementFormField, { kind: 'select'; }>;
 		assert.equal(commitSelector.options[0].label, '继承对话模型');
 		assert.equal(commit.fields[0].kind, 'boolean');
 		using titles = new AgentTaskModelSettingsModel('threadTitleModel', {} as IAgentModelsService, { onDidChangeModels: Event.None } as ILanguageModelsService);

@@ -95,7 +95,7 @@ suite('Chat context budget', () => {
 			button.click();
 			assert.equal(details.isConnected, false);
 			assert.equal(widget.domNode.getAttribute('aria-expanded'), 'false');
-			assert.deepEqual(commands, [{ id: 'workbench.action.openSettings', args: [{ section: 'chat-usage', jsonEditor: false }] }]);
+			assert.deepEqual(commands, [{ id: 'workbench.action.openManagement', args: ['chat-usage'] }]);
 		});
 	}
 

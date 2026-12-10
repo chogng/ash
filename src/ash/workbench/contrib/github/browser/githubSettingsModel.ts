@@ -11,11 +11,11 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IAccountPolicyService } from '../../../services/policies/common/accountPolicyService.js';
 import { IManagedSettingsUpdateService } from '../../../services/policies/common/managedSettingsUpdate.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { IGitHubReviewModel } from './githubReviewModel.js';
 
 /** Read-only account snapshots and transient repository checks; no credentials or cloud settings are copied. */
-export class GitHubSettingsModel extends Disposable implements SettingsSectionModel {
+export class GitHubSettingsModel extends Disposable implements ManagementFormModel {
 	public readonly categoryId = 'github';
 	public readonly hideInnerTitle = true;
 	public get title(): string { return localize('github.settings.title', 'Codex PR cloud review'); }
@@ -60,7 +60,7 @@ export class GitHubSettingsModel extends Disposable implements SettingsSectionMo
 		this._register(remote.onDidChangeConnectionState(state => { if (state !== 'connected') { this.accountState = undefined; this.invalidate(); this.changed.fire(); } else if (this.isVisible) { void this.refresh(); } }));
 	}
 
-	public get fields(): readonly SettingsSectionField[] {
+	public get fields(): readonly ManagementFormField[] {
 		return [
 			{ id: 'account', kind: 'select', label: localize('github.settings.account', 'GitHub account'), value: this.review.selectedAccount?.id, options: this.review.accounts.map(account => ({ value: account.id, label: `${account.login}@${account.host}` })), enabled: !this.isBusy, setValue: value => this.review.selectAccount(value) },
 			{ id: 'repository', kind: 'text', label: localize('github.settings.repository', 'Repository (owner/name)'), value: this.repository, placeholder: 'owner/repo', enabled: !this.isBusy, setValue: value => { this.repository = value; this.invalidate(); this.changed.fire(); } },

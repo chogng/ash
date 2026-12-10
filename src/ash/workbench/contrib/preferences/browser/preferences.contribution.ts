@@ -1,3 +1,4 @@
+import { ManagementEditor, managementEditorScheme } from './managementEditor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { registerEditorPane } from '../../../browser/editor.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
@@ -32,4 +33,11 @@ registerEditorPane({
 		if (!options.instantiationService) throw new Error('Keyboard Shortcuts requires the editor service scope');
 		return options.instantiationService.createInstance(KeybindingsEditor);
 	},
+});
+
+registerEditorPane({
+	id: ManagementEditor.ID,
+	name: 'Management',
+	canOpen: input => input.resource.scheme === managementEditorScheme ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	create: options => options.instantiationService!.createInstance(ManagementEditor),
 });

@@ -35,8 +35,6 @@ import { IAppServerRemoteAgentService } from '../../../services/remote/common/ap
 import { SettingsSearchQuery } from './settingsSearch.js';
 import type { SettingsSectionReference, SettingsTreeNode } from './settingsTreeModels.js';
 
-import { LanguageServerSettingsTarget } from '../common/preferences.js';
-
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.LanguageServers, defaultValue: true,
 	parse(value: unknown): boolean {
@@ -190,7 +188,7 @@ export class LanguageServerSettingsRenderer extends SettingsPageRenderer<Setting
 
 	protected override buildNodes(_query: SettingsSearchQuery): readonly SettingsTreeNode<SettingsSectionReference>[] {
 		return [{
-			element: { kind: 'group', id: LanguageServerSettingsTarget, title: this.label('title', 'Language Servers'), description: this.label('description', 'Configure language servers. View their logs and failures in Output.') },
+			element: { kind: 'group', id: 'editor-language.group.language-servers', title: this.label('title', 'Language Servers'), description: this.label('description', 'Configure language servers. View their logs and failures in Output.') },
 			children: [{
 				element: {
 					kind: 'item', id: 'language-servers.configuration', title: this.label('title', 'Language Servers'), description: this.note.textContent ?? '',

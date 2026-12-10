@@ -7,10 +7,10 @@ import type { INativeHostApi } from '../../../../platform/native/common/nativeHo
 import { INativeHostService } from '../../../../workbench/common/services.js';
 import { showLocalOpenDialog } from '../../../../workbench/services/dialogs/electron-browser/fileDialogService.js';
 import { IWorkbenchEnvironmentService } from '../../../../workbench/services/environment/common/environmentService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../../workbench/services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { projectMaterialFilesLocation, projectMaterialFilesRoot } from '../../../../platform/projects/common/projectMaterialFiles.js';
 
-export class ProjectMaterialFilesSettings extends Disposable implements SettingsSectionModel {
+export class ProjectMaterialFilesSettings extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'desktop-app';
 	readonly itemId = projectMaterialFilesLocation;
 	readonly groupId = null;
@@ -33,7 +33,7 @@ export class ProjectMaterialFilesSettings extends Disposable implements Settings
 		}));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		const folder = this.folder();
 		return [
 			{ id: 'folder', kind: 'status', text: folder?.fsPath ?? '' },

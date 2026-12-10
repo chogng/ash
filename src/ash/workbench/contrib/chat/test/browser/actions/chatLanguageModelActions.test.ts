@@ -8,14 +8,14 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { commandActionLabel } from '../../../../../../platform/action/common/action.js';
 import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
-import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import type { ModelProviderCredentialStatus } from '../../../../../../platform/models/common/agentModels.js';
 import { IQuickInputService, type IInputOptions, type IQuickPick, type IQuickPickItem } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { TestQuickInputService } from '../../../../../../platform/quickinput/test/browser/testQuickInputService.js';
-import { IPreferencesService } from '../../../../../services/preferences/common/preferences.js';
+import { MANAGE_CHAT_COMMAND_ID } from '../../../common/constants.js';
 import { registerLanguageModelActions } from '../../../browser/actions/chatLanguageModelActions.js';
 import { ILanguageModelsService } from '../../../common/languageModels.js';
 
@@ -50,7 +50,7 @@ class Fixture extends Disposable {
 			removeModelProviderApiKey: async (connection: string) => { this.calls.push(['remove', connection]); },
 		} as unknown as ILanguageModelsService);
 		this.services.registerInstance(IDialogService, { confirm: async () => { this.calls.push(['confirm']); return { confirmed: this.confirmed }; } } as unknown as IDialogService);
-		this.services.registerInstance(IPreferencesService, { openSettings: async (options: unknown) => { this.calls.push(['settings', options]); } } as unknown as IPreferencesService);
+		this.services.registerInstance(ICommandService, { executeCommand: async (command, ...args) => { this.calls.push([command, ...args]); } } as ICommandService);
 	}
 	async run(): Promise<void> { await this.services.invokeFunction(CommandsRegistry.getCommand(id)!); }
 	async select(label: string): Promise<void> {
@@ -85,12 +85,12 @@ suite('Manage model connection access', () => {
 		assert.deepEqual(f.calls, confirmed ? [['list'], ['confirm'], ['remove', 'direct']] : [['list'], ['confirm']]);
 	});
 
-	test('a subscription connection uses its original Models settings without direct-key actions', async () => {
+	test('a subscription connection uses the language models editor without direct-key actions', async () => {
 		using f = new Fixture(); f.providers = [{ ...direct, connection: 'subscription', displayName: 'Subscription', access: 'subscription', apiKeyPolicy: 'unsupported' }];
 		const operation = f.run(); await f.select('Subscription'); await Promise.resolve();
-		assert.deepEqual((f.quick.currentQuickInput as IQuickPick<IQuickPickItem>).items.map(item => item.label), ['Open Models Settings']);
-		await f.select('Open Models Settings'); await operation;
-		assert.deepEqual(f.calls, [['list'], ['settings', { section: 'models', query: '', sectionQuery: 'subscription', jsonEditor: false, focusSearch: true }]]);
+		assert.deepEqual((f.quick.currentQuickInput as IQuickPick<IQuickPickItem>).items.map(item => item.label), ['Open Language Models']);
+		await f.select('Open Language Models'); await operation;
+		assert.deepEqual(f.calls, [['list'], [MANAGE_CHAT_COMMAND_ID, 'subscription']]);
 	});
 
 	test('cancelling the password and either picker never writes credentials', async () => {
@@ -113,7 +113,7 @@ suite('Manage model connection access', () => {
 
 	test('an empty connection catalog opens the existing management page', async () => {
 		using f = new Fixture(); f.providers = []; await f.run();
-		assert.deepEqual(f.calls, [['list'], ['settings', { section: 'models', query: '', sectionQuery: '', jsonEditor: false, focusSearch: true }]]);
+		assert.deepEqual(f.calls, [['list'], [MANAGE_CHAT_COMMAND_ID]]);
 	});
 
 	test('credential errors propagate and release the picker', async () => {

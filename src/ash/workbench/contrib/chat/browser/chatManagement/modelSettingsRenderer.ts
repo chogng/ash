@@ -1,28 +1,28 @@
-import { SettingsPageRenderer } from './settingsRenderers.js';
+import { SettingsPageRenderer } from '../../../preferences/browser/settingsRenderers.js';
 import {
 	defaultButtonStyles,
-} from '../../../../platform/theme/browser/defaultStyles.js';
-import { ILanguageModelsService } from '../../chat/common/languageModels.js';
+} from '../../../../../platform/theme/browser/defaultStyles.js';
+import { ILanguageModelsService } from '../../common/languageModels.js';
 import './media/modelSettingsRenderer.css';
-import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../../../base/browser/dom.js';
+import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { createUuid } from '../../../../../base/common/uuid.js';
 import { ModelProviderSettingsRenderer, ProviderApiKeyInput } from './modelProviderSettingsRenderer.js';
-import { SettingsSearchQuery } from './settingsSearch.js';
-import { Emitter } from '../../../../base/common/event.js';
-import { DisposableStore, DisposableMap, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
-import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { localize } from '../../../../nls.js';
-import { type ModelProviderCredentialStatus } from '../../../services/chat/common/chatService.js';
-import { ChatModelsWidget } from '../../chat/browser/chatManagement/chatModelsWidget.js';
-import type { ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
-import type { SettingsSectionReference, SettingsTreeNode } from './settingsTreeModels.js';
-import { ISecretStorageStatusService, SecretStorageError, secretStorageStateMessage, type SecretStorageState, type SecretStorageMode } from '../../../../platform/secrets/common/secrets.js';
+import { SettingsSearchQuery } from '../../../preferences/browser/settingsSearch.js';
+import { Emitter } from '../../../../../base/common/event.js';
+import { DisposableStore, DisposableMap, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
+import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { localize } from '../../../../../nls.js';
+import { type ModelProviderCredentialStatus } from '../../../../services/chat/common/chatService.js';
+import { ChatModelsWidget } from './chatModelsWidget.js';
+import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
+import type { SettingsSectionReference, SettingsTreeNode } from '../../../preferences/browser/settingsTreeModels.js';
+import { ISecretStorageStatusService, SecretStorageError, secretStorageStateMessage, type SecretStorageState, type SecretStorageMode } from '../../../../../platform/secrets/common/secrets.js';
 
 /** Model and credential rows shared by Workbench and Sessions; the host owns navigation and search. */
 export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionReference> {

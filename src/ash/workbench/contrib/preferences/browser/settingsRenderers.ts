@@ -32,7 +32,7 @@ export class SettingsRenderer extends Disposable {
 		});
 	}
 
-	public createTree(container: HTMLElement, options: Omit<SettingsTreeOptions<ISetting | SettingsSectionReference>, 'renderGroupHeader' | 'renderItem' | 'updateItem' | 'disposeItem'>): SettingsTree<ISetting | SettingsSectionReference> {
+	public createTree<T extends ISetting | SettingsSectionReference>(container: HTMLElement, options: Omit<SettingsTreeOptions<T>, 'renderGroupHeader' | 'renderItem' | 'updateItem' | 'disposeItem'>): SettingsTree<T> {
 		return new SettingsTree(container, {
 			...options,
 			renderGroupHeader: header => this.render(header),

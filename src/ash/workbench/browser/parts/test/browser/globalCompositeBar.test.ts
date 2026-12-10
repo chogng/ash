@@ -260,15 +260,15 @@ for (const locale of ['en', 'zh-CN']) test(`Ephemeral credential storage shows o
 		const added = new DeferredPromise<NotificationItem>();
 		let count = 0;
 		disposables.add(f.notifications.model.onDidAdd(item => { count++; added.complete(item); }));
-		let opened: unknown;
-		disposables.add(CommandsRegistry.register('workbench.action.openSettings', (_accessor, options) => { opened = options; }));
+		let opened = false;
+		disposables.add(CommandsRegistry.register('workbench.action.chat.manage', () => { opened = true; }));
 		disposables.add(f.services.createInstance(GlobalCompositeBar, browser.window.document.body));
 		await f.restore();
 		const item = await added.p;
 		assert.equal(item.message, secretStorageStateMessage(state));
 		assert.match(item.message, locale === 'en' ? /lost when Ash exits/ : /退出 Ash/);
 		await item.actions?.primary?.[0]?.run();
-		assert.deepEqual(opened, { section: 'models' });
+		assert.equal(opened, true);
 		f.changes.fire({ revision: 2n, accounts: [] });
 		await Promise.resolve();
 		assert.equal(count, 1);

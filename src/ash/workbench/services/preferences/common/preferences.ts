@@ -8,63 +8,6 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import { localize } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
 
-/** Non-configuration service state and actions; Preferences owns their DOM and widgets. */
-export interface SettingsSectionModel {
-	/** Null renders a standalone section with its title above the card. */
-	readonly groupId?: string | null;
-	readonly groupTitle?: string;
-	/** Omit the grouped card's inner heading when its enclosing group already supplies the title. */
-	readonly hideInnerTitle?: boolean;
-	readonly itemId?: string;
-	readonly keywords?: readonly string[];
-	readonly settingIds?: readonly string[];
-	readonly categoryId: string;
-	readonly title: string;
-	readonly description: string;
-	readonly help: string;
-	readonly onDidChange?: Event<void>;
-	/** Field IDs and kinds remain stable for this section’s lifetime; values and actions may change. */
-	readonly fields: readonly SettingsSectionField[];
-	/** For sections that load or observe service state while visible. */
-	setVisible?(visible: boolean): void;
-}
-
-export type SettingsMenuOption =
-	| ({ readonly label: string; readonly labelDescription?: string; } & (
-		| { readonly value: string; }
-		| { readonly id: string; readonly options: readonly SettingsMenuOption[]; /** A local selection independent of the parent menu. */ readonly selectedValue?: string; }))
-	| { readonly separator: true; };
-
-export interface SettingsSectionListRow {
-	readonly label: string;
-	readonly actions: readonly {
-		readonly label: string;
-		readonly ariaLabel: string;
-		readonly run: () => Promise<void>;
-	}[];
-}
-
-export type SettingsSectionField = { readonly description?: string; } & (
-	| { readonly id: string; readonly kind: 'status'; readonly text: string; }
-	| { readonly id: string; readonly kind: 'list'; readonly label: string; readonly rows: readonly SettingsSectionListRow[]; }
-	| { readonly id: string; readonly kind: 'boolean'; readonly label: string; readonly value: boolean; readonly enabled: boolean; readonly setValue: (value: boolean) => void; }
-	| {
-		readonly id: string;
-		readonly kind: 'text';
-		readonly label: string;
-		readonly value: string;
-		readonly placeholder: string;
-		readonly enabled: boolean;
-		readonly multiline?: boolean;
-		readonly validationMessage?: string;
-		/** Commit when leaving a modified field, or on Enter in a single-line field. */
-		readonly commitOnChange?: boolean;
-		readonly setValue: (value: string) => void;
-	}
-	| { readonly id: string; readonly kind: 'select'; readonly label: string; readonly value: string | undefined; readonly options: readonly { readonly value: string; readonly label: string; readonly separatorBefore?: boolean; }[]; readonly enabled: boolean; readonly setValue: (value: string) => void; }
-	| { readonly id: string; readonly kind: 'menu'; readonly label: string; readonly value: string; readonly valueLabel: string; readonly valueDescription?: string; readonly options: readonly SettingsMenuOption[]; readonly enabled: boolean; readonly setValue: (value: string) => void; }
-	| { readonly id: string; readonly kind: 'action'; readonly label: string; readonly actionLabel?: string; readonly enabled: boolean; readonly presentation?: 'setting'; readonly run: () => Promise<void>; });
-
 export type SettingValueType = 'boolean' | 'number' | 'numberWithOptions' | 'select' | 'text' | 'array' | 'stringMap' | 'complex';
 export type SettingsPresentation = 'editor' | 'general';
 
@@ -226,7 +169,6 @@ export interface IOpenSettingsOptions extends IEditorOptions {
 	/** Ash Settings page or section identity; independent of the configuration target. */
 	readonly section?: string;
 	/** Raw query for the selected graphical section's search, independent of Settings metadata search. */
-	readonly sectionQuery?: string;
 	/** Reveals a setting in JSONC, or filters the graphical editor to its ID. */
 	readonly revealSetting?: { readonly key: string; readonly edit?: boolean; };
 }
@@ -237,7 +179,7 @@ export function validateSettingsEditorOptions(options: IOpenSettingsOptions = {}
 		throw new TypeError(localize({ bundle: 'ash.settings', key: 'open.invalidOptions' }, 'Settings opening options must be an object.'));
 	}
 	const supported = [
-		'query', 'section', 'sectionQuery', 'target', 'folderUri', 'focusSearch', 'jsonEditor', 'revealSetting', 'openToSide', 'groupId',
+		'query', 'section', 'target', 'folderUri', 'focusSearch', 'jsonEditor', 'revealSetting', 'openToSide', 'groupId',
 		'pinned', 'preserveFocus', 'forceReload', 'revealIfOpened', 'ignoreError', 'source',
 	];
 	const unsupported = Object.keys(options).find(key => !supported.includes(key));
@@ -281,9 +223,6 @@ export function validateSettingsEditorOptions(options: IOpenSettingsOptions = {}
 	}
 	if (options.section !== undefined && (typeof options.section !== 'string' || options.section.trim().length === 0)) {
 		throw new TypeError(localize({ bundle: 'ash.settings', key: 'open.invalidSection' }, 'The Settings section must be a non-empty string.'));
-	}
-	if (options.sectionQuery !== undefined && (typeof options.sectionQuery !== 'string' || !options.section || options.jsonEditor === true)) {
-		throw new TypeError(localize({ bundle: 'ash.settings', key: 'open.invalidSectionQuery' }, 'A section query must be a string with a graphical Settings section.'));
 	}
 	if (options.target !== undefined && ![ConfigurationTarget.USER, ConfigurationTarget.USER_LOCAL, ConfigurationTarget.WORKSPACE, ConfigurationTarget.WORKSPACE_FOLDER].includes(options.target)) {
 		throw new Error(localize({ bundle: 'ash.settings', key: 'open.unsupportedTarget' }, 'This Settings editor supports local user, workspace and folder settings.'));

@@ -17,7 +17,7 @@ import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/brows
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { MEMORY_SETTINGS_CATEGORY } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
-import { SettingsSectionRenderer } from '../../../../workbench/contrib/preferences/browser/settingsSectionRenderer.js';
+import { ManagementFormRenderer } from '../../../../workbench/contrib/preferences/browser/managementFormRenderer.js';
 import type { SettingsSectionReference, SettingsTreeNode } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { codeConversationDefaultsSetting, type CodeConversationDefaults } from '../../../common/codeConversationDefaults.js';
@@ -120,7 +120,7 @@ export class CodeConversationDefaultsEntry extends SettingsPageRenderer<Settings
 			};
 			const services = resources.add(this.instantiation.createChild(new ServiceCollection([IContextViewService, contextViewService])));
 			const settings = resources.add(services.createInstance(CodeConversationDefaultsSettings));
-			const section = resources.add(services.createInstance(SettingsSectionRenderer, content, settings,
+			const section = resources.add(services.createInstance(ManagementFormRenderer, content, settings,
 				AccessibleViewProviderId.ChatModelConfiguration, AccessibilityVerbositySettingId.ChatModelConfiguration));
 			content.prepend(section.renderSection());
 			const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });

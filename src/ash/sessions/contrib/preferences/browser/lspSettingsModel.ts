@@ -2,10 +2,10 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { ILanguageServerService, type LanguageServerEnablement, type LanguageServerEnablementScope } from '../../../../platform/language/common/languageServerService.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../../workbench/services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { IAppServerRemoteAgentService } from '../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 
-export class LspSettingsModel extends Disposable implements SettingsSectionModel {
+export class LspSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'code-intelligence';
 	readonly groupId = null;
 	readonly itemId = 'languageServers.enabled';
@@ -40,7 +40,7 @@ export class LspSettingsModel extends Disposable implements SettingsSectionModel
 		return localize({ bundle: 'ash.settings', key: 'lsp.enablement.help' }, 'LSP settings\nPress Tab to move between switches and Space to toggle. Enable LSPs controls all language servers in the connected App Server profile. Enable LSPs for Worktrees controls Agent worktrees while Enable LSPs is on. Turning off a switch stops the language servers it controls. Escape closes help and returns focus.');
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		return [{
 			id: 'enabled', kind: 'boolean',
 			label: localize({ bundle: 'ash.settings', key: 'lsp.enablement.label' }, 'Enable LSPs'),

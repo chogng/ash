@@ -8,7 +8,7 @@ import { AccountPolicyService, IAccountPolicyService } from '../../../../../serv
 import { IManagedSettingsUpdateService } from '../../../../../services/policies/common/managedSettingsUpdate.js';
 import { ManagedSettingsUpdateService } from '../../../../../services/policies/browser/managedSettingsUpdateService.js';
 import { ILogService, NullLoggerService } from '../../../../../../platform/log/common/log.js';
-import { SettingsSectionRenderer } from '../../../../preferences/browser/settingsSectionRenderer.js';
+import { ManagementFormRenderer } from '../../../../preferences/browser/managementFormRenderer.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { IAppServerRemoteAgentService } from '../../../../../services/remote/common/appServerRemoteAgentService.js';
 import { IPreferencesService } from '../../../../../services/preferences/common/preferences.js';
@@ -214,7 +214,7 @@ function showSettings(): void {
 	pane?.dispose(); pane = undefined;
 	const root = document.getElementById('github')!; root.replaceChildren();
 	const model = resources.add(services.createInstance(GitHubSettingsModel, async () => { root.replaceChildren(); }));
-	const section = resources.add(services.createInstance(SettingsSectionRenderer, root, model, AccessibleViewProviderId.GitHubSettings, AccessibilityVerbositySettingId.GitHubSettings));
+	const section = resources.add(services.createInstance(ManagementFormRenderer, root, model, AccessibleViewProviderId.GitHubSettings, AccessibilityVerbositySettingId.GitHubSettings));
 	const item = Array.from(section.getNodes()[0]!.children!)[0]!.element;
 	if (item.kind === 'item' && 'rendererId' in item.value) { root.append(section.renderItem(item.value)); }
 	section.setVisible(true);

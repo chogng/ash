@@ -6,7 +6,7 @@ import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/brows
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { MEMORY_SETTINGS_CATEGORY } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
-import type { SettingsSectionField, SettingsSectionModel } from '../../../../workbench/services/preferences/common/preferences.js';
+import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../common/codeConversationDefaults.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -19,7 +19,7 @@ function sameSelection(left: CodeConversationModel | undefined, right: CodeConve
 		&& left?.model?.model === right?.model?.model;
 }
 
-export class CodeConversationDefaultsSettings extends Disposable implements SettingsSectionModel {
+export class CodeConversationDefaultsSettings extends Disposable implements ManagementFormModel {
 	readonly categoryId = MEMORY_SETTINGS_CATEGORY;
 	readonly hideInnerTitle = true;
 	get title(): string { return codeConversationDefaultsTitle(); }
@@ -63,7 +63,7 @@ export class CodeConversationDefaultsSettings extends Disposable implements Sett
 		this._register(languageModels.onDidChangeModels(() => { if (this.visible) void this.load(); }));
 	}
 
-	get fields(): readonly SettingsSectionField[] {
+	get fields(): readonly ManagementFormField[] {
 		return [
 			...this.fieldsFor(this.profileSelection, false),
 			...(this.workspace.key ? this.fieldsFor(this.workspaceSelection, true) : []),
@@ -91,7 +91,7 @@ export class CodeConversationDefaultsSettings extends Disposable implements Sett
 		else this.loadRevision++;
 	}
 
-	private fieldsFor(saved: CodeConversationModel | undefined, workspace: boolean): readonly SettingsSectionField[] {
+	private fieldsFor(saved: CodeConversationModel | undefined, workspace: boolean): readonly ManagementFormField[] {
 		const prefix = workspace ? 'workspace' : 'profile';
 		const enabled = this.visible && !this.loading && !this.saving;
 		const modelValue = saved?.model ? modelRefIdentity(saved.model) : '';

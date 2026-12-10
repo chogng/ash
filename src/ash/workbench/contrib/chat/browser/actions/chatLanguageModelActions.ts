@@ -6,7 +6,8 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
-import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { MANAGE_CHAT_COMMAND_ID } from '../../common/constants.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
 import { CHAT_CATEGORY } from './chatActions.js';
@@ -38,11 +39,11 @@ class ManageLanguageModelAuthenticationAction extends Action2 {
 		const models = accessor.get(ILanguageModelsService);
 		const input = accessor.get(IQuickInputService);
 		const dialogs = accessor.get(IDialogService);
-		const preferences = accessor.get(IPreferencesService);
+		const commands = accessor.get(ICommandService);
 		const providers = await models.listModelProviders();
 		if (configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		if (!providers.length) {
-			await preferences.openSettings({ section: 'models', query: '', sectionQuery: '', jsonEditor: false, focusSearch: true });
+			await commands.executeCommand(MANAGE_CHAT_COMMAND_ID);
 			return;
 		}
 		const selected = await choose(input, localize('chat.models.chooseAccess', 'Choose a model connection'), providers.map(provider => ({
@@ -56,11 +57,11 @@ class ManageLanguageModelAuthenticationAction extends Action2 {
 			actions.push({ action: 'update', label: localize('chat.models.updateKey', 'Set API Key...') });
 			if (provider.apiKeyConfigured) actions.push({ action: 'remove', label: localize('chat.models.removeKey', 'Remove API Key...') });
 		}
-		actions.push({ action: 'settings', label: localize('chat.models.accessSettings', 'Open Models Settings') });
+		actions.push({ action: 'settings', label: localize('chat.models.accessSettings', 'Open Language Models') });
 		const action = await choose(input, provider.displayName, actions);
 		if (!action || configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		if (action.action === 'settings') {
-			await preferences.openSettings({ section: 'models', query: '', sectionQuery: provider.connection, jsonEditor: false, focusSearch: true });
+			await commands.executeCommand(MANAGE_CHAT_COMMAND_ID, provider.connection);
 		} else if (action.action === 'update') {
 			const key = await input.input({
 				title: localize('chat.models.keyFor', 'API key for {0}', provider.displayName), password: true,

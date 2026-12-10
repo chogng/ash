@@ -13,9 +13,9 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { formatSubscriptionQuota, quotaProviders } from '../../../../workbench/contrib/chat/browser/chatStatus/subscriptionQuota.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
-import { SettingsSectionRenderer } from '../../../../workbench/contrib/preferences/browser/settingsSectionRenderer.js';
+import { ManagementFormRenderer } from '../../../../workbench/contrib/preferences/browser/managementFormRenderer.js';
 import type { SettingsSectionReference, SettingsTreeNode } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
-import type { SettingsSectionField } from '../../../../workbench/services/preferences/common/preferences.js';
+import type { ManagementFormField } from '../../../../workbench/services/management/common/managementForms.js';
 import './media/accountSettings.css';
 
 const loginMethods = new Map<string, AccountLoginMethod>([
@@ -51,7 +51,7 @@ const usageKeywords = () => [localize('chat.usage.title', 'Usage'), localize('ch
 
 /** A retained account section and its shared header button have one lifetime. */
 class AccountRow extends Disposable {
-	public readonly content: SettingsSectionRenderer;
+	public readonly content: ManagementFormRenderer;
 	public readonly header: HTMLElement;
 	public readonly button: Button | undefined;
 	private readonly title: HTMLElement;
@@ -69,13 +69,13 @@ class AccountRow extends Disposable {
 			this.button = this._register(new Button(this.header, { ...defaultButtonStyles, presentation: 'secondary', label: '' }));
 			this._register(this.button.onDidClick(activate));
 		}
-		this.content = this._register(instantiation.createInstance(SettingsSectionRenderer, container, {
+		this.content = this._register(instantiation.createInstance(ManagementFormRenderer, container, {
 			categoryId: 'account', itemId: entry().id, groupId: `${entry().id}.group`, hideInnerTitle: true,
 			keywords: usageKeywords(),
 			get title() { return entry().title; },
 			get description() { return entry().description; },
 			get help() { return accountHelp(); },
-			get fields(): readonly SettingsSectionField[] {
+			get fields(): readonly ManagementFormField[] {
 				const current = entry();
 				return [{ id: 'usage', kind: 'status', text: current.quota }];
 			},
@@ -113,7 +113,7 @@ export class AccountSettings extends SettingsPageRenderer<SettingsSectionReferen
 	public readonly onDidChange = this.changed.event;
 	private readonly request = this._register(new MutableDisposable());
 	private readonly rows = this._register(new DisposableMap<string, AccountRow>());
-	private readonly status: SettingsSectionRenderer;
+	private readonly status: ManagementFormRenderer;
 	private readonly operations = new Map<string, AccountOperation>();
 	private readonly earlyCompletions = new Map<string, AccountLoginCompletion>();
 	private entries: readonly AccountEntry[] = [];
@@ -128,11 +128,11 @@ export class AccountSettings extends SettingsPageRenderer<SettingsSectionReferen
 	) {
 		super();
 		const content = this;
-		this.status = this._register(instantiation.createInstance(SettingsSectionRenderer, container, {
+		this.status = this._register(instantiation.createInstance(ManagementFormRenderer, container, {
 			categoryId: 'account', itemId: 'sessions.accounts', title: localize('sessions.settings.account', 'Account'),
 			description: '', hideInnerTitle: true, keywords: usageKeywords(),
 			get help() { return accountHelp(); },
-			get fields(): readonly SettingsSectionField[] { return [{ id: 'state', kind: 'status', text: content.message }]; },
+			get fields(): readonly ManagementFormField[] { return [{ id: 'state', kind: 'status', text: content.message }]; },
 			onDidChange: this.onDidChange,
 		}, AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings));
 		this._register(accounts.onDidChangeAccounts(state => {
@@ -189,7 +189,7 @@ export class AccountSettings extends SettingsPageRenderer<SettingsSectionReferen
 		})];
 	}
 
-	private retainNodes(source: SettingsSectionRenderer): readonly SettingsTreeNode<SettingsSectionReference>[] {
+	private retainNodes(source: ManagementFormRenderer): readonly SettingsTreeNode<SettingsSectionReference>[] {
 		const retain = (node: SettingsTreeNode<SettingsSectionReference>): SettingsTreeNode<SettingsSectionReference> => {
 			if (node.element.kind === 'item') {
 				return { element: { ...node.element, value: this.retainElement(node.element.id, source.renderItem(node.element.value)) } };
