@@ -12,7 +12,7 @@
 
 .ash-editor-pane-toolbar.ash-sessions-settings-toolbar {
 	display: grid;
-	padding-inline: 0;
+	padding-inline: var(--ash-spacing-size80);
 }
 
 .ash-sessions-settings-inline-navigation:not(:empty) {

@@ -160,7 +160,7 @@ interface SettingsPage extends IDisposable {
 	readonly element: HTMLElement;
 	readonly navigation: HTMLElement;
 	readonly inlineNavigation: HTMLElement;
-	setMounted(mounted: boolean): void;
+	setMounted(toolbar: HTMLElement | undefined): void;
 	focus(): void;
 	focusSearch(): void;
 	navigate(categoryId: string): void;
@@ -176,6 +176,7 @@ class SessionsSettingsEditor extends EditorPane {
 	public readonly showEditorTab = false;
 	public readonly editorTitlePresentation = 'toolbar';
 	private readonly mount = this._register(new MutableDisposable());
+	private toolbar!: HTMLElement;
 
 	constructor(
 		@ISessionsPreferences private readonly preferences: SessionsPreferences,
@@ -187,14 +188,14 @@ class SessionsSettingsEditor extends EditorPane {
 
 	override create(parent: HTMLElement): void {
 		super.create(parent);
-		const toolbar = h(parent.ownerDocument, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-settings-toolbar' });
-		this.createEditorToolbar(toolbar, parent);
+		this.toolbar = h(parent.ownerDocument, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-settings-toolbar' });
+		this.createEditorToolbar(this.toolbar, parent);
 	}
 
 	async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		if (signal.aborted) return;
 		this.mount.clear();
-		this.mount.value = this.preferences.mountEditor(this.getContainer()!);
+		this.mount.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar);
 	}
 
 	clearInput(): void { this.mount.clear(); }
@@ -361,22 +362,33 @@ export class SessionsPreferences extends Disposable {
 		if (!validated.preserveFocus && !focusSearch && validated.focusSearch !== false) page.focus();
 	}
 
-	mountEditor(container: HTMLElement): IDisposable {
+	mountEditor(container: HTMLElement, toolbar: HTMLElement): IDisposable {
 		const page = this.page.value ?? this.createPage(container.ownerDocument);
 		this.page.value = page;
+		const resources = new DisposableStore();
+		resources.add(this.contextKeys.createScoped(toolbar)).createKey('sessionsSettingsFocused', true);
+		resources.add(addDisposableListener(toolbar, 'keydown', event => this.closeOnEscape(event)));
 		container.append(page.element);
-		page.setMounted(true);
+		page.setMounted(toolbar);
 		this.updateNavigationHost();
 		return toDisposable(() => {
+			resources.dispose();
 			if (page.element.parentElement !== container) return;
 			page.hidePopups();
 			page.element.remove();
 			page.navigation.remove();
 			// Navigation may temporarily hide Settings while a section still owns a draft.
 			if (this.page.value !== page) return;
-			if (page.hasUnsavedChanges()) page.setMounted(false);
-			else this.page.clear();
+			page.setMounted(undefined);
+			if (!page.hasUnsavedChanges()) this.page.clear();
 		});
+	}
+
+	private closeOnEscape(event: KeyboardEvent): void {
+		if (event.key !== 'Escape' || event.defaultPrevented) return;
+		event.preventDefault();
+		event.stopPropagation();
+		void this.close();
 	}
 
 	mountNavigation(container: HTMLElement): IDisposable {
@@ -578,6 +590,7 @@ export class SessionsPreferences extends Disposable {
 			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};
 		let activeCategory = categoryIndex('general');
+		let editorToolbar: HTMLElement | undefined;
 		const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		const treeModel = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>(id =>
 			// Keep service-only sections out of the local-user filter without creating configuration copies.
@@ -649,6 +662,9 @@ export class SessionsPreferences extends Disposable {
 			treeModel.setQuery(query);
 			const activePages = categoryContents(categories[activeCategory]);
 			renderer.updatePageVisibility(treeModel, content.isConnected, page => !query.isEmpty || activePages.includes(page));
+			for (const page of contributed) {
+				page.setEditorToolbarHost(query.isEmpty && activePages.includes(page) ? editorToolbar : undefined);
+			}
 			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
 			heading.hidden = treeModel.visibleItems.length === 0;
 			empty.hidden = treeModel.visibleItems.length !== 0 || query.isEmpty;
@@ -707,14 +723,8 @@ export class SessionsPreferences extends Disposable {
 				target.focus();
 			}
 		}));
-		const closeOnEscape = (event: KeyboardEvent): void => {
-			if (event.key !== 'Escape' || event.defaultPrevented) return;
-			event.preventDefault();
-			event.stopPropagation();
-			void this.close();
-		};
-		resources.add(addDisposableListener(content, 'keydown', closeOnEscape));
-		resources.add(addDisposableListener(sidebar, 'keydown', closeOnEscape));
+		resources.add(addDisposableListener(content, 'keydown', event => this.closeOnEscape(event)));
+		resources.add(addDisposableListener(sidebar, 'keydown', event => this.closeOnEscape(event)));
 		resources.add(searchInput.onDidChange(() => {
 			if (new SettingsSearchQuery(searchInput.value).languageFilter) {
 				const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
@@ -749,9 +759,14 @@ export class SessionsPreferences extends Disposable {
 			element: content,
 			navigation: sidebar,
 			inlineNavigation,
-			setMounted: (mounted: boolean) => {
-				if (mounted) render();
-				else renderer.updatePageVisibility(treeModel, false);
+			setMounted: (toolbar: HTMLElement | undefined) => {
+				editorToolbar = toolbar;
+				if (toolbar) {
+					render();
+				} else {
+					for (const page of contributed) page.setEditorToolbarHost(undefined);
+					renderer.updatePageVisibility(treeModel, false);
+				}
 			},
 			focus: () => {
 				(heading.hidden ? content : heading).focus({ preventScroll: true });

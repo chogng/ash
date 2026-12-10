@@ -362,13 +362,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		onDidChange: Event.None,
 		list: async scope => { assert.equal(scope, 'code'); return codeProjects; },
 	} as IProjectService);
+	let hookReads = 0;
 	services.registerInstance(IAppServerHookApi, {
 		onDidChangeHooks: Event.None,
-		list: async () => [{
-			namespace: 'user', configPath: '/fixture/hooks.toml', pausedEvents: [], hooks: [{
-				id: 'user:hook:fixture', event: 'preToolUse', enabled: false, toolNames: [], program: 'printf', args: ['fixture'],
-			}]
-		}],
+		list: async () => {
+			hookReads++;
+			return [{
+				namespace: 'user', configPath: '/fixture/hooks.toml', pausedEvents: [], hooks: [{
+					id: 'user:hook:fixture', event: 'preToolUse', enabled: false, toolNames: [], program: 'printf', args: ['fixture'],
+				}],
+			}];
+		},
 	});
 	services.registerInstance(ITextFileService, { onDidSave: Event.None, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Unexpected text file read'), save: async () => assert.fail('Unexpected text file save') });
 	using workingCopyServices = new TestUriIdentityServices();
@@ -627,10 +631,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		editorReveals++;
 	}, async () => { });
 	services.registerInstance(ISessionsPreferences, preferences);
+	const settingsToolbar = window.document.createElement('div');
+	window.document.body.append(settingsToolbar);
 	using view = new MutableDisposable();
 	using viewHost = autorun(reader => {
 		const descriptor = views.activeCustomView.read(reader);
-		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body) : undefined;
+		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body, settingsToolbar) : undefined;
 		if (descriptor?.editorInput) preferences.focus();
 	});
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
@@ -712,8 +718,26 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.querySelectorAll('.ash-sessions-settings [data-settings-tree-group-id^="sessions.hooks."]:not([data-settings-tree-group-id="sessions.hooks.group"])').length, 33);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.match(window.document.querySelector('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]')?.textContent ?? '', /user:hook:fixture/u);
-	assert.deepEqual([...window.document.querySelectorAll('.ash-sessions-settings [role="tablist"][aria-label="Configuration scope"] [role="tab"]')].map(tab => tab.textContent),
-		['Global', 'First Code project', 'Second Code project']);
+	const scopeTabs = settingsToolbar.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Configuration scope"] [role="tab"]');
+	const refreshHooks = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!;
+	assert.deepEqual([...scopeTabs].map(tab => tab.textContent), ['Global', 'First Code project', 'Second Code project']);
+	assert.equal(unifiedPage?.querySelector('[role="tablist"][aria-label="Configuration scope"], button[aria-label="Refresh"]'), null);
+	scopeTabs[0].focus();
+	scopeTabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+	assert.equal(window.document.activeElement, scopeTabs[1]);
+	scopeTabs[1].click();
+	assert.equal(scopeTabs[1].getAttribute('aria-selected'), 'true');
+	assert.equal(window.document.getElementById(scopeTabs[1].getAttribute('aria-controls')!)?.getAttribute('aria-labelledby'), scopeTabs[1].id);
+	const readsBeforeRefresh = hookReads;
+	refreshHooks.focus();
+	refreshHooks.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.ok(hookReads > readsBeforeRefresh);
+	assert.equal(window.document.activeElement, refreshHooks);
+	assert.equal(scopeTabs[1].getAttribute('aria-selected'), 'true');
+	await preferences.open({ query: '@id:sessions.hooks.pretooluse' });
+	assert.equal(settingsToolbar.childElementCount, 0);
+	assert.equal(unifiedPage?.querySelector('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]') !== null, true);
 	await preferences.open({ section: 'general' });
 	const sessionsWindow = IsSessionsWindowContext.bindTo(contextKeys);
 	sessionsWindow.set(true);
@@ -721,7 +745,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	sessionsWindow.reset();
 	assert.equal(settingsPage(), unifiedPage);
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
+	assert.equal(settingsToolbar.querySelector('[aria-selected="true"]'), scopeTabs[1]);
 	await preferences.open({ section: 'git' });
+	assert.equal(settingsToolbar.childElementCount, 0);
 	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
 	const instructionField = (label: string) => {
 		const field = window.document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);

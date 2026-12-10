@@ -109,7 +109,7 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	await navigation.getByRole('button', { name: 'Hooks', exact: true }).click();
 	await expect(advisor).toHaveCount(0);
 	const hookSettings = settings.locator('[data-settings-tree-group-id="sessions.hooks.group"]');
-	const global = hookSettings.getByRole('tab', { name: 'Global', exact: true });
+	const global = page.locator('.ash-sessions-settings-toolbar').getByRole('tab', { name: 'Global', exact: true });
 	await expect(global).toHaveAttribute('aria-selected', 'true');
 	await expect(hookSettings.locator('[data-settings-tree-group-id^="sessions.hooks."]')).toHaveCount(33);
 	await global.press('Alt+F1');
@@ -156,7 +156,7 @@ test('Sessions Settings uses Chinese labels and localized Hooks controls', async
 	await expect(settings.getByRole('button', { name: /^顾问模型：/u })).toBeVisible();
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).click();
 	await expect(settings.getByRole('heading', { name: '钩子', exact: true, level: 1 })).toBeVisible();
-	await expect(settings.getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.locator('.ash-sessions-settings-toolbar').getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局' })).toHaveAttribute('aria-selected', 'true');
 	const search = settings.getByRole('searchbox', { name: '搜索事件、Hook、命令或路径' });
 	await search.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/全局[\s\S]*按空格可修改该条钩子的设置/u);

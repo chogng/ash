@@ -492,6 +492,17 @@
 	min-inline-size: 0;
 }
 
+.ash-settings-section-editor-toolbar {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-settings-section-editor-toolbar > .ash-settings-section-actions {
+	grid-column: 2;
+}
+
 .ash-settings-section-branch-header > .ash-settings-section-description {
 	margin: 0;
 	grid-row: 2;

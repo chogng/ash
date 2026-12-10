@@ -433,6 +433,7 @@ export abstract class SettingsPageRenderer<T extends ISetting | SettingsSectionR
 	public readonly onDidRequestReveal?: Event<string | void>;
 	public get loadForSearch(): boolean { return false; }
 	public requestItemReveal(_request: SettingsItemRevealRequest): boolean { return false; }
+	public setEditorToolbarHost(_host: HTMLElement | undefined): void { }
 	public readonly sectionSearch?: { readonly search: (query: string) => void; readonly focus: () => void; };
 	private readonly elements = new Map<string, HTMLElement>();
 
@@ -666,7 +667,14 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 
 export type SettingsCompositionItem =
 	| { readonly kind: 'setting'; readonly setting: ISetting; }
-	| { readonly kind: 'form'; readonly model: ManagementFormModel & { readonly itemId: string; readonly records?: never; }; readonly transient?: boolean; readonly children?: readonly SettingsCompositionItem[]; }
+	| {
+		readonly kind: 'form';
+		readonly model: ManagementFormModel & { readonly itemId: string; readonly records?: never; };
+		readonly transient?: boolean;
+		readonly children?: readonly SettingsCompositionItem[];
+		/** The category's stable root form can put its scope tabs and heading actions in the Agent Window editor toolbar. */
+		readonly editorToolbar?: true;
+	}
 	| (SettingsSearchTarget & { readonly kind: 'control'; readonly id: string; readonly element: HTMLElement; readonly layout?: 'section'; })
 	| ({
 		readonly kind: 'widget';
@@ -702,6 +710,7 @@ export interface SettingsCompositionModel extends IDisposable {
 /** Projects configuration rows, service forms and existing widgets through the same Settings tree. */
 class SettingsCompositionRenderer extends SettingsPageRenderer {
 	private readonly transientForms = new Set<string>();
+	private editorToolbarForm: ManagementFormRenderer | undefined;
 	public readonly onDidChange: Event<void>;
 	public override readonly onDidRequestReveal: SettingsPageRenderer['onDidRequestReveal'];
 	public override readonly sectionSearch: SettingsPageRenderer['sectionSearch'];
@@ -732,7 +741,10 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 	}
 
 	protected override buildNodes(query: SettingsSearchQuery): readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] {
+		const previousToolbarForm = this.editorToolbarForm;
+		this.editorToolbarForm = undefined;
 		const nodes = this.projectItems(this.model.getItems(query));
+		if (previousToolbarForm !== this.editorToolbarForm) previousToolbarForm?.setEditorToolbarHost(undefined);
 		for (const id of this.transientForms) {
 			if (this.getRetainedElement(id)) continue;
 			this.sections.deleteAndDispose(id);
@@ -773,7 +785,10 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 			let section = this.sections.get(id);
 			if (!section) {
 				section = item.kind === 'form'
-					? this.instantiation.createInstance(ManagementFormRenderer, { ...this.options, projectSettings: false, nested: item.children !== undefined }, item.model, this.provider, this.verbosity)
+					? this.instantiation.createInstance(ManagementFormRenderer, {
+						...this.options, projectSettings: false, nested: item.children !== undefined,
+						editorToolbar: this.host === 'sessions' && item.editorToolbar,
+					}, item.model, this.provider, this.verbosity)
 					: this.createWidgetSection(item);
 				this.sections.set(id, section);
 			}
@@ -783,6 +798,7 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 			const row = this.retainItem({ ...node, keywords: [...node.keywords ?? [], ...keywords] }, section.renderItem(node.value));
 			const nested = section instanceof ManagementFormRenderer ? section.nestedFrame : undefined;
 			if (item.kind === 'form' && item.children && nested) {
+				if (item.editorToolbar && section instanceof ManagementFormRenderer) this.editorToolbarForm = section;
 				const frame = {
 					outer: this.retainElement(`${id}.frame`, nested.outer),
 					items: this.retainElement(`${id}.items`, nested.items),
@@ -814,6 +830,10 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 		}
 		this.model.setVisible?.(visible);
 	}
+
+	public override setEditorToolbarHost(host: HTMLElement | undefined): void {
+		this.editorToolbarForm?.setEditorToolbarHost(host);
+	}
 }
 
 function registerSectionAccessibility(
@@ -826,11 +846,13 @@ function registerSectionAccessibility(
 	isVisible: () => boolean,
 	help: () => string,
 	content: () => string,
+	toolbar?: HTMLElement,
 ): IDisposable {
 	const resources = new DisposableStore();
 	const key = `settingsSection-${generateUuid()}`;
 	const scope = resources.add(contextKeys.createScoped(element));
 	scope.createKey(key, true);
+	if (toolbar) resources.add(contextKeys.createScoped(toolbar)).createKey(key, true);
 	const updateHint = (): void => {
 		const hint = accessibleView.getOpenAriaHint(verbosity);
 		if (hint) element.setAttribute('aria-description', hint);
@@ -842,7 +864,7 @@ function registerSectionAccessibility(
 			type, priority: 110, name: `${key}-${type}`, when: ContextKeyExpr.has(key),
 			getProvider: () => {
 				const focused = element.ownerDocument.activeElement;
-				if (!isVisible() || !isHTMLElement(focused) || !element.contains(focused)) return undefined;
+				if (!isVisible() || !isHTMLElement(focused) || !element.contains(focused) && !toolbar?.contains(focused)) return undefined;
 				return new AccessibleContentProvider(providerId, { type }, type === AccessibleViewType.Help ? help : content,
 					() => { if (focused.isConnected) focused.focus(); }, verbosity);
 			},
@@ -866,6 +888,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly descriptionDomNode: HTMLElement | undefined;
 	private readonly fieldsDomNode: HTMLElement;
 	private readonly headingActions: HTMLElement | undefined;
+	private readonly editorToolbar: HTMLElement | undefined;
 	private readonly disclosureSummary: HTMLElement | undefined;
 	private readonly disclosureButton: Button | undefined;
 	private readonly disclosureCount: CountBadge | undefined;
@@ -894,7 +917,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly projectSettings: boolean;
 	private readonly projectFields: boolean;
 
-	constructor(host: HTMLElement | (SettingsSectionPlacement & { readonly container: HTMLElement; readonly hideInnerTitle?: boolean; readonly nested?: boolean; }), private readonly model: ManagementFormModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
+	constructor(host: HTMLElement | (SettingsSectionPlacement & { readonly container: HTMLElement; readonly nested?: boolean; readonly editorToolbar?: boolean; }), private readonly model: ManagementFormModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
 		@IContextViewService private readonly contextView: IContextViewService,
 		@IContextMenuService private readonly contextMenu: IContextMenuService,
 		@IConfigurationService configuration: IConfigurationService,
@@ -902,7 +925,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
 	) {
 		super();
-		const { container, categoryId, rowPresentation, hideInnerTitle, loadOnMount, projectSettings, openResource, nested } = isHTMLElement(host) ? { container: host } : host;
+		const { container, categoryId, rowPresentation, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
 		this.categoryId = categoryId ?? model.categoryId;
 		this.openResource = openResource;
 		this.generalRows = rowPresentation === 'general';
@@ -963,9 +986,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else {
 					header.append(this.titleDomNode);
 				}
-				header.append(this.headingActions);
+				if (editorToolbar) {
+					this.editorToolbar = h(document, 'div', { className: 'ash-settings-section-editor-toolbar' }, this.headingActions);
+				} else {
+					header.append(this.headingActions);
+				}
 				items.append(card);
-				this.domNode.append(header, items);
+				this.domNode.append(editorToolbar && !model.disclosure ? this.titleDomNode : header, items);
 			} else if (disclosure) {
 				this.disclosureSummary = h(document, 'summary', { className: 'ash-settings-section-summary' }, this.titleDomNode);
 				disclosure.append(this.disclosureSummary, card);
@@ -1021,7 +1048,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		const changes = model.onDidChange?.(() => {
 			const focused = document.activeElement;
 			if (this.recordStatus) this.recordStatus.textContent = '';
-			if (isHTMLElement(focused) && this.domNode.contains(focused)) { this.pendingFocus = focused; }
+			if (isHTMLElement(focused) && (this.domNode.contains(focused) || this.editorToolbar?.contains(focused))) this.pendingFocus = focused;
 			this.render();
 			this.changed.fire();
 			// Saving disables controls; rebuilding the settings tree can detach them.
@@ -1036,8 +1063,16 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		});
 		if (changes) this._register(changes);
 		this._register(registerSectionAccessibility(this.domNode, providerId, verbosity, configuration, contextKeys, accessibleView,
-			() => this.isVisible, () => model.help, () => this.accessibleContent()));
-		this._register(toDisposable(() => { this.model.setVisible?.(false); this.domNode.remove(); }));
+			() => this.isVisible, () => model.help, () => this.accessibleContent(), this.editorToolbar));
+		this._register(toDisposable(() => { this.model.setVisible?.(false); this.editorToolbar?.remove(); this.domNode.remove(); }));
+	}
+
+	public override setEditorToolbarHost(host: HTMLElement | undefined): void {
+		const toolbar = this.editorToolbar;
+		if (!toolbar || toolbar.parentElement === (host ?? null)) return;
+		if (host) host.append(toolbar);
+		else toolbar.remove();
+		this.render();
 	}
 
 	/** Mount independently searchable children inside the form's shared frame. */
@@ -1539,8 +1574,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					...option, value: option.id, tabId: `${prefix}-${option.id}`, panelId: panel?.id,
 				})), field.value);
 				if (panel) {
-					panel.setAttribute('role', 'tabpanel');
-					panel.setAttribute('aria-labelledby', `${prefix}-${field.value}`);
+					if (!this.editorToolbar || this.editorToolbar.parentElement) {
+						panel.setAttribute('role', 'tabpanel');
+						panel.setAttribute('aria-labelledby', `${prefix}-${field.value}`);
+					} else {
+						panel.removeAttribute('role');
+						panel.removeAttribute('aria-labelledby');
+					}
 				}
 			}
 			else if (field.kind === 'select' && control instanceof SelectBox) { if (JSON.stringify(control.options) !== JSON.stringify(field.options)) { control.setOptions(field.options); } control.value = field.value; control.enabled = field.enabled; }

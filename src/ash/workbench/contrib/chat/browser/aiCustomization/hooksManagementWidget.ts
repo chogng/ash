@@ -583,7 +583,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 	}
 
 	getItems(query: SettingsSearchQuery): readonly SettingsCompositionItem[] {
-		if (!this.visible) return [{ kind: 'form', model: this.scopeForm, children: [] }];
+		if (!this.visible) return [{ kind: 'form', model: this.scopeForm, children: [], editorToolbar: true }];
 		this.groups.clear();
 		this.entries.clear();
 		const byEvent = new Map<HookEvent, HookEntry[]>(HookEvents.map(event => [event, []]));
@@ -616,7 +616,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 				children: visible.map(entry => ({ kind: 'form', model: this.hookForm(this.hookNodeId(entry)), transient: true })),
 			});
 		}
-		return [{ kind: 'form', model: this.scopeForm, children: events }];
+		return [{ kind: 'form', model: this.scopeForm, children: events, editorToolbar: true }];
 	}
 
 	private scopeFields(): readonly ManagementFormField[] {
@@ -902,7 +902,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 type HookLabel = (key: string, fallback: string, parameters?: readonly (string | number)[]) => string;
 
 function hooksSettingsHelp(): string {
-	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Use Tab to reach Refresh, search, and event rows. Press Space on an event switch to pause or resume the group in the selected scope. Individual settings are retained. Press Enter or Space on the event’s disclosure button to show or hide its Hook declarations. Press Space on a Hook switch to change that Hook’s own setting. View Built-in Configuration opens a read-only view of the current built-in Hooks. In the local Global preview, use Edit Global hooks.toml in the editor toolbar to open the configuration file. Edit Configuration opens the selected Hook file without changing it. Search filters event names, descriptions, Hook IDs, commands, and paths. Hooks require execution permission.');
+	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs at the top of the editor. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. From a scope tab, use Tab to reach Refresh at the right of the toolbar, then search and the event rows below. Press Space on an event switch to pause or resume the group in the selected scope. Individual settings are retained. Press Enter or Space on the event’s disclosure button to show or hide its Hook declarations. Press Space on a Hook switch to change that Hook’s own setting. View Built-in Configuration opens a read-only view of the current built-in Hooks. In the local Global preview, use Edit Global hooks.toml in the editor toolbar to open the configuration file. Edit Configuration opens the selected Hook file without changing it. Search filters event names, descriptions, Hook IDs, commands, and paths. Hooks require execution permission.');
 }
 
 function hookFields(source: HookSource, hook: HookDeclaration, label: HookLabel): readonly (readonly [string, string])[] {
