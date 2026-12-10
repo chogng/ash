@@ -14,10 +14,6 @@
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-projects-view > .ash-sessions-list-search {
-	margin-block-start: var(--ash-spacing-size120);
-}
-
 .ash-projects-view-list {
 	display: flex;
 	flex: 1 1 auto;

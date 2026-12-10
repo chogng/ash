@@ -7,7 +7,7 @@ import { ResourceSchemeContext, SessionsCodeEditorContext, WorkspaceFolderCountC
 import { URI } from '../../../../base/common/uri.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { KeybindingsRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import {
 	AccessibleContentProvider,
@@ -26,7 +26,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -92,6 +92,11 @@ registerAction2(
 				icon: Lxicon.search,
 				f1: true,
 				menu: { id: Menus.TitleBarLeftLayout, group: 'navigation', order: 3 },
+				keybinding: {
+					weight: KeybindingWeight.SessionsContrib,
+					primary: Keybinding.single(logicalKey('f', { primaryKey: true })),
+					when: SessionsSidebarFocusContext.isEqualTo(true),
+				},
 			});
 		}
 		override async run(accessor: ServicesAccessor): Promise<void> {
@@ -134,7 +139,7 @@ AccessibleViewRegistry.register({
 			() =>
 				localize(
 					'sessions.search.help',
-					'Search finds sessions, drafts, projects, tasks and bots. Type to filter results. Choose Bots to find a bot by name or description. Use Up and Down to select a result, then Enter to open it. Enter on an archived session restores it and opens its root conversation. Tab reaches the category tabs. Use Left and Right to focus a category and Enter or Space to select it. Down returns to the search input. Escape closes Search and restores focus to the previous control.',
+					'Search finds sessions, drafts, projects, tasks and bots. Enter a linked pull request number, such as #42 or 42, to find its Code session. Choose Bots to find a bot by name or description. Use Up and Down to select a result, then Enter to open it. Enter on an archived session restores it and opens its root conversation. Tab reaches the category tabs. Use Left and Right to focus a category and Enter or Space to select it. Down returns to the search input. Escape closes Search and restores focus to the previous control.',
 				),
 			() => search.focus(),
 			AccessibilityVerbositySettingId.SessionsSearch,

@@ -1,11 +1,13 @@
-import { Disposable } from '../../../../base/common/lifecycle.js';
-import { derived, observableSignalFromEvent, observableValue, type IObservable } from '../../../../base/common/observable.js';
+import { equals } from '../../../../base/common/arrays.js';
+import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun, derived, observableSignalFromEvent, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { ThemeIcon } from '../../../../base/common/themables.js';
 import { localize } from '../../../../nls.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionId, ThreadId } from '../../../../workbench/services/sessions/common/session.js';
+import { IGitHubService } from '../../github/browser/githubService.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 
 export type SearchCategory = 'all' | 'sessions' | 'projects' | 'scheduled' | 'bots';
@@ -50,9 +52,29 @@ export class SessionsSearchModel extends Disposable {
 		@ISessionsManagementService sessions: ISessionsManagementService,
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IAutomationService private readonly automations: IAutomationService,
+		@IGitHubService github: IGitHubService,
 	) {
 		super();
 		const sessionsChanged = observableSignalFromEvent(this, sessions.onDidChange);
+		const pullRequestsChanged = observableSignalFromEvent(this, github.onDidChange);
+		const pullRequestNumber = derived(reader => {
+			const category = this.category.read(reader);
+			if (category !== 'all' && category !== 'sessions') return undefined;
+			const match = /^#?(\d+)$/u.exec(this.query.read(reader).trim());
+			const number = Number(match?.[1]);
+			return Number.isSafeInteger(number) && number > 0 ? number : undefined;
+		});
+		const pullRequestWatch = this._register(new MutableDisposable());
+		let watched: SessionId[] = [];
+		this._register(autorun(reader => {
+			const searchingPullRequests = pullRequestNumber.read(reader) !== undefined;
+			if (searchingPullRequests) sessionsChanged.read(reader);
+			// Resolve links even when the Code sidebar is hidden. Keep the same watch as the number changes.
+			const ids = searchingPullRequests ? sessions.sessions.filter(session => session.kind === 'code').map(session => session.sessionId).sort() : [];
+			if (equals(watched, ids)) return;
+			watched = ids;
+			pullRequestWatch.value = ids.length ? github.watchSessionPullRequests(ids) : undefined;
+		}));
 		this.state = derived<SearchState>(reader => {
 			sessionsChanged.read(reader);
 			const query = this.query.read(reader);
@@ -61,10 +83,24 @@ export class SessionsSearchModel extends Disposable {
 			const schedules = automations.automations.read(reader);
 			const scheduleState = automations.catalogueState.read(reader);
 			const contributed = sourceResults.read(reader);
-			const results: SearchResult[] = contributed.filter(result => result.category !== 'bots');
+			const number = pullRequestNumber.read(reader);
+			if (number !== undefined) pullRequestsChanged.read(reader);
+			const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+			const results: SearchResult[] = [];
 			const archived: SearchResult[] = [];
+			const addResult = (result: SearchResult, destination = results, pullRequests?: string): void => {
+				if (category !== 'all' && result.category !== category) return;
+				if (pullRequests) {
+					destination.push({ ...result, description: [result.description, pullRequests].filter(Boolean).join(' · ') });
+				} else if (words.every(word => `${result.title} ${result.description ?? ''}`.toLocaleLowerCase().includes(word))) {
+					destination.push(result);
+				}
+			};
+			for (const result of contributed) {
+				if (result.category !== 'bots') addResult(result);
+			}
 			for (const draft of sessions.untitledSessions) {
-				results.push({
+				addResult({
 					id: `draft:${draft.untitledSessionId}`, category: 'sessions',
 					title: draft.title.trim() || localize('chat.sessions.new', 'New Session'),
 					description: localize('sessions.history.draft', 'Draft'),
@@ -73,36 +109,42 @@ export class SessionsSearchModel extends Disposable {
 			}
 			for (const session of sessions.sessions) {
 				if (session.kind === 'chat') { continue; }
+				const matchingPullRequests = number === undefined ? undefined : github.getSessionPullRequests(session.sessionId)
+					.filter(request => request.number === number)
+					.map(request => `${request.owner}/${request.repo} #${request.number}`).join(' · ');
 				if (session.status === 'archived') {
 					const root = session.chats.find(thread => thread.origin.type === 'root');
-					archived.push({
+					addResult({
 						id: root ? `session:${session.sessionId}:${root.threadId}` : `archived:${session.sessionId}`,
 						category: 'sessions', title: session.title.trim() || localize('chat.sessions.new', 'New Session'),
 						description: session.providerLabel, icon: Lxicon.chat,
 						target: { kind: 'archivedSession', sessionId: session.sessionId },
-					});
+					}, archived, matchingPullRequests);
 					continue;
 				}
-				for (const thread of session.chats) {
-					if (thread.status !== 'active') { continue; }
-					results.push({
+				const activeThreads = session.chats.filter(thread => thread.status === 'active');
+				// A PR links to the session. Open its primary conversation without repeating the match for every thread.
+				const primary = matchingPullRequests && (activeThreads.find(thread => thread.threadId === session.sessionId)
+					?? activeThreads.find(thread => thread.origin.type === 'root') ?? activeThreads[0]);
+				for (const thread of activeThreads) {
+					addResult({
 						id: `session:${session.sessionId}:${thread.threadId}`, category: 'sessions',
 						title: (thread.origin.type === 'root' ? session.title : thread.title || session.title).trim() || localize('chat.sessions.new', 'New Session'),
 						description: [session.providerLabel, thread.origin.type !== 'root' ? session.title : undefined].filter(Boolean).join(' · '),
 						icon: Lxicon.chat, target: { kind: 'session', sessionId: session.sessionId, threadId: thread.threadId },
-					});
+					}, results, thread === primary ? matchingPullRequests : undefined);
 				}
 			}
 			for (const project of projectState.projects) {
 				if (!project.archived) {
-					results.push({
+					addResult({
 						id: `project:${project.id}`, category: 'projects', title: project.name,
 						icon: Lxicon.projects, target: { kind: 'project', id: project.id },
 					});
 				}
 			}
 			if (projectState.message) {
-				results.push({
+				addResult({
 					id: 'projects:retry', category: 'projects',
 					title: localize('sessions.search.projectsFailed', 'Could not load projects'),
 					description: localize('sessions.search.projectsRetry', 'Open Projects to try again'),
@@ -110,20 +152,19 @@ export class SessionsSearchModel extends Disposable {
 				});
 			}
 			for (const plan of schedules) {
-				results.push({
+				addResult({
 					id: `automation:${plan.id}`, category: 'scheduled', title: plan.name,
 					description: plan.target.directory, icon: Lxicon.history,
 					target: { kind: 'automation', id: plan.id },
 				});
 			}
-			results.push(...contributed.filter(result => result.category === 'bots'));
-			results.push({ id: 'action:newSession', category: 'actions', title: localize('chat.sessions.new', 'New Session'), icon: Lxicon.add, target: { kind: 'newSession' } });
-			const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-			const matches = (result: SearchResult) => (category === 'all' || result.category === category)
-				&& words.every(word => `${result.title} ${result.description ?? ''}`.toLocaleLowerCase().includes(word));
+			for (const result of contributed) {
+				if (result.category === 'bots') addResult(result);
+			}
+			addResult({ id: 'action:newSession', category: 'actions', title: localize('chat.sessions.new', 'New Session'), icon: Lxicon.add, target: { kind: 'newSession' } });
 			return {
 				query, category,
-				results: [...results.filter(matches), ...archived.filter(matches).map((result, index) => index === 0 ? { ...result, startsArchivedSection: true as const } : result)],
+				results: [...results, ...archived.map((result, index) => index === 0 ? { ...result, startsArchivedSection: true as const } : result)],
 				loading: this.refreshingSources.read(reader) || sessions.state === 'loading' || projectState.loading || scheduleState === 'loading',
 				error: this.error.read(reader),
 			};

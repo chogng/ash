@@ -166,7 +166,7 @@ suite('Projects browsing', () => {
 		assert.deepEqual({ names: fixture.projectsView.getProjects().map(project => project.name), selected: fixture.projectsView.state.get().selectedId, loading: fixture.projectsView.state.get().loading }, { names: ['New work'], selected: 'new', loading: false });
 	});
 
-	test('sorts by backend update time, creation time or name while preserving pins and search', async () => {
+	test('sorts by backend update time, creation time or name while preserving pins', async () => {
 		using fixture = new ProjectsFixture();
 		await fixture.projectsView.create('z', 'Zebra', '', []);
 		await fixture.projectsView.create('a', 'Alpha', '', []);
@@ -185,8 +185,6 @@ suite('Projects browsing', () => {
 			fixture.projectsView.setSortOrder(order);
 			assert.equal(fixture.projectsView.getProjects()[0].id, 'early');
 		}
-		fixture.projectsView.setQuery(' ALP ');
-		assert.deepEqual(fixture.projectsView.getProjects().map(project => project.name), ['Alpha']);
 	});
 
 	test('failed saves preserve the backend projection and expose a retryable error', async () => {

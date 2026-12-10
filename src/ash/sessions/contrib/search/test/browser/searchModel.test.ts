@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
-import { Event } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
+import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../base/common/observable.js';
+import { URI } from '../../../../../base/common/uri.js';
 import type { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { IAutomationService, AutomationCatalogueState } from '../../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDescriptor } from '../../../../../workbench/services/automation/common/automation.js';
 import type { IProjectsViewService, ProjectsState } from '../../../projects/browser/projectsViewService.js';
+import type { IGitHubService } from '../../../github/browser/githubService.js';
+import type { IResolvedSessionPullRequest } from '../../../github/common/types.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { SessionsSearchModel, type SearchResult } from '../../browser/searchModel.js';
 
@@ -23,7 +27,7 @@ function fixture() {
 	const sessions = { onDidChange: Event.None, sessions: [session, { ...session, sessionId: 'old', title: 'Old review', status: 'archived' }, { ...session, sessionId: 'chat-only', kind: 'chat', status: 'archived' }], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
 	const projectState = observableValue<ProjectsState>('projects', {
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
-		query: 'Unrelated page filter', sortOrder: 'updated', loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
+		sortOrder: 'updated', loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
 	});
 	const projects = { state: projectState, reload: async () => { } } as unknown as IProjectsViewService;
 	const automations = {
@@ -31,33 +35,89 @@ function fixture() {
 		catalogueState: observableValue<AutomationCatalogueState>('planState', 'ready'), refresh: async () => { },
 	} as unknown as IAutomationService;
 	const results = observableValue<readonly SearchResult[]>('contributed', []);
-	return { sessions, projects, projectState, automations, results };
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => Disposable.None } as unknown as IGitHubService;
+	return { sessions, projects, projectState, automations, results, github };
 }
 
 suite('Sessions search model', () => {
-	test('queries and categories belong to each search, independently of the source page filter', () => {
+	test('queries and categories belong to each search', () => {
 		const source = fixture();
-		using first = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations);
-		using second = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations);
+		using first = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);
+		using second = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);
 		first.setQuery('beta');
 		first.setCategory('projects');
 		assert.deepEqual(first.state.get().results.map(result => result.target), [{ kind: 'project', id: 'beta' }]);
 		assert.equal(second.state.get().query, '');
 		assert.equal(second.state.get().category, 'all');
-		assert.equal(source.projectState.get().query, 'Unrelated page filter');
 	});
 
 	test('filters active threads by title and host while retaining the exact navigation target', () => {
 		const source = fixture();
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);
 		model.setCategory('sessions');
 		model.setQuery('alpha host a');
 		assert.deepEqual(model.state.get().results.map(result => result.target), [{ kind: 'session', sessionId: 'alpha', threadId: 'root' }]);
 	});
 
+	test('matches exact linked PR numbers and follows updates for the life of the numeric query', () => {
+		const source = fixture();
+		const [alpha] = source.sessions.sessions;
+		const sessions = {
+			...source.sessions, sessions: [
+				{ ...alpha, chats: [...alpha.chats, { threadId: 'fork', title: 'Follow-up', status: 'active', origin: { type: 'root' } }] },
+				...source.sessions.sessions.slice(1),
+				{ ...alpha, sessionId: 'nearby', title: 'Nearby request' },
+			]
+		} satisfies ISessionsManagementService;
+		const request = (repo: string, number: number, title = ''): IResolvedSessionPullRequest => ({
+			uri: URI.parse(`https://github.com/team/${repo}/pull/${number}`), owner: 'team', repo, number, title,
+			state: 'open', status: {}, icon: Lxicon.codeReview,
+		});
+		const requests = new Map<string, IResolvedSessionPullRequest[]>([
+			['alpha', [request('docs', 42), request('docs', 73)]],
+			['old', [request('tests', 42)]],
+			['nearby', [request('build', 420, 'Related to #42')]],
+			['chat-only', [request('docs', 42)]],
+		]);
+		using changed = new Emitter<void>();
+		const watches: (readonly string[])[] = [];
+		let releases = 0;
+		const github = {
+			...source.github, onDidChange: changed.event, getSessionPullRequests: (id: string) => requests.get(id) ?? [],
+			watchSessionPullRequests: (ids: readonly string[]) => {
+				watches.push(ids);
+				return toDisposable(() => { releases++; });
+			},
+		};
+		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, github);
+		assert.deepEqual(watches, []);
+		const results = () => model.state.get().results;
+		for (const query of ['#42', ' 42 ']) {
+			model.setQuery(query);
+			assert.deepEqual(results().map(result => result.target), [
+				{ kind: 'session', sessionId: 'alpha', threadId: 'root' }, { kind: 'archivedSession', sessionId: 'old' },
+			]);
+			assert.match(results()[0].description!, /team\/docs #42/);
+			assert.equal(results()[1].startsArchivedSection, true);
+		}
+		assert.deepEqual(watches, [['alpha', 'nearby', 'old']]);
+		model.setQuery('#73');
+		assert.deepEqual(results().map(result => result.title), ['Alpha review']);
+		requests.delete('alpha');
+		changed.fire();
+		assert.deepEqual(results(), []);
+		model.setQuery('420');
+		assert.deepEqual(results().map(result => result.title), ['Nearby request']);
+		model.setCategory('projects');
+		assert.equal(releases, 1);
+		model.setCategory('sessions');
+		model.dispose();
+		assert.equal(releases, 2);
+	});
+
 	test('groups archived Code sessions after active results and finds them by name', () => {
 		const source = fixture();
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);
 		model.setCategory('sessions');
 		assert.deepEqual(model.state.get().results.map(result => result.target), [
 			{ kind: 'session', sessionId: 'alpha', threadId: 'root' },
@@ -77,7 +137,7 @@ suite('Sessions search model', () => {
 			icon: Lxicon.openai, target: { kind: 'contributed', open: async () => { opened = true; } },
 		};
 		source.results.set([result]);
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);
 		model.setQuery('website design');
 		assert.deepEqual(model.state.get().results, [result]);
 		model.setCategory('sessions');
@@ -95,7 +155,7 @@ suite('Sessions search model', () => {
 
 	test('projects source changes without copying the catalogue into search state', () => {
 		const source = fixture();
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);
 		model.setCategory('projects');
 		assert.deepEqual(model.state.get().results.map(result => result.title), ['Beta project']);
 		source.projectState.set({ ...source.projectState.get(), projects: [] });
@@ -130,5 +190,30 @@ suite('Sessions archive search', () => {
 			{ method: 'restore', host: 'Host B', sessionId: 'same', threadId: 'same' },
 			{ method: 'restore', host: 'Host B', sessionId: 'same', threadId: 'same' },
 		]);
+	});
+});
+
+suite('Sessions pull request search', () => {
+	const browser = useBrowserTests();
+
+	test('opens the linked Code session by PR number from the title bar with the sidebar closed', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&search&inboxMergeReady&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const titleBar = page.locator('.ash-sessions-titlebar');
+		const toggle = titleBar.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
+		await toggle.click();
+		const sidebar = page.locator('[data-part="sidebar"]');
+		await expect(sidebar).toBeHidden();
+		await titleBar.getByRole('button', { name: '全局搜索', exact: true }).press('Enter');
+		const dialog = page.locator('.ash-sessions-search-dialog:visible');
+		const input = dialog.getByRole('combobox');
+		await input.fill('#7');
+		await expect(dialog.getByRole('option', { name: /Task from Host B.*team\/repo #7/ })).toBeVisible();
+		await input.press('Enter');
+		await expect(dialog).toHaveCount(0);
+		await toggle.click();
+		await expect(sidebar.locator('.ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' })).toBeVisible();
 	});
 });

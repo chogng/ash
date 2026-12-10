@@ -14,7 +14,6 @@ import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browse
 import { groupChatList, IChatListCatalog, IChatWorkspaceListModel, type ChatListGroup } from '../../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, SessionsCatalogProject } from '../../../sessions/browser/views/sessionsCatalogList.js';
 import { SessionsList, type SessionsListPresentation } from '../../../sessions/browser/views/sessionsList.js';
-import { SessionsListSearch } from '../../../sessions/browser/views/sessionsListSearch.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { IProjectDialogService } from '../projectDialogService.js';
 import { ProjectsActions, type ChatProjectEdit } from '../projectsActions.js';
@@ -91,23 +90,16 @@ export class ProjectsViewPane extends ViewPane {
 			isVisible: () => this.isBodyVisible(),
 		}));
 		this._register(addDisposableListener(feedback, 'keydown', event => this.navigateArchivedProjects(event)));
-		const search = this._register(new SessionsListSearch(root, this.archivedHeading, () => projects.setQuery(search.query ?? ''), () => this.focus(), {
-			label: localize('projects.search', 'Search projects'), toolbar: this.headerActionsElement,
-		}));
-		const savedQuery = projects.state.get().query;
-		if (savedQuery) search.restore(savedQuery, false);
 		const snapshot = derived(reader => {
 			const state = projects.state.read(reader);
 			const { sections, forkEntries } = chatList.snapshot.read(reader);
-			const query = state.query.trim().toLocaleLowerCase();
 			const orderEntry = ({ key, title, preview }: SessionsCatalogProject) => ({
 				id: key, name: title, createdAtMs: preview?.createdAt, updatedAtMs: preview?.updatedAt,
 			});
-			const matches = this.showArchived.read(reader) ? [] : sections.flatMap(section => section.projects)
-				.filter(project => project.title.toLocaleLowerCase().includes(query))
+			const sortedProjects = this.showArchived.read(reader) ? [] : sections.flatMap(section => section.projects)
 				.sort((left, right) => projects.compareProjectOrder(orderEntry(left), orderEntry(right)));
 			return {
-				sections: [{ key: 'projects', rows: [], projects: matches }],
+				sections: [{ key: 'projects', rows: [], projects: sortedProjects }],
 				forkEntries: [...(forkEntries ?? []), ...sections.flatMap(section => section.rows)],
 				loading: state.loading,
 			};
@@ -119,7 +111,6 @@ export class ProjectsViewPane extends ViewPane {
 			revealProjectPage,
 			toolbarHost: this.headerActionsElement,
 			createChatProject: async () => actions.createProject(),
-			openSearch: () => search.open(),
 			createProjectForConversation: (creator, restoreFocus) => {
 				restoreFocus();
 				showDialog(undefined, creator);
@@ -154,18 +145,16 @@ export class ProjectsViewPane extends ViewPane {
 			this.content.clear();
 			feedback.replaceChildren();
 			this.body.setAttribute('aria-busy', String(state.loading));
-			const query = state.query.trim().toLocaleLowerCase();
 			if (archived) {
-				this.renderArchivedProjects(state, archivedGroups.read(reader), query);
+				this.renderArchivedProjects(state, archivedGroups.read(reader));
 			} else if (!hasProjects) {
 				if (state.loading && !state.projects.length) {
 					feedback.append(h(document, 'p', { className: 'ash-projects-feedback loading', attributes: { role: 'status' } },
 						localize('projects.loading', 'Loading projects…')));
 					this.renderLoading();
 				} else if (!state.message) {
-					feedback.append(h(document, 'p', { className: 'ash-projects-view-status', attributes: { role: 'status' } }, query
-						? localize('projects.noResults', 'No matching projects')
-						: localize('projects.noProjects', 'No projects')));
+					feedback.append(h(document, 'p', { className: 'ash-projects-view-status', attributes: { role: 'status' } },
+						localize('projects.noProjects', 'No projects')));
 				}
 			}
 			if (state.message && !state.selectedId && !state.conversationProjectId) {
@@ -190,7 +179,7 @@ export class ProjectsViewPane extends ViewPane {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar, then Left or Right Arrow to move between its buttons. Use Expand All Projects or Collapse All Projects to show or hide project conversations. Use Search projects to filter the list by name. Open Filter projects to choose a sort order. The selected sort order is saved for this profile. Press Control or Command+F to search, and Escape to clear the search and return focus. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a conversation to open it. Press Shift+F10 for conversation actions. Select a project to show its files and details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project, open Project settings, or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
+							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar, then Left or Right Arrow to move between its buttons. Use Expand All Projects or Collapse All Projects to show or hide project conversations. Use Global Search in the title bar to find projects by name. With focus in the sidebar, press Control+F or Command+F to open Search. Open Filter projects to choose a sort order. The selected sort order is saved for this profile. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a conversation to open it. Press Shift+F10 for conversation actions. Select a project to show its files and details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project, open Project settings, or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
 						() => {
 							if (focused.isConnected) focused.focus();
 							else if (!this.restoreRowFocus(row)) this.focus();
@@ -227,7 +216,7 @@ export class ProjectsViewPane extends ViewPane {
 		else this.tree.focusCreateProject();
 	}
 
-	private renderArchivedProjects(state: ProjectsState, groups: readonly ChatListGroup[], query: string): void {
+	private renderArchivedProjects(state: ProjectsState, groups: readonly ChatListGroup[]): void {
 		const document = this.feedback.ownerDocument;
 		const projects = [
 			...state.projects.filter(project => project.archived).map(project => ({
@@ -236,12 +225,9 @@ export class ProjectsViewPane extends ViewPane {
 			...groups.flatMap(group => group.project?.restore ? [{
 				id: group.key, title: group.title, restore: group.project.restore,
 			}] : []),
-		].filter(project => project.title.toLocaleLowerCase().includes(query))
-			.sort((left, right) => left.title.localeCompare(right.title));
+		].sort((left, right) => left.title.localeCompare(right.title));
 		if (!projects.length) {
-			this.feedback.append(h(document, 'p', { attributes: { role: 'status' } }, query
-				? localize('projects.noMatchingArchived', 'No matching archived projects.')
-				: localize('projects.noArchived', 'No archived projects.')));
+			this.feedback.append(h(document, 'p', { attributes: { role: 'status' } }, localize('projects.noArchived', 'No archived projects.')));
 			return;
 		}
 		const list = h(document, 'ul', {

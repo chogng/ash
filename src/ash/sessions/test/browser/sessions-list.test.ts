@@ -382,12 +382,7 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 
 	button.focus();
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
-	const search = list.domNode.querySelector<HTMLInputElement>('.ash-sessions-list-search')!;
-	assert.equal(dom.window.document.activeElement, search);
-	search.value = 'Question';
-	search.dispatchEvent(new dom.window.Event('input'));
-	assert.deepEqual(alertSessions(), ['ci', 'waiting']);
-	search.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(list.domNode.querySelector('.ash-sessions-list-search'), null);
 	assert.deepEqual(alertSessions(), ['chat', 'ci', 'waiting']);
 	assert.equal(dom.window.document.activeElement, button);
 
@@ -407,85 +402,6 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 	await attentionAction().run();
 	assert.equal(attention(), undefined);
 	assert.equal(new SessionsListModelService(storage).showAttentionGroup, false);
-});
-
-test('Code sidebar searches exact linked pull request numbers and refreshes the results in place', () => {
-	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
-	using domLifetime = toDisposable(() => dom.window.close());
-	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'pull-request-search', flushInterval: 0 });
-	using requestsChanged = new Emitter<void>();
-	const session = (sessionId: string, title: string, providerLabel?: string): ISession => ({
-		sessionId, kind: 'code', title, providerLabel, status: 'active', nextApprovalMode: 'manual',
-		chats: [{ threadId: sessionId, title, status: 'active', origin: { type: 'root' } }],
-	});
-	const sessions = [
-		session('first', 'Polish docs'), session('second', 'Review tests'),
-		session('nearby', 'Update build'), session('unlinked', 'Plan milestone 77', 'Fixture provider'),
-	];
-	const pullRequest = (repo: string, number: number, title: string): IResolvedSessionPullRequest => ({
-		uri: URI.parse(`https://github.com/ash-fixture/${repo}/pull/${number}`), owner: 'ash-fixture', repo, number, title,
-		state: 'open', status: {}, icon: computePullRequestIcon('open', {}),
-	});
-	const branch = pullRequest('docs', 42, 'Fix release notes');
-	const attachment = pullRequest('docs', 73, 'Update examples');
-	const peer = pullRequest('tests', 42, 'Test release');
-	const requests = new Map<string, readonly IResolvedSessionPullRequest[]>([
-		['first', [branch, { ...attachment, recordedReference: { repository: { host: 'github.com', owner: attachment.owner, name: attachment.repo }, number: attachment.number } }]],
-		['second', [peer]],
-		['nearby', [pullRequest('build', 420, 'Related to #42 and #999')]],
-	]);
-	const github = { onDidChange: requestsChanged.event, getSessionPullRequests: (id: string) => requests.get(id) ?? [] } as unknown as IGitHubService;
-	const management = { sessions, pendingArchives: noPendingArchives, untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None, getSelection: () => ({ visibleSelections: [] }) } as unknown as ISessionsService;
-	const groups = { onDidChange: Event.None, groups: [{ sectionId: 'approvals', name: 'Change approvals', sessionIds: ['first'] }] } as unknown as ISessionGroupsService;
-	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, groups, storage, emptyProjects, listCommands,
-		listContextMenus, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
-	const rowSelector = '[data-item^="session:"]';
-	const ids = () => [...list.domNode.querySelectorAll<HTMLElement>(rowSelector)].map(row => row.dataset.item!.slice('session:'.length)).sort();
-	const button = (id: string) => list.domNode.querySelector<HTMLButtonElement>(`[data-item="session:${id}"] .ash-sessions-list-item`)!;
-	const press = (target: HTMLElement, key: string, ctrlKey = false) => target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
-	const original = button('unlinked');
-	original.focus();
-	press(original, 'f', true);
-	const search = list.domNode.querySelector<HTMLInputElement>('input[type=search]')!;
-	const query = (value: string, expected: string[]) => {
-		search.value = value;
-		search.dispatchEvent(new dom.window.Event('input'));
-		assert.deepEqual(ids(), expected, value);
-	};
-	assert.equal(dom.window.document.activeElement, search);
-	query('#42', ['first', 'second']);
-	assert.equal(button('first').textContent, 'Polish docs');
-	assert.equal(button('first').querySelector('mark, .highlight'), null);
-	press(search, 'ArrowDown');
-	assert.equal(dom.window.document.activeElement?.closest(rowSelector)?.getAttribute('data-item'), 'session:first');
-	search.focus();
-	query(' 42 ', ['first', 'second']);
-	query('#73', ['first']);
-	query('420', ['nearby']);
-	query('#999', []);
-	assert.equal(list.domNode.querySelector('.ash-sessions-empty')?.textContent, 'No matching sessions.');
-	query('milestone', ['unlinked']);
-	query('77', ['unlinked']);
-	query('fixture provider', ['unlinked']);
-	query('change approvals', ['first']);
-	query('fix release notes', ['first']);
-	query('#42', ['first', 'second']);
-	requests.set('first', [attachment]);
-	requestsChanged.fire();
-	assert.deepEqual(ids(), ['second']);
-	requests.delete('second');
-	requestsChanged.fire();
-	assert.deepEqual(ids(), []);
-	requests.set('second', [peer]);
-	requestsChanged.fire();
-	assert.deepEqual(ids(), ['second']);
-	assert.equal(search.value, '#42');
-	assert.equal(dom.window.document.activeElement, search);
-	query('', ['first', 'nearby', 'second', 'unlinked']);
-	press(search, 'Escape');
-	assert.equal(list.domNode.querySelector('input[type=search]'), null);
-	assert.equal(dom.window.document.activeElement, original);
 });
 
 test('Chat sidebar reuses the session preview and updates it when the catalog changes', () => {
@@ -622,7 +538,7 @@ test('Session preview requests Code branch metadata on open and preserves projec
 	}
 });
 
-test('Conversation branches expand independently and keep their state through search and refresh', () => {
+test('Conversation branches expand independently and keep their state through refresh', () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'catalog-forks', flushInterval: 0 });
@@ -654,9 +570,9 @@ test('Conversation branches expand independently and keep their state through se
 	const item = (list: TestSessionsList, id: string) => [...list.domNode.querySelectorAll<HTMLElement>('[data-item]')].find(row => row.dataset.item === id);
 	const toggle = (list: TestSessionsList, id: string) => item(list, id)?.querySelector<HTMLButtonElement>('button[aria-label="对话分支"]');
 	const shortcut = (root: SessionsCatalogRow, child: SessionsCatalogRow) => JSON.stringify(['fork', root.id, child.id]);
-	const press = (button: HTMLElement, key: string, ctrlKey = false) => {
+	const press = (button: HTMLElement, key: string) => {
 		button.focus();
-		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
+		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 	};
 	const title = item(list, first.id)!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'false');
@@ -678,16 +594,6 @@ test('Conversation branches expand independently and keep their state through se
 
 	snapshot.set({ ...snapshot.get(), sections: [{ key: 'recent', rows: [{ ...first, setPinned() { } }, second], projects: [] }] }, undefined);
 	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'true');
-	press(title, 'f', true);
-	const search = list.domNode.querySelector<HTMLInputElement>('.ash-sessions-list-search')!;
-	search.value = 'Second root';
-	search.dispatchEvent(new dom.window.Event('input'));
-	assert.equal(item(list, first.id), undefined);
-	assert.ok(item(list, shortcut(second, secondChild)));
-	press(search, 'Escape');
-	assert.equal(dom.window.document.activeElement, title);
-	assert.ok(item(list, shortcut(first, firstChild)));
-	assert.equal(item(list, shortcut(first, nested)), undefined);
 	using restored = makeList();
 	assert.equal(toggle(restored, first.id)?.getAttribute('aria-expanded'), 'true');
 	assert.equal(toggle(restored, second.id)?.getAttribute('aria-expanded'), 'true');
@@ -886,7 +792,7 @@ test('SessionsList updates passive status without changing row identity or selec
 		chats: [
 			{ threadId: 'root', title: 'Background session', origin: { type: 'root' as const }, status: 'active' as const, updatedAt },
 			{ threadId: 'nested', title: 'Nested thread', origin: { type: 'root' as const }, status: 'active' as const, updatedAt },
-			{ threadId: 'sibling', title: 'Searchable sibling', origin: { type: 'root' as const }, status: 'active' as const, updatedAt },
+			{ threadId: 'sibling', title: 'Sibling', origin: { type: 'root' as const }, status: 'active' as const, updatedAt },
 		],
 		management: { status: 'working', statusChangedAtUnixMs: 10 },
 	};
@@ -994,15 +900,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(dom.window.document.activeElement, nested);
 	menu!.onHide?.(false);
 
-	// A search result can retain the parent while filtering out the active Thread.
-	list.restoreViewState({ query: 'Searchable sibling', top: 0, focus: 'session:background' });
-	assert.equal(nested?.isConnected, false);
-	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	await menu!.getActions()[0]!.run();
-	assert.equal(button.getAttribute('aria-current'), 'page');
-	assert.equal(dom.window.document.activeElement, button);
 	assert.deepEqual(opened, []);
-	menu!.onHide?.(false);
 	list.dispose();
 	assert.equal(summaries.size, 0);
 	dom.window.close();

@@ -1,10 +1,13 @@
 import { IActivityService } from '../../../workbench/services/activity/common/activity.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import './media/sidebarPart.css';
-import { h, isHTMLElement } from '../../../base/browser/dom.js';
+import { addDisposableListener, h, isHTMLElement, isNode } from '../../../base/browser/dom.js';
+import { isAncestorOfActiveElement } from '../../../base/browser/focus.js';
+import { toDisposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
 import { ActivityBarPosition } from '../../../workbench/common/configuration.js';
 import type { SessionsActivityBarLocation } from '../../common/configuration.js';
+import { SessionsSidebarFocusContext } from '../../common/contextkeys.js';
 import { SidebarPart as WorkbenchSidebarPart } from '../../../workbench/browser/parts/sidebar/sidebarPart.js';
 import { IViewDescriptorService } from '../../../workbench/common/views.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -60,6 +63,14 @@ export class SidebarPart extends WorkbenchSidebarPart {
 			titleActions: { contextMenuProvider: contextMenus, menuId: Menus.SidebarTitle },
 			openComposite: (id, preserveFocus) => instantiationService.invokeFunction(accessor => accessor.get(IViewsService).openViewContainer(id, !preserveFocus)),
 		}, themeService, storage, activityService, layoutService, configurationService, instantiationService);
+		// Retained views can create their own scopes before they are mounted in the sidebar.
+		const sidebarFocus = SessionsSidebarFocusContext.bindTo(contextKeys);
+		sidebarFocus.set(isAncestorOfActiveElement(this.domNode));
+		this._register(addDisposableListener(this.domNode, 'focusin', () => sidebarFocus.set(true), true));
+		this._register(addDisposableListener(this.domNode, 'focusout', event => {
+			if (!isNode(event.relatedTarget) || !this.domNode.contains(event.relatedTarget)) sidebarFocus.reset();
+		}, true));
+		this._register(toDisposable(() => sidebarFocus.reset()));
 		this.topActivityBarHost = h(container.ownerDocument, 'div');
 		this.topActivityBarHost.className = 'ash-sessions-activity-host top';
 		this.topActivityBarHost.hidden = true;

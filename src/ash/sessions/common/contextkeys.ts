@@ -19,6 +19,7 @@ export const CodeConversationPageContext = new RawContextKey<boolean>('sessions.
 export const ChatConversationPageContext = new RawContextKey<boolean>('sessions.chatConversationPage', false);
 /** The ordinary Chat page owns the Activity Bar selection for both saved conversations and drafts. */
 export const ChatNavigationSelectedContext = new RawContextKey<boolean>('sessions.activity.chatNavigationSelected', false);
+export const SessionsSidebarFocusContext = new RawContextKey<boolean>('sessions.sidebarFocus', false);
 export const EmptyFileEditorFocusedContext = new RawContextKey<boolean>('emptyFileEditorFocused', false);
 export const SessionBrowserTabsAvailableContext = new RawContextKey<boolean>('sessions.browserTabsAvailable', false);
 

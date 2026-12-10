@@ -67,7 +67,7 @@ Local project summaries carry membership identities and folder references. The s
 
 The Desktop Chat sidebar and Projects consume the conversation catalog contract owned by the Chat contribution. Sources supply opaque conversation and project identities, membership, paging state, and operations. The Desktop Chat sidebar shows pinned projects in Pinned and other active projects in Projects. Each project can expand to show its conversations. Project membership also keeps unpinned conversations out of Recent. A pinned conversation has a shortcut in Pinned and remains visible inside each of its projects. The Projects sidebar groups conversations by project identity and includes pinned conversations in their projects. A conversation with a known project links back to that project from its header. The views keep only their presentation state.
 
-The Projects sidebar and Chat sidebar share the Chat catalog model, conversation tree and profile collapse state. Chat, Code and Projects use the same list toolbar. Its expansion action controls the project rows in the Projects section of Chat and Code, or all active project rows in the Projects sidebar. The Projects filter menu searches and sorts project headings. Activating a project heading selects its details and materials in the Projects editor.
+The Projects sidebar and Chat sidebar share the Chat catalog model, conversation tree and profile collapse state. Chat, Code and Projects use the same list toolbar. Its expansion action controls the project rows in the Projects section of Chat and Code, or all active project rows in the Projects sidebar. The Projects filter menu sorts project headings. Activating a project heading selects its details and materials in the Projects editor.
 
 ### Catalog project ownership
 
@@ -171,7 +171,7 @@ Stale entries that match no current session are inert and may be compacted by th
 
 Chat and Code remember the sort field and direction separately in the profile. Manual row order is scoped to the sidebar mode, section, and sort selection. It applies to durable session rows and leaves nested chats in provider order. Unordered rows follow their default list order. Custom section order is scoped to the sidebar mode and preserves fixed sections.
 
-Filters compose across session type, status, archive/read state, and provider. The archived filter governs both archived sessions and archived nested chats; there is no per-session archive-visibility override. The agent host filter scopes to every provider the selected host entry covers, which is more than one when that entry groups several hosts and none while such a group is empty. The find widget matches session and section labels and bypasses presentation capping while a search is active.
+Filters compose across session type, status, archive/read state, and provider. The archived filter governs both archived sessions and archived nested chats; there is no per-session archive-visibility override. The agent host filter scopes to every provider the selected host entry covers, which is more than one when that entry groups several hosts and none while such a group is empty. The title bar’s Global Search matches linked pull request numbers against the Code session catalog.
 
 ## Drag and drop
 

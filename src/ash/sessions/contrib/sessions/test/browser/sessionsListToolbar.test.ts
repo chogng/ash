@@ -117,7 +117,6 @@ suite('Sessions list toolbar', () => {
 					const projectRow = list.locator('[data-project-id="search-project"]');
 					const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
 					const titleLabel = title.locator('.ash-sidebar-title-label');
-					const search = title.locator('[data-action-id="sessions.list.search"] button');
 					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
@@ -137,22 +136,13 @@ suite('Sessions list toolbar', () => {
 					await expect(toolbar.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
 					await expect(more.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 
-					await projectRow.hover();
-					const rowMore = projectRow.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
 					const titleStart = await titleLabel.evaluate(element => {
 						const range = element.ownerDocument.createRange();
 						range.selectNodeContents(element);
 						return range.getBoundingClientRect().left;
 					});
-					const [groupLabelBounds, titleBounds, searchBounds, rowMoreBounds] = await Promise.all([
-						heading.locator('.ash-sessions-list-section-label').boundingBox(),
-						title.boundingBox(),
-						search.boundingBox(),
-						rowMore.boundingBox(),
-					]);
+					const groupLabelBounds = await heading.locator('.ash-sessions-list-section-label').boundingBox();
 					expect(titleStart).toBeCloseTo(groupLabelBounds!.x, 0);
-					expect(searchBounds!.y + searchBounds!.height / 2).toBeCloseTo(titleBounds!.y + titleBounds!.height / 2, 0);
-					expect(searchBounds!.x + searchBounds!.width / 2).toBeCloseTo(rowMoreBounds!.x + rowMoreBounds!.width / 2, 0);
 
 					await toggle.click();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -202,37 +192,35 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
-				test('keeps title actions available when search finds no project', async () => {
+				test('opens Global Search from the sidebar shortcut and title bar', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[data-section="projects"]');
-					const heading = projects.getByRole('heading', { level: 3, name: projectsName, exact: true });
-					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 					const projectRow = list.locator('[data-project-id="search-project"]');
 					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
-					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
-					const searchName = chinese ? '在侧栏中搜索会话' : 'Search sessions in the sidebar';
-					const searchButton = page.locator('[data-part="sidebar"] .ash-pane-composite-title').getByRole('button', { name: searchName, exact: true });
-					const search = list.getByRole('searchbox', { name: searchName });
+					const titlebar = page.locator('.ash-sessions-titlebar');
+					const globalSearch = titlebar.getByRole('button', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
+					const sidebarTitle = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
+					const searchDialog = page.locator('.ash-sessions-search-dialog');
+					const globalSearchField = searchDialog.getByRole('combobox');
 
+					await expect(sidebarTitle.locator('[data-ash-icon-id="search"]')).toHaveCount(0);
+					await expect(globalSearch).toBeVisible();
 					await expect(projectRow).toBeVisible();
-					if (mode === 'code') await searchButton.click();
-					else await searchButton.press('Enter');
-					await expect(search).toBeFocused();
-					await search.fill('No matching project');
-					await expect(projectRow).toHaveCount(0);
-					await expect(heading).toBeVisible();
-					await expect(toggle).toHaveCount(0);
-					await expect(more).toBeVisible();
-					await search.press('Escape');
-					await expect(searchButton).toBeFocused();
-					await expect(projectRow).toBeVisible();
-
 					await create.press('ControlOrMeta+f');
-					await expect(search).toBeFocused();
-					await search.press('Escape');
+					await expect(globalSearchField).toBeFocused();
+					await expect(list.getByRole('searchbox')).toHaveCount(0);
+					await globalSearchField.press('Escape');
 					await expect(create).toBeFocused();
+					await expect(projectRow).toBeVisible();
+
+					await globalSearch.press('ControlOrMeta+f');
+					await expect(searchDialog).toHaveCount(0);
+					await globalSearch.press('Enter');
+					await expect(globalSearchField).toBeFocused();
+					await globalSearchField.press('Escape');
+					await expect(globalSearch).toBeFocused();
 				});
 
 				test('navigates the grouping menu and returns focus as its button moves to Recents', async () => {
@@ -262,7 +250,6 @@ suite('Sessions list toolbar', () => {
 					const names = [groupName, sortName, showName, resetName];
 					await expect(menuItems).toHaveCount(names.length);
 					for (const [index, name] of names.entries()) await expect(menuItems.nth(index)).toHaveAccessibleName(name);
-					await expect(filterMenu.getByRole('menuitem', { name: chinese ? '在侧栏中搜索会话' : 'Search sessions in the sidebar', exact: true })).toHaveCount(0);
 					const group = filterMenu.getByRole('menuitem', { name: groupName, exact: true });
 					const sort = filterMenu.getByRole('menuitem', { name: sortName, exact: true });
 					const groupValue = (await group.locator('.ash-icon-label-description').boundingBox())!;

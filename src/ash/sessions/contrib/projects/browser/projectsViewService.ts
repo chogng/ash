@@ -24,7 +24,6 @@ export interface ProjectsState {
 	readonly selectedId: string | undefined;
 	readonly conversationProjectId?: string;
 	readonly selected: Project | undefined;
-	readonly query: string;
 	readonly sortOrder: ProjectSortOrder;
 	readonly loading: boolean;
 	readonly busy: boolean;
@@ -34,7 +33,6 @@ export interface ProjectsState {
 /** Chat Projects navigation and view state; IProjectService owns the durable catalog. */
 export interface IProjectsViewService {
 	readonly state: IObservable<ProjectsState>;
-	setQuery(query: string): void;
 	setSortOrder(sortOrder: ProjectSortOrder): void;
 	openProject(id: string): Promise<void>;
 	openConversationProject(id: string): void;
@@ -57,7 +55,7 @@ export interface IProjectsViewService {
 export const IProjectsViewService = createServiceIdentifier<IProjectsViewService>('projectsService');
 
 export class ProjectsViewService extends Disposable implements IProjectsViewService {
-	private readonly browsing = observableValue<ProjectsState>(this, { projects: [], selectedId: undefined, selected: undefined, query: '', sortOrder: 'updated', loading: false, busy: false, message: undefined });
+	private readonly browsing = observableValue<ProjectsState>(this, { projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', loading: false, busy: false, message: undefined });
 	public readonly state: IObservable<ProjectsState> = this.browsing;
 	private loadSequence = 0;
 	private reloadRequested = false;
@@ -81,7 +79,6 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 		const stored = this.storage.get(sortOrderStorageKey, StorageScope.PROFILE);
 		return stored === 'created' || stored === 'name' ? stored : 'updated';
 	}
-	public setQuery(query: string): void { this.patch({ query }); }
 	public setSortOrder(sortOrder: ProjectSortOrder): void {
 		this.storage.store(sortOrderStorageKey, sortOrder, StorageScope.PROFILE, StorageTarget.USER);
 	}
@@ -204,8 +201,7 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 
 	public getProjects(): readonly ProjectSummary[] {
 		const state = this.state.get();
-		const filter = state.query.trim().toLocaleLowerCase();
-		return state.projects.filter(project => !project.archived && project.name.toLocaleLowerCase().includes(filter))
+		return state.projects.filter(project => !project.archived)
 			.sort((left, right) => this.compareProjectOrder(left, right));
 	}
 

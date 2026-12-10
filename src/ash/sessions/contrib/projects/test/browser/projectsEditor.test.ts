@@ -633,7 +633,7 @@ suite('Projects toolbar', () => {
 			await expect(more).toBeFocused();
 		});
 
-		test(`uses the shared toolbar for sorting, searching and creating projects (${locale})`, async () => {
+		test(`uses the shared toolbar for sorting and creating projects and finds projects through Global Search (${locale})`, async () => {
 			const { page } = browser;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?search&locale=${locale}`);
@@ -643,8 +643,7 @@ suite('Projects toolbar', () => {
 			const toolbar = sidebar.locator('.ash-pane-composite-title').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 			const filter = toolbar.getByRole('button', { name: chinese ? '筛选项目' : 'Filter projects', exact: true });
 			const create = toolbar.getByRole('button', { name: chinese ? '创建项目' : 'Create project', exact: true });
-			const searchButton = toolbar.getByRole('button', { name: chinese ? '搜索项目' : 'Search projects', exact: true });
-			const search = sidebar.getByRole('searchbox', { name: chinese ? '搜索项目' : 'Search projects' });
+			const globalSearch = page.locator('.ash-sessions-titlebar').getByRole('button', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
 			const row = sidebar.getByRole('button', { name: 'Search project fixture', exact: true });
 			const sort = page.getByRole('menuitem', { name: chinese ? /^排序方式 / : /^Sort By / });
 			const menu = page.locator('.ash-sessions-list-menu');
@@ -657,8 +656,9 @@ suite('Projects toolbar', () => {
 			await page.keyboard.press('Escape');
 			await expect(dialog).toHaveCount(0);
 
-			await expect(toolbar.getByRole('button')).toHaveCount(3);
-			await expect(toolbar.getByRole('button').first()).toHaveAccessibleName(chinese ? '搜索项目' : 'Search projects');
+			await expect(toolbar.getByRole('button')).toHaveCount(2);
+			await expect(toolbar.locator('[data-ash-icon-id="search"]')).toHaveCount(0);
+			await expect(globalSearch).toBeVisible();
 			const filterIcon = filter.locator('[data-ash-icon-id="list-filter"]');
 			await expect(filterIcon).toBeVisible();
 			await expect(filterIcon).toHaveCSS('font-size', '18px');
@@ -674,22 +674,16 @@ suite('Projects toolbar', () => {
 			await filter.press('Enter');
 			await expect(sort).toHaveAccessibleName(chinese ? '排序方式 按名称' : 'Sort By Alphabetical');
 			await page.keyboard.press('Escape');
-			await searchButton.press('Enter');
-			await expect(search).toBeFocused();
-			await search.fill('No matching project');
-			await expect(row).toHaveCount(0);
-			await expect(sidebar.getByRole('status')).toHaveText(chinese ? '没有匹配的项目' : 'No matching projects');
-			await search.press('Escape');
-			await expect(search).toHaveCount(0);
-			await expect(searchButton).toBeFocused();
+			await filter.press('ControlOrMeta+f');
+			await expect(sidebar.getByRole('searchbox')).toHaveCount(0);
+			const searchDialog = page.locator('.ash-sessions-search-dialog');
+			const query = searchDialog.getByRole('combobox');
+			await expect(query).toBeFocused();
+			await query.fill('Search project fixture');
+			await expect(searchDialog.getByRole('option', { name: /Search project fixture/ })).toBeVisible();
+			await query.press('Escape');
+			await expect(filter).toBeFocused();
 			await expect(row).toBeVisible();
-			await row.focus();
-			await page.keyboard.press('ControlOrMeta+f');
-			await expect(search).toBeFocused();
-			await search.fill('No matching project');
-			await expect(row).toHaveCount(0);
-			await search.press('Escape');
-			await expect(row).toBeFocused();
 
 			await filter.focus();
 			await page.keyboard.press('ArrowRight');
@@ -708,7 +702,7 @@ suite('Projects toolbar', () => {
 			await expect(create).toBeFocused();
 			await filter.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
-				chinese ? /使用「搜索项目」按名称筛选列表/ : /Use Search projects to filter the list by name/,
+				chinese ? /使用标题栏中的「全局搜索」按名称查找项目/ : /Use Global Search in the title bar to find projects by name/,
 			);
 			await page.keyboard.press('Escape');
 			await expect(filter).toBeFocused();

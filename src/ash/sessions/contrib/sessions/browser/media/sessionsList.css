@@ -19,23 +19,6 @@
 	padding-inline-start: var(--ash-spacing-size120);
 }
 
-.ash-sessions-list-search {
-	min-width: 0;
-	min-height: var(--ash-spacing-size320);
-	margin-inline: var(--ash-sessions-sidebar-row-inset);
-	padding-inline: var(--ash-spacing-size120);
-	border: 1px solid var(--ash-input-border, transparent);
-	border-radius: var(--ash-cornerRadius-medium);
-	background: var(--ash-input-background);
-	color: var(--ash-input-foreground);
-	font: inherit;
-}
-
-.ash-sessions-list-search:focus-visible {
-	outline: 1px solid var(--ash-focusBorder);
-	outline-offset: -1px;
-}
-
 .ash-sessions-list-items.ash-list-scrollable {
 	flex: 1 1 auto;
 }

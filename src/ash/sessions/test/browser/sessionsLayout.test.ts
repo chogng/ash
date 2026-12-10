@@ -656,7 +656,11 @@ suite('sessions browser component', () => {
 		await expect(generalList).toHaveCount(1);
 		await expect(generalList.getByRole('listitem').filter({ hasText: chinese ? '切换终端' : 'Toggle terminal' })).toBeVisible();
 		await expect(generalList.getByRole('listitem').filter({ hasText: chinese ? '移动焦点所在的 Code 工具窗格' : 'Move a focused Code tool pane' })).toBeVisible();
-		for (const [title, key] of [[chinese ? '搜索会话文件' : 'Search Session Files', 'P'], [chinese ? '新建文件' : 'New File', 'N']] as const) {
+		for (const [title, key] of [
+			[chinese ? '搜索会话文件' : 'Search Session Files', 'P'],
+			[chinese ? '新建文件' : 'New File', 'N'],
+			[chinese ? '全局搜索' : 'Global Search', 'F'],
+		] as const) {
 			const fileShortcut = generalList.getByRole('listitem').filter({ hasText: title });
 			await expect(fileShortcut).toHaveCount(1);
 			await expect(fileShortcut.getByRole('img', { name: new RegExp(String.raw`\b${key}\b`, 'i') })).toHaveCount(1);
@@ -697,7 +701,6 @@ suite('sessions browser component', () => {
 		const picker = shortcuts.getByRole('listitem').filter({ hasText: chinese ? '聚焦项目选择器' : 'Focus Project Picker' });
 		await expect(picker.locator('kbd')).toHaveCount(4);
 		for (const [heading, command, keyCount] of chinese ? [
-			['会话', '在侧栏中搜索会话', 2],
 			['Code 终端', '切换终端', 2],
 			['设计画布', '切换到钢笔工具', 1],
 			['设计图层', '移动选中的图层 10 像素', 8],
@@ -705,7 +708,6 @@ suite('sessions browser component', () => {
 			['设计文本编辑', '结束文本编辑', 3],
 			['设计原型预览', '按页滚动原型预览', 2],
 		] as const : [
-			['Conversations', 'Search sessions in the sidebar', 2],
 			['Terminal in Code', 'Toggle terminal', 2],
 			['Design Canvas', 'Switch to the pen tool', 1],
 			['Design Layers', 'Move selected layers by ten pixels', 8],
@@ -2174,9 +2176,6 @@ suite('sessions browser component', () => {
 		const toolbar = page.getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 		const create = toolbar.getByRole('button', { name: chinese ? '创建项目' : 'Create project', exact: true });
 		const filter = toolbar.getByRole('button', { name: chinese ? '筛选项目' : 'Filter projects', exact: true });
-		await filter.press('ControlOrMeta+f');
-		const input = page.locator('.ash-projects-view').getByRole('searchbox');
-		await input.fill('No matching synthetic project');
 		await create.evaluate(element => {
 			const reference = element.cloneNode(true) as HTMLButtonElement;
 			reference.id = 'outside-sessions-button';
@@ -2202,7 +2201,6 @@ suite('sessions browser component', () => {
 			}
 			await page.setViewportSize({ width: 640, height: 720 });
 			await expect(create).toBeInViewport();
-			await expect(input).toBeInViewport();
 			await expect(page.locator('.ash-projects-empty h2')).toHaveText(chinese ? '未选择项目' : 'No project selected');
 			await create.press('Enter');
 			await expect(page.locator('.ash-projects-dialog')).toBeVisible();

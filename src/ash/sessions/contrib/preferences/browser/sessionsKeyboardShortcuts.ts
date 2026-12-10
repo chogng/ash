@@ -8,7 +8,7 @@ import { ContextKeyExpr, type Context, type ContextKeyValue } from '../../../../
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { GOTO_NEXT_CHANGE, GOTO_PREVIOUS_CHANGE } from '../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { ActiveEditorContext, IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import { EmptyFileEditorFocusedContext, SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { EmptyFileEditorFocusedContext, SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { DIFF_EDITOR_ID } from '../../../../workbench/common/editor/diffEditorInput.js';
 import { BrowserViewEditorId } from '../../../../workbench/contrib/browserView/common/browserView.js';
@@ -96,7 +96,8 @@ const canvasKey = 'sessionsDesignCanvasActive';
 const layersKey = 'sessionsDesignLayersFocused';
 const artifactCanvasTextKey = 'sessionsDesignTextEditing';
 const pickersKey = NewSessionPickersAvailableContext.key;
-const agentKeys = new Set([windowKey, canvasKey, layersKey, artifactCanvasTextKey, SessionsCodeEditorContext.key, pickersKey]);
+const sidebarFocusKey = SessionsSidebarFocusContext.key;
+const agentKeys = new Set([windowKey, sidebarFocusKey, canvasKey, layersKey, artifactCanvasTextKey, SessionsCodeEditorContext.key, pickersKey]);
 
 // Resolve the bindings as if the feature owned focus, so shortcuts for hidden
 // panes and inactive editing modes are still discoverable from this modal.
@@ -107,6 +108,7 @@ const scopes: readonly Scope[] = [
 	{ group: 'designCanvas', keys: [canvasKey], values: { [canvasKey]: true } },
 	{ group: 'artifactCanvasText', keys: [artifactCanvasTextKey], values: { [artifactCanvasTextKey]: true } },
 	{ group: 'conversations', keys: [SessionsEditorToolContext.key], values: {} },
+	{ group: 'navigation', keys: [sidebarFocusKey], values: { [sidebarFocusKey]: true } },
 	{ group: 'navigation', keys: [windowKey], values: {} },
 ];
 
@@ -157,7 +159,7 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 
 	const commands = CommandsRegistry.getCommands();
 	const inactive: Readonly<Record<string, ContextKeyValue>> = {
-		[pickersKey]: false, [SessionsCodeEditorContext.key]: false, [canvasKey]: false, [layersKey]: false,
+		[pickersKey]: false, [sidebarFocusKey]: false, [SessionsCodeEditorContext.key]: false, [canvasKey]: false, [layersKey]: false,
 		[artifactCanvasTextKey]: false, [SessionsEditorToolContext.key]: undefined,
 	};
 	const windowContexts = scopes.map(scope => ({
@@ -234,7 +236,6 @@ function vectorKey(key: string, modifiers: KeybindingModifiers): KeybindingChord
 /** Feature operations handled by their widgets, outside the command keybinding registry. */
 function widgetShortcuts(): readonly (readonly [ShortcutGroupId, string, readonly KeybindingChord[]])[] {
 	return [
-		['conversations', localize({ bundle: 'ash.sessions', key: 'sessions.list.inlineSearch' }, 'Search sessions in the sidebar'), keys(['f'], primary)],
 		['conversations', localize('sessions.shortcuts.cancelDictation', 'Cancel active chat dictation'), keys(['Escape'])],
 		['navigation', localize('sessions.shortcuts.moveToolPane', 'Move a focused Code tool pane'), keys(arrows, altShift)],
 		['designCanvas', localize('sessions.shortcuts.addFrame', 'Add a frame'), keys([artifactCanvasShortcutKeys.addFrame])],
