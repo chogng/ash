@@ -41,6 +41,7 @@ export namespace ChatContextKeys {
 	export const responseIsReadingAloud = new RawContextKey<boolean>('chatResponseIsReadingAloud', false);
 	export const inputCursorAtTop = new RawContextKey<boolean>('chatCursorAtTop', false);
 	export const inChatInput = new RawContextKey<boolean>('inChatInput', false);
+	export const agentPickerHidden = new RawContextKey<boolean>('chatAgentPickerHidden', false);
 	/** The selected composer accepts replies without local task controls. */
 	export const replyOnlyInput = new RawContextKey<boolean>('chatReplyOnlyInput', false);
 	export const replySideChatInput = new RawContextKey<boolean>('chatReplySideChatInput', false);

@@ -341,6 +341,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly inputToolbar: WorkbenchToolBar | undefined;
 	private readonly executeMenu: IMenu;
 	private readonly executeContext: IContextKeyService;
+	private readonly agentPickerHidden: IContextKey<boolean>;
 	private readonly executeInstantiation: IInstantiationService;
 	private readonly queueContextKeys: { hasText: IContextKey<boolean>; startsTaskCommand: IContextKey<boolean>; running: IContextKey<boolean>; blocked: IContextKey<boolean>; progress: IContextKey<boolean>; };
 	private readonly attachmentToolbar: WorkbenchToolBar | undefined;
@@ -461,6 +462,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.voiceOnboardingContainer = h(ownerDocument, 'div', { className: `ash-chat-input-notice-slot ${chatInputStackSlotClass}` });
 		this.element.append(this.voiceOnboardingContainer);
 		const context = this._register(contextKeys.createScoped(this.element));
+		this.agentPickerHidden = ChatContextKeys.agentPickerHidden.bindTo(context);
+		this.agentPickerHidden.set(options.agentPicker === 'hidden');
 		ChatContextKeys.replyOnlyInput.bindTo(context).set(this.replyOnly);
 		ChatContextKeys.replySideChatInput.bindTo(context).set(this.replyOnly && options.replySideChat === true);
 		this.executeContext = context;
@@ -1908,7 +1911,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			agentName: this.state.agentName,
 			canSelectAgent: this.state.canSelectAgent,
 		};
+		const agentPickerHidden = this.options.agentPicker === 'hidden';
 		if (
+			agentPickerHidden === this.agentPickerHidden.get() &&
 			state.voiceAvailable === this.toolbarState.voiceAvailable &&
 			state.voiceActive === this.toolbarState.voiceActive &&
 			state.voiceConnecting === this.toolbarState.voiceConnecting &&
@@ -1936,6 +1941,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.toolbarState = state;
 		this.updatePlaceholder();
 		this.executeContext.bufferChangeEvents(() => {
+			this.agentPickerHidden.set(agentPickerHidden);
 			this.queueContextKeys.hasText.set(state.hasInput && state.inputKind === 'message');
 			this.queueContextKeys.running.set(state.canInterrupt);
 			this.queueContextKeys.blocked.set(!state.canSubmit);

@@ -120,6 +120,7 @@ export class AgentSessionsWelcomePage extends EditorPane {
 				openFolderCommand: 'workbench.action.files.openFolder',
 			} : undefined;
 			this.mount.value = view.createEmbeddedChat(this.chatHost, 'ash-agent-sessions-welcome-title', {
+				agentPicker: 'hidden',
 				workspacePickerDelegate: delegate,
 				submitHandler: async (query, contexts, submissionSignal) => {
 					const target = this.selectedWorkspace;

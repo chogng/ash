@@ -88,7 +88,7 @@ export class OpenAgentPickerAction extends Action2 {
 			id: OpenAgentPickerAction.ID,
 			title: localize2('chat.execute.agentPicker', 'Chat: Open Agent Picker'),
 			f1: true,
-			precondition: ContextKeyExpr.and(taskInputEnabled, ContextKeyExpr.not(IsSessionsWindowContext.key)),
+			precondition: ContextKeyExpr.and(taskInputEnabled, ContextKeyExpr.not(IsSessionsWindowContext.key), ChatContextKeys.agentPickerHidden.isEqualTo(false)),
 			keybinding: {
 				primary: Keybinding.single(physicalKey('Period', { primaryKey: true })), weight: KeybindingWeight.WorkbenchContrib, when: ChatContextKeys.inChatInput.isEqualTo(true),
 			}

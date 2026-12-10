@@ -369,6 +369,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		this.embeddedOptions.set(draft.untitledSessionId, {
 			showWelcome: false,
 			defaultTaskCommand: options.defaultTaskCommand,
+			get agentPicker() { return disposed ? undefined : options.agentPicker; },
 			get workspacePickerDelegate() { return disposed ? undefined : options.workspacePickerDelegate; },
 			submitHandler: (query, contexts, signal) => disposed || !options.submitHandler ? Promise.resolve(false) : options.submitHandler(query, contexts, signal),
 		});
@@ -455,6 +456,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				(resource: URI) => readMarkdownImageResource(this.fileService, resource),
 				undefined, {
 				...options, virtualizeHistoryFrom: options?.virtualizeHistoryFrom ?? chatHistoryVirtualizeFrom, configureModelInMenu: true, openTurnChanges,
+				get agentPicker() { return options?.agentPicker; },
 				changes: {
 					refreshConversation: () => conversation.refreshChanges(),
 					readWorkspace: () => readWorkspaceChanges(this.commandService),

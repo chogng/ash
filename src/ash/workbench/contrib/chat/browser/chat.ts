@@ -1,5 +1,5 @@
 import type { ChatResponseFileChangesPresentation } from './chatResponseFileChangesService.js';
-import type { IChatInputPart } from './widget/input/chatInputPart.js';
+import type { ChatInputPartOptions, IChatInputPart } from './widget/input/chatInputPart.js';
 import type { ChatInputDelegate } from './widget/input/chatInput.js';
 import type { ChatRequestQueueKind, QueuedMessage } from '../../../services/chat/common/chatService.js';
 import type { IView } from '../../../common/views.js';
@@ -197,6 +197,7 @@ export interface IChatWidgetViewOptions {
 	/** Retained with the transcript even when its window switches workspaces. */
 	readonly messageActionSurface?: 'chat' | 'code';
 	readonly codeBlockPresentation?: 'card';
+	readonly agentPicker?: ChatInputPartOptions['agentPicker'];
 	readonly workspacePickerDelegate?: IWorkspacePickerDelegate;
 	/** Embedded chat can set a default slash command for plain input. */
 	readonly defaultTaskCommand?: 'ask';
