@@ -106,7 +106,11 @@ suite('Sessions native titlebar layout', () => {
 		const bounds = (await button.boundingBox())!;
 		expect(bounds.width).toBe(28);
 		expect(bounds.height).toBe(28);
-		const glyph = (await button.locator('.ash-icon:visible').boundingBox())!;
+		const icon = button.locator('.ash-icon:visible');
+		await expect(icon).toHaveCSS('font-family', '"Ash UI Variable"');
+		await expect(icon).toHaveCSS('font-size', '16px');
+		await expect(icon).toHaveCSS('font-weight', '550');
+		const glyph = (await icon.boundingBox())!;
 		expect(glyph.x + glyph.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);
 		expect(glyph.y + glyph.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
 	}
@@ -139,7 +143,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(toggle).toHaveCSS('border-radius', '8px');
 		const chatBounds = (await toggle.boundingBox())!;
 		const windowBar = (await titlebar.boundingBox())!;
-		expect(windowBar.x + windowBar.width - chatBounds.x - chatBounds.width).toBe(8);
+		expect(windowBar.x + windowBar.width - chatBounds.x - chatBounds.width).toBe(6);
 		await expect(editor).toBeHidden();
 		await expect(maximize).toHaveCount(0);
 		await toggle.press('Enter');

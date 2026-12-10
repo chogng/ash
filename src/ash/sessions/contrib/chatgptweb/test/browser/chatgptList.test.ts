@@ -1678,6 +1678,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await page.mouse.move(0, 0);
 			await expect(projectIcon).toBeVisible();
 			await expect(projectIcon).toHaveAttribute('data-ash-icon-id', 'projects');
+			await expect(projectIcon).toHaveCSS('font-weight', '550');
 			await expect(chevron).toBeHidden();
 			const labelStart = (await projectLabel.boundingBox())!.x;
 			const slotBounds = (await iconSlot.boundingBox())!;
@@ -1688,6 +1689,8 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const restingBounds = await toggle.boundingBox();
 			await toggle.hover();
 			await expect(chevron).toBeVisible();
+			await expect(chevron).toHaveAttribute('data-ash-icon-id', 'chevron-right-compact');
+			await expect(chevron).toHaveCSS('font-size', '12px');
 			await expect(projectIcon).toBeHidden();
 			expect(await toggle.boundingBox()).toEqual(restingBounds);
 			const recentChat = sidebar.getByRole('button', { name: 'Synthetic conversation', exact: true });
@@ -1701,6 +1704,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await toggle.getByText('Research', { exact: true }).click();
 			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 			await expect(projectIcon).toHaveAttribute('data-ash-icon-id', 'projects-filled');
+			await expect(chevron).toHaveAttribute('data-ash-icon-id', 'chevron-down-compact');
 			const children = sidebar.locator('[data-parent-project="project:g-p-one"] > .ash-chat-navigation-item');
 			await expect(children).toHaveText(firstPageTitles);
 			expect(cursors).toEqual([null]);

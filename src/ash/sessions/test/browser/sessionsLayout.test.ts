@@ -1528,6 +1528,11 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const navigation = page.locator('.ash-sessions-activity-content').getByRole('button').first();
+		await navigation.press('Alt+F1');
+		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/在当前窗口内切换聊天 \/ Agents 和 Code 界面/u);
+		await page.keyboard.press('Escape');
+		await expect(navigation).toBeFocused();
 		const accounts = page.getByRole('button', { name: '账户', exact: true });
 		const dock = page.getByRole('menuitem', { name: '侧边导航坞', exact: true });
 		const positions = page.getByRole('menuitemradio');

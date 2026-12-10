@@ -1,5 +1,9 @@
 {
-  "strokeWidth": 1,
+  "strokeWidth": 1.25,
+  "strokeWidths": {
+    "github-alt": 1,
+    "openai": 1
+  },
   "outlinedFills": {
     "ask": [2],
     "bell": [1],
@@ -15,6 +19,7 @@
     "chat-2": [0],
     "chat-3": [0, 1],
     "chat-3-filled": [0],
+    "chat-session": [0],
     "circle": [0],
     "cloud": [0],
     "collab": [0, 1],
@@ -52,6 +57,7 @@
     "open-preview": [2],
     "paste": [1],
     "pdf": [4],
+    "preserve-case": [0],
     "refresh": [0],
     "search": [1],
     "strikethrough": [1],

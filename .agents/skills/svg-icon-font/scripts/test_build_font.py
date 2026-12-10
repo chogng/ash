@@ -282,7 +282,7 @@ class SvgFontTests(unittest.TestCase):
 
     def test_sessions_preserves_the_visible_width_of_an_inside_masked_stroke(self):
         source = self.svg('<mask id="edge" fill="white"><path d="M2 2H14V14H2Z"/></mask><path fill="none" stroke="#000" stroke-width="2" mask="url(#edge)" d="M2 2H14V14H2Z"/>', "inset")
-        report = self.sessions(source, {"insetStrokes": {"inset": [0]}})
+        report = self.sessions(source, {"strokeWidth": 1, "strokeWidths": {"inset": 1.25}, "insetStrokes": {"inset": [0]}})
         self.assertAlmostEqual(self.glyph_area(report, "inset"), 12 ** 2 - 9.5 ** 2)
 
     def test_sessions_rejects_stale_shape_classification(self):

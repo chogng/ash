@@ -231,7 +231,7 @@ export class SessionListSection extends Disposable {
 	}
 
 	private renderIcon(): void {
-		const chevron = this.collapsed ? Lxicon.chevronRight : Lxicon.chevronDown;
+		const chevron = this.collapsed ? Lxicon.chevronRightCompact : Lxicon.chevronDownCompact;
 		let icon = chevron;
 		if (this.kind === 'project' && this.mode === 'chat') {
 			icon = this.collapsed ? Lxicon.projects : Lxicon.projectsFilled;
@@ -244,9 +244,9 @@ export class SessionListSection extends Disposable {
 		if (glyphs[0]?.getAttribute('data-ash-icon-id') !== icon.id
 			|| glyphs[1]?.getAttribute('data-ash-icon-id') !== (showChevron ? chevron.id : undefined)) {
 			for (const glyph of glyphs) glyph.remove();
-			appendIcon(icon, this.icon);
+			appendIcon(icon, this.icon).classList.toggle('ash-sessions-list-chevron', icon === chevron);
 			if (showChevron) {
-				appendIcon(chevron, this.icon).classList.add('ash-sessions-list-project-chevron');
+				appendIcon(chevron, this.icon).classList.add('ash-sessions-list-chevron', 'ash-sessions-list-project-chevron');
 			}
 		}
 	}

@@ -23,9 +23,9 @@ DEFINITIONS = {"defs", "mask", "clipPath"}
 
 def prepare_svg(path, profile):
     root = ET.fromstring(path.read_text())
-    width = profile["strokeWidth"]
+    width = profile.get("strokeWidths", {}).get(path.stem, profile["strokeWidth"])
     if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
-        raise ValueError("Sessions strokeWidth must be a finite positive number")
+        raise ValueError(f"{path}: Sessions stroke width must be a finite positive number")
     viewbox = [float(value) for value in root.attrib["viewBox"].replace(",", " ").split()]
     scale = max(viewbox[2:]) / 16
     outlined = set(profile.get("outlinedFills", {}).get(path.stem, []))
@@ -98,7 +98,7 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
     _, sources = read_manifest(manifest)
     profile = json.loads(profile_path.read_text())
     known = {name for name, _, _ in sources}
-    for field in ("outlinedFills", "outlineShapes", "omitShapes", "insetStrokes", "sourceWidths"):
+    for field in ("outlinedFills", "outlineShapes", "omitShapes", "insetStrokes", "sourceWidths", "strokeWidths"):
         if set(profile.get(field, {})) - known:
             raise ValueError(f"Unknown Sessions glyphs in {field}")
     prepared = out / "sources"

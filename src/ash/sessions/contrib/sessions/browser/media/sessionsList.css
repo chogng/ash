@@ -400,6 +400,11 @@
 	font-size: inherit;
 }
 
+.ash-sessions-list-section-icon > .ash-sessions-list-chevron {
+	margin-inline: auto;
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
 .ash-sessions-list-section-icon.ash-sessions-list-project-icon {
 	display: inline-grid;
 	place-items: center;

@@ -38,7 +38,8 @@
 	--ash-action-widget-filter-divider-content: "";
 	--ash-action-widget-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-icon-font-family: "Ash UI Variable";
-	--ash-icon-font-weight: 400;
+	/* Match the Sessions font's 1.25px fixed outlines at 16px. */
+	--ash-icon-font-weight: 550;
 	--snapshot-presentation: neutral;
 }
 
