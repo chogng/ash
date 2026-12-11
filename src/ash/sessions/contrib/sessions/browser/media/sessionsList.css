@@ -57,7 +57,6 @@
 	--ash-list-row-inset-start: var(--ash-sessions-sidebar-row-inset);
 	--ash-list-row-inset-end: var(--ash-sessions-sidebar-row-inset);
 	--ash-list-row-padding-end: 0px;
-	--ash-list-row-radius: var(--ash-cornerRadius-medium);
 	/* Section actions and Code conversation rows reserve their own track space. */
 	--ash-list-row-scrollbar-overlap: 0px;
 }
@@ -144,7 +143,6 @@
 }
 
 .ash-sessions-list-label,
-.ash-sessions-list-section-label,
 .ash-sessions-list-title-viewport {
 	min-width: 0;
 	overflow: hidden;
@@ -274,18 +272,6 @@
 	}
 }
 
-.ash-sessions-list-section,
-.ash-sessions-list-subgroup {
-	min-width: 0;
-	flex: 0 0 auto;
-}
-
-.ash-sessions-list-section > h3,
-.ash-sessions-list-subgroup > .ash-sessions-list-section-heading {
-	margin: 0;
-	font: inherit;
-}
-
 :is(
 	.ash-sessions-list-section-with-actions,
 	.ash-sessions-list-project-row.ash-sessions-list-subgroup
@@ -330,42 +316,6 @@
 		opacity: 1;
 		pointer-events: auto;
 	}
-
-	.ash-sessions-list-tree
-		.ash-tree-row:not(:hover)
-		.ash-sessions-list-section {
-		&:not(:focus-within) .ash-sessions-list-section-toggle,
-		.ash-sessions-list-section-toggle:focus:not(:focus-visible) {
-			> .ash-sessions-list-section-label
-				+ .ash-sessions-list-section-icon {
-				visibility: hidden;
-			}
-		}
-	}
-}
-
-.ash-sessions-list-section-toggle,
-.ash-sessions-list-section > .ash-sessions-list-section-static,
-.ash-sessions-list-subgroup > .ash-sessions-list-section-static {
-	box-sizing: border-box;
-	display: flex;
-	align-items: center;
-	gap: var(--ash-spacing-size80);
-	width: 100%;
-	min-width: 0;
-	min-height: var(--ash-sessions-sidebar-row-height);
-	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
-	border: 0;
-	border-radius: var(--ash-cornerRadius-medium);
-	background: transparent;
-	color: var(--ash-description-foreground);
-	font: inherit;
-	font-size: var(--ash-fontSize-label1);
-	text-align: start;
-}
-
-.ash-sessions-list-section-toggle {
-	cursor: pointer;
 }
 
 .ash-sessions-list-section-with-actions > .ash-sessions-list-section-static,
@@ -381,11 +331,6 @@
 .ash-sessions-list-subgroup > .ash-sessions-list-section-static {
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-body1);
-}
-
-.ash-sessions-list-section-toggle:focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
 }
 
 .ash-sessions-list-section-icon,

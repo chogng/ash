@@ -54,7 +54,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import type { ProjectMemoryTarget } from '../../../projects/browser/projectMemoryDialog.js';
 import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
 import { IProjectsViewService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsViewService.js';
-import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
+import { SidebarTree } from '../../../../browser/parts/sidebar/sidebarTree.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -285,12 +285,7 @@ export class SessionsList extends DomWidget {
 			}
 			this.catalogViewport = this.list.querySelector(':scope > .ash-scrollbar-viewport');
 		}
-		if (mode === 'code' || contributed) {
-			this._register(this.tree.onDidChangeSelection(({ browserEvent }) => {
-				// The content shown in the main area owns selection. Tree input can still move focus.
-				if (browserEvent) this.syncTreeSelection();
-			}));
-		}
+		if (mode === 'code' || contributed) this.tree.setCurrent(undefined);
 		this._register(this.tree.onDidChangeCollapseState(({ element, node, collapsed }) => {
 			const fork = this.catalogForks.get(element);
 			if (fork) {
@@ -1802,7 +1797,7 @@ export class SessionsList extends DomWidget {
 
 	private syncTreeSelection(): void {
 		const current = this.catalog ? this.tree.getVisibleElements().find(element => element.classList.contains('selected')) : this.selectedNativeRow?.domNode;
-		this.tree.setSelection(current ? [SessionsListTree.id(current)] : []);
+		this.tree.setCurrent(current ? SessionsListTree.id(current) : undefined);
 	}
 
 }
@@ -2145,7 +2140,7 @@ class SessionListRowRenderer extends Disposable {
 }
 
 /** Shared tree renderer for the retained controls supplied by each session sidebar. */
-class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
+class SessionsListTree extends SidebarTree<HTMLElement> {
 	private readonly dragAndDrop: SessionsListDragAndDrop | undefined;
 	private readonly rowMetadata = new WeakMap<HTMLElement, { readonly label: string; readonly draggable: boolean; }>();
 
@@ -2157,31 +2152,24 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 		super(container, {
 			configurationService,
 			ariaLabel: title,
-			styles: options.highlightRows ? {
-				...defaultListStyles,
-				listHoverBackground: 'var(--ash-sessions-sidebar-hover-background)',
-				listActiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
-				listInactiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
-				listActiveSelectionForeground: 'var(--ash-foreground)',
-			} : {
-				...defaultListStyles,
-				listHoverBackground: 'transparent',
-				listActiveSelectionBackground: 'transparent',
-				listInactiveSelectionBackground: 'transparent',
-			},
+			...(options.highlightRows ? {} : {
+				styles: {
+					...defaultListStyles,
+					listHoverBackground: 'transparent',
+					listActiveSelectionBackground: 'transparent',
+					listInactiveSelectionBackground: 'transparent',
+				}
+			}),
+			getId: SessionsListTree.id,
+			getLabel: SessionsListTree.getRowLabel,
 			accessibilityProvider: {
 				getAriaLabel: SessionsListTree.getRowLabel,
 				isDisabled: element => element.classList.contains('ash-sessions-list-project-empty') || undefined,
 			},
+			keyboardNavigationLabelProvider: undefined,
 			scrolling: options.scrolling,
 			dnd,
-			expandOnDoubleClick: false,
-			indent: 0,
-			defaultIndent: 0,
-			indentGuides: 'none',
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
-			modelOptions: { identityProvider: { getId: SessionsListTree.id } },
-			reuseRows: true,
 			renderElement: element => element,
 			rowClassName: element => collapseRenderers.get(element)?.rowClassName,
 			renderTwistie: (element, state) => {

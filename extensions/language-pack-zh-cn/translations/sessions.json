@@ -901,7 +901,7 @@
     "customize.connections": "连接",
     "customize.connectionFromPlugin": "来自 {0}",
     "customize.standaloneMcp": "独立 MCP 服务器 · {0}",
-    "customize.navigationHelp": "使用上下方向键、Home 或 End 在自定义侧栏中移动。按右方向键展开分组，按左方向键收起分组。按 Enter 打开分类，或在主区显示已安装条目的详情。",
+    "customize.navigationHelp": "使用上下方向键、Home 或 End 在自定义侧栏中移动。在分类上按 Enter 打开分类，并展开或收起其分组（如有）。按右方向键展开分组，按左方向键收起分组。选中已安装的条目后，按 Enter 在主区查看详情。",
     "customize.skillsTitle": "让 Ash 学会新的工作方法",
     "customize.connectorsTitle": "将你的工具带入对话",
     "customize.pluginsTitle": "打造属于你的 Ash",

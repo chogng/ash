@@ -19,6 +19,7 @@ import type { IHoverService } from '../../../../platform/hover/browser/hoverServ
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import { projectFolders, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { SidebarGroup } from '../../../browser/parts/sidebar/sidebarGroup.js';
 import { Menus } from '../../../browser/menus.js';
 import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../../projects/browser/projectsActions.js';
 import { SessionListPreview } from '../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
@@ -36,7 +37,7 @@ export class SessionListSection extends Disposable {
 	readonly domNode: HTMLElement;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview | undefined;
-	private readonly heading: HTMLElement;
+	private readonly group: SidebarGroup;
 	private readonly label: SessionListTitle;
 	private readonly icon: HTMLElement;
 	private readonly appearanceIcon: HTMLElement;
@@ -61,19 +62,19 @@ export class SessionListSection extends Disposable {
 		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService instantiation: IInstantiationService,
 		@ILabelService private readonly labels: ILabelService) {
 		super();
-		this.domNode = h(document, 'section', { className: this.subgroup ? 'ash-sessions-list-subgroup' : 'ash-sessions-list-section' });
+		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label ash-sidebar-tree-label', kind === 'project' ? 'fade' : 'static'));
+		this.group = new SidebarGroup(document, this.label.element, this.subgroup ? 'leading' : 'trailing', toggle ? 'h3' : 'div');
+		this.domNode = this.group.element;
+		this.domNode.classList.add(this.subgroup ? 'ash-sessions-list-subgroup' : 'ash-sessions-list-section');
 		this.domNode.dataset.section = key;
-		this.heading = h(document, toggle ? 'h3' : 'div', { className: 'ash-sessions-list-section-heading' });
-		this.button = h(document, 'button', { className: 'ash-sessions-list-section-toggle' });
-		this.button.type = 'button';
+		this.group.heading.classList.add('ash-sessions-list-section-heading');
+		this.button = this.group.button;
+		this.button.classList.add('ash-sessions-list-section-toggle');
 		this.preview = kind === 'project' ? this._register(new SessionListPreview(this.button, this.domNode)) : undefined;
-		this.icon = h(document, 'span', { className: 'ash-sessions-list-section-icon', attributes: { 'aria-hidden': 'true' } });
+		this.icon = this.group.icon;
+		this.icon.classList.add('ash-sessions-list-section-icon');
 		if (kind === 'project') this.icon.classList.add('ash-sessions-list-project-icon');
 		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-section-icon' });
-		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label', kind === 'project' ? 'fade' : 'static'));
-		this.button.append(...(this.subgroup ? [this.icon, this.label.element] : [this.label.element, this.icon]));
-		this.heading.append(this.button);
-		this.domNode.append(this.heading);
 		if (project) {
 			this.domNode.classList.add('ash-sessions-list-project-row');
 			if (!toggle) this.domNode.classList.add('ash-sessions-list-project-navigation');
@@ -232,39 +233,25 @@ export class SessionListSection extends Disposable {
 
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
 		this.collapsed = collapsed;
-		if (!collapsible && !(this.kind === 'project' && this.contextMenu)) {
-			if (this.label.element.parentElement !== this.heading) {
-				this.heading.classList.add('ash-sessions-list-section-static');
-				this.heading.replaceChildren(...(this.subgroup ? [this.icon, this.label.element] : [this.label.element]));
-			}
-			if (!this.subgroup) return;
-		} else {
-			if (this.button.parentElement !== this.heading) {
-				this.button.append(...(this.subgroup ? [this.icon, this.label.element] : [this.label.element, this.icon]));
-				this.heading.replaceChildren(this.button);
-				this.heading.classList.remove('ash-sessions-list-section-static');
-			}
-		}
+		const interactive = collapsible || (this.kind === 'project' && !!this.contextMenu);
+		this.group.setInteractive(interactive);
+		this.group.heading.classList.toggle('ash-sessions-list-section-static', !interactive);
 		if (collapsible) this.button.setAttribute('aria-expanded', String(!collapsed));
 		else this.button.removeAttribute('aria-expanded');
-		this.renderIcon();
+		if (this.subgroup) this.renderIcon();
 	}
 
 	private renderIcon(): void {
 		const chevron = this.collapsed ? Lxicon.chevronRightCompact : Lxicon.chevronDownCompact;
-		let icon = chevron;
-		if (this.kind === 'project' && this.mode === 'chat') {
-			icon = this.collapsed ? Lxicon.projects : Lxicon.projectsFilled;
-		} else if (this.subgroup) {
-			icon = this.collapsed ? Lxicon.folder : Lxicon.folderOpened;
-		}
-		icon = this.projectIcon ?? icon;
+		const icon = this.projectIcon ?? (this.kind === 'project' && this.mode === 'chat'
+			? this.collapsed ? Lxicon.projects : Lxicon.projectsFilled
+			: this.collapsed ? Lxicon.folder : Lxicon.folderOpened);
 		const showChevron = this.kind === 'project' && this.button.hasAttribute('aria-expanded');
 		const glyphs = this.icon.querySelectorAll(':scope > .ash-icon');
 		if (glyphs[0]?.getAttribute('data-ash-icon-id') !== icon.id
 			|| glyphs[1]?.getAttribute('data-ash-icon-id') !== (showChevron ? chevron.id : undefined)) {
 			for (const glyph of glyphs) glyph.remove();
-			appendIcon(icon, this.icon).classList.toggle('ash-sessions-list-chevron', icon === chevron);
+			appendIcon(icon, this.icon);
 			if (showChevron) {
 				appendIcon(chevron, this.icon).classList.add('ash-sessions-list-chevron', 'ash-sessions-list-project-chevron');
 			}

@@ -1,0 +1,64 @@
+.ash-sidebar-tree.ash-tree {
+	--ash-list-row-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sidebar-tree-container,
+.ash-sidebar-tree-scrollable {
+	height: 100%;
+}
+
+.ash-sidebar-tree-navigation .ash-tree-row {
+	--ash-list-row-padding-start: var(--ash-sessions-sidebar-item-inset);
+	--ash-list-row-padding-end: var(--ash-sessions-sidebar-item-inset);
+	min-height: var(--ash-sessions-sidebar-row-height);
+	/* The virtual row height also budgets the gap before a group or child. */
+	max-height: var(--ash-sessions-sidebar-row-height);
+	cursor: pointer;
+}
+
+.ash-sidebar-tree-navigation .ash-sidebar-tree-group {
+	--ash-list-row-padding-start: 0px;
+	--ash-list-row-padding-end: 0px;
+	--ash-list-style-list-active-selection-background: transparent;
+	--ash-list-style-list-inactive-selection-background: var(
+		--ash-list-style-list-active-selection-background
+	);
+	margin-block-start: var(--ash-spacing-size80);
+}
+
+.ash-sidebar-tree-navigation .ash-sidebar-tree-group:hover {
+	--ash-list-style-list-active-selection-background: var(
+		--ash-list-style-list-hover-background
+	);
+}
+
+.ash-sidebar-tree-navigation.pointer-focus .ash-sidebar-tree-group {
+	--ash-list-style-list-focus-outline: var(--ash-contrastBorder, transparent);
+}
+
+.ash-sidebar-tree-navigation .ash-sidebar-tree-child {
+	margin-block-start: var(--ash-spacing-size20);
+}
+
+.ash-sidebar-tree-navigation .ash-tree-row:not(.collapsible) .ash-tree-twistie {
+	display: none;
+}
+
+.ash-sidebar-tree-item {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	min-width: 0;
+}
+
+.ash-sidebar-tree-item > .ash-icon {
+	flex: 0 0 var(--ash-toolbar-actionSize);
+	justify-content: center;
+}
+
+.ash-sidebar-tree-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

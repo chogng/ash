@@ -139,10 +139,14 @@ export class CustomizeEditorPane extends EditorPane {
 	private readonly installedReads = new Map<InstalledCategory, { readonly sessionId: string | undefined; readonly result: Promise<Catalog>; }>();
 	public readonly navigation = derived(reader => {
 		const { category, collection } = this.location.read(reader);
-		const catalogs = this.installedCatalogs.read(reader);
 		return {
 			current: collection === 'discover' ? 'discover' : category,
 			selected: this.installedSelection.read(reader),
+		};
+	});
+	public readonly navigationGroups = derived(reader => {
+		const catalogs = this.installedCatalogs.read(reader);
+		return {
 			plugins: catalogs.plugins?.cards ?? [],
 			skills: catalogs.skills?.cards ?? [],
 		};
@@ -485,8 +489,11 @@ export class CustomizeEditorPane extends EditorPane {
 	}
 
 	public openSidebarCatalog(target: 'discover' | Category): void {
-		if (target === 'discover') this.openCatalog(this.category, 'discover', '', false);
-		else this.openCatalog(target, 'yours', '', false);
+		if (target === 'discover') {
+			this.openCatalog(this.category, 'discover', '', false);
+		} else if (this.category !== target || this.collection !== 'yours' || this.detailEditor) {
+			this.openCatalog(target, 'yours', '', false);
+		}
 	}
 
 	public openSidebarResource(category: InstalledCategory, id: string, restoreFocus: () => boolean): void {
