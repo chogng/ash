@@ -17,6 +17,7 @@ import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type Cod
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
+import { LanguageModelSettings, type ModelSubscriptionSettings } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
 import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
 import { IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -165,7 +166,6 @@ interface SettingsPage extends IDisposable {
 	focusSearch(): void;
 	navigate(categoryId: string): void;
 	applyQuery(query: string, focus: boolean): void;
-	searchModels(query: string, focus: boolean): void;
 	canClose(): boolean | Promise<boolean>;
 	hasUnsavedChanges(): boolean;
 	hidePopups(): void;
@@ -227,7 +227,6 @@ registerEditorPane({
 });
 
 const sessionSettingsActions = [
-	['account', () => localize('sessions.settings.account', 'Account')],
 	['archived-chats', archivedChatsSettingsTitle],
 	['dictation', () => localize('sessions.settings.voice', 'Voice')],
 	['agents', () => localize('sessions.settings.agents', 'Agents')],
@@ -309,7 +308,7 @@ export class SessionsPreferences extends Disposable {
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses the initial window. Project files sets the local folder for saved project files.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
-						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API access. Search models filters the model list.', languageModelsTitle()) + '\n\n'
+						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API access. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', languageModelsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
@@ -354,7 +353,9 @@ export class SessionsPreferences extends Disposable {
 		if (this.customViews.activeCustomView.get()?.id !== settingsViewId || !page) return;
 		if (categoryId) page.navigate(categoryId);
 		if (validated.sectionQuery !== undefined) {
-			page.searchModels(validated.sectionQuery, !validated.preserveFocus && validated.focusSearch !== false);
+			const focus = !validated.preserveFocus && validated.focusSearch !== false;
+			if (validated.sectionQuery.trim()) page.applyQuery(validated.sectionQuery, focus);
+			else if (focus) page.focus();
 			return;
 		}
 		if (query !== undefined) page.applyQuery(query, focusSearch);
@@ -555,6 +556,7 @@ export class SessionsPreferences extends Disposable {
 		// Failed drafts belong to the window so users can reopen Settings to correct them.
 		const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
 		contentServices.registerInstance(IGitInstructionsSettings, gitInstructions);
+		contentServices.registerInstance(ISettingsAccounts, resources.add(contentServices.createInstance(AccountSettings)));
 		const openSettingsResource = (resource: URI): Promise<void> => {
 			const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
 			return handoff(async () => {
@@ -585,7 +587,10 @@ export class SessionsPreferences extends Disposable {
 		const categories = sections.flatMap(section => section.categories);
 		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
-			const target = id === 'chat-appearance' ? 'appearance' : id === 'chat-usage' ? 'account' : id === 'execution-permissions' ? 'environment' : id;
+			const target = id === 'chat-appearance' ? 'appearance'
+				: id === 'chat-usage' ? MODELS_SETTINGS_SECTION
+					: id === 'account' ? connectionCategory
+						: id === 'execution-permissions' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
 			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};
@@ -774,11 +779,6 @@ export class SessionsPreferences extends Disposable {
 			focusSearch: () => searchInput.focus(),
 			navigate,
 			applyQuery,
-			searchModels: (query: string, focus: boolean) => {
-				const search = contributed.find(page => page.categoryId === MODELS_SETTINGS_SECTION)?.sectionSearch;
-				search?.search(query);
-				if (focus) search?.focus();
-			},
 			canClose: () => renderer.confirmClose(),
 			hasUnsavedChanges: () => renderer.hasUnsavedChanges,
 			hidePopups: () => contextView.hide(),
@@ -862,7 +862,6 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
-				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [] },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
@@ -1961,6 +1960,7 @@ const loginMethods = new Map<string, AccountLoginMethod>([
 interface AccountEntry {
 	readonly id: string;
 	readonly provider: string;
+	readonly modelProvider?: string;
 	readonly account?: Account;
 	readonly title: string;
 	readonly description: string;
@@ -1974,14 +1974,31 @@ interface AccountOperation {
 	cancelling?: boolean;
 }
 
-const accountHelp = () => localize('sessions.account.help', 'Account settings show subscription usage and reset times below each account. Use Tab to reach Connect or Disconnect beside the account name. Connect starts sign-in in the browser. During sign-in, Cancel stops that attempt. Disconnect signs out only the selected account. External client accounts are read-only. Usage updates when this page opens or account state changes. Accessible View reads account details and usage. Escape closes Settings and cancels pending sign-in attempts.');
+const accountConnectionsTitle = () => localize('sessions.account.connectionsTitle', 'Service accounts');
+const accountHelp = () => localize('sessions.account.help', 'Use Tab to reach Connect or Disconnect beside an account. Connect starts sign-in in the browser. During sign-in, Cancel stops that attempt. Disconnect signs out only the selected account. External client accounts are read-only. Manage model subscriptions and view their usage in Language Models.');
 const usageKeywords = () => [localize('chat.usage.title', 'Usage'), localize('chat.status.subscriptionQuota', 'Subscription quota'), 'usage', 'quota'];
 
+function accountAction(entry: AccountEntry, operation: AccountOperation | undefined, run: () => Promise<void>, subscription = false): ManagementFormField {
+	const action = operation
+		? operation.cancelling ? localize('sessions.account.cancelling', 'Cancelling…')
+			: operation.loginId ? localize('sessions.account.cancel', 'Cancel')
+				: operation.kind === 'disconnect' ? localize('sessions.account.disconnecting', 'Disconnecting…')
+					: localize('sessions.account.connecting', 'Connecting…')
+		: entry.status === 'ready'
+			? subscription ? localize('sessions.account.signOut', 'Sign out') : localize('sessions.account.disconnect', 'Disconnect')
+			: subscription ? localize('sessions.account.signIn', 'Sign in') : localize('sessions.account.connect', 'Connect');
+	return {
+		id: 'connection', kind: 'action', presentation: subscription ? 'setting' : 'heading',
+		label: subscription ? entry.title : action, actionLabel: action,
+		ariaLabel: localize('sessions.account.actionLabel', '{0}: {1}', action, [entry.title, entry.description].filter(Boolean).join(' · ')),
+		enabled: !operation || !!operation.loginId && !operation.cancelling, run,
+	};
+}
+
 class AccountSettingsModel extends Disposable implements ManagementFormModel {
-	readonly categoryId = 'account';
+	readonly categoryId = connectionCategory;
 	readonly groupId = null;
 	readonly showDescription = true;
-	readonly keywords = usageKeywords();
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 
@@ -2003,44 +2020,38 @@ class AccountSettingsModel extends Disposable implements ManagementFormModel {
 		const { entry, operation } = this;
 		const fields: ManagementFormField[] = [{ id: 'usage', kind: 'status', text: entry.quota }];
 		if (!loginMethods.has(entry.provider)) return fields;
-		const action = operation
-			? operation.cancelling ? localize('sessions.account.cancelling', 'Cancelling…')
-				: operation.loginId ? localize('sessions.account.cancel', 'Cancel')
-					: operation.kind === 'disconnect' ? localize('sessions.account.disconnecting', 'Disconnecting…')
-						: localize('sessions.account.connecting', 'Connecting…')
-			: entry.status === 'ready' ? localize('sessions.account.disconnect', 'Disconnect') : localize('sessions.account.connect', 'Connect');
-		return [{
-			id: 'connection', kind: 'action', presentation: 'heading', label: action,
-			ariaLabel: localize('sessions.account.actionLabel', '{0}: {1}', action, [entry.title, entry.description].filter(Boolean).join(' · ')),
-			enabled: !operation || !!operation.loginId && !operation.cancelling, run: this.activate,
-		}, ...fields];
+		return [accountAction(entry, operation, this.activate), ...fields];
 	}
 }
 
+const ISettingsAccounts = createServiceIdentifier<AccountSettings>('sessionsSettingsAccounts');
+
 /** Projects identity, authentication actions and quota; the account service owns authentication. */
-class AccountSettings extends Disposable implements SettingsCompositionModel {
+class AccountSettings extends Disposable {
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly request = this._register(new MutableDisposable());
+	private readonly subscriptionPicker = this._register(new MutableDisposable<DisposableStore>());
 	private readonly rows = this._register(new DisposableMap<string, AccountSettingsModel>());
 	private readonly status: Extract<SettingsCompositionItem, { kind: 'form'; }>['model'];
 	private readonly operations = new Map<string, AccountOperation>();
 	private readonly primaryAccounts = new Map<string, string>();
 	private readonly earlyCompletions = new Map<string, AccountLoginCompletion>();
 	private entries: readonly AccountEntry[] = [];
-	private visible = false;
+	private readonly visibleSections = new Set<'connections' | 'models'>();
 	private message = '';
 
 	constructor(
 		@IAccountService private readonly accounts: IAccountService,
 		@ILanguageModelsService private readonly languageModels: ILanguageModelsService,
 		@INotificationService private readonly notifications: INotificationService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
 	) {
 		super();
 		const content = this;
 		this.status = {
-			categoryId: 'account', itemId: 'sessions.accounts', title: localize('sessions.settings.account', 'Account'),
-			description: '', hideInnerTitle: true, keywords: usageKeywords(),
+			categoryId: connectionCategory, itemId: 'sessions.accounts', title: accountConnectionsTitle(),
+			description: '', hideInnerTitle: true,
 			get help() { return accountHelp(); },
 			get fields(): readonly ManagementFormField[] { return [{ id: 'state', kind: 'status', text: content.message }]; },
 			onDidChange: this.onDidChange,
@@ -2068,16 +2079,121 @@ class AccountSettings extends Disposable implements SettingsCompositionModel {
 		}));
 	}
 
-	public getItems(): readonly SettingsCompositionItem[] {
+	public createConnectionsSection(): SettingsCompositionModel {
+		return Object.assign(toDisposable(() => this.setVisible('connections', false)), {
+			onDidChange: this.onDidChange,
+			getItems: () => this.getConnectionItems(),
+			setVisible: (visible: boolean) => this.setVisible('connections', visible),
+		});
+	}
+
+	public createSubscriptionSection(): ModelSubscriptionSettings {
+		return {
+			onDidChange: this.onDidChange,
+			getItems: provider => this.getSubscriptionItems(provider),
+			setVisible: visible => this.setVisible('models', visible),
+		};
+	}
+
+	private getConnectionItems(): readonly SettingsCompositionItem[] {
 		const status: SettingsCompositionItem[] = this.message ? [{ kind: 'form', model: this.status }] : [];
-		return [...status, ...this.entries.map((entry): SettingsCompositionItem => {
+		const rows = this.entries.filter(entry => entry.modelProvider === undefined).map((entry): SettingsCompositionItem => {
 			let row = this.rows.get(entry.id);
 			if (!row) {
 				row = new AccountSettingsModel(entry.id, entry, () => this.activate(entry.id));
 				this.rows.set(entry.id, row);
 			}
 			return { kind: 'form', model: row, transient: true };
-		})];
+		});
+		return [{
+			kind: 'group',
+			group: { kind: 'group', id: 'sessions.account.connections', title: accountConnectionsTitle(), description: '' },
+			children: [...status, ...rows],
+		}];
+	}
+
+	private getSubscriptionItems(provider: string | undefined): ReturnType<ModelSubscriptionSettings['getItems']> {
+		const providers = new Set<string>();
+		for (const entry of this.entries) {
+			if (entry.modelProvider !== undefined && (provider === undefined || provider === entry.modelProvider)) {
+				providers.add(entry.modelProvider);
+			}
+		}
+		const settings = this;
+		return [...providers].map(id => {
+			const current = () => this.subscriptionCandidates(id)[0];
+			return {
+				kind: 'form', transient: true,
+				model: {
+					itemId: `models.subscriptions.${encodeURIComponent(id)}`, categoryId: MODELS_SETTINGS_SECTION, groupId: null, hideInnerTitle: true, description: '',
+					get title() { return current()?.title ?? ''; },
+					get keywords() {
+						return [`@provider:${id}`, ...usageKeywords(), ...settings.entries.filter(entry => entry.modelProvider === id).map(entry => entry.provider)];
+					},
+					get help() { return localize('sessions.account.modelSubscriptionHelp', 'Use Sign in to connect the subscription in your browser. Cancel stops the current sign-in attempt. Use Sign out to disconnect the selected account. Expand Subscription quota to see remaining usage and reset times.'); },
+					get ariaBusy() { return settings.operations.has(current()?.id ?? ''); },
+					get accessibleContent() {
+						const entry = current();
+						return entry ? [entry.title, entry.description, ...settings.subscriptionUsage(id)].filter(Boolean).join('\n') : '';
+					},
+					get fields(): readonly ManagementFormField[] {
+						const entry = current();
+						if (!entry) return [];
+						return [
+							accountAction(entry, settings.operations.get(entry.id), () => settings.activateSubscription(id), true),
+							{ id: 'usage', kind: 'details', label: localize('chat.status.subscriptionQuota', 'Subscription quota'), lines: settings.subscriptionUsage(id) },
+						];
+					},
+					onDidChange: this.onDidChange,
+				},
+			};
+		});
+	}
+
+	private subscriptionUsage(provider: string): readonly string[] {
+		const entries = this.entries.filter(entry => entry.modelProvider === provider && entry.quota);
+		return entries.flatMap(entry => entries.length === 1
+			? entry.quota.split('\n')
+			: [entry.description || entry.title, ...entry.quota.split('\n')]);
+	}
+
+	private subscriptionCandidates(provider: string): readonly AccountEntry[] {
+		const entries = this.entries.filter(entry => entry.modelProvider === provider);
+		const pending = entries.find(entry => this.operations.has(entry.id));
+		if (pending) return [pending];
+		const connected = entries.filter(entry => entry.status === 'ready' && entry.account);
+		return connected.length ? connected : [...new Map(entries.map(entry => [entry.provider, entry])).values()];
+	}
+
+	private async activateSubscription(provider: string): Promise<void> {
+		const candidates = this.subscriptionCandidates(provider);
+		if (!candidates.length || this.subscriptionPicker.value) return;
+		if (candidates.length === 1) {
+			await this.activate(candidates[0].id);
+			return;
+		}
+		const resources = this.subscriptionPicker.value = new DisposableStore();
+		try {
+			const picker = resources.add(this.quickInput.createQuickPick<IQuickPickItem & { readonly entry: AccountEntry; }>());
+			picker.placeholder = candidates[0].status === 'ready'
+				? localize('sessions.account.selectSignOut', 'Select an account to sign out of')
+				: localize('sessions.account.selectSignIn', 'Select a subscription to sign in to');
+			picker.ariaLabel = picker.placeholder;
+			picker.items = candidates.map(entry => ({ label: entry.title, description: entry.description, entry }));
+			const entry = await new Promise<AccountEntry | undefined>(resolve => {
+				resources.add(picker.onDidAccept(() => {
+					const selected = picker.selectedItems[0];
+					if (selected) resolve(selected.entry);
+				}));
+				resources.add(picker.onDidHide(() => resolve(undefined)));
+				resources.add(toDisposable(() => resolve(undefined)));
+				picker.show();
+			});
+			this.subscriptionPicker.clear();
+			if (entry && !this.isDisposed) await this.activate(entry.id);
+		} finally {
+			if (this.subscriptionPicker.value === resources) this.subscriptionPicker.clear();
+		}
 	}
 
 	private publish(): void {
@@ -2085,11 +2201,18 @@ class AccountSettings extends Disposable implements SettingsCompositionModel {
 		this.changed.fire();
 	}
 
-	public setVisible(visible: boolean): void {
-		if (this.visible === visible) return;
-		this.visible = visible;
-		if (visible) void this.load();
-		else this.request.clear();
+	private get visible(): boolean { return this.visibleSections.size > 0; }
+
+	private setVisible(section: 'connections' | 'models', visible: boolean): void {
+		if (this.visibleSections.has(section) === visible) return;
+		if (visible) {
+			const wasVisible = this.visible;
+			this.visibleSections.add(section);
+			if (!wasVisible || section === 'models') void this.load();
+		} else {
+			this.visibleSections.delete(section);
+			if (!this.visible) this.request.clear();
+		}
 	}
 
 	private async activate(id: string): Promise<void> {
@@ -2160,7 +2283,7 @@ class AccountSettings extends Disposable implements SettingsCompositionModel {
 		const controller = new AbortController();
 		this.request.value = toDisposable(() => controller.abort());
 		const active = () => !controller.signal.aborted && !this.isDisposed;
-		this.message = this.entries.length ? '' : localize('models.connections.loading', 'Loading subscription accounts…');
+		this.message = this.entries.length ? '' : localize('sessions.account.loading', 'Loading accounts…');
 		this.publish();
 		try {
 			const [{ accounts }, providers] = await Promise.all([
@@ -2168,6 +2291,8 @@ class AccountSettings extends Disposable implements SettingsCompositionModel {
 			]);
 			if (!active()) { return; }
 			const labels = new Map(providers.map(provider => [provider.connection, provider.displayName]));
+			const modelProviders = new Map(providers.filter(provider => provider.access === 'subscription' && loginMethods.has(provider.connection))
+				.map(provider => [provider.connection, provider.provider]));
 			labels.set('github', 'GitHub');
 			const managed = new Set<string>();
 			this.entries = accounts.map(account => {
@@ -2176,7 +2301,7 @@ class AccountSettings extends Disposable implements SettingsCompositionModel {
 					? `sessions.account.${account.provider}` : `sessions.account.${account.provider}.${encodeURIComponent(account.accountId)}`;
 				managed.add(account.provider);
 				return {
-					account, id, provider: account.provider,
+					account, id, provider: account.provider, modelProvider: modelProviders.get(account.provider),
 					title: labels.get(account.provider) ?? getAccountProviderLabel(account.provider) ?? account.provider,
 					description: [account.displayName, account.email ?? account.accountId].filter((value, index, values) => value && values.indexOf(value) === index).join(' · '),
 					status: account.status,
@@ -2190,39 +2315,49 @@ class AccountSettings extends Disposable implements SettingsCompositionModel {
 			const webLabel = getAccountProviderLabel('chatgpt-web');
 			if (webLabel) { available.push({ provider: 'chatgpt-web', title: webLabel, ready: false }); }
 			this.entries = [...this.entries, ...available.filter(provider => !managed.has(provider.provider)).map(provider => ({
-				id: `sessions.account.${provider.provider}`, provider: provider.provider, title: provider.title, description: '',
+				id: `sessions.account.${provider.provider}`, provider: provider.provider, title: provider.title, description: '', modelProvider: modelProviders.get(provider.provider),
 				status: loginMethods.has(provider.provider) ? 'disconnected' as const : provider.ready ? 'ready' as const : 'unavailable' as const,
 				quota: loginMethods.has(provider.provider) ? '' : [localize('chat.status.subscriptionQuota', 'Subscription quota'), localize('chat.status.notReported', 'Not reported')].join(' · '),
 			}))];
 			const ids = new Set(this.entries.map(entry => entry.id));
 			for (const [id] of this.rows) { if (!ids.has(id)) { this.rows.deleteAndDispose(id); } }
-			this.message = this.entries.length ? '' : localize('models.connections.none', 'No subscription accounts connected.');
+			this.message = '';
 			this.publish();
+			if (!this.visibleSections.has('models')) return;
 			await Promise.all(this.entries.map(async entry => {
-				if (!entry.account || entry.account.status !== 'ready' || !quotaProviders.has(entry.account.provider)) { return; }
+				if (!entry.modelProvider || !entry.account || entry.account.status !== 'ready' || !quotaProviders.has(entry.account.provider)) { return; }
 				try {
 					const limits = await this.accounts.readRateLimits(entry.account.provider, entry.account.accountId, controller.signal);
 					if (!active()) { return; }
 					entry.quota = formatSubscriptionQuota(limits, (label, description, detail) => [label, description, detail].filter(Boolean).join(' · ')).join('\n');
 				} catch {
 					if (!active()) { return; }
-					entry.quota = localize('sessions.account.quotaFailed', 'Could not load usage. Reopen Account settings to retry.');
+					entry.quota = localize('sessions.account.quotaFailed', 'Could not load usage. Reopen Language Models settings to retry.');
 				}
 				this.publish();
 			}));
 		} catch {
 			if (!active()) { return; }
-			this.message = localize('models.connections.loadFailed', 'Could not load subscription accounts.');
+			this.message = localize({ bundle: 'ash', key: 'workbench.loadAccountsFailed' }, 'Could not load accounts.');
 			this.publish();
 		}
 	}
 }
 
 registerSettingsSection({
-	id: 'sessions.accounts', categoryId: 'account', host: 'sessions',
-	createModel: instantiation => instantiation.createInstance(AccountSettings),
+	id: 'sessions.account.connections', categoryId: connectionCategory, host: 'sessions', order: 100,
+	createModel: instantiation => instantiation.invokeFunction(accessor => accessor.get(ISettingsAccounts).createConnectionsSection()),
 	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
+});
+
+registerSettingsSection({
+	id: 'sessions.models', categoryId: MODELS_SETTINGS_SECTION, host: 'sessions',
+	createModel: (instantiation, { container, host }) => instantiation.createInstance(LanguageModelSettings, {
+		container, host, subscriptions: instantiation.invokeFunction(accessor => accessor.get(ISettingsAccounts).createSubscriptionSection()),
+	}),
+	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
 });
 
 interface TeamRoleOption {

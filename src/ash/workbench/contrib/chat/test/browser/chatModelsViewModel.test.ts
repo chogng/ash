@@ -130,10 +130,17 @@ test('Provider headings always expose matching models and preserve a surviving s
 test('A single configured provider retains its heading and all models', async () => {
 	using resources = new DisposableStore();
 	const { view, source } = setup(resources);
+	const providers = await source.providers();
+	source.providers = async () => [
+		{ ...providers[0], provider: 'first' },
+		{ ...providers[0], provider: 'first', connection: 'first-subscription', displayName: 'First Subscription' },
+		{ ...providers[1], provider: 'second' },
+	];
 	source.read = async () => catalog.slice(0, 2);
 	await view.refresh();
 	assert.deepEqual(view.viewModelEntries.map(entry => entry.type), ['vendor', 'model', 'model']);
 	assert.equal(view.viewModelEntries.find(isLanguageModelProviderEntry)?.label, 'First Provider');
+	assert.deepEqual(view.getCatalogProviders(), [{ id: 'first', label: 'First Provider' }]);
 });
 
 test('Catalog refresh is independent of a pending provider credential observation', async () => {

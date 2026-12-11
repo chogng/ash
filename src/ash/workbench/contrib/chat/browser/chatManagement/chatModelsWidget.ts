@@ -1,4 +1,5 @@
 import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
+import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { IconLabel } from '../../../../../base/browser/ui/iconlabel/iconlabel.js';
 import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
@@ -16,7 +17,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { SecretStorageError } from '../../../../../platform/secrets/common/secrets.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultToggleStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { SettingsCompositionItem } from '../../../preferences/browser/settingsTree.js';
-import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
+import type { ManagementFormField } from '../../../../services/management/common/managementForms.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { MarkdownString } from '../../../../../base/common/htmlContent.js';
 import { renderMarkdown, type IRenderedMarkdown } from '../../../../../base/browser/markdownRenderer.js';
@@ -41,6 +42,23 @@ interface ModelRow {
 	readonly contextButton: MutableDisposable<Button>;
 	readonly details: HTMLElement;
 	readonly commands: DisposableMap<string, Button>;
+}
+
+type ProviderTabs = Extract<ManagementFormField, { kind: 'tabs'; }>;
+type ModelSettingItem = Extract<SettingsCompositionItem, { kind: 'control'; }>;
+const allProviders = 'all';
+
+const providerTabId = (provider: string): string => `provider:${encodeURIComponent(provider)}`;
+
+function modelSearchKeywords(model: ILanguageModel): readonly string[] {
+	const { provider, model: id } = model.model;
+	const { group, vendor } = model.provider;
+	return [
+		`${provider}/${id}`, `@provider:${group.name}`, vendor.connection ?? '',
+		...(model.inputModalities?.includes('image') ? ['@capability:vision'] : []),
+		...(model.capabilities?.toolCalling === 'supported' ? ['@capability:tools', 'toolcalling'] : []),
+		...(model.capabilities?.agentMode === 'supported' ? ['@capability:agent'] : []),
+	];
 }
 
 /** Formats only facts supplied by the selected catalog entry. */
@@ -102,11 +120,11 @@ export class ChatModelsWidget extends Disposable {
 	public readonly element: HTMLElement;
 	private readonly changed = this._register(new Emitter<number>());
 	public readonly onDidChangeItemCount = this.changed.event;
-	private readonly searchInput: InputBox;
+	private readonly searchInput: InputBox | undefined;
 	public readonly list: HTMLElement;
 	private readonly rowsChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeRows = this.rowsChanged.event;
-	private shownItems: readonly Extract<SettingsCompositionItem, { kind: 'control'; }>[] = [];
+	private shownItems: readonly ModelSettingItem[] = [];
 	private shownElements: readonly HTMLElement[] = [];
 	private shownTitles: readonly string[] = [];
 	private readonly anchor: HTMLElement;
@@ -118,19 +136,26 @@ export class ChatModelsWidget extends Disposable {
 	private readonly resources = this._register(new DisposableMap<string, DisposableStore>());
 	private rows: readonly ModelRow[] = [];
 	private loading = false;
+	private readonly loadingChanged = this._register(new Emitter<void>());
+	public readonly onDidChangeLoading = this.loadingChanged.event;
+	private readonly providersChanged = this._register(new Emitter<void>());
+	public readonly onDidChangeProviderTabs = this.providersChanged.event;
+	private providerOptions: ProviderTabs['options'] = [];
+	private selectedProvider: string | undefined;
 	private loaded = false;
 	private count = 0;
 	private reportedCount = -1;
 	private readonly pendingOperations = new Set<Button>();
-	private readonly completions: HTMLElement;
+	private readonly completions: HTMLElement | undefined;
 	private completionValues: string[] = [];
 	private completionIndex = -1;
 
 	constructor(
 		document: Document,
 		private readonly host: {
-			readonly matches?: (entry: ModelCatalogEntry, id: string) => boolean;
+			readonly matches?: (entry: ILanguageModel, id: string, keywords: readonly string[]) => boolean;
 			readonly isSearching?: () => boolean;
+			readonly useProviderTabs?: boolean;
 			readonly onStorageError?: (error: SecretStorageError) => void;
 			readonly onConfigure?: (connection: string, model?: string) => Promise<void>;
 		},
@@ -150,53 +175,13 @@ export class ChatModelsWidget extends Disposable {
 		this._register(addDisposableListener(this.element, 'focusin', event => { rowFocus.set(isHTMLElement(event.target) && !!event.target.closest('.ash-models-settings-model-row')); }));
 		this._register(addDisposableListener(this.element, 'focusout', event => { if (!this.element.contains(event.relatedTarget as Node | null)) { rowFocus.set(false); } }));
 		this.element.setAttribute('aria-label', localize('sessions.settings.chatModels', 'Chat models'));
-		const searchRow = h(document, 'div');
-		searchRow.className = 'ash-models-settings-search-row';
-		this.element.append(searchRow);
-		this.searchInput = this._register(new InputBox(searchRow, {
-			inputBoxStyles: defaultInputBoxStyles,
-			type: 'search', presentation: 'field',
-			ariaLabel: localize('models.catalog.search', 'Search models'),
-			placeholder: localize('models.catalog.searchPlaceholder', 'Search model name or ID'),
-		}));
-		this.searchInput.inputElement.setAttribute('role', 'combobox');
-		this.searchInput.inputElement.setAttribute('aria-autocomplete', 'list');
-		this.completions = h(document, 'div');
-		this.completions.className = 'ash-model-search-completions';
-		this.completions.id = `model-search-${createUuid()}`;
-		this.completions.setAttribute('role', 'listbox');
-		this.completions.setAttribute('aria-label', localize('models.catalog.suggestions', 'Model search suggestions'));
-		this.completions.hidden = true;
-		searchRow.append(this.completions);
-		this._register(addDisposableListener(this.completions, 'mousedown', event => event.preventDefault()));
-		this._register(addDisposableListener(this.completions, 'click', event => {
-			const option = (event.target as HTMLElement).closest('[role="option"]');
-			if (option) { this.acceptCompletion([...this.completions.children].indexOf(option)); }
-		}));
-		this.searchInput.inputElement.setAttribute('aria-controls', this.completions.id);
-		this.searchInput.inputElement.setAttribute('aria-expanded', 'false');
-		this._register(addDisposableListener(this.searchInput.inputElement, 'blur', () => this.hideCompletions()));
-		this._register(addDisposableListener(this.searchInput.inputElement, 'keydown', event => {
-			if (!this.completions.hidden && this.completionValues.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-				event.preventDefault(); event.stopPropagation();
-				this.completionIndex = this.completionIndex < 0
-					? event.key === 'ArrowDown' ? 0 : this.completionValues.length - 1
-					: (this.completionIndex + (event.key === 'ArrowDown' ? 1 : -1) + this.completionValues.length) % this.completionValues.length;
-				this.updateCompletionFocus();
-				return;
-			}
-			if (!this.completions.hidden && event.key === 'Enter' && this.completionIndex >= 0) {
-				event.preventDefault(); event.stopPropagation(); this.acceptCompletion(this.completionIndex); return;
-			}
-			if (!this.completions.hidden && event.key === 'Escape') {
-				event.preventDefault(); event.stopPropagation(); this.hideCompletions(); return;
-			}
-			if (event.key === 'Escape' && this.searchInput.value) {
-				event.preventDefault();
-				event.stopPropagation();
-				this.clearSearch();
-			}
-		}));
+		if (host.useProviderTabs) {
+			this.element.tabIndex = -1;
+		} else {
+			const { input, completions } = this.createSearch(document);
+			this.searchInput = input;
+			this.completions = completions;
+		}
 		this.list = h(document, 'div');
 		this.list.className = 'ash-chat-models-list ash-settings-item-list';
 		this.list.id = `model-list-${createUuid()}`;
@@ -223,10 +208,6 @@ export class ChatModelsWidget extends Disposable {
 		this.status.setAttribute('role', 'alert');
 		this.status.hidden = true;
 		this.element.append(this.status, this.list, this.message);
-		this._register(this.searchInput.onDidChange(value => {
-			this.viewModel.filter(value);
-			this.updateCompletions();
-		}));
 		this._register(this.viewModel.onDidChange(() => {
 			if (this.element.hidden) { return; }
 			this.updateRows();
@@ -234,8 +215,9 @@ export class ChatModelsWidget extends Disposable {
 		}));
 		const updateHint = (): void => {
 			const hint = accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.ChatModelConfiguration);
-			if (hint) { this.searchInput.inputElement.setAttribute('aria-description', hint); }
-			else { this.searchInput.inputElement.removeAttribute('aria-description'); }
+			const target = this.searchInput?.inputElement ?? this.element;
+			if (hint) { target.setAttribute('aria-description', hint); }
+			else { target.removeAttribute('aria-description'); }
 		};
 		updateHint();
 		this._register(configuration.onDidChangeConfiguration(event => {
@@ -248,9 +230,7 @@ export class ChatModelsWidget extends Disposable {
 					const focused = document.activeElement;
 					if (this.element.hidden || !this.element.isConnected || !isHTMLElement(focused) || !this.element.contains(focused)) { return undefined; }
 					return new AccessibleContentProvider(AccessibleViewProviderId.ChatModelConfiguration, { type },
-						() => type === AccessibleViewType.Help
-							? localize('models.catalog.managementHelp', 'The Model list card initially shows the first five models. Use View all to expand the list and View less to collapse it. Search always shows all matching models. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Search matches names and IDs, including word prefixes and camel-case initials. Use @provider: followed by a connection ID or quoted provider name to filter providers, and @capability:vision, @capability:tools or @capability:agent to require explicitly supported capabilities. Type @ for suggestions; use Up and Down then Enter to insert a filter. Escape dismisses suggestions before clearing the search. Model switches control individual picker visibility; Space toggles the focused switch. Models that support context switching show a capacity text button beside their name. It shows the usable input capacity after output and safety reservations, independently of the compaction threshold. Context size saves automatically for this model. Use Enter or Space to switch between default and extended context; the value updates after saving. Use Tab to reach the controls. Configure model reveals the custom model editor. Use account management for subscription sign-in and sign-out. The API access card manages credentials and custom endpoints. Hover a model switch or focus it and use <keybinding:workbench.action.showHover> for its full description, capabilities, source and reference prices; Accessible View also includes this information. Tool calling and Multi-step Agent workflows are independent; unknown is not unsupported. Reference prices retain currency, tier, region, input interval and review date; they do not describe subscription bills. Use Tab and Shift+Tab to move between controls. The API key section configures provider credentials and custom models.')
-							: this.accessibleContent(),
+						() => type === AccessibleViewType.Help ? this.getHelp() : this.getAccessibleContent(),
 						() => { if (focused.isConnected) { focused.focus(); } else { this.focusSearch(); } },
 						AccessibilityVerbositySettingId.ChatModelConfiguration);
 				},
@@ -259,17 +239,101 @@ export class ChatModelsWidget extends Disposable {
 		this._register(toDisposable(() => { this.element.remove(); }));
 	}
 
+	private createSearch(document: Document): { input: InputBox; completions: HTMLElement; } {
+		const searchRow = h(document, 'div');
+		searchRow.className = 'ash-models-settings-search-row';
+		this.element.append(searchRow);
+		const input = this._register(new InputBox(searchRow, {
+			inputBoxStyles: defaultInputBoxStyles,
+			type: 'search', presentation: 'field',
+			ariaLabel: localize('models.catalog.search', 'Search models'),
+			placeholder: localize('models.catalog.searchPlaceholder', 'Search model name or ID'),
+		}));
+		input.inputElement.setAttribute('role', 'combobox');
+		input.inputElement.setAttribute('aria-autocomplete', 'list');
+		const completions = h(document, 'div');
+		completions.className = 'ash-model-search-completions';
+		completions.id = `model-search-${createUuid()}`;
+		completions.setAttribute('role', 'listbox');
+		completions.setAttribute('aria-label', localize('models.catalog.suggestions', 'Model search suggestions'));
+		completions.hidden = true;
+		searchRow.append(completions);
+		this._register(addDisposableListener(completions, 'mousedown', event => event.preventDefault()));
+		this._register(addDisposableListener(completions, 'click', event => {
+			const option = (event.target as HTMLElement).closest('[role="option"]');
+			if (option) { this.acceptCompletion([...completions.children].indexOf(option)); }
+		}));
+		input.inputElement.setAttribute('aria-controls', completions.id);
+		input.inputElement.setAttribute('aria-expanded', 'false');
+		this._register(addDisposableListener(input.inputElement, 'blur', () => this.hideCompletions()));
+		this._register(addDisposableListener(input.inputElement, 'keydown', event => {
+			if (!completions.hidden && this.completionValues.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+				event.preventDefault(); event.stopPropagation();
+				this.completionIndex = this.completionIndex < 0
+					? event.key === 'ArrowDown' ? 0 : this.completionValues.length - 1
+					: (this.completionIndex + (event.key === 'ArrowDown' ? 1 : -1) + this.completionValues.length) % this.completionValues.length;
+				this.updateCompletionFocus();
+				return;
+			}
+			if (!completions.hidden && event.key === 'Enter' && this.completionIndex >= 0) {
+				event.preventDefault(); event.stopPropagation(); this.acceptCompletion(this.completionIndex); return;
+			}
+			if (!completions.hidden && event.key === 'Escape') {
+				event.preventDefault(); event.stopPropagation(); this.hideCompletions(); return;
+			}
+			if (event.key === 'Escape' && input.value) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.clearSearch();
+			}
+		}));
+		this._register(input.onDidChange(value => {
+			this.viewModel.filter(value);
+			this.updateCompletions();
+		}));
+		return { input, completions };
+	}
+
 	public get itemCount(): number { return this.count; }
 	/** Provider status rows also count as results for the surrounding Settings search. */
 	public get hasResults(): boolean { return this.shownElements.length > 0; }
-	public get catalogItems(): readonly Extract<SettingsCompositionItem, { kind: 'control'; }>[] {
+	public get catalogItems(): readonly ModelSettingItem[] {
 		return this.shownItems.length ? this.shownItems : [{
 			kind: 'control', id: 'models.catalog.widget', title: localize('sessions.settings.chatModels', 'Chat models'),
 			description: '', element: this.anchor,
 		}];
 	}
-	public focusSearch(): void { this.searchInput.focus(); }
-	public search(filter: string, options: { readonly focus?: boolean; } = {}): void { if (options.focus !== false) { this.focusSearch(); } this.searchInput.value = filter; }
+	public get activeProviderId(): string | undefined {
+		return this.host.isSearching?.() ? undefined : this.selectedProvider;
+	}
+
+	public get providerTabs(): ProviderTabs | undefined {
+		if (!this.host.useProviderTabs) return undefined;
+		const value = this.selectedProvider === undefined ? allProviders : providerTabId(this.selectedProvider);
+		return {
+			kind: 'tabs', id: 'providers', label: localize('models.catalog.providers', 'Model providers'), value,
+			options: [{ id: allProviders, label: localize('models.catalog.allProviders', 'All') },
+			...this.providerOptions.map(({ id, label }) => ({ id: providerTabId(id), label }))],
+			setValue: tab => {
+				const provider = this.providerOptions.find(({ id }) => providerTabId(id) === tab)?.id;
+				if (provider === this.selectedProvider) return;
+				this.selectedProvider = provider;
+				this.updateRows(true);
+				this.fireItemCount();
+				this.providersChanged.fire();
+			},
+		};
+	}
+
+	public focusSearch(): void {
+		if (this.searchInput) this.searchInput.focus();
+		else this.element.focus({ preventScroll: true });
+	}
+	public search(filter: string, options: { readonly focus?: boolean; } = {}): void {
+		if (!this.searchInput) return;
+		if (options.focus !== false) this.focusSearch();
+		this.searchInput.value = filter;
+	}
 	public clearSearch(): void { this.search(''); }
 	public setVisible(visible: boolean): void {
 		if (this.element.hidden === !visible) { return; }
@@ -284,12 +348,20 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 	public render(): void {
-		if (this.viewModel.shouldRefilter()) { this.viewModel.filter(this.searchInput.value); }
+		if (this.viewModel.shouldRefilter()) { this.viewModel.filter(this.searchInput?.value ?? ''); }
 		this.updateRows();
 		if (!this.loaded && !this.loading) { void this.load(); }
 	}
 
-	private accessibleContent(): string {
+	public getHelp(): string {
+		if (this.host.useProviderTabs) {
+			return localize('models.catalog.providerTabsHelp', 'Use Left and Right Arrow to move between provider tabs, then Enter or Space to show that provider’s models, API access, and subscriptions. All shows every provider and lets you add a provider. The list initially shows up to five models. Use View all to expand it. Model switches control which models appear in the model picker. Focus a switch and use <keybinding:workbench.action.showHover> to read model details. Use Settings search in the sidebar to find models by name or ID. Refresh model list keeps the selected provider and list expansion.');
+		}
+		return localize('models.catalog.managementHelp', 'The Model list card initially shows the first five models. Use View all to expand the list and View less to collapse it. Search always shows all matching models. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Search matches names and IDs, including word prefixes and camel-case initials. Use @provider: followed by a connection ID or quoted provider name to filter providers, and @capability:vision, @capability:tools or @capability:agent to require explicitly supported capabilities. Type @ for suggestions; use Up and Down then Enter to insert a filter. Escape dismisses suggestions before clearing the search. Model switches control individual picker visibility; Space toggles the focused switch. Models that support context switching show a capacity text button beside their name. It shows the usable input capacity after output and safety reservations, independently of the compaction threshold. Context size saves automatically for this model. Use Enter or Space to switch between default and extended context; the value updates after saving. Use Tab to reach the controls. Configure model reveals the custom model editor. Use account management for subscription sign-in and sign-out. The API access card manages credentials and custom endpoints. Hover a model switch or focus it and use <keybinding:workbench.action.showHover> for its full description, capabilities, source and reference prices; Accessible View also includes this information. Tool calling and Multi-step Agent workflows are independent; unknown is not unsupported. Reference prices retain currency, tier, region, input interval and review date; they do not describe subscription bills. Use Tab and Shift+Tab to move between controls. The API key section configures provider credentials and custom models.')
+			+ '\n' + localize('models.catalog.refreshHelp', 'Use Refresh model list to reload the catalog. The model search and list expansion are preserved.');
+	}
+
+	public getAccessibleContent(): string {
 		return this.shownElements.map(element => {
 			const row = this.rows.find(row => row.element === element);
 			if (!row) {
@@ -301,22 +373,45 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 
-	private async load(): Promise<void> {
+	public get isLoading(): boolean { return this.loading; }
+
+	public async refresh(): Promise<void> {
+		await this.load(true);
+	}
+
+	private async load(reloadCatalog = false): Promise<void> {
+		if (this.loading) { return; }
 		this.loading = true;
+		this.loadingChanged.fire();
 		try {
-			await this.viewModel.refresh();
+			await this.viewModel.refresh(reloadCatalog);
 			this.loaded = true;
+			if (reloadCatalog && !this.isDisposed && !this.element.hidden) {
+				status(localize('models.catalog.refreshed', 'Model list refreshed.'));
+			}
 		} catch (error) {
 			if (this.isDisposed || this.element.hidden) { return; }
 			if (error instanceof SecretStorageError && this.host.onStorageError) { this.host.onStorageError(error); }
 			else { this.notifications.error(localize('sessions.settings.modelsLoadFailed', 'Could not load models.')); }
 		} finally {
 			this.loading = false;
+			this.loadingChanged.fire();
 			if (!this.isDisposed && !this.element.hidden) { this.updateRows(); this.fireItemCount(); }
 		}
 	}
 
-	private updateRows(): void {
+	private updateRows(providerChanged = false): void {
+		if (this.host.useProviderTabs) {
+			const options = this.viewModel.getCatalogProviders();
+			if (!equals(this.providerOptions, options)) {
+				this.providerOptions = options;
+				if (this.selectedProvider !== undefined && !options.some(option => option.id === this.selectedProvider)) {
+					this.selectedProvider = undefined;
+					providerChanged = true;
+				}
+				this.providersChanged.fire();
+			}
+		}
 		const entries = this.viewModel.viewModelEntries;
 		const previous = new Map(this.rows.map(row => [row.entry.id, row]));
 		const modelEntries = entries.filter((entry): entry is ILanguageModelEntry => entry.type === 'model');
@@ -346,10 +441,18 @@ export class ChatModelsWidget extends Disposable {
 			row.toggle.checked = !entry.model.hidden;
 			return row;
 		});
-		const nodeId = (row: ModelRow): string => `models.catalog.${encodeURIComponent(row.entry.model.model.provider)}/${encodeURIComponent(row.entry.model.model.model)}`;
-		const shown = this.rows.filter(row => this.host.matches?.(row.entry.model, nodeId(row)) ?? true)
-			.sort((a, b) => a.entry.order - b.entry.order);
-		const isSearching = !!this.searchInput.value.trim() || this.host.isSearching?.() === true;
+		const settingsSearch = this.host.isSearching?.() === true;
+		const provider = this.activeProviderId;
+		const shown = this.rows
+			.filter(row => provider === undefined || row.entry.model.model.provider === provider)
+			.sort((a, b) => a.entry.order - b.entry.order)
+			.flatMap(({ entry, element }): ModelSettingItem[] => {
+				const { model } = entry;
+				const id = `models.catalog.${encodeURIComponent(model.model.provider)}/${encodeURIComponent(model.model.model)}`;
+				const keywords = modelSearchKeywords(model);
+				return this.host.matches?.(model, id, keywords) === false ? [] : [{ kind: 'control', id, title: model.displayName, description: '', keywords, element }];
+			});
+		const isSearching = !!this.searchInput?.value.trim() || settingsSearch;
 		const canExpand = !isSearching && shown.length > 5;
 		const visible = canExpand && !this.isExpanded ? shown.slice(0, 5) : shown;
 		const desired = visible.map(row => row.element);
@@ -359,16 +462,13 @@ export class ChatModelsWidget extends Disposable {
 			this.expansionButton.element.setAttribute('aria-expanded', String(this.isExpanded));
 			desired.push(this.expansionButton.element);
 		}
-		const titles = visible.map(row => row.entry.model.displayName);
+		const titles = visible.map(row => row.title);
 		if (canExpand) titles.push(this.expansionButton.label);
 		const rowsChanged = desired.length !== this.shownElements.length
 			|| desired.some((element, index) => element !== this.shownElements[index] || titles[index] !== this.shownTitles[index]);
 		this.shownTitles = titles;
 		this.shownElements = desired;
-		this.shownItems = visible.map(row => ({
-			kind: 'control', id: nodeId(row), title: row.entry.model.displayName, description: '',
-			keywords: [`${row.entry.model.model.provider}/${row.entry.model.model.model}`], element: row.element,
-		}));
+		this.shownItems = visible;
 		if (canExpand) this.shownItems = [...this.shownItems, {
 			kind: 'control', id: 'models.catalog.expand', title: this.expansionButton.label,
 			description: '', element: this.expansionButton.element,
@@ -385,7 +485,7 @@ export class ChatModelsWidget extends Disposable {
 			? this.viewModel.getConfiguredVendors().length ? localize('models.catalog.noMatches', 'No models found.') : localize('sessions.settings.noModels', 'No models available.')
 			: localize('sessions.settings.modelsLoading', 'Loading models…'));
 		if (this.message.textContent !== message) { this.message.textContent = message; }
-		if (rowsChanged) {
+		if (rowsChanged || providerChanged) {
 			const focused = this.element.ownerDocument.activeElement;
 			const hadModelFocus = this.list.contains(focused);
 			this.rowsChanged.fire();
@@ -411,6 +511,7 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 	private hideCompletions(): void {
+		if (!this.completions || !this.searchInput) return;
 		this.completions.hidden = true;
 		this.searchInput.inputElement.setAttribute('aria-expanded', 'false');
 		this.searchInput.inputElement.removeAttribute('aria-activedescendant');
@@ -418,6 +519,7 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 	private updateCompletions(): void {
+		if (!this.completions || !this.searchInput) return;
 		const token = /(?:^|\s)(@[^\s]*)$/u.exec(this.searchInput.value)?.[1];
 		if (!token || this.element.ownerDocument.activeElement !== this.searchInput.inputElement) { this.hideCompletions(); return; }
 		const normalizedToken = token.replaceAll('"', '').toLowerCase();
@@ -440,6 +542,7 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 	private updateCompletionFocus(): void {
+		if (!this.completions || !this.searchInput) return;
 		for (const [index, option] of [...this.completions.children].entries()) {
 			option.classList.toggle('active', index === this.completionIndex);
 			option.setAttribute('aria-selected', String(index === this.completionIndex));
@@ -452,7 +555,7 @@ export class ChatModelsWidget extends Disposable {
 
 	private acceptCompletion(index: number): void {
 		const value = this.completionValues[index];
-		if (value) { this.search(this.searchInput.value.replace(/@[^\s]*$/u, () => value)); }
+		if (value && this.searchInput) { this.search(this.searchInput.value.replace(/@[^\s]*$/u, () => value)); }
 		this.hideCompletions();
 	}
 

@@ -69,6 +69,7 @@ export class ChatModelsViewModel extends Disposable {
 	private catalog: readonly ModelCatalogEntry[] = [];
 	private readonly modelOrder = new Map<string, number>();
 	private vendors: ILanguageModelProvider['vendor'][] = [];
+	private catalogProviderNames = new Map<string, string>();
 	private entries: IViewModelEntry[] = [];
 	private query = '';
 	private dirty = true;
@@ -95,6 +96,13 @@ export class ChatModelsViewModel extends Disposable {
 		return [...new Map([...this.getConfiguredVendors().map(provider => provider.vendor), ...this.vendors].map(vendor => [vendor.vendor, vendor])).values()];
 	}
 
+	public getCatalogProviders(): readonly { readonly id: string; readonly label: string; }[] {
+		return [...new Set(this.catalog.map(entry => entry.model.provider))].map(id => ({
+			id,
+			label: this.catalogProviderNames.get(id) ?? this.provider(id).group.name,
+		}));
+	}
+
 	public filter(searchValue: string): readonly IViewModelEntry[] {
 		if (this.query !== searchValue || this.dirty) {
 			this.query = searchValue;
@@ -103,23 +111,29 @@ export class ChatModelsViewModel extends Disposable {
 		return this.entries;
 	}
 
-	public async refresh(): Promise<void> {
+	public async refresh(reloadCatalog = false): Promise<void> {
 		const generation = ++this.generation;
 		// Credential observations must not hold the catalog hostage to an unrelated pending key read.
 		void this.models.listModelProviders().then(providers => {
 			if (this.isDisposed || generation !== this.generation) { return; }
 			const vendors = new Map<string, ILanguageModelProvider['vendor']>();
+			const providerNames = new Map<string, string>();
 			for (const provider of providers) {
+				// A subscription label describes a connection. Prefer the vendor's canonical entry for the catalog tab.
+				if (!providerNames.has(provider.provider) || provider.connection === provider.provider) {
+					providerNames.set(provider.provider, provider.displayName);
+				}
 				const id = provider.catalog?.provider ?? provider.connection;
 				if (!vendors.has(id) || provider.catalog || provider.active) {
 					vendors.set(id, { vendor: id, connection: provider.connection, displayName: provider.displayName, catalog: provider.catalog, configured: provider.configured });
 				}
 			}
 			this.vendors = [...vendors.values()];
+			this.catalogProviderNames = providerNames;
 			this.rebuild();
 		}).catch(() => { /* Connection IDs remain usable labels when provider metadata is unavailable. */ });
 		try {
-			const catalog = await this.models.listModelCatalog();
+			const catalog = await (reloadCatalog ? this.models.refreshModels() : this.models.listModelCatalog());
 			if (this.isDisposed || generation !== this.generation) { return; }
 			this.catalog = catalog;
 			this.failure = undefined;

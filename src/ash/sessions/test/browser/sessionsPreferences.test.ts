@@ -216,9 +216,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const ConfigurationService = testConfigurationService(SessionsConfigurationService); const model = { provider: 'openai', model: 'gpt-test' };
 	const otherModel = { provider: 'anthropic', model: 'claude-test' };
 	const changed = new Emitter<void>();
+	let modelCatalog = [{ model, displayName: 'GPT Test' }, { model: otherModel, displayName: 'Claude Test' }];
+	let readRefreshedCatalog = async () => modelCatalog;
 	let visible = true;
 	const writes: boolean[] = [];
 	const savedKeys: string[] = [];
+	let saveApiKey = async () => { };
 	const removedKeys: string[] = [];
 	const advisorModel = { provider: 'openai', model: 'gpt-6.1-sol' };
 	let advisor: import('../../../workbench/services/chat/common/chatService.js').AdvisorConfig | null = { model: advisorModel, enabled: true, maxCalls: 5, maxOutputTokens: 4096, reasoningEffort: 'high' };
@@ -230,22 +233,24 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		listAdvisorModels: async () => [{ model: advisorModel, displayName: 'GPT-6.1 Sol' }, { model: otherModel, displayName: 'Claude Test' }],
 		readAdvisorDefault: async () => advisor,
 		saveAdvisorDefault: async (next: typeof advisor) => { advisor = next; advisorWrites.push(next); },
-		listModelCatalog: async () => [{ model, displayName: 'GPT Test' }, { model: otherModel, displayName: 'Claude Test' }],
+		listModelCatalog: async () => modelCatalog,
 		listModels: async () => [{ model, displayName: 'GPT Test' }],
 		setModelPreferences: async () => { },
 		listCustomModelProviders: async () => [],
 		saveCustomModelProvider: async () => { },
 		testProviderModel: async () => ({ type: 'passed' }),
 		listModelProviders: async () => [
-			{ connection: 'openai', provider: 'openai', displayName: 'OpenAI API', access: 'apiKey', active: true, configured: true, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: savedKeys.length > 0 },
-			{ connection: 'chatgpt-subscription', provider: 'openai', displayName: 'ChatGPT Subscription', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
+			{ connection: 'openai', provider: 'openai', displayName: 'OpenAI API', access: 'apiKey', active: true, configured: true, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: savedKeys.length > 0, selection: { type: 'credentialsNotReady' } },
+			{ connection: 'anthropic-api', provider: 'anthropic', displayName: 'Anthropic API', access: 'apiKey', active: false, configured: false, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: false },
+			{ connection: 'chatgpt-subscription', provider: 'openai', displayName: 'ChatGPT Subscription', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false, selection: { type: 'selected' } },
+			{ connection: 'chatgpt-plan', provider: 'openai', displayName: 'ChatGPT Plan (Ash)', access: 'subscription', active: false, configured: false, ready: false, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
 			{ connection: 'kimi-subscription', provider: 'kimi', displayName: 'Kimi Subscription', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
 			{ connection: 'kimi-desktop', provider: 'kimi-desktop', displayName: 'Kimi Desktop', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
 		],
 		isModelVisible: () => visible,
-		setModelProviderApiKey: async (_connection: string, key: string) => { savedKeys.push(key); },
+		setModelProviderApiKey: async (_connection: string, key: string) => { await saveApiKey(); savedKeys.push(key); },
 		removeModelProviderApiKey: async (connection: string) => { removedKeys.push(connection); },
-		refreshModels: async () => [{ model, displayName: 'GPT Test' }, { model: otherModel, displayName: 'Claude Test' }],
+		refreshModels: () => readRefreshedCatalog(),
 		setModelVisible: async (_model: typeof model, next: boolean) => {
 			writes.push(next);
 			visible = next;
@@ -852,35 +857,37 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.activeElement, cancelledMenu.control);
 	assert.equal([...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Tools'), false);
 	await preferences.open({ section: 'chat-usage' });
-	assert.equal(categoryButton('account').getAttribute('aria-current'), 'page', 'old Usage links open Account');
-	assert.equal([...window.document.querySelectorAll('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Usage' || button.textContent === 'Customize'), false);
+	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page', 'old Usage links open Language Models');
+	assert.equal(window.document.querySelector('[data-settings-category-id="account"]'), null);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	const subscription = window.document.querySelector('[data-settings-item-id^="sessions.account."]');
-	assert.match(subscription?.textContent ?? '', /test/u);
-	assert.match(subscription?.textContent ?? '', /5-hour window · 63% remaining \(37% used\) · Resets:/u);
-	assert.match(subscription?.textContent ?? '', /7-day window · 80% remaining \(20% used\) · Resets:/u);
-	assert.equal(window.document.querySelector('[data-settings-item-id="chat.usage"]'), null);
-	const accountRows = window.document.querySelectorAll('[data-settings-item-id^="sessions.account."]');
-	assert.equal(accountRows.length, 4);
-	await preferences.open({ query: '@id:sessions.account.chatgpt-subscription' });
-	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 1);
-	assert.equal(window.document.querySelector('[data-settings-tree-item-id="sessions.account.chatgpt-subscription"]'), subscription);
+	const usage = (provider: string) => window.document.querySelector<HTMLDetailsElement>(`[data-settings-tree-item-id="models.subscriptions.${provider}"] details`)!;
+	const subscription = window.document.querySelector('[data-settings-tree-item-id="models.subscriptions.openai"]');
+	assert.equal(usage('openai').open, false);
+	assert.match(usage('openai').textContent ?? '', /5-hour window · 63% remaining [(]37% used[)] · Resets:/u);
+	assert.match(usage('openai').textContent ?? '', /7-day window · 80% remaining [(]20% used[)] · Resets:/u);
+	assert.match(usage('kimi').textContent ?? '', /40% remaining [(]60% used[)]/u);
+	assert.doesNotMatch(usage('openai').textContent ?? '', /40% remaining/u);
+	await preferences.open({ query: '@id:models.subscriptions.openai' });
+	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 1);
+	assert.equal(window.document.querySelector('[data-settings-tree-item-id="models.subscriptions.openai"]'), subscription);
 	await preferences.open({ section: 'account' });
-	assert.match(subscription?.textContent ?? '', /ChatGPT Subscription/u);
-	assert.match(accountRows[2].textContent ?? '', /Kimi Desktop/u);
-	assert.match(accountRows[2].textContent ?? '', /Subscription quota · Not reported/u);
-	assert.match(accountRows[0].textContent ?? '', /test@example.invalid/u);
-	assert.match(accountRows[1].textContent ?? '', /Kimi test account/u);
-	assert.doesNotMatch(window.document.querySelector('.ash-sessions-settings-page-content')?.textContent ?? '', /Account connected|Not connected|Sign in again|Unavailable/u);
-	assert.match(accountRows[1].textContent ?? '', /40% remaining \(60% used\)/u);
-	assert.doesNotMatch(accountRows[0].textContent ?? '', /40% remaining/u);
-	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.accounts"]'), null, 'connected accounts have no top-level action block');
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(categoryButton('connections').getAttribute('aria-current'), 'page', 'old Account links open Connections');
 	const connectionButton = (provider: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-tree-item-id="sessions.account.${provider}"] button`)!;
+	const accountConnections = window.document.querySelector('[data-settings-tree-group-id="sessions.account.connections"]')!;
+	assert.match(accountConnections.textContent ?? '', /Service accounts/u);
+	assert.match(accountConnections.textContent ?? '', /GitHub/u);
+	assert.match(accountConnections.textContent ?? '', /Kimi Desktop/u);
 	assert.equal(connectionButton('kimi-desktop'), null, 'external client accounts remain read-only');
+	assert.equal(connectionButton('chatgpt-subscription'), null, 'subscription sign-in and sign-out belong to Models');
 	const connectedState = accountState;
 	const disconnectDone = new DeferredPromise<void>();
 	finishLogout = () => disconnectDone.p;
-	const chatGPTAction = connectionButton('chatgpt-subscription');
+	await preferences.open({ section: 'models' });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const modelSubscriptionButton = (provider: string) => window.document.querySelector<HTMLButtonElement>(`[data-settings-tree-item-id="models.subscriptions.${provider}"] button`)!;
+	const chatGPTAction = modelSubscriptionButton('openai');
+	assert.equal(chatGPTAction.textContent, 'Sign out');
 	chatGPTAction.focus();
 	chatGPTAction.click();
 	assert.equal(chatGPTAction.textContent, 'Disconnecting…');
@@ -889,12 +896,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual(logouts, [{ provider: 'chatgpt-subscription', accountId: 'test' }]);
 	await disconnectDone.complete();
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(connectionButton('chatgpt-subscription'), chatGPTAction, 'the provider retains its button across sign-out');
-	assert.equal(chatGPTAction.textContent, 'Connect');
+	assert.equal(modelSubscriptionButton('openai'), chatGPTAction, 'the provider retains its button across sign-out');
+	assert.equal(chatGPTAction.textContent, 'Sign in');
 	assert.equal(chatGPTAction.disabled, false);
 	assert.equal(window.document.activeElement, chatGPTAction);
-	assert.doesNotMatch(window.document.querySelector('[data-settings-item-id="sessions.account.chatgpt-subscription"]')?.textContent ?? '', /63% remaining/u);
-	assert.match(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]')?.textContent ?? '', /40% remaining/u);
+	assert.equal(usage('openai').hidden, true, 'sign-out hides obsolete usage');
+	assert.match(usage('kimi').textContent ?? '', /40% remaining/u);
 	const loginStarted = new DeferredPromise<AccountLoginChallenge>();
 	beginLogin = () => loginStarted.p;
 	chatGPTAction.click();
@@ -905,8 +912,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await loginStarted.complete({ type: 'browser', loginId: 'early-login', authorizationUrl: 'https://example.invalid/auth' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(loginStarts, [{ type: 'openAiChatGptBrowser' }]);
-	assert.equal(chatGPTAction.textContent, 'Disconnect', 'completion before the browser handoff response restores the connected action');
+	assert.equal(chatGPTAction.textContent, 'Sign out', 'completion before the browser handoff response restores the connected action');
 	assert.equal(chatGPTAction.disabled, false);
+	await preferences.open({ section: 'connections' });
+	await new Promise<void>(resolve => setImmediate(resolve));
 	beginLogin = async () => ({ type: 'deviceCode', loginId: 'cancel-login', verificationUrl: 'https://example.invalid/auth', userCode: 'TEST' });
 	const githubAction = connectionButton('github');
 	githubAction.click();
@@ -945,25 +954,119 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	accountState = { revision: 2n, accounts: [accountState.accounts[0]] };
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 4, 'disconnected providers retain a Connect entry');
-	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"] [role="status"]')?.textContent, '', 'disconnected providers have no status copy');
-	assert.doesNotMatch(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]')?.textContent ?? '', /40% remaining/u);
-	assert.equal(window.document.querySelector('[data-settings-tree-item-id="sessions.account.kimi-subscription"] button')?.textContent, 'Connect');
+	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 2);
+	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]'), null);
+	await preferences.open({ section: 'models' });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign in');
 	accountState = initialAccounts;
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	await preferences.open({ section: 'design' });
 	const pageBeforeModelCommand = settingsPage();
 	await commands.executeCommand('workbench.action.chat.manage', '@provider:openai');
-	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page');
 	assert.equal(settingsPage(), pageBeforeModelCommand);
-	const catalogSearch = settingsPage()!.querySelector<HTMLInputElement>('.ash-chat-models-catalog [role="combobox"]');
-	assert.ok(catalogSearch);
-	assert.equal(catalogSearch.value, '@provider:openai');
-	assert.equal(window.document.activeElement, catalogSearch);
+	const sidebarSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input')!;
+	assert.equal(sidebarSearch.value, '@provider:openai');
+	assert.equal(window.document.activeElement, sidebarSearch);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.ok(settingsPage()!.querySelector('[aria-label="Show GPT Test in model picker"]'));
+	assert.equal(settingsPage()!.querySelector('[aria-label="Show Claude Test in model picker"]'), null);
+	assert.equal(settingsToolbar.childElementCount, 0);
+	await preferences.open({ section: 'models' });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(settingsPage()!.querySelector('.ash-chat-models-catalog input[type="search"]'), null);
+	const providerTabs = settingsToolbar.querySelector('[role="tablist"][aria-label="Model providers"]')!;
+	const [allProviders, openAI, anthropic] = providerTabs.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+	assert.deepEqual([allProviders.textContent, openAI.textContent, anthropic.textContent], ['All', 'OpenAI API', 'Anthropic API']);
+	assert.equal(allProviders.getAttribute('aria-selected'), 'true');
+	const connection = (id: string) => settingsPage()!.querySelector(`[data-settings-tree-item-id="${id}"]`);
+	assert.ok(connection('models.providers.openai'));
+	assert.ok(connection('models.providers.anthropic-api'));
+	assert.ok(connection('models.subscriptions.openai'));
+	assert.ok(connection('models.subscriptions.kimi'));
+	allProviders.focus();
+	allProviders.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+	assert.equal(window.document.activeElement, openAI);
+	assert.equal(allProviders.getAttribute('aria-selected'), 'true');
+	openAI.click();
+	assert.equal(openAI.getAttribute('aria-selected'), 'true');
+	const catalogPanel = settingsPage()!.querySelector('.ash-models-settings-provider-panel')!;
+	assert.equal(catalogPanel.getAttribute('role'), 'tabpanel');
+	assert.equal(catalogPanel.getAttribute('aria-labelledby'), openAI.id);
+	assert.equal(openAI.getAttribute('aria-controls'), catalogPanel.id);
+	assert.equal(catalogPanel.querySelector('[aria-label="Show Claude Test in model picker"]'), null);
+	assert.ok(catalogPanel.contains(connection('models.providers.openai')));
+	assert.ok(catalogPanel.contains(connection('models.subscriptions.openai')));
+	assert.doesNotMatch(catalogPanel.textContent ?? '', /Credentials not ready|Profile default|Account connected/u);
+	assert.match(connection('models.subscriptions.openai')?.textContent ?? '', /ChatGPT Subscription/u);
+	assert.doesNotMatch(catalogPanel.textContent ?? '', /ChatGPT Plan [(]Ash[)]|Manage accounts/u);
+	assert.equal(catalogPanel.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 1);
+	assert.equal(modelSubscriptionButton('openai').textContent, 'Sign out');
+	assert.equal(connection('models.providers.anthropic-api'), null);
+	assert.equal(connection('models.subscriptions.kimi'), null);
+	assert.equal(connection('models.providers.actions')?.querySelector('button')?.hidden, true);
+
+	const pendingKey = new DeferredPromise<void>();
+	saveApiKey = () => pendingKey.p;
+	const openAIKey = connection('models.providers.openai')!.querySelector<HTMLInputElement>('input[type="password"]')!;
+	assert.equal(connection('models.providers.openai')!.querySelector<HTMLHeadingElement>('h4')?.hidden, true);
+	assert.equal(connection('models.providers.openai')!.querySelector('.ash-settings-field-copy span')?.textContent, 'API key for OpenAI API');
+	assert.equal(openAIKey.getAttribute('aria-label'), 'API key for OpenAI API');
+	openAIKey.focus();
+	openAIKey.value = 'fixture-key';
+	openAIKey.dispatchEvent(new window.Event('input', { bubbles: true }));
+	anthropic.focus();
+	anthropic.click();
+	assert.equal(anthropic.getAttribute('aria-selected'), 'true');
+	assert.ok(connection('models.providers.anthropic-api'));
+	assert.equal(connection('models.providers.openai'), null);
+	assert.equal(connection('models.subscriptions.openai'), null);
+	assert.equal(connection('models.subscriptions.actions'), null);
+	allProviders.click();
+	assert.ok(connection('models.subscriptions.kimi'));
+	assert.equal(connection('models.providers.openai')?.querySelector('input[type="password"]'), openAIKey);
+	assert.equal(connection('models.providers.actions')?.querySelector('button')?.hidden, false);
+	await pendingKey.complete();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(savedKeys, ['fixture-key']);
+	assert.equal(openAIKey.value, '••••••••');
+	openAI.click();
+	const refreshCatalog = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="Refresh model list"]')!;
+	assert.ok(refreshCatalog);
+	assert.equal(settingsPage()!.contains(refreshCatalog), false);
+	const refreshed = new DeferredPromise<void>();
+	let refreshRequests = 0;
+	readRefreshedCatalog = async () => {
+		refreshRequests++;
+		await refreshed.p;
+		modelCatalog = [...modelCatalog, { model: { provider: 'openai', model: 'new' }, displayName: 'New GPT' }];
+		return modelCatalog;
+	};
+	refreshCatalog.focus();
+	refreshCatalog.click();
+	assert.equal(refreshCatalog.disabled, true);
+	refreshCatalog.click();
+	assert.equal(refreshRequests, 1);
+	await refreshed.complete();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(refreshCatalog.disabled, false);
+	assert.equal(window.document.activeElement, refreshCatalog);
+	assert.equal(openAI.getAttribute('aria-selected'), 'true');
+	assert.ok(connection('models.providers.openai'));
+	assert.ok(connection('models.subscriptions.openai'));
+	assert.ok(settingsPage()!.querySelector('[aria-label="Show New GPT in model picker"]'));
+	await preferences.open({ query: '@id:models.catalog.anthropic/claude-test' });
+	assert.equal(settingsToolbar.childElementCount, 0);
+	assert.ok(settingsPage()!.querySelector('[aria-label="Show Claude Test in model picker"]'));
+	assert.equal(catalogPanel.getAttribute('role'), null);
+	await preferences.open({ section: 'models' });
+	assert.equal(settingsToolbar.querySelector('button[aria-label="Refresh model list"]'), refreshCatalog);
+	assert.equal(openAI.getAttribute('aria-selected'), 'true');
 	await assert.rejects(preferences.open({ section: 'general', sectionQuery: '' }), /does not provide its own search/u);
 	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page');
 	await preferences.open({ section: 'design' });
+	assert.equal(settingsToolbar.childElementCount, 0);
 	assert.equal(settingsPage()!.querySelector('.ash-chat-models-catalog'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id^="sessions.account."]'), null);
 	const designButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === 'Design');
@@ -1139,6 +1242,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
+		await preferences.open({ section: 'models' });
+		assert.ok(settingsToolbar.querySelector('button[aria-label="刷新模型列表"]'));
+		assert.equal(settingsToolbar.querySelector('[role="tablist"][aria-label="模型供应商"] [role="tab"]')?.textContent, '全部');
+		await new Promise<void>(resolve => setImmediate(resolve));
+		const localizedKey = connection('models.providers.openai');
+		const label = '用于 OpenAI API 的 API 密钥';
+		assert.equal(localizedKey?.querySelector('.ash-settings-field-copy span')?.textContent, label);
+		assert.equal(localizedKey?.querySelector('input[type="password"]')?.getAttribute('aria-label'), label);
 		await preferences.open({ query: 'accessibility.verbosity.designCanvas' });
 		const reopenedSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]')!;
 		assert.equal(reopenedSearch.value, 'accessibility.verbosity.designCanvas');
@@ -1308,13 +1419,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(manage.getAttribute('aria-expanded'), 'true');
 		const manager = window.document.getElementById(manage.getAttribute('aria-controls')!)!;
 		assert.match(manager.textContent ?? '', /主题.*选择记忆范围/u);
-		await preferences.open({ section: 'account' });
+		await preferences.open({ section: 'connections' });
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.equal(categoryButton('account').textContent, '账号');
-		assert.match(window.document.querySelector('[data-settings-item-id^="sessions.account."]')?.textContent ?? '', /剩余 63%.*已用 37%/u);
-		assert.ok([...window.document.querySelectorAll('button')].some(button => button.textContent === '断开连接'));
-		assert.doesNotMatch(window.document.querySelector('.ash-sessions-settings-page-content')?.textContent ?? '', /账号已连接|未连接/u);
-		assert.equal([...window.document.querySelectorAll('button')].some(button => button.textContent === '管理账户' || button.textContent === '刷新'), false);
+		assert.match(window.document.querySelector('[data-settings-tree-group-id="sessions.account.connections"]')?.textContent ?? '', /服务账号/u);
+		assert.equal(connectionButton('chatgpt-subscription'), null);
+		await preferences.open({ section: 'models' });
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.match(usage('openai').textContent ?? '', /剩余 63%.*已用 37%/u);
+		assert.equal(modelSubscriptionButton('openai').textContent, '退出登录');
 
 		back();
 	} finally {
@@ -1445,7 +1557,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(settingsPage(), 'explicit UI remains available with a JSON default');
 	back();
 	beginLogin = async () => ({ type: 'browser', loginId: 'closed-login', authorizationUrl: 'https://example.invalid/auth' });
-	const pendingAccountOpen = preferences.open({ section: 'account' });
+	const pendingAccountOpen = preferences.open({ section: 'connections' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -1454,7 +1566,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(cancelledLogins.includes('closed-login'), 'closing Settings cancels its pending login');
 	const lateStart = new DeferredPromise<AccountLoginChallenge>();
 	beginLogin = () => lateStart.p;
-	const lateAccountOpen = preferences.open({ section: 'account' });
+	const lateAccountOpen = preferences.open({ section: 'connections' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	back();

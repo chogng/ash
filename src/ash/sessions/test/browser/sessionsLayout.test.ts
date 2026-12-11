@@ -2921,8 +2921,7 @@ suite('sessions browser component', () => {
 		const categoryTitle = settings.locator('.ash-sessions-settings-page-title');
 		await expect(categoryTitle).toHaveCSS('font-size', '14px');
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
-		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]').click();
-		await expect(settings.locator('.ash-settings-section > p:not([role="status"])')).toHaveCSS('font-size', '13px');
+		await expect(sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]')).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveCSS('font-size', '14px');
 		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.experimental.layoutScope');
 		const layoutScope = settings.locator('[data-settings-item-id="sessions.experimental.layoutScope"]');

@@ -665,15 +665,19 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 	}
 }
 
+type SettingsEditorToolbar = true | { readonly tabPanel: HTMLElement; };
+
 export type SettingsCompositionItem =
 	| { readonly kind: 'setting'; readonly setting: ISetting; }
 	| {
 		readonly kind: 'form';
 		readonly model: ManagementFormModel & { readonly itemId: string; readonly records?: never; };
 		readonly transient?: boolean;
+		/** Keep the form and its drafts while omitting it from the current scope. */
+		readonly visible?: boolean;
 		readonly children?: readonly SettingsCompositionItem[];
-		/** The category's stable root form can put its scope tabs and heading actions in the Agent Window editor toolbar. */
-		readonly editorToolbar?: true;
+		/** A stable form can put its heading actions, including scope tabs, in the Agent Window editor toolbar. */
+		readonly editorToolbar?: SettingsEditorToolbar;
 	}
 	| (SettingsSearchTarget & { readonly kind: 'control'; readonly id: string; readonly element: HTMLElement; readonly layout?: 'section'; })
 	| ({
@@ -695,6 +699,7 @@ export type SettingsCompositionItem =
 		readonly frame?: { readonly outer: HTMLElement; readonly items: HTMLElement; };
 		readonly children: readonly SettingsCompositionItem[];
 		readonly headingHost?: SettingsHost;
+		readonly visible?: boolean;
 	};
 
 export interface SettingsCompositionModel extends IDisposable {
@@ -758,6 +763,7 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 		for (const item of items) {
 			if (item.kind === 'group') {
 				const children = this.projectItems(item.children, [...keywords, ...item.group.keywords ?? []]);
+				if (item.visible === false) continue;
 				if (item.headingHost && item.headingHost !== this.host) {
 					nodes.push(...children);
 				} else {
@@ -787,7 +793,7 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 				section = item.kind === 'form'
 					? this.instantiation.createInstance(ManagementFormRenderer, {
 						...this.options, projectSettings: false, nested: item.children !== undefined,
-						editorToolbar: this.host === 'sessions' && item.editorToolbar,
+						editorToolbar: this.host === 'sessions' ? item.editorToolbar : undefined,
 					}, item.model, this.provider, this.verbosity)
 					: this.createWidgetSection(item);
 				this.sections.set(id, section);
@@ -796,9 +802,10 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 			const node = root?.element.kind === 'group' ? root.children?.[Symbol.iterator]().next().value?.element : root?.element;
 			if (node?.kind !== 'item') throw new Error(`Settings composition requires a single form item: ${id}`);
 			const row = this.retainItem({ ...node, keywords: [...node.keywords ?? [], ...keywords] }, section.renderItem(node.value));
+			if (item.kind === 'form' && item.visible === false) continue;
 			const nested = section instanceof ManagementFormRenderer ? section.nestedFrame : undefined;
+			if (item.kind === 'form' && item.editorToolbar && section instanceof ManagementFormRenderer) this.editorToolbarForm = section;
 			if (item.kind === 'form' && item.children && nested) {
-				if (item.editorToolbar && section instanceof ManagementFormRenderer) this.editorToolbarForm = section;
 				const frame = {
 					outer: this.retainElement(`${id}.frame`, nested.outer),
 					items: this.retainElement(`${id}.items`, nested.items),
@@ -889,6 +896,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly fieldsDomNode: HTMLElement;
 	private readonly headingActions: HTMLElement | undefined;
 	private readonly editorToolbar: HTMLElement | undefined;
+	private readonly toolbarTabPanel: HTMLElement | undefined;
 	private readonly disclosureSummary: HTMLElement | undefined;
 	private readonly disclosureButton: Button | undefined;
 	private readonly disclosureCount: CountBadge | undefined;
@@ -917,7 +925,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly projectSettings: boolean;
 	private readonly projectFields: boolean;
 
-	constructor(host: HTMLElement | (SettingsSectionPlacement & { readonly container: HTMLElement; readonly nested?: boolean; readonly editorToolbar?: boolean; }), private readonly model: ManagementFormModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
+	constructor(host: HTMLElement | (SettingsSectionPlacement & { readonly container: HTMLElement; readonly nested?: boolean; readonly editorToolbar?: SettingsEditorToolbar; }), private readonly model: ManagementFormModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
 		@IContextViewService private readonly contextView: IContextViewService,
 		@IContextMenuService private readonly contextMenu: IContextMenuService,
 		@IConfigurationService configuration: IConfigurationService,
@@ -926,6 +934,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	) {
 		super();
 		const { container, categoryId, rowPresentation, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
+		this.toolbarTabPanel = typeof editorToolbar === 'object' ? editorToolbar.tabPanel : undefined;
 		this.categoryId = categoryId ?? model.categoryId;
 		this.openResource = openResource;
 		this.generalRows = rowPresentation === 'general';
@@ -1013,7 +1022,12 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				this.domNode.append(this.titleDomNode, this.recordItems);
 			} else if (model.fields.some(field => field.kind === 'action' && field.presentation === 'heading')) {
 				this.headingActions = h(document, 'div', { className: 'ash-settings-section-actions' });
-				const heading = h(document, 'div', { className: 'ash-settings-section-heading' }, this.titleDomNode, this.headingActions);
+				const heading = h(document, 'div', { className: 'ash-settings-section-heading' }, this.titleDomNode);
+				if (editorToolbar) {
+					this.editorToolbar = h(document, 'div', { className: 'ash-settings-section-editor-toolbar' }, this.headingActions);
+				} else {
+					heading.append(this.headingActions);
+				}
 				this.domNode.append(heading, card);
 			} else {
 				this.domNode.append(this.titleDomNode, card);
@@ -1350,8 +1364,9 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else if (field.kind === 'table') {
 					control = this._register(new SettingsSectionTable(parent, field));
 				} else if (field.kind === 'secret') {
-					copy.prepend(h(copy.ownerDocument, 'span', {}, field.label));
-					control = this._register(new SettingsSecretInput(container, field));
+					const label = h(copy.ownerDocument, 'span', {}, field.label);
+					copy.prepend(label);
+					control = this._register(new SettingsSecretInput(container, field, label));
 				} else if (field.kind === 'progress') {
 					control = this._register(new ProgressBar(parent, defaultProgressBarStyles));
 					control.element.classList.add('ash-settings-section-progress');
@@ -1568,7 +1583,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				if (field.presentation === 'heading') control.element.title = field.description ?? '';
 			}
 			else if (field.kind === 'tabs' && control instanceof TabList) {
-				const panel = this.nestedItems;
+				const panel = this.toolbarTabPanel ?? this.nestedItems;
 				const prefix = panel?.id ?? this.titleDomNode?.id ?? field.id;
 				control.setTabs(field.options.map(option => ({
 					...option, value: option.id, tabId: `${prefix}-${option.id}`, panelId: panel?.id,
@@ -1760,7 +1775,7 @@ class SettingsSecretInput extends Disposable {
 	private saving: Promise<void> | undefined;
 	private configured: boolean;
 
-	constructor(container: HTMLElement, private field: SecretField) {
+	constructor(container: HTMLElement, private field: SecretField, private readonly label: HTMLElement) {
 		super();
 		this.configured = field.configured;
 		this.input = this._register(new InputBox(container, {
@@ -1784,6 +1799,7 @@ class SettingsSecretInput extends Disposable {
 
 	public update(field: SecretField): void {
 		if (field.configured !== this.field.configured && !this.dirty && !this.saving) this.configured = field.configured;
+		if (field.label !== this.field.label) this.label.textContent = field.label;
 		if (field.ariaLabel !== this.field.ariaLabel) this.input.inputElement.setAttribute('aria-label', field.ariaLabel);
 		this.field = field;
 		if (!this.dirty && !this.saving && !this.input.hasFocus()) this.input.value = this.configured ? SettingsSecretInput.mask : '';

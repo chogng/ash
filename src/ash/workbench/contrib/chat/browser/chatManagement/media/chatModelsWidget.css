@@ -1,6 +1,18 @@
+.ash-models-settings-provider-panel {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+	gap: var(--ash-spacing-size320);
+}
+
 .ash-chat-models-catalog {
 	box-sizing: border-box;
 	min-width: 0;
+}
+
+.ash-settings-card > .ash-settings-card-section + .ash-chat-models-catalog {
+	margin-block-start: var(--ash-spacing-size120);
+	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-chat-models-catalog [hidden] {
