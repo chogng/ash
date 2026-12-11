@@ -149,7 +149,7 @@ const workflow = {
 	id: 'fixture', path: '/fixture/WORKFLOW.md', directory: '/fixture', builtin: false, tracker: 'local' as const,
 	enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
 };
-const projectRecord = { id: 'fixture', name: 'fixture', revision: 1, createdAtMs: 0, updatedAtMs: 0, sourceFolders: [URI.file(workflow.directory)] };
+const projectRecord = { id: 'fixture', name: 'fixture', description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, sourceFolders: [URI.file(workflow.directory)] };
 const project = { id: 'project:fixture', projectRecord, directory: workflow.directory, workflows: [workflow] };
 const symphonyState = observableValue<SymphonyViewState>('layout fixture', {
 	workflows: [workflow], projects: [project], project, conversations: [], loaded: true, canCreateProject: false, showWelcome: false,
@@ -165,7 +165,7 @@ const symphony: ISymphonyService = {
 	setProjectSortOrder: () => { }, setProjectPinned: () => { },
 	selectProject: id => symphonyState.set({ ...symphonyState.get(), project: id === project.id ? project : undefined }),
 	createProject: async () => undefined,
-	renameProject: async () => false, removeProject: async () => false,
+	editProject: async () => false, removeProject: async () => false,
 	select: () => { }, configure: async () => false, submit: async () => false,
 	control: async () => { }, enable: async () => { }, pull: async () => { },
 };
