@@ -86,7 +86,7 @@ registerAction2(class OpenArtifacts extends Action2 {
 			title: localize2('sessions.artifacts.title', 'Artifacts'),
 			icon: Lxicon.artifacts,
 			toggled: { condition: ContextKeyExpr.has('sessions.activity.artifactsSelected'), icon: Lxicon.artifactsFilled },
-			menu: { id: Menus.ActivityBar, group: 'navigation', order: 50, when: ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code') },
+			menu: { id: Menus.ActivityBar, group: 'navigation', order: 45, when: ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code') },
 		});
 	}
 	public override async run(accessor: ServicesAccessor): Promise<void> {

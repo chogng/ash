@@ -26,7 +26,7 @@ const { HoverService, IHoverService } = await import('../../../platform/hover/br
 const { Event } = await import('../../../base/common/event.js');
 const { setARIAContainer } = await import('../../../base/browser/ui/aria/aria.js');
 const { ActivityBar } = await import('../../browser/parts/activitybar/activityBarPart.js');
-const { MenusRegistry, IMenuService } = await import('../../../platform/actions/common/actions.js');
+const { MenusRegistry, IMenuService, MenuId } = await import('../../../platform/actions/common/actions.js');
 const { MenuService } = await import('../../../platform/actions/common/menuService.js');
 const { ContextKeyService, IContextKeyService } = await import('../../../platform/contextkey/browser/contextKeyService.js');
 const { CommandRegistry, CommandsRegistry, ICommandService } = await import('../../../platform/commands/common/commands.js');
@@ -187,6 +187,14 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
 		assert.equal(ownerDocument.activeElement, outside, 'A presentation change does not steal outside focus');
 		assert.equal(navigationHost.querySelectorAll<HTMLButtonElement>('button')[1]!.tabIndex, 0, 'The navigation tab stop survives while focus is elsewhere');
+
+		contextKeys.setContext('sessions.scheduledAvailable', true);
+		const navigationButtons = [...bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')];
+		assert.deepEqual(navigationButtons.map(button => button.textContent), ['New Chat', 'Scheduled', 'Projects', 'Artifacts', 'Customize', 'More']);
+		navigationButtons[0]!.focus();
+		navigationButtons[0]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+		assert.equal(ownerDocument.activeElement, navigationButtons[1]);
+
 		bar.dispose();
 		assert.equal(navigationHost.childElementCount, 0, 'Disposal releases navigation from its host');
 	} finally {
@@ -292,6 +300,65 @@ test('navigation order survives a new window and includes new menu contributions
 	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), 'page');
 });
 
+test('restoring the default navigation order clears the shared order and keeps pins', async () => {
+	const ownerDocument = browser.window.document;
+	ownerDocument.body.replaceChildren();
+	using configuration = new WorkbenchConfigurationService();
+	using contextViews = new BrowserContextViewService(ownerDocument.body);
+	let shownActions: readonly IAction[] = [];
+	const contextMenu: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu(delegate) { shownActions = delegate.getActions!(); }, hideContextMenu() { } };
+	using hovers = new HoverService(configuration, contextViews, contextMenu);
+	using services = new InstantiationService();
+	services.registerInstance(IConfigurationService, configuration);
+	services.registerInstance(IContextMenuService, contextMenu);
+	services.registerInstance(IHoverService, hovers);
+	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
+	services.registerInstance(IStorageService, storage);
+	const registry = new CommandRegistry();
+	using menuServices = registerMenus(services, registry);
+	const contexts = services.get(IContextKeyService);
+	contexts.setContext('sessions.scheduledAvailable', true);
+	const orderKey = 'sessions.activityBar.actionOrder';
+	const pinsKey = 'sessions.activityBar.pinnedCodeActions';
+	const pins = JSON.stringify(['sessions.open.collaboration', 'sessions.open.symphony']);
+	storage.store(orderKey, JSON.stringify(['sessions.open.projects', 'sessionsView.manageScheduledTasks']), StorageScope.PROFILE, StorageTarget.USER);
+	storage.store(pinsKey, pins, StorageScope.PROFILE, StorageTarget.USER);
+	using bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
+	using restoreOrderCommand = bar.registerRestoreOrderCommand();
+	const labels = (activityBar = bar) => [...activityBar.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent);
+	const openContextMenu = (button: HTMLElement) => button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+	const restoreId = 'sessions.action.activityBar.restoreDefaultOrder';
+	assert.deepEqual(labels().slice(0, 3), ['Projects', 'Scheduled', 'New Chat']);
+	const more = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.activity.more"] button')!;
+	more.focus();
+	openContextMenu(more);
+	assert.equal(shownActions.at(-1)?.id, restoreId);
+	await shownActions.at(-1)!.run();
+	assert.deepEqual(labels(), ['New Chat', 'Scheduled', 'Projects', 'Artifacts', 'Customize', 'Collab', 'More']);
+	assert.equal(storage.get(orderKey, StorageScope.PROFILE), undefined);
+	assert.equal(storage.get(pinsKey, StorageScope.PROFILE), pins);
+	assert.equal(ownerDocument.activeElement, more);
+	openContextMenu(more);
+	assert.equal(shownActions.some(action => action.id === restoreId), false);
+
+	contexts.setContext('sessions.agentWindowMode', 'code');
+	const defaultCodeOrder = ['New Session', 'Bots', 'Customize', 'Symphony', 'More'];
+	assert.deepEqual(labels(), defaultCodeOrder);
+	openContextMenu(bar.domNode.querySelector('button')!);
+	await shownActions.find(action => action.id === 'sessions.activity.moveAfter')!.run();
+	assert.deepEqual(labels().slice(0, 2), ['Bots', 'New Session']);
+	const paletteActions = services.get(IMenuService).getMenuActions(MenuId.CommandPalette, undefined, contexts).flatMap(([, actions]) => actions);
+	assert.ok(paletteActions.some(action => action.id === restoreId && action.enabled));
+	using command = registry.register(restoreId, CommandsRegistry.getCommand(restoreId)!);
+	await services.get(ICommandService).executeCommand(restoreId);
+	assert.deepEqual(labels(), defaultCodeOrder);
+	assert.equal(storage.get(orderKey, StorageScope.PROFILE), undefined);
+	assert.equal(storage.get(pinsKey, StorageScope.PROFILE), pins);
+	await storage.flush();
+	using reopened = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
+	assert.deepEqual(labels(reopened), defaultCodeOrder);
+});
+
 test('navigation and ordering labels use the Chinese language catalog', async () => {
 	const { localize, setNlsResolver, resetNlsResolver, formatNlsMessage } = await import('../../../nls.js');
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
@@ -312,12 +379,15 @@ test('navigation and ordering labels use the Chinese language catalog', async ()
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
 		services.registerInstance(IStorageService, storage);
 		using menuServices = registerMenus(services);
+		storage.store('sessions.activityBar.actionOrder', JSON.stringify(['sessions.newSession', 'sessions.open.artifacts']), StorageScope.PROFILE, StorageTarget.USER);
 		using bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
 		const buttons = [...bar.domNode.querySelectorAll('button.ash-sessions-activity-item')];
 		buttons[1]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 		assert.deepEqual({ navigation: bar.domNode.querySelector('.ash-sessions-navigation')!.getAttribute('aria-label'), moves: actions.slice(0, 2).map(action => action.label) }, {
 			navigation: '导航', moves: ['向前移动', '向后移动'],
 		});
+		bar.domNode.querySelector('[data-action-id="sessions.activity.more"] button')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+		assert.equal(actions.at(-1)?.label, '恢复默认导航顺序');
 		services.get(IContextKeyService).setContext('sessions.agentWindowMode', 'code');
 		assert.equal(bar.domNode.querySelector('[data-action-id="sessions.activity.more"] button')?.textContent, '更多');
 		assert.match(localize('sessions.activity.moreHelp', ''), /固定项显示在“更多”之前/u);

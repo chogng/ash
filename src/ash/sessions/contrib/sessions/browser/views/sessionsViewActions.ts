@@ -75,7 +75,7 @@ registerAction2(class ManageScheduledTasksAction extends Action2 {
 			icon: Lxicon.clockface,
 			precondition: scheduledAvailable,
 			toggled: ContextKeyExpr.has('sessions.activity.scheduledSelected'),
-			menu: { id: Menus.ActivityBar, group: 'navigation', order: 35, when: scheduledAvailable },
+			menu: { id: Menus.ActivityBar, group: 'navigation', order: 20, when: scheduledAvailable },
 		});
 	}
 

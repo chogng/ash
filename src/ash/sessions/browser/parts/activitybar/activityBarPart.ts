@@ -12,7 +12,7 @@ import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { AnchorAxisAlignment } from '../../../../base/common/layout.js';
 import type { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -24,7 +24,7 @@ import { getFittingActionCount } from '../../../../base/browser/ui/toolbar/toolb
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { IMenuService, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -87,6 +87,7 @@ export class ActivityBarPart extends Part {
 export class ActivityBar extends Disposable {
 	public readonly domNode: HTMLDivElement;
 	private readonly navigation: ActionBar;
+	private readonly restoreOrderAction: IAction;
 	private readonly moreAction: IAction = {
 		id: 'sessions.activity.more',
 		label: localize('sessions.activity.more', 'More'),
@@ -190,6 +191,19 @@ export class ActivityBar extends Disposable {
 			];
 			this.renderNavigation();
 		};
+		this.restoreOrderAction = {
+			id: 'sessions.action.activityBar.restoreDefaultOrder',
+			label: localize('sessions.activity.restoreDefaultOrder', 'Restore Default Navigation Order'),
+			tooltip: '',
+			enabled: true,
+			run: () => {
+				if (this.order.length === 0) return;
+				this.storage.remove(actionOrderKey, StorageScope.PROFILE);
+				this.order = [];
+				updateActions();
+				status(localize('sessions.activity.defaultOrderRestored', 'Default navigation order restored.'));
+			},
+		};
 		this._register(menu.onDidChange(updateActions));
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope !== StorageScope.PROFILE) return;
@@ -207,6 +221,14 @@ export class ActivityBar extends Disposable {
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
 			if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) this.showContextMenu(event);
 		}));
+	}
+
+	public registerRestoreOrderCommand(): IDisposable {
+		const action = this.restoreOrderAction;
+		return combinedDisposable(
+			CommandsRegistry.register(action.id, () => action.run()),
+			MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: action.id, title: action.label } }),
+		);
 	}
 
 	public setLocation(location: SessionsActivityBarLocation, host: HTMLElement): void {
@@ -261,10 +283,12 @@ export class ActivityBar extends Disposable {
 		if (id) ActivityBarItemContext.bindTo(context).set(id);
 		SessionsActivityBarLocationContext.bindTo(context).set(this.configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation));
 		const groups = this.menus.getMenuActions(Menus.ActivityBarContext, { renderShortTitle: true }, context);
+		const restoreOrder = this.order.length > 0 && (!id || id === this.moreAction.id) ? [this.restoreOrderAction] : [];
 		return Separator.join(
 			...groups.filter(([group]) => group !== layoutMenuGroup).map(([, actions]) => [...actions]),
 			[...this.getUnpinActions(target)], [...this.getOrderActions(target)],
 			...groups.filter(([group]) => group === layoutMenuGroup).map(([, actions]) => [...actions]),
+			restoreOrder,
 		);
 	}
 
