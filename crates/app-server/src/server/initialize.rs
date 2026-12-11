@@ -352,6 +352,12 @@ impl AppServer {
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );
         }
+        if self.symphony_projects.is_some() && connection.allows_product_host_capabilities() {
+            capabilities.contracts.insert(
+                "symphonyProjects".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 2 },
+            );
+        }
         if self
             .message_history_processor
             .is_available(connection.authority)

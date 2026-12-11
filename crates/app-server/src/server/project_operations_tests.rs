@@ -73,6 +73,95 @@ fn scoped_project_requests_keep_chat_and_code_catalogs_separate() {
 }
 
 #[test]
+fn symphony_project_catalog_and_teams_are_independent_of_code_projects() {
+    let fixture = Fixture::new();
+    let root = fixture.directory.path();
+    let catalog = Arc::new(
+        ash_symphony::project_catalog::Catalog::open(&root.join("symphony-catalog.sqlite3"))
+            .unwrap(),
+    );
+    let server = fixture
+        .server
+        .with_local_teams(&root.join("state.sqlite3"))
+        .unwrap()
+        .with_symphony_projects(catalog);
+    let mut host = server.product_host_connection();
+    initialize(&server, &mut host);
+    let mut rpc = |id, method: &str, params| call(&server, &mut host, id, method, params);
+
+    let create = serde_json::json!({
+        "commandId": "create-delivery", "projectId": "delivery", "name": "Delivery", "description": "", "scope": "code",
+    });
+    let code = rpc(2, "project/create", create.clone());
+    let denied = rpc(3, "symphony/project/create", create);
+    assert_eq!(denied["error"]["message"], "InvalidParams");
+    let empty = rpc(4, "symphony/project/list", serde_json::json!({}));
+    assert_eq!(empty["result"]["projects"], serde_json::json!([]));
+    let symphony = rpc(
+        5,
+        "symphony/project/create",
+        serde_json::json!({
+            "commandId": "create-delivery", "projectId": "delivery", "name": "Delivery",
+        }),
+    );
+    assert_eq!(code["result"]["project"]["name"], "Delivery", "{code}");
+    assert_eq!(
+        symphony["result"]["project"]["name"], "Delivery",
+        "{symphony}"
+    );
+
+    let ensure =
+        serde_json::json!({"projectId": "delivery", "coordinatorResponsibility": "Handle work"});
+    let code = rpc(6, "project/team/ensure", ensure.clone())["result"]["project"].clone();
+    let symphony = rpc(7, "symphony/project/team/ensure", ensure)["result"]["project"].clone();
+    assert!(code["defaultTeamId"].is_string());
+    assert!(symphony["defaultTeamId"].is_string());
+    assert_ne!(code["defaultTeamId"], symphony["defaultTeamId"]);
+
+    let updated = rpc(
+        8,
+        "symphony/project/update",
+        serde_json::json!({
+            "commandId": "rename-delivery", "projectId": "delivery", "expectedRevision": symphony["revision"], "change": {"type":"rename", "name": "Orchestration"},
+        }),
+    );
+    assert_eq!(
+        updated["result"]["project"]["name"], "Orchestration",
+        "{updated}"
+    );
+    assert_eq!(
+        rpc(
+            9,
+            "project/read",
+            serde_json::json!({"projectId": "delivery"})
+        )["result"]["project"],
+        code
+    );
+
+    let delete = serde_json::json!({
+        "commandId": "delete-delivery", "projectId": "delivery", "expectedRevision": updated["result"]["project"]["revision"],
+    });
+    let deleted = rpc(10, "symphony/project/delete", delete.clone());
+    assert_eq!(deleted["result"]["project"]["deleted"], true, "{deleted}");
+    assert_eq!(
+        rpc(11, "symphony/project/delete", delete)["result"]["disposition"],
+        "replayed"
+    );
+    assert_eq!(
+        rpc(12, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        rpc(
+            13,
+            "project/read",
+            serde_json::json!({"projectId": "delivery"})
+        )["result"]["project"],
+        code
+    );
+}
+
+#[test]
 fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() {
     let fixture = Fixture::new();
     let mut host = fixture.server.product_host_connection();
@@ -303,7 +392,7 @@ fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
 }
 
 struct Fixture {
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
     server: AppServer,
 }
 
@@ -321,10 +410,7 @@ impl Fixture {
         )
         .with_local_projects(&path)
         .unwrap();
-        Self {
-            _directory: directory,
-            server,
-        }
+        Self { directory, server }
     }
 
     fn start_root(&self, command_id: &str) -> ash_core::ThreadSnapshot {

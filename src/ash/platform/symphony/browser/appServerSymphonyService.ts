@@ -1,4 +1,4 @@
-import { APP_SERVER_METHODS, type SymphonyConversation as ConversationDto, type SymphonySnapshot as SnapshotDto } from '../../../../../.build/protocol/typescript/index.js';
+import { APP_SERVER_METHODS, type SymphonyConversation as ConversationDto, type SymphonyProjectChange, type SymphonyProjectDto, type SymphonySnapshot as SnapshotDto } from '../../../../../.build/protocol/typescript/index.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
@@ -6,15 +6,20 @@ import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
-import type { ISymphonyBackend, SymphonyConversation, SymphonyControl, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../common/symphonyService.js';
+import type { ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
 	private readonly changed = this._register(new Emitter<void>());
+	private readonly catalog: AppServerSymphonyProjects;
 	public readonly onDidChange = this.changed.event;
 	constructor(private readonly client: AppServerProtocolClient) {
 		super();
+		this.catalog = new AppServerSymphonyProjects(client);
 		this._register(client.onStateChange(state => { if (state === 'ready') { this.changed.fire(); } }));
 		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed') { this.changed.fire(); } }));
+	}
+	public get projects(): ISymphonyProjectCatalog | undefined {
+		return this.client.capabilities?.contracts.symphonyProjects?.version === 2 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
 	public async configure(path: string): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/configure'], { path, commandId: generateUuid() }).catch(explain)); }
@@ -33,6 +38,63 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		const result = await this.client.request(APP_SERVER_METHODS['symphony/messages'], { id }).catch(explain);
 		return { conversation: conversation(result.conversation), description: result.description ?? '', messages: result.messages };
 	}
+}
+
+class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
+	constructor(private readonly client: AppServerProtocolClient) { }
+
+	async list(): Promise<readonly SymphonyProjectRecord[]> {
+		const { projects } = await this.client.request(APP_SERVER_METHODS['symphony/project/list'], {}).catch(explainProject);
+		return projects.map(projectFromDto);
+	}
+	async read(id: string): Promise<SymphonyProjectRecord> {
+		return projectFromDto(await this.client.request(APP_SERVER_METHODS['symphony/project/read'], { projectId: id }).catch(explainProject));
+	}
+	async create(id: string, name: string): Promise<SymphonyProjectRecord> {
+		const { project } = await this.client.request(APP_SERVER_METHODS['symphony/project/create'], { commandId: id, projectId: id, name }).catch(explainProject);
+		return projectFromDto(project);
+	}
+	rename(project: SymphonyProjectRecord, name: string): Promise<SymphonyProjectRecord> {
+		return this.update(project, { type: 'rename', name });
+	}
+	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord> {
+		return this.update(project, { type: 'addSourceFolder', folder: folder.toString() });
+	}
+	private async update(project: SymphonyProjectRecord, change: SymphonyProjectChange): Promise<SymphonyProjectRecord> {
+		const result = await this.client.request(APP_SERVER_METHODS['symphony/project/update'], {
+			commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision, change,
+		}).catch(explainProject);
+		return projectFromDto(result.project);
+	}
+	async remove(project: SymphonyProjectRecord): Promise<void> {
+		await this.client.request(APP_SERVER_METHODS['symphony/project/delete'], {
+			commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision,
+		}).catch(explainProject);
+	}
+	async ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord> {
+		const { project } = await this.client.request(APP_SERVER_METHODS['symphony/project/team/ensure'], { projectId, coordinatorResponsibility }).catch(explainProject);
+		return projectFromDto(project);
+	}
+	async removeBot(projectId: string, memberId: string, expectedTeamRevision: number, coordinatorResponsibility: string): Promise<void> {
+		await this.client.request(APP_SERVER_METHODS['symphony/project/bots/remove'], {
+			commandId: generateUuid(), projectId, memberId, expectedTeamRevision, coordinatorResponsibility,
+		}).catch(explainProject);
+	}
+}
+
+function projectFromDto(project: SymphonyProjectDto): SymphonyProjectRecord {
+	return {
+		id: project.projectId, name: project.name, revision: project.revision,
+		createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
+		sourceFolders: project.sourceFolders.map(folder => URI.parse(folder)), defaultTeamId: project.defaultTeamId ?? undefined,
+	};
+}
+
+function explainProject(error: unknown): never {
+	if (error instanceof AppServerRemoteError && (error.errorName === 'SymphonyConflict' || error.errorName === 'TeamRevisionConflict')) {
+		throw new Error(localize('symphony.projectConflict', 'This Symphony project changed. Refresh and try again.'), { cause: error });
+	}
+	throw new Error(localize('symphony.projectRequestFailed', 'Could not access the Symphony project. Check the connection and try again.'), { cause: error });
 }
 
 function snapshot(value: SnapshotDto): SymphonySnapshot {

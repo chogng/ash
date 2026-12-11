@@ -285,6 +285,28 @@ use crate::protocol::symphony::SymphonyEnableParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyMessagesParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectBotRemoveParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectChange;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectCreateParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectDeleteParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectListResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectMutationDisposition;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectMutationResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectReadParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectTeamEnsureParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectUpdateParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyPullParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonySubmitParams;
@@ -3255,6 +3277,8 @@ use ash_protocol::StopReason;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::StreamCursor;
 #[cfg(any(test, feature = "export"))]
+use ash_protocol::SymphonyProjectId;
+#[cfg(any(test, feature = "export"))]
 use ash_protocol::TeamId;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::TeamRunId;
@@ -4042,6 +4066,13 @@ client_methods! {
     SymphonyEnable => "symphony/enable" { params: SymphonyEnableParams, response: (), serialization: None, },
     SymphonyPull => "symphony/pull" { params: SymphonyPullParams, response: (), serialization: None, },
     SymphonyMessages => "symphony/messages" { params: SymphonyMessagesParams, response: SymphonyMessages, serialization: None, },
+    SymphonyProjectList => "symphony/project/list" { params: EmptyParams, response: SymphonyProjectListResult, serialization: GlobalSharedRead, },
+    SymphonyProjectRead => "symphony/project/read" { params: SymphonyProjectReadParams, response: SymphonyProjectDto, serialization: GlobalSharedRead, },
+    SymphonyProjectCreate => "symphony/project/create" { params: SymphonyProjectCreateParams, response: SymphonyProjectMutationResult, serialization: GlobalExclusive, },
+    SymphonyProjectUpdate => "symphony/project/update" { params: SymphonyProjectUpdateParams, response: SymphonyProjectMutationResult, serialization: GlobalExclusive, },
+    SymphonyProjectDelete => "symphony/project/delete" { params: SymphonyProjectDeleteParams, response: SymphonyProjectMutationResult, serialization: GlobalExclusive, },
+    SymphonyProjectTeamEnsure => "symphony/project/team/ensure" { params: SymphonyProjectTeamEnsureParams, response: SymphonyProjectMutationResult, serialization: GlobalExclusive, },
+    SymphonyProjectBotRemove => "symphony/project/bots/remove" { params: SymphonyProjectBotRemoveParams, response: (), serialization: GlobalExclusive, },
     MessageHistoryAppend => "messageHistory/append" {
         params: MessageHistoryAppendParams, response: MessageHistoryEntry, serialization: GlobalExclusive,
     },
@@ -7981,6 +8012,18 @@ typescript_bindings! {
     ProjectScopeDto,
     UnixMillis,
     SymphonyConfigureParams,
+    SymphonyProjectBotRemoveParams,
+    SymphonyProjectChange,
+    SymphonyProjectCreateParams,
+    SymphonyProjectDeleteParams,
+    SymphonyProjectDto,
+    SymphonyProjectId,
+    SymphonyProjectListResult,
+    SymphonyProjectMutationDisposition,
+    SymphonyProjectMutationResult,
+    SymphonyProjectReadParams,
+    SymphonyProjectTeamEnsureParams,
+    SymphonyProjectUpdateParams,
     SymphonySubmitParams,
     SymphonyControlParams,
     SymphonyEnableParams,

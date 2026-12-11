@@ -1,0 +1,260 @@
+use super::ConnectionState;
+use super::RpcError;
+use super::UpdateBroker;
+use super::decode;
+use super::project_roster::Kind;
+use super::project_roster::Roster;
+use super::result;
+use ash_app_server_protocol::protocol::common::EmptyParams;
+use ash_app_server_protocol::protocol::error::AppServerErrorName;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectBotRemoveParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectChange;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectCreateParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectDeleteParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectDto;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectListResult;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectMutationDisposition;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectMutationResult;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectReadParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectTeamEnsureParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectUpdateParams;
+use ash_symphony::project_catalog::Catalog;
+use ash_symphony::project_catalog::Command;
+use ash_symphony::project_catalog::Error;
+use ash_symphony::project_catalog::Mutation;
+use ash_symphony::project_catalog::Project;
+use ash_teams::TeamCoordinator;
+use ash_utils_absolute_path::AbsolutePathBuf;
+use ash_utils_path_uri::PathUri;
+use serde_json::Value;
+
+pub(super) struct SymphonyProjectProcessor<'a> {
+    pub(super) catalog: Option<&'a Catalog>,
+    pub(super) teams: Option<&'a TeamCoordinator>,
+    pub(super) updates: &'a UpdateBroker,
+}
+
+impl SymphonyProjectProcessor<'_> {
+    pub(super) fn list(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let _: EmptyParams = decode(params)?;
+        let projects = self
+            .catalog(connection)?
+            .list()
+            .map_err(error)?
+            .into_iter()
+            .map(projection)
+            .collect::<Result<_, _>>()?;
+        result(&SymphonyProjectListResult { projects })
+    }
+
+    pub(super) fn read(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyProjectReadParams = decode(params)?;
+        result(&projection(
+            self.catalog(connection)?
+                .read(&params.project_id)
+                .map_err(error)?,
+        )?)
+    }
+
+    pub(super) fn create(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyProjectCreateParams = decode(params)?;
+        self.respond(self.catalog(connection)?.apply(
+            &params.project_id,
+            &params.command_id,
+            0,
+            Command::Create { name: params.name },
+        ))
+    }
+
+    pub(super) fn update(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyProjectUpdateParams = decode(params)?;
+        let command = match params.change {
+            SymphonyProjectChange::Rename { name } => Command::Rename { name },
+            SymphonyProjectChange::AddSourceFolder { folder } => Command::AddSourceFolder {
+                folder: folder
+                    .to_host_path()
+                    .map_err(|_| error(Error::Invalid("invalid host folder")))?
+                    .as_path()
+                    .to_path_buf(),
+            },
+        };
+        self.respond(self.catalog(connection)?.apply(
+            &params.project_id,
+            &params.command_id,
+            params.expected_revision,
+            command,
+        ))
+    }
+
+    pub(super) fn delete(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyProjectDeleteParams = decode(params)?;
+        self.respond(self.catalog(connection)?.apply(
+            &params.project_id,
+            &params.command_id,
+            params.expected_revision,
+            Command::Delete,
+        ))
+    }
+
+    pub(super) fn ensure_team(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyProjectTeamEnsureParams = decode(params)?;
+        let catalog = self.catalog(connection)?;
+        require_teams(connection)?;
+        let project = catalog.read(&params.project_id).map_err(error)?;
+        if project.default_team_id.is_some() {
+            return self.respond(Ok(Mutation::Replayed(project)));
+        }
+        let roster = Roster::new(Kind::Symphony, project.id.as_str());
+        let team_id = roster.ensure(
+            self.teams()?,
+            project.name,
+            params.coordinator_responsibility,
+        )?;
+        self.respond(catalog.apply(
+            &project.id,
+            &roster.link_command(),
+            project.revision,
+            Command::LinkTeam { team_id },
+        ))
+    }
+
+    pub(super) fn remove_bot(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyProjectBotRemoveParams = decode(params)?;
+        let catalog = self.catalog(connection)?;
+        require_teams(connection)?;
+        let project = catalog.read(&params.project_id).map_err(error)?;
+        if let Some(team_id) = project.default_team_id {
+            Roster::new(Kind::Symphony, project.id.as_str()).remove_member(
+                self.teams()?,
+                &team_id,
+                params.member_id,
+                params.expected_team_revision,
+                params.command_id,
+                params.coordinator_responsibility,
+            )?;
+        }
+        result(&())
+    }
+
+    pub(super) fn remove_user_bot_from_projects(
+        &self,
+        name: &str,
+        responsibility: &str,
+    ) -> Result<(), RpcError> {
+        let Some(catalog) = self.catalog else {
+            return Ok(());
+        };
+        for project in catalog.list().map_err(error)? {
+            if let Some(team_id) = project.default_team_id {
+                Roster::new(Kind::Symphony, project.id.as_str()).remove_user_definition(
+                    self.teams()?,
+                    &team_id,
+                    name,
+                    responsibility,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn catalog(&self, connection: &ConnectionState) -> Result<&Catalog, RpcError> {
+        if !connection.allows_product_host_capabilities() {
+            return Err(permission_required());
+        }
+        self.catalog
+            .ok_or_else(|| RpcError::new(-32250, AppServerErrorName::SymphonyUnavailable))
+    }
+
+    fn teams(&self) -> Result<&TeamCoordinator, RpcError> {
+        self.teams
+            .ok_or_else(|| RpcError::new(-32100, AppServerErrorName::TeamsUnavailable))
+    }
+
+    fn respond(&self, mutation: Result<Mutation, Error>) -> Result<Value, RpcError> {
+        let (project, disposition) = match mutation.map_err(error)? {
+            Mutation::Committed(project) => {
+                self.updates.publish_symphony_changed();
+                (project, SymphonyProjectMutationDisposition::Committed)
+            }
+            Mutation::Replayed(project) => (project, SymphonyProjectMutationDisposition::Replayed),
+        };
+        result(&SymphonyProjectMutationResult {
+            project: projection(project)?,
+            disposition,
+        })
+    }
+}
+
+fn projection(project: Project) -> Result<SymphonyProjectDto, RpcError> {
+    let source_folders = project
+        .source_folders
+        .into_iter()
+        .map(|path| {
+            let absolute = AbsolutePathBuf::from_absolute(path)
+                .map_err(|_| error(Error::Invalid("invalid stored folder")))?;
+            Ok(PathUri::from_absolute_path(&absolute))
+        })
+        .collect::<Result<Vec<_>, RpcError>>()?;
+    Ok(SymphonyProjectDto {
+        project_id: project.id,
+        name: project.name,
+        revision: project.revision,
+        created_at_ms: project.created_at_ms,
+        updated_at_ms: project.updated_at_ms,
+        source_folders,
+        default_team_id: project.default_team_id,
+        deleted: project.deleted,
+    })
+}
+
+fn require_teams(connection: &ConnectionState) -> Result<(), RpcError> {
+    if connection.allows_team_capabilities() {
+        Ok(())
+    } else {
+        Err(permission_required())
+    }
+}
+
+fn permission_required() -> RpcError {
+    RpcError::new(-32073, AppServerErrorName::PermissionRequired)
+}
+
+fn error(error: Error) -> RpcError {
+    let (code, name) = match error {
+        Error::Invalid(_) => (-32253, AppServerErrorName::SymphonyInvalid),
+        Error::NotFound => (-32251, AppServerErrorName::SymphonyNotFound),
+        Error::Conflict => (-32252, AppServerErrorName::SymphonyConflict),
+        Error::Storage(_) | Error::Record(_) | Error::LockPoisoned => {
+            (-32254, AppServerErrorName::SymphonyOperationFailed)
+        }
+    };
+    RpcError::new(code, name)
+}

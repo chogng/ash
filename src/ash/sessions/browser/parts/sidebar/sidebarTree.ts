@@ -17,6 +17,7 @@ interface SidebarTreeOptions<T> extends Omit<WorkbenchObjectTreeOptions<T>, 'mod
 	readonly getIcon?: (item: T) => Icon | undefined;
 	readonly getTooltip?: (item: T) => string | undefined;
 	readonly getRowKind?: (item: T) => 'group' | 'child' | undefined;
+	readonly getGroupToolbar?: (item: T) => HTMLElement | undefined;
 	readonly getAction?: (item: T) => (() => void) | undefined;
 	readonly renderElement?: WorkbenchObjectTreeOptions<T>['renderElement'];
 }
@@ -28,7 +29,7 @@ export class SidebarTree<T> extends WorkbenchObjectTree<T> {
 	private readonly equalElements: (left: T, right: T) => boolean;
 
 	constructor(container: HTMLElement, options: SidebarTreeOptions<T>) {
-		const { getId, equalElements = Object.is, getLabel, getIcon, getTooltip, getRowKind, getAction, renderElement, ...treeOptions } = options;
+		const { getId, equalElements = Object.is, getLabel, getIcon, getTooltip, getRowKind, getGroupToolbar, getAction, renderElement, ...treeOptions } = options;
 		const document = container.ownerDocument;
 		super(container, {
 			styles: {
@@ -72,6 +73,11 @@ export class SidebarTree<T> extends WorkbenchObjectTree<T> {
 					group.button.tabIndex = -1;
 					group.icon.classList.add('ash-tree-twistie');
 					group.setInteractive(node.collapsible || !!getAction?.(item));
+					const toolbar = getGroupToolbar?.(item);
+					if (toolbar) {
+						group.element.classList.add('ash-sidebar-group-with-toolbar');
+						group.element.append(toolbar);
+					}
 					return group.element;
 				}
 				const row = h(document, 'span', { className: 'ash-sidebar-tree-item' });

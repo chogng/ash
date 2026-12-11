@@ -6,7 +6,7 @@ import { useBrowserTests } from '../../../../../../test/unit/browser/context.js'
 suite('viewpaneLayout browser component', () => {
 	const browserTests = useBrowserTests();
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Symphony workflow actions remain accessible in a short pane (${locale})`, async function () {
+		test(`Symphony project navigation remains accessible in a short pane (${locale})`, async function () {
 			const { page } = browserTests;
 			const testInfo = browserTests.info;
 
@@ -14,20 +14,25 @@ suite('viewpaneLayout browser component', () => {
 			page.on('pageerror', error => errors.push(error.message));
 			await page.goto(`/viewpaneLayout.html?view=symphony&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			const body = page.locator('.ash-symphony-tasks');
-			const manage = body.getByRole('button', { name: locale === 'zh-CN' ? '管理工作流' : 'Manage workflows' });
-			await expect(manage).toBeInViewport({ ratio: 1 });
-			await manage.press('Enter');
-			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '暂停派发' : 'Pause dispatch' })).toBeVisible();
-			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '复制工作流路径' : 'Copy workflow path' })).toBeVisible();
-			await page.keyboard.press('Escape');
-			await expect(manage).toBeFocused();
+			const projects = page.getByRole('tree', { name: locale === 'zh-CN' ? '项目' : 'Projects', exact: true });
+			const all = projects.getByRole('treeitem', { name: locale === 'zh-CN' ? '全部项目' : 'All projects', exact: true });
+			const project = projects.getByRole('treeitem', { name: 'fixture', exact: true });
+			await expect(project).toBeInViewport({ ratio: 1 });
+			await expect(project).toHaveAttribute('aria-selected', 'true');
+			await projects.focus();
+			await projects.press('ArrowUp');
+			await expect(project).toHaveAttribute('aria-selected', 'true');
+			await projects.press('Enter');
+			await expect(all).toHaveAttribute('aria-selected', 'true');
+			await projects.press('End');
+			await projects.press('Enter');
+			await expect(project).toHaveAttribute('aria-selected', 'true');
 			const header = page.locator('.ash-pane-view-header-button');
 			await header.press('ArrowLeft');
 			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(0);
 			await header.press('ArrowRight');
 			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(1);
-			await manage.focus();
+			await projects.focus();
 			await testInfo.attach('short-symphony-pane', { body: await page.locator('#root').screenshot(), contentType: 'image/png' });
 			await page.evaluate(() => window.viewpaneLayoutIntegration.dispose());
 			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(0);

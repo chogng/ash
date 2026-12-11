@@ -1,0 +1,244 @@
+.ash-symphony-welcome {
+	flex: 1;
+	isolation: isolate;
+}
+
+.ash-symphony-welcome::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	background: radial-gradient(
+			circle,
+			var(--ash-foreground) 0.8px,
+			transparent 1.1px
+		)
+		center / var(--ash-spacing-size160) var(--ash-spacing-size160);
+	mask-image: radial-gradient(ellipse, black, transparent 72%);
+	opacity: 0.12;
+}
+
+.ash-symphony-welcome-content {
+	display: flex;
+	flex-direction: column;
+	padding: var(--ash-spacing-size240) var(--ash-spacing-size80);
+}
+
+.ash-symphony-start {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	width: min(100%, 720px);
+	margin: auto;
+	gap: var(--ash-spacing-size200);
+	color: var(--ash-foreground);
+}
+
+.ash-symphony-start-line {
+	max-width: 100%;
+	font-size: var(--ash-fontSize-heading1);
+	font-weight: var(--ash-fontWeight-semiBold);
+	line-height: 1.5;
+	text-wrap: pretty;
+}
+
+.ash-symphony-project-name {
+	box-sizing: border-box;
+	min-width: min(8em, 100%);
+	max-width: min(18em, 100%);
+	field-sizing: content;
+	border: 0;
+	border-bottom: var(--ash-strokeThickness) dashed
+		var(--ash-description-foreground);
+	border-radius: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	padding: 0 var(--ash-spacing-size40);
+}
+
+.ash-symphony-project-name::placeholder,
+.ash-symphony-start .ash-symphony-start-choice.unselected {
+	color: var(--ash-description-foreground);
+}
+
+.ash-symphony-project-name:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size20);
+	border-radius: var(--ash-cornerRadius-small);
+}
+
+.ash-symphony-start .ash-symphony-start-choice {
+	max-width: 100%;
+	padding: 0 var(--ash-spacing-size20);
+	vertical-align: baseline;
+	font: inherit;
+	color: color-mix(
+		in srgb,
+		var(--ash-description-foreground) 70%,
+		var(--ash-charts-green)
+	);
+}
+
+.ash-symphony-start-choice > .ash-icon {
+	font-size: var(--ash-lxiconFontSize-large);
+}
+
+.ash-symphony-start-choice.checked .ash-symphony-start-pin {
+	color: var(--ash-charts-orange);
+}
+
+.ash-symphony-start-choice:not(.checked) .ash-symphony-start-pin {
+	color: var(--ash-description-foreground);
+}
+
+.ash-symphony-start-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	margin-top: var(--ash-spacing-size120);
+}
+
+.ash-symphony-start-actions .ash-button-primary {
+	--ash-button-primaryForeground: var(--ash-editor-background);
+	--ash-button-primaryBackground: color-mix(
+		in srgb,
+		var(--ash-description-foreground) 72%,
+		var(--ash-charts-green)
+	);
+	--ash-button-primaryHoverBackground: color-mix(
+		in srgb,
+		var(--ash-button-primaryBackground) 80%,
+		var(--ash-foreground)
+	);
+	--ash-keybindingLabel-background: color-mix(
+		in srgb,
+		currentColor 14%,
+		transparent
+	);
+	--ash-keybindingLabel-border: transparent;
+	--ash-keybindingLabel-bottomBorder: transparent;
+	font-weight: var(--ash-fontWeight-semiBold);
+	min-height: 36px;
+	padding-inline: var(--ash-spacing-size160) var(--ash-spacing-size80);
+}
+
+/* A sample issue, drawn with the same surfaces as the live board. */
+.ash-symphony-sample {
+	position: relative;
+	width: min(210px, 84%);
+	margin: var(--ash-spacing-size240) 0 var(--ash-spacing-size200);
+	font-size: var(--ash-fontSize-body2);
+	color: var(--ash-description-foreground);
+	user-select: none;
+}
+
+.ash-symphony-sample::before,
+.ash-symphony-sample-sheet,
+.ash-symphony-sample-note {
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-editor-background);
+}
+
+.ash-symphony-sample::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	transform: translate(-10%, 2%) rotate(-8deg);
+}
+
+.ash-symphony-sample-sheet {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size80);
+	padding: var(--ash-spacing-size60);
+	background: var(--ash-sideBar-background);
+	box-shadow: var(--ash-sessions-soft-shadow);
+}
+
+.ash-symphony-sample-sheet > span {
+	padding-left: var(--ash-spacing-size40);
+	font-size: var(--ash-fontSize-label3);
+}
+
+.ash-symphony-sample-note {
+	position: relative;
+	display: grid;
+	place-content: center;
+	min-height: 136px;
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+.ash-symphony-sample-badge {
+	position: absolute;
+	bottom: var(--ash-spacing-size60);
+	right: var(--ash-spacing-size60);
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-sessions-selectionBackground);
+}
+
+.ash-symphony-sample-priority {
+	position: absolute;
+	bottom: var(--ash-spacing-size80);
+	left: var(--ash-spacing-size80);
+	width: 3px;
+	height: 6px;
+	background: var(--ash-description-foreground);
+	box-shadow:
+		5px -2px var(--ash-description-foreground),
+		10px -4px var(--ash-border);
+}
+
+.ash-symphony-sample-clip {
+	position: absolute;
+	top: -18px;
+	right: -15px;
+	color: var(--ash-description-foreground);
+	opacity: 0.35;
+	transform: rotate(-42deg) scaleX(0.65) rotate(-45deg);
+}
+
+.ash-symphony-sample-clip > .ash-icon {
+	font-size: var(--ash-spacing-size400);
+}
+
+.ash-symphony-sample-chick {
+	position: absolute;
+	width: 40px;
+	bottom: 24px;
+	right: -33px;
+	fill: color-mix(
+		in srgb,
+		var(--ash-terminal-ansiBrightYellow) 48%,
+		var(--ash-editor-background)
+	);
+}
+
+:is(.hc-black, .hc-light) .ash-symphony-welcome::before {
+	display: none;
+}
+
+:is(.hc-black, .hc-light) .ash-symphony-sample-sheet {
+	box-shadow: none;
+}
+
+:is(.hc-black, .hc-light) .ash-symphony-start-choice {
+	color: var(--ash-foreground);
+	border-color: var(--ash-contrastBorder);
+}
+
+:is(.hc-black, .hc-light) .ash-symphony-start-actions .ash-button-primary {
+	--ash-button-primaryBackground: var(--ash-foreground);
+	--ash-button-primaryHoverBackground: var(--ash-foreground);
+}

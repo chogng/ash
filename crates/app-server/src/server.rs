@@ -232,6 +232,7 @@ mod project_operations;
 #[path = "server/project_operations_tests.rs"]
 mod project_operations_tests;
 mod project_projection;
+mod project_roster;
 #[path = "server/request_processors/providers.rs"]
 mod provider_operations;
 mod queue_execution;
@@ -264,6 +265,8 @@ mod symbol_index_runtime;
 mod symphony_execution;
 #[path = "server/request_processors/symphony.rs"]
 mod symphony_operations;
+#[path = "server/request_processors/symphony_projects.rs"]
+mod symphony_projects;
 #[path = "server/request_processors/symphony_tracker.rs"]
 mod symphony_tracker;
 #[path = "server/request_processors/syntax.rs"]
@@ -457,6 +460,7 @@ pub struct AppServer {
     automation_processor: automation_operations::AutomationRequestProcessor,
     message_history_processor: message_history_processor::MessageHistoryRequestProcessor,
     symphony: Option<Arc<ash_symphony::Store>>,
+    symphony_projects: Option<Arc<ash_symphony::project_catalog::Catalog>>,
     pub(crate) updates: Arc<UpdateBroker>,
 }
 
@@ -1198,6 +1202,14 @@ impl AppServer {
         )
     }
 
+    fn symphony_project_processor(&self) -> symphony_projects::SymphonyProjectProcessor<'_> {
+        symphony_projects::SymphonyProjectProcessor {
+            catalog: self.symphony_projects.as_deref(),
+            teams: self.teams.as_deref(),
+            updates: &self.updates,
+        }
+    }
+
     fn provider_processor(&self) -> provider_operations::ProviderRequestProcessor<'_> {
         provider_operations::ProviderRequestProcessor::new(
             &self.config,
@@ -1604,6 +1616,7 @@ impl AppServer {
             message_history_processor:
                 message_history_processor::MessageHistoryRequestProcessor::default(),
             symphony: None,
+            symphony_projects: None,
             updates,
         }
     }
@@ -4120,6 +4133,27 @@ impl AppServer {
             Some(ClientMethod::SymphonyMessages) => {
                 self.symphony_processor().symphony_messages(&request.params)
             }
+            Some(ClientMethod::SymphonyProjectList) => self
+                .symphony_project_processor()
+                .list(connection, &request.params),
+            Some(ClientMethod::SymphonyProjectRead) => self
+                .symphony_project_processor()
+                .read(connection, &request.params),
+            Some(ClientMethod::SymphonyProjectCreate) => self
+                .symphony_project_processor()
+                .create(connection, &request.params),
+            Some(ClientMethod::SymphonyProjectUpdate) => self
+                .symphony_project_processor()
+                .update(connection, &request.params),
+            Some(ClientMethod::SymphonyProjectDelete) => self
+                .symphony_project_processor()
+                .delete(connection, &request.params),
+            Some(ClientMethod::SymphonyProjectTeamEnsure) => self
+                .symphony_project_processor()
+                .ensure_team(connection, &request.params),
+            Some(ClientMethod::SymphonyProjectBotRemove) => self
+                .symphony_project_processor()
+                .remove_bot(connection, &request.params),
             Some(ClientMethod::MessageHistoryAppend) => self
                 .message_history_processor
                 .append(connection.authority, &request.params),
@@ -5798,6 +5832,14 @@ impl AppServer {
         store: std::sync::Arc<ash_symphony::Store>,
     ) -> Self {
         self.symphony = Some(store);
+        self
+    }
+
+    pub(crate) fn with_symphony_projects(
+        mut self,
+        projects: Arc<ash_symphony::project_catalog::Catalog>,
+    ) -> Self {
+        self.symphony_projects = Some(projects);
         self
     }
 }

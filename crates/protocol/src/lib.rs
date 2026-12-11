@@ -103,6 +103,7 @@ pub use ids::ModelInvocationId;
 pub use ids::ProjectId;
 pub use ids::RequestId;
 pub use ids::SessionId;
+pub use ids::SymphonyProjectId;
 pub use ids::TeamId;
 pub use ids::TeamRunId;
 pub use ids::ThreadId;

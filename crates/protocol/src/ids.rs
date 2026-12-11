@@ -115,6 +115,12 @@ identifier!(
 );
 
 identifier!(
+    /// Identity of a project in the profile's Symphony catalog.
+    SymphonyProjectId,
+    "Symphony project ID"
+);
+
+identifier!(
     /// Stable identity of a long-lived Agent Team.
     TeamId,
     "Team ID"

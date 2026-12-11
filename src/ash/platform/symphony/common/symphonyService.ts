@@ -2,6 +2,28 @@ import { createServiceIdentifier } from '../../instantiation/common/instantiatio
 import type { Event } from '../../../base/common/event.js';
 import type { URI } from '../../../base/common/uri.js';
 
+export interface SymphonyProjectRecord {
+	readonly id: string;
+	readonly name: string;
+	readonly revision: number;
+	readonly createdAtMs: number;
+	readonly updatedAtMs: number;
+	readonly sourceFolders: readonly URI[];
+	readonly defaultTeamId?: string;
+}
+
+/** The profile's Symphony catalog is independent of the Workbench project catalog. */
+export interface ISymphonyProjectCatalog {
+	list(): Promise<readonly SymphonyProjectRecord[]>;
+	read(id: string): Promise<SymphonyProjectRecord>;
+	create(id: string, name: string): Promise<SymphonyProjectRecord>;
+	rename(project: SymphonyProjectRecord, name: string): Promise<SymphonyProjectRecord>;
+	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord>;
+	remove(project: SymphonyProjectRecord): Promise<void>;
+	ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord>;
+	removeBot(projectId: string, memberId: string, expectedTeamRevision: number, coordinatorResponsibility: string): Promise<void>;
+}
+
 export type SymphonyStatus = 'pending' | 'starting' | 'running' | 'blocked' | 'retrying' | 'stopping' | 'paused' | 'completed';
 export type SymphonyControl = 'run' | 'pause' | 'complete';
 export type SymphonyBoardStage = 'todo' | 'inProgress' | 'attention' | 'inReview' | 'done';
@@ -10,6 +32,7 @@ export type SymphonyTaskTarget = { readonly workflowId: string; } | { readonly d
 export interface SymphonyWorkflow {
 	readonly id: string;
 	readonly path: string;
+	readonly directory: string;
 	readonly builtin: boolean;
 	readonly tracker: 'local' | 'github';
 	readonly enabled: boolean;
@@ -41,6 +64,7 @@ export interface SymphonySnapshot { readonly workflows: readonly SymphonyWorkflo
 /** Profile-owned scheduling exposed through the window's existing App Server connection. */
 export interface ISymphonyBackend {
 	readonly onDidChange: Event<void>;
+	readonly projects?: ISymphonyProjectCatalog;
 	read(): Promise<SymphonySnapshot>;
 	configure(path: string): Promise<SymphonySnapshot>;
 	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<SymphonyConversation>;

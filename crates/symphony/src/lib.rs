@@ -1,5 +1,6 @@
 //! Durable workflow scheduling. Core remains the sole conversation and execution owner.
 
+pub mod project_catalog;
 mod runtime;
 mod store;
 mod workflow;

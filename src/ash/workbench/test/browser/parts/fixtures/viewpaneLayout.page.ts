@@ -19,6 +19,7 @@ import { IClipboardService } from '../../../../../platform/clipboard/common/clip
 import { BrowserContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
+import { createTestMenuToolbarServices } from '../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import { IChangesViewService } from '../../../../contrib/sessions/common/changesViewService.js';
@@ -36,12 +37,11 @@ import { localize, setNlsMessages } from '../../../../../nls.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { type IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { bindTestColorTheme } from '../../../../../../../test/fixtures/browser/themeFixture.js';
 import { lightColorTheme, darkColorTheme, highContrastLightColorTheme, highContrastDarkColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../platform/theme/test/common/testThemeService.js';
-import { SymphonyTasksView } from '../../../../../sessions/contrib/symphony/browser/symphonyViews.js';
-import { type ISymphonyService, type SymphonyViewState } from '../../../../../sessions/contrib/symphony/browser/symphonyService.js';
+import { SymphonyProjectsView } from '../../../../../sessions/contrib/symphony/browser/symphonyViews.js';
+import { ISymphonyService, type SymphonyViewState } from '../../../../../sessions/contrib/symphony/browser/symphonyService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { TestNotificationService } from '../../../../../../../test/fixtures/browser/notificationFixture.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -86,7 +86,6 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../../../../platform/accessibility/browser/accessibilityService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserLayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { ITimelineService, type TimelineChangeEvent } from '../../../../contrib/timeline/common/timeline.js';
@@ -146,16 +145,28 @@ const changesViewState = resources.add(changesServices.createInstance(ChangesVie
 changesServices.registerInstance(IChangesViewService, changesViewState);
 const commands: string[] = [];
 let watchers = 0;
-// Model and controls remain production-owned; this boundary cannot open a live trace or submit a real task.
+const workflow = {
+	id: 'fixture', path: '/fixture/WORKFLOW.md', directory: '/fixture', builtin: false, tracker: 'local' as const,
+	enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
+};
+const projectRecord = { id: 'fixture', name: 'fixture', revision: 1, createdAtMs: 0, updatedAtMs: 0, sourceFolders: [URI.file(workflow.directory)] };
+const project = { id: 'project:fixture', projectRecord, directory: workflow.directory, workflows: [workflow] };
+const symphonyState = observableValue<SymphonyViewState>('layout fixture', {
+	workflows: [workflow], projects: [project], project, conversations: [], loaded: true, canCreateProject: false, showWelcome: false,
+	selected: undefined, description: '', messages: [], loading: false, error: undefined,
+});
 const symphony: ISymphonyService = {
-	state: observableValue<SymphonyViewState>('layout fixture', {
-		workflows: [{ id: 'fixture', path: '/fixture/WORKFLOW.md', builtin: false, tracker: 'local', enabled: true, autoDispatch: false, pullRequested: false, error: undefined }],
-		conversations: [], workflowId: 'fixture', loaded: true, selected: undefined, description: '', messages: [], loading: false, error: undefined,
-	}),
+	state: symphonyState,
+	projectCatalog: undefined,
+	sidebarPreferences: observableValue<ReturnType<ISymphonyService['sidebarPreferences']['get']>>('layout fixture preferences', { sortOrder: 'updated', pinned: [] }),
 	available: true,
-	onDidRevealIssue: Event.None,
 	watch: () => { watchers++; return toDisposable(() => { watchers--; }); },
-	refresh: async () => { }, selectWorkflow: () => { }, select: () => { }, revealIssue: () => { }, configure: async () => false, submit: async () => false,
+	refresh: async () => { },
+	setProjectSortOrder: () => { }, setProjectPinned: () => { },
+	selectProject: id => symphonyState.set({ ...symphonyState.get(), project: id === project.id ? project : undefined }),
+	createProject: async () => undefined,
+	renameProject: async () => false, removeProject: async () => false,
+	select: () => { }, configure: async () => false, submit: async () => false,
 	control: async () => { }, enable: async () => { }, pull: async () => { },
 };
 const editors: IEditorService = {
@@ -177,8 +188,9 @@ changesServices.registerInstance(IChatService, {
 	readThreadChanges: async () => ({ sequence: 1, revision: 'fixture', statistics: changes.summary.statistics, repositories: [{ repositoryId: changes.summary.repositoryId, files: changes.files }], warnings: [] }),
 } as unknown as IChatService);
 const workspace = resources.add(new TestWorkspaceService(params.has('emptyWorkspace') ? { id: 'empty' } : { id: 'fixture', uri: URI.file('/fixture') }));
+const menuService = new MenuService(changesServices.get(ICommandService), contextKeys);
 const contextMenus = resources.add(new BrowserContextMenuService(
-	new MenuService(changesServices.get(ICommandService), contextKeys), contextKeys,
+	menuService, contextKeys,
 	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService,
 	resources.add(new BrowserContextViewService(root)), notifications));
 const copiedProblems: string[] = [];
@@ -280,6 +292,12 @@ function createProblemsPane(): ProblemsViewPane {
 	)));
 	return scope.createInstance(ProblemsViewPane, root, { id: 'fixture.problems', title: 'Problems' });
 }
+function createSymphonyPane(): SymphonyProjectsView {
+	const scope = resources.add(createTestMenuToolbarServices(menuService, contextMenus, changesServices));
+	scope.registerInstance(ISymphonyService, symphony);
+	scope.registerInstance(IConfigurationService, configuration);
+	return scope.createInstance(SymphonyProjectsView, root, { id: 'fixture.symphony', title: localize('symphony.title', 'Symphony') });
+}
 const pane = resources.add(view === 'timeline' ? createTimelinePane() : view === 'empty'
 	? new EmptyView(root, { id: 'fixture.empty', title: 'Files' }, {
 		pickFolderAndOpen: async () => { throw new Error('Folder opening failed. '.repeat(12)); },
@@ -308,9 +326,7 @@ const pane = resources.add(view === 'timeline' ? createTimelinePane() : view ===
 							storage, changesServices.createInstance(SessionsWorkspaceFolderLabelService), resources.add(changesServices.createInstance(SessionGitActionsService)))
 						: view === 'console'
 							? replScope.createInstance(Repl, root, { id: 'fixture.console', title: 'Console' })
-							: new SymphonyTasksView(root, { id: 'fixture.symphony', title: 'Symphony' }, symphony, configuration, contextKeys,
-								{ showOpenDialog: async () => { throw new Error('File picking is outside this fixture'); } } as unknown as IFileDialogService,
-								contextMenus, resources.add(new BrowserLayoutService({ root })), clipboard));
+							: createSymphonyPane());
 const panes = resources.add(new PaneView(root));
 panes.addPane(pane, 180);
 if (view !== 'symphony') {

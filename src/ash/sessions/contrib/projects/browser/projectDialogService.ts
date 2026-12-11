@@ -2,12 +2,14 @@ import { getActiveElement } from '../../../../base/browser/dom.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, type IReader } from '../../../../base/common/observable.js';
+import { localize } from '../../../../nls.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { ProjectBotsDialog } from '../../projectRoster/browser/projectBotsDialog.js';
 import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { ChatProjectDialog } from './chatProjectDialog.js';
 import { CodeProjectDialog } from './codeProjectDialog.js';
-import { ProjectBotsDialog } from './projectBotsDialog.js';
 import { ProjectMaterialTextDialog } from './projectMaterialTextDialog.js';
 import { ProjectMemoryDialog, type ProjectMemoryTarget } from './projectMemoryDialog.js';
 import type { ChatProjectEdit } from './projectsActions.js';
@@ -41,6 +43,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 	constructor(
 		private readonly memoryHost: { readonly readEnabled: () => Promise<boolean>; readonly records?: IMemoriesService; } | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IProjectService private readonly projects: IProjectService,
 	) { super(); }
 
 	close(owner: HTMLElement): void {
@@ -82,7 +85,15 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 		await this.open(owner, store => {
 			const dialog = this.instantiation.createInstance(ProjectBotsDialog);
 			restoreFocus();
-			return dialog.show(owner, store, id);
+			return dialog.show(owner, store, id, {
+				read: async projectId => {
+					const project = await this.projects.read(projectId, 'code');
+					const readOnlyReason = project.archived ? localize('sessions.projectBots.projectArchived', 'Restore the project to manage its Bots.') : undefined;
+					return { name: project.name, defaultTeamId: project.defaultTeamId, readOnlyReason };
+				},
+				ensureDefaultTeam: this.projects.ensureDefaultTeam?.bind(this.projects),
+				removeBot: this.projects.removeBot?.bind(this.projects),
+			});
 		});
 	}
 

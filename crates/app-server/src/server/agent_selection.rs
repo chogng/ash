@@ -45,6 +45,8 @@ impl super::AppServer {
         // If a write fails, the definition remains available and the cleanup can be retried.
         self.project_processor()
             .remove_user_bot_from_projects(&params.name, &params.coordinator_responsibility)?;
+        self.symphony_project_processor()
+            .remove_user_bot_from_projects(&params.name, &params.coordinator_responsibility)?;
         home.delete_agent(&params.name, expected)
             .map_err(user_role_mutation_error)?;
         result(&())

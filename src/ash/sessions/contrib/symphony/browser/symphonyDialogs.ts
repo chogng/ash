@@ -2,12 +2,14 @@ import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import type { SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import type { SymphonySubmitMode, SymphonyTaskTarget } from '../../../../platform/symphony/common/symphonyService.js';
-import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { ISymphonyService } from './symphonyService.js';
 
@@ -16,7 +18,33 @@ export class SymphonyDialogs extends Disposable {
 
 	constructor(private readonly symphony: ISymphonyService, private readonly files: IFileDialogService) { super(); }
 
-	public importWorkflow(host: HTMLElement): Promise<boolean> {
+	public newProject(host: HTMLElement, create: (id: string, name: string) => Promise<boolean>): Promise<boolean> {
+		const label = localize('symphony.newProject', 'New project');
+		const id = generateUuid();
+		return this.projectForm(host, label, '', label, name => create(id, name));
+	}
+
+	public editProject(host: HTMLElement, project: SymphonyProjectRecord): Promise<boolean> {
+		return this.projectForm(host, localize('symphony.editProjectTitle', 'Edit project'), project.name,
+			localize('symphony.saveProject', 'Save changes'), name => this.symphony.renameProject(project, name));
+	}
+
+	private projectForm(host: HTMLElement, title: string, initialName: string, submitLabel: string, submit: (name: string) => Promise<boolean>): Promise<boolean> {
+		return this.show(host, title, (form, resources) => {
+			const name = resources.add(new InputBox(this.field(form, localize('symphony.projectName', 'Project name')), {
+				inputBoxStyles: defaultInputBoxStyles, presentation: 'field',
+			}));
+			name.value = initialName;
+			name.inputElement.maxLength = 200;
+			return {
+				valid: () => !!name.value.trim() && name.value.trim() !== initialName, dirty: () => name.value !== initialName,
+				primary: { label: submitLabel, run: () => submit(name.value.trim()) },
+				onBusyChange: busy => { name.enabled = !busy; },
+			};
+		});
+	}
+
+	public importWorkflow(host: HTMLElement, project?: SymphonyProjectRecord): Promise<boolean> {
 		const title = localize('symphony.importWorkflow', 'Import workflow');
 		return this.show(host, title, (form, resources, run) => {
 			const document = form.ownerDocument;
@@ -32,15 +60,19 @@ export class SymphonyDialogs extends Disposable {
 			}));
 			const hint = h(document, 'p', { className: 'ash-symphony-muted' }, localize('symphony.workflowImportHint', 'Choose a Markdown workflow file or enter its path on the App Server host.'));
 			form.append(hint);
+			if (project) {
+				form.append(h(document, 'p', { className: 'ash-symphony-muted' },
+					localize('symphony.workflowFolderHint', 'The folder containing the workflow will be a source folder of {0}.', project.name)));
+			}
 			return {
 				valid: () => !!source.value.trim(), dirty: () => !!source.value,
-				primary: { label: title, run: () => this.symphony.configure(source.value.trim()) },
+				primary: { label: title, run: () => this.symphony.configure(source.value.trim(), project?.id) },
 				onBusyChange: busy => { browse.enabled = source.enabled = !busy; },
 			};
 		});
 	}
 
-	public newIssue(host: HTMLElement, target: { workflowId: string | undefined; workflowLabel: string; defaultDirectory: string; }): Promise<boolean> {
+	public newIssue(host: HTMLElement, target: { workflows: readonly { id: string; label: string; }[]; defaultWorkflowLabel: string; defaultDirectory: string; projectRecord?: SymphonyProjectRecord; }): Promise<boolean> {
 		return this.show(host, localize('symphony.newIssue', 'New issue'), (form, resources, effects) => {
 			const title = resources.add(new InputBox(this.field(form, localize('symphony.issueTitle', 'Issue title')), {
 				inputBoxStyles: defaultInputBoxStyles, presentation: 'field',
@@ -49,12 +81,29 @@ export class SymphonyDialogs extends Disposable {
 				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'field',
 			}));
 			let directory: InputBox | undefined;
+			let directoryLabel: HTMLLabelElement | undefined;
 			let browse: Button | undefined;
-			if (!target.workflowId) {
-				directory = resources.add(new InputBox(this.field(form, localize('symphony.executionFolder', 'Execution folder')), {
+			const allowFolder = !target.projectRecord || !target.workflows.length;
+			const options = target.workflows.map(({ id, label }) => ({ value: id, label }));
+			if (allowFolder) options.unshift({ value: '', label: target.defaultWorkflowLabel });
+			const initial = options[0];
+			let workflow: SelectBox | undefined;
+			if (options.length > 1) {
+				const label = localize('symphony.workflow', 'Workflow');
+				const field = h(form.ownerDocument, 'div', { className: 'ash-symphony-field' }, h(form.ownerDocument, 'span', {}, label));
+				form.append(field);
+				workflow = resources.add(new SelectBox(field, { ariaLabel: label, presentation: 'field', options }, defaultSelectBoxStyles));
+			}
+			if (allowFolder) {
+				directoryLabel = this.field(form, localize('symphony.executionFolder', 'Execution folder'));
+				directory = resources.add(new InputBox(directoryLabel, {
 					inputBoxStyles: defaultInputBoxStyles, presentation: 'field',
 				}));
 				directory.value = target.defaultDirectory;
+				if (target.projectRecord) {
+					form.append(h(form.ownerDocument, 'p', { className: 'ash-symphony-muted' },
+						localize('symphony.projectFolderHint', 'The execution folder will be a source folder of {0}.', target.projectRecord.name)));
+				}
 				const field = directory;
 				const chooseFolder = localize('symphony.chooseFolder', 'Choose folder');
 				browse = resources.add(new Button(form, {
@@ -65,17 +114,29 @@ export class SymphonyDialogs extends Disposable {
 					}),
 				}));
 			}
-			form.append(h(form.ownerDocument, 'p', { className: 'ash-symphony-muted' }, localize('symphony.taskWorkflow', 'Workflow: {0}', target.workflowLabel)));
+			if (workflow) {
+				resources.add(workflow.onDidSelect(({ value }) => {
+					if (directoryLabel && browse) directoryLabel.hidden = browse.hidden = !!value;
+					effects.changed();
+				}));
+			} else {
+				form.append(h(form.ownerDocument, 'p', { className: 'ash-symphony-muted' }, localize('symphony.taskWorkflow', 'Workflow: {0}', initial.label)));
+			}
+			const selectedWorkflow = () => workflow?.value ?? initial.value;
 			const submit = (mode: SymphonySubmitMode) => {
-				const destination: SymphonyTaskTarget = target.workflowId ? { workflowId: target.workflowId } : { directory: directory?.value.trim() ?? '' };
-				return this.symphony.submit(destination, title.value.trim(), instructions.value, mode);
+				const workflowId = selectedWorkflow();
+				const destination: SymphonyTaskTarget = workflowId ? { workflowId } : { directory: directory?.value.trim() ?? '' };
+				return this.symphony.submit(destination, title.value.trim(), instructions.value, mode, target.projectRecord?.id);
 			};
 			return {
-				valid: () => !!title.value.trim() && (!!target.workflowId || !!directory?.value.trim()),
-				dirty: () => !!title.value || !!instructions.value || (!!directory && directory.value !== target.defaultDirectory),
+				valid: () => !!title.value.trim() && (!!selectedWorkflow() || !!directory?.value.trim()),
+				dirty: () => !!title.value || !!instructions.value || (!!directory && directory.value !== target.defaultDirectory) || selectedWorkflow() !== initial.value,
 				primary: { label: localize('symphony.addToBacklog', 'Add to backlog'), run: () => submit('backlog') },
 				secondary: { label: localize('symphony.createAndDispatch', 'Create and dispatch'), run: () => submit('queue') },
-				onBusyChange: busy => { if (browse && directory) browse.enabled = directory.enabled = !busy; },
+				onBusyChange: busy => {
+					if (browse && directory) browse.enabled = directory.enabled = !busy;
+					if (workflow) workflow.enabled = !busy;
+				},
 			};
 		});
 	}
@@ -86,7 +147,7 @@ export class SymphonyDialogs extends Disposable {
 		return label;
 	}
 
-	private async show(host: HTMLElement, title: string, render: (form: HTMLFormElement, resources: DisposableStore, effects: { browse(action: () => Promise<void>): void; }) => {
+	private async show(host: HTMLElement, title: string, render: (form: HTMLFormElement, resources: DisposableStore, effects: { browse(action: () => Promise<void>): void; changed(): void; }) => {
 		valid(): boolean;
 		dirty(): boolean;
 		primary: { label: string; run(): Promise<boolean>; };
@@ -105,6 +166,7 @@ export class SymphonyDialogs extends Disposable {
 		let saved = false;
 		const content = render(form, resources, {
 			browse: action => { void perform(async () => { await action(); return false; }, false); },
+			changed: () => update(),
 		});
 		form.append(error);
 		const dialog = resources.add(new Dialog(host, title, [], createWorkbenchDialogOptions({

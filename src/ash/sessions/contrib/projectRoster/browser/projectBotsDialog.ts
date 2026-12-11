@@ -13,30 +13,27 @@ import { localize } from '../../../../nls.js';
 import { findAgentRoleDefinition, type AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { getBotRoleMetadata } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 import type { Team, TeamRole } from '../../../../workbench/services/teams/common/team.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
+import { addProjectBots, defaultBotResponsibility, projectBotCandidates, type ProjectBotCatalog, type ProjectBotRoster } from './projectBots.js';
 import './media/projectBotsDialog.css';
 
 export class ProjectBotsDialog {
 	constructor(
-		@IProjectService private readonly projects: IProjectService,
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 		@IAgentConnection private readonly connection: IAgentConnection,
 		@IDialogService private readonly dialogs: IDialogService,
 	) { }
 
-	async show(container: HTMLElement, store: DisposableStore, projectId: string): Promise<void> {
-		const { projects, teams, dialogs } = this;
+	async show(container: HTMLElement, store: DisposableStore, projectId: string, projects: ProjectBotCatalog): Promise<void> {
+		const { teams, dialogs } = this;
 		const agent = this.connection.session;
 		const document = container.ownerDocument;
 		const rows = store.add(new DisposableStore());
 		const candidates = store.add(new DisposableStore());
-		const ashResponsibility = localize('sessions.projectBots.ashResponsibility', 'Handle new project tasks.');
-		const handle = (role: TeamRole) => getBotRoleMetadata(role).handle.toLowerCase();
 		const ashHandle = getBotRoleMetadata({ type: 'default' }).handle;
 		const memberTitle = localize('sessions.projectBots.members', 'Project Bots');
 		const addTitle = localize('sessions.projectBots.add', 'Add Bot');
@@ -59,7 +56,7 @@ export class ProjectBotsDialog {
 		const searchLabel = localize('sessions.projectBots.search', 'Search Bots');
 		const search = store.add(new InputBox(searchRow, { ariaLabel: searchLabel, placeholder: searchLabel, inputBoxStyles: defaultInputBoxStyles, presentation: 'field' }));
 		const rowNames = new Map<string, HTMLElement>();
-		let roster: { readonly project: Project; readonly team: Team | undefined; } | undefined;
+		let roster: { readonly project: ProjectBotRoster; readonly team: Team | undefined; } | undefined;
 		let definitions: readonly AgentRoleDefinition[] | undefined;
 		let busy = false;
 		let closed = false;
@@ -128,11 +125,11 @@ export class ProjectBotsDialog {
 			list.replaceChildren();
 			const { project, team } = roster;
 			projectName.textContent = project.name;
-			const editable = !project.archived && team?.status !== 'archived';
+			const editable = !project.readOnlyReason && team?.status !== 'archived';
 			add.enabled = editable && !!projects.ensureDefaultTeam;
 			if (!editable) setCatalogOpen(false);
-			notice.textContent = project.archived ? localize('sessions.projectBots.projectArchived', 'Restore the project to manage its Bots.')
-				: team?.status === 'archived' ? localize('sessions.projectBots.teamArchived', 'Restore the project Team in Agents settings to manage its Bots.') : '';
+			notice.textContent = project.readOnlyReason ?? (team?.status === 'archived'
+				? localize('sessions.projectBots.teamArchived', 'Restore the project Team in Agents settings to manage its Bots.') : '');
 			const defaultLabel = localize('sessions.projectBots.currentDefault', 'Default');
 			if (!team) {
 				// An untouched Project already runs new work as Ash. Create its Team only when adding a Bot.
@@ -173,7 +170,7 @@ export class ProjectBotsDialog {
 								});
 								if (closed || !answer.confirmed) return;
 							}
-							await mutate(() => projects.removeBot!(projectId, member.agentId, team.revision, ashResponsibility));
+							await mutate(() => projects.removeBot!(projectId, member.agentId, team.revision, defaultBotResponsibility()));
 							if (closed) return;
 							memberHeading.focus();
 							status(isDefault ? localize('sessions.projectBots.removedDefault', '{0} was removed. Ash is now the project default.', name)
@@ -189,30 +186,18 @@ export class ProjectBotsDialog {
 			available.replaceChildren();
 			empty.textContent = '';
 			if (catalog.hidden || !definitions) return;
-			const existing = new Set(roster?.team?.members.map(member => handle(member.role)));
 			const query = search.value.trim().toLowerCase();
-			for (const definition of definitions) {
-				const role: TeamRole = { type: 'exact', name: definition.name, source: definition.source };
-				const name = definition.source.type === 'builtIn' ? getBotRoleMetadata(role).title : definition.launch === 'any' ? definition.name : undefined;
-				if (!name || handle(role) === ashHandle.toLowerCase() || existing.has(handle(role))) continue;
+			for (const candidate of projectBotCandidates(definitions, roster?.team)) {
+				const { role, name, description } = candidate;
 				const detail = botDetail(role);
 				if (query && !name.toLowerCase().includes(query) && !detail.toLowerCase().includes(query)) continue;
 				const { title, actions } = row(available, name, detail);
-				title.title = definition.description || name;
+				title.title = description || name;
 				candidates.add(new Button(actions, {
 					...defaultButtonStyles, presentation: 'secondary', size: 'small', label: localize('sessions.projectBots.addAction', 'Add'),
 					ariaLabel: localize('sessions.projectBots.addBot', 'Add {0}', name),
 					onClick: () => void run(async () => {
-						await mutate(async () => {
-							const project = await projects.read(projectId, 'code');
-							if (closed) return;
-							if (project.archived) throw new Error(localize('sessions.projectBots.projectArchived', 'Restore the project to manage its Bots.'));
-							const current = project.defaultTeamId ? project : await projects.ensureDefaultTeam!(projectId, ashResponsibility);
-							if (closed || !current.defaultTeamId) return;
-							const team = await teams.read(current.defaultTeamId);
-							if (closed || team.members.some(member => handle(member.role) === handle(role))) return;
-							await teams.addMember(team, name, definition.description, role);
-						});
+						await mutate(() => addProjectBots(projects, teams, projectId, [candidate], undefined, () => closed));
 						if (closed) return;
 						search.focus();
 						status(localize('sessions.projectBots.added', '{0} was added to the project.', name));
@@ -224,7 +209,7 @@ export class ProjectBotsDialog {
 		}
 
 		async function refreshRoster(): Promise<void> {
-			const project = await projects.read(projectId, 'code');
+			const project = await projects.read(projectId);
 			if (closed) return;
 			const [team, roles] = await Promise.all([
 				project.defaultTeamId ? teams.read(project.defaultTeamId) : undefined,

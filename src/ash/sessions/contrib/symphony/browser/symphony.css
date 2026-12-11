@@ -1,17 +1,9 @@
-.ash-symphony-tasks {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: var(--ash-spacing-size120);
-	padding: var(--ash-spacing-size160);
-	font-size: var(--ash-fontSize-body1);
-	color: var(--ash-foreground);
-	min-width: 0;
-	overflow: auto;
+.ash-symphony-project-navigation
+	.ash-sidebar-tree-scrollable:has(> .ash-scrollbar-track-vertical[hidden])
+	.ash-sidebar-tree-group {
+	--ash-list-row-scrollbar-overlap: 0px;
 }
 
-.ash-symphony-tasks p,
-.ash-symphony-tasks h2,
 .ash-symphony-form p,
 .ash-symphony-monitor h1,
 .ash-symphony-monitor h2,
@@ -21,7 +13,6 @@
 	overflow-wrap: anywhere;
 }
 
-.ash-symphony-tasks h2,
 .ash-symphony-message h2 {
 	font-size: var(--ash-fontSize-heading3);
 	font-weight: var(--ash-fontWeight-semiBold);
@@ -43,7 +34,6 @@
 	white-space: pre-wrap;
 }
 
-.ash-symphony-workflow-summary,
 .ash-symphony-field,
 .ash-symphony-form {
 	display: flex;
@@ -51,46 +41,8 @@
 	min-width: 0;
 }
 
-.ash-symphony-workflow-summary,
 .ash-symphony-field {
 	gap: var(--ash-spacing-size40);
-}
-
-.ash-symphony-issue-list-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	align-self: stretch;
-	gap: var(--ash-spacing-size80);
-}
-
-.ash-symphony-issue-list {
-	flex: 1;
-	align-self: stretch;
-	min-height: 0;
-}
-
-.ash-symphony-issue-list .ash-list {
-	height: 100%;
-}
-
-.ash-symphony-issue-row {
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	height: 100%;
-	padding-inline: var(--ash-spacing-size80);
-}
-
-.ash-symphony-issue-row span {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-
-.ash-symphony-issue-row-title {
-	font-weight: var(--ash-fontWeight-semiBold);
 }
 
 .ash-symphony-form {
@@ -109,8 +61,8 @@
 	position: absolute;
 }
 
-.ash-symphony-tasks [hidden],
-.ash-symphony-monitor [hidden] {
+.ash-symphony-monitor [hidden],
+.ash-symphony-form > [hidden] {
 	display: none;
 }
 
@@ -134,6 +86,19 @@
 	background: var(--ash-editor-background);
 	font-size: var(--ash-fontSize-body1);
 	line-height: 1.5;
+}
+
+.ash-symphony-board-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-symphony-board-header h1 {
+	font-size: var(--ash-fontSize-heading2);
+	font-weight: var(--ash-fontWeight-semiBold);
 }
 
 .ash-symphony-board-toolbar {

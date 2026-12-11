@@ -132,7 +132,7 @@
 	padding-inline: var(--ash-sessions-sidebar-row-inset);
 }
 
-.ash-sessions-sidebar-links .ash-button {
+.ash-sessions-sidebar-links .ash-button:where(:not(.ash-toolbar .ash-button)) {
 	width: 100%;
 	min-height: var(--ash-sessions-sidebar-row-height);
 	justify-content: flex-start;

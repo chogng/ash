@@ -2,6 +2,8 @@ use super::ConnectionState;
 use super::RpcError;
 use super::decode;
 use super::project_projection;
+use super::project_roster::Kind;
+use super::project_roster::Roster;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::projects::ProjectAppearanceFieldDto;
@@ -35,22 +37,8 @@ use ash_projects::ProjectError;
 use ash_projects::ProjectMaterial;
 use ash_projects::ProjectRoot;
 use ash_projects::ProjectScope;
-use ash_protocol::AgentId;
-use ash_protocol::AgentRoleSelection;
-use ash_protocol::AgentRoleSource;
-use ash_protocol::CommandId;
-use ash_protocol::ProjectId;
-use ash_protocol::TeamId;
-use ash_teams::Team;
-use ash_teams::TeamCommand;
-use ash_teams::TeamCommandRequest;
 use ash_teams::TeamCoordinator;
-use ash_teams::TeamError;
-use ash_teams::TeamMember;
-use ash_teams::TeamStatus;
 use serde_json::Value;
-use sha2::Digest;
-use sha2::Sha256;
 use std::path::PathBuf;
 
 /// Borrows only the projects domain services for one request.
@@ -113,35 +101,13 @@ impl<'a> ProjectRequestProcessor<'a> {
             .teams
             .as_deref()
             .ok_or_else(|| RpcError::new(-32100, AppServerErrorName::TeamsUnavailable))?;
-        // A stable creation identity recovers a Team committed before the Project link.
-        let digest = project_team_digest(&params.project_id);
-        let team_id = TeamId::new(format!("project-team:{digest}")).expect("valid Project Team ID");
-        match teams.read(&team_id) {
-            Ok(_) => {}
-            Err(TeamError::NotFound(_)) => {
-                let ash = project_ash_member(&digest, params.coordinator_responsibility);
-                teams
-                    .apply(&TeamCommandRequest {
-                        command_id: CommandId::new(format!("project-team-create:{digest}"))
-                            .expect("valid command ID"),
-                        team_id: team_id.clone(),
-                        expected_revision: 0,
-                        command: TeamCommand::Create {
-                            name: project.name,
-                            description: String::new(),
-                            coordinator_id: ash.agent_id.clone(),
-                            members: vec![ash],
-                        },
-                    })
-                    .map_err(super::team_operations::team_error)?;
-            }
-            Err(error) => return Err(super::team_operations::team_error(error)),
-        }
+        // The roster identity also recovers a Team committed before the catalog link.
+        let roster = Roster::new(Kind::Code, params.project_id.as_str());
+        let team_id = roster.ensure(teams, project.name, params.coordinator_responsibility)?;
         self.apply_project(
             connection,
             ProjectCommandRequest {
-                command_id: CommandId::new(format!("project-team-link:{digest}"))
-                    .expect("valid command ID"),
+                command_id: roster.link_command(),
                 project_id: params.project_id,
                 expected_revision: project.revision,
                 command: ProjectCommand::SetDefaultTeam { team_id },
@@ -172,27 +138,13 @@ impl<'a> ProjectRequestProcessor<'a> {
             return result(&());
         };
         let teams = self.teams.as_deref().ok_or_else(teams_unavailable)?;
-        let team = teams
-            .read(&team_id)
-            .map_err(super::team_operations::team_error)?;
-        if team.revision != params.expected_team_revision {
-            return Err(super::team_operations::team_error(
-                TeamError::RevisionConflict,
-            ));
-        }
-        let Some(member) = team.members.get(&params.member_id) else {
-            return result(&());
-        };
-        if team.status != TeamStatus::Active || member.role == AgentRoleSelection::Default {
-            return Err(invalid_project_reference());
-        }
-        remove_project_bots(
+        Roster::new(Kind::Code, params.project_id.as_str()).remove_member(
             teams,
-            team,
-            vec![params.member_id],
+            &team_id,
+            params.member_id,
+            params.expected_team_revision,
             params.command_id,
-            &project_team_digest(&params.project_id),
-            &params.coordinator_responsibility,
+            params.coordinator_responsibility,
         )?;
         result(&())
     }
@@ -206,39 +158,15 @@ impl<'a> ProjectRequestProcessor<'a> {
         let Some(projects) = self.projects.as_deref() else {
             return Ok(());
         };
-        let role = AgentRoleSelection::Exact {
-            source: AgentRoleSource::User,
-            name: name.to_owned(),
-        };
         for project in projects.list().map_err(project_error)? {
             let Some(team_id) = project.default_team_id.as_ref() else {
                 continue;
             };
             let teams = self.teams.as_deref().ok_or_else(teams_unavailable)?;
-            let team = match teams.read(team_id) {
-                Ok(team) => team,
-                Err(TeamError::NotFound(_)) => continue,
-                Err(error) => return Err(super::team_operations::team_error(error)),
-            };
-            let member_ids = team
-                .members
-                .values()
-                .filter(|member| member.role == role)
-                .map(|member| member.agent_id.clone())
-                .collect::<Vec<_>>();
-            if member_ids.is_empty() {
-                continue;
-            }
-            let digest = project_team_digest(&project.project_id);
-            let command_id =
-                CommandId::new(format!("project-bot-delete:{digest}:{}", team.revision))
-                    .expect("valid project roster cleanup command ID");
-            remove_project_bots(
+            Roster::new(Kind::Code, project.project_id.as_str()).remove_user_definition(
                 teams,
-                team,
-                member_ids,
-                command_id,
-                &digest,
+                team_id,
+                name,
                 coordinator_responsibility,
             )?;
         }
@@ -604,49 +532,6 @@ fn projects_unavailable() -> RpcError {
 
 fn teams_unavailable() -> RpcError {
     RpcError::new(-32100, AppServerErrorName::TeamsUnavailable)
-}
-
-fn project_team_digest(project_id: &ProjectId) -> String {
-    format!("{:x}", Sha256::digest(project_id.as_str()))
-}
-
-fn project_ash_member(digest: &str, responsibility: String) -> TeamMember {
-    TeamMember {
-        agent_id: AgentId::new(format!("project-coordinator:{digest}"))
-            .expect("valid Project coordinator ID"),
-        name: "Ash".into(),
-        responsibility,
-        role: AgentRoleSelection::Default,
-    }
-}
-
-fn remove_project_bots(
-    teams: &TeamCoordinator,
-    team: Team,
-    agent_ids: Vec<AgentId>,
-    command_id: CommandId,
-    project_digest: &str,
-    coordinator_responsibility: &str,
-) -> Result<(), RpcError> {
-    let ash = project_ash_member(project_digest, coordinator_responsibility.to_owned());
-    let fallback = team
-        .members
-        .get(&ash.agent_id)
-        .filter(|member| member.role == AgentRoleSelection::Default)
-        .cloned()
-        .unwrap_or(ash);
-    teams
-        .apply(&TeamCommandRequest {
-            command_id,
-            team_id: team.team_id,
-            expected_revision: team.revision,
-            command: TeamCommand::RemoveMembersWithFallback {
-                agent_ids,
-                fallback,
-            },
-        })
-        .map_err(super::team_operations::team_error)?;
-    Ok(())
 }
 
 fn invalid_project_reference() -> RpcError {
