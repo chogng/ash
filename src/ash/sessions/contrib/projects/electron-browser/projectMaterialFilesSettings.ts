@@ -11,7 +11,7 @@ import type { ManagementFormField, ManagementFormModel } from '../../../../workb
 import { projectMaterialFilesLocation, projectMaterialFilesRoot } from '../../../../platform/projects/common/projectMaterialFiles.js';
 
 export class ProjectMaterialFilesSettings extends Disposable implements ManagementFormModel {
-	readonly categoryId = 'desktop-app';
+	readonly categoryId = 'storage';
 	readonly itemId = projectMaterialFilesLocation;
 	readonly groupId = null;
 	readonly title = localize('projects.localFilesTitle', 'Project files');

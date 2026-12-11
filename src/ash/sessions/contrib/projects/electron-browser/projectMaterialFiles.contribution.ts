@@ -11,7 +11,9 @@ import { ProjectMaterialFilesSettings } from './projectMaterialFilesSettings.js'
 
 registerSettingsSection({
 	id: 'project-material-files',
-	categoryId: 'desktop-app',
+	categoryId: 'storage',
+	host: 'sessions',
+	order: 1,
 	model: new SyncDescriptor(ProjectMaterialFilesSettings),
 	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,

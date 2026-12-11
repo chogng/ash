@@ -1,4 +1,5 @@
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
+import '../../contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
 import '../../contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../../contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
@@ -572,12 +573,18 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		}
 	} as IEditorService);
 	services.registerInstance(IFileService, { hasProvider: () => false } as unknown as IFileService);
-	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), webviewExternalEndpoint: '' });
+	const projectFilesProfile = URI.file('/profile');
+	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), userRoamingDataHome: projectFilesProfile, webviewExternalEndpoint: '' });
 	let storageReads = 0;
 	let cacheCleanups = 0;
 	const revealedStoragePaths: string[] = [];
+	const selectedProjectFilesFolder = URI.file('/new project files').fsPath;
 	services.registerInstance(INativeHostService, {
 		revealFile: async path => { revealedStoragePaths.push(path); },
+		showOpenDialog: async (options): ReturnType<INativeHostApi['showOpenDialog']> => {
+			assert.deepEqual(options.properties, ['openDirectory']);
+			return { canceled: false, filePaths: [selectedProjectFilesFolder] };
+		},
 	} as INativeHostApi);
 	const archivedWorktrees = ['archived-checkout'].map(id => ({
 		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
@@ -765,8 +772,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(categoryButton('projects'), null);
 	assert.equal(categoryButton('keyboard-shortcuts'), null);
 	assert.ok(categoryButton('storage'));
+	assert.equal(categoryButton('desktop-app'), null);
 	assert.equal(categoryButton('tab'), null);
-	for (const id of ['appearance', 'desktop-app', 'design', 'dictation', 'general']) {
+	for (const id of ['appearance', 'design', 'dictation', 'general']) {
 		await preferences.open({ section: id });
 		assert.equal(categoryButton(id).getAttribute('aria-current'), 'page', `reopening navigates to ${id}`);
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
@@ -1559,9 +1567,13 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(restoredSwitch.getAttribute('aria-label'), '在画布中使用指针光标');
 		assert.equal(restoredSwitch.checked, false);
 		await assert.rejects(configuration.updateValue('sessions.design.usePointerCursor', 'false'), /必须是布尔值/u);
-		await preferences.open({ section: 'desktop-app' });
-		assert.equal(categoryButton('desktop-app').textContent, '桌面应用');
-		assert.equal(storageReads, 0, 'viewing Desktop App does not measure storage');
+		await preferences.open({ section: 'general' });
+		const startupWindow = '[data-configuration-key="window.startupWindow"] [role="combobox"]';
+		const projectFilesItemId = 'sessions.projects.localFilesLocation';
+		const projectFilesItem = `[data-settings-tree-item-id="${projectFilesItemId}"]`;
+		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
+		assert.equal(settingsPage()?.querySelector(projectFilesItem), null);
+		assert.equal(storageReads, 0, 'viewing General does not measure storage');
 		const dataGroup = window.document.querySelector('[role="group"][aria-label="数据"]');
 		assert.ok(dataGroup);
 		assert.deepEqual([...dataGroup.querySelectorAll('[data-settings-category-id]')].map(button => button.textContent), ['已归档聊天', '设备存储']);
@@ -1577,7 +1589,18 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.deepEqual([...storagePanel.querySelectorAll('.ash-settings-breakdown-legend > li')].map(row => row.textContent), [
 			`工作树 · ${kb(1_000)}`, `会话数据 · ${kb(2_000)}`, `其他 Ash 资料 · ${kb(3_000)}`, `桌面应用数据 · ${kb(4_000)}`,
 		]);
-		await preferences.open({ section: 'desktop-app' });
+		assert.equal(settingsPage()?.querySelector(startupWindow), null);
+		const projectFiles = settingsPage()!.querySelector<HTMLElement>(projectFilesItem)!;
+		assert.match(projectFiles.textContent ?? '', /项目文件/u);
+		assert.equal(projectFiles.querySelector('[role="status"]')?.textContent, URI.joinPath(projectFilesProfile, 'Project Files').fsPath);
+		assert.ok(storagePanel.compareDocumentPosition(projectFiles) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+		const changeProjectFilesFolder = projectFiles.querySelector('button')!;
+		assert.equal(changeProjectFilesFolder.textContent, '更改');
+		changeProjectFilesFolder.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(configuration.getValue(projectFilesItemId), selectedProjectFilesFolder);
+		assert.equal(projectFiles.querySelector('[role="status"]')?.textContent, selectedProjectFilesFolder);
+		await preferences.open({ section: 'general' });
 		await preferences.open({ section: 'storage' });
 		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
 		assert.equal(storageReads, 1, 'returning to storage shows the previous measurement');
@@ -1669,6 +1692,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(archiveTabs.querySelector('[aria-selected="true"]')?.textContent, 'Chat');
 		assert.ok(settingsToolbar.querySelector('button[aria-label="更多操作"]'));
 		assert.equal(settingsPage()?.querySelector('[aria-label="取消归档 Archived Chat fixture"]')?.textContent, '取消归档');
+		await preferences.open({ query: '@id:window.startupWindow' });
+		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
+		await preferences.open({ query: `@id:${projectFilesItemId}` });
+		assert.ok(settingsPage()?.querySelector(projectFilesItem));
 		await preferences.open({ section: 'memory' });
 		assert.equal(archiveTabs.isConnected, false);
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
@@ -1715,8 +1742,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	}
 	await preferences.open({ section: 'general' });
 	back();
-	await preferences.open({ section: 'desktop-app' });
-	assert.equal(categoryButton('desktop-app').getAttribute('aria-current'), 'page');
+	await preferences.open({ section: 'storage' });
+	assert.equal(categoryButton('storage').getAttribute('aria-current'), 'page');
 	back();
 	const revealsBeforeRestore = editorReveals;
 	await preferences.open({ section: 'memory' });
@@ -1908,7 +1935,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false } });
 	assert.equal(editorReveals, 5);
-	await preferences.open({ section: 'desktop-app' });
+	await preferences.open({ section: 'general' });
 	settingsPage()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	assert.equal(window.document.querySelector('dialog'), null);
 	assert.deepEqual(restored, ['archived-chat']);

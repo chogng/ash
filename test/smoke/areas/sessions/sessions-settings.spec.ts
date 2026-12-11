@@ -501,6 +501,8 @@ test('Sessions General settings switch the interface language after restart', { 
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
+	await expect(settings.getByRole('combobox', { name: 'Open on startup', exact: true })).toBeVisible();
+	await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);
 	const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
 	await expect(language).toHaveText('English');
 	await language.press('Enter');
@@ -515,6 +517,12 @@ test('Sessions General settings switch the interface language after restart', { 
 	const settingsItem = page.getByRole('menuitem', { name: '设置', exact: true });
 	await settingsItem.click();
 	await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toHaveText('简体中文');
+	const chineseSettings = page.getByRole('region', { name: '设置', exact: true });
+	await expect(chineseSettings.getByRole('combobox', { name: '启动时打开', exact: true })).toBeVisible();
+	await sessionsSettingsNavigation(chineseSettings).getByRole('button', { name: '设备存储', exact: true }).click();
+	const projectFiles = chineseSettings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
+	await expect(projectFiles.getByText('项目文件', { exact: true })).toBeVisible();
+	await expect(projectFiles.getByRole('button', { name: '更改', exact: true })).toBeEnabled();
 });
 
 test('Sessions Settings command queries reuse search and restore saved values after reopening', async ({ application, target, workbench, runningApplication }, testInfo) => {

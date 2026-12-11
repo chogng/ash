@@ -37,7 +37,6 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 			'sessions.settings.section.basics': '基础',
 			'sessions.settings.section.development': '开发',
 			'sessions.settings.general': '通用',
-			'sessions.settings.desktopApp': '桌面应用',
 			'sessions.settings.account': '账号',
 			'sessions.settings.appearance': '外观',
 			'sessions.settings.agents': '智能体',
