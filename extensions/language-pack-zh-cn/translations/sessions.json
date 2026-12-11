@@ -602,6 +602,7 @@
     "sessions.settings.categories": "设置分类",
     "sessions.settings.returnToApp": "返回应用",
     "sessions.settings.section.basics": "基础",
+    "sessions.settings.section.data": "数据",
     "sessions.settings.section.development": "开发",
     "sessions.settings.section.coding": "编码",
     "sessions.settings.connections": "连接",

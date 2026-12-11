@@ -10,6 +10,8 @@ import { Emitter } from '../../../../base/common/event.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import type { INativeHostApi } from '../../../../platform/native/common/nativeHost.js';
+import { INativeHostService } from '../../../../workbench/common/services.js';
 import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 
 class DeviceStorageSettingsModel extends Disposable implements ManagementFormModel {
@@ -17,7 +19,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	readonly groupId = null;
 	readonly title = localize({ bundle: 'ash.sessions', key: 'sessions.storage.usage' }, 'Disk space used');
 	readonly description = '';
-	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Device Storage shows the last measurement and updates it when local data changes. Use Refresh to measure now, or expand Storage locations to see where files are stored. Use Clear cache beside Desktop app data to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure beside Worktrees to open its settings. Use Manage beside Archived Chats to open its settings.');
+	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Use Refresh to measure storage now. Use Open Location beside a directory to show it in the system file manager. Use Clear cache to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure to open Worktrees settings or Manage to open Archived Chats.');
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -31,6 +33,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	constructor(
 		@IProfileStorageService private readonly storage: IProfileStorageService,
 		@ICommandService private readonly commands: ICommandService,
+		@INativeHostService private readonly nativeHost: INativeHostApi,
 	) {
 		super();
 		this._register(toDisposable(() => this.read?.abort()));
@@ -45,7 +48,6 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 		const worktree = localize({ bundle: 'ash.sessions', key: 'sessions.storage.worktrees' }, 'Worktrees');
 		const desktop = localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktop' }, 'Desktop app data');
 		const entries = [];
-		const locations = [];
 		let total: string | undefined;
 		if (overview) {
 			entries.push(
@@ -53,13 +55,8 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 				{ label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.sessions' }, 'Session data'), weight: overview.sessionBytes },
 				{ label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.other' }, 'Other profile data'), weight: overview.otherBytes },
 			);
-			locations.push(
-				localize({ bundle: 'ash.sessions', key: 'sessions.storage.profileRoot' }, 'Ash profile (settings, local chat data, and caches)\n{0}', overview.profileRoot),
-				localize({ bundle: 'ash.sessions', key: 'sessions.storage.worktreeRoot' }, 'Worktree directory\n{0}', overview.worktreeRoot),
-			);
 			if (overview.desktop) {
 				entries.push({ label: desktop, weight: overview.desktop.bytes });
-				locations.push(localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktopRoot' }, 'Desktop app data (Chromium caches, site data, and logs)\n{0}', overview.desktop.root));
 			}
 			const formatted = formatStorageBytes(entries.reduce((bytes, entry) => bytes + entry.weight, 0));
 			total = overview.complete ? formatted : localize({ bundle: 'ash.sessions', key: 'sessions.storage.partial' }, 'At least {0}', formatted);
@@ -106,8 +103,19 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 				run: () => this.clearCache(),
 			},
 			{ kind: 'status', id: 'cache-status', parent: 'desktop-data', text: this.cacheStatus },
-			{ kind: 'details', id: 'locations', nodeId: 'deviceStorage.locations', label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.pathDetails' }, 'Storage locations'), lines: locations },
+			this.location('profileLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.profileRoot' }, 'Ash profile directory'), overview?.profileRoot),
+			this.location('desktopLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktopRoot' }, 'Desktop app data directory'), overview?.desktop?.root),
 		];
+	}
+
+	private location(id: string, label: string, path: string | undefined): ManagementFormField {
+		return {
+			kind: 'action', id, nodeId: `deviceStorage.${id}`, presentation: 'setting',
+			label, description: path, enabled: !!path,
+			actionLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.openLocation' }, 'Open Location'),
+			ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.openLocationAria' }, 'Show {0} in the file manager', label),
+			run: async () => { if (path) await this.nativeHost.revealFile(path); },
+		};
 	}
 
 	setVisible(visible: boolean): void {

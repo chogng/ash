@@ -48,6 +48,8 @@ import { IAgentCapabilitiesService } from '../../../platform/agentCapabilities/c
 import { IWorkspaceTrustApi } from '../../../platform/workspace/common/workspaceTrust.js';
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { IOpenerService } from '../../../platform/opener/common/opener.js';
+import type { INativeHostApi } from '../../../platform/native/common/nativeHost.js';
+import { INativeHostService } from '../../../workbench/common/services.js';
 import { ITraceSettingsService } from '../../../platform/trace/common/traceSettingsService.js';
 import { IFileDialogService, type IOpenDialogOptions } from '../../../platform/dialogs/common/dialogs.js';
 import { IAccountService, type AccountState, type AccountLoginCompletion, type AccountLoginChallenge, type AccountLoginMethod } from '../../../platform/accounts/common/accountService.js';
@@ -573,6 +575,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), webviewExternalEndpoint: '' });
 	let storageReads = 0;
 	let cacheCleanups = 0;
+	const revealedStoragePaths: string[] = [];
+	services.registerInstance(INativeHostService, {
+		revealFile: async path => { revealedStoragePaths.push(path); },
+	} as INativeHostApi);
 	const archivedWorktrees = ['archived-checkout'].map(id => ({
 		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
 	}));
@@ -1557,6 +1563,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ section: 'desktop-app' });
 		assert.equal(categoryButton('desktop-app').textContent, '桌面应用');
 		assert.equal(storageReads, 0, 'viewing Desktop App does not measure storage');
+		const dataGroup = window.document.querySelector('[role="group"][aria-label="数据"]');
+		assert.ok(dataGroup);
+		assert.deepEqual([...dataGroup.querySelectorAll('[data-settings-category-id]')].map(button => button.textContent), ['已归档聊天', '设备存储']);
 		await preferences.open({ section: 'storage' });
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const storagePanel = window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="storage.section.settings"]')!;
@@ -1578,18 +1587,20 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		refresh.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(storageReads, 2);
-		const pathDetails = storagePanel.querySelector<HTMLDetailsElement>('details')!;
-		assert.equal(pathDetails.open, false);
-		assert.equal(pathDetails.querySelector('summary')?.textContent, '存储位置');
-		assert.deepEqual([...pathDetails.querySelectorAll('p')].map(row => row.textContent), [
-			'Ash 资料目录（设置、本地聊天数据和缓存）\n/profile',
-			'工作树目录\n/worktrees',
-			'桌面应用数据（Chromium 缓存、网站数据和日志）\n/desktop',
+		assert.equal(storagePanel.querySelector('details'), null);
+		const profileLocation = storagePanel.querySelector<HTMLButtonElement>('button[aria-label="在文件管理器中显示Ash 资料目录"]')!;
+		const desktopLocation = storagePanel.querySelector<HTMLButtonElement>('button[aria-label="在文件管理器中显示桌面应用数据目录"]')!;
+		assert.deepEqual([profileLocation, desktopLocation].map(button => [button.textContent, window.document.getElementById(button.getAttribute('aria-describedby')!)?.textContent]), [
+			['打开位置', '/profile'], ['打开位置', '/desktop'],
 		]);
+		assert.doesNotMatch(storagePanel.textContent ?? '', /\/worktrees/u);
+		profileLocation.click();
+		desktopLocation.click();
+		assert.deepEqual(revealedStoragePaths, ['/profile', '/desktop']);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
 		const management = storagePanel.querySelector('.ash-settings-card')!;
-		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['存储统计', '工作树', '已归档聊天', '桌面应用数据']);
-		assert.deepEqual([...management.querySelectorAll('button')].map(button => button.textContent), ['刷新', '配置', '管理', '清理缓存']);
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['存储统计', '工作树', '已归档聊天', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录']);
+		assert.deepEqual([...management.querySelectorAll('button')].map(button => button.textContent), ['刷新', '配置', '管理', '清理缓存', '打开位置', '打开位置']);
 		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
 		clearCache.click();
 		clearCache.click();

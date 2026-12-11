@@ -890,6 +890,21 @@ suite('sessions browser component', () => {
 			await expect(page.getByRole('button', { name: 'Accounts', exact: true })).toBeFocused();
 		});
 
+		test('settings Data group retains keyboard navigation on the web', async function () {
+			const { page } = browserTests;
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
+			const basics = navigation.getByRole('group', { name: 'Basics', exact: true });
+			const data = navigation.getByRole('group', { name: 'Data', exact: true });
+			const archive = data.getByRole('button', { name: 'Archived Chats', exact: true });
+			await expect(basics.getByRole('button', { name: 'Archived Chats', exact: true })).toHaveCount(0);
+			await expect(navigation.getByRole('button', { name: 'Device Storage', exact: true })).toHaveCount(0);
+			await basics.getByRole('button', { name: 'Voice', exact: true }).press('ArrowDown');
+			await expect(archive).toBeFocused();
+			await expect(archive).toHaveAttribute('aria-current', 'page');
+			await expect(settings.getByRole('heading', { name: 'Archived Chats', exact: true, level: 1 })).toBeVisible();
+		});
+
 		test('settings categories, localization icons and search display their own contents', async function () {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });

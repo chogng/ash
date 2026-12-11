@@ -866,14 +866,19 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
-				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 				...isNative ? [{
 					id: 'desktop-app',
 					title: desktopAppSettingsTitle(),
 					icon: Lxicon.layout,
 					settings: defaults.all.filter(setting => setting.id === STARTUP_WINDOW_SETTING),
-				}, { id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [] }] : [],
+				}] : [],
+			],
+		}, {
+			title: localize('sessions.settings.section.data', 'Data'),
+			categories: [
+				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
+				...isNative ? [{ id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [] }] : [],
 			],
 		}, {
 			title: localize('sessions.settings.section.development', 'Development'),
