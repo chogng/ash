@@ -192,6 +192,17 @@ class SvgFontTests(unittest.TestCase):
         two = build(manifest, self.root / "two")
         self.assertEqual(one["woff2Sha256"], two["woff2Sha256"])
 
+    def test_duplicate_on_curve_points_do_not_change_font_bytes(self):
+        source = self.svg('<path d="M9 9Q13 9 13 13H9Z"/>')
+        manifest = self.manifest([{"id": "sample", "unicode": "E001", "source": source.name}])
+        artwork, svg, viewbox, _ = normalize_svg(source)
+        # Simulate a converter emitting segments that collapse to points after rounding.
+        with patch("build_font.normalize_svg", return_value=(artwork, svg, viewbox, "M9 9Q13 9 13 13H9Z")):
+            one = build(manifest, self.root / "one")
+        with patch("build_font.normalize_svg", return_value=(artwork, svg, viewbox, "M9 9Q13 9 13 13L13.001 13H9L9 9.001Z")):
+            two = build(manifest, self.root / "two")
+        self.assertEqual(one["woff2Sha256"], two["woff2Sha256"])
+
     def test_white_mask_and_viewport_clip_preserve_visible_area(self):
         source = self.svg('<defs><mask id="cut" fill="white"><path d="M0 0H8V16H0Z"/></mask></defs><path mask="url(#cut)" d="M-4 -4H20V20H-4Z"/>')
         report = build(self.manifest([{"id": "clipped", "unicode": "E001", "source": source.name}]), self.root / "font")

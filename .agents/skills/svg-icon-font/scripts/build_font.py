@@ -23,7 +23,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.svgLib.path import parse_path
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
-from fontTools.ttLib.tables._g_l_y_f import GlyphCoordinates
+from fontTools.ttLib.tables._g_l_y_f import GlyphCoordinates, flagOnCurve
 from picosvg.svg import SVG
 from picosvg.svg_transform import Affine2D
 from picosvg.svg_types import SVGPath, union
@@ -192,12 +192,19 @@ def make_glyph(viewbox, outline):
     transform = (scale, 0, 0, -scale, left - viewbox.x * scale, bottom + (viewbox.y + viewbox.h) * scale)
     parse_path(outline, TransformPen(Cu2QuPen(pen, UPM / 1000), transform))
     glyph = pen.glyph()
-    # Skia can emit equivalent contours in a different order or with a different
-    # starting point. Canonicalize before serialization, preserving winding and
-    # on/off-curve flags so a rebuild cannot change bytes without changing art.
+    # Rounding can turn short lines into repeated on-curve points. Drop those
+    # zero-length segments before canonicalizing contour order and start points.
+    # Repeated off-curve points can affect the shape of a quadratic and must stay.
     contours, start = [], 0
     for end in glyph.endPtsOfContours:
-        points = [(x, y, flag) for (x, y), flag in zip(glyph.coordinates[start:end + 1], glyph.flags[start:end + 1])]
+        points = []
+        for (x, y), flag in zip(glyph.coordinates[start:end + 1], glyph.flags[start:end + 1]):
+            point = (x, y, flag)
+            if flag & flagOnCurve and points and point == points[-1]:
+                continue
+            points.append(point)
+        if len(points) > 1 and points[0][2] & flagOnCurve and points[0] == points[-1]:
+            points.pop()
         first = min(points)
         contours.append(min(points[index:] + points[:index] for index, point in enumerate(points) if point == first))
         start = end + 1

@@ -717,11 +717,6 @@
       "rendering": "symbolic"
     },
     {
-      "id": "folder-open",
-      "file": "folder-open.svg",
-      "rendering": "symbolic"
-    },
-    {
       "id": "folder-opened",
       "file": "folder-opened.svg",
       "rendering": "symbolic"
