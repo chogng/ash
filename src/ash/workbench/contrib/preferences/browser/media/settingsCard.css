@@ -82,7 +82,8 @@
 		:has(
 			> .ash-settings-card-section,
 			> .ash-settings-section-block,
-			> .ash-settings-tree-group
+			> .ash-settings-tree-group,
+			> .ash-settings-item-list > .ash-settings-tree-group
 		)
 	) {
 	outline: var(--ash-strokeThickness) solid var(--ash-border);

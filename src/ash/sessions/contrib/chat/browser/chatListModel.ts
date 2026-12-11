@@ -225,6 +225,7 @@ export interface ChatListSnapshot {
 export interface ArchivedCatalogConversation {
 	readonly id: string;
 	readonly title: string;
+	readonly project?: { readonly id: string; readonly title?: string; };
 	restore(): Promise<void>;
 	remove(): Promise<void>;
 }

@@ -170,6 +170,52 @@
 	border-color: var(--ash-contrastBorder, transparent);
 }
 
+:where(
+		.ash-workbench:is(
+			[data-color-scheme="light"],
+			[data-color-scheme="dark"]
+		)
+	)
+	.ash-sessions-settings-page
+	.ash-button-danger {
+	background-color: color-mix(
+		in srgb,
+		var(--ash-error-foreground) 10%,
+		transparent
+	);
+	border-color: transparent;
+}
+
+:where(
+		.ash-workbench:is(
+			[data-color-scheme="light"],
+			[data-color-scheme="dark"]
+		)
+	)
+	.ash-sessions-settings-page
+	.ash-button-danger:hover:not(:disabled, :active) {
+	background-color: color-mix(
+		in srgb,
+		var(--ash-error-foreground) 16%,
+		transparent
+	);
+}
+
+:where(
+		.ash-workbench:is(
+			[data-color-scheme="light"],
+			[data-color-scheme="dark"]
+		)
+	)
+	.ash-sessions-settings-page
+	.ash-button-danger:active:not(:disabled) {
+	background-color: color-mix(
+		in srgb,
+		var(--ash-error-foreground) 20%,
+		transparent
+	);
+}
+
 .ash-sessions-settings-page
 	.ash-button-secondary:not(:where(.icon-only, :active)) {
 	/* Set the paint on the page so the widget's inline theme defaults cannot mask it. */

@@ -46,6 +46,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewType, type AccessibleViewProviderId, type AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
@@ -614,7 +615,9 @@ export function createContributedSettingsSection(instantiation: IInstantiationSe
 		return resources.add(new SettingsCompositionRenderer(instantiation, context, host, placement?.categoryId ?? section.categoryId, model, provider, verbosity));
 	}
 	const model = 'createForm' in section ? section.createForm(instantiation, context, resources) : resources.add(instantiation.createInstance(section.model));
-	return resources.add(instantiation.createInstance(ManagementFormRenderer, { loadOnMount: section.loadOnMount, ...context }, model, provider, verbosity));
+	return resources.add(instantiation.createInstance(ManagementFormRenderer, {
+		loadOnMount: section.loadOnMount, ...context, editorToolbar: host === 'sessions' ? section.editorToolbar : undefined,
+	}, model, provider, verbosity));
 }
 
 async function showSettingsFormDialog(instantiation: IInstantiationService, owner: DisposableStore, parent: HTMLElement,
@@ -1020,11 +1023,15 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				this.recordStatus = h(document, 'p', { className: 'ash-settings-section-status', attributes: { role: 'status' } });
 				card.append(this.recordStatus);
 				this.domNode.append(this.titleDomNode, this.recordItems);
-			} else if (model.fields.some(field => field.kind === 'action' && field.presentation === 'heading')) {
+			} else if (editorToolbar || model.fields.some(field => field.kind === 'headingMenu' || field.kind === 'action' && field.presentation === 'heading')) {
 				this.headingActions = h(document, 'div', { className: 'ash-settings-section-actions' });
 				const heading = h(document, 'div', { className: 'ash-settings-section-heading' }, this.titleDomNode);
 				if (editorToolbar) {
 					this.editorToolbar = h(document, 'div', { className: 'ash-settings-section-editor-toolbar' }, this.headingActions);
+					if (!this.toolbarTabPanel && model.fields.some(field => field.kind === 'tabs')) {
+						card.id = `settingsSectionPanel-${generateUuid()}`;
+						this.toolbarTabPanel = card;
+					}
 				} else {
 					heading.append(this.headingActions);
 				}
@@ -1085,7 +1092,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		const toolbar = this.editorToolbar;
 		if (!toolbar || toolbar.parentElement === (host ?? null)) return;
 		if (host) host.append(toolbar);
-		else toolbar.remove();
+		else {
+			for (const field of this.fields.values()) {
+				const control = this.controls.get(field.id);
+				if (field.kind === 'headingMenu' && control instanceof DropdownMenuActionViewItem) control.hide();
+			}
+			toolbar.remove();
+		}
 		this.render();
 	}
 
@@ -1140,9 +1153,24 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					];
 					if (this.projectFields && field.kind === 'list' && field.projectRows) {
 						const list = this.controls.get(field.id) as SettingsSectionList;
-						return list.getRows().flatMap(({ data, element }) => data.nodeId
-							? [this.retainItem({ id: data.nodeId, title: data.label, description: '', keywords }, element)]
-							: []);
+						const nodes: SettingsTreeNode<SettingsSectionReference>[] = [];
+						const groups = new Map<string, SettingsTreeNode<SettingsSectionReference>[]>();
+						for (const { data, element } of list.getRows()) {
+							if (!data.nodeId) continue;
+							const group = data.group;
+							const row = this.retainItem({ id: data.nodeId, title: data.label, description: '', keywords: group ? [...keywords, group.label] : keywords }, element);
+							if (!group) {
+								nodes.push(row);
+								continue;
+							}
+							let children = groups.get(group.id);
+							if (!children) {
+								groups.set(group.id, children = []);
+								nodes.push({ element: { kind: 'group', id: group.id, title: group.label, description: '' }, children });
+							}
+							children.push(row);
+						}
+						return nodes;
 					}
 					const nodeId = this.projectFields ? field.nodeId : field.settingId;
 					if (!nodeId) return [];
@@ -1211,13 +1239,14 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				})).filter(Boolean).join(', ');
 				case 'progress': return field.hidden ? '' : field.label;
 				case 'report': return [field.label, ...reportText(field.blocks)].filter(Boolean).join('\n');
-				case 'list': return [field.label, ...field.rows.map(row => row.label)].join('\n');
+				case 'list': return [field.label, ...field.rows.map(row => [row.group?.label, row.label].filter(Boolean).join(' · '))].join('\n');
 				case 'details': return [field.label, ...field.lines].join('\n');
 				case 'breakdown': return [field.label, field.total, ...field.entries.map(entry => this.breakdownValue(entry))].filter(Boolean).join('\n');
 				case 'action': return field.hidden ? '' : [field.label, field.description, field.actionLabel].filter(Boolean).join(': ');
 				case 'text': return [`${field.label}: ${field.value}`, field.validationMessage].filter(Boolean).join('\n');
 				case 'select': return `${field.label}: ${field.options.find(option => option.value === field.value)?.label ?? ''}`;
 				case 'tabs': return `${field.label}: ${field.options.find(option => option.id === field.value)?.label ?? ''}`;
+				case 'headingMenu': return [field.label, ...field.actions.map(action => action.label)].join('\n');
 				case 'menu': return this.menuValueLabel(field);
 				case 'boolean': return `${field.label}: ${field.value
 					? localize({ bundle: 'ash.settings', key: 'section.on' }, 'On')
@@ -1375,7 +1404,9 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					parent.append(control);
 				} else if (field.kind === 'list') {
 					control = this._register(new SettingsSectionList(parent, () => {
-						this.fieldsDomNode.querySelector<HTMLElement>('input:not(:disabled), button[role="combobox"]:not(:disabled)')?.focus();
+						const fallback = this.fieldsDomNode.querySelector<HTMLElement>('input:not(:disabled), button[role="combobox"]:not(:disabled)')
+							?? this.editorToolbar?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+						fallback?.focus();
 					}, this.projectFields && !field.parent && !!field.projectRows, field.showTitle ?? false));
 				} else if (field.kind === 'details') {
 					control = h(this.domNode.ownerDocument, 'details', { className: 'ash-settings-section-details' },
@@ -1460,6 +1491,19 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					}));
 					if (this.headingActions) this.headingActions.before(tabs.element);
 					control = tabs;
+				} else if (field.kind === 'headingMenu') {
+					const action = this._register(new Action(field.id, field.label));
+					action.icon = field.icon;
+					action.tooltip = field.label;
+					const menu = new DropdownMenuActionViewItem(action, () => {
+						const current = this.fields.get(field.id);
+						return current?.kind === 'headingMenu' ? current.actions : [];
+					}, this.contextMenu, { buttonStyles: defaultButtonStyles, iconOnly: true, buttonPresentation: 'quiet' }, () => ({ anchorAlignment: AnchorAlignment.Right }));
+					const toolbar = this._register(new WorkbenchToolBar(this.headingActions ?? parent, this.contextMenu, {
+						actionViewItemProvider: () => menu,
+					}));
+					toolbar.setActions([action]);
+					control = menu;
 				} else if (field.kind === 'boolean') {
 					const toggle = this._register(new Switch(container, {
 						...defaultToggleStyles,
@@ -2024,16 +2068,17 @@ class SettingsSectionListRow extends Disposable {
 			this.actions.replaceChildren();
 			this.buttons = data.actions.map((action, index) => {
 				const button = this.controls.add(new Button(this.actions, {
-					...defaultButtonStyles, label: action.label, ariaLabel: action.ariaLabel, presentation: 'secondary',
+					...defaultButtonStyles, label: action.label, ariaLabel: action.ariaLabel, presentation: action.tone ?? 'secondary',
 					onClick: () => { void this.data.actions[index]?.run(); },
 				}));
 				return button;
 			});
 		}
-		for (const [index, { label, ariaLabel }] of data.actions.entries()) {
+		for (const [index, { label, ariaLabel, tone }] of data.actions.entries()) {
 			const button = this.buttons[index];
 			if (button.label !== label) button.label = label;
 			button.element.setAttribute('aria-label', ariaLabel);
+			button.presentation = tone ?? 'secondary';
 			button.enabled = enabled;
 		}
 	}

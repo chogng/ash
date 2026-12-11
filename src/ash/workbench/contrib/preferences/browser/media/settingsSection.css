@@ -459,6 +459,7 @@
 
 .ash-settings-section .ash-button[hidden],
 .ash-settings-section .ash-switch[hidden],
+.ash-settings-section-actions[hidden],
 .ash-settings-field-row[hidden],
 .ash-settings-section-list-title[hidden],
 .ash-settings-section-list[hidden] {

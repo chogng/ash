@@ -40,6 +40,13 @@
 	display: none;
 }
 
+.ash-settings-card
+	> .ash-settings-item-list
+	> .ash-settings-tree-group
+	+ .ash-settings-tree-group {
+	margin-block-start: var(--ash-spacing-size240);
+}
+
 .ash-configuration-settings {
 	display: flex;
 	max-width: 760px;

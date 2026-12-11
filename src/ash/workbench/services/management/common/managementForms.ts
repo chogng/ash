@@ -1,6 +1,7 @@
 import type { Event } from '../../../../base/common/event.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { Icon } from '../../../../base/common/icon.js';
+import type { IAction } from '../../../../base/common/actions.js';
 
 /** Service-owned data and actions presented by Settings. */
 export interface ManagementFormModel {
@@ -48,11 +49,14 @@ export interface ManagementFormListRow {
 	readonly id?: string;
 	/** Stable identity for a record projected into the settings tree. */
 	readonly nodeId?: string;
+	/** Groups projected rows under a searchable Settings heading. */
+	readonly group?: { readonly id: string; readonly label: string; };
 	readonly label: string;
 	readonly description?: string;
 	readonly actions: readonly {
 		readonly label: string;
 		readonly ariaLabel: string;
+		readonly tone?: 'danger';
 		readonly run: () => Promise<void>;
 	}[];
 }
@@ -116,6 +120,7 @@ export type ManagementFormField = {
 		}
 		| { readonly id: string; readonly kind: 'boolean'; readonly label: string; readonly value: boolean; readonly enabled: boolean; readonly busy?: boolean; readonly hidden?: boolean; readonly presentation?: 'heading'; readonly setValue: (value: boolean) => void; }
 		| { readonly id: string; readonly kind: 'tabs'; readonly label: string; readonly value: string; readonly options: readonly { readonly id: string; readonly label: string; readonly ariaDescription?: string; readonly tooltip?: string; }[]; readonly setValue: (value: string) => void; }
+		| { readonly id: string; readonly kind: 'headingMenu'; readonly label: string; readonly icon: Icon; readonly actions: readonly IAction[]; }
 		| {
 			readonly id: string;
 			readonly kind: 'text';

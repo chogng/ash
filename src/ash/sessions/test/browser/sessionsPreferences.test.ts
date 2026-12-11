@@ -358,15 +358,23 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	using commands = new CommandService(services, commandRegistry);
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
-	services.registerInstance(IDialogService, {} as IDialogService);
+	let confirmArchiveDeletion = false;
+	const archiveConfirmations: string[] = [];
+	services.registerInstance(IDialogService, {
+		confirm: async options => {
+			assert.equal(options.destructive, true);
+			archiveConfirmations.push(options.message);
+			return { confirmed: confirmArchiveDeletion };
+		},
+	} as IDialogService);
 	const codeProjects: readonly ProjectSummary[] = [
-		{ id: 'code-a', name: 'First Code project', revision: 1, archived: false, sessionCount: 0, folders: [URI.file('/first')] },
+		{ id: 'code-a', name: 'First Code project', revision: 1, archived: false, sessionCount: 1, sessionIds: ['archived-code'], folders: [URI.file('/first')] },
 		{ id: 'code-b', name: 'Second Code project', revision: 1, archived: false, sessionCount: 0, folders: [URI.file('/second')] },
 		{ id: 'code-archived', name: 'Archived Code project', revision: 1, archived: true, sessionCount: 0, folders: [] },
 	];
 	services.registerInstance(IProjectService, {
 		onDidChange: Event.None,
-		list: async scope => { assert.equal(scope, 'code'); return codeProjects; },
+		list: async scope => scope === 'code' ? codeProjects : [],
 	} as IProjectService);
 	let hookReads = 0;
 	services.registerInstance(IAppServerHookApi, {
@@ -456,10 +464,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const archived = [
 		{ sessionId: 'archived-chat', title: 'Archived Chat fixture', kind: 'chat', status: 'archived' },
 		{ sessionId: 'archived-code', title: 'Archived Code fixture', kind: 'code', status: 'archived' },
+		{ sessionId: 'standalone-code', title: 'Standalone Code fixture', kind: 'code', status: 'archived' },
 	];
 	const restored: string[] = [];
 	const archiveScope = observableValue<string | undefined>('archive fixture scope', undefined);
 	const archivedPage = new DeferredPromise<{ entries: readonly ArchivedCatalogConversation[]; }>();
+	const bulkRemoteOffsets: number[] = [];
+	const bulkRemoteRemoved: string[] = [];
+	const bulkLocalRemoved: string[] = [];
 	let pagingSignal: AbortSignal | undefined;
 	const archiveEntry = (id: string): ArchivedCatalogConversation => ({
 		id, title: id,
@@ -472,6 +484,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			archives: {
 				scope: archiveScope,
 				read: async (scope, offset, signal) => {
+					if (scope === 'Bulk account archive') {
+						bulkRemoteOffsets.push(offset);
+						const id = offset ? 'remote-next' : 'remote-first';
+						return {
+							entries: [{
+								...archiveEntry(id), project: { id: 'remote-project', title: 'Remote project' },
+								remove: async () => { bulkRemoteRemoved.push(id); },
+							}].filter(entry => !bulkRemoteRemoved.includes(entry.id)),
+							nextOffset: offset || bulkRemoteRemoved.length ? undefined : 1,
+						};
+					}
 					if (!offset) return { entries: [archiveEntry(scope)], nextOffset: scope === 'First account archive' ? 1 : undefined };
 					pagingSignal = signal;
 					return archivedPage.p;
@@ -481,7 +504,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		attach: () => toDisposable(() => { }),
 	});
 	services.registerInstance(ISessionsManagementService, {
-		onDidChange: Event.None, sessions: archived, initialize: async () => { },
+		onDidChange: Event.None, sessions: archived, primaryCatalogReady: true, initialize: async () => { }, refresh: async () => { },
+		deleteSession: async (id: string) => {
+			bulkLocalRemoved.push(id);
+			archived.find(entry => entry.sessionId === id)!.status = 'deleted';
+		},
 		unarchiveSession: async (id: string) => {
 			restored.push(id);
 			archived.find(entry => entry.sessionId === id)!.status = 'active';
@@ -1396,8 +1423,13 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton('archived-chats').textContent, '已归档聊天');
 		assert.equal(categoryButton('archived-chats').getAttribute('aria-current'), 'page');
 		assert.equal(window.document.activeElement?.textContent, '已归档聊天');
-		assert.equal(window.document.querySelector('[role="combobox"][aria-label="对话类型"]')?.textContent, 'Chat');
+		const archiveTabs = settingsToolbar.querySelector('[role="tablist"][aria-label="对话类型"]')!;
+		assert.deepEqual([...archiveTabs.querySelectorAll('[role="tab"]')].map(tab => tab.textContent), ['Chat', 'Code']);
+		assert.equal(archiveTabs.querySelector('[aria-selected="true"]')?.textContent, 'Chat');
+		assert.ok(settingsToolbar.querySelector('button[aria-label="更多操作"]'));
+		assert.equal(settingsPage()?.querySelector('[aria-label="取消归档 Archived Chat fixture"]')?.textContent, '取消归档');
 		await preferences.open({ section: 'memory' });
+		assert.equal(archiveTabs.isConnected, false);
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const memory = window.document.querySelector('.ash-sessions-settings-page .ash-memories')!;
@@ -1469,26 +1501,60 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ section: 'archived-chats' });
 	const archivePanel = () => window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="archived-chats.section.settings"]')!;
 	const archivedChatNode = '[data-settings-tree-item-id="archivedChats.local.archived-chat"]';
+	const [chatArchiveTab, codeArchiveTab] = settingsToolbar.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Conversation type"] [role="tab"]');
+	assert.deepEqual([chatArchiveTab.textContent, codeArchiveTab.textContent], ['Chat', 'Code']);
+	assert.equal(archivePanel().querySelector('[role="tablist"], [role="combobox"]'), null);
+	const tabPanel = window.document.getElementById(chatArchiveTab.getAttribute('aria-controls')!)!;
+	assert.equal(tabPanel.getAttribute('role'), 'tabpanel');
+	assert.equal(tabPanel.getAttribute('aria-labelledby'), chatArchiveTab.id);
+	assert.equal(tabPanel.id, codeArchiveTab.getAttribute('aria-controls'));
 	assert.ok(archivePanel().querySelector(archivedChatNode));
 	await preferences.open({ query: '@id:archivedChats.local.archived-chat' });
+	assert.equal(chatArchiveTab.isConnected, false);
+	assert.equal(tabPanel.hasAttribute('aria-labelledby'), false);
 	assert.equal(window.document.querySelectorAll('.ash-sessions-settings-content-tree [data-settings-tree-item-id]').length, 1);
 	assert.ok(window.document.querySelector(archivedChatNode));
 	await preferences.open({ section: 'archived-chats' });
-	const pickArchiveKind = (kind: 'Chat' | 'Code'): void => {
-		archivePanel().querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Conversation type"]')!.click();
-		const option = [...window.document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')].find(item => item.textContent === kind);
-		assert.ok(option);
-		option.click();
-	};
+	assert.ok(settingsToolbar.contains(chatArchiveTab));
 	assert.match(archivePanel().textContent ?? '', /Archived Chat fixture/u);
 	assert.doesNotMatch(archivePanel().textContent ?? '', /Archived Code fixture/u);
-	pickArchiveKind('Code');
+	chatArchiveTab.focus();
+	chatArchiveTab.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+	assert.equal(window.document.activeElement, codeArchiveTab);
+	assert.equal(chatArchiveTab.getAttribute('aria-selected'), 'true');
+	codeArchiveTab.click();
+	assert.equal(window.document.activeElement, codeArchiveTab);
+	assert.equal(codeArchiveTab.getAttribute('aria-selected'), 'true');
+	assert.equal(tabPanel.getAttribute('aria-labelledby'), codeArchiveTab.id);
 	assert.doesNotMatch(archivePanel().textContent ?? '', /Archived Chat fixture/u);
-	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Delete Archived Code fixture"]')!.click();
+	assert.match(archivePanel().textContent ?? '', /Archived Code fixture/u);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(tabPanel.querySelector('[data-settings-tree-group-id="archivedChats.project.ash.code-a"]')?.textContent ?? '', /First Code project.*Archived Code fixture/u);
+	assert.match(tabPanel.querySelector('[data-settings-tree-group-id="archivedChats.unassigned"]')?.textContent ?? '', /No project.*Standalone Code fixture/u);
+	assert.ok(tabPanel.querySelector('[data-settings-tree-item-id="archivedChats.loadMore"]')?.hasAttribute('hidden'));
+	const deleteArchive = archivePanel().querySelector<HTMLButtonElement>('[aria-label="Delete Archived Code fixture"]')!;
+	assert.ok(deleteArchive.classList.contains('ash-button-danger'));
+	deleteArchive.click();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.deepEqual(deleted, ['archived-code']);
-	pickArchiveKind('Chat');
-	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Restore Archived Chat fixture"]')!.click();
+	const deleteAllArchived = async () => {
+		const trigger = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+		assert.equal(trigger.getAttribute('aria-haspopup'), 'menu');
+		trigger.click();
+		const item = [...window.document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent === 'Delete all chats')!;
+		assert.ok(item.classList.contains('ash-menu-destructive-action'));
+		item.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+	};
+	await deleteAllArchived();
+	assert.deepEqual(archiveConfirmations, ['Delete all archived chats in Code?']);
+	assert.deepEqual(bulkLocalRemoved, []);
+	confirmArchiveDeletion = true;
+	await deleteAllArchived();
+	assert.deepEqual(bulkLocalRemoved, ['standalone-code']);
+	assert.equal(tabPanel.querySelector('[role="status"]')?.textContent, 'No archived chats');
+	chatArchiveTab.click();
+	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Unarchive Archived Chat fixture"]')!.click();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.deepEqual(restored, ['archived-chat']);
 	assert.equal(editorReveals, revealsBeforeRestore, 'restoring a chat preserves the underlying workspace');
@@ -1503,6 +1569,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await archivedPage.complete({ entries: [archiveEntry('Late result from first account')] });
 	assert.match(archivePanel().textContent ?? '', /Second account archive/u);
 	assert.doesNotMatch(archivePanel().textContent ?? '', /First account archive|Late result from first account/u);
+	archiveScope.set('Bulk account archive', undefined);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(tabPanel.querySelector('[data-settings-tree-group-id="archivedChats.project.external.remote-project"]')?.textContent ?? '', /Remote project.*remote-first/u);
+	await deleteAllArchived();
+	assert.equal(archiveConfirmations.at(-1), 'Delete all archived chats in Chat?');
+	assert.deepEqual(bulkRemoteRemoved, ['remote-first', 'remote-next']);
+	assert.deepEqual(bulkRemoteOffsets, [0, 0, 1, 0]);
+	assert.equal(tabPanel.querySelector('[role="status"]')?.textContent, 'No archived chats');
 	back();
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens, [{ user: { jsonEditor: true } }]);

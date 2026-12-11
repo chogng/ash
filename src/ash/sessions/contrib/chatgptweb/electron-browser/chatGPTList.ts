@@ -114,14 +114,18 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 				read: async (scope, offset, signal) => {
 					const account = scope === localArchiveScope ? undefined : scope;
 					const page = await readArchived(offset, account, signal);
+					const projects = new Map(chat.state.get().projects.map(project => [project.id, project.title]));
 					return {
 						nextOffset: page.hasMore ? page.nextOffset : undefined,
-						entries: page.items.map(item => ({
-							id: item.id,
-							title: item.title,
-							restore: () => updateArchived(item.id, account, 'restore'),
-							remove: () => updateArchived(item.id, account, 'delete'),
-						})),
+						entries: page.items.map(item => {
+							const id = item.projectId;
+							const project = id && (id.startsWith('g-p-') || projects.has(id)) ? { id, title: projects.get(id) } : undefined;
+							return {
+								id: item.id, title: item.title, project,
+								restore: () => updateArchived(item.id, account, 'restore'),
+								remove: () => updateArchived(item.id, account, 'delete'),
+							};
+						}),
 					};
 				},
 			};

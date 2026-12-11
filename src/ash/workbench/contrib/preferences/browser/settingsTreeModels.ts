@@ -23,10 +23,13 @@ export type SettingsSectionContribution = {
 	readonly loadOnMount?: boolean;
 	readonly accessibleViewProviderId: AccessibleViewProviderId;
 	readonly accessibilityVerbositySettingId: AccessibilityVerbositySettingId;
-} & ({
+} & (({
 	readonly model: SyncDescriptor<ManagementFormModel & IDisposable>;
 } | {
 	readonly createForm: (instantiation: IInstantiationService, context: SettingsSectionContext, owner: DisposableStore) => ManagementFormModel;
+}) & {
+	/** Renders the form's heading controls in the Agent Window editor toolbar. */
+	readonly editorToolbar?: true;
 } | {
 	readonly createModel: (instantiation: IInstantiationService, context: SettingsSectionContext) => SettingsCompositionModel;
 });
