@@ -546,6 +546,7 @@ export class SessionsPreferences extends Disposable {
 
 		const settingOptions: SettingWidgetOptions = {
 			actionsOnContextMenuOnly: true,
+			compactSelectIndicator: true,
 			onOpenSettings: key => openUserSettings(key),
 			onStatus: (message, isError) => {
 				status.textContent = message;

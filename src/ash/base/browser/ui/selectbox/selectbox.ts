@@ -34,6 +34,7 @@ export interface SelectBoxOptions {
 	readonly selectedValue?: string;
 	readonly ariaLabel?: string;
 	readonly presentation?: SelectBoxPresentation;
+	readonly compactIndicator?: boolean;
 	readonly contextViewProvider?: IContextViewProvider;
 }
 
@@ -67,12 +68,14 @@ export class SelectBox extends Disposable {
 			gap: 2,
 			anchorAlignment: AnchorAlignment.Right,
 			contentWidth: 'at-least-trigger',
+			indicator: options.compactIndicator ? Lxicon.chevronDownCompact : undefined,
 			contextViewProvider: options.contextViewProvider,
 		}));
 		this.dropdown = dropdown;
 		this.element = dropdown.element;
 		const presentation = options.presentation ?? 'default';
 		this.element.classList.add('ash-select-box', `ash-select-box-${presentation}`);
+		this.element.classList.toggle('ash-select-box-compact-indicator', !!options.compactIndicator);
 		if (styles) {
 			const colors = {
 				'--ash-select-style-select-background': styles.selectBackground,

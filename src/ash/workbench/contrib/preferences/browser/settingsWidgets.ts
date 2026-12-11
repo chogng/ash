@@ -48,6 +48,7 @@ export interface SettingWidgetOptions {
 	readonly configurationOverrides?: IConfigurationOverrides;
 	readonly configurationTarget?: ConfigurationTarget;
 	readonly actionsOnContextMenuOnly?: boolean;
+	readonly compactSelectIndicator?: boolean;
 	readonly onStatus: (message: string, isError: boolean) => void;
 	readonly onOpenSettings?: (key: string) => Promise<void>;
 	readonly onRevealSetting?: (key: string) => void;
@@ -509,7 +510,7 @@ class NumberWithOptionsSettingWidget extends AbstractSettingWidget<INumberWithOp
 		this.inputBox.inputElement.dataset.configurationKey = descriptor.id;
 		if (descriptor.options.some(option => typeof option.value === 'string')) {
 			this.select = this._register(new SelectBox(controls, {
-				options: [], presentation: 'field', contextViewProvider,
+				options: [], presentation: 'field', compactIndicator: options.compactSelectIndicator, contextViewProvider,
 			}, defaultSelectBoxStyles));
 			this._register(this.select.onDidSelect(({ value }) => {
 				if (value === 'custom') {
@@ -586,6 +587,7 @@ class SelectSettingWidget extends AbstractSettingWidget<ISelectSetting, string |
 			options: descriptor.options.map(option => ({ value: String(option.value), label: option.label })),
 			ariaLabel: descriptor.title,
 			presentation: 'field',
+			compactIndicator: options.compactSelectIndicator,
 			contextViewProvider: contextViewProvider,
 		}, defaultSelectBoxStyles));
 		this.select.element.classList.add(this.presentation === 'general' ? 'ash-general-setting-control' : 'ash-editor-setting-select');
@@ -652,7 +654,7 @@ class TextSettingWidget extends AbstractSettingWidget<ITextSetting, string> {
 			controls.className = 'ash-setting-font-controls';
 			this.domNode.append(controls);
 			this.fontMode = this._register(new SelectBox(controls, {
-				options: [], presentation: 'field', contextViewProvider,
+				options: [], presentation: 'field', compactIndicator: options.compactSelectIndicator, contextViewProvider,
 			}, defaultSelectBoxStyles));
 			controls.append(this.input);
 			this._register(this.fontMode.onDidSelect(({ value }) => {

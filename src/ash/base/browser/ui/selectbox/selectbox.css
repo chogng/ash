@@ -13,6 +13,12 @@
 	height: var(--ash-lxiconFontSize);
 }
 
+.ash-select-box-compact-indicator .ash-dropdown-indicator > .ash-icon {
+	width: var(--ash-lxiconFontSize-compact);
+	height: var(--ash-lxiconFontSize-compact);
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
 /* Popup geometry must win over List's shared reset regardless of import order. */
 .ash-select-box-list.ash-list {
 	--ash-list-row-padding-start: var(--ash-spacing-size60);
