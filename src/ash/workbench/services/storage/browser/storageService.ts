@@ -1,11 +1,10 @@
-import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { disposableWindowTimeout } from '../../../../base/browser/scheduler.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { type IStorageService, type IStorageValueChangeEvent, type IWillSaveStateEvent, StorageScope, StorageTarget, type StorageValue, WillSaveStateReason } from '../../../../platform/storage/common/storage.js';
+import { AbstractStorageService, StorageScope, StorageTarget, type StorageValue, WillSaveStateReason } from '../../../../platform/storage/common/storage.js';
 
 interface StoredEntry {
 	readonly value: string;
@@ -124,9 +123,7 @@ export class StorageFlushScheduler extends Disposable {
  * Each scope is one versioned localStorage document. Failed persistence falls
  * back to the in-memory projection so storage availability never blocks UI.
  */
-export class BrowserStorageService extends Disposable implements IStorageService {
-	private readonly _onDidChangeValue = this._register(new Emitter<IStorageValueChangeEvent>());
-	private readonly _onWillSaveState = this._register(new Emitter<IWillSaveStateEvent>());
+export class BrowserStorageService extends AbstractStorageService {
 	private readonly ownerWindow: Window;
 	private readonly backend: Storage | undefined;
 	private readonly onError: (error: unknown) => void;
@@ -136,9 +133,6 @@ export class BrowserStorageService extends Disposable implements IStorageService
 	private workspaceStorageKey: string;
 	private readonly entries = new Map<StorageScope, Map<string, StoredEntry>>();
 	private readonly newStorageKeys = new Map<string, boolean>();
-
-	readonly onDidChangeValue = this._onDidChangeValue.event;
-	readonly onWillSaveState = this._onWillSaveState.event;
 
 	constructor(options: BrowserStorageServiceOptions) {
 		super();
@@ -170,31 +164,9 @@ export class BrowserStorageService extends Disposable implements IStorageService
 		}));
 	}
 
-	get(key: string, scope: StorageScope, fallbackValue: string): string;
-	get(key: string, scope: StorageScope): string | undefined;
-	get(key: string, scope: StorageScope, fallbackValue?: string): string | undefined {
+	protected getValue(key: string, scope: StorageScope): string | undefined {
 		validateKey(key);
-		return this.scopeEntries(scope).get(key)?.value ?? fallbackValue;
-	}
-
-	getBoolean(key: string, scope: StorageScope, fallbackValue: boolean): boolean;
-	getBoolean(key: string, scope: StorageScope): boolean | undefined;
-	getBoolean(key: string, scope: StorageScope, fallbackValue?: boolean): boolean | undefined {
-		const value = this.get(key, scope);
-		if (value === 'true') return true;
-		if (value === 'false') return false;
-		return fallbackValue;
-	}
-
-	getNumber(key: string, scope: StorageScope, fallbackValue: number): number;
-	getNumber(key: string, scope: StorageScope): number | undefined;
-	getNumber(key: string, scope: StorageScope, fallbackValue?: number): number | undefined {
-		const value = this.get(key, scope);
-		if (value !== undefined && value.trim().length > 0) {
-			const number = Number(value);
-			if (Number.isFinite(number)) return number;
-		}
-		return fallbackValue;
+		return this.scopeEntries(scope).get(key)?.value;
 	}
 
 	store(key: string, value: StorageValue, scope: StorageScope, target: StorageTarget): void {

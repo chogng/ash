@@ -1,6 +1,5 @@
 import { Emitter } from '../../../../base/common/event.js';
 import { DisposableMap, Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { getOrSet } from '../../../../base/common/map.js';
 import { type URI } from '../../../../base/common/uri.js';
 import { type IWorkingCopy, type IWorkingCopyService } from '../common/workingCopyService.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
@@ -10,8 +9,8 @@ export class BrowserWorkingCopyService extends Disposable implements IWorkingCop
 	private readonly autoSaveOwners = new Map<IWorkingCopy, number>();
 	private readonly autoSaveChanged = this._register(new Emitter<void>());
 	readonly onDidChangeAutoSave = this.autoSaveChanged.event;
-	private readonly copies = new Map<string, Set<IWorkingCopy>>();
-	private readonly dirtySubscriptions = this._register(new DisposableMap<IWorkingCopy>());
+	private readonly registrations = this._register(new DisposableMap<IWorkingCopy>());
+	private resourceIndex: Map<string, Set<IWorkingCopy>> | undefined;
 	private readonly _onDidRegister = this._register(new Emitter<IWorkingCopy>());
 	private readonly _onDidUnregister = this._register(new Emitter<IWorkingCopy>());
 	private readonly _onDidChangeDirty = this._register(new Emitter<void>());
@@ -22,30 +21,33 @@ export class BrowserWorkingCopyService extends Disposable implements IWorkingCop
 
 	constructor(@IUriIdentityService private readonly uriIdentity: IUriIdentityService) {
 		super();
-		this._register(toDisposable(() => { this.copies.clear(); this.autoSaveOwners.clear(); }));
+		this._register(uriIdentity.onDidChangeIdentity(() => { this.resourceIndex = undefined; }));
+		this._register(toDisposable(() => { this.resourceIndex = undefined; this.autoSaveOwners.clear(); }));
 	}
 
 	register(workingCopy: IWorkingCopy): ReturnType<typeof toDisposable> {
 		this.assertNotDisposed();
 		validateWorkingCopy(workingCopy);
-		const key = this.uriIdentity.asCanonicalUri(workingCopy.resource).toString();
-		if (this.dirtySubscriptions.has(workingCopy)) throw new Error(`Working copy is already registered: ${key}`);
-		const copies = getOrSet(this.copies, key, new Set<IWorkingCopy>());
-		copies.add(workingCopy);
+		if (this.registrations.has(workingCopy)) throw new Error(`Working copy is already registered: ${workingCopy.resource}`);
 		const lifetime = new DisposableStore();
 		lifetime.add(this.uriIdentity.retainUri(workingCopy.resource));
 		lifetime.add(workingCopy.onDidChangeDirty(() => this._onDidChangeDirty.fire()));
-		this.dirtySubscriptions.set(workingCopy, lifetime);
+		this.registrations.set(workingCopy, lifetime);
+		if (this.resourceIndex) this.indexCopy(this.resourceIndex, workingCopy);
 		this._onDidRegister.fire(workingCopy);
 		if (workingCopy.isDirty) this._onDidChangeDirty.fire();
 		let registered = true;
 		return toDisposable(() => {
 			if (!registered) return;
 			registered = false;
-			const current = this.copies.get(key);
-			if (!current || !current.delete(workingCopy)) return;
-			this.dirtySubscriptions.deleteAndDispose(workingCopy);
-			if (current.size === 0) this.copies.delete(key);
+			if (!this.registrations.has(workingCopy)) return;
+			if (this.resourceIndex) {
+				const key = this.uriIdentity.extUri.getComparisonKey(workingCopy.resource);
+				const copies = this.resourceIndex.get(key);
+				copies?.delete(workingCopy);
+				if (copies?.size === 0) this.resourceIndex.delete(key);
+			}
+			this.registrations.deleteAndDispose(workingCopy);
 			this._onDidUnregister.fire(workingCopy);
 			if (workingCopy.isDirty) this._onDidChangeDirty.fire();
 		});
@@ -67,16 +69,33 @@ export class BrowserWorkingCopyService extends Disposable implements IWorkingCop
 	}
 
 	get hasDirtyWorkingCopies(): boolean {
-		return this.getAll().some(workingCopy => workingCopy.isDirty);
+		for (const copy of this.registrations.keys()) {
+			if (copy.isDirty) return true;
+		}
+		return false;
 	}
 
 	get(resource: URI): readonly IWorkingCopy[] {
-		// Registrations retain their lifetime keys when the provider's casing policy changes.
-		return this.getAll().filter(copy => this.uriIdentity.extUri.isEqual(resource, copy.resource));
+		if (!this.resourceIndex) {
+			this.resourceIndex = new Map();
+			for (const copy of this.registrations.keys()) this.indexCopy(this.resourceIndex, copy);
+		}
+		const copies = this.resourceIndex.get(this.uriIdentity.extUri.getComparisonKey(resource));
+		return copies ? [...copies] : [];
 	}
 
 	getAll(): readonly IWorkingCopy[] {
-		return [...this.copies.values()].flatMap(copies => [...copies]);
+		return [...this.registrations.keys()];
+	}
+
+	private indexCopy(index: Map<string, Set<IWorkingCopy>>, copy: IWorkingCopy): void {
+		const key = this.uriIdentity.extUri.getComparisonKey(copy.resource);
+		const copies = index.get(key);
+		if (copies) {
+			copies.add(copy);
+		} else {
+			index.set(key, new Set([copy]));
+		}
 	}
 }
 

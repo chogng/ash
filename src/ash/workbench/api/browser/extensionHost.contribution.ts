@@ -1,33 +1,18 @@
-import { IImageEditorService } from '../../services/imageEditor/common/imageEditorService.js';
-import { IDebugService } from '../../contrib/debug/common/debug.js';
-import { ISpeechService } from '../../contrib/speech/common/speechService.js';
-// API composition waits for its contribution-owned bridges before starting package activation.
-import { ITerminalService } from '../../contrib/terminal/browser/terminal.js';
-import { ITerminalProfileService, ITerminalProfileResolverService } from '../../contrib/terminal/common/terminal.js';
-import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
-import { IExtensionService } from '../../services/extensions/common/extensionService.js';
-import { IExtensionHostApi } from '../../../platform/extensions/common/extensionHostApi.js';
+import type { DisposableStore } from '../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
+import type { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { ILogService } from '../../../platform/log/common/log.js';
-import { registerWorkbenchServiceContribution } from '../../browser/workbenchServiceContributions.js';
-import { ILanguageFeaturesService } from '../../../editor/common/services/languageFeatures.js';
-import { IOutputService } from '../../services/output/common/output.js';
-import { ITaskService } from '../../contrib/tasks/common/taskService.js';
-import { ITestingService } from '../../services/testing/common/testingService.js';
 import { IExtensionHostService } from '../../services/extensionHost/common/extensionHostService.js';
 import { AppServerExtensionHostService } from '../../services/extensionHost/browser/appServerExtensionHostService.js';
-import { IQuickInputService } from '../../../platform/quickinput/common/quickInput.js';
-import { IViewsService } from '../../services/views/common/viewsService.js';
 
-registerWorkbenchServiceContribution({
-	service: IExtensionHostService,
-	dependencies: [IImageEditorService, IDebugService, ISpeechService, ITerminalService, ITerminalProfileService, ITerminalProfileResolverService, IConfigurationService, IWorkspaceContextService, IExtensionService, IExtensionHostApi, ILogService, ILanguageFeaturesService, ITaskService, ITestingService, IOutputService, IQuickInputService, IViewsService],
-	install: context => {
-		const service = context.register(context.container.createInstance(AppServerExtensionHostService, CommandsRegistry, 30_000));
-		const ready = service.start();
-		context.blockRestorationUntil(ready);
-		void ready.catch(error => context.container.get(ILogService).error('extensionHost', 'Executable Extension Host activation failed', error));
-		return service;
-	},
-});
+/** Starts the runtime after the window creates its editor and view services. */
+export function startExtensionHost(services: InstantiationService, windowLifetime: DisposableStore): Promise<void> {
+	const log = services.get(ILogService);
+	const service = services.createInstance(AppServerExtensionHostService, CommandsRegistry, 30_000);
+	// Release the extension's registrations before disposing the window services they target.
+	windowLifetime.add(service);
+	services.registerInstance(IExtensionHostService, service);
+	const ready = service.start();
+	void ready.catch(error => log.error('extensionHost', 'Executable Extension Host activation failed', error));
+	return ready;
+}

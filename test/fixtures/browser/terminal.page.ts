@@ -13,7 +13,7 @@ import { TestHostService } from '../../../src/ash/workbench/services/host/test/b
 import { IWorkbenchEnvironmentService } from '../../../src/ash/workbench/services/environment/common/environmentService.js';
 import { ILabelService } from '../../../src/ash/platform/label/common/label.js';
 import { LabelService } from '../../../src/ash/workbench/services/label/common/labelService.js';
-import { InstantiationType } from '../../../src/ash/platform/instantiation/common/extensions.js';
+import { getSingletonServiceDescriptors, InstantiationType } from '../../../src/ash/platform/instantiation/common/extensions.js';
 import { TerminalService } from '../../../src/ash/workbench/contrib/terminal/browser/terminalService.js';
 import { TerminalEditorService } from '../../../src/ash/workbench/contrib/terminal/browser/terminalEditorService.js';
 import { IDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
@@ -152,7 +152,12 @@ function createTerminalFixtureLayout(root: HTMLElement, lifetime: DisposableStor
 	});
 }
 
-function setupTerminalFixtureServices(services: import('../../../src/ash/platform/instantiation/common/instantiationService.js').InstantiationService, lifetime: DisposableStore, fallbackProcess = true, provideLayout = true, installContributions?: () => void): void {
+function terminalProfileServiceDescriptors() {
+	return getSingletonServiceDescriptors().filter(([id]) =>
+		id === ITerminalConfigurationService || id === ITerminalProfileService || id === ITerminalProfileResolverService);
+}
+
+function setupTerminalFixtureServices(services: import('../../../src/ash/platform/instantiation/common/instantiationService.js').InstantiationService, lifetime: DisposableStore, fallbackProcess = true, provideLayout = true): void {
 	if (!services.has(IWorkspaceTrustManagementService)) services.registerSingleton(IWorkspaceTrustManagementService, () => services.createInstance(TestWorkspaceTrustManagementService));
 	// The editor parent imports default registrations without a trust manager.
 	// Resolve requests here, alongside this terminal window's trust manager.
@@ -175,7 +180,7 @@ function setupTerminalFixtureServices(services: import('../../../src/ash/platfor
 	if (!services.has(IDialogService)) services.registerSingleton(IDialogService, () => services.createInstance(DialogService));
 	if (!services.has(ISecretStorageService)) services.registerInstance(ISecretStorageService, lifetime.add(new BaseSecretStorageService()));
 	if (!services.has(ITerminalGroupService)) services.registerSingleton(ITerminalGroupService, () => services.createInstance(TerminalGroupService), { instantiation: InstantiationType.Delayed });
-	if (!installContributions && !services.has(ITerminalConfigurationService)) services.registerSingleton(ITerminalConfigurationService, () => services.createInstance(TerminalConfigurationService), { instantiation: InstantiationType.Delayed });
+	if (!services.has(ITerminalConfigurationService)) services.registerSingleton(ITerminalConfigurationService, () => services.createInstance(TerminalConfigurationService), { instantiation: InstantiationType.Delayed });
 	if (!services.has(ITerminalEditorService)) services.registerSingleton(ITerminalEditorService, () => services.createInstance(TerminalEditorService), { instantiation: InstantiationType.Delayed });
 	if (!services.has(IStorageService)) services.registerInstance(IStorageService, lifetime.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'terminal-integration', flushInterval: 0 })));
 	if (!services.has(ITerminalCompletionService)) services.registerInstance(ITerminalCompletionService, lifetime.add(services.createInstance(TerminalCompletionService)));
@@ -205,7 +210,6 @@ function setupTerminalFixtureServices(services: import('../../../src/ash/platfor
 	services.registerSingleton(ILabelService, () => services.createInstance(LabelService));
 	if (fallbackProcess && !services.has(ITerminalProcessService)) services.registerInstance(ITerminalProcessService, { getEnvironment: async () => ({ HOME: '/home/test' }) } as unknown as ITerminalProcessService);
 	services.registerInstance(IConfigurationResolverService, lifetime.add(services.createInstance(ConfigurationResolverService)));
-	installContributions?.();
 }
 
 const writes: string[] = [];
@@ -768,13 +772,13 @@ declare global {
 
 if (new URLSearchParams(location.search).has('assembly')) {
 	await import('../../../src/ash/workbench/contrib/terminal/terminal.all.js');
-	const [{ InstantiationService }, { ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }, { installWorkbenchServiceContributions }] = await Promise.all([
+	await import('../../../src/ash/workbench/contrib/terminal/browser/terminal.web.contribution.js');
+	const [{ InstantiationService }, { ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }] = await Promise.all([
 		import('../../../src/ash/platform/instantiation/common/instantiationService.js'),
 		import('../../../src/ash/platform/instantiation/common/serviceCollection.js'),
 		import('../../../src/ash/platform/terminal/common/terminal.js'),
 		import('../../../src/ash/platform/workspace/common/workspace.js'),
 		import('../../../src/ash/workbench/services/configuration/test/common/testServices.js'),
-		import('../../../src/ash/workbench/browser/workbenchServiceContributions.js'),
 	]);
 	window.ashTerminalAssemblyIntegration = async () => {
 		using resources = new DisposableStore();
@@ -812,12 +816,11 @@ if (new URLSearchParams(location.search).has('assembly')) {
 			container.registerInstance(ICommandService, widgetServices.get(ICommandService));
 			container.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 			container.registerInstance(IEditorService, widgetServices.get(IEditorService));
-			setupTerminalFixtureServices(container, resources, false, true, () => {
-				installWorkbenchServiceContributions({ container, register: value => resources.add(value), blockRestorationUntil: () => { } });
-			});
+			setupTerminalFixtureServices(container, resources, false);
+			container.get(ITerminalProfileService);
 		};
 		const services = [0, 1].map(() => {
-			const container = resources.add(new InstantiationService(new ServiceCollection([ITerminalProcessService, processes], [IWorkspaceContextService, workspace], [IConfigurationService, resources.add(new InMemoryConfigurationService())])));
+			const container = resources.add(new InstantiationService(new ServiceCollection(...terminalProfileServiceDescriptors(), [ITerminalProcessService, processes], [IWorkspaceContextService, workspace], [IConfigurationService, resources.add(new InMemoryConfigurationService())])));
 			install(container);
 			return container.get(ITerminalService);
 		});
@@ -836,7 +839,7 @@ if (new URLSearchParams(location.search).has('assembly')) {
 		const isolated = services[0].instances[0] !== services[1].instances[0];
 		for (const service of services) { await service.closeTerminal(service.instances[0]); }
 		let missingDependency = '';
-		const missing = resources.add(widgetServices.createChild(new ServiceCollection([IWorkspaceContextService, workspace])));
+		const missing = resources.add(widgetServices.createChild(new ServiceCollection(...terminalProfileServiceDescriptors(), [IWorkspaceContextService, workspace])));
 		try { install(missing); }
 		catch (error) { missingDependency = String(error); }
 		return { isolated, output, calls, missingDependency, remaining: services.map(service => service.instances.length) };
@@ -852,15 +855,14 @@ declare global {
 if (new URLSearchParams(location.search).has('embedder')) {
 	widget.dispose();
 	await import('../../../src/ash/workbench/contrib/terminal/terminal.all.js');
-	const [{ IEmbedderTerminalService }, { TerminalMainContribution }, { getSingletonServiceDescriptors }, { ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }, { installWorkbenchServiceContributions }, { WorkbenchContributionsRegistry, WorkbenchPhase }] = await Promise.all([
+	await import('../../../src/ash/workbench/contrib/terminal/browser/terminal.web.contribution.js');
+	const [{ IEmbedderTerminalService }, { TerminalMainContribution }, { ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }, { WorkbenchContributionsRegistry, WorkbenchPhase }] = await Promise.all([
 		import('../../../src/ash/workbench/services/terminal/common/embedderTerminalService.js'),
 		import('../../../src/ash/workbench/contrib/terminal/browser/terminalMainContribution.js'),
-		import('../../../src/ash/platform/instantiation/common/extensions.js'),
 		import('../../../src/ash/platform/instantiation/common/serviceCollection.js'),
 		import('../../../src/ash/platform/terminal/common/terminal.js'),
 		import('../../../src/ash/platform/workspace/common/workspace.js'),
 		import('../../../src/ash/workbench/services/configuration/test/common/testServices.js'),
-		import('../../../src/ash/workbench/browser/workbenchServiceContributions.js'),
 		import('../../../src/ash/workbench/common/contributions.js'),
 	]);
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IEmbedderTerminalService)![1];
@@ -868,6 +870,7 @@ if (new URLSearchParams(location.search).has('embedder')) {
 	const backendCalls: string[] = [];
 	const rejectBackend = async (): Promise<never> => { backendCalls.push('unexpected'); throw new Error('Host output has no backend'); };
 	const services = store.add(widgetServices.createChild(new ServiceCollection(
+		...terminalProfileServiceDescriptors(),
 		[IEmbedderTerminalService, descriptor],
 		[IWorkspaceContextService, workspace],
 		[ITerminalProcessService, { getEnvironment: async () => ({}), listProfiles: rejectBackend, create: rejectBackend, write: rejectBackend, resize: rejectBackend, read: rejectBackend, getProcessInfo: rejectBackend, close: rejectBackend, getConnectionState: async () => 'crashed', onConnectionState: Event.None }],
@@ -889,7 +892,6 @@ if (new URLSearchParams(location.search).has('embedder')) {
 		},
 	} as IViewsService);
 	setupTerminalFixtureServices(services, store);
-	installWorkbenchServiceContributions({ container: services, register: value => store.add(value), blockRestorationUntil: () => { } });
 	const terminals = services.get(ITerminalService);
 	const hostOutput = store.add(new Emitter<string>());
 	const hostExit = store.add(new Emitter<void | number>());
@@ -935,12 +937,12 @@ declare global {
 if (new URLSearchParams(location.search).has('stream')) {
 	widget.dispose();
 	await import('../../../src/ash/workbench/contrib/terminal/terminal.all.js');
-	const [{ ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }, { installWorkbenchServiceContributions }] = await Promise.all([
+	await import('../../../src/ash/workbench/contrib/terminal/browser/terminal.web.contribution.js');
+	const [{ ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }] = await Promise.all([
 		import('../../../src/ash/platform/instantiation/common/serviceCollection.js'),
 		import('../../../src/ash/platform/terminal/common/terminal.js'),
 		import('../../../src/ash/platform/workspace/common/workspace.js'),
 		import('../../../src/ash/workbench/services/configuration/test/common/testServices.js'),
-		import('../../../src/ash/workbench/browser/workbenchServiceContributions.js'),
 	]);
 	const reads: number[] = [];
 	const events: string[] = [];
@@ -1047,9 +1049,8 @@ if (new URLSearchParams(location.search).has('stream')) {
 		},
 	};
 	const workspace = store.add(new TestWorkspaceService({ id: 'stream', uri: URI.file('/workspace') }));
-	const services = store.add(widgetServices.createChild(new ServiceCollection([ITerminalProcessService, processes], [IWorkspaceContextService, workspace])));
+	const services = store.add(widgetServices.createChild(new ServiceCollection(...terminalProfileServiceDescriptors(), [ITerminalProcessService, processes], [IWorkspaceContextService, workspace])));
 	setupTerminalFixtureServices(services, store);
-	installWorkbenchServiceContributions({ container: services, register: value => store.add(value), blockRestorationUntil: () => { } });
 	if (reviveHistory) {
 		const snapshot: import('../../../src/ash/workbench/services/terminal/common/terminal.js').ITerminalSerializedState = {
 			instanceId: 7, resource: getTerminalUri('previous-window', 7).toString(), dirId: workspace.getWorkspace().folders[0]!.id,
@@ -1166,12 +1167,12 @@ if (new URLSearchParams(location.search).has('input')) {
 		await import('../../../src/ash/workbench/contrib/terminalContrib/clipboard/browser/terminal.clipboard.contribution.js');
 	}
 	await import('../../../src/ash/workbench/contrib/terminal/terminal.all.js');
-	const [{ ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }, { installWorkbenchServiceContributions }] = await Promise.all([
+	await import('../../../src/ash/workbench/contrib/terminal/browser/terminal.web.contribution.js');
+	const [{ ServiceCollection }, { ITerminalProcessService }, { IWorkspaceContextService }, { TestWorkspaceService }] = await Promise.all([
 		import('../../../src/ash/platform/instantiation/common/serviceCollection.js'),
 		import('../../../src/ash/platform/terminal/common/terminal.js'),
 		import('../../../src/ash/platform/workspace/common/workspace.js'),
 		import('../../../src/ash/workbench/services/configuration/test/common/testServices.js'),
-		import('../../../src/ash/workbench/browser/workbenchServiceContributions.js'),
 	]);
 	const clipboardFixture = new URLSearchParams(location.search).has('clipboard');
 	const sequenceFixture = new URLSearchParams(location.search).has('sequence');
@@ -1240,7 +1241,7 @@ if (new URLSearchParams(location.search).has('input')) {
 	};
 	let currentDirectory: string | undefined;
 	const workspace = store.add(new TestWorkspaceService({ id: 'input', uri: URI.file('/workspace') }));
-	const services = store.add(widgetServices.createChild(new ServiceCollection([ITerminalProcessService, processes], [IWorkspaceContextService, workspace])));
+	const services = store.add(widgetServices.createChild(new ServiceCollection(...terminalProfileServiceDescriptors(), [ITerminalProcessService, processes], [IWorkspaceContextService, workspace])));
 	const notifications = store.add(new TestNotificationService());
 	services.registerInstance(INotificationService, notifications);
 	let groupPane: import('../../../src/ash/workbench/contrib/terminal/browser/terminalView.js').TerminalViewPane | undefined;
@@ -1320,7 +1321,6 @@ if (new URLSearchParams(location.search).has('input')) {
 	}
 	const inputCommands = store.add(new CommandService(services));
 	services.registerInstance(ICommandService, inputCommands);
-	installWorkbenchServiceContributions({ container: services, register: value => store.add(value), blockRestorationUntil: () => { } });
 	if (new URLSearchParams(location.search).has('voice')) {
 		AppServerAvailableContext.bindTo(services.get(IContextKeyService)).set(true);
 		const { IEmbedderTerminalService } = await import('../../../src/ash/workbench/services/terminal/common/embedderTerminalService.js');

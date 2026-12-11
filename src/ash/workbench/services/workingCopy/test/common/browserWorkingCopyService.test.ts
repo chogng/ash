@@ -25,9 +25,14 @@ test('BrowserWorkingCopyService indexes and unregisters format-specific copies',
 	assert.deepEqual(service.get(copy.resource), [copy]);
 	assert.deepEqual(registered, [copy]);
 
+	using otherFormat = new FakeWorkingCopy(copy.resource);
+	using otherRegistration = service.register(otherFormat);
+	assert.deepEqual(service.get(copy.resource), [copy, otherFormat]);
 	registration.dispose();
+	assert.deepEqual(service.get(copy.resource), [otherFormat]);
+	otherRegistration.dispose();
 	assert.deepEqual(service.get(copy.resource), []);
-	assert.deepEqual(unregistered, [copy]);
+	assert.deepEqual(unregistered, [copy, otherFormat]);
 });
 
 test('BrowserWorkingCopyService publishes every working copy dirty state change', () => {

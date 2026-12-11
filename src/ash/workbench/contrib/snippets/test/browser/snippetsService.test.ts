@@ -24,8 +24,9 @@ import { createTestCodeEditor } from '../../../../../editor/test/browser/testCod
 import type { ExtensionCatalog, ExtensionDescriptor, ExtensionResourceRequest } from '../../../../../platform/extensions/common/extensionApi.js';
 import { ExtensionResourceLoaderService } from '../../../../../platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
+import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { StandaloneCodeEditorService } from '../../../../../editor/standalone/browser/standaloneCodeEditorService.js';
-import { installWorkbenchServiceContributions, WorkbenchServiceContributionPhase } from '../../../../browser/workbenchServiceContributions.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 import { AppServerExtensionService } from '../../../../services/extensions/browser/appServerExtensionService.js';
 import { IExtensionService } from '../../../../services/extensions/common/extensionService.js';
@@ -358,27 +359,21 @@ test('extension disposal clears the snippet owner and contribution disposal remo
 });
 
 test('production creation rejects missing required services and duplicate snippet owners', () => {
-	using resources = new DisposableStore();
-	using services = new InstantiationService();
-	assert.throws(() => installSnippetOwner(services, resources), /missing or cyclic dependencies.*snippetService/u);
+	using services = new InstantiationService(snippetServiceCollection());
+	assert.throws(() => services.get(ISnippetsService), /Unknown service: extensionService/u);
 	using fixture = createFixture({});
 	assert.throws(() => fixture.services.createInstance(SnippetsService), /already registered/);
 });
 
-function installSnippetOwner(services: InstantiationService, resources: DisposableStore): ISnippetsService {
-	installWorkbenchServiceContributions({
-		container: services,
-		register: value => resources.add(value),
-		blockRestorationUntil: () => undefined,
-	}, WorkbenchServiceContributionPhase.BeforeExtensionActivation);
-	return services.get(ISnippetsService);
+function snippetServiceCollection(): ServiceCollection {
+	return new ServiceCollection(...getSingletonServiceDescriptors().filter(([id]) => id === ISnippetsService));
 }
 
 function createFixture(initial: Record<string, unknown>, duplicateResource = false, configurationProperties?: () => Record<string, unknown>, startCompletionProvider = true) {
 	const resources = new DisposableStore();
 	const languages = resources.add(new LanguageService());
 	const features = resources.add(new TestLanguageFeaturesService());
-	const services = resources.add(new InstantiationService());
+	const services = resources.add(new InstantiationService(snippetServiceCollection()));
 	let generation = 1;
 	let contents = initial;
 	let present = true;
@@ -407,7 +402,7 @@ function createFixture(initial: Record<string, unknown>, duplicateResource = fal
 	services.registerInstance(ILanguageFeaturesService, features);
 	services.registerInstance(ICodeEditorService, resources.add(new StandaloneCodeEditorService()));
 	services.registerInstance(ILanguageService, languages);
-	const snippets = installSnippetOwner(services, resources);
+	const snippets = services.get(ISnippetsService);
 	const contributions = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.snippets']));
 	if (startCompletionProvider) contributions.advance(WorkbenchPhase.BlockStartup);
 	return {
@@ -421,8 +416,8 @@ function createFixture(initial: Record<string, unknown>, duplicateResource = fal
 		replaceOwner(): ISnippetsService {
 			(snippets as SnippetsService).dispose();
 			contributions.dispose();
-			const scope = resources.add(services.createChild());
-			const replacement = installSnippetOwner(scope, resources);
+			const scope = resources.add(services.createChild(snippetServiceCollection()));
+			const replacement = scope.get(ISnippetsService);
 			const host = resources.add(WorkbenchContributionsRegistry.createHost(scope, error => { throw error; }, ['workbench.contrib.snippets']));
 			host.advance(WorkbenchPhase.BlockStartup);
 			return replacement;

@@ -8,6 +8,7 @@ import {
 	IInstantiationService,
 	type ServicesAccessor,
 } from '../../platform/instantiation/common/instantiation.js';
+import { LifecyclePhase, type ILifecycleService } from '../services/lifecycle/common/lifecycle.js';
 
 /** Startup point at which a workbench contribution is instantiated. */
 export enum WorkbenchPhase {
@@ -16,6 +17,13 @@ export enum WorkbenchPhase {
 	AfterRestored,
 	Eventually,
 }
+
+const contributionPhases = {
+	[LifecyclePhase.Starting]: WorkbenchPhase.BlockStartup,
+	[LifecyclePhase.Ready]: WorkbenchPhase.BlockRestore,
+	[LifecyclePhase.Restored]: WorkbenchPhase.AfterRestored,
+	[LifecyclePhase.Eventually]: WorkbenchPhase.Eventually,
+};
 
 /**
  * A window-scoped feature created and owned by the workbench.
@@ -161,6 +169,11 @@ export class WorkbenchContributionHost extends Disposable {
 		return this._phase === 0
 			? undefined
 			: this._phase as WorkbenchPhase;
+	}
+
+	start(lifecycle: ILifecycleService): void {
+		this._register(lifecycle.onDidChangePhase(phase => this.advance(contributionPhases[phase])));
+		this.advance(contributionPhases[lifecycle.phase]);
 	}
 
 	/**

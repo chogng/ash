@@ -14,6 +14,8 @@ import { LifecycleMainService, windowCloseResponseIpcRoute } from '../../../../.
 import type { ISandboxIpcRenderer } from '../../../../../base/parts/sandbox/common/sandboxTypes.js';
 import type { WindowCloseResponse } from '../../../../../platform/window/common/window.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { toDisposable } from '../../../../../base/common/lifecycle.js';
+import { WorkbenchContributionRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 
 suite('Window shutdown diagnostics', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -207,6 +209,42 @@ test('window lifecycle releases all reached startup milestones and rejects backw
 	await lifecycle.shutdown('quit');
 	assert.deepEqual({ phase: lifecycle.phase, willShutdown: lifecycle.willShutdown }, { phase: LifecyclePhase.Eventually, willShutdown: true });
 	browser.window.close();
+});
+
+test('window contributions start synchronously at their lifecycle milestones and release on close', () => {
+	const browser = new JSDOM('<!doctype html><body></body>');
+	try {
+		using services = createLifecycleServices(browser);
+		using lifecycle = services.createInstance(BrowserLifecycleService, { ownerWindow: browser.window as unknown as Window, onError: () => undefined });
+		const registry = new WorkbenchContributionRegistry();
+		const phases: LifecyclePhase[] = [];
+		const released: LifecyclePhase[] = [];
+		for (const [id, phase] of [
+			['test.startup', WorkbenchPhase.BlockStartup],
+			['test.restore', WorkbenchPhase.BlockRestore],
+			['test.restored', WorkbenchPhase.AfterRestored],
+			['test.eventually', WorkbenchPhase.Eventually],
+		] as const) {
+			registry.registerStatic(id, phase, () => {
+				const startedAt = lifecycle.phase;
+				phases.push(startedAt);
+				return toDisposable(() => released.push(startedAt));
+			});
+		}
+		using host = registry.createHost(services, error => { throw error; });
+		host.start(lifecycle);
+		assert.deepEqual(phases, [LifecyclePhase.Starting]);
+		lifecycle.phase = LifecyclePhase.Ready;
+		assert.deepEqual(phases, [LifecyclePhase.Starting, LifecyclePhase.Ready]);
+		lifecycle.phase = LifecyclePhase.Restored;
+		assert.deepEqual(phases, [LifecyclePhase.Starting, LifecyclePhase.Ready, LifecyclePhase.Restored]);
+		host.dispose();
+		lifecycle.phase = LifecyclePhase.Eventually;
+		assert.deepEqual(phases, [LifecyclePhase.Starting, LifecyclePhase.Ready, LifecyclePhase.Restored]);
+		assert.deepEqual(released, [LifecyclePhase.Restored, LifecyclePhase.Ready, LifecyclePhase.Starting]);
+	} finally {
+		browser.window.close();
+	}
 });
 
 for (const [reason, expected] of [['reload', StartupKind.ReloadedWindow], ['load', StartupKind.ReopenedWindow], ['quit', StartupKind.NewWindow]] as const) {

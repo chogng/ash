@@ -19,27 +19,18 @@ import type { ITerminalSerializedState } from '../../../services/terminal/common
 import './localTerminalBackend.js';
 import { registerRemoteContributions } from './terminalRemote.js';
 import { ElectronTerminalProfileResolverService } from './terminalProfileResolverService.js';
-import { registerWorkbenchServiceContribution } from '../../../browser/workbenchServiceContributions.js';
-import { ITerminalProfileResolverService, ITerminalProfileService } from '../common/terminal.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { ITerminalProfileResolverService } from '../common/terminal.js';
 import { ITerminalProcessService } from '../../../../platform/terminal/common/terminal.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IConfigurationResolverService } from '../../../services/configurationResolver/common/configurationResolver.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { IEnvironmentVariableService } from '../common/environmentVariable.js';
-
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
+import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { TerminalNativeContribution } from './terminalNativeContribution.js';
 
-registerWorkbenchContribution(TerminalNativeContribution.ID, WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(TerminalNativeContribution));
+registerWorkbenchContribution2(TerminalNativeContribution.ID, TerminalNativeContribution, WorkbenchPhase.BlockRestore);
 
 registerRemoteContributions();
 
-registerWorkbenchServiceContribution({
-	service: ITerminalProfileResolverService,
-	dependencies: [ITerminalProfileService, ITerminalProcessService, IConfigurationService, IConfigurationResolverService, IWorkspaceContextService, IEnvironmentVariableService],
-	install: context => context.register(context.container.createInstance(ElectronTerminalProfileResolverService)),
-});
+registerSingleton(ITerminalProfileResolverService, ElectronTerminalProfileResolverService, InstantiationType.Delayed);
 
 // A transfer owns a paused source client until Main acknowledges target attachment.
 // This set tracks only in-flight commands; terminal membership remains service-owned.

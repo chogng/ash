@@ -223,7 +223,7 @@ import { IAccessibilityService } from '../../platform/accessibility/common/acces
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
 import { NativeAccessibilityService } from '../../workbench/services/accessibility/electron-browser/accessibilityService.js';
 import { ILoggerService, ILogService } from '../../platform/log/common/log.js';
-import { WorkbenchContributionsRegistry, WorkbenchPhase, type WorkbenchContributionHost } from '../../workbench/common/contributions.js';
+import { WorkbenchContributionsRegistry, type WorkbenchContributionHost } from '../../workbench/common/contributions.js';
 import { measureWorkbenchContributions } from '../../workbench/services/timer/browser/timerService.js';
 import type { LogService } from '../../platform/log/common/logServiceImpl.js';
 import type { Constructor } from '../../platform/instantiation/common/descriptors.js';
@@ -385,7 +385,10 @@ import { ITerminalProcessService } from '../../platform/terminal/common/terminal
 import { ISessionEditorWorkingSetService } from '../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { restoreLegacyCodeBrowserEditors } from '../contrib/browserView/browser/sessionBrowserView.js';
 import { registerSideChatAction } from '../contrib/chat/browser/sideChatActions.js';
-import { installWorkbenchServiceContributions, WorkbenchServiceContributionPhase } from '../../workbench/browser/workbenchServiceContributions.js';
+import { installWorkbenchServiceContributions } from '../../workbench/browser/workbenchServiceContributions.js';
+import { startExtensionHost } from '../../workbench/api/browser/extensionHost.contribution.js';
+import { ISnippetsService } from '../../workbench/contrib/snippets/browser/snippets.js';
+import { ITerminalProfileService } from '../../workbench/contrib/terminal/common/terminal.js';
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
 import { PanelPart } from '../../workbench/browser/parts/panel/panelPart.js';
 import { disposableWindowTimeout } from '../../base/browser/scheduler.js';
@@ -639,7 +642,7 @@ export abstract class Workbench extends Disposable {
 		const primary = this.registerPrimarySessionServices(services, options, configurationService);
 		const systemPolicies = hostServices.has(IPolicyService) ? hostServices.get(IPolicyService) : new NullPolicyService();
 		const serviceContributionReady: Promise<void>[] = [];
-		const { editorDeclarationsReady, extensionAssetsReady } = this.registerWorkspaceServices(services, options, themes, themeService, primary.files, loadStartupAssetsAfter, serviceContributionReady);
+		const { editorDeclarationsReady, extensionAssetsReady } = this.registerWorkspaceServices(services, options, themes, themeService, primary.files, loadStartupAssetsAfter);
 		const { languageDiagnosticsService, configurationReady } = this.registerProviderRouting(
 			services, options, configurationService, primary, systemPolicies, editorDeclarationsReady, extensionAssetsReady,
 		);
@@ -833,7 +836,6 @@ export abstract class Workbench extends Disposable {
 		themeService: WorkbenchThemeService,
 		files: SessionFileService,
 		loadStartupAssetsAfter: Promise<void>,
-		serviceContributionReady: Promise<void>[],
 	): { editorDeclarationsReady: Promise<void>; extensionAssetsReady: Promise<void>; } {
 		const configurationService = services.get(IConfigurationService);
 		const fileService = services.get(IFileService);
@@ -869,11 +871,7 @@ export abstract class Workbench extends Disposable {
 			api: enabledExtensions, eventApi: options.api.events, languageService, languageConfigurationService: services.get(ILanguageConfigurationService), loadStartupAssetsAfter,
 		}));
 		services.registerInstance(IExtensionService, extensionService);
-		installWorkbenchServiceContributions({
-			container: services,
-			register: value => this._register(value),
-			blockRestorationUntil: operation => { serviceContributionReady.push(operation); },
-		}, WorkbenchServiceContributionPhase.BeforeExtensionActivation);
+		services.get(ISnippetsService);
 		const extensionAssetsReady = extensionService.start();
 		void extensionAssetsReady.catch(error => this.logService.error('extensions', 'Declarative extension activation failed', error));
 		const textModels = this._register(getBrowserTextModelService(getBrowserTextResourceStore(textFiles), services, {
@@ -1644,7 +1642,9 @@ export abstract class Workbench extends Disposable {
 		const views = this._register(services.createInstance(ViewsService));
 		services.registerInstance(IViewsService, views);
 		if (options.api.appServer.isAvailable) services.get(ILanguageServerStatusService);
-		// Extension adapters require the completed editor and view service graph.
+		// Publish terminal profile defaults before activating executable extensions.
+		services.get(ITerminalProfileService);
+		serviceContributionReady.push(startExtensionHost(services, this._store));
 		installWorkbenchServiceContributions({ container: services, register: value => this._register(value), blockRestorationUntil: operation => serviceContributionReady.push(operation) });
 		const customViewPart = this._register(services.createInstance(CustomViewGridPart, this.domNode));
 		services.registerInstance(ICustomViewGridPartService, customViewPart);
@@ -1815,8 +1815,8 @@ export abstract class Workbench extends Disposable {
 		const contributions = this._register(
 			WorkbenchContributionsRegistry.createHost(services, undefined, options.contributionIds, measureWorkbenchContributions(timeline)),
 		);
-		contributions.advance(WorkbenchPhase.BlockStartup);
-		contributions.advance(WorkbenchPhase.BlockRestore);
+		contributions.start(this.lifecycleService);
+		this.lifecycleService.phase = LifecyclePhase.Ready;
 		return { contributions, terminalContribution };
 	}
 
@@ -1844,7 +1844,6 @@ export abstract class Workbench extends Disposable {
 		const agentWindow = services.get(IAgentWindowService);
 		// Stop layout persistence before Parts are released; the service scope otherwise outlives their editor grids.
 		this._register(toDisposable(() => agentWindow.dispose()));
-		this.lifecycleService.phase = LifecyclePhase.Ready;
 		// Configuration initialization above owns its first load and reports unavailable workspace settings.
 		// Re-reading all workspace files here would turn a disconnected backend into a fatal startup error.
 		const whenRestored = Promise.all(ready).then(async () => {
@@ -1921,7 +1920,6 @@ export abstract class Workbench extends Disposable {
 			}
 		}).catch(error => this.logService.error('Failed to restore Code conversation', error));
 		this.lifecycleService.phase = LifecyclePhase.Restored;
-		contributions.advance(WorkbenchPhase.AfterRestored);
 		await contributions.workspaceRestored();
 		if (this.isDisposed) return;
 		this.domNode.setAttribute('aria-busy', 'false');
@@ -1929,7 +1927,6 @@ export abstract class Workbench extends Disposable {
 		performance.mark('ash.sessions.views-restored');
 		this._register(disposableWindowTimeout(this.domNode.ownerDocument.defaultView!, () => {
 			this.lifecycleService.phase = LifecyclePhase.Eventually;
-			contributions.advance(WorkbenchPhase.Eventually);
 		}, 2_000));
 	}
 

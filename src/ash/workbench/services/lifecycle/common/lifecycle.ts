@@ -46,6 +46,8 @@ export interface IWillShutdownEvent {
 export interface ILifecycleService {
 	readonly startupKind: StartupKind;
 	phase: LifecyclePhase;
+	/** Publishes the current startup milestone synchronously to window contributions. */
+	readonly onDidChangePhase: Event<LifecyclePhase>;
 	/** True after shutdown checks permit closing; failed shutdown joins reset it. */
 	readonly willShutdown: boolean;
 	readonly onBeforeShutdown: Event<IBeforeShutdownEvent>;

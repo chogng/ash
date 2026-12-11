@@ -1,11 +1,10 @@
-import { Emitter } from '../../../../base/common/event.js';
 import { CancellationToken, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import type { IChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
-import { StorageScope, StorageTarget, WillSaveStateReason, type IStorageService, type IStorageValueChangeEvent, type IWillSaveStateEvent, type StorageValue } from '../../../../platform/storage/common/storage.js';
+import { AbstractStorageService, StorageScope, StorageTarget, WillSaveStateReason, type StorageValue } from '../../../../platform/storage/common/storage.js';
 import { validateStorageEntries, validateStorageSnapshot, type IStorageIdentity, type IStorageEntry, type IStorageSnapshot } from '../../../../platform/storage/common/storageIpc.js';
 import { migrateBrowserStorage, StorageFlushScheduler } from '../browser/storageService.js';
 
@@ -22,11 +21,7 @@ interface PendingEntry {
 }
 
 /** Window cache with ordered key writes to the single Desktop persistence owner. */
-export class NativeWorkbenchStorageService extends Disposable implements IStorageService {
-	private readonly changes = this._register(new Emitter<IStorageValueChangeEvent>());
-	public readonly onDidChangeValue = this.changes.event;
-	private readonly saves = this._register(new Emitter<IWillSaveStateEvent>());
-	public readonly onWillSaveState = this.saves.event;
+export class NativeWorkbenchStorageService extends AbstractStorageService {
 	private readonly snapshots = new Map<StorageScope, IStorageSnapshot>();
 	private readonly subscriptions = this._register(new MutableDisposable<DisposableStore>());
 	private readonly pendingEntries = new Map<string, PendingEntry>();
@@ -65,24 +60,8 @@ export class NativeWorkbenchStorageService extends Disposable implements IStorag
 		}
 	}
 
-	public get(key: string, scope: StorageScope, fallbackValue: string): string;
-	public get(key: string, scope: StorageScope): string | undefined;
-	public get(key: string, scope: StorageScope, fallbackValue?: string): string | undefined { return this.snapshot(scope).entries[key]?.value ?? fallbackValue; }
-	public getBoolean(key: string, scope: StorageScope, fallbackValue: boolean): boolean;
-	public getBoolean(key: string, scope: StorageScope): boolean | undefined;
-	public getBoolean(key: string, scope: StorageScope, fallbackValue?: boolean): boolean | undefined {
-		const value = this.get(key, scope);
-		if (value === 'true') { return true; }
-		if (value === 'false') { return false; }
-		return fallbackValue;
-	}
-	public getNumber(key: string, scope: StorageScope, fallbackValue: number): number;
-	public getNumber(key: string, scope: StorageScope): number | undefined;
-	public getNumber(key: string, scope: StorageScope, fallbackValue?: number): number | undefined {
-		const value = this.get(key, scope);
-		if (value === undefined || !value.trim()) { return fallbackValue; }
-		const number = Number(value);
-		return Number.isFinite(number) ? number : fallbackValue;
+	protected getValue(key: string, scope: StorageScope): string | undefined {
+		return this.snapshot(scope).entries[key]?.value;
 	}
 	public store(key: string, value: StorageValue, scope: StorageScope, target: StorageTarget): void {
 		if (value === null || value === undefined) { this.remove(key, scope); return; }
@@ -96,7 +75,7 @@ export class NativeWorkbenchStorageService extends Disposable implements IStorag
 	}
 	private async flushPending(reason: WillSaveStateReason, token: CancellationToken): Promise<void> {
 		throwIfCancelled(token);
-		this.saves.fire({ reason });
+		this._onWillSaveState.fire({ reason });
 		await this.writes;
 		throwIfCancelled(token);
 		// Failed requests leave their latest value pending. Retry it rather than
@@ -146,7 +125,7 @@ export class NativeWorkbenchStorageService extends Disposable implements IStorag
 		const pendingKey = `${scope}:${key}`;
 		const pending = { key, scope, entry };
 		this.pendingEntries.set(pendingKey, pending);
-		this.changes.fire({ key, scope, target: entry?.target, external: false });
+		this._onDidChangeValue.fire({ key, scope, target: entry?.target, external: false });
 		// Send before navigation can disconnect the port; Main serializes mutations, not window replies.
 		void this.writeEntry(pending).catch(error => {
 			this.flushScheduler.scheduleRetry();
@@ -183,7 +162,7 @@ export class NativeWorkbenchStorageService extends Disposable implements IStorag
 		if (!previous) { return; }
 		for (const key of new Set([...Object.keys(previous.entries), ...Object.keys(entries)])) {
 			if (previous.entries[key]?.value !== entries[key]?.value || previous.entries[key]?.target !== entries[key]?.target) {
-				this.changes.fire({ key, scope, target: entries[key]?.target, external: true });
+				this._onDidChangeValue.fire({ key, scope, target: entries[key]?.target, external: true });
 			}
 		}
 	}

@@ -8,6 +8,7 @@ import { LifecyclePhase, StartupKind, ShutdownVetoError, type IBeforeShutdownErr
 
 /** Owns window startup progress and shutdown coordination independently of its host. */
 export abstract class AbstractLifecycleService extends Disposable implements ILifecycleService {
+	private readonly phaseChanged = this._register(new Emitter<LifecyclePhase>());
 	private readonly beforeShutdownEmitter = this._register(new Emitter<IBeforeShutdownEvent>());
 	private readonly beforeShutdownErrorEmitter = this._register(new Emitter<IBeforeShutdownErrorEvent>());
 	private readonly shutdownVetoEmitter = this._register(new Emitter<void>());
@@ -24,6 +25,7 @@ export abstract class AbstractLifecycleService extends Disposable implements ILi
 	private readonly pendingShutdownOperations = new Map<Promise<unknown>, { readonly phase: 'veto' | 'join' | 'final'; readonly label: string; }>();
 
 	public readonly onBeforeShutdown = this.beforeShutdownEmitter.event;
+	public readonly onDidChangePhase = this.phaseChanged.event;
 	public readonly onBeforeShutdownError = this.beforeShutdownErrorEmitter.event;
 	public readonly onShutdownVeto = this.shutdownVetoEmitter.event;
 	public readonly onWillShutdown = this.willShutdownEmitter.event;
@@ -75,6 +77,7 @@ export abstract class AbstractLifecycleService extends Disposable implements ILi
 				waiter.resolve();
 			}
 		}
+		this.phaseChanged.fire(value);
 	}
 
 	public get willShutdown(): boolean { return this._willShutdown; }

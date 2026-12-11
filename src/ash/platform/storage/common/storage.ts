@@ -1,4 +1,5 @@
-import { type Event } from '../../../base/common/event.js';
+import { Emitter, type Event } from '../../../base/common/event.js';
+import { Disposable } from '../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
 export const enum StorageScope {
@@ -57,3 +58,43 @@ export interface IStorageService {
 }
 
 export const IStorageService = createServiceIdentifier<IStorageService>('storageService');
+
+/** Shared scoped reads and notifications for window storage backends. */
+export abstract class AbstractStorageService extends Disposable implements IStorageService {
+	protected readonly _onDidChangeValue = this._register(new Emitter<IStorageValueChangeEvent>());
+	protected readonly _onWillSaveState = this._register(new Emitter<IWillSaveStateEvent>());
+	readonly onDidChangeValue = this._onDidChangeValue.event;
+	readonly onWillSaveState = this._onWillSaveState.event;
+
+	protected abstract getValue(key: string, scope: StorageScope): string | undefined;
+
+	get(key: string, scope: StorageScope, fallbackValue: string): string;
+	get(key: string, scope: StorageScope): string | undefined;
+	get(key: string, scope: StorageScope, fallbackValue?: string): string | undefined {
+		return this.getValue(key, scope) ?? fallbackValue;
+	}
+
+	getBoolean(key: string, scope: StorageScope, fallbackValue: boolean): boolean;
+	getBoolean(key: string, scope: StorageScope): boolean | undefined;
+	getBoolean(key: string, scope: StorageScope, fallbackValue?: boolean): boolean | undefined {
+		const value = this.getValue(key, scope);
+		if (value === 'true') return true;
+		if (value === 'false') return false;
+		return fallbackValue;
+	}
+
+	getNumber(key: string, scope: StorageScope, fallbackValue: number): number;
+	getNumber(key: string, scope: StorageScope): number | undefined;
+	getNumber(key: string, scope: StorageScope, fallbackValue?: number): number | undefined {
+		const value = this.getValue(key, scope);
+		if (value === undefined || !value.trim()) return fallbackValue;
+		const number = Number(value);
+		return Number.isFinite(number) ? number : fallbackValue;
+	}
+
+	abstract store(key: string, value: StorageValue, scope: StorageScope, target: StorageTarget): void;
+	abstract remove(key: string, scope: StorageScope): void;
+	abstract keys(scope: StorageScope, target: StorageTarget): readonly string[];
+	abstract isNew(scope: StorageScope): boolean;
+	abstract flush(reason?: WillSaveStateReason): Promise<void>;
+}

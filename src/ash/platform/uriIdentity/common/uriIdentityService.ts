@@ -1,3 +1,4 @@
+import { Emitter } from '../../../base/common/event.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { posix } from '../../../base/common/path.js';
 import { ExtUri, extUri, ResourcePathCasing } from '../../../base/common/resources.js';
@@ -11,6 +12,8 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 	declare readonly _serviceBrand: undefined;
 	private readonly canonicalUris = new Map<string, URI>();
 	public readonly extUri: ExtUri;
+	private readonly identityChanged = this._register(new Emitter<void>());
+	public readonly onDidChangeIdentity = this.identityChanged.event;
 
 	constructor(@IFileService private readonly files: IFileService) {
 		super();
@@ -21,6 +24,7 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 			for (const [key, uri] of this.canonicalUris) {
 				if (uri.scheme === scheme) this.canonicalUris.delete(key);
 			}
+			this.identityChanged.fire();
 		};
 		this._register(files.onDidChangeFileSystemProviderRegistrations(invalidate));
 		this._register(files.onDidChangeFileSystemProviderCapabilities(invalidate));

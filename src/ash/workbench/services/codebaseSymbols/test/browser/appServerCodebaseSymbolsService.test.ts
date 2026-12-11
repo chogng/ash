@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import type { ICodebaseSymbolsApi } from '../../../../../platform/codebaseSymbols/common/codebaseSymbolsApi.js';
-import { AppServerCodebaseSymbolsService } from '../../browser/appServerCodebaseSymbolsService.js';
+import { URI } from '../../../../../base/common/uri.js';
+import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
+import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
+import { ICodebaseSymbolsApi } from '../../../../../platform/codebaseSymbols/common/codebaseSymbolsApi.js';
+import { ICodebaseSymbolsService } from '../../../../../platform/codebaseSymbols/common/codebaseSymbolsService.js';
+import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
+import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
+import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
+import { TestWorkspaceService } from '../../../configuration/test/common/testServices.js';
+import { getWorkspaceSymbols } from '../../../../contrib/search/common/search.js';
+import '../../browser/codebaseSymbols.contribution.js';
 
 const readyStatus = Object.freeze({
 	state: 'ready' as const,
@@ -39,8 +50,26 @@ test('codebase-symbols service validates limits and removes transport nulls', as
 		synchronize: async () => ({ generation: 0, dirtyDocumentCount: 0 }),
 		close: async () => ({ generation: 0, dirtyDocumentCount: 0 }),
 	};
-	const service = new AppServerCodebaseSymbolsService(api);
+	const descriptors = getSingletonServiceDescriptors().filter(([id]) => id === ICodebaseSymbolsService);
+	assert.equal(descriptors.length, 1);
+	using features = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({
+		id: 'symbols',
+		folders: [{ id: 'symbols', index: 0, uri: URI.file('/symbols'), name: 'symbols' }],
+	});
+	using services = new InstantiationService(new ServiceCollection(
+		descriptors[0]!,
+		[ILanguageFeaturesService, features],
+		[IWorkspaceContextService, workspace],
+	));
+	const failures: unknown[] = [];
+	using missingApi = WorkbenchContributionsRegistry.createHost(services, error => failures.push(error), ['workbench.contrib.codebaseSymbols']);
+	missingApi.advance(WorkbenchPhase.BlockRestore);
+	assert.match(String(failures[0]), /codebaseSymbolsApi/);
+	assert.equal(features.workspaceSymbolProvider.allNoModel().length, 0);
 
+	services.registerInstance(ICodebaseSymbolsApi, api);
+	const service = services.get(ICodebaseSymbolsService);
 	const result = await service.search('ss', 25);
 
 	assert.deepEqual(request, { query: 'ss', maxResults: 25 });
@@ -59,4 +88,14 @@ test('codebase-symbols service validates limits and removes transport nulls', as
 	});
 	await assert.rejects(service.search('x', 0), RangeError);
 	await assert.rejects(service.search('x'.repeat(8_193), 1), RangeError);
+
+	using contributions = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.codebaseSymbols']);
+	contributions.advance(WorkbenchPhase.BlockRestore);
+	contributions.advance(WorkbenchPhase.AfterRestored);
+	const providers = features.workspaceSymbolProvider.allNoModel();
+	assert.equal(providers.length, 1);
+	const symbols = await getWorkspaceSymbols(providers, 'ss');
+	assert.deepEqual(symbols.map(symbol => symbol.resource.path), ['/symbols/src/session.rs']);
+	contributions.dispose();
+	assert.equal(features.workspaceSymbolProvider.allNoModel().length, 0);
 });

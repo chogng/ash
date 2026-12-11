@@ -12,7 +12,6 @@ import './contrib/github/browser/github.contribution.js';
 import '../workbench/contrib/accessibility/browser/accessibility.contribution.js';
 import '../workbench/contrib/debug/browser/debug.service.contribution.js';
 import '../workbench/services/testing/browser/testingServiceRegistration.js';
-import '../workbench/api/browser/extensionHost.contribution.js';
 // The shared extension host's SCM bridge requires the Timeline registry in this renderer.
 import '../workbench/contrib/timeline/browser/timeline.service.contribution.js';
 import '../workbench/contrib/logs/common/logs.contribution.js';

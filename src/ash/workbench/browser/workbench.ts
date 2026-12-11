@@ -179,7 +179,6 @@ import { ActivityBarPosition, WorkbenchConfiguration, type SideBarLocation, type
 import {
 	type WorkbenchContributionHost,
 	WorkbenchContributionsRegistry,
-	WorkbenchPhase,
 } from '../common/contributions.js';
 import { measureWorkbenchContributions } from '../services/timer/browser/timerService.js';
 import {
@@ -329,7 +328,9 @@ import type { StartupEditorRestoration, StartupEditorViewState } from '../servic
 import { IUriIdentityService } from '../../platform/uriIdentity/common/uriIdentity.js';
 import { TextEditorSelectionSource } from '../../platform/editor/common/editor.js';
 import { IEditorGroupsService, type IEditorGroupsContainer } from '../services/editor/common/editorGroupsService.js';
-import { installWorkbenchServiceContributions, WorkbenchServiceContributionPhase } from './workbenchServiceContributions.js';
+import { startExtensionHost } from '../api/browser/extensionHost.contribution.js';
+import { ISnippetsService } from '../contrib/snippets/browser/snippets.js';
+import { ITerminalProfileService } from '../contrib/terminal/common/terminal.js';
 import { setHoverDelegate } from '../../base/browser/ui/hover/hoverDelegate.js';
 import { IMenuService } from '../../platform/actions/common/actions.js';
 import { MenuService } from '../../platform/actions/common/menuService.js';
@@ -918,13 +919,7 @@ export class Workbench extends Disposable {
 			replaceTreeSitterGrammars: grammars => treeSitterLibrary.replaceExtensionGrammars(grammars),
 		} satisfies AppServerExtensionServiceOptions));
 		services.registerInstance(IExtensionService, extensionService);
-		const serviceContributionReady: Promise<void>[] = [];
-		const serviceContributionContext = {
-			container: services,
-			register: <T extends IDisposable>(value: T) => this._register(value),
-			blockRestorationUntil: (operation: Promise<void>) => { serviceContributionReady.push(operation); },
-		};
-		installWorkbenchServiceContributions(serviceContributionContext, WorkbenchServiceContributionPhase.BeforeExtensionActivation);
+		services.get(ISnippetsService);
 		const extensionReady = extensionService.start();
 		const editorDeclarationsReady = extensionService.whenEditorContributionsReady();
 		void extensionReady.catch(error => logService.error('extensions', 'Declarative extension activation failed', error));
@@ -1327,8 +1322,9 @@ export class Workbench extends Disposable {
 		const historyService = this._register(instantiationService.createInstance(HistoryService));
 		services.registerInstance(IHistoryService, historyService);
 		let editorProvidersPending = true;
+		let extensionHostReady: Promise<void>;
 		const editorProvidersReady = editorDeclarationsReady.then(async () => {
-			if (extensionService.hasExecutableEditorDeclarations) await Promise.allSettled(serviceContributionReady);
+			if (extensionService.hasExecutableEditorDeclarations) await extensionHostReady;
 		}).catch(() => { /* Declarative startup already reports the failure. */ })
 			.finally(() => { editorProvidersPending = false; });
 		const prepareUserOpen = (input: IResourceEditorInput, options: EditorOpenOptions): string | Promise<void> | undefined => {
@@ -1561,8 +1557,9 @@ export class Workbench extends Disposable {
 		}));
 		if (api.appServer.isAvailable) services.get(ILanguageServerStatusService);
 		this._register(services.createInstance(ViewDragAndDropController, workbenchRoot));
-		// Extension adapters require the completed editor and view service graph.
-		installWorkbenchServiceContributions(serviceContributionContext);
+		// Publish terminal profile defaults before activating executable extensions.
+		services.get(ITerminalProfileService);
+		extensionHostReady = startExtensionHost(services, this._store);
 		performance.mark('ash.workbench.services-ready');
 		const deferredPaneLocations = new Map<WorkbenchPartId, ViewContainerLocation>();
 		this._register(layout.onDidChangePartVisibility(({ partId, visible }) => {
@@ -1611,11 +1608,10 @@ export class Workbench extends Disposable {
 		// The shell can use its bootstrap colors while extension themes load.
 		const shellReady = Promise.resolve().then(() => {
 			if (this.isDisposed) return;
-			contributions.advance(WorkbenchPhase.BlockStartup);
+			contributions.start(lifecycleService);
 			performance.mark('ash.workbench.shell-ready');
 			const restoresMaximizedLayout = layout.isAuxiliaryBarMaximized();
 			lifecycleService.phase = LifecyclePhase.Ready;
-			contributions.advance(WorkbenchPhase.BlockRestore);
 			layoutService.layout();
 			return restoresMaximizedLayout;
 		});
@@ -1640,7 +1636,7 @@ export class Workbench extends Disposable {
 		});
 		// A maximized view owns editor visibility and must finish its layout first.
 		const editorLayoutReady = shellReady.then(restoresMaximizedLayout => restoresMaximizedLayout ? paneRestoration : undefined);
-		this.whenRestored = this.completeStartupRestoration([keybindingsReady, workspaceConfigurationReady, editorLayoutReady], paneRestoration, workingCopyBackups, editor, editorParts, editorProvidersReady, editorRestoration, contributions, saveFontInfo, startupEditors, ownedStartupResources);
+		this.whenRestored = this.completeStartupRestoration([keybindingsReady, workspaceConfigurationReady, editorLayoutReady], paneRestoration, workingCopyBackups, editor, editorParts, editorProvidersReady, editorRestoration, saveFontInfo, startupEditors, ownedStartupResources);
 		if (createWindow) {
 			this._register(createWindow(services));
 		}
@@ -1648,7 +1644,6 @@ export class Workbench extends Disposable {
 			if (this.isDisposed) return;
 			this._register(disposableWindowTimeout(this.ownerWindow, () => {
 				lifecycleService.phase = LifecyclePhase.Eventually;
-				contributions.advance(WorkbenchPhase.Eventually);
 			}, 2_000));
 		});
 		performance.mark('ash.workbench.constructor-done');
@@ -1676,7 +1671,7 @@ export class Workbench extends Disposable {
 		return this.lifecycleService.shutdown(reason);
 	}
 
-	private async completeStartupRestoration(editorPrerequisites: readonly Promise<void>[], paneRestoration: Promise<void>, backups: IWorkingCopyBackupService, editor: IEditorPart, editorParts: IEditorPartsService, otherEditorsReady: Promise<void>, editorRestoration: DeferredPromise<void>, contributions: WorkbenchContributionHost, saveFontInfo: () => void, startup: StartupEditorRestoration, ownedResources: ReadonlySet<string>): Promise<void> {
+	private async completeStartupRestoration(editorPrerequisites: readonly Promise<void>[], paneRestoration: Promise<void>, backups: IWorkingCopyBackupService, editor: IEditorPart, editorParts: IEditorPartsService, otherEditorsReady: Promise<void>, editorRestoration: DeferredPromise<void>, saveFontInfo: () => void, startup: StartupEditorRestoration, ownedResources: ReadonlySet<string>): Promise<void> {
 		const panesSettled = Promise.allSettled([paneRestoration]);
 		try {
 			await Promise.allSettled(editorPrerequisites);
@@ -1695,7 +1690,6 @@ export class Workbench extends Disposable {
 		// Persist the fonts used by restored editors before navigation can disconnect this document.
 		saveFontInfo();
 		this.lifecycleService.phase = LifecyclePhase.Restored;
-		contributions.advance(WorkbenchPhase.AfterRestored);
 		performance.mark('ash.workbench.restored');
 		this.logService.trace('lifecycle', 'Workbench restored');
 	}
