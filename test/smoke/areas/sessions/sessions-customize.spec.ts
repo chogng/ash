@@ -122,8 +122,8 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	await expect(settings).toHaveCount(0);
 	await expect(page.getByRole('region', { name: 'Your skills', exact: true })).toBeVisible();
 	const customizeNavigation = page.getByRole('navigation', { name: 'Customize', exact: true });
-	await expect(customizeNavigation.getByRole('button', { name: 'Installed plugins', exact: true })).toBeVisible();
-	await expect(customizeNavigation.getByRole('button', { name: 'Connections', exact: true })).toBeVisible();
+	await expect(customizeNavigation.getByRole('treeitem', { name: 'Plugins', exact: true })).toBeVisible();
+	await expect(customizeNavigation.getByRole('treeitem', { name: 'Connections', exact: true })).toBeVisible();
 	await expect(page.locator('.ash-extensions-view-container')).toHaveCount(0);
 	expect(failures).toEqual([]);
 });

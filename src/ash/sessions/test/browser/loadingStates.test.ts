@@ -31,10 +31,10 @@ suite('Region loading in the Sessions workbench', () => {
 			const root = page.locator('.ash-customize');
 			try {
 				const navigation = page.locator('.ash-customize-navigation');
-				await navigation.getByRole('button', { name: chinese ? '连接' : 'Connections', exact: true }).click();
+				await navigation.getByRole('treeitem', { name: chinese ? '连接' : 'Connections', exact: true }).click();
 				await expect(root.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'true');
 				await expect(root.getByRole('status')).toHaveText(chinese ? '正在加载资源…' : 'Loading resources…');
-				await expect(navigation.getByRole('button', { name: chinese ? '发现' : 'Discover', exact: true })).toBeEnabled();
+				await expect(navigation.getByRole('treeitem', { name: chinese ? '发现' : 'Discover', exact: true })).toBeEnabled();
 				await expect(page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item')).toBeEnabled();
 				await gate.evaluate(value => value.release());
 				await expect(root.locator('.ash-customize-card-name')).toHaveText(['Team library']);

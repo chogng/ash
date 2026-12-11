@@ -110,7 +110,7 @@ export class CustomizeEditorPane extends EditorPane {
 	private detailEditor: ExtensionEditor | undefined;
 	private catalogScrollTop = 0;
 	private returnFocus:
-		{ readonly element: HTMLElement; readonly resourceId?: string; readonly action: boolean; } | undefined;
+		{ readonly element: HTMLElement; readonly resourceId?: string; readonly action: boolean; } | (() => boolean) | undefined;
 	private readonly detailResources = this._register(new DisposableStore());
 	private panel!: HTMLElement;
 	private grid!: HTMLElement;
@@ -488,11 +488,11 @@ export class CustomizeEditorPane extends EditorPane {
 		else this.openCatalog(target, 'yours', '', false);
 	}
 
-	public openSidebarResource(category: InstalledCategory, id: string, trigger: HTMLElement): void {
+	public openSidebarResource(category: InstalledCategory, id: string, restoreFocus: () => boolean): void {
 		const card = this.installedCatalogs.get()[category]?.cards.find(candidate => candidate.id === id);
 		if (!card || !this.shown) return;
 		if (this.category !== category || this.collection !== 'yours') this.openSidebarCatalog(category);
-		this.returnFocus = { element: trigger, action: false };
+		this.returnFocus = restoreFocus;
 		void this.showCardDetails(card).catch(error => {
 			if (!this.isDisposed && this.shown && !isCancellationError(error)) this.setMessage(String(error));
 		});
@@ -993,9 +993,9 @@ export class CustomizeEditorPane extends EditorPane {
 			});
 			appendIcon(
 				this.category === 'skills'
-					? Lxicon.book
+					? Lxicon.skill
 					: this.category === 'connectors'
-						? Lxicon.plug
+						? Lxicon.connectors
 						: Lxicon.extensions,
 				icon,
 			);
@@ -1210,14 +1210,15 @@ export class CustomizeEditorPane extends EditorPane {
 		this.catalog.hidden = false;
 		const previous = this.returnFocus;
 		this.returnFocus = undefined;
-		if (restoreFocus) {
+		if (restoreFocus && !(typeof previous === 'function' && previous())) {
+			const trigger = typeof previous === 'function' ? undefined : previous;
 			const row = [...this.grid.children].find(
-				row => (row as HTMLElement).dataset.resourceId === previous?.resourceId,
+				row => (row as HTMLElement).dataset.resourceId === trigger?.resourceId,
 			);
-			const target = previous?.element.isConnected
-				? previous.element
+			const target = trigger?.element.isConnected
+				? trigger.element
 				: row?.querySelector<HTMLButtonElement>(
-					previous?.action ? '.ash-customize-card-open' : '.ash-customize-card-name',
+					trigger?.action ? '.ash-customize-card-open' : '.ash-customize-card-name',
 				);
 			if (target?.getClientRects().length) target.focus({ preventScroll: true });
 			else this.searchActionViewItem.focus();
@@ -1302,7 +1303,7 @@ export class CustomizeEditorPane extends EditorPane {
 				...this.menuAction('discover', localize('customize.browse', 'Browse catalog'), () =>
 					this.selectCollection('discover'),
 				),
-				icon: Lxicon.search,
+				icon: Lxicon.telescope,
 			},
 			...(this.category === 'connectors'
 				? [
@@ -1321,7 +1322,7 @@ export class CustomizeEditorPane extends EditorPane {
 								if (target) await this.openInput(new ExtensionsCapabilityInput(target));
 							},
 						),
-						icon: Lxicon.plug,
+						icon: Lxicon.connectors,
 					},
 				]
 				: []),

@@ -25,9 +25,24 @@ suite('Projects toolbar', () => {
 		const controls = preview.getByRole('group', { name: 'PDF controls', exact: true });
 		await expect(controls.getByRole('button', { name: 'Add note', exact: true })).toBeEnabled();
 		await expect(preview.getByText('Page 1 of 1', { exact: true })).toBeVisible();
+		const readingArea = preview.locator('.ash-sessions-pdf-reading-area');
+		const reader = readingArea.locator('.ash-sessions-pdf-page:visible');
+		const readingFocusMark = () => readingArea.evaluate(element => getComputedStyle(element, '::after').borderBlockStartWidth);
+		await expect(reader).toBeFocused();
+		await expect(reader).toHaveCSS('outline-style', 'none');
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await expect.poll(readingFocusMark).toBe('2px');
+		}
 		await preview.getByRole('button', { name: 'Close', exact: true }).press('Enter');
 		await expect(preview).toBeHidden();
 		await expect(card).toBeFocused();
+		await card.click();
+		await expect(reader).toBeFocused();
+		await expect.poll(readingFocusMark).toBe('0px');
+		await page.keyboard.press('Home');
+		await expect(reader).toBeFocused();
+		await expect.poll(readingFocusMark).toBe('2px');
 	});
 
 	test('a missing PDF material is reported by the window notification service', async () => {

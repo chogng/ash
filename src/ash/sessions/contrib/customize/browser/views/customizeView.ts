@@ -1,16 +1,19 @@
-import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
-import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { h } from '../../../../../base/browser/dom.js';
+import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import type { ObjectTreeElement } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
+import { ObjectTreeElementCollapseState } from '../../../../../base/browser/ui/tree/tree.js';
 import { Event } from '../../../../../base/common/event.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
-import type { Icon } from '../../../../../base/common/icon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
-import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { CustomizeEditorPane } from '../customizeEditor.js';
@@ -18,16 +21,26 @@ import { CustomizeEditorPane } from '../customizeEditor.js';
 import '../media/customizeView.css';
 
 type ResourceGroup = 'plugins' | 'skills';
-interface GroupRows {
-	readonly list: HTMLUListElement;
-	readonly resources: DisposableStore;
-	readonly buttons: Map<string, Button>;
-	key: string | undefined;
+const sidebarRowHeight = 32;
+type NavigationItem = {
+	readonly kind: 'catalog';
+	readonly id: 'discover' | ResourceGroup | 'connectors';
+	readonly label: string;
+} | {
+	readonly kind: 'resource';
+	readonly id: string;
+	readonly category: ResourceGroup;
+	readonly resourceId: string;
+	readonly label: string;
+};
+
+function resourceTreeId(category: ResourceGroup, id: string): string {
+	return `${category}:${id}`;
 }
 
 /** Projects the retained Customize editor's catalog into the Sessions sidebar. */
 export class CustomizeView extends ViewPane {
-	private readonly discover: Button;
+	private readonly tree: WorkbenchObjectTree<NavigationItem>;
 
 	constructor(
 		parent: HTMLElement,
@@ -35,105 +48,129 @@ export class CustomizeView extends ViewPane {
 		@IEditorService editors: IEditorService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibleViewService accessible: IAccessibleViewService,
+		@IConfigurationService configurationService: IConfigurationService,
+		@IStorageService storage: IStorageService,
 	) {
 		super(parent, options);
-		const container = this.contentElement;
-		const document = container.ownerDocument;
+		const document = this.contentElement.ownerDocument;
 		const title = localize('customize.title', 'Customize');
 		const verbosity = AccessibilityVerbositySettingId.Customize;
-		const root = h(document, 'nav', { className: 'ash-customize-navigation', attributes: { 'aria-label': title } });
+		const root = h(document, 'nav', { className: 'ash-sessions-sidebar-links ash-customize-navigation', attributes: { 'aria-label': title } });
+		this.contentElement.append(root);
+		this.tree = this._register(new WorkbenchObjectTree<NavigationItem>(root, {
+			configurationService,
+			ariaLabel: title,
+			styles: {
+				...defaultListStyles,
+				listHoverBackground: 'var(--ash-sessions-sidebar-hover-background)',
+				listActiveSelectionBackground: 'var(--ash-tabList-activeBackground)',
+				listInactiveSelectionBackground: 'var(--ash-tabList-activeBackground)',
+			},
+			scrolling: 'managed',
+			getHeight: item => sidebarRowHeight + (item.kind === 'resource' ? 2 : item.id === 'discover' ? 0 : 8),
+			reuseRows: true,
+			indent: 0,
+			indentGuides: 'none',
+			multipleSelectionSupport: false,
+			expandOnlyOnTwistieClick: true,
+			expandOnDoubleClick: false,
+			modelOptions: { identityProvider: { getId: item => item.id } },
+			accessibilityProvider: { getAriaLabel: item => item.label },
+			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item.label },
+			rowClassName: item => item.kind === 'resource' ? 'ash-customize-resource-row'
+				: item.id === 'discover' ? undefined : 'ash-customize-category-row',
+			renderElement: item => {
+				const label = h(document, 'span', { className: 'ash-customize-navigation-label', properties: { title: item.label } }, item.label);
+				const row = h(document, 'span', { className: 'ash-customize-navigation-item' });
+				if (item.kind === 'resource') appendIcon(item.category === 'skills' ? Lxicon.skill : Lxicon.extensions, row);
+				else if (item.id === 'discover') appendIcon(Lxicon.telescope, row);
+				row.append(label);
+				return row;
+			},
+			renderTwistie: (_item, state, container) => {
+				container.classList.toggle('ash-tree-twistie-hidden', !state.collapsible);
+				if (state.collapsible) appendIcon(state.expanded ? Lxicon.chevronDownCompact : Lxicon.chevronRightCompact, container);
+			},
+		}));
+		this.tree.domNode.classList.add('ash-customize-navigation-tree');
 		const hint = accessible.getOpenAriaHint(verbosity);
-		if (hint) root.setAttribute('aria-description', hint);
-		container.append(root);
+		if (hint) this.tree.element.setAttribute('aria-description', hint);
 		this._register(contextKeys.createScoped(root)).createKey('sessionsCustomizeSidebarFocused', true);
+
 		const activePane = () => editors.visibleEditorPanes.find(pane => pane instanceof CustomizeEditorPane);
 		const pane = observableFromEvent(this, Event.any(editors.onDidActiveEditorChange, editors.onDidVisibleEditorsChange), activePane);
-		const button = (host: HTMLElement, label: string, icon: Icon | undefined, onClick: (event: MouseEvent) => void) =>
-			new Button(host, { ...defaultButtonStyles, label, icon, title: label, presentation: 'quiet', onClick });
+		const syncSelection = (state = activePane()?.navigation.get()) => {
+			const selected = state?.selected && resourceTreeId(state.selected.category, state.selected.id);
+			const current = selected && this.tree.getVisibleElements().some(item => item.id === selected) ? selected : state?.current;
+			if (this.tree.selection[0]?.id !== current) this.tree.setSelection(current ? [current] : []);
+		};
+		const open = (item: NavigationItem) => {
+			const editor = activePane();
+			if (item.kind === 'catalog') editor?.openSidebarCatalog(item.id);
+			else editor?.openSidebarResource(item.category, item.resourceId, () => this.focusItem(item.id, item.category));
+		};
+		this._register(this.tree.onPointer(({ element, browserEvent }) => {
+			if (browserEvent.button === 0) open(element);
+		}));
+		this._register(this.tree.onDidAccept(({ element }) => open(element)));
+		this._register(this.tree.onDidChangeSelection(({ browserEvent }) => {
+			// Moving focus through the tree does not change the catalog shown in the editor.
+			if (browserEvent) syncSelection();
+		}));
+		const collapseKey = (id: string) => `sessions.customize.sidebar.collapsed.${id}`;
+		this._register(this.tree.onDidChangeCollapseState(({ element, collapsed, browserEvent }) => {
+			if (browserEvent) storage.store(collapseKey(element.id), collapsed, StorageScope.PROFILE, StorageTarget.MACHINE);
+			syncSelection();
+		}));
 
-		this.discover = this._register(button(root, localize('customize.discover', 'Discover'), Lxicon.search, () => activePane()?.openSidebarCatalog('discover')));
-		const groups = ([
-			{ category: 'plugins', title: localize('customize.installedPlugins', 'Installed plugins'), icon: Lxicon.extensions },
-			{ category: 'skills', title: localize('customize.installedSkills', 'Installed skills'), icon: Lxicon.book },
-		] as const).map(group => {
-			const section = h(document, 'section', { className: 'ash-customize-navigation-group' });
-			const heading = h(document, 'h2');
-			const headingButton = this._register(button(heading, group.title, undefined, () => activePane()?.openSidebarCatalog(group.category)));
-			const list = h(document, 'ul', { attributes: { 'aria-label': group.title } });
-			section.append(heading, list);
-			root.append(section);
-			const rows: GroupRows = { list, resources: this._register(new DisposableStore()), buttons: new Map(), key: undefined };
-			return { ...group, headingButton, rows };
-		});
-		const connections = this._register(button(root, localize('customize.connections', 'Connections'), Lxicon.plug, () => activePane()?.openSidebarCatalog('connectors')));
-		connections.element.classList.add('ash-customize-navigation-connections');
+		const discover: ObjectTreeElement<NavigationItem> = { element: { kind: 'catalog', id: 'discover', label: localize('customize.discover', 'Discover') } };
+		const connections: ObjectTreeElement<NavigationItem> = { element: { kind: 'catalog', id: 'connectors', label: localize('customize.connections', 'Connections') } };
+		const groups = [
+			{ id: 'plugins', label: localize('customize.plugins', 'Plugins') },
+			{ id: 'skills', label: localize('customize.skills', 'Skills') },
+		] as const;
 		this._register(autorun(reader => {
 			const state = pane.read(reader)?.navigation.read(reader);
-			this.discover.enabled = connections.enabled = !!state;
-			this.setCurrent(this.discover, state?.current === 'discover');
-			this.setCurrent(connections, state?.current === 'connectors');
-			for (const { category, headingButton, rows, icon } of groups) {
-				headingButton.enabled = !!state;
-				this.setCurrent(headingButton, state?.current === category && !state.selected);
-				this.renderRows(rows, category, state?.[category] ?? [], icon, activePane);
-				for (const [id, row] of rows.buttons) {
-					this.setCurrent(row, state?.selected?.category === category && state.selected.id === id);
-				}
+			if (!state) {
+				this.tree.setChildren([]);
+				return;
 			}
-		}));
-		this._register(addDisposableListener(root, 'keydown', event => {
-			if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-			const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-			const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-			if (index < 0) return;
-			const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-				: event.key === 'ArrowUp' ? Math.max(0, index - 1) : Math.min(buttons.length - 1, index + 1);
-			event.preventDefault();
-			buttons[next]?.focus();
+			const branches = groups.map(({ id, label }): ObjectTreeElement<NavigationItem> => ({
+				element: { kind: 'catalog', id, label },
+				collapsed: storage.getBoolean(collapseKey(id), StorageScope.PROFILE, false)
+					? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded,
+				children: [...state[id]].sort((left, right) => left.name.localeCompare(right.name)).map(item => ({
+					element: { kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name },
+				})),
+			}));
+			this.tree.setChildren([discover, ...branches, connections]);
+			if (!this.tree.focus) this.tree.setFocus('discover');
+			syncSelection(state);
 		}));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
 				type, priority: 110, name: `sessionsCustomizeSidebar.${type}`, when: ContextKeyExpr.has('sessionsCustomizeSidebarFocused'),
 				getProvider: () => {
-					const focused = document.activeElement;
-					if (!(focused instanceof HTMLElement) || !root.contains(focused)) return undefined;
+					if (!root.contains(document.activeElement)) return undefined;
+					const focusedId = this.tree.focus?.id ?? 'discover';
 					return new AccessibleContentProvider(AccessibleViewProviderId.Customize, { type },
-						() => type === AccessibleViewType.View ? root.innerText : localize('customize.navigationHelp', 'Use Tab, Up and Down Arrow, Home or End to move through Customize. Press Enter to open Discover, an installed plugin or skill, or Connections. Plugin and skill group headings open their installed lists. Details open in the main area.'),
-						() => (focused.isConnected ? focused : this.discover.element).focus(), verbosity);
+						() => type === AccessibleViewType.View ? root.innerText : localize('customize.navigationHelp', 'Use Up and Down Arrow, Home or End to move through Customize. Use Right Arrow to expand a group and Left Arrow to collapse it. Press Enter to open a category or show an installed item in the main area.'),
+						() => this.focusItem(focusedId), verbosity);
 				},
 			}));
 		}
 	}
 
-	private renderRows(
-		rows: GroupRows, category: ResourceGroup, items: readonly { readonly id: string; readonly name: string; }[],
-		icon: Icon, activePane: () => CustomizeEditorPane | undefined,
-	): void {
-		const sorted = [...items].sort((left, right) => left.name.localeCompare(right.name));
-		const key = JSON.stringify(sorted.map(({ id, name }) => [id, name]));
-		if (key === rows.key) return;
-		rows.key = key;
-		const document = rows.list.ownerDocument;
-		const focused = [...rows.buttons].find(([, button]) => button.hasFocus())?.[0];
-		rows.resources.clear();
-		rows.list.replaceChildren();
-		rows.buttons.clear();
-		for (const { id, name } of sorted) {
-			const row = h(document, 'li');
-			const button = rows.resources.add(new Button(row, {
-				...defaultButtonStyles, label: name, title: name, icon, presentation: 'quiet',
-				onClick: () => activePane()?.openSidebarResource(category, id, button.element),
-			}));
-			rows.buttons.set(id, button);
-			rows.list.append(row);
-		}
-		if (focused !== undefined) (rows.buttons.get(focused) ?? this.discover).element.focus({ preventScroll: true });
+	private focusItem(id: string, fallback = 'discover'): boolean {
+		if (this.isDisposed || !this.tree.element.getClientRects().length) return false;
+		const visible = this.tree.getVisibleElements();
+		const target = visible.find(item => item.id === id) ?? visible.find(item => item.id === fallback);
+		if (!target) return false;
+		this.tree.setFocus(target.id);
+		this.tree.reveal(target.id);
+		this.tree.domFocus();
+		return true;
 	}
 
-	private setCurrent(button: Button, current: boolean): void {
-		if (current) button.element.setAttribute('aria-current', 'true');
-		else button.element.removeAttribute('aria-current');
-	}
-
-	public override focus(): void { this.discover.focus(); }
+	public override focus(): void { this.focusItem(this.tree.focus?.id ?? 'discover'); }
 }

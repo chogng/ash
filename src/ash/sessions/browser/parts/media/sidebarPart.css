@@ -125,9 +125,11 @@
 
 .ash-sessions-sidebar-links {
 	box-sizing: border-box;
+	min-height: 0;
 	height: 100%;
 	overflow: auto;
-	padding: var(--ash-spacing-size120) var(--ash-sessions-sidebar-row-inset);
+	padding-block: var(--ash-spacing-size20) var(--ash-spacing-size120);
+	padding-inline: var(--ash-sessions-sidebar-row-inset);
 }
 
 .ash-sessions-sidebar-links .ash-button {
@@ -137,14 +139,16 @@
 	padding-inline: var(--ash-sessions-sidebar-item-inset);
 }
 
-.ash-sessions-sidebar-links .ash-button[aria-pressed="true"] {
+.ash-sessions-sidebar-links
+	.ash-button:is([aria-pressed="true"], [aria-current="true"]) {
 	background: var(--ash-tabList-activeBackground);
 	outline: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
-.ash-sessions-sidebar-links .ash-button[aria-pressed="true"]:focus-visible {
+.ash-sessions-sidebar-links
+	.ash-button:is([aria-pressed="true"], [aria-current="true"]):focus-visible {
 	outline-color: var(--ash-focusBorder);
 }
 

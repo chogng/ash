@@ -262,12 +262,10 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	getSingletonServiceDescriptors().find(([id]) => id === IChatListCatalog)![1] = new SyncDescriptor(ChatListCatalog, [[remote]]);
 	const projects = new Map<string, Project>();
 	const scopes = new Map<string, ProjectScope>();
-	if (projectPdfPreview) {
+	if (projectPdfPreview || projectSidebarTree) {
 		const { registerChatWorkspaceNavigation } = await import('../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js');
 		const { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_CHAT_WORKSPACE_COMMAND } = await import('../../../src/ash/sessions/common/chatWorkspace.js');
 		const { IAgentWindowService } = await import('../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js');
-		const { InMemoryFileSystemProvider } = await import('../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js');
-		const { projectMaterialFilesScheme } = await import('../../../src/ash/platform/projects/common/projectMaterialFiles.js');
 		const { DisposableStore } = await import('../../../src/ash/base/common/lifecycle.js');
 		const registrations = new DisposableStore();
 		registrations.add(registerChatWorkspaceNavigation({ verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' }));
@@ -279,6 +277,10 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			? entry : accessor.get(IAgentWindowService).openEntry(entry)));
 		registrations.add(CommandsRegistry.register('sessions.open.new', accessor => accessor.get(IAgentWindowService).openEntry(entry)));
 		window.addEventListener('pagehide', () => registrations.dispose(), { once: true });
+	}
+	if (projectPdfPreview) {
+		const { InMemoryFileSystemProvider } = await import('../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js');
+		const { projectMaterialFilesScheme } = await import('../../../src/ash/platform/projects/common/projectMaterialFiles.js');
 		const resource = URI.parse('fixture-project:/report.pdf');
 		const content = new TextEncoder().encode('Fixture PDF');
 		const image = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg=='), character => character.charCodeAt(0));
@@ -433,7 +435,11 @@ let customizeDetailsRead: 'ready' | 'hold' | 'fail' = 'ready';
 window.addEventListener('pagehide', () => completeCustomizeDetails(), { once: true });
 // Synthetic catalogs exercise the real Sessions composition without using a personal profile.
 if (new URL(location.href).searchParams.has('customize')) {
-	const catalog = { generation: 1, skills: ['research-notes', 'code-review', 'writing-guide'].map(name => ({
+	const extraSkills = Number(new URL(location.href).searchParams.get('extraSkills') ?? 0);
+	const extraSkillCount = Number.isSafeInteger(extraSkills) ? Math.max(0, Math.min(extraSkills, 1000)) : 0;
+	const generatedSkills = Array.from({ length: extraSkillCount }, (_, index) => `skill-${String(index).padStart(4, '0')}`);
+	const skillNames = ['research-notes', 'code-review', 'writing-guide', ...generatedSkills];
+	const catalog = { generation: 1, skills: skillNames.map(name => ({
 		id: { source: 'fixture', name }, description: name === 'writing-guide' ? 'Reusable writing instructions.' : name === 'research-notes' ? 'Reusable research instructions.'
 			: `Reusable ${name.toLowerCase()} instructions with a deliberately long description to verify card wrapping without pushing actions outside the page.`,
 		metadata: { author: 'Ash fixtures' }, contentDigest: 'a'.repeat(64), enabled: true, compatible: true,

@@ -1,55 +1,66 @@
-.ash-customize-navigation {
-	box-sizing: border-box;
-	min-height: 0;
+.ash-customize-navigation.ash-sessions-sidebar-links {
+	overflow: hidden;
+}
+
+.ash-customize-navigation-tree {
 	height: 100%;
-	overflow: auto;
-	padding: var(--ash-spacing-size120) var(--ash-sessions-sidebar-row-inset);
 }
 
-.ash-customize-navigation-group,
-.ash-customize-navigation-connections {
-	margin-block-start: var(--ash-spacing-size120);
+.ash-customize-navigation .ash-tree {
+	--ash-list-row-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-customize-navigation-group h2,
-.ash-customize-navigation-group ul {
-	margin: 0;
-}
-
-.ash-customize-navigation-group ul {
-	padding: 0;
-	list-style: none;
-}
-
-.ash-customize-navigation .ash-button {
-	width: 100%;
+.ash-customize-navigation .ash-tree-row {
+	--ash-list-row-padding-start: var(--ash-sessions-sidebar-item-inset);
+	--ash-list-row-padding-end: var(--ash-sessions-sidebar-item-inset);
 	min-height: var(--ash-sessions-sidebar-row-height);
-	justify-content: flex-start;
-	padding-inline: var(--ash-sessions-sidebar-item-inset);
+	/* The tree budgets the group and item gaps in its virtual row heights. */
+	max-height: var(--ash-sessions-sidebar-row-height);
+	cursor: pointer;
 }
 
-.ash-customize-navigation .ash-button-content {
+.ash-customize-navigation .ash-customize-category-row {
+	--ash-list-row-padding-start: var(--ash-spacing-size80);
+	--ash-list-row-padding-end: var(--ash-spacing-size80);
+	margin-block-start: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-customize-navigation .ash-customize-resource-row {
+	margin-block-start: var(--ash-spacing-size20);
+}
+
+.ash-customize-category-row .ash-tree-contents {
+	flex: 0 1 auto;
+}
+
+.ash-customize-category-row .ash-tree-twistie:not(.ash-tree-twistie-hidden) {
+	order: 1;
+	flex-basis: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
+	margin-inline-start: var(--ash-spacing-size40);
+}
+
+.ash-customize-category-row .ash-tree-twistie > .ash-icon {
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.ash-customize-navigation-item {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
 	min-width: 0;
 }
 
-.ash-customize-navigation .ash-button-label {
+.ash-customize-navigation-item > .ash-icon {
+	flex: 0 0 var(--ash-toolbar-actionSize);
+	justify-content: center;
+}
+
+.ash-customize-navigation-label {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.ash-customize-navigation-group h2 .ash-button {
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-body2);
-}
-
-.ash-customize-navigation .ash-button[aria-current="true"] {
-	background: var(--ash-tabList-activeBackground);
-	outline: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
-	outline-offset: calc(-1 * var(--ash-strokeThickness));
-}
-
-.ash-customize-navigation .ash-button[aria-current="true"]:focus-visible {
-	outline-color: var(--ash-focusBorder);
 }
