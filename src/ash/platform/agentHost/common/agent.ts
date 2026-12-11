@@ -583,7 +583,7 @@ export interface Turn {
 	readonly execution: TaskExecution;
 	readonly approvalMode: ApprovalMode;
 	readonly model?: ModelRef | null;
-	readonly modelRouting?: 'selected' | 'fallback' | 'reused';
+	readonly modelRouting?: 'selected' | 'fallback' | 'reused' | 'upgraded';
 	readonly reasoningEffort?: ModelReasoningEffort | null;
 	readonly plan?: PlanUpdate | null;
 	/** Durable execution-start evidence; results and pending interactions take precedence. */

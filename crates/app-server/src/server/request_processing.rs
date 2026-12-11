@@ -222,7 +222,7 @@ impl AppServer {
             });
         }
         let processor = self.github_processor().cloned();
-        let store = self.thread_pull_requests.clone();
+        let store = self.history_store.clone();
         Box::pin(async move {
             Some(match processor {
                 Ok(processor) => {

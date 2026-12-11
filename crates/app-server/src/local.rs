@@ -2332,7 +2332,7 @@ pub fn open_app_server_with_codebase_providers(
         .map_err(OpenAppServerError)?;
     if let Some(history) = history {
         require_history_owner(&history)?;
-        server = server.with_thread_pull_requests(history);
+        server = server.with_history_store(history);
     }
     server = server
         .with_teams(stores.teams.clone())
@@ -3492,6 +3492,7 @@ impl ModelCatalog for ConfigBackedModelService {
     fn select_automatic_model(
         &self,
         input: &[ash_protocol::UserInput],
+        continuation: Option<crate::model_catalog::AutomaticModelContinuation<'_>>,
     ) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
         use ash_protocol::ModelInputModality;
         use ash_protocol::UserInput;
@@ -3504,7 +3505,20 @@ impl ModelCatalog for ConfigBackedModelService {
         let ready: BTreeSet<_> = preferred.keys().cloned().collect();
         config.providers.extend(preferred);
         let contexts = self.context_catalog(&config)?;
-        let candidates = config.auto_model_candidates.iter().filter_map(|model| {
+        let models = match &continuation {
+            Some(current) => {
+                let Some(index) = config
+                    .auto_model_candidates
+                    .iter()
+                    .position(|model| model == current.model)
+                else {
+                    return Ok(None);
+                };
+                &config.auto_model_candidates[index..]
+            }
+            None => &config.auto_model_candidates[..],
+        };
+        let candidates = models.iter().filter_map(|model| {
             let route = contexts.subscription_route(&config, model);
             let routed = route.as_ref().unwrap_or(model);
             if !ready.contains(&routed.provider) {
@@ -3512,6 +3526,15 @@ impl ModelCatalog for ConfigBackedModelService {
             }
             let provider = config.providers.get(&routed.provider)?;
             let entry = contexts.execution_entry(routed).ok()?;
+            if let Some(effort) = continuation.as_ref().and_then(|current| current.effort)
+                && !entry
+                    .info()
+                    .supported_reasoning_efforts
+                    .iter()
+                    .any(|option| option.effort == effort)
+            {
+                return None;
+            }
             let context = ModelContext::resolve(&entry, provider, contexts.registry()).ok()?;
             Some((model.clone(), entry, context.usable_input()?))
         });
@@ -3539,10 +3562,16 @@ impl ModelCatalog for ConfigBackedModelService {
                 modalities.push(modality);
             }
         }
-        // This is a lower-cost first-pass estimate. Core budgets the full prompt at execution.
-        let input_tokens =
-            u32::try_from(ash_utils_string::approx_tokens_from_byte_count(text_bytes))
-                .unwrap_or(u32::MAX);
+        // Reuse the previous request's context measure. Core still budgets the complete prompt.
+        let input_tokens = ash_utils_string::approx_tokens_from_byte_count(text_bytes) as u64;
+        let input_tokens = u32::try_from(
+            input_tokens.saturating_add(
+                continuation
+                    .as_ref()
+                    .map_or(0, |current| current.used_tokens),
+            ),
+        )
+        .unwrap_or(u32::MAX);
         Ok(ash_models_manager::select_automatic_model(
             candidates,
             input_tokens,

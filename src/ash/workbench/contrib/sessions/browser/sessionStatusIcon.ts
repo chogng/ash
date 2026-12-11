@@ -6,7 +6,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 
-export type ISessionStatusIcon = { readonly label: string; } & (
+export type ISessionStatusIcon = { readonly label: string; readonly priority?: number; } & (
 	| { readonly kind: 'inProgress' | 'static'; readonly icon: Icon; }
 	| { render(container: HTMLElement, reducedMotion: boolean): IDisposable | void; }
 );

@@ -565,7 +565,7 @@ impl AppServer {
         let AutomationSession::Continue { session_id, .. } = &definition.session else {
             return Ok(false);
         };
-        let Some(store) = &self.thread_pull_requests else {
+        let Some(store) = &self.history_store else {
             return Ok(false);
         };
         let thread =
@@ -718,7 +718,7 @@ impl AppServer {
         };
         let root = ThreadId::new(session_id.as_str()).map_err(|e| e.to_string())?;
         let artifacts = self
-            .thread_pull_requests
+            .history_store
             .as_ref()
             .ok_or("PR artifact store unavailable")?
             .list_pull_requests(&root)
@@ -845,7 +845,7 @@ impl AppServer {
             .as_ref()
             .ok_or("Agent Merge requires a recorded PR")?;
         let actions = self
-            .thread_pull_requests
+            .history_store
             .as_ref()
             .ok_or("PR action journal unavailable")?;
         let operation = command_id(

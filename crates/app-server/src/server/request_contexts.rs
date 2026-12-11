@@ -1074,7 +1074,7 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
         repository: &github::Repository,
         number: u64,
     ) -> Result<(), core_api::CoreError> {
-        let store = self.thread_pull_requests.as_ref().ok_or_else(|| {
+        let store = self.history_store.as_ref().ok_or_else(|| {
             core_api::CoreError::Execution("artifact records are unavailable".into())
         })?;
         let root = ash_protocol::ThreadId::new(context.session_id.as_str())

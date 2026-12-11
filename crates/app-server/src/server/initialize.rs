@@ -209,7 +209,16 @@ impl AppServer {
             );
         }
 
-        if capabilities.github && self.thread_pull_requests.is_some() {
+        if capabilities.mcp
+            && self.history_store.is_some()
+            && self.local_environment_tool_ports().is_some()
+        {
+            capabilities.contracts.insert(
+                "sessionMcpServers".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+        }
+        if capabilities.github && self.history_store.is_some() {
             capabilities.contracts.insert(
                 "githubArtifactActions".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
@@ -358,7 +367,7 @@ impl AppServer {
                     },
                 );
             }
-            if capabilities.github && self.thread_pull_requests.is_some() {
+            if capabilities.github && self.history_store.is_some() {
                 capabilities.contracts.insert(
                     "agentMerge".into(),
                     ash_app_server_protocol::protocol::initialize::CapabilityContract {

@@ -5,7 +5,8 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { createConversationCopyMenu, createSessionWorkspaceActions, sessionCopyOperations, type ConversationCopyOperations } from '../../../browser/agentSessionsModel.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { canOpenThreadInCode, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { canOpenThreadInCode, type IChat, type ISession, type SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
+import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
@@ -35,6 +36,18 @@ import { ISessionsListModelService } from '../../../../workbench/contrib/session
 import { sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from '../../sessions/browser/views/sessionsListActions.js';
 import { ChatListForks } from './chatListForks.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
+
+function chatListStatus(management: SessionManagementInfo | undefined): ISessionStatusIcon | undefined {
+	const label = sessionManagementLabel(management);
+	if (!label) return undefined;
+	switch (management?.status) {
+		case 'needsInput': return { label, kind: 'static', icon: Lxicon.question, priority: 4 };
+		case 'failed': return { label, kind: 'static', icon: Lxicon.error, priority: 3 };
+		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2 };
+		case 'working': return { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 };
+		default: return undefined;
+	}
+}
 
 export interface ChatListForkReference {
 	readonly id: string;
@@ -342,9 +355,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		void management.initialize().catch(onUnexpectedError);
 		const listChanged = observableSignalFromEvent(this, list.onDidChange);
 		const groupsChanged = observableSignalFromEvent(this, groups.onDidChange);
-		const working: ISessionStatusIcon = {
-			label: localize('sessions.management.working', 'Working'), kind: 'inProgress', icon: Lxicon.sync,
-		};
 		this.snapshot = derived<ChatListSnapshot>(reader => {
 			listChanged.read(reader);
 			groupsChanged.read(reader);
@@ -401,6 +411,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						createdAt: child.createdAt?.getTime(),
 						updatedAt: (child.updatedAt ?? child.createdAt)?.getTime(),
 						selected: selectedThreadId === child.threadId,
+						status: chatListStatus(child.management),
 						defaultIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
 						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
@@ -415,7 +426,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					updatedAt: (thread.updatedAt ?? thread.createdAt)?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					status: session.management?.status === 'working' ? working : undefined,
+					status: chatListStatus(thread.management ?? session.management),
 					defaultIcon: Lxicon.chatSession,
 					forkSource: forkSource(thread),
 					pinned: isPinned,

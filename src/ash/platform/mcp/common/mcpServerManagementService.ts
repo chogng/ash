@@ -1,6 +1,7 @@
 import type { Event } from '../../../base/common/event.js';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
+import type { McpServerRuntimeState } from './mcpServerStatusService.js';
 
 /** A standalone declaration; credentials remain references to backend-owned secret storage. */
 export interface McpServerConfiguration {
@@ -30,7 +31,20 @@ export interface McpOAuthLoginOptions {
 	readonly scopes?: readonly string[];
 }
 
+export interface SessionMcpServer {
+	readonly id: string;
+	readonly displayName: string;
+	readonly state: McpServerRuntimeState;
+	readonly enabled: boolean;
+}
+
+export interface ISessionMcpServerManagement {
+	read(sessionId: string): Promise<readonly SessionMcpServer[]>;
+	setEnabled(sessionId: string, serverId: string, enabled: boolean): Promise<readonly SessionMcpServer[]>;
+}
+
 export interface IMcpServerManagementService extends IDisposable {
+	readonly sessionServers?: ISessionMcpServerManagement;
 	readonly isOAuthAvailable: boolean;
 	login(serverId: string, options?: McpOAuthLoginOptions, signal?: AbortSignal): Promise<void>;
 	logout(serverId: string): Promise<void>;

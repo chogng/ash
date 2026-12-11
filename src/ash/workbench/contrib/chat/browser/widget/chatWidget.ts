@@ -66,6 +66,7 @@ import { NEW_CHAT_COMMAND_ID, OPEN_CHAT_CHANGES_COMMAND_ID, OPEN_CHAT_PERMISSION
 import { CONFIGURE_ADVISOR_COMMAND_ID } from '../../../advisor/browser/advisor.js';
 import { MANAGE_CHAT_COMMAND_ID } from '../../common/constants.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { IMcpServerManagementService } from '../../../../../platform/mcp/common/mcpServerManagementService.js';
 import { ChatQueueEditor } from './input/chatInputPart.js';
 import { ChatInputEditors } from './input/chatInputEditorRegistry.js';
 import { ChatRequestOriginPart } from './chatContentParts/chatRequestOriginPart.js';
@@ -510,6 +511,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 
 	get sessionId(): SessionId | undefined {
 		return this.model.sessionId;
+	}
+
+	get sessionMcpServers() {
+		return this.scopedInstantiation.getOptional(IMcpServerManagementService)?.sessionServers;
 	}
 
 	get defaultTaskCommand(): IChatWidgetViewOptions['defaultTaskCommand'] {

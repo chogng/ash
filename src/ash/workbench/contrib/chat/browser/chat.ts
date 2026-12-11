@@ -12,6 +12,7 @@ import { localize } from '../../../../nls.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ISessionMcpServerManagement } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ChatContextAttachment } from '../../../services/chat/common/chatContextService.js';
 import type { IRange } from '../../../../editor/common/core/range.js';
@@ -226,6 +227,7 @@ export interface IChatWidget {
 	readonly defaultTaskCommand?: IChatWidgetViewOptions['defaultTaskCommand'];
 	readonly input: IChatInputPart;
 	readonly sessionId: string | undefined;
+	readonly sessionMcpServers?: ISessionMcpServerManagement;
 	readonly threadId: string | undefined;
 	readonly domNode: HTMLElement;
 	readonly visible: boolean;

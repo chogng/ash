@@ -2142,6 +2142,12 @@ use crate::protocol::mcp::McpServerStatusDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::mcp::McpServerStatusResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::mcp::SessionMcpServerEnablementParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::mcp::SessionMcpServersParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::mcp::SessionMcpServersResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::mcp::ToolAppCallParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::mcp::ToolAppCallResult;
@@ -4648,6 +4654,16 @@ client_methods! {
         response: McpServerStatusResult,
         serialization: GlobalSharedRead,
     },
+    SessionMcpServersRead => "mcp/session/servers/read" {
+        params: SessionMcpServersParams,
+        response: SessionMcpServersResult,
+        serialization: GlobalSharedRead,
+    },
+    SessionMcpServerEnablementSet => "mcp/session/server/enablement/set" {
+        params: SessionMcpServerEnablementParams,
+        response: SessionMcpServersResult,
+        serialization: GlobalExclusive,
+    },
     McpServerConnect => "mcp/server/connect" {
         params: McpServerRuntimeIntentParams,
         response: McpServerRuntimeIntentResult,
@@ -7061,6 +7077,9 @@ typescript_bindings! {
     McpServerRuntimeStateDto,
     McpServerStatusDto,
     McpServerStatusResult,
+    SessionMcpServersParams,
+    SessionMcpServerEnablementParams,
+    SessionMcpServersResult,
     ExtensionsPackageRefDto,
     ExtensionsArtifactHandleDto,
     ExtensionsCapabilityRefDto,

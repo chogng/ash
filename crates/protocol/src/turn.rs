@@ -100,6 +100,7 @@ pub enum TurnModelRouting {
     Selected,
     Fallback,
     Reused,
+    Upgraded,
 }
 
 /// Canonical readable state for one user-intent-driven Agent execution.

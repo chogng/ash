@@ -674,6 +674,10 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
     }
 
     pub(super) fn mcp_server_status(&self) -> Result<Value, RpcError> {
+        result(&self.mcp_status_snapshot()?)
+    }
+
+    pub(super) fn mcp_status_snapshot(&self) -> Result<McpServerStatusResult, RpcError> {
         let config = self
             .config
             .as_ref()
@@ -681,7 +685,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             .read_snapshot()
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
         let status = self.mcp_runtime.status(&config.values.mcp);
-        result(&McpServerStatusResult {
+        Ok(McpServerStatusResult {
             catalog_generation: status.catalog_generation,
             servers: status
                 .servers
@@ -745,6 +749,50 @@ struct McpOAuthCompleteMetadata {
     #[serde(default)]
     issuer: Option<String>,
     flow_id: String,
+}
+
+impl super::AppServer {
+    pub(super) fn session_mcp_servers(
+        &self,
+        session: &ash_protocol::SessionId,
+        change: Option<(&str, bool)>,
+    ) -> Result<Value, RpcError> {
+        use ash_app_server_protocol::protocol::mcp::SessionMcpServersResult;
+
+        let store = self
+            .history_store
+            .as_ref()
+            .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
+        if self
+            .threads
+            .read_session_catalog(session)
+            .map_err(super::core_error)?
+            .is_none()
+        {
+            return Err(RpcError::new(
+                -32010,
+                AppServerErrorName::CoreOperationFailed,
+            ));
+        }
+        let servers = self.mcp_processor().mcp_status_snapshot()?.servers;
+        if let Some((server, enabled)) = change {
+            if !servers.iter().any(|entry| entry.id == server) {
+                return Err(RpcError::new(-32011, AppServerErrorName::McpServerNotFound));
+            }
+            store
+                .set_session_mcp_enabled(session, server, enabled)
+                .map_err(|error| super::core_error(error.into()))?;
+        }
+        let disabled_server_ids = store
+            .disabled_mcp_servers(session)
+            .map_err(|error| super::core_error(error.into()))?
+            .into_iter()
+            .collect();
+        result(&SessionMcpServersResult {
+            servers,
+            disabled_server_ids,
+        })
+    }
 }
 
 fn parse_server_id(value: String) -> Result<McpServerId, RpcError> {

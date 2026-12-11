@@ -61,7 +61,7 @@ maxOutputTokens = 1024
          { provider = 'anthropic', model = 'claude-sonnet-5-5' },\
          { provider = 'openai', model = 'gpt-6-luna' },\
          { provider = 'openai', model = 'gpt-6.1-sol' }]",
-        "[connections.openai.modelContext.gpt-6-luna]\ncontextWindow = 2500\n",
+        "[connections.openai.modelContext.gpt-6-luna]\ncontextWindow = 24000\n",
     );
     let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
     runtime
@@ -152,7 +152,7 @@ maxOutputTokens = 1024
     let first_request = serde_json::json!({
         "commandId":"routing-first","sessionId":session,"request":{
             "type":"startTurn","threadId":thread,"expectedSequence":sequence,
-            "modelRouting":"auto","input":[{"type":"text","text":"example ".repeat(2000)}]
+            "modelRouting":"auto","input":[{"type":"text","text":"Short question"}]
         }
     });
     let first_receipt = rpc(
@@ -163,7 +163,22 @@ maxOutputTokens = 1024
     );
     let first = completed(&server, &mut connection, 0);
     assert_eq!(first["modelRouting"], "selected");
-    assert_eq!(first["model"]["model"], "gpt-6.1-sol");
+    assert_eq!(first["model"]["model"], "gpt-6-luna");
+    let sequence = read(&server, &mut connection)["sequence"].clone();
+    rpc(
+        &server,
+        &mut connection,
+        "session/request",
+        serde_json::json!({
+            "commandId":"routing-upgrade","sessionId":session,"request":{
+                "type":"startTurn","threadId":thread,"expectedSequence":sequence,
+                "modelRouting":"auto","input":[{"type":"text","text":"example ".repeat(14000)}]
+            }
+        }),
+    );
+    let upgraded = completed(&server, &mut connection, 1);
+    assert_eq!(upgraded["modelRouting"], "upgraded");
+    assert_eq!(upgraded["model"]["model"], "gpt-6.1-sol");
     let queued: queue::QueuedMessage = serde_json::from_value(rpc(
         &server,
         &mut connection,
@@ -218,10 +233,13 @@ maxOutputTokens = 1024
         server.deliver_queued_message(&stored).unwrap(),
         queue::Delivery::Started(_)
     ));
-    let second = completed(&server, &mut connection, 1);
-    assert_eq!(second["modelRouting"], "reused");
-    assert_eq!(second["model"], first["model"]);
-    assert_eq!(*client.0.lock().unwrap(), ["gpt-6.1-sol", "gpt-6.1-sol"]);
+    let delivered = completed(&server, &mut connection, 2);
+    assert_eq!(delivered["modelRouting"], "reused");
+    assert_eq!(delivered["model"], upgraded["model"]);
+    assert_eq!(
+        *client.0.lock().unwrap(),
+        ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-sol"]
+    );
     server.close_connection(connection);
 }
 

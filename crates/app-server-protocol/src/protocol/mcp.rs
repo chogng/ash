@@ -149,6 +149,28 @@ pub struct McpServerStatusResult {
     pub servers: Vec<McpServerStatusDto>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionMcpServersParams {
+    pub session_id: ash_protocol::SessionId,
+}
+
+/// Changes one exclusion. Enabling a server here only removes the Session exclusion.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionMcpServerEnablementParams {
+    pub session_id: ash_protocol::SessionId,
+    pub server_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMcpServersResult {
+    pub servers: Vec<McpServerStatusDto>,
+    pub disabled_server_ids: Vec<String>,
+}
+
 /// Opens the linked resource at one durable Tool Result coordinate, never a client-selected URI.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

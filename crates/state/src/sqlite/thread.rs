@@ -39,6 +39,15 @@ impl SqliteThreadStore {
         super::thread_history::create_schema(&mut connection)?;
         super::thread_completions::migrate(&mut connection)?;
         super::thread_pull_requests::migrate_actions(&mut connection)?;
+        ash_sqlite::Migrator::new(
+            "session-mcp",
+            &[ash_sqlite::Migration::sql(
+                1,
+                include_str!("../../migrations/session-mcp/0001_disabled_servers.sql"),
+            )],
+        )
+        .run(&mut connection)
+        .map_err(storage_error)?;
         super::voice_history::migrate(&mut connection)?;
         let catalog_connection = open(&path).map_err(ThreadStoreError::Storage)?;
         Ok(Self {
@@ -1357,6 +1366,39 @@ pub(super) fn write_session_catalog(
 }
 
 impl SqliteThreadStore {
+    pub fn disabled_mcp_servers(
+        &self,
+        session: &SessionId,
+    ) -> Result<std::collections::BTreeSet<String>, ThreadStoreError> {
+        let connection = self.connection()?;
+        let mut query = connection
+            .prepare("SELECT server_id FROM session_disabled_mcp_servers WHERE session_id = ?1")
+            .map_err(storage_error)?;
+        query
+            .query_map([session.as_str()], |row| row.get(0))
+            .map_err(storage_error)?
+            .collect::<Result<_, _>>()
+            .map_err(storage_error)
+    }
+
+    /// Removes or adds a single session exclusion without rewriting concurrent exclusions.
+    pub fn set_session_mcp_enabled(
+        &self,
+        session: &SessionId,
+        server: &str,
+        enabled: bool,
+    ) -> Result<(), ThreadStoreError> {
+        let sql = if enabled {
+            "DELETE FROM session_disabled_mcp_servers WHERE session_id = ?1 AND server_id = ?2"
+        } else {
+            "INSERT INTO session_disabled_mcp_servers(session_id, server_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING"
+        };
+        self.connection()?
+            .execute(sql, params![session.as_str(), server])
+            .map_err(storage_error)?;
+        Ok(())
+    }
+
     pub(super) fn connection(
         &self,
     ) -> Result<std::sync::MutexGuard<'_, Connection>, ThreadStoreError> {

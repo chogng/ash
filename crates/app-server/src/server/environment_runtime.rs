@@ -1304,6 +1304,14 @@ impl EnvironmentToolPorts {
         (tools, sets, state.executables_enabled)
     }
 
+    pub(crate) fn restrict_mcp_servers(
+        &self,
+        profile: &mut ash_protocol::ToolProfileSnapshot,
+        disabled: &std::collections::BTreeSet<String>,
+    ) {
+        self.reloadable.restrict_mcp_servers(profile, disabled);
+    }
+
     #[cfg(test)]
     pub(crate) fn definitions(&self) -> Vec<ash_protocol::ToolDefinition> {
         self.reloadable.tools().definitions()

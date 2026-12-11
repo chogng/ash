@@ -15,6 +15,17 @@
 	display: none;
 }
 
+.ash-multi-editor-tabs-control
+	> .ash-tab-list-sizing-fit
+	> .ash-scrollbar-viewport {
+	container-type: inline-size;
+}
+
+/* The viewport already excludes the editor toolbar and any separate pinned row. */
+.ash-multi-editor-tabs-control > .ash-tab-list-sizing-fit .ash-tab {
+	max-width: min(var(--ash-tab-list-item-max-width, 400px), 100cqi);
+}
+
 @media (forced-colors: none) {
 	.ash-multi-editor-tabs-control > .ash-tab-list.has-tabs-to-left {
 		--ash-editor-tabs-fade-left: 1;

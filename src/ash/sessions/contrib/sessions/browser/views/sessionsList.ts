@@ -1428,13 +1428,15 @@ export class SessionsList extends DomWidget {
 			const children = forkChildren.get(row.id)?.filter(child => !path.includes(child.id));
 			const hasForks = !!children?.length;
 			const openForkSource = row.forkSource?.open;
+			const collapsedStatus = hasForks ? highestForkStatus(row, forkChildren, path) : undefined;
 			item.updateCatalogRow(row, row.selected, () => this.openCatalogConversation(options => row.open(threadId, options)),
 				openForkSource && (() => this.openCatalogConversation(openForkSource)),
-				hasForks ? () => this.tree.setRowCollapsed(key) : undefined, reference);
-			item.preview.update(this.hoverService, {
-				kind: 'chatConversation', title: row.title, projectName, timestamp: row.updatedAt ?? row.createdAt,
-				timestampSource: row.timestampSource,
-			});
+				hasForks ? () => this.tree.setRowCollapsed(key) : undefined, reference, collapsedStatus, statusLabel => {
+					item.preview.update(this.hoverService, {
+						kind: 'chatConversation', title: row.title, projectName, timestamp: row.updatedAt ?? row.createdAt,
+						timestampSource: row.timestampSource, statusLabel,
+					});
+				});
 			if (hasForks) {
 				this.catalogForks.set(item.domNode, {
 					collapsedByDefault: !reference,
@@ -1797,6 +1799,20 @@ export class SessionsList extends DomWidget {
 }
 
 /** Project an order into movable slots while retaining fixed siblings in place. */
+function highestForkStatus(row: SessionsCatalogRow, children: ReadonlyMap<string, readonly SessionsCatalogRow[]>, ancestors: readonly string[]): SessionsCatalogRow['status'] {
+	let status = row.status;
+	const seen = new Set(ancestors);
+	const pending = [...children.get(row.id) ?? []];
+	while (pending.length) {
+		const child = pending.pop()!;
+		if (seen.has(child.id)) continue;
+		seen.add(child.id);
+		if ((child.status?.priority ?? 0) > (status?.priority ?? 0)) status = child.status;
+		pending.push(...children.get(child.id) ?? []);
+	}
+	return status;
+}
+
 function reorderChildren(children: readonly HTMLElement[], order: (ids: readonly string[]) => readonly string[], attribute: 'rowOrderId' | 'sectionOrderId'): HTMLElement[] {
 	const movable = new Map<string, HTMLElement>();
 	for (const child of children) {
@@ -1829,6 +1845,9 @@ class SessionListItem extends AbstractDisposable {
 	private readonly pullRequest: HTMLSpanElement;
 	private readonly statusAnnouncement: HTMLSpanElement;
 	private managementDescription: string | undefined;
+	private catalogCollapsed = false;
+	private collapsedStatus: SessionsCatalogRow['status'];
+	private updateCatalogPreview?: (statusLabel: string | undefined) => void;
 	private pullRequestDescription = '';
 	private pullRequestIconKey: string | undefined;
 	private open: () => void = () => { };
@@ -1866,6 +1885,8 @@ class SessionListItem extends AbstractDisposable {
 		this.row.observeActions(this.actions.element);
 		this.row.setCollapseRenderer((collapsed, collapsible) => {
 			if (!this.toggleForks) return;
+			this.catalogCollapsed = collapsed && collapsible;
+			this.updateCatalogStatus();
 			const toggle = this.actions.element.querySelector('[data-action-id="sessions.list.forkTree"] button');
 			if (toggle) setAriaAttribute(toggle, 'expanded', collapsible ? String(!collapsed) : undefined);
 		});
@@ -1948,12 +1969,16 @@ class SessionListItem extends AbstractDisposable {
 		}
 	}
 
-	updateCatalogRow(entry: SessionsCatalogRow, selected: boolean, open: () => void, openForkSource: (() => void) | undefined, toggleForks?: () => void, reference = false): void {
+	updateCatalogRow(entry: SessionsCatalogRow, selected: boolean, open: () => void, openForkSource: (() => void) | undefined,
+		toggleForks: (() => void) | undefined, reference: boolean, collapsedStatus: SessionsCatalogRow['status'],
+		updatePreview: (statusLabel: string | undefined) => void): void {
 		const previous = this.catalogRow;
 		const hadForks = !!this.toggleForks;
 		this.catalogRow = entry;
 		this.toggleForks = toggleForks;
-		this.updateRow(entry.title, selected, open, entry.status?.label);
+		this.collapsedStatus = collapsedStatus;
+		this.updateCatalogPreview = updatePreview;
+		this.updateRow(entry.title, selected, open, this.catalogStatus()?.label);
 		if (!previous) {
 			this.domNode.classList.add('ash-chat-navigation-row');
 			this.button.classList.add('ash-chat-navigation-item');
@@ -1961,7 +1986,7 @@ class SessionListItem extends AbstractDisposable {
 		const icon = entry.iconId ? getRegisteredIcon(entry.iconId, this.domNode.ownerDocument) : undefined;
 		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon);
 		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), openForkSource);
-		this.leadingIcon?.setStatus(entry.status);
+		this.updateCatalogStatus();
 		if (!previous || hadForks !== !!toggleForks || !!previous.setPinned !== !!entry.setPinned || previous.pinned !== entry.pinned) {
 			const actions: IAction[] = [];
 			if (toggleForks) {
@@ -1990,6 +2015,21 @@ class SessionListItem extends AbstractDisposable {
 		if (reference) {
 			this.actions.element.hidden = !toggleForks;
 			this.setDisabled(!!entry.disabled, !!entry.actionsDisabled);
+		}
+	}
+
+	private catalogStatus(): SessionsCatalogRow['status'] {
+		return (this.catalogCollapsed && this.collapsedStatus) || this.catalogRow?.status;
+	}
+
+	private updateCatalogStatus(): void {
+		const status = this.catalogStatus();
+		this.leadingIcon?.setStatus(status);
+		this.updateCatalogPreview?.(status?.label);
+		this.managementDescription = status?.label;
+		this.updateDescription();
+		if (this.statusAnnouncement.textContent !== (status?.label ?? '')) {
+			this.statusAnnouncement.textContent = status?.label ?? '';
 		}
 	}
 

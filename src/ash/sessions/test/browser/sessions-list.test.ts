@@ -548,8 +548,8 @@ test('Conversation branches expand independently and keep their state through re
 		organization: () => undefined, getActions: () => [], open() { },
 	});
 	const first = row('first', 'First root');
-	const firstChild = row('first-child', 'First branch', first);
-	const nested = row('nested', 'Nested branch', firstChild);
+	const firstChild: SessionsCatalogRow = { ...row('first-child', 'First branch', first), status: { label: '进行中', kind: 'inProgress', icon: Lxicon.sync, priority: 1 } };
+	const nested: SessionsCatalogRow = { ...row('nested', 'Nested branch', firstChild), status: { label: '需要回应', kind: 'static', icon: Lxicon.question, priority: 4 } };
 	const second = row('second', 'Second root');
 	const secondChild = row('second-child', 'Second branch', second);
 	const snapshot = observableValue<SessionsCatalogSnapshot>('testCatalogForks', {
@@ -574,9 +574,12 @@ test('Conversation branches expand independently and keep their state through re
 	const title = item(list, first.id)!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
+	assert.equal(title.getAttribute('aria-label'), 'First root. 需要回应');
+	assert.ok(item(list, first.id)?.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
 	press(title, 'ArrowRight');
 	toggle(list, second.id)!.click();
 	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'true');
+	assert.equal(title.getAttribute('aria-label'), 'First root');
 	assert.equal(toggle(list, second.id)?.getAttribute('aria-expanded'), 'true');
 	assert.ok(item(list, shortcut(second, secondChild)));
 	assert.ok(item(list, shortcut(first, nested)));
@@ -586,6 +589,7 @@ test('Conversation branches expand independently and keep their state through re
 	press(childTitle, 'ArrowLeft');
 	assert.equal(toggle(list, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, nested)), undefined);
+	assert.equal(childTitle.getAttribute('aria-label'), 'First branch. 需要回应');
 	press(childTitle, 'ArrowLeft');
 	assert.equal(dom.window.document.activeElement, title);
 

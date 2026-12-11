@@ -449,7 +449,7 @@ pub struct AppServer {
     git_turn_changes: Option<Arc<git_turn_changes_runtime::GitTurnChangesRuntime>>,
     dir_services: Option<Arc<thread_dirs::ThreadDirs>>,
     issue_processor: Option<Arc<issue_operations::IssueRequestProcessor>>,
-    thread_pull_requests: Option<Arc<ash_state::SqliteThreadStore>>,
+    history_store: Option<Arc<ash_state::SqliteThreadStore>>,
     projects: Option<Arc<ash_projects::ProjectCoordinator>>,
     teams: Option<Arc<ash_teams::TeamCoordinator>>,
     project_agents: Arc<OnceLock<Arc<dyn agent::ProjectAgentResolver>>>,
@@ -781,17 +781,17 @@ impl AppServer {
         )
     }
 
-    pub(crate) fn with_thread_pull_requests(
+    pub(crate) fn with_history_store(
         mut self,
         store: std::sync::Arc<ash_state::SqliteThreadStore>,
     ) -> Self {
-        self.thread_pull_requests = Some(store);
+        self.history_store = Some(store);
         self
     }
     fn session_github_processor(&self) -> github_processor::GitHubSessionRequestProcessor<'_> {
         github_processor::GitHubSessionRequestProcessor::new(
             &self.threads,
-            &self.thread_pull_requests,
+            &self.history_store,
             &self.updates,
         )
     }
@@ -1596,7 +1596,7 @@ impl AppServer {
             git_turn_changes: None,
             dir_services: None,
             issue_processor: None,
-            thread_pull_requests: None,
+            history_store: None,
             projects: None,
             teams: None,
             project_agents: Arc::new(OnceLock::new()),
@@ -3070,6 +3070,14 @@ impl AppServer {
         precondition: Option<&thread_store::ThreadEventPrecondition>,
     ) -> Result<ash_core::StartTurnResult, CoreError> {
         let record = self.threads.thread_catalog_record(thread)?;
+        if let (Some(store), Some(profile)) = (&self.history_store, &mut request.tool_profile) {
+            let disabled = store.disabled_mcp_servers(&record.session_id)?;
+            if !disabled.is_empty()
+                && let Some(ports) = self.local_environment_tool_ports()
+            {
+                ports.restrict_mcp_servers(profile, &disabled);
+            }
+        }
         let route = session_execution_router::SessionExecutionRouter::new(&self.threads)
             .resolve(&record.session_id)?;
         if record.directory_configured
@@ -3757,7 +3765,7 @@ impl AppServer {
                 | ClientMethod::GitHubAssigneesList),
             ) => github_processor::GitHubRequestProcessor::request_blocking(
                 self.github_processor.as_deref(),
-                self.thread_pull_requests.as_deref(),
+                self.history_store.as_deref(),
                 method,
                 &request.params,
                 cancellation,
@@ -4516,6 +4524,18 @@ impl AppServer {
                 .config_processor()
                 .mcp_server_set_enablement(&request.params),
             Some(ClientMethod::McpServerStatus) => self.mcp_processor().mcp_server_status(),
+            Some(ClientMethod::SessionMcpServersRead) => {
+                let params: ash_app_server_protocol::protocol::mcp::SessionMcpServersParams =
+                    decode(&request.params)?;
+                self.session_mcp_servers(&params.session_id, None)
+            }
+            Some(ClientMethod::SessionMcpServerEnablementSet) => {
+                let params: ash_app_server_protocol::protocol::mcp::SessionMcpServerEnablementParams = decode(&request.params)?;
+                self.session_mcp_servers(
+                    &params.session_id,
+                    Some((&params.server_id, params.enabled)),
+                )
+            }
             Some(ClientMethod::McpServerConnect) => {
                 self.mcp_processor().mcp_server_connect(&request.params)
             }

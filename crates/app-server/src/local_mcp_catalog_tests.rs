@@ -1,5 +1,6 @@
 use super::super::*;
 use super::local_call;
+use crate::ConnectionState;
 use ash_async_utils::CancellationSource;
 use ash_config::McpCredentialBinding;
 use ash_config::McpServerConfig;
@@ -39,6 +40,120 @@ use std::time::Duration;
 use std::time::Instant;
 
 const WAIT: Duration = Duration::from_secs(10);
+
+#[test]
+fn mcp_session_enablement_isolated_and_restored_from_profile() {
+    let profile = tempfile::tempdir().unwrap();
+    let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let server_id = "user:mcp:catalog";
+    runtime
+        .config
+        .apply(ash_config::ConfigCommandRequest {
+            command_id: CommandId::new("configure-session-mcp").unwrap(),
+            expected_revision: runtime.config.read_snapshot().unwrap().revision,
+            command: UserConfigCommand::UpsertMcpServer {
+                server: McpServerConfig {
+                    id: McpServerId::new(server_id).unwrap(),
+                    display_name: "Catalog fixture".into(),
+                    transport: McpTransportConfig::StreamableHttp {
+                        url: "http://127.0.0.1:1/mcp".into(),
+                    },
+                    credential: McpCredentialBinding::Unauthenticated,
+                    enablement: McpServerEnablement::Disabled,
+                },
+            },
+        })
+        .unwrap();
+    drop(runtime);
+    let open = || {
+        open_app_server(
+            AppServerOptions::new(profile.path())
+                .with_codex_home(profile.path().join("codex"))
+                .without_built_in_skills(),
+            ash_app_server_diff::compute,
+        )
+        .unwrap()
+    };
+    let request_id = std::cell::Cell::new(0);
+    let rpc =
+        |server: &AppServer, connection: &mut ConnectionState, method: &str, params: Value| {
+            let id = request_id.get() + 1;
+            request_id.set(id);
+            let response = local_call(
+                server,
+                connection,
+                json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+            );
+            assert!(response.get("error").is_none(), "{method}: {response}");
+            response["result"].clone()
+        };
+    let initialize = |server: &AppServer| {
+        let mut connection = server.connection();
+        let response = rpc(
+            server,
+            &mut connection,
+            "initialize",
+            json!({"clientInfo":{"name":"mcp-test","version":"1"},"capabilities":{}}),
+        );
+        assert_eq!(
+            response["capabilities"]["contracts"]["sessionMcpServers"]["version"],
+            1
+        );
+        connection
+    };
+    let server = open();
+    let mut connection = initialize(&server);
+    let mut create = |id: &str| {
+        rpc(
+            &server,
+            &mut connection,
+            "session/create",
+            json!({"commandId":id,"title":id,"kind":"code","executionTarget":null}),
+        )["session"]["sessionId"]
+            .clone()
+    };
+    let one = create("mcp-session-one");
+    let two = create("mcp-session-two");
+    let result = rpc(
+        &server,
+        &mut connection,
+        "mcp/session/server/enablement/set",
+        json!({"sessionId":one,"serverId":server_id,"enabled":false}),
+    );
+    assert_eq!(result["disabledServerIds"], json!([server_id]));
+    assert_eq!(
+        rpc(
+            &server,
+            &mut connection,
+            "mcp/session/servers/read",
+            json!({"sessionId":two})
+        )["disabledServerIds"],
+        json!([])
+    );
+    server.close_connection(connection);
+    drop(server);
+
+    let server = open();
+    let mut connection = initialize(&server);
+    assert_eq!(
+        rpc(
+            &server,
+            &mut connection,
+            "mcp/session/servers/read",
+            json!({"sessionId":one})
+        )["disabledServerIds"],
+        json!([server_id])
+    );
+    let result = rpc(
+        &server,
+        &mut connection,
+        "mcp/session/server/enablement/set",
+        json!({"sessionId":one,"serverId":server_id,"enabled":true}),
+    );
+    assert_eq!(result["disabledServerIds"], json!([]));
+    assert_eq!(result["servers"][0]["state"]["status"], "disabled");
+    server.close_connection(connection);
+}
 
 fn schema(name: &str, version: &str) -> Value {
     json!({
@@ -402,6 +517,29 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
                 current_names, expected_names,
                 "invalidated reads must see the installed catalog"
             );
+            let mut restricted =
+                core_api::AgentRuntime::tool_profile(&server.agent_runtime()).unwrap();
+            server
+                .local_environment_tool_ports()
+                .unwrap()
+                .restrict_mcp_servers(
+                    &mut restricted,
+                    &std::collections::BTreeSet::from(["user:mcp:catalog".into()]),
+                );
+            assert!(restricted.allows_tool(&ToolName::new("exec").unwrap()));
+            for tool in capabilities["result"]["tools"].as_array().unwrap() {
+                if tool["sourceChain"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|source| source["serverId"] == "user:mcp:catalog")
+                {
+                    assert!(
+                        !restricted
+                            .allows_tool(&ToolName::new(tool["name"].as_str().unwrap()).unwrap())
+                    );
+                }
+            }
         }
         // A notification must cause a new runtime catalog without any config mutation.
         assert_eq!(config.read_snapshot().unwrap().revision, snapshot.revision);

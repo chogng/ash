@@ -668,6 +668,28 @@ impl ReloadableToolPorts {
         (generation.catalog.clone(), generation.tools.tool_sets())
     }
 
+    /// Freezes the eligible names from one registry generation for discovery and execution.
+    pub(crate) fn restrict_mcp_servers(
+        &self,
+        profile: &mut ash_protocol::ToolProfileSnapshot,
+        disabled: &BTreeSet<String>,
+    ) {
+        let generation = self.generation();
+        let denied: BTreeSet<_> = generation.catalog.iter().filter(|tool| {
+            tool.source_chain.iter().any(|source| matches!(source,
+                ToolSourceProvenance::Mcp { server_id, .. } if disabled.contains(server_id.as_str())))
+        }).map(|tool| tool.name.as_str()).collect();
+        profile.allowed_tools = Some(
+            generation
+                .tools
+                .agent_tool_catalog()
+                .tools
+                .into_iter()
+                .filter(|name| !denied.contains(name.as_str()) && profile.allows_tool(name))
+                .collect(),
+        );
+    }
+
     pub(crate) fn record_reconcile_failure(&self, error: impl Into<String>) {
         *self
             .diagnostic

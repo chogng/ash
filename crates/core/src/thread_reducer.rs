@@ -1530,6 +1530,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                 Some(
                     ash_protocol::TurnModelRouting::Selected
                         | ash_protocol::TurnModelRouting::Reused
+                        | ash_protocol::TurnModelRouting::Upgraded
                 )
             ) && model.is_none()
             {

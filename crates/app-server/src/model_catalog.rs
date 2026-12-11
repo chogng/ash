@@ -150,9 +150,16 @@ pub(crate) trait ModelCatalog: Send + Sync {
     fn select_automatic_model(
         &self,
         _input: &[ash_protocol::UserInput],
+        _continuation: Option<AutomaticModelContinuation<'_>>,
     ) -> Result<Option<ModelRef>, CoreError> {
         Ok(None)
     }
+}
+
+pub(crate) struct AutomaticModelContinuation<'a> {
+    pub model: &'a ModelRef,
+    pub used_tokens: u64,
+    pub effort: Option<ash_protocol::ReasoningEffort>,
 }
 
 pub(crate) struct UnavailableModelCatalog;

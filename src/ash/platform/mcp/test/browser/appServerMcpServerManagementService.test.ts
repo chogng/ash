@@ -70,6 +70,33 @@ test('MCP revision conflicts are localized and invalidate snapshots without retr
 	assert.equal(changes, 1);
 });
 
+test('Session MCP selection uses the negotiated host contract and confirmed effective state', async () => {
+	using notifications = new Emitter<{ method: string; }>();
+	using states = new Emitter<void>();
+	const calls: Array<[string, unknown]> = [];
+	const serverId = 'user:mcp:local';
+	const capabilities: { contracts: Record<string, { version: number; }>; } = { contracts: {} };
+	using service = new AppServerMcpServerManagementService({
+		capabilities, onNotification: notifications.event, onStateChange: states.event,
+		request: async (definition: { method: string; }, params: unknown) => {
+			calls.push([definition.method, params]);
+			return {
+				servers: [{ id: serverId, displayName: 'Local server', state: { status: 'connected' } }],
+				disabledServerIds: definition.method === 'mcp/session/servers/read' ? [] : [serverId],
+			};
+		},
+	} as unknown as AppServerProtocolClient);
+	assert.equal(service.sessionServers, undefined);
+	capabilities.contracts.sessionMcpServers = { version: 1 };
+	const selection = service.sessionServers!;
+	assert.equal((await selection.read('session-a'))[0]?.enabled, true);
+	assert.equal((await selection.setEnabled('session-a', serverId, false))[0]?.enabled, false);
+	assert.deepEqual(calls, [
+		['mcp/session/servers/read', { sessionId: 'session-a' }],
+		['mcp/session/server/enablement/set', { sessionId: 'session-a', serverId, enabled: false }],
+	]);
+});
+
 test('Unsupported and disconnected MCP management rejects every operation without sending RPCs', async () => {
 	using notifications = new Emitter<{ method: string; }>();
 	using states = new Emitter<void>();

@@ -50,7 +50,7 @@ fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
-    .with_thread_pull_requests(store.clone());
+    .with_history_store(store.clone());
     let mut first = server.connection();
     let mut second = server.connection();
     for connection in [&mut first, &mut second] {
@@ -137,7 +137,7 @@ fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
-    .with_thread_pull_requests(reopened);
+    .with_history_store(reopened);
     let mut connection = restarted.connection();
     call(
         &restarted,
@@ -232,7 +232,7 @@ fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() 
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
-    .with_thread_pull_requests(store.clone());
+    .with_history_store(store.clone());
     let mut first = server.connection();
     let mut second = server.connection();
     for connection in [&mut first, &mut second] {
@@ -310,7 +310,7 @@ fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() 
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
-    .with_thread_pull_requests(reopened);
+    .with_history_store(reopened);
     let mut connection = restarted.connection();
     call(
         &restarted,

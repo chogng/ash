@@ -402,6 +402,44 @@ test.describe('File tab label format', () => {
 		}
 	});
 
+	test('Fit tabs keep the close button visible for a long filename', { tag: ['@browser-ui', '@browser-app-server', '@electron-app-server'] }, async ({ target, testWorkspace, workbench }) => {
+		const page = workbench.page;
+		const shortName = 'pinned.md';
+		const longName = `${'LongEditorLabel'.repeat(6)}.md`;
+		const names = [shortName, longName];
+		if (target.kind === 'browser' && target.appServerMode === 'disabled') {
+			await page.evaluate(async filenames => {
+				const root = await navigator.storage.getDirectory();
+				const folder = await root.getDirectoryHandle('fit-tabs', { create: true });
+				for (const name of filenames) await folder.getFileHandle(name, { create: true });
+				Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => folder });
+			}, names);
+			await workbench.quickaccess.runCommand('workbench.action.files.openFolderViaWorkspace');
+		} else {
+			await Promise.all(names.map(name => writeFile(join(testWorkspace.directory, name), '')));
+		}
+		await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
+		await workbench.openExplorer();
+		const group = workbench.editors.groupAt(0);
+		const explorer = page.locator('.ash-explorer');
+		await explorer.getByRole('treeitem', { name: shortName, exact: true }).dblclick();
+		await group.element.getByRole('tab', { name: shortName, exact: true }).press('Alt+Enter');
+		await explorer.getByRole('treeitem', { name: longName, exact: true }).dblclick();
+		await page.setViewportSize({ width: 650, height: 720 });
+		const longItem = group.title.locator('.ash-ordinary-editor-tabs-row .ash-tab').filter({ has: page.getByRole('tab', { name: longName, exact: true }) });
+		await expect.poll(() => longItem.evaluate(element => {
+			const viewport = element.closest('.ash-scrollbar-viewport')!.getBoundingClientRect();
+			const close = element.querySelector('.ash-tab-primary-action button')!.getBoundingClientRect();
+			const label = element.querySelector('.ash-icon-label-text')!;
+			return {
+				fits: element.getBoundingClientRect().width <= Math.min(viewport.width, 400) + 1,
+				truncated: label.scrollWidth > label.clientWidth,
+				closeVisible: close.left >= viewport.left - 1 && close.right <= viewport.right + 1,
+			};
+		})).toEqual({ fits: true, truncated: true, closeVisible: true });
+		await expect(group.title.locator('.ash-sticky-editor-tabs-row').getByRole('tab', { name: shortName, exact: true })).toBeVisible();
+	});
+
 	test('file tabs only add distinguishing paths and preserve them across pinned rows and settings changes', { tag: ['@browser-ui', '@browser-app-server', '@electron-app-server'] }, async ({ target, testWorkspace, workbench }) => {
 		const page = workbench.page;
 		if (target.kind === 'browser' && target.appServerMode === 'disabled') {

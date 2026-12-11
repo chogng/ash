@@ -10,7 +10,7 @@ import type { AppServerProtocolClient } from '../../agentHost/browser/appServerP
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
 import { McpOAuthClientRequiredError } from '../common/mcpServerManagementService.js';
-import type { IMcpServerManagementService, McpServerConfiguration, McpServerConfigurationSnapshot, McpOAuthLoginOptions } from '../common/mcpServerManagementService.js';
+import type { IMcpServerManagementService, ISessionMcpServerManagement, McpServerConfiguration, McpServerConfigurationSnapshot, McpOAuthLoginOptions, SessionMcpServer } from '../common/mcpServerManagementService.js';
 
 /** Converts the existing stable protocol without retaining a second configuration or runtime catalog. */
 export class AppServerMcpServerManagementService extends Disposable implements IMcpServerManagementService {
@@ -76,6 +76,21 @@ export class AppServerMcpServerManagementService extends Disposable implements I
 
 	get isAvailable(): boolean { return this.connection.capabilities?.mcp === true; }
 
+	private readonly sessionManagement: ISessionMcpServerManagement = {
+		read: async sessionId => sessionServers(await appServerRequest(this.connection, 'mcp/session/servers/read', { sessionId })),
+		setEnabled: async (sessionId, serverId, enabled) => {
+			try {
+				return sessionServers(await appServerRequest(this.connection, 'mcp/session/server/enablement/set', { sessionId, serverId, enabled }));
+			} catch (error) {
+				throw explain(error);
+			}
+		},
+	};
+
+	get sessionServers(): ISessionMcpServerManagement | undefined {
+		return this.connection.capabilities?.contracts.sessionMcpServers?.version === 1 ? this.sessionManagement : undefined;
+	}
+
 	async readConfiguration(): Promise<McpServerConfigurationSnapshot> {
 		this.requireAvailable();
 		try {
@@ -139,6 +154,11 @@ export class AppServerMcpServerManagementService extends Disposable implements I
 		catch (error) { throw explain(error); }
 		finally { this.changed.fire(); }
 	}
+}
+
+function sessionServers(snapshot: { readonly servers: readonly Omit<SessionMcpServer, 'enabled'>[]; readonly disabledServerIds: readonly string[]; }): SessionMcpServer[] {
+	const disabled = new Set(snapshot.disabledServerIds);
+	return snapshot.servers.map(({ id, displayName, state }) => ({ id, displayName, state, enabled: state.status !== 'disabled' && !disabled.has(id) }));
 }
 
 function explain(error: unknown): unknown {

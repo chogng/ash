@@ -41,7 +41,7 @@ interface PreviewPathLabel {
 }
 
 export type SessionListPreviewContent =
-	| (ConversationPreview & { readonly kind: 'chatConversation'; readonly timestampSource?: SessionPreviewSource<void>; })
+	| (ConversationPreview & { readonly kind: 'chatConversation'; readonly timestampSource?: SessionPreviewSource<void>; readonly statusLabel?: string; })
 	| (ConversationPreview & { readonly kind: 'codeConversation'; readonly branch?: ISessionGitBranch; })
 	| {
 		readonly kind: 'project';
@@ -133,6 +133,7 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 		switch (preview.kind) {
 			case 'chatConversation':
 			case 'codeConversation': {
+				if (preview.kind === 'chatConversation' && preview.statusLabel) insertDetail(h(document, 'div', preview.statusLabel));
 				if (preview.projectName) insertDetail(detail(preview.projectName, 'project'));
 				if (preview.kind === 'codeConversation') {
 					if (!token.isCancellationRequested) preview.branch?.resolve({ allowHistoryRead: true });

@@ -2290,6 +2290,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         thread: &ThreadView,
         selection: TurnModelSelection,
         input: &[UserInput],
+        mode: ash_protocol::TaskExecution,
+        effort: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<
         (
             Option<ash_protocol::ModelRef>,
@@ -2303,27 +2305,59 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             TurnModelSelection::Explicit(model) => return Ok((Some(model), None)),
             TurnModelSelection::Current => None,
             TurnModelSelection::Auto => {
-                match thread
+                let coding_turns = thread
                     .turns
                     .iter()
-                    .find(|turn| turn.kind == ash_protocol::TurnKind::Coding)
+                    .filter(|turn| turn.kind == ash_protocol::TurnKind::Coding);
+                if let Some(model) = coding_turns.clone().rev().find_map(|turn| {
+                    matches!(
+                        turn.model_routing,
+                        Some(
+                            TurnModelRouting::Selected
+                                | TurnModelRouting::Reused
+                                | TurnModelRouting::Upgraded
+                        )
+                    )
+                    .then_some(turn.model.as_ref())
+                    .flatten()
+                }) {
+                    let used_tokens = coding_turns
+                        .clone()
+                        .rev()
+                        .find_map(|turn| turn.context_usage.as_ref())
+                        .map_or(0, |usage| usage.used_tokens);
+                    let effort = effort.or_else(|| {
+                        matches!(
+                            mode,
+                            ash_protocol::TaskExecution::Debug | ash_protocol::TaskExecution::Swarm
+                        )
+                        .then_some(ash_protocol::ReasoningEffort::High)
+                    });
+                    let next = self
+                        .model_catalog
+                        .select_automatic_model(
+                            input,
+                            Some(crate::model_catalog::AutomaticModelContinuation {
+                                model,
+                                used_tokens,
+                                effort,
+                            }),
+                        )
+                        .map_err(core_error)?;
+                    return match next {
+                        Some(next) if next != *model => {
+                            Ok((Some(next), Some(TurnModelRouting::Upgraded)))
+                        }
+                        _ => Ok((Some(model.clone()), Some(TurnModelRouting::Reused))),
+                    };
+                }
+                if coding_turns.count() == 0
+                    && let Some(model) = self
+                        .model_catalog
+                        .select_automatic_model(input, None)
+                        .map_err(core_error)?
                 {
-                    Some(first) => {
-                        if let Some(model) = first.model.as_ref()
-                            && first.model_routing.is_some()
-                        {
-                            return Ok((Some(model.clone()), Some(TurnModelRouting::Reused)));
-                        }
-                    }
-                    None => {
-                        if let Some(model) = self
-                            .model_catalog
-                            .select_automatic_model(input)
-                            .map_err(core_error)?
-                        {
-                            return Ok((Some(model), Some(TurnModelRouting::Selected)));
-                        }
-                    }
+                    return Ok((Some(model), Some(TurnModelRouting::Selected)));
                 }
                 Some(TurnModelRouting::Fallback)
             }
@@ -2465,8 +2499,13 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             return Err(RpcError::new(-32125, AppServerErrorName::FeatureDisabled));
         }
         self.context.refresh_analytics()?;
-        let (model, model_routing) =
-            self.resolve_turn_model(&thread_before, model_selection, &input)?;
+        let (model, model_routing) = self.resolve_turn_model(
+            &thread_before,
+            model_selection,
+            &input,
+            mode,
+            reasoning_effort,
+        )?;
         let base = thread_before
             .agent_configuration()
             .and_then(|agent| agent.base_instructions.clone())
