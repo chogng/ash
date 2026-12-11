@@ -191,7 +191,7 @@ import { ISessionProviderScopeService } from '../../../workbench/contrib/session
 import { ISCMService } from '../../../workbench/contrib/scm/common/scm.js';
 import { SCMService } from '../../../workbench/contrib/scm/common/scmService.js';
 import { QuickChatService } from '../../../workbench/contrib/chat/browser/widgetHosts/chatQuick.js';
-import { SideChatSlashCommandContribution } from '../../../workbench/contrib/chat/browser/sideChatSlashCommand.js';
+import { BtwSlashCommandContribution } from '../../../workbench/contrib/chat/browser/btwSlashCommand.js';
 import { IExtensionService } from '../../../workbench/services/extensions/common/extensionService.js';
 import { registerTestExtensionService } from '../../../workbench/test/common/testExtensionServices.js';
 
@@ -4481,7 +4481,7 @@ for (const locale of ['en', 'zh-CN']) test(`Chat accessibility help follows Code
 		codeHelp.dispose();
 		assert.equal(document.activeElement, codeInput);
 		using inputOwner = new DisposableStore();
-		using sideChat = fixture.services.createInstance(SideChatSlashCommandContribution);
+		using sideChat = fixture.services.createInstance(BtwSlashCommandContribution);
 		using input = fixture.services.createInstance(ReplyChatInputFactory).createSessionInput(document.body, fixture.delegate, fixture.model, inputOwner);
 		input.render(fixture.model.inputState);
 		input.focus();

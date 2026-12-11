@@ -13,6 +13,7 @@ import { LocalChatSessionUri } from '../common/model/chatUri.js';
 import { IChatSideChatService, type IChatSideChatOrigin, type IChatSideChatProvider, type IChatSideChatRequestOptions, type IChatSideChatSelection } from '../common/chatSideChatService.js';
 import { isCodeWorkflowSlashCommand } from '../common/slashCommands.js';
 import { IChatWidgetService, type IChatWidget } from './chat.js';
+import { formatChatSelectionQuote } from './chatSideChat.js';
 
 /** Uses the host's existing domain and navigation services in IDE and Agents windows. */
 export class ChatSideChatProvider extends Disposable implements IChatSideChatProvider {
@@ -51,14 +52,42 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		return !!widget?.visible && !widget.model?.inputState.aiDisabled && !widget.isTranscriptProgressActive && !!widget.model?.thread?.turns.length && !!widget.sessionId && this.threads.canCreateSideChat(widget.sessionId);
 	}
 
-	async askInSideChat(resource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void> {
+	private captureSource(resource: URI) {
 		const source = LocalChatSessionUri.parse(resource);
 		const widget = this.widget(resource);
 		const model = widget?.model;
-		if (!source || !widget || !model || !this.canAskInSideChat(resource) || !query.trim()) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
+		if (!source || !widget || !model || !this.canAskInSideChat(resource)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
 		const generation = model.composerGeneration;
+		const isCurrent = () => !this.isDisposed && widget.visible && model.composerGeneration === generation
+			&& widget.sessionId === source.sessionId && widget.threadId === source.threadId;
+		return { source, widget, model, isCurrent };
+	}
+
+	async openSideChatWithSelection(resource: URI, sourceTurnId: string, selection: IChatSideChatSelection): Promise<void> {
+		const text = selection.text.trim();
+		if (!text) return;
+		const { source, isCurrent } = this.captureSource(resource);
+		const revision = this.navigation.revision;
+		const branch = await this.threads.createSideChat({
+			...source, sourceTurnId, commandId: createUuid(),
+			title: localize('chat.btw.draftTitle', 'Side Chat'),
+		});
+		if (!isCurrent() || revision !== this.navigation.revision) throw canceled();
+		await this.openBranch(branch);
+		// Opening may be superseded while the host prepares a slot. The quote belongs only to this branch's live draft.
+		const active = this.navigation.getActiveConversation();
+		const target = this.widget(LocalChatSessionUri.forSession(branch.sessionId, branch.threadId));
+		if (this.isDisposed || !target?.visible || target.model?.inputState.aiDisabled || target.model?.inputState.draft?.readOnly) throw canceled();
+		if (active ? active.sessionId !== branch.sessionId || active.threadId !== branch.threadId : this.widgets.lastFocusedWidget !== target) throw canceled();
+		target.input.appendToDraft(formatChatSelectionQuote(text));
+		target.focusInput();
+	}
+
+	async askInSideChat(resource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void> {
+		const { source, widget, model, isCurrent } = this.captureSource(resource);
+		if (!query.trim()) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
 		const current = (): void => {
-			if (this.isDisposed || options?.token?.isCancellationRequested || options?.signal?.aborted || !widget.visible || model.composerGeneration !== generation || widget.sessionId !== source.sessionId || widget.threadId !== source.threadId) throw canceled();
+			if (!isCurrent() || options?.token?.isCancellationRequested || options?.signal?.aborted) throw canceled();
 		};
 		const state = model.inputState;
 		const sourceTurnId = options?.sourceTurnId ?? model.thread!.turns.at(-1)!.turnId;
@@ -80,6 +109,10 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 			...(!isTaskSlashCommand(input.text) && model.commandInterpretation && { commandInterpretation: model.commandInterpretation }),
 		});
 		current();
+		await this.openBranch(branch);
+	}
+
+	private async openBranch(branch: { readonly sessionId: string; readonly threadId: string; }): Promise<void> {
 		if (this.navigation.openSideConversation) {
 			await this.navigation.openSideConversation(branch.sessionId, branch.threadId);
 		} else {

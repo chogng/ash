@@ -1,0 +1,26 @@
+.ash-chat-response-selection-toolbar {
+	position: absolute;
+	z-index: 5;
+	box-sizing: border-box;
+	inline-size: max-content;
+	max-inline-size: calc(100% - 2 * var(--ash-spacing-size80));
+	overflow-x: auto;
+	padding: var(--ash-spacing-size20);
+	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: var(--ash-menu-background);
+	color: var(--ash-foreground);
+	box-shadow: 0 4px 16px var(--ash-widget-shadow);
+	user-select: none;
+}
+
+.ash-chat-response-selection-toolbar
+	:where(.ash-action-view-item + .ash-action-view-item) {
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-widget-border);
+}
+
+:is(.hc-black, .hc-light) .ash-chat-response-selection-toolbar {
+	border-color: var(--ash-contrastBorder);
+	box-shadow: none;
+}

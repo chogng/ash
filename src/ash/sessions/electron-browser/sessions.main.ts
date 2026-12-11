@@ -22,6 +22,7 @@ import { FileUserDataProvider } from '../../platform/userData/common/fileUserDat
 import { AppServerProtocolClient } from '../../platform/agentHost/browser/appServerProtocolClient.js';
 import { AppServerTextDocumentHost } from '../../workbench/services/textfile/browser/appServerTextDocumentHost.js';
 import { IChatEditingService } from '../../workbench/contrib/chat/common/editing/chatEditingService.js';
+import { BtwSlashCommandContribution } from '../../workbench/contrib/chat/browser/btwSlashCommand.js';
 import { FileDialogService } from '../../workbench/services/dialogs/electron-browser/fileDialogService.js';
 import { OpenAgentsWindowSystemWideKeybindingTip } from '../contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTip.js';
 import { installBaseUiStyles } from '../../base/browser/ui/styles.js';
@@ -328,7 +329,7 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 					'sessions.projectMaterialFiles',
 					'sessions.chat.copyActionRendering',
 					'chat.queuePickerRendering',
-					'workbench.contrib.sideChatSlashCommand',
+					BtwSlashCommandContribution.ID,
 					'workbench.contrib.chatSideChat',
 					'workbench.contrib.chatInputSessionLinks',
 					'workbench.contrib.policyTelemetry',

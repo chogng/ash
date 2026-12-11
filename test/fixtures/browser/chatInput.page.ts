@@ -11,7 +11,7 @@ import { IAgentVoiceService } from '../../../src/ash/platform/agentHost/common/a
 import type { AgentVoiceSessionState, ChatContentPart } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID } from '../../../src/ash/workbench/contrib/agentsVoice/common/agentsVoice.js';
 import '../../../src/ash/workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
-import { SideChatSlashCommandContribution } from '../../../src/ash/workbench/contrib/chat/browser/sideChatSlashCommand.js';
+import { BtwSlashCommandContribution } from '../../../src/ash/workbench/contrib/chat/browser/btwSlashCommand.js';
 import { IChatSlashCommandService, ChatSlashCommandService } from '../../../src/ash/workbench/contrib/chat/common/participants/chatSlashCommands.js';
 import { IChatSideChatService, ChatSideChatService } from '../../../src/ash/workbench/contrib/chat/common/chatSideChatService.js';
 import { getSingletonServiceDescriptors } from '../../../src/ash/platform/instantiation/common/extensions.js';
@@ -319,6 +319,7 @@ resources.add(services.createInstance(ChatQueuePickerRendering));
 if (new URLSearchParams(location.search).has('sideChat')) {
 	resources.add(services.get(IChatSideChatService).registerProvider({
 		canAskInSideChat: () => true,
+		openSideChatWithSelection: async () => { throw new Error('Unexpected Side Chat draft in the input fixture'); },
 		askInSideChat: async (resource, query, selection, options) => {
 			queueEvents.push({ kind: 'sideChat', query });
 			if (selection) {
@@ -331,7 +332,7 @@ if (new URLSearchParams(location.search).has('sideChat')) {
 		observeSideChatOrigin: () => constObservable(undefined),
 		revealSideChatSource: async () => { },
 	}));
-	resources.add(services.createInstance(SideChatSlashCommandContribution));
+	resources.add(services.createInstance(BtwSlashCommandContribution));
 }
 
 

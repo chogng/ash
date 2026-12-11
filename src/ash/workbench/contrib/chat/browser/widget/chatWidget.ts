@@ -37,6 +37,7 @@ import type { ChatStreamingResponseUpdate, ChatTurnErrorAction } from '../../com
 import { ChatListWidget } from './chatListWidget.js';
 import { LocalChatSessionUri } from '../../common/model/chatUri.js';
 import { IChatSideChatService } from '../../common/chatSideChatService.js';
+import { formatChatSelectionQuote } from '../chatSideChat.js';
 import { ChatFindWidget, type IChatFindHost } from './chatFind/chatFindWidget.js';
 import type { ChatInputState } from './input/chatInput.js';
 import { chatResponseFollowups } from '../../common/model/chatFollowup.js';
@@ -44,6 +45,7 @@ import type { ModelReasoningEffort } from '../../../../services/chat/common/mode
 import type { IChatListItem } from '../../common/model/chatViewModel.js';
 import { resolveChatContextAttachment, type ResolvedChatContext } from '../../../../services/chat/common/chatContextService.js';
 import { addDisposableListener, getActiveWindow, h } from '../../../../../base/browser/dom.js';
+import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { RestoreAgentSessionActionId } from '../agentSessions/agentSessionsActions.js';
 import { ChatReadOnlyBanner } from './chatReadOnlyBanner.js';
 import { SessionBackgroundShellsControl } from '../sessionBackgroundShellsControl.js';
@@ -305,8 +307,9 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 				const generation = model.composerGeneration;
 				return () => {
 					if (generation !== model.composerGeneration || !this.canAddSelectionToChat()) return;
-					this.appendToDraft(text);
+					this.appendToDraft(formatChatSelectionQuote(text));
 					this.focusInput();
+					status(localize('chat.selection.quoted', 'Quoted selection added to the draft.'));
 				};
 			},
 			prepareSideChat: (turnId: string) => {

@@ -8,8 +8,8 @@ import { IChatWidgetService } from './chat.js';
 import { captureSideChatSelection } from './chatSideChat.js';
 
 /** The slash command and the send menu submit through the same registered handler. */
-export class SideChatSlashCommandContribution extends Disposable {
-	static readonly ID = 'workbench.contrib.sideChatSlashCommand';
+export class BtwSlashCommandContribution extends Disposable {
+	static readonly ID = 'workbench.contrib.btwSlashCommand';
 
 	constructor(
 		@IChatSlashCommandService commands: IChatSlashCommandService,

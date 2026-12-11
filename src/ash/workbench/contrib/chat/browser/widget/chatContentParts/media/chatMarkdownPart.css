@@ -473,6 +473,7 @@
 }
 .ash-chat-citation {
 	display: inline-block;
+	user-select: none;
 	vertical-align: middle;
 	max-inline-size: 100%;
 	margin-inline: var(--ash-spacing-size20);

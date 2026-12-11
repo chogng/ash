@@ -24,6 +24,8 @@ export interface IChatSideChatRequestOptions {
 
 export interface IChatSideChatProvider {
 	canAskInSideChat(sessionResource: URI): boolean;
+	/** Opens a branch from the selected turn and puts the selection in its unsent draft. */
+	openSideChatWithSelection(sessionResource: URI, sourceTurnId: string, selection: IChatSideChatSelection): Promise<void>;
 	askInSideChat(sessionResource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void>;
 	observeSideChatOrigin(sessionResource: URI): IObservable<IChatSideChatOrigin | undefined>;
 	revealSideChatSource(sessionResource: URI): Promise<void>;
@@ -48,10 +50,18 @@ export class ChatSideChatService extends Disposable implements IChatSideChatServ
 
 	canAskInSideChat(resource: URI): boolean { return this.providers.get().some(provider => provider.canAskInSideChat(resource)); }
 
+	async openSideChatWithSelection(resource: URI, sourceTurnId: string, selection: IChatSideChatSelection): Promise<void> {
+		await this.getProvider(resource).openSideChatWithSelection(resource, sourceTurnId, selection);
+	}
+
 	async askInSideChat(resource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void> {
+		await this.getProvider(resource).askInSideChat(resource, query, selection, options);
+	}
+
+	private getProvider(resource: URI): IChatSideChatProvider {
 		const provider = this.providers.get().find(provider => provider.canAskInSideChat(resource));
 		if (!provider) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
-		await provider.askInSideChat(resource, query, selection, options);
+		return provider;
 	}
 
 	observeSideChatOrigin(resource: URI): IObservable<IChatSideChatOrigin | undefined> {

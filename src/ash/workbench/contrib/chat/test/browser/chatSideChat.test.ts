@@ -13,7 +13,7 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { IChatWidgetService, type IChatWidget } from '../../browser/chat.js';
 import { captureSideChatSelection } from '../../browser/chatSideChat.js';
 import { ChatSideChatProvider } from '../../browser/chatSideChatProvider.js';
-import { SideChatSlashCommandContribution } from '../../browser/sideChatSlashCommand.js';
+import { BtwSlashCommandContribution } from '../../browser/btwSlashCommand.js';
 import { IChatSideChatService, ChatSideChatService, type IChatSideChatOrigin, type IChatSideChatProvider } from '../../common/chatSideChatService.js';
 import { IChatSlashCommandService, ChatSlashCommandService } from '../../common/participants/chatSlashCommands.js';
 import { LocalChatSessionUri } from '../../common/model/chatUri.js';
@@ -23,7 +23,7 @@ function fixture(openToSide = false, commandInterpretation?: 'literal', defaultT
 	const services = lifetime.add(new InstantiationService());
 	const changed = lifetime.add(new Emitter<void>());
 	const domNode = browserEnvironment.window.document.createElement('div');
-	domNode.innerHTML = '<div class="ash-chat-transcript-viewport"><div class="ash-chat-list-widget"><p>Source selection</p></div></div><div class="outside">Unrelated editor</div>';
+	domNode.innerHTML = '<div class="ash-chat-transcript-viewport"><div class="ash-chat-transcript-content ash-chat-transcript"><p>Source selection</p></div><div class="toolbar">Selection toolbar</div></div><div class="outside">Unrelated editor</div>';
 	browserEnvironment.window.document.body.append(domNode);
 	const state = { isAutomaticModel: false, selectedModel: { provider: 'test', model: 'model' }, selectedReasoningEffort: 'high', approvalMode: 'manual' };
 	const model = { commandInterpretation, composerGeneration: 1, onDidChange: changed.event, sessionId: 'session', threadId: 'source', thread: { origin: { type: 'root' }, turns: [{ turnId: 'turn-source', status: 'running' }] }, inputState: state, items: [] };
@@ -35,18 +35,21 @@ function fixture(openToSide = false, commandInterpretation?: 'literal', defaultT
 	services.registerInstance(IChatWidgetService, { getAllWidgets: () => widgets, onDidChangeWidgets: changed.event } as unknown as IChatWidgetService);
 	const chat = { readThread: async () => ({ thread: { sequence: 4 } }), startTurn: async (options: unknown) => { calls.start.push(options); } };
 	services.registerInstance(IChatService, chat as unknown as IChatService);
-	services.registerInstance(IChatSessionNavigationService, {
+	const navigation = {
+		revision: 0,
+		getActiveConversation: () => ({ sessionId: 'session', threadId: String((calls.navigate.at(-1) as string[] | undefined)?.at(-1) ?? 'source') }),
 		getConversations: () => [{ sessionId: 'session', threadId: 'source', title: 'Source title' }],
 		openConversation: async (...args: unknown[]) => { calls.navigate.push(args); },
 		openSideConversation: openToSide ? async (...args: unknown[]) => { calls.navigate.push(['side', ...args]); } : undefined,
-	} as unknown as IChatSessionNavigationService);
+	};
+	services.registerInstance(IChatSessionNavigationService, navigation as unknown as IChatSessionNavigationService);
 	const sideChats = lifetime.add(new ChatSideChatService());
 	const commands = lifetime.add(new ChatSlashCommandService());
 	services.registerInstance(IChatSideChatService, sideChats);
 	services.registerInstance(IChatSlashCommandService, commands);
 	const provider = lifetime.add(services.createInstance(ChatSideChatProvider));
-	lifetime.add(services.createInstance(SideChatSlashCommandContribution));
-	return { commands, sideChats, provider, chat, widget, widgets, model, state, changed, threads, calls, resource: LocalChatSessionUri.forSession('session', 'source'), [Symbol.dispose]: () => { lifetime.dispose(); domNode.remove(); } };
+	lifetime.add(services.createInstance(BtwSlashCommandContribution));
+	return { commands, sideChats, provider, chat, widget, widgets, model, state, changed, threads, navigation, calls, resource: LocalChatSessionUri.forSession('session', 'source'), [Symbol.dispose]: () => { lifetime.dispose(); domNode.remove(); } };
 }
 
 for (const name of ['side', 'btw']) test(`/${name} submits to the captured source with its model and attachments`, async () => {
@@ -143,6 +146,43 @@ test('Side Chat uses the host’s side slot when available', async () => {
 	assert.deepEqual(f.calls.navigate, [['side', 'session', 'side']]);
 });
 
+for (const openToSide of [true, false]) {
+	test(`adding a selection opens a Side Chat draft through the ${openToSide ? 'side slot' : 'Chat view'} without sending`, async () => {
+		using f = fixture(openToSide);
+		const sourceDrafts: string[] = [];
+		const sideDrafts: string[] = [];
+		let focused = false;
+		Object.assign(f.widget, { input: { appendToDraft: (text: string) => sourceDrafts.push(text) } });
+		f.widgets.push({
+			...f.widget,
+			threadId: 'side',
+			input: { ...f.widget.input, appendToDraft: text => { sideDrafts.push(text); } },
+			focusInput: () => { focused = true; },
+		});
+		await f.sideChats.openSideChatWithSelection(f.resource, 'selected-turn', { text: 'First paragraph.\n\nSecond paragraph.' });
+		const [{ commandId, ...branch }] = f.calls.create as Record<string, unknown>[];
+		assert.equal(typeof commandId, 'string');
+		assert.deepEqual(branch, { sessionId: 'session', threadId: 'source', sourceTurnId: 'selected-turn', title: 'Side Chat' });
+		assert.deepEqual(f.calls.navigate, [openToSide ? ['side', 'session', 'side'] : ['session', 'side']]);
+		assert.deepEqual(f.calls.start, []);
+		assert.deepEqual(sourceDrafts, []);
+		assert.deepEqual(sideDrafts, ['> First paragraph.\n>\n> Second paragraph.\n\n']);
+		assert.equal(focused, true);
+	});
+}
+
+test('adding a selection does not move focus or insert into another draft after navigation is superseded', async () => {
+	using f = fixture(true);
+	const created = new DeferredPromise<{ sessionId: string; threadId: string; }>();
+	f.threads.createSideChat = async () => created.p;
+	const operation = f.sideChats.openSideChatWithSelection(f.resource, 'selected-turn', { text: 'Captured selection' });
+	f.navigation.revision++;
+	created.complete({ sessionId: 'session', threadId: 'side' });
+	await assert.rejects(operation, /Cancel/i);
+	assert.deepEqual(f.calls.navigate, []);
+	assert.deepEqual(f.calls.start, []);
+});
+
 test('Side Chat rejects stale source lifetimes after branch creation without submitting or navigating elsewhere', async () => {
 	using f = fixture();
 	const created = new DeferredPromise<{ sessionId: string; threadId: string; }>();
@@ -237,8 +277,11 @@ test('Side Chat selection accepts only text owned by its transcript, including C
 	range.selectNodeContents(f.widget.domNode.querySelector('p')!);
 	selection.removeAllRanges(); selection.addRange(range);
 	assert.deepEqual(captureSideChatSelection(f.widget), { text: 'Source selection' });
-	f.widget.domNode.querySelector('p')!.parentElement!.className = 'ash-native-chat-list-widget';
+	f.widget.domNode.querySelector('p')!.parentElement!.classList.replace('ash-chat-transcript', 'ash-native-chat-transcript');
 	assert.deepEqual(captureSideChatSelection(f.widget), { text: 'Source selection' });
+	range.selectNodeContents(f.widget.domNode.querySelector('.toolbar')!);
+	selection.removeAllRanges(); selection.addRange(range);
+	assert.equal(captureSideChatSelection(f.widget), undefined);
 	range.selectNodeContents(f.widget.domNode.querySelector('.outside')!);
 	selection.removeAllRanges(); selection.addRange(range);
 	assert.equal(captureSideChatSelection(f.widget), undefined);
@@ -249,7 +292,7 @@ test('Side Chat provider disposal invalidates observed origins and retires the s
 	using service = new ChatSideChatService();
 	using commands = new ChatSlashCommandService();
 	const origin = observableValue<IChatSideChatOrigin | undefined>('origin', { sourceSessionResource: URI.parse('test:source'), sourceTurnId: 'turn', sourceTitle: undefined });
-	const provider: IChatSideChatProvider = { canAskInSideChat: () => true, askInSideChat: async () => { }, observeSideChatOrigin: () => origin, revealSideChatSource: async () => { } };
+	const provider: IChatSideChatProvider = { canAskInSideChat: () => true, openSideChatWithSelection: async () => { }, askInSideChat: async () => { }, observeSideChatOrigin: () => origin, revealSideChatSource: async () => { } };
 	const registration = service.registerProvider(provider);
 	assert.throws(() => service.registerProvider(provider), /already registered/);
 	const observed: boolean[] = [];

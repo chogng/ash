@@ -197,6 +197,7 @@ export const lxiconsLibrary = {
 	kebabVertical: registerLxicon("kebab-vertical", 0xe097),
 	keyboardTab: registerLxicon("keyboard-tab", 0xe098),
 	languageServer: registerLxicon("language-server", 0xe13c),
+	layers: registerLxicon("layers", 0xe1a3),
 	layout: registerLxicon("layout", 0xe0a3),
 	layoutGrid: registerLxicon("layout-grid", 0xe13e),
 	layoutPanel: registerLxicon("layout-panel", 0xe152),

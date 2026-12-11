@@ -989,6 +989,60 @@ suite('chatRenderer browser component', () => {
 		...Array.from({ length: 12 }, (_, index): IChatListItem => ({ id: `reading-${index}`, type: 'agentMessage', text: `Section ${index}.\n\n` + Array.from({ length: 4 }, (_, line) => `Paragraph ${index}.${line}.`).join('\n\n'), transient: false })),
 	];
 
+	for (const mode of ['Chat', 'Code']) {
+		test(`${mode} reply selection quotes the text in the unsent draft`, async () => {
+			const { page } = browserTests;
+			await page.goto('/chatTranscript.html?richInput&locale=zh-CN' + (mode === 'Code' ? '&sessions' : ''));
+			await page.evaluate(cowork => window.ashChatTranscriptIntegration.showCopiedMessage('第一段引用。\n\n第二段引用。', cowork), mode === 'Chat');
+			const input = page.locator('.ash-chat-input-editor .stanza-editor-input:visible');
+			await input.focus();
+			await page.keyboard.insertText('现有草稿');
+			const reply = page.locator('[data-item-id="copy-response"] .ash-chat-markdown-part');
+			const lines = await reply.locator('p').evaluateAll(paragraphs => paragraphs.map(paragraph => {
+				const range = document.createRange();
+				range.selectNodeContents(paragraph);
+				const bounds = range.getBoundingClientRect();
+				return { left: bounds.left, right: bounds.right, y: bounds.top + bounds.height / 2 };
+			}));
+			assert.equal(lines.length, 2);
+			const [first, last] = lines;
+			const toolbar = page.getByRole('toolbar', { name: '选区操作', exact: true });
+			const drag = async () => {
+				await page.mouse.move(first!.left, first!.y);
+				await page.mouse.down();
+				await page.mouse.move(last!.right + 1, last!.y, { steps: 8 });
+				await expect(toolbar).toBeHidden();
+				await page.mouse.up();
+				await expect(toolbar).toBeVisible();
+				await expect(toolbar.locator('.ash-icon')).toHaveCount(0);
+			};
+			await drag();
+			await page.keyboard.press('Escape');
+			await expect(toolbar).toBeHidden();
+			assert.equal(await page.evaluate(() => document.getSelection()!.toString()), '第一段引用。\n\n第二段引用。');
+			await reply.locator('p').last().click();
+			await drag();
+			const add = toolbar.getByRole('button', { name: '添加到对话', exact: true });
+			if (mode === 'Chat') {
+				await add.click();
+			} else {
+				await add.focus();
+				assert.equal(await page.evaluate(() => window.ashChatTranscriptIntegration.openAccessibleView(true)), true);
+				const help = page.getByRole('dialog').getByRole('textbox');
+				await expect(help).toHaveValue(/选区操作/u);
+				await help.press('Escape');
+				await expect(reply.locator('xpath=..')).toBeFocused();
+				await reply.locator('p').last().click();
+				await drag();
+				await add.press('Enter');
+			}
+			await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.chatDraft())).toBe('现有草稿\n\n> 第一段引用。\n>\n> 第二段引用。\n\n');
+			await expect(input).toBeFocused();
+			await expect(toolbar).toBeHidden();
+			assert.deepEqual(await page.evaluate(() => window.ashChatTranscriptIntegration.chatMessages()), []);
+		});
+	}
+
 	test('Skill loads stay in the activity and appear once in the completed reply toolbar', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html');

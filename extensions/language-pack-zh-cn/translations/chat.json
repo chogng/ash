@@ -76,6 +76,7 @@
     "chat.btw.selectionQuestion": "输入关于选中文本的问题",
     "chat.btw.selectionHelp": "选中已完成回复或推理摘要中的文本后，按 Shift+F10 并选择「在旁支对话中提问」，即可从原轮次询问这段文本。",
     "chat.btw.title": "旁支问题：{0}",
+    "chat.btw.draftTitle": "侧边对话",
     "chat.btw.backTitle": "返回 {0}",
     "chat.btw.back": "返回原对话",
     "chat.btw.help": "输入 /side 和问题，或在“更多发送选项”中选择“在旁支对话中提问”，即可从当前轮次开始独立对话。原任务会继续运行。旁支问题及其回答保留在分支中。“返回原对话”会回到来源轮次。旁支对话使用当前模型、模式和附件。",

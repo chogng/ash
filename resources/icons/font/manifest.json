@@ -414,7 +414,8 @@
     "layout-sidebar-left-dock": "E19E",
     "telescope": "E1A0",
     "new-session-filled": "E1A1",
-    "new-session": "E1A2"
+    "new-session": "E1A2",
+    "layers": "E1A3"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -610,6 +611,7 @@
     "kebab-vertical": "3406c85d1c928683ae6f4140cc891fb24ae9e12cd959f67098b5efee5efdfd4f",
     "keyboard-tab": "de33482d3f27e9f5ee44da3afbc6d375ad2b0039170f10303046bed224f93b6f",
     "language-server": "93e7940f2a542062b411e96470ec3355f684a034ebf530804ffa42ac55a3a9dd",
+    "layers": "209feb6e734fe308b341f90a2b88050a761cb72838bf945b158dbbed9baa5928",
     "layout-grid": "db667b6387f02f69112ffff25cd03485fe9f78b146b6e6f95ac00213f668990a",
     "layout-panel-off": "fca5c87c7fa90597a016838200ac41f9a78b35f481b7896c3b37b64b07e06627",
     "layout-panel": "02b9448297364a6960376d5891379c78b8d961a65fc8ab38c92c3a91dc25af1e",

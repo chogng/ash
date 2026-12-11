@@ -967,6 +967,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "layers",
+      "file": "layers.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "layout",
       "file": "layout.svg",
       "rendering": "symbolic"

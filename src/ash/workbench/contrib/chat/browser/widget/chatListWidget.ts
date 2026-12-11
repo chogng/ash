@@ -60,6 +60,8 @@ import { CopyItemActionId } from '../actions/chatCopyActions.js';
 import { computeRevealScrollTop } from './chatFind/chatFindWidget.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { ChatVirtualRows } from './chatVirtualRows.js';
+import { chatSelectionInputSelector, chatTextInputSelector, getSelectedMarkdown, getTranscriptSelection } from '../responseSelectionResolver.js';
+import { ResponseSelectionSideChatController } from '../responseSelectionSideChatController.js';
 import type { ChatToolDisclosureState } from './chatContentParts/toolInvocationParts/chatToolProgressPart.js';
 
 interface ChatListWidgetOptions {
@@ -90,8 +92,6 @@ interface ChatListWidgetOptions {
 	readonly imageResourceLoader?: (resource: URI) => Promise<Blob>;
 }
 
-const textInputSelector = 'textarea, [role="textbox"], [contenteditable="true"]';
-const clipboardInputSelector = `input, ${textInputSelector}, .stanza-editor`;
 const focusableSelector = 'button, a, summary, textarea, audio, [role="textbox"], [tabindex="0"], [contenteditable="true"]';
 const viewportMargin = 600;
 const virtualOverscan = 1000;
@@ -176,6 +176,7 @@ export class ChatListWidget extends DomWidget {
 	private selectionStart: string | undefined;
 	private readonly refreshSelection = this._register(new RunOnceScheduler(() => this.refreshVirtualWindow(), 0));
 	private readonly selectionMenu = this._register(new MutableDisposable<IDisposable>());
+	private readonly responseSelection: ResponseSelectionSideChatController | undefined;
 
 	public get element(): HTMLElement { return this.domNode; }
 
@@ -346,6 +347,15 @@ export class ChatListWidget extends DomWidget {
 		this.transcript.setAttribute('aria-label', this.accessibilityProvider.getWidgetAriaLabel());
 		this.transcript.setAttribute('aria-live', 'polite');
 		this.transcript.setAttribute('aria-busy', 'false');
+		if (options.prepareAddSelectionToChat || options.prepareSideChat) {
+			const controller = this.responseSelection = this._register(instantiationService.createInstance(
+				ResponseSelectionSideChatController, this.element, this.scrollable.scrollableElement, this.transcript,
+				(node: Node) => this.getRenderedItem(node),
+				(text: string, turnId: string | undefined) => this.createSelectionActionContext(text, '', turnId),
+			));
+			this._register(this.scrollable.onDidScroll(() => controller.refresh()));
+			this._register(this.onDidChangeFindableContent(() => controller.refresh()));
+		}
 		const virtualizeHistoryFrom = options.virtualizeHistoryFrom;
 		if (virtualizeHistoryFrom) {
 			const Resize = this.transcript.ownerDocument.defaultView?.ResizeObserver;
@@ -419,8 +429,8 @@ export class ChatListWidget extends DomWidget {
 		this._register(addDisposableListener(this.transcript, 'copy', event => {
 			if (event.defaultPrevented || !this.visible || !event.clipboardData) { return; }
 			// Input and code editors own their clipboard formats and selection semantics.
-			if (isElement(event.target) && event.target.closest(clipboardInputSelector)) { return; }
-			const selection = this.getTranscriptSelection();
+			if (isElement(event.target) && event.target.closest(chatSelectionInputSelector)) { return; }
+			const selection = getTranscriptSelection(this.transcript);
 			if (!selection) { return; }
 			const { html, changed } = this.getSelectionHtml(selection);
 			if (!changed) { return; }
@@ -472,7 +482,10 @@ export class ChatListWidget extends DomWidget {
 			type: AccessibleViewType.Help, priority: 100, name: `chatTranscript-${AccessibleViewType.Help}-${accessibilityId}`,
 			getProvider: () => {
 				const active = this.element.ownerDocument.activeElement as HTMLElement | null;
-				if (!active || (!this.transcript.contains(active) && active !== this.stickyPrompt.domNode && !this.promptTimeline?.contains(active))) return undefined;
+				if (!active) return undefined;
+				const selectionSource = this.responseSelection?.getSourceElement(active);
+				if (!selectionSource && !this.transcript.contains(active) && active !== this.stickyPrompt.domNode
+					&& !this.promptTimeline?.contains(active)) return undefined;
 				const provider = new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type: AccessibleViewType.Help }, () => {
 					const code = this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key) === 'code';
 					const sessions = this.contextKeys.getValue(IsSessionsWindowContext.key);
@@ -494,7 +507,10 @@ export class ChatListWidget extends DomWidget {
 						...(this.options.getTurnChanges ? [localize('chat.turnChanges.filesHelp', 'Use Enter or Space on Changed files to expand the list. Tab to a file and press Enter to open its comparison.')] : []),
 					].join('\n');
 					return (this.promptTimeline ? localize('chat.promptTimeline.help', 'In the Agents window, hover over the left timeline to show prompts. Click a mark to jump to the prompt it previews. To open the list with the keyboard, focus Show prompts and press Enter. Use Up and Down Arrow, Home or End to move between prompts, and Left and Right Arrow to switch between a prompt and its change counts. Activate the prompt to jump to it or the counts to open that turn’s changes. In the ruler, activate a marker to see the same actions and expand Changed files to review an individual file. Escape closes the prompt list.') + '\n' : '') + localize('chat.stickyScroll.help', 'When a user prompt scrolls out of view, it stays at the top of the conversation. Tab to the pinned prompt and press Enter or Space to return to the original message.') + '\n' + localize('chat.memory.referenceHelp', 'When a reply cites a memory, use Open memory reference to read the excerpt and open its source conversation.') + '\n' + localize('chat.showAgentReplyTimestamps.help', 'In Settings, search for Show Agent reply timestamps to change whether reply times are shown.') + '\n' + localize('chat.requests.help', 'Click an editable request to edit its text in place. With the keyboard, Tab to its edit control and press Enter or Space. Enter inserts a line. Tab reaches Cancel and Send below the editor. Send or Ctrl or Command+Enter creates a new chat with the original context and attachments. Choose Cancel, click outside the editor, or press Escape to keep the original request and draft. Fork Conversation in the Command Palette copies the current history without sending. Use New Chat to start an empty conversation. These actions preserve the original conversation.') + '\n' + forkHelp + '\n' + localize('chat.remainingActions.help', 'Chat: Configure Tools edits the focused draft’s tool selection; Escape discards changes. Chat: Approve Tool Once and Chat: Decline Tool act only on the currently displayed approval. They never save an approval rule. Chat: Submit Requested Answers submits the current question form with its entered values; required answers must be filled. Use Ctrl or Command+Enter while the question form has focus. Chat: Retry Failed Request repeats an available failed request through its original retry policy. Chat: Copy Final Response copies the latest completed assistant reply without speaker labels or streaming text. Chat: Next Code Block and Chat: Previous Code Block move focus through the current or latest response’s code blocks and wrap at the ends. Use Ctrl or Command+Alt+Page Down or Page Up in Chat. Chat: Export Conversation Transcript saves a frozen backend text snapshot, including voice transcripts, tool call summaries with inputs and errors, and partial markers. Tool output, result attachments and internal reasoning are excluded. Chat: Open Saved Transcript (Read-Only) opens a supported saved document in a read-only editor; it does not restore or execute a conversation. These commands keep the unsent draft.') + '\n' + getChatPickerAccessibilityHelp(this.contextKeys.getValue(IsSessionsWindowContext.key) ? 'hidden' : 'visible') + '\n' + localize('chat.execution.help', 'Chat: Send Message uses the current draft, attachments and submission policy. Chat: Add Message to Queue waits for the current request to finish; Chat: Steer with Message explicitly targets it. When idle, both send normally. Task commands can be queued and start a separate request. Steering can only continue the active request. Failed submissions restore the draft if it has not been edited again. Use {0} to stop the focused task while keeping unsent text. Stopping remains available for running work when AI features are disabled.', '<keybinding:workbench.action.chat.cancel>') + '\n' + localize('chat.queue.manageHelp', 'Use Chat: Edit Queued Message, Chat: Remove Queued Message or Chat: Send Queued Message Immediately in the Command Palette, then select a message in queue order. Editing pauses that message and preserves attached inputs and your unsent draft. Enter keeps the edited message’s queue or steering action; Alt+Enter uses the other action. Ctrl or Command+Enter saves; Escape restores a previously pending message at its original position. Previously paused or failed messages remain paused when editing is cancelled. A changed revision requires choosing the message again. Send Immediately moves the original message to the front and stops the current task before running it. Remove All Queued Messages removes the captured revisions and keeps messages added while the action runs.') + '\n' + localize('chat.navigation.help', 'Use {0} to focus the latest response and {1} to return to the last focused message. Use {2} and {3} to move between user prompts without wrapping. Navigation includes loaded messages; load earlier messages to reach older prompts. On macOS, the input-to-list shortcut applies only on the first visual input line. Quick Chat reverses the input-to-list shortcut direction. Use {4} to focus a pending confirmation or return to the input. Focusing never accepts or declines a request, sends a message or changes the draft.', '<keybinding:chat.action.focus>', '<keybinding:workbench.chat.action.focusLastFocused>', '<keybinding:workbench.action.chat.previousUserPrompt>', '<keybinding:workbench.action.chat.nextUserPrompt>', '<keybinding:workbench.action.chat.focusConfirmation>') + '\n' + localize('chat.find.commandsHelp', 'Use {0} to find text in this conversation. Find includes complete code blocks and continues through earlier history without sending or changing the draft. Use the result controls to navigate; Escape closes Find and restores focus.', '<keybinding:workbench.action.chat.find>') + '\n' + localize('chat.commands.help', 'Use Focus Chat Input in the Command Palette to return to the most recently focused Chat input. From a conversation, use {0} to return to its input. Chat: Copy Conversation in the Command Palette copies all text messages and voice transcripts, including earlier history. Markdown is preserved. Export Transcript in the conversation title menu saves a JSON snapshot of the conversation. Draft text is kept in the input.', '<keybinding:workbench.action.chat.focusInput>') + '\n' + localize('chat.naming.help', 'New conversations take an initial name from the first message. Use Chat: Rename Conversation in the Command Palette to set a name. Enter saves it and Escape cancels. Manual names are kept when automatic naming finishes later.') + '\n' + localize('chat.history.paginationHelp', 'Chat initially shows recent messages. Use Tab to reach Load earlier messages, then Enter or Space to load another page. Loading preserves your draft, active approvals and reading position. If it fails, use Retry earlier messages. Live messages remain available while older history loads.') + '\n' + localize('chat.transcript.help', 'Chat responses\nWith a Speech extension, use Read aloud on a completed response. The same button stops reading; Escape also stops it. Hiding or removing the response cancels reading. Use Stop reading aloud in the Command Palette after moving focus elsewhere. Use Tab and Shift+Tab to reach message copy actions, response links, code block actions and tool summaries. Copy message preserves Markdown and copies internal resource links as code labels. Copying a selection also replaces internal links with their visible labels. Paste a copied message into a rich text editor to keep inline diagrams and their captions. Tool summaries describe the activity and its current result state. Press Enter or Space on a tool summary to inspect its source and execution target. Input, standard output, standard error and result each have a separate summary; press Enter or Space to expand or collapse them. Tab to an expanded text region and use the arrow keys to scroll long output. Tool text is displayed literally. Code block actions copy the complete source, insert it into the active editor, or open it in a new unsaved file. Use context summaries to inspect the exact text attached to a request. Use resource summaries to inspect returned data and Open resource for a read-only preview. To download a file from a reply, focus its file name link and press Enter. Use Load image or Load audio to read a stored attachment. Open image or Open audio opens its original bytes in a read-only editor. Opening audio pauses the transcript player. Open interactive view loads a declared MCP App; use Tab or Shift+Tab to reach its controls and Close interactive view to return focus. Streaming updates and provider corrections keep code selections, keyboard focus and expansion. When Automatically follow new replies is enabled in Chat settings, returning to the bottom resumes following. Scrolling up or editing a message pauses following. While reading earlier messages, use Scroll to Latest to jump to the bottom. Failed calls show an error; a finished turn without a result is never shown as successful. Use <keybinding:editor.action.accessibleView> to read the transcript as plain text, including collapsed tool details. Closing this view returns focus to the response.') + '\n' + localize('chat.media.copyHelp', 'For a loaded local image, use Tab to reach Copy image and press Enter or Space to copy it to the clipboard.') + '\n' + localize('chat.turnChanges.previewHelp', 'In a reply, expand Changed files to find its file actions. Preview changes opens a read-only comparison in the transcript. Open changes opens the full Changes editor.') + '\n' + getChatTableAccessibilityHelp() + '\n' + localize('chat.thinking.help', 'Reasoning starts collapsed. Press Enter or Space on its summary to expand or collapse it. Streaming updates and completion keep your expansion and keyboard focus. Code block navigation expands the matching reasoning when needed. The accessible transcript includes reasoning even while collapsed.') + '\n' + localize('chat.imageGeneration.help', 'Generated images appear outside the tool details. Use Open image for a read-only preview of the original image, or Download to save it. Progress ends with a reveal after decoding; reduced motion and high contrast show the result directly. Failure or stopping ends progress, and restored history does not replay generation animations.') + '\n' + localize('chat.response.feedbackHelp', 'Completed IDE Chat responses offer Helpful. Press Enter or Space to save a personal helpful mark for that response; reopening Chat retains it. Feedback stays in the current Ash profile and is not sent to the model provider or used to change the response. Choose Helpful response animation in Settings to change or disable the effect. Reduced motion also disables the animation.') + '\n' + localize('chat.subagent.help', 'A delegated agent card reports the latest state and any returned summary. Tab to Open conversation or Open to the side and press Enter or Space to inspect the child conversation.') + '\n' + localize('chat.typography.help', 'In Settings, open Chat, then Appearance to change the message font and text size, including Markdown and links. Message input and code blocks have separate font settings. Changes keep your draft and reading position.');
-				}, () => { if (active.isConnected) active.focus(); }, AccessibilityVerbositySettingId.Chat);
+				}, () => {
+					const returnTarget = selectionSource ?? active;
+					if (returnTarget.isConnected) returnTarget.focus();
+				}, AccessibilityVerbositySettingId.Chat);
 				provider.onDidChangeContent = this._onDidChangeContent.event;
 				return provider;
 			},
@@ -505,7 +521,8 @@ export class ChatListWidget extends DomWidget {
 			onDidChangeContent: this._onDidChangeContent.event,
 			getFocusedElement: () => {
 				const active = this.element.ownerDocument.activeElement;
-				return this.visible && !this.isDisposed && active instanceof this.element.ownerDocument.defaultView!.HTMLElement && this.transcript.contains(active) ? active : undefined;
+				if (!this.visible || this.isDisposed || !isHTMLElement(active)) return undefined;
+				return this.transcript.contains(active) ? active : this.responseSelection?.getSourceElement(active);
 			},
 		}, () => this.configurationService.getValue<boolean>(ChatConfiguration.ShowAgentReplyTimestamps) !== false)));
 		// Keep the position measured before an image, editor wrap or disclosure changes height.
@@ -556,13 +573,9 @@ export class ChatListWidget extends DomWidget {
 		}
 	}
 
-	private getTranscriptSelection(): Selection | undefined {
-		const selection = this.transcript.ownerDocument.getSelection();
-		if (!selection || selection.isCollapsed || !selection.rangeCount) return undefined;
-		for (let index = 0; index < selection.rangeCount; index++) {
-			if (!this.transcript.contains(selection.getRangeAt(index).commonAncestorContainer)) return undefined;
-		}
-		return selection;
+	private createSelectionActionContext(text: string, html: string, turnId: string | undefined): ChatContextMenuActionContext {
+		const sideChat = turnId ? this.options.prepareSideChat?.(turnId) : undefined;
+		return new ChatContextMenuActionContext(text, html, this.options.prepareAddSelectionToChat?.(text), sideChat);
 	}
 
 	private getSelectionHtml(selection: Selection): { readonly html: string; readonly changed: boolean; } {
@@ -579,8 +592,8 @@ export class ChatListWidget extends DomWidget {
 	private handleCopyShortcut(event: KeyboardEvent): void {
 		const copyModifier = isMacintosh ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 		if (!copyModifier || event.altKey || event.shiftKey || event.isComposing || event.key.toLowerCase() !== 'c') return;
-		if (event.defaultPrevented || !this.visible || !isElement(event.target) || event.target.closest(clipboardInputSelector)) return;
-		const selection = this.getTranscriptSelection();
+		if (event.defaultPrevented || !this.visible || !isElement(event.target) || event.target.closest(chatSelectionInputSelector)) return;
+		const selection = getTranscriptSelection(this.transcript);
 		const text = selection?.toString();
 		if (!selection || !text) return;
 
@@ -593,20 +606,16 @@ export class ChatListWidget extends DomWidget {
 
 	private handleContextMenu(event: MouseEvent | KeyboardEvent): void {
 		const target = event.target;
-		if (event.defaultPrevented || !this.visible || !isElement(target) || target.closest(clipboardInputSelector)) return;
-		const selection = this.getTranscriptSelection();
+		if (event.defaultPrevented || !this.visible || !isElement(target) || target.closest(chatSelectionInputSelector)) return;
+		const selection = getTranscriptSelection(this.transcript);
 		const text = selection?.toString();
 		if (!selection || !text?.trim()) return;
 		const mouseEvent = 'clientX' in event ? event : undefined;
 		const ranges = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index));
-		const rowId = this.rowId(ranges[0].startContainer);
-		const row = rowId ? this.renderedItems.get(rowId) : undefined;
+		const row = this.getRenderedItem(ranges[0].startContainer);
 		const turnId = row?.item.sideChatTurnId;
-		const markdown = row?.markdownPart?.domNode;
 		const reasoning = row?.thinkingPart?.domNode;
-		const hasSideChatSelection = !!turnId && !!markdown && (!reasoning || reasoning.open)
-			&& ranges.every(range => markdown.contains(range.commonAncestorContainer))
-			&& !Array.from(markdown.querySelectorAll(clipboardInputSelector)).some(input => ranges.some(range => range.intersectsNode(input)));
+		const hasSideChatSelection = !!turnId && !!getSelectedMarkdown(row, ranges);
 		// Opening a reasoning disclosure leaves focus on its summary, outside the selected Markdown.
 		const fromReasoningSummary = !mouseEvent && hasSideChatSelection && target === reasoning?.querySelector('summary');
 		const overSelection = fromReasoningSummary || ranges.some(range => mouseEvent
@@ -617,8 +626,7 @@ export class ChatListWidget extends DomWidget {
 
 		// The menu can take focus and the transcript can stream while it is open.
 		const { html } = this.getSelectionHtml(selection);
-		const sideChat = hasSideChatSelection ? this.options.prepareSideChat?.(turnId) : undefined;
-		const actionContext = new ChatContextMenuActionContext(text, html, this.options.prepareAddSelectionToChat?.(text), sideChat);
+		const actionContext = this.createSelectionActionContext(text, html, hasSideChatSelection ? turnId : undefined);
 		using menuContext = this.contextKeys.createScoped(this.transcript.ownerDocument.createElement('div'));
 		ChatContextKeys.contextMenuCanAddSelectionToChat.bindTo(menuContext).set(!!actionContext.addToChat);
 		ChatContextKeys.contextMenuCanAskInSideChat.bindTo(menuContext).set(!!actionContext.sideChat);
@@ -920,6 +928,11 @@ export class ChatListWidget extends DomWidget {
 		return row?.parentElement === this.transcript ? row.dataset.itemId : undefined;
 	}
 
+	private getRenderedItem(node: Node): ChatListItemRenderer | undefined {
+		const rowId = this.rowId(node);
+		return rowId ? this.renderedItems.get(rowId) : undefined;
+	}
+
 	private readVirtualPadding(): number {
 		return parseFloat(this.transcript.ownerDocument.defaultView!.getComputedStyle(this.transcript).paddingTop) || 0;
 	}
@@ -1151,6 +1164,7 @@ export class ChatListWidget extends DomWidget {
 			this.reconcile(items);
 		}
 		this.visible = visible;
+		this.responseSelection?.setVisible(visible);
 		this.workingStatus?.setVisible(visible);
 		for (const [, entry] of this.imageBatches) { entry.part.setVisible(visible && this.transcript.contains(entry.part.domNode)); }
 		if (!visible) {
@@ -1263,8 +1277,8 @@ export class ChatListWidget extends DomWidget {
 			if (active === row.element) { focus = { itemId, index: -1 }; continue; }
 			// Editor scrollbars appear after measurement; their controls must not shift the
 			// remembered input ordinal while a replacement editor is still being laid out.
-			const textInput = active?.matches(textInputSelector) === true;
-			const index = [...row.element.querySelectorAll(textInput ? textInputSelector : focusableSelector)].indexOf(active!);
+			const textInput = active?.matches(chatTextInputSelector) === true;
+			const index = [...row.element.querySelectorAll(textInput ? chatTextInputSelector : focusableSelector)].indexOf(active!);
 			if (index >= 0) focus = { itemId, index, ...(textInput ? { textInput: true } : {}) };
 		}
 		return {
@@ -1315,7 +1329,7 @@ export class ChatListWidget extends DomWidget {
 		if (state.focus) {
 			const row = this.renderedItems.get(state.focus.itemId);
 			row?.markdownPart?.setViewportVisible(true);
-			const selector = state.focus.textInput ? textInputSelector : focusableSelector;
+			const selector = state.focus.textInput ? chatTextInputSelector : focusableSelector;
 			if (state.focus.index === -1) { row?.element.focus({ preventScroll: true }); }
 			else { row?.element.querySelectorAll<HTMLElement>(selector)[state.focus.index]?.focus({ preventScroll: true }); }
 		}

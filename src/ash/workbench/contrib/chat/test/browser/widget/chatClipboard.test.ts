@@ -7,6 +7,7 @@ import type { } from '../../../../../../../../test/fixtures/browser/chatTranscri
 import type { } from '../../../../../../../../test/fixtures/browser/chatInput.page.js';
 import { browserEnvironment } from '../../../../../../editor/test/browser/testEditorDom.js';
 import { cloneVisibleSelection, getLinkTarget, sanitizeChatClipboardFragment, toPortableMarkdown } from '../../../browser/widget/chatClipboard.js';
+import { ChatMarkdownRichContentBuilder } from '../../../common/model/chatMarkdownRichContent.js';
 
 suite('Chat clipboard', () => {
 	test('uses routing metadata and sanitizes local destinations in the fragment owner document', () => {
@@ -68,6 +69,40 @@ suite('Chat clipboard', () => {
 
 suite('Chat clipboard in the rendered transcript', () => {
 	const browser = useBrowserTests();
+
+	test('selected reply text and clipboard exclude the inline citation label', async () => {
+		const { page } = browser;
+		await page.goto('/chatTranscript.html?locale=zh-CN');
+		const rich = new ChatMarkdownRichContentBuilder('');
+		const citation = rich.add({
+			kind: 'citations', block: false, entries: [
+				{ number: 1, title: 'First source', url: 'https://example.test/first', snippet: '' },
+				{ number: 2, title: 'Second source', url: 'https://example.test/second', snippet: '' },
+			]
+		});
+		await page.evaluate(({ text, richContent }) => window.ashChatTranscriptIntegration.renderItems([{
+			id: 'citation', type: 'agentMessage', text, transient: false, markdown: { supportHtml: true, richContent },
+		}]), { text: `Before ${citation} [after](/workspace/source.ts).`, richContent: rich.content });
+		const reply = page.locator('[data-item-id="citation"] .ash-chat-markdown-part');
+		await expect(reply.getByRole('button', { name: '2 个来源', exact: true })).toBeVisible();
+		const copied = await reply.evaluate(body => {
+			const range = document.createRange();
+			range.selectNodeContents(body);
+			window.getSelection()!.removeAllRanges();
+			window.getSelection()!.addRange(range);
+			const clipboardData = new DataTransfer();
+			body.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+			return {
+				selection: window.getSelection()!.toString().trim().replace(/\s+/gu, ' '),
+				plain: clipboardData.getData('text/plain').trim().replace(/\s+/gu, ' '),
+				html: clipboardData.getData('text/html'),
+			};
+		});
+		assert.equal(copied.selection, 'Before after.');
+		assert.equal(copied.plain, copied.selection);
+		assert.match(copied.html, /Before\s+<code>after<\/code>\./u);
+		assert.doesNotMatch(copied.html, /个来源|example\.test/u);
+	});
 
 	for (const locale of ['en', 'zh-CN']) {
 		test(`copied transcript structure pastes into Chat as Markdown with plain-text fallback in ${locale}`, async () => {

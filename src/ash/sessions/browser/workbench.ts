@@ -34,7 +34,7 @@ import { SessionsAgentThreadService } from './agentHost/sessionsAgentThreadServi
 import { SessionsSearchService } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionsSearchService.js';
 import { SessionFileSystemContribution } from '../contrib/providers/agentHost/browser/sessionFileSystemContribution.js';
 import { hasDevelopmentPermissions } from '../../platform/workspace/common/workspaceTrust.js';
-import { sessionIdentity, sessionWorkspaceUri, type IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
+import { canOpenThreadInCode, sessionIdentity, sessionWorkspaceUri, type IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionFolderAuthorizationService } from '../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionProviderScopeService, ISessionPrimaryProviderServices, SessionProviderScopeService, SessionProviderServices, captureInstructionImports, type ISessionProviderScope } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -1527,6 +1527,20 @@ export abstract class Workbench extends Disposable {
 				focusConversation(sessionId, threadId);
 			},
 			openSideConversation: async (sessionId, threadId) => {
+				if (isCompactChat()) {
+					const source = view.chatSelection.get();
+					const revision = view.navigationRevision;
+					await sessions.prepareThread(sessionId, threadId);
+					if (!isCompactChat() || revision !== view.navigationRevision || view.chatSelection.get() !== source) throw canceled();
+					const session = sessions.sessions.find(candidate => candidate.sessionId === sessionId);
+					const thread = session?.chats.find(candidate => candidate.threadId === threadId);
+					// Folderless Ash conversations only have a native Chat presentation.
+					if (session?.kind === 'chat' && session.backendSessionId === undefined && thread && !canOpenThreadInCode(session, thread)) {
+						view.selectChatThread(sessionId, threadId);
+						await commandService.executeCommand(SHOW_ASH_CHAT_COMMAND);
+						return;
+					}
+				}
 				if (!isAgentSessionVisible()) await this.showConversation('code');
 				await view.openThread(sessionId, threadId, { sideBySide: true });
 				focusConversation(sessionId, threadId);

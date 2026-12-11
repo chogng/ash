@@ -55,7 +55,7 @@ export function getChatLinkPreviewAccessibilityHelp(): string {
 }
 
 export function getChatSelectionAccessibilityHelp(): string {
-	return localize('chat.selection.help', 'With text selected in a chat message, press Ctrl or Command+C to copy it. Focus the message input and press Ctrl or Command+V to paste. Right-click the selection or press Shift+F10 to open its menu. Choose Copy to copy the selected text, or Add to Chat when available to append it to the unsent draft. Press Escape to close the menu.')
+	return localize('chat.selection.help', 'Selecting text in a reply shows Selected text actions when available. Use Tab to reach the toolbar, Left or Right Arrow to choose an action, and Escape to dismiss it. Choose Add to Chat to quote the text in the unsent draft. Add to Side Chat opens a side chat with the selection quoted in its unsent draft. Right-click the selection or press Shift+F10 to open its menu. Choose Copy or press Ctrl or Command+C to copy the selection.')
 		+ '\n' + localize('chat.btw.selectionHelp', 'Select text in a completed reply or reasoning summary and press Shift+F10. Choose Ask in Side Chat to ask about that text from its original turn.');
 }
 

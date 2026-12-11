@@ -14,8 +14,7 @@ import { IViewsService } from '../../../../services/views/common/viewsService.js
 import type { IView } from '../../../../common/views.js';
 import { CHAT_VIEW_ID } from '../../common/chat.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
-import { IChatSideChatService } from '../../common/chatSideChatService.js';
-import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ChatInstructionsPickerPick } from '../promptSyntax/attachInstructionsAction.js';
 import { pickFiles } from '../../../../../base/browser/fileAccess.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -59,18 +58,16 @@ import { isCancellationError } from '../../../../../base/common/errors.js';
 import type { ChatContextAttachment, ChatImageCapture, IChatContextTarget } from '../../../../services/chat/common/chatContextService.js';
 
 export function registerAddSelectionToChatAction(): void {
+	const addToChatId = 'workbench.action.chat.addSelectionToChat';
+	const addToChatTitle = () => localize2('chat.selection.addToChat', 'Add to Chat');
+	const addToChatMenu = { group: 'navigation', order: 2, when: ChatContextKeys.contextMenuCanAddSelectionToChat.isEqualTo(true) };
 	registerAction2(class AddSelectionToChatAction extends Action2 {
 		constructor() {
 			super({
-				id: 'workbench.action.chat.addSelectionToChat',
-				get title() { return localize2('chat.selection.addToChat', 'Add to Chat'); },
+				id: addToChatId,
+				get title() { return addToChatTitle(); },
 				icon: Lxicon.add,
-				menu: {
-					id: MenuId.ChatContext,
-					group: 'navigation',
-					order: 2,
-					when: ChatContextKeys.contextMenuCanAddSelectionToChat.isEqualTo(true),
-				},
+				menu: { id: MenuId.ChatContext, ...addToChatMenu },
 			});
 		}
 
@@ -78,27 +75,9 @@ export function registerAddSelectionToChatAction(): void {
 			if (context instanceof ChatContextMenuActionContext) context.addToChat?.();
 		}
 	});
-	registerAction2(class AskSelectionInSideChatAction extends Action2 {
-		constructor() {
-			super({
-				id: 'workbench.action.chat.askSelectionInSideChat',
-				get title() { return localize2('chat.askInSideChat', 'Ask in Side Chat'); },
-				menu: { id: MenuId.ChatContext, group: 'navigation', order: 3, when: ChatContextKeys.contextMenuCanAskInSideChat.isEqualTo(true) },
-			});
-		}
-
-		override async run(accessor: ServicesAccessor, context: unknown): Promise<void> {
-			if (!(context instanceof ChatContextMenuActionContext) || !context.sideChat) return;
-			const { resource, turnId, isCurrent } = context.sideChat;
-			const sideChats = accessor.get(IChatSideChatService);
-			if (!isCurrent() || !sideChats.canAskInSideChat(resource)) return;
-			const query = await accessor.get(IQuickInputService).input({
-				placeHolder: localize('chat.btw.selectionQuestion', 'Enter a question about the selected text'),
-			});
-			if (query?.trim() && isCurrent() && sideChats.canAskInSideChat(resource)) {
-				await sideChats.askInSideChat(resource, query.trim(), { text: context.text }, { sourceTurnId: turnId });
-			}
-		}
+	MenusRegistry.appendMenuItem(MenuId.ChatResponseSelection, {
+		command: { id: addToChatId, get title() { return addToChatTitle(); } },
+		...addToChatMenu,
 	});
 }
 
