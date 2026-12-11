@@ -28,6 +28,99 @@ use std::sync::mpsc;
 struct CaptureModel(mpsc::Sender<ModelRequest>);
 
 #[test]
+fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.sqlite3");
+    let store = Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap());
+    let threads = Arc::new(ThreadController::with_store(store.clone()));
+    let (sender, _receiver) = mpsc::channel();
+    let server = AppServer::new(
+        threads.clone(),
+        Arc::new(CaptureModel(sender)),
+        ash_app_server_diff::compute,
+    )
+    .with_history_store(store);
+    let mut composer = server.connection();
+    let mut observer = server.connection();
+    for connection in [&mut composer, &mut observer] {
+        call(
+            &server,
+            connection,
+            "initialize",
+            serde_json::json!({ "clientInfo": { "name": "first-request", "version": "1" } }),
+        );
+    }
+
+    for kind in ["chat", "code"] {
+        let created = call(
+            &server,
+            &mut composer,
+            "session/create",
+            serde_json::json!({
+                "commandId": format!("new-{kind}"), "kind": kind, "title": "", "executionTarget": null, "deferCatalog": true,
+            }),
+        );
+        let id = created["result"]["session"]["sessionId"]
+            .as_str()
+            .expect("prepared session identity");
+        let thread_id = ThreadId::new(id).unwrap();
+        let sequence = threads.read_thread(&thread_id).unwrap().sequence;
+        let read = serde_json::json!({ "sessionId": id });
+        let list = serde_json::json!({ "includedSessionIds": [id] });
+        assert_eq!(
+            call(&server, &mut observer, "session/catalog/read", read.clone())["result"]["session"],
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            call(&server, &mut observer, "session/list", list.clone())["result"]["sessions"],
+            serde_json::json!([])
+        );
+        let reopened = ThreadController::with_store(Arc::new(
+            ash_state::SqliteThreadStore::open(&path).unwrap(),
+        ));
+        assert!(
+            !reopened
+                .list_sessions()
+                .unwrap()
+                .iter()
+                .any(|session| session.session_id.as_str() == id)
+        );
+
+        let request = |expected_sequence| {
+            serde_json::json!({
+                "sessionId": id, "commandId": "first-request", "request": {
+                    "type": "startTurn", "threadId": id, "expectedSequence": expected_sequence,
+                    "input": [{ "type": "text", "text": "First message" }],
+                },
+            })
+        };
+        let rejected = call(
+            &server,
+            &mut composer,
+            "session/request",
+            request(sequence + 10),
+        );
+        assert!(rejected.get("error").is_some(), "{rejected}");
+        assert!(threads.read_thread(&thread_id).unwrap().turns.is_empty());
+        assert_eq!(
+            call(&server, &mut observer, "session/catalog/read", read.clone())["result"]["session"],
+            serde_json::Value::Null
+        );
+
+        let accepted = call(&server, &mut composer, "session/request", request(sequence));
+        assert!(accepted.get("result").is_some(), "{accepted}");
+        assert_eq!(
+            call(&server, &mut observer, "session/catalog/read", read)["result"]["session"]["sessionId"],
+            id
+        );
+        assert_eq!(
+            call(&server, &mut observer, "session/list", list)["result"]["sessions"][0]["sessionId"],
+            id
+        );
+    }
+}
+
+#[test]
 fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_connections() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");

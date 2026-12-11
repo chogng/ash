@@ -71,13 +71,8 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 	test(`${surface} returns the same focused draft from a pinned chat window`, { tag: ['@electron-app-server'] }, async ({ application, workbench, target }, testInfo) => {
 		if (target.kind !== 'electron' || !('windows' in application)) return;
 		const ide = surface === 'IDE';
-		const page = ide ? workbench.page : await workbench.openAgentsWindow('electron');
-		if (ide) {
-			await workbench.quickaccess.runCommand('workbench.action.chat.newChat');
-		} else {
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-			await page.locator('[data-action-id="sessions.newSession"] button').click();
-		}
+		const page = ide ? workbench.page : await workbench.openAgentsWindow('electron', 'code');
+		await new QuickAccess(page).runCommand('workbench.action.chat.newChat');
 		const chat = page.locator(ide ? '.ash-chat-view-pane .ash-chat:visible' : '.ash-sessions-chat-slot.active:visible .ash-chat');
 		const composer = chat.locator('.stanza-editor-input');
 		await composer.focus();
@@ -91,7 +86,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 					await workbench.menus.select(application, () => tab.press('Shift+F10'), ['Open in new window']);
 					return;
 				}
-				await page.locator('.ash-sessions-list:visible [data-item^="untitled:"] .ash-sessions-list-item').click({ button: 'right' });
+				await page.locator('.ash-sessions-titlebar-menu').press('Enter');
 				await page.getByRole('menuitem', { name: 'Open in new window', exact: true }).click();
 			};
 			const [popup] = await Promise.all([application.waitForEvent('window'), open()]);
@@ -132,7 +127,7 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	const input = slot.getByRole('textbox', { name: 'Chat message', exact: true });
 	await input.focus();
 	await agents.keyboard.insertText('First restored draft');
-	await agents.locator('.ash-sessions-list:visible [data-item^="untitled:"] .ash-sessions-list-item').click({ button: 'right' });
+	await agents.locator('.ash-sessions-titlebar-menu').press('Enter');
 	const [popup] = await Promise.all([
 		application.waitForEvent('window'),
 		agents.getByRole('menuitem', { name: 'Open in new window', exact: true }).click(),
@@ -285,7 +280,7 @@ test('restores the detached window after its last chat tab closes', { tag: ['@el
 	await new QuickAccess(agents).runCommand('workbench.action.chat.newChat');
 	await agents.locator('.ash-sessions-chat-slot.active:visible').getByRole('textbox', { name: 'Chat message', exact: true }).focus();
 	await agents.keyboard.insertText('Draft to close');
-	await agents.locator('.ash-sessions-list:visible [data-item^="untitled:"] .ash-sessions-list-item').click({ button: 'right' });
+	await agents.locator('.ash-sessions-titlebar-menu').press('Enter');
 	const [popup] = await Promise.all([
 		application.waitForEvent('window'),
 		agents.getByRole('menuitem', { name: 'Open in new window', exact: true }).click(),

@@ -2793,17 +2793,19 @@ suite('sessions browser component', () => {
 	for (const locale of ['en', 'zh-CN']) test(`Sessions typography stays independent of IDE defaults (${locale})`, async function () {
 		const { page, context, info: testInfo } = browserTests;
 		const chinese = locale === 'zh-CN';
-		await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
+		await page.goto(`/sessions.html?catalog&search&multiHost&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sessionsWindow = page.locator('.ash-sessions-window');
 		const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
 		const list = page.locator('.ash-sessions-list[data-mode="chat"]:visible');
 		const draft = list.locator('[data-item^="untitled:"]');
+		const saved = list.locator('[data-row-order-id]').filter({ hasText: 'Task from Host A' });
 		await expect(sessionsWindow).toHaveCSS('font-size', '14px');
 		await expect(draft).toHaveCount(0);
 		await input.getByRole('textbox').focus();
 		await page.keyboard.insertText('Typography draft');
-		await expect(draft.locator('.ash-sessions-list-label')).toHaveCSS('font-size', '14px');
+		await expect(draft).toHaveCount(0);
+		await expect(saved.locator('.ash-sessions-list-label')).toHaveCSS('font-size', '14px');
 		await expect(page.getByRole('note')).toHaveCSS('font-size', '14px');
 		await expect(page.getByRole('note').locator('p').first()).toHaveCSS('font-size', '14px');
 		await expect(input).toHaveCSS('font-size', '14px');
@@ -2834,7 +2836,7 @@ suite('sessions browser component', () => {
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(sessionsWindow).toHaveCSS('font-size', '14px');
-			await expect(draft.locator('.ash-sessions-list-item')).toHaveCSS('height', '32px');
+			await expect(saved.locator('.ash-sessions-list-item')).toHaveCSS('height', '32px');
 			await expect(list.locator('[data-section="projects"] > h3 > button')).toHaveCSS('height', '32px');
 			await expect(input).toHaveCSS('font-size', '14px');
 			await expect(page.locator('[data-action-id="sessions.newSession"] button')).toHaveCSS('font-size', '14px');

@@ -119,6 +119,11 @@ pub enum ThreadEvent {
         #[ts(optional = nullable)]
         execution_target: Option<crate::SessionExecutionTarget>,
     },
+    /// Records the publication of a root created for a pending first request.
+    SessionCatalogVisibilityChanged {
+        thread_id: ThreadId,
+        listed: bool,
+    },
     /// Changes future model selections without rewriting historical invocation or billing facts.
     ModelProvidersMigrated {
         thread_id: ThreadId,
@@ -462,6 +467,7 @@ impl ThreadEvent {
             Self::TurnPermissionPolicyChanged { .. } => "turn.permission_policy_changed",
             Self::HookRunUpdated { .. } => "hook.run_updated",
             Self::ThreadCreated { .. } => "thread.created",
+            Self::SessionCatalogVisibilityChanged { .. } => "session.catalog_visibility_changed",
             Self::ThreadTitleChanged { .. } => "thread.title_changed",
             Self::ThreadRecapUpdated { .. } => "thread.recap_updated",
             Self::AdvisorConfigured { .. } => "advisor.configured",
@@ -526,6 +532,7 @@ impl ThreadEvent {
             Self::TurnPermissionPolicyChanged { thread_id, .. } => thread_id,
             Self::HookRunUpdated { thread_id, .. } => thread_id,
             Self::ThreadCreated { thread_id, .. }
+            | Self::SessionCatalogVisibilityChanged { thread_id, .. }
             | Self::ModelProvidersMigrated { thread_id, .. }
             | Self::AdvisorConfigured { thread_id, .. }
             | Self::ThreadTitleChanged { thread_id, .. }

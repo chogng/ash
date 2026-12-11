@@ -60,6 +60,10 @@ pub struct SessionCreateParams {
     #[serde(default)]
     pub agent: ash_protocol::AgentRoleSelection,
     pub command_id: CommandId,
+    /// Provision the root for a first request. Acceptance publishes it in the Session catalog.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub defer_catalog: bool,
     /// An empty title lets the first user message supply a preview and an automatic title.
     pub title: String,
     /// Null creates a Session without a selected execution directory.

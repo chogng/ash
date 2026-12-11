@@ -68,7 +68,6 @@ import { ISessionProviderScopeService } from '../../../../../workbench/contrib/s
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { createConversationCopyMenu, createSessionItemActions, getSessionWorkspaceMenuState, sessionCopyOperations } from '../../../../browser/agentSessionsModel.js';
 import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { readNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { rowMoreAction, SessionListSection, SessionListTitle, type SessionListSectionKind } from '../sessionListSection.js';
@@ -389,8 +388,7 @@ export class SessionsList extends DomWidget {
 			else this.render();
 		}));
 		this._register(storage.onDidChangeValue(event => {
-			if (event.scope === StorageScope.PROFILE && event.key.startsWith(`sessions.list.${mode}.collapsed.`)
-				|| event.scope === StorageScope.WORKSPACE && event.key.startsWith('sessions.inputDraft:untitled:')) this.render();
+			if (event.scope === StorageScope.PROFILE && event.key.startsWith(`sessions.list.${mode}.collapsed.`)) this.render();
 		}));
 		this._register(listModel.onDidChange(() => {
 			if (listModel.getGrouping(this.mode) !== 'repository') {
@@ -1544,33 +1542,19 @@ export class SessionsList extends DomWidget {
 				(section.key === 'pinned' ? pinned : projectRows).push(node);
 			}
 		}
-		// Content belongs to the composer store; an open blank welcome page is not a recent conversation.
-		// Include parked drafts too, so switching conversations does not hide their only sidebar entry.
+		// Only explicit forks need a draft row under their source conversation.
 		const nestedDrafts = new Map<string, HTMLElement[]>();
-		const projectDrafts = new Map<string, HTMLElement[]>();
 		for (const session of this.catalog ? [] : this.sessionService.untitledSessions) {
-			if (session.kind === 'chat') continue;
-			let draft: ReturnType<typeof readNewChatDraftState>;
-			try { draft = readNewChatDraftState(this.storage, `untitled:${session.untitledSessionId}`); }
-			catch { continue; } // The composer reports unreadable drafts; one must not break the whole list.
-			if (!session.forkSource && (!draft || (!draft.text.trim() && draft.contexts.length === 0))) continue;
+			if (session.kind === 'chat' || !session.forkSource) continue;
 			const selected = activeSelection?.kind === 'untitled' && activeSelection.session.untitledSessionId === session.untitledSessionId;
 			const item = itemFor(`untitled:${session.untitledSessionId}`, 'draft');
 			item.update(localize('sessions.list.draft', '{0} (draft)', session.title || localize('chat.sessions.new', 'New Session')), selected, () => this.openRow(options => this.viewService.openUntitledSession(session.untitledSessionId, options)));
 			if (selected) { selectedNativeRow = item; }
 			item.setContextMenu(anchor => this.showItemMenu({ kind: 'untitled', session }, item, anchor));
-			if (session.forkSource) {
-				const id = session.forkSource.sessionId;
-				const rows = nestedDrafts.get(id) ?? [];
-				rows.push(item.domNode);
-				nestedDrafts.set(id, rows);
-			} else if (!flat && this.mode === 'code' && session.projectId && this.projects.some(project => project.id === session.projectId)) {
-				const rows = projectDrafts.get(session.projectId) ?? [];
-				rows.push(item.domNode);
-				projectDrafts.set(session.projectId, rows);
-			} else {
-				recent.push(item.domNode);
-			}
+			const id = session.forkSource.sessionId;
+			const rows = nestedDrafts.get(id) ?? [];
+			rows.push(item.domNode);
+			nestedDrafts.set(id, rows);
 		}
 		const pendingArchives = this.sessionService.pendingArchives.get();
 		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => session.kind === 'code' && !pendingArchives.has(session.sessionId)), this.listModel,
@@ -1631,11 +1615,10 @@ export class SessionsList extends DomWidget {
 				return [item];
 			}) : [];
 			hasProjectConversations ||= members.length > 0;
-			const drafts = projectDrafts.get(project.id) ?? [];
 			const key = `project:${project.id}`;
 			const destination = this.projectPreferences.isPinned(project.id) ? pinned : projects;
 			if (this.mode === 'code') {
-				const node = sectionFor(key, project.name, [...members, ...drafts], 'project', { project });
+				const node = sectionFor(key, project.name, members, 'project', { project });
 				this.sections.get(key)!.updateCodeProjectPreview(this.hoverService, project);
 				node.dataset.projectId = project.id;
 				destination.push(node);

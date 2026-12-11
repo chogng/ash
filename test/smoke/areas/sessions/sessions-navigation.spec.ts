@@ -590,43 +590,31 @@ test('Sessions New opens ChatGPT in the retained Sessions Part', { tag: ['@elect
 test.describe('Code conversation navigation', () => {
 	test.use({ electronWindowMode: 'active' });
 
-	test('Code sidebar and Search open and focus the same draft from Customize', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
-		const page = await workbench.openAgentsWindow(target.kind);
+	test('Search opens and focuses the Code draft from Customize', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const sidebar = page.locator('[data-part="sidebar"] .ash-sessions-list[data-mode="code"]');
-		const navigation = page.locator('.ash-sessions-activity-content');
 		const modes = page.locator('.ash-window-mode-control');
 		const code = modes.getByRole('button', { name: 'Code', exact: true });
-		await code.click();
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
 		await expect(sidebar).toBeVisible();
 		const editor = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
 		await editor.waitForEditorFocus();
 		const draft = 'Retain the Code draft from Customize';
 		await editor.waitForTypeInEditor(draft);
-		const row = sidebar.locator('[data-item^="untitled:"] .ash-sessions-list-item');
-		await expect(row).toHaveAttribute('aria-current', 'page');
+		const draftId = await page.locator('.ash-sessions-chat-slot.active:visible [data-untitled-session-id]').getAttribute('data-untitled-session-id');
+		const rows = sidebar.locator(`[data-item="untitled:${draftId}"]`);
+		await expect(rows).toHaveCount(0);
 
-		await navigation.getByRole('button', { name: 'Customize', exact: true }).click();
-		const customize = page.getByRole('tablist', { name: 'Customization categories' });
+		await new QuickAccess(page).runCommand('sessions.open.customize');
+		const customize = page.getByRole('heading', { name: 'Customize', exact: true });
 		await expect(customize).toBeVisible();
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
-		await expect(row).not.toHaveAttribute('aria-current', 'page');
-		await row.press('Enter');
-		await expect(customize).toBeHidden();
-		await expect(row).toHaveAttribute('aria-current', 'page');
-		await expect(editor.input).toBeFocused();
-		await editor.waitForEditorContents(text => text === draft);
-
-		const draftId = await page.locator('.ash-sessions-chat-slot.active:visible [data-untitled-session-id]').getAttribute('data-untitled-session-id');
-		await navigation.getByRole('button', { name: 'Customize', exact: true }).click();
-		await expect(customize).toBeVisible();
-		await expect(row).not.toHaveAttribute('aria-current', 'page');
 		await page.locator('[data-action-id="sessions.search"] button').click();
 		const search = page.getByRole('dialog', { name: 'Search', exact: true });
 		await search.locator(`[role="option"][data-list-id="draft:${draftId}"]`).click();
 		await expect(search).toBeHidden();
 		await expect(customize).toBeHidden();
-		await expect(row).toHaveAttribute('aria-current', 'page');
+		await expect(rows).toHaveCount(0);
 		await expect(editor.input).toBeFocused();
 		await editor.waitForEditorContents(text => text === draft);
 	});

@@ -928,6 +928,14 @@ impl AgentRuntime for Runtime<'_> {
             .start_thread(self.binder, request)
             .map(Into::into)
     }
+    fn prepare_session_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError> {
+        self.threads
+            .prepare_session_thread(self.binder, request)
+            .map(Into::into)
+    }
+    fn publish_session_thread(&self, thread_id: &ThreadId) -> Result<(), CoreError> {
+        self.threads.publish_session_thread(thread_id)
+    }
     fn create_branch(&self, request: CreateBranchRequest) -> Result<ThreadView, CoreError> {
         self.threads
             .create_branch(self.binder, request)

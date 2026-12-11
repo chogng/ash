@@ -60,6 +60,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private readonly materializations = new Map<string, {
 		readonly promise: Promise<IActiveSessionThread>;
 		readonly cancellation: CancellationTokenSource;
+		readonly deferCatalog: boolean;
 		waiters: number;
 		settled: boolean;
 	}>();
@@ -569,7 +570,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	async materializeUntitledSession(untitledSessionId: string, signal?: AbortSignal): Promise<IActiveSessionThread> {
+	async materializeUntitledSession(untitledSessionId: string, signal?: AbortSignal, options?: { readonly deferCatalog: true; }): Promise<IActiveSessionThread> {
 		if (this.isDisposed || signal?.aborted) throw canceled();
 		const materialized = this.materializedSessions.get().get(untitledSessionId);
 		if (materialized) {
@@ -578,6 +579,12 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			return active ? Promise.resolve(active) : Promise.reject(new Error(`Active Session Thread is not available: ${materialized.threadId}`));
 		}
 		let entry = this.materializations.get(untitledSessionId);
+		if (entry?.deferCatalog && !options?.deferCatalog) {
+			// An explicit organization action can publish the same prepared root.
+			await (signal ? raceCancellationError(entry.promise, signal) : entry.promise);
+			if (this.materializations.get(untitledSessionId) === entry) this.materializations.delete(untitledSessionId);
+			return this.materializeUntitledSession(untitledSessionId, signal);
+		}
 		if (!entry) {
 			const session = this._untitledSessions.find(candidate => candidate.untitledSessionId === untitledSessionId);
 			if (!session) return Promise.reject(new Error(`Untitled Chat Session is not available: ${untitledSessionId}`));
@@ -627,6 +634,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					agentId: coordinator?.agentId,
 					additionalFolders, environmentVariables, automaticTitle: session.automaticTitle, kind: session.kind,
 					catalogOnly: session.kind === 'chat' ? true : undefined,
+					deferCatalog: options?.deferCatalog,
 				}, session.forkSource);
 				if (project && !project.sessionIds.includes(active.session.sessionId)) {
 					if (cancellation.token.isCancellationRequested) throw canceled();
@@ -644,7 +652,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				}
 				return active;
 			});
-			entry = { promise: creating, cancellation, waiters: 0, settled: false };
+			entry = { promise: creating, cancellation, deferCatalog: options?.deferCatalog === true, waiters: 0, settled: false };
 			this.materializations.set(untitledSessionId, entry);
 			const owned = entry;
 			void creating.then(() => { owned.settled = true; cancellation.dispose(); }, () => {
@@ -671,6 +679,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const wasActive = this._activeUntitledSessionId === untitledSessionId;
 		const draft = this._untitledSessions.find(draft => draft.untitledSessionId === untitledSessionId);
 		const nested = !!draft?.forkSource;
+		const current = this._sessions.find(session => session.sessionId === active.session.sessionId);
+		if (!nested && current && activeThread(current, active.threadId)) active = { session: current, threadId: active.threadId };
 		if (this.storage && draft?.creationKind) writePendingCreationKind(this.storage, active, draft.creationKind);
 		this._untitledSessions = this._untitledSessions.filter(session => session.untitledSessionId !== untitledSessionId);
 		if (wasActive) this._activeUntitledSessionId = undefined;

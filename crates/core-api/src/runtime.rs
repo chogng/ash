@@ -229,6 +229,10 @@ pub trait AgentRuntime {
         agent_id: &AgentId,
     ) -> Result<Vec<agent_graph_store::ThreadBinding>, CoreError>;
     fn start_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError>;
+    /// Provision a root for its first request without adding it to the Session catalog.
+    fn prepare_session_thread(&self, request: StartThreadRequest) -> Result<ThreadView, CoreError>;
+    /// Publish a prepared root for explicit organization independently of sending a request.
+    fn publish_session_thread(&self, thread_id: &ThreadId) -> Result<(), CoreError>;
     fn create_branch(&self, request: CreateBranchRequest) -> Result<ThreadView, CoreError>;
     fn fork_thread(&self, request: ForkThreadRequest) -> Result<ThreadView, CoreError>;
     fn fork_team_member(

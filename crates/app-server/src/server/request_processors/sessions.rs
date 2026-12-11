@@ -692,25 +692,28 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     }
                     response
                 })?;
-            let created = self
-                .context
-                .agent_runtime()
-                .start_thread(StartThreadRequest {
-                    kind: params.kind,
-                    agent_id: params.agent_id,
-                    command_id: params.command_id,
-                    title: params.title,
-                    agent,
-                    branch_name: params.branch_name,
-                    worktree_start: params.worktree_start.map(|start| core_api::WorktreeStart {
-                        remote: start.remote,
-                        remote_identity: start.remote_identity,
-                        reference: start.reference,
-                        commit: start.commit,
-                    }),
-                    execution_target,
-                })
-                .map_err(core_error)?;
+            let request = StartThreadRequest {
+                kind: params.kind,
+                agent_id: params.agent_id,
+                command_id: params.command_id,
+                title: params.title,
+                agent,
+                branch_name: params.branch_name,
+                worktree_start: params.worktree_start.map(|start| core_api::WorktreeStart {
+                    remote: start.remote,
+                    remote_identity: start.remote_identity,
+                    reference: start.reference,
+                    commit: start.commit,
+                }),
+                execution_target,
+            };
+            let runtime = self.context.agent_runtime();
+            let created = if params.defer_catalog {
+                runtime.prepare_session_thread(request)
+            } else {
+                runtime.start_thread(request)
+            }
+            .map_err(core_error)?;
             (created, true)
         };
         let has_environment = params.environment_variables.is_some();
@@ -735,6 +738,12 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 subject: None,
                 tool_name: None,
             });
+        }
+        if !params.defer_catalog {
+            self.context
+                .agent_runtime()
+                .publish_session_thread(&created.thread_id)
+                .map_err(core_error)?;
         }
         self.updates.publish_session_changed(&created.session_id);
         let mut result = self.context.session_result(&created.session_id)?;
@@ -885,7 +894,12 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
     pub(super) fn session_catalog_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SessionReadParams = decode(params)?;
         result(&SessionCatalogReadResult {
-            session: self.context.session_catalog_view(&params.session_id)?,
+            session: self
+                .context
+                .agent_runtime()
+                .list_sessions_by_ids(&[params.session_id])
+                .map_err(core_error)?
+                .pop(),
         })
     }
 

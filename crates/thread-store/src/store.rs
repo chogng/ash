@@ -19,6 +19,8 @@ pub struct ThreadCatalogRecord {
     pub binding: agent_graph_store::ThreadBinding,
     pub session_id: SessionId,
     pub kind: ash_protocol::SessionKind,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_hidden: bool,
     pub thread: SessionThread,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
@@ -329,15 +331,13 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
 
     /// Looks up saved identities through the catalog only. Missing index rows never trigger repair.
     fn list_sessions_by_ids(&self, ids: &[SessionId]) -> Result<Vec<Session>, ThreadStoreError> {
-        let mut sessions = ids
-            .iter()
-            .map(|id| self.read_session(id))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-        sessions.sort_by(|left, right| left.session_id.cmp(&right.session_id));
-        sessions.dedup_by(|left, right| left.session_id == right.session_id);
+        let mut sessions = Vec::new();
+        for id in ids.iter().collect::<std::collections::BTreeSet<_>>() {
+            let records = self.session_catalog(id)?;
+            if !records.is_empty() && !records.iter().any(|record| record.catalog_hidden) {
+                sessions.push(session_from_catalog(records)?);
+            }
+        }
         Ok(sessions)
     }
 

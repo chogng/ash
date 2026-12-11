@@ -25,6 +25,8 @@ export interface ISessionCreateOptions {
 	readonly agentId?: string;
 	/** The caller binds directly to the new thread and needs only its catalog record. */
 	readonly catalogOnly?: true;
+	/** The provider publishes the session on its first accepted request. */
+	readonly deferCatalog?: true;
 	readonly automaticTitle?: true;
 	readonly devContainer?: boolean;
 	readonly branchName?: string;

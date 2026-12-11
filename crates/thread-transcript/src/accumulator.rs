@@ -393,6 +393,7 @@ impl TranscriptAccumulator {
             ThreadEvent::HistoryPrefixBound { .. }
             | ThreadEvent::ThreadHistoryMoved { .. }
             | ThreadEvent::ThreadCreated { .. }
+            | ThreadEvent::SessionCatalogVisibilityChanged { .. }
             | ThreadEvent::ThreadArchived { .. }
             | ThreadEvent::ThreadRestored { .. }
             | ThreadEvent::ThreadMovedToSession { .. }

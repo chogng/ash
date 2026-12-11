@@ -601,22 +601,21 @@ test('Conversation branches expand independently and keep their state through re
 	assert.equal(toggle(restored, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
 });
 
-test('SessionsList keeps session buttons and focus while refreshing', async () => {
+test('SessionsList retains explicit fork rows and focus while refreshing', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	const changes = new Emitter<void>();
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
 	const opened: string[] = [];
+	const forkSource = { sessionId: 'source', threadId: 'root' };
+	const source = { sessionId: 'source', kind: 'code', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
 	let untitledSessions = [
-		{ untitledSessionId: 'first', title: 'First' },
-		{ untitledSessionId: 'second', title: 'Second' },
+		{ untitledSessionId: 'first', title: 'First', forkSource },
+		{ untitledSessionId: 'second', title: 'Second', forkSource },
 	];
-	for (const session of untitledSessions) {
-		writeNewChatDraftState(storage, { text: session.title, contexts: [] }, `untitled:${session.untitledSessionId}`);
-	}
 	const sessionService = {
 		pendingArchives: noPendingArchives,
 		get untitledSessions() { return untitledSessions; },
-		sessions: [],
+		get sessions() { return untitledSessions.length ? [source] : []; },
 		state: 'ready', onDidChange: changes.event,
 		error: undefined,
 	} as unknown as ISessionsManagementService;
@@ -632,8 +631,9 @@ test('SessionsList keeps session buttons and focus while refreshing', async () =
 	const contextMenus = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const commands = { executeCommand: async (...args: unknown[]) => { executed.push(args); } } as ICommandService;
 	const list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessionService, viewService, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
-	const buttons = [...list.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')];
-	list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-actions button')!.click();
+	const forkButtons = () => [...list.domNode.querySelectorAll<HTMLButtonElement>('[data-item^="untitled:"] .ash-sessions-list-item')];
+	const buttons = forkButtons();
+	list.domNode.querySelector<HTMLButtonElement>('[data-item="untitled:first"] .ash-sessions-list-actions button')!.click();
 	const actions = menu!.getActions().filter(action => action.id !== 'ash.actions.separator');
 	assert.deepEqual(actions.map(action => action.id), [
 		'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject', 'agentSession.moveToGroup',
@@ -652,12 +652,12 @@ test('SessionsList keeps session buttons and focus while refreshing', async () =
 
 	buttons[0].focus();
 	untitledSessions = [
-		{ untitledSessionId: 'first', title: 'Renamed' },
-		{ untitledSessionId: 'second', title: 'Second' },
+		{ ...untitledSessions[0], title: 'Renamed' },
+		untitledSessions[1],
 	];
 	changes.fire();
 
-	const refreshed = [...list.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')];
+	const refreshed = forkButtons();
 	assert.equal(refreshed[0], buttons[0]);
 	assert.equal(refreshed[1], buttons[1]);
 	assert.equal(dom.window.document.activeElement, buttons[0]);
@@ -668,7 +668,7 @@ test('SessionsList keeps session buttons and focus while refreshing', async () =
 
 	untitledSessions = [untitledSessions[1]];
 	changes.fire();
-	assert.deepEqual([...list.domNode.querySelectorAll('.ash-sessions-list-item')], [buttons[1]]);
+	assert.deepEqual(forkButtons(), [buttons[1]]);
 	buttons[0].click();
 	assert.deepEqual(opened, ['first']);
 	untitledSessions = [];
@@ -686,7 +686,7 @@ test('SessionsList keeps session buttons and focus while refreshing', async () =
 
 for (const mode of ['chat', 'code'] as const) {
 	for (const locale of ['en', 'zh-CN']) {
-		test(`SessionsList hides empty drafts and retains content drafts in ${mode} in ${locale}`, () => {
+		test(`SessionsList keeps ordinary drafts separate from ${mode} history in ${locale}`, () => {
 			const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 			setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(locale === 'zh-CN' ? chinese.bundles[bundle]?.[key] ?? fallback : fallback, parameters));
 			try {
@@ -702,19 +702,16 @@ for (const mode of ['chat', 'code'] as const) {
 				const standalone = { ...saved, sessionId: 'standalone', title: 'Standalone conversation', workspace: undefined };
 				const sessions = mode === 'code' ? [saved, standalone] : [saved];
 				const management = { pendingArchives: noPendingArchives, get untitledSessions() { return drafts; }, sessions, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
-				const opened: string[] = [];
 				const view = {
 					onDidChange: changes.event,
 					activeSelection: { kind: 'untitled', session: blank },
 					visibleSelections: [{ kind: 'untitled', session: blank }],
-					openUntitledSession(id: string) { opened.push(id); },
 				} as unknown as ISessionsService;
 				const listModel = new SessionsListModelService(storage);
 				using list = new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
-				const assertRows = (...draftIds: string[]): void => {
+				const assertRows = (): void => {
 					const rows = [...list.domNode.querySelectorAll<HTMLElement>('[data-item]')].map(row => row.dataset.item);
-					const draftRows = draftIds.map(id => `untitled:${id}`);
-					assert.deepEqual(rows, [...draftRows, ...sessions.map(session => `session:${session.sessionId}`)]);
+					assert.deepEqual(rows, sessions.map(session => `session:${session.sessionId}`));
 				};
 				assertRows();
 				for (const session of sessions) {
@@ -724,31 +721,18 @@ for (const mode of ['chat', 'code'] as const) {
 				assertRows();
 
 				writeNewChatDraftState(storage, { text: 'Keep this draft', contexts: [] }, 'untitled:blank');
-				assertRows('blank');
-				const button = list.domNode.querySelector<HTMLButtonElement>('[data-item="untitled:blank"] .ash-sessions-list-item')!;
-				const label = locale === 'zh-CN' ? '新建会话（草稿）' : 'New Session (draft)';
-				assert.equal(button.textContent, label);
-				assert.equal(button.getAttribute('aria-label'), label);
-				assert.equal(button.getAttribute('aria-current'), 'page');
-				button.focus();
-				writeNewChatDraftState(storage, { text: 'Keep this draft updated', contexts: [] }, 'untitled:blank');
-				assert.equal(dom.window.document.activeElement, button);
-				assert.equal(list.domNode.querySelector('[data-item="untitled:blank"] .ash-sessions-list-item'), button);
-
-				// The attachment-only draft is parked outside the visible arrangement.
-				writeNewChatDraftState(storage, { text: '', contexts: [{ id: 'source', kind: 'file', name: 'source.txt', content: 'Synthetic attachment' }] }, 'untitled:attachment');
-				assertRows('blank', 'attachment');
-				list.domNode.querySelector<HTMLButtonElement>('[data-item="untitled:attachment"] .ash-sessions-list-item')!.click();
-				assert.deepEqual(opened, ['attachment']);
+				assertRows();
+				const attached = { text: '', contexts: [{ id: 'source', kind: 'file' as const, name: 'source.txt', content: 'Synthetic attachment' }] };
+				writeNewChatDraftState(storage, attached, 'untitled:attachment');
 				storage.store('sessions.inputDraft:untitled:corrupt', 'invalid JSON', StorageScope.WORKSPACE, StorageTarget.MACHINE);
-				assertRows('blank', 'attachment');
+				assertRows();
+				assert.equal(readNewChatDraftState(storage, 'untitled:blank')?.text, 'Keep this draft');
+				assert.deepEqual(readNewChatDraftState(storage, 'untitled:attachment'), attached);
 
-				writeNewChatDraftState(storage, undefined, 'untitled:blank');
-				assertRows('attachment');
-				drafts = [blank, corrupt];
+				drafts = [attachment, corrupt];
+				sessions.push({ ...saved, sessionId: 'sent', title: 'First message' });
 				changes.fire();
 				assertRows();
-				assert.equal(readNewChatDraftState(storage, 'untitled:attachment')?.contexts[0]?.name, 'source.txt');
 			} finally { resetNlsResolver(); }
 		});
 	}
@@ -1064,16 +1048,16 @@ for (const outcome of ['confirmed', 'cancelled', 'failed', 'disposed'] as const)
 			return animation;
 		}
 	});
-	let drafts = [{ untitledSessionId: 'feedback', title: 'Synthetic feedback' }];
-	writeNewChatDraftState(storage, { text: 'Synthetic draft', contexts: [] }, 'untitled:feedback');
-	const sessions = { pendingArchives: noPendingArchives, sessions: [], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
+	let drafts = [{ untitledSessionId: 'feedback', title: 'Synthetic feedback', forkSource: { sessionId: 'source', threadId: 'root' } }];
+	const source = { sessionId: 'source', kind: 'code', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
+	const sessions = { pendingArchives: noPendingArchives, sessions: [source], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	const views = { onDidChange: changes.event, activeSelection: undefined, visibleSelections: [] } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
-	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', sessions, views,
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessions, views,
 		{ onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
 		emptyGroups, storage, emptyProjects, { executeCommand: () => pending.p } as unknown as ICommandService,
 		{ showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
-	const row = list.domNode.querySelector<HTMLElement>('.ash-sessions-list-row')!;
+	const row = list.domNode.querySelector<HTMLElement>('[data-item="untitled:feedback"]')!;
 	Object.defineProperty(row, 'getBoundingClientRect', { value: () => new dom.window.DOMRect(10, 48, 240, 28) });
 	row.querySelector<HTMLButtonElement>('.ash-sessions-list-actions button')!.click();
 	const run = Promise.resolve(menu!.getActions().find(action => action.id === 'agentSession.archive')!.run());

@@ -124,6 +124,7 @@ export type AgentRoleSelection =
 export interface SessionCreateParams {
 	readonly agentId?: string;
 	readonly kind: SessionKind;
+	readonly deferCatalog?: true;
 	readonly worktreeStart?: SessionWorktreeStart;
 	readonly environmentVariables?: Readonly<Record<string, string>>;
 	readonly commandId: string;
@@ -836,6 +837,7 @@ export type ThreadCommittedEvent =
 	| {
 		readonly type:
 		| 'threadCreated'
+		| 'sessionCatalogVisibilityChanged'
 		| 'threadTitleChanged'
 		| 'threadRecapUpdated'
 		| 'advisorConfigured'

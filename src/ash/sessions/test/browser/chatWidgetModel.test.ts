@@ -417,7 +417,9 @@ for (const background of [false, true]) {
 		f.turnApi.start = async input => { f.starts.push(input); if (fail) throw new Error('First send failed'); return { turnId: 'accepted', sequence: 2 }; };
 		const send = () => background ? f.model.sendInBackground('Write a guide', undefined, []) : f.model.send('Write a guide');
 		await assert.rejects(send(), /First send failed/);
-		if (!background) assert.equal(f.sessions.untitledSessions.length, 0, 'Promotion has already removed the draft');
+		assert.equal(f.sessions.untitledSessions[0]?.untitledSessionId, f.draft.untitledSessionId);
+		assert.equal(f.model.untitledSessionId, f.draft.untitledSessionId);
+		assert.equal(f.sessions.materializedSessions.get().size, 0);
 		fail = false;
 		await send();
 		assert.equal(f.starts.length, 2);
@@ -479,11 +481,14 @@ test('Changing Sheet to Slides during a failed first send affects only the retry
 	assert.deepEqual(f.starts[0].input[0], { type: 'context', ...getChatCreationContext('sheet') });
 
 	f.model.dispose();
-	const reopened = f.open({ kind: 'session', active: { session: f.session, threadId: 'A' } });
+	const reopened = f.open({ kind: 'untitled', session: f.sessions.untitledSessions[0]! });
 	await reopened.initialize();
 	assert.equal(reopened.creationKind, 'slides');
-	f.turnApi.start = start;
-	f.threadApi.read = async () => messageHistory('A', 3, 'Created');
+	f.turnApi.start = async input => {
+		const accepted = await start(input);
+		f.threadApi.read = async () => messageHistory('A', 3, 'Created');
+		return accepted;
+	};
 	await reopened.send('Retry this');
 	assert.deepEqual(f.starts[1].input[0], { type: 'context', ...getChatCreationContext('slides') });
 	assert.equal(reopened.creationKind, undefined);
@@ -515,8 +520,8 @@ test('Navigation during Sheet materialization retires the send without lending i
 	assert.deepEqual(f.starts[0].input, [{ type: 'text', text: 'Unrelated message' }]);
 
 	await f.model.selectThread({ session: f.session, threadId: 'A' });
-	assert.equal(f.model.creationKind, 'sheet');
-	assert.equal(f.model.setCreationKind(undefined), true);
+	assert.equal(f.sessions.untitledSessions[0]?.creationKind, 'sheet');
+	assert.equal(f.model.creationKind, undefined);
 	await f.model.send('Continue without a type');
 	assert.deepEqual(f.starts[1].input, [{ type: 'text', text: 'Continue without a type' }]);
 });
@@ -537,14 +542,63 @@ test('Acceptance consumes the promoted Slides choice after navigation', async ()
 	await entered.p;
 	const active = { session: f.session, threadId: 'A' };
 	try {
-		assert.equal(readPendingCreationKind(f.storage, active), 'slides');
+		assert.equal(f.sessions.untitledSessions[0]?.creationKind, 'slides');
+		assert.equal(readPendingCreationKind(f.storage, active), undefined);
 		f.model.retarget({ kind: 'session', active: { session: f.session, threadId: 'B' } });
 	} finally {
 		await release.complete();
 		await sending;
 	}
 	assert.equal(readPendingCreationKind(f.storage, active), undefined);
+	assert.equal(f.sessions.untitledSessions.length, 0);
 });
+
+for (const kind of ['chat', 'code'] as const) {
+	test(`${kind} publishes only after first request acceptance and retains a cancelled draft`, async () => {
+		const f = creationDraftFixture();
+		using resources = f.resources;
+		f.model.dispose();
+		const selection = { kind: 'untitled' as const, session: { ...f.draft, kind, workspace: { type: 'local' as const, root: '/workspace' } } };
+		const model = kind === 'chat' ? f.open(selection)
+			: resources.add(new ChatWidgetModel(f.chat, { selection }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys));
+		const materialize = f.sessions.materializeUntitledSession;
+		const preparing = new DeferredPromise<void>();
+		const prepared = new DeferredPromise<void>();
+		f.sessions.materializeUntitledSession = async (id, signal, options) => {
+			assert.equal(options?.deferCatalog, true);
+			void preparing.complete();
+			await prepared.p;
+			return materialize(id, signal, options);
+		};
+		await model.initialize();
+		const cancelled = assert.rejects(model.send('Keep this draft'), isCancellationError);
+		await preparing.p;
+		await model.interrupt();
+		await prepared.complete();
+		await cancelled;
+		assert.equal(f.starts.length, 0);
+		assert.equal(model.untitledSessionId, f.draft.untitledSessionId);
+		assert.equal(f.sessions.materializedSessions.get().size, 0);
+
+		const accepting = new DeferredPromise<void>();
+		const accept = new DeferredPromise<void>();
+		const start = f.turnApi.start;
+		f.turnApi.start = async options => {
+			void accepting.complete();
+			await accept.p;
+			return start(options);
+		};
+		const sending = model.send('Keep this draft');
+		await accepting.p;
+		assert.equal(model.untitledSessionId, f.draft.untitledSessionId);
+		assert.equal(f.sessions.materializedSessions.get().size, 0);
+		await accept.complete();
+		await sending;
+		assert.equal(model.sessionId, f.session.sessionId);
+		assert.equal(f.sessions.untitledSessions.length, 0);
+		assert.equal(f.starts.length, 1);
+	});
+}
 
 test('Chat observes published response files through the session artifact contract', async () => {
 	const value = creationHistory();

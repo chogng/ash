@@ -68,6 +68,7 @@ export function installMultiHostSessionsFixture(): {
 	const params = new URL(location.href).searchParams;
 	const sideThreads = params.has('sideThreads');
 	const nestedDraft = params.has('nestedDraft');
+	const projectPicker = params.has('projectPicker');
 	const sideChatHostSwitch = params.has('sideChatHostSwitch');
 	const background = params.has('backgroundActivities');
 	const comparisonPreview = params.has('comparisonPreview');
@@ -95,13 +96,13 @@ export function installMultiHostSessionsFixture(): {
 					uri: URI.from({ scheme: 'internal', authority: 'skill', path: `/${skillName}/SKILL.md` }),
 				}] : [];
 				const usage: Thread['usage'] = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
-				let addressedChat: ISession | undefined;
+				let createdChat: ISession | undefined;
 				let addressedReply = false;
 				const read = (sessionId: string, threadId: string): ThreadRead => ({
 					thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId, threadId, title: name, status: 'active', sequence: 1, usage, turns: [] },
 					transcript: {
 						sessionId, threadId, durableSequence: 1, revision: 1,
-						entries: sessionId === addressedChat?.sessionId && addressedReply ? [{
+						entries: sessionId === createdChat?.sessionId && addressedReply ? [{
 							type: 'item', entryId: 'addressed-reply', turnId: 'agent-turn', transient: false,
 							item: { type: 'agentMessage', itemId: 'addressed-reply', turnId: 'agent-turn', text: `${replacementAgent.name} received the message on ${name}.` },
 						}] : botsInbox && name === 'Host A' && sessionId === 'same' ? [{
@@ -111,9 +112,9 @@ export function installMultiHostSessionsFixture(): {
 					},
 				});
 				const record = (method: string, sessionId: string, threadId: string): void => {
-					const addressed = sessionId === addressedChat?.sessionId && threadId === addressedChat.chats[0]?.threadId;
+					const created = sessionId === createdChat?.sessionId && threadId === createdChat.chats[0]?.threadId;
 					const original = sessionId === 'same' && (threadId === 'same' || (sideThreads || nestedDraft) && threadId === 'side');
-					if (!addressed && !original) throw new Error('A qualified identity reached a host');
+					if (!created && !original) throw new Error('A qualified identity reached a host');
 					calls.push({ host: name, method, sessionId, threadId });
 				};
 				const chat = {
@@ -129,7 +130,7 @@ export function installMultiHostSessionsFixture(): {
 						record('send', options.sessionId, options.threadId);
 						const { text, model, skills, contexts } = options;
 						submissions.push({ host: name, text, model, skills, contexts });
-						if (options.sessionId === addressedChat?.sessionId) addressedReply = true;
+						if (addressableAgents && options.sessionId === createdChat?.sessionId) addressedReply = true;
 					},
 					queueTurn: async (options: StartTurnOptions) => { record('queue', options.sessionId, options.threadId); },
 				} as unknown as IChatService;
@@ -286,14 +287,14 @@ export function installMultiHostSessionsFixture(): {
 				const provider = Object.assign(lifetime.add(new class extends Disposable { }()), {
 					automations,
 					id: name, label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
-					list: async () => [catalogSession(), ...(addressedChat ? [addressedChat] : [])],
+					list: async () => [catalogSession(), ...(createdChat ? [createdChat] : [])],
 					...(botsInbox ? { readRoleCatalog: async () => ({ agents: builtInBotRoles, diagnostics: [] }) } : {}),
 					listAgents: async () => nestedDraft || addressableAgents ? [replacementAgent] : [],
-					currentWorkspace: (): SessionWorkspaceSelection => sideChatHostSwitch
+					currentWorkspace: (): SessionWorkspaceSelection => sideChatHostSwitch || projectPicker
 						? { type: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' }
 						: { type: 'current' },
-					readCatalog: async (id: string) => id === addressedChat?.sessionId ? addressedChat : catalogSession(),
-					subscribe: async (value: ISession) => value.sessionId === addressedChat?.sessionId ? addressedChat : session, unsubscribe: async () => { },
+					readCatalog: async (id: string) => id === createdChat?.sessionId ? createdChat : catalogSession(),
+					subscribe: async (value: ISession) => value.sessionId === createdChat?.sessionId ? createdChat : session, unsubscribe: async () => { },
 					unarchiveSession: async (target: ISession) => {
 						record('restore', target.sessionId, 'same');
 						if (failArchiveRestore) {
@@ -310,12 +311,17 @@ export function installMultiHostSessionsFixture(): {
 						return session;
 					},
 					create: async (title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent) => {
+						if (projectPicker) {
+							const threadId = 'project-chat';
+							createdChat = { ...session, sessionId: threadId, title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
+							return { session: createdChat, threadId };
+						}
 						if (!addressableAgents) return { session, threadId: 'same' };
 						if (agent?.name !== replacementAgent.name || agent.sourceId !== replacementAgent.sourceId
 							|| workspace.type !== 'local' || workspace.root !== session.workspace?.root) throw new Error('The addressed Agent or workspace was lost');
 						const threadId = 'addressed-thread';
-						addressedChat = { ...session, sessionId: 'addressed', title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
-						return { session: addressedChat, threadId };
+						createdChat = { ...session, sessionId: 'addressed', title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
+						return { session: createdChat, threadId };
 					}, setModel: async () => { },
 					forkChat: nestedDraft ? async (sessionId: string, source: string, title: string) => {
 						record('fork', sessionId, source);

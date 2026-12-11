@@ -54,14 +54,13 @@ test.extend({ openWorkspace: false })('Chat and Code restore their own drafts an
 	}
 });
 
-test('Sessions sidebar hides blank drafts and restores parked content drafts', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
+test('Code sidebar stays clear while Search restores unsent drafts', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind, 'code');
 	if (target.kind === 'browser') {
 		await expect.poll(() => page.evaluate(() => globalThis.ashWebWorkbenchHost?.api.appServer.getConnectionState())).toBe('ready');
 	}
 	const active = () => page.locator('.ash-sessions-chat-slot.active:visible :is(.ash-chat,.ash-native-chat):visible');
-	const drafts = () => page.locator('.ash-sessions-list:visible [data-item^="untitled:"]');
-	const draftRow = () => drafts().getByRole('button', { name: 'New Chat (draft)', exact: true });
+	const drafts = () => page.locator('.ash-sessions-list[data-mode="code"] [data-item^="untitled:"]');
 	await page.locator('[data-action-id="sessions.newSession"] button').click();
 	await expect(drafts()).toHaveCount(0);
 	const identity = await active().getAttribute('data-untitled-session-id');
@@ -69,16 +68,15 @@ test('Sessions sidebar hides blank drafts and restores parked content drafts', {
 	let editor = new Editor(active());
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText('Keep this unsent sidebar draft');
-	await expect(drafts()).toHaveCount(1);
-	await expect(draftRow()).toHaveText('New Chat (draft)');
+	await expect(drafts()).toHaveCount(0);
 	await expect(editor.input).toBeFocused();
 
 	await page.locator('[data-action-id="sessions.newSession"] button').click();
 	await expect(active()).not.toHaveAttribute('data-untitled-session-id', identity!);
-	await expect(drafts()).toHaveCount(1);
-	await expect(drafts()).toHaveAttribute('data-item', `untitled:${identity}`);
-	await draftRow().focus();
-	await draftRow().press('Enter');
+	await expect(drafts()).toHaveCount(0);
+	await page.locator('[data-action-id="sessions.search"] button').press('Enter');
+	await page.getByRole('dialog', { name: 'Search', exact: true })
+		.locator(`[role="option"][data-list-id="draft:${identity}"]`).click();
 	await expect(active()).toHaveAttribute('data-untitled-session-id', identity!);
 	await new Editor(active()).waitForEditorContents(text => text === 'Keep this unsent sidebar draft');
 
@@ -86,9 +84,7 @@ test('Sessions sidebar hides blank drafts and restores parked content drafts', {
 	if (target.kind === 'browser') {
 		await expect.poll(() => page.evaluate(() => globalThis.ashWebWorkbenchHost?.api.appServer.getConnectionState())).toBe('ready');
 	}
-	await expect(drafts()).toHaveCount(1);
-	await expect(drafts()).toHaveAttribute('data-item', `untitled:${identity}`);
-	await expect(draftRow()).toHaveText('New Chat (draft)');
+	await expect(drafts()).toHaveCount(0);
 	await expect(active()).toHaveAttribute('data-untitled-session-id', identity!);
 	await new Editor(active()).waitForEditorContents(text => text === 'Keep this unsent sidebar draft');
 	const chatPage = await new Workbench(page).switchAgentWindowMode('chat');
@@ -96,14 +92,14 @@ test('Sessions sidebar hides blank drafts and restores parked content drafts', {
 		await expect(chatPage.locator('.ash-chat-navigation-list')).toBeVisible();
 		expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 	}
-	await expect(drafts()).toHaveCount(1);
+	await expect(drafts()).toHaveCount(0);
 	editor = new Editor(active());
 	await editor.waitForEditorFocus();
 	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.press('Backspace');
 	await expect(drafts()).toHaveCount(0);
 	await expect(editor.input).toBeFocused();
-	await page.screenshot({ path: testInfo.outputPath('empty-draft-hidden.png') });
+	await page.screenshot({ path: testInfo.outputPath('code-draft-history.png') });
 });
 
 for (const locale of ['en', 'zh-CN']) {

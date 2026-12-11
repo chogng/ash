@@ -251,6 +251,7 @@ fn catalog(session_id: &SessionId, thread_id: &ThreadId, sequence: u64) -> Threa
         model: None,
         resumable_model_providers: Some(Default::default()),
         directory_configured: false,
+        catalog_hidden: false,
         execution_target: None,
         binding: agent_graph_store::ThreadBinding {
             agent_id: ash_protocol::AgentId::new("agent-test").unwrap(),

@@ -365,8 +365,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				? !!(entry && (entry.rename || entry.setPinned || entry.archive || entry.sessionId || entry.remove || entry.copy))
 				: !!selection && count === 0;
 			combinedMenu = !codeMode && hasActions;
-			element.hidden = covered || (useDesktopCatalog && !entry)
-				|| (codeMode && selection?.kind === 'untitled' && count === 0);
+			element.hidden = covered || (useDesktopCatalog && !entry);
 			menuButton.hidden = !codeMode || !hasActions;
 			button.enabled = !entry || hasActions && canAct(entry);
 			titleAction.enabled = button.enabled;

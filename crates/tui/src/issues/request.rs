@@ -181,6 +181,7 @@ fn start_session<T: ash_app_server_client::JsonRpcTransport>(
     let created = client
         .create_session(
             ash_app_server_protocol::protocol::session::SessionCreateParams {
+                defer_catalog: false,
                 kind: ash_protocol::SessionKind::Code,
                 branch_name: None,
                 worktree_start: None,

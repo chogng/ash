@@ -109,8 +109,8 @@ export class ChatWidgetModel extends Disposable {
 	private readonly _onDidChangeComposer = this._register(new Emitter<void>());
 	private _composerGeneration = 0;
 	private materializingComposer: { readonly untitledSessionId: string; readonly generation: number; readonly threadId: ThreadId; } | undefined;
+	private firstRequest: { readonly generation: number; readonly cancellation: AbortController; } | undefined;
 	private voiceDraft: { readonly id: string; readonly generation: number; } | undefined;
-	// Promotion retires the draft before first send. Keep only that pending request's intent until Core accepts it.
 	protected transcriptEntries: ThreadTranscriptEntry[] = [];
 	private transcriptRevision = 0;
 	private historyBoundary: ThreadHistoryBoundary | undefined;
@@ -446,6 +446,7 @@ export class ChatWidgetModel extends Disposable {
 		if (!this.supportsChatCreation) return undefined;
 		if (this.selection.kind === 'untitled') return this.selection.session.creationKind;
 		if (this._thread?.turns.length) return undefined;
+		// Organization can publish the Session before its first request has used the draft's intent.
 		return readPendingCreationKind(this.storage, this.selection.active);
 	}
 
@@ -934,7 +935,13 @@ export class ChatWidgetModel extends Disposable {
 		if (!text.trim() && !contexts?.length) return;
 		this.assertAIEnabled();
 		this.assertWorkspaceSelected();
-		const operation = this.captureOperation(options);
+		const draft = !this.requestHandler && this.selection.kind === 'untitled' && !this.selection.session.forkSource ? this.selection.session : undefined;
+		const preparation = draft ? { generation: this.composerGeneration, cancellation: new AbortController() } : undefined;
+		if (preparation && this.firstRequest?.generation === preparation.generation) throw canceled();
+		const signal = preparation && options?.signal ? AbortSignal.any([preparation.cancellation.signal, options.signal])
+			: preparation?.cancellation.signal ?? options?.signal;
+		const operation = this.captureOperation({ ...options, signal });
+		if (preparation) this.firstRequest = preparation;
 		const creationKind = this.creationKind;
 		const creationContext = creationKind && getChatCreationContext(creationKind);
 		const stateRequest = ++this.stateRequest;
@@ -992,11 +999,12 @@ export class ChatWidgetModel extends Disposable {
 			this.requireCurrentOperation(operation);
 			let active: IActiveSessionThread;
 			let thread: Thread | undefined;
-			if (backgroundDraftId) {
-				active = await this.sessionService.materializeUntitledSession(backgroundDraftId, operation.signal);
+			if (draft) {
+				active = await this.sessionService.materializeUntitledSession(draft.untitledSessionId, operation.signal, { deferCatalog: true });
 				this.requireCurrentOperation(operation);
 				thread = (await this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'latest', turnLimit: 1 })).thread;
 				if (thread.turns.length > 0) {
+					if (!backgroundDraftId) await this.commitDraft(draft, operation.generation, async () => active);
 					throw new Error(localize('sessions.chat.backgroundSend.alreadyStarted', 'This session already has a request. Open it from the session list to continue.'));
 				}
 			} else {
@@ -1037,11 +1045,24 @@ export class ChatWidgetModel extends Disposable {
 				...(!taskCommand && this.commandInterpretation && { commandInterpretation: this.commandInterpretation }),
 				skills,
 			};
-			if (backgroundDraftId) {
+			if (draft) {
 				await this.chatService.startTurn(request);
-				this.sessionService.completeBackgroundSend(backgroundDraftId, active);
-				if (this.isCurrentTarget(operation)) this.setState('ready');
-				return active;
+				if (backgroundDraftId) {
+					this.sessionService.completeBackgroundSend(backgroundDraftId, active);
+					if (this.isCurrentTarget(operation)) this.setState('ready');
+					return active;
+				}
+				try {
+					await this.commitDraft(draft, operation.generation, async () => active);
+				} catch (error) {
+					if (!isCancellationError(error)) throw error;
+				} finally {
+					writePendingCreationKind(this.storage, active, undefined);
+					writePendingTaskCommand(this.storage, active, undefined);
+				}
+				// The host may accept a dispatched request before Stop can take effect.
+				if (preparation?.cancellation.signal.aborted && operation.generation === this.composerGeneration) await this.interrupt();
+				return;
 			}
 			const needsNewTurn = !!turn && (startsSeparateTurn || turn.kind !== undefined && turn.kind !== 'coding' && turn.kind !== 'review' || turn.execution !== 'agent' || !!skills?.length);
 			if (turn && options?.queue === ChatRequestQueueKind.Steering && needsNewTurn && !startsSeparateTurn) {
@@ -1082,6 +1103,8 @@ export class ChatWidgetModel extends Disposable {
 			}
 			this.setError(error);
 			throw error;
+		} finally {
+			if (this.firstRequest === preparation) this.firstRequest = undefined;
 		}
 	}
 
@@ -1248,7 +1271,8 @@ export class ChatWidgetModel extends Disposable {
 
 	async interrupt(): Promise<void> {
 		if (this.selection.kind === 'untitled' && this._state === 'submitting') {
-			this.sessionService.cancelUntitledSessionPreparation(this.selection.session.untitledSessionId);
+			if (this.firstRequest?.generation === this.composerGeneration) this.firstRequest.cancellation.abort();
+			else this.sessionService.cancelUntitledSessionPreparation(this.selection.session.untitledSessionId);
 			return;
 		}
 		const thread = this._thread;
@@ -2043,9 +2067,13 @@ export class ChatWidgetModel extends Disposable {
 		if (this.selection.kind === 'session') return this.selection.active;
 		if (this.requestHandler) throw canceled();
 		const untitledSession = this.selection.session;
-		const generation = this.composerGeneration;
+		return this.commitDraft(untitledSession, this.composerGeneration,
+			() => this.sessionService.materializeUntitledSession(untitledSession.untitledSessionId, signal), forVoice);
+	}
+
+	private commitDraft(untitledSession: IUntitledChatSession, generation: number, resolve: () => Promise<IActiveSessionThread>, forVoice = false): Promise<IActiveSessionThread> {
 		return commitChatSession({
-			resolve: () => this.sessionService.materializeUntitledSession(untitledSession.untitledSessionId, signal),
+			resolve,
 			isCurrent: () => !this.isDisposed && this.composerGeneration === generation,
 			adopt: created => {
 				// Voice needs a durable Thread before listening, even though the composer is still empty.

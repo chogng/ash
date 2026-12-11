@@ -15,6 +15,7 @@ use serde_json::value::RawValue;
 use std::sync::Arc;
 
 /// Schema version written for newly persisted Thread history records.
+/// Version 41 records the publication of prepared Sessions.
 /// Version 40 supports directory changes for all Threads in a Session.
 /// Version 39 stores task execution only in frozen task instructions.
 /// Version 38 introduced request-scoped task commands.
@@ -29,7 +30,7 @@ use std::sync::Arc;
 /// Version 27 adds durable Thread title changes and their command receipts.
 /// Version 26 added Thread history cursors and directory checkpoints.
 /// Supported older records retain their hashed byte representation.
-pub const CURRENT_STORED_EVENT_SCHEMA_VERSION: u32 = 40;
+pub const CURRENT_STORED_EVENT_SCHEMA_VERSION: u32 = 41;
 const SESSION_KIND_SCHEMA_VERSION: u32 = 33;
 const TASK_INSTRUCTIONS_SCHEMA_VERSION: u32 = 39;
 

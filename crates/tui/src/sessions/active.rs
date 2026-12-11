@@ -503,6 +503,7 @@ where
     T: JsonRpcTransport,
 {
     let session = client.create_session(SessionCreateParams {
+        defer_catalog: false,
         kind: ash_protocol::SessionKind::Code,
         agent_id: None,
         agent: ash_protocol::AgentRoleSelection::Default,

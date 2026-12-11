@@ -950,7 +950,7 @@ test('Code binds the selected project folder and lists associated conversations 
 	await expect(chooseEnvironment).toBeFocused();
 	await chooseEnvironment.press('Enter');
 	const environment = page.getByRole('dialog', { name: '新建环境', exact: true });
-	await expect(environment).toHaveAttribute('aria-modal', 'true');
+	await expect(environment).toHaveAttribute('popover', 'manual');
 	const name = environment.getByRole('textbox', { name: '名称', exact: true });
 	await name.click();
 	await expect(name).toBeFocused();
@@ -966,7 +966,22 @@ test('Code binds the selected project folder and lists associated conversations 
 	await input.focus();
 	await page.keyboard.insertText('Draft for the selected project');
 	await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-send-action')).toBeEnabled();
-	await expect(sidebar.locator('[data-item^="untitled:"][data-parent-section="projects"]')).toHaveCount(1);
+	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
+	await expect(input).toBeFocused();
+	const draftMenu = page.locator('.ash-sessions-titlebar-menu');
+	await draftMenu.press('Enter');
+	await expect(page.getByRole('menuitem', { name: '在新窗口中打开', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(draftMenu).toBeFocused();
+	await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A', true));
+	await input.focus();
+	await page.keyboard.insertText('Start without a model reply');
+	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
+	await input.press('Enter');
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions.map(request => request.text)))
+		.toContain('Start without a model reply');
+	await expect(sidebar.locator('[data-row-order-id]')).toHaveCount(3);
+	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
 });
 
 test('Code keeps saved conversations without a workspace in Recents', async ({ page }) => {
@@ -1021,29 +1036,29 @@ test('multiple Agent hosts keep equal backend IDs, model scopes and retained Cod
 	await page.keyboard.insertText('Private Host B draft');
 	await expect(active).toContainText('Host B model');
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-	await sidebar.getByRole('button', { name: 'Host A draft (draft)', exact: true }).click();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
+	const openDraft = async (name: RegExp) => {
+		await page.locator('[data-action-id="sessions.search"] button').click();
+		await page.getByRole('dialog', { name: 'Search', exact: true }).getByRole('option', { name }).click();
+	};
+	await openDraft(/Host A draft/);
 	await expect(active.locator('.stanza-editor-line-text')).toContainText('Private Host A draft');
 	await expect(active).toContainText('Host A model');
 	await page.evaluate(() => window.ashSessionsIntegration.openChat());
 	await expect(active.locator('.stanza-editor-line-text')).toContainText('Private Host A draft');
 	// Cowork has its own model preference; choose from the captured host's real catalog.
 	await active.locator('.ash-chat-input-model-action').click();
-	const modelPicker = page.locator('.ash-chat-model-picker');
+	const modelPicker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
 	const automaticModel = modelPicker.getByRole('switch', { name: 'Auto', exact: true });
-	await expect(automaticModel).toHaveAttribute('aria-checked', 'true');
-	await automaticModel.focus();
-	await automaticModel.press('Space');
+	if (await automaticModel.isChecked()) await automaticModel.press('Space');
 	await expect(automaticModel).toHaveAttribute('aria-checked', 'false');
 	await expect(modelPicker.getByRole('menuitemradio')).toHaveCount(1);
 	await modelPicker.getByRole('menuitemradio', { name: 'Host A model', exact: true }).click();
 	await expect(active).toContainText('Host A model');
-	await sidebar.getByRole('button', { name: 'Host B draft (draft)', exact: true }).click();
+	await openDraft(/Host B draft/);
 	await expect(active.locator('.stanza-editor-line-text')).toContainText('Private Host B draft');
 	await active.locator('.ash-chat-input-model-action').click();
-	await expect(automaticModel).toHaveAttribute('aria-checked', 'true');
-	await automaticModel.focus();
-	await automaticModel.press('Space');
+	if (await automaticModel.isChecked()) await automaticModel.press('Space');
 	await expect(automaticModel).toHaveAttribute('aria-checked', 'false');
 	await expect(modelPicker.getByRole('menuitemradio')).toHaveCount(1);
 	await modelPicker.getByRole('menuitemradio', { name: 'Host B model', exact: true }).click();

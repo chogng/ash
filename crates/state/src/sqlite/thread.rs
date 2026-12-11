@@ -25,6 +25,14 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+// The root journal supplies this projection in the same transaction as Turn acceptance.
+const LISTED_SESSION: &str = "NOT EXISTS (
+    SELECT 1 FROM thread_catalog AS root
+    WHERE root.thread_id = session_catalog.session_id
+      AND CASE WHEN json_valid(root.record_json)
+          THEN json_extract(root.record_json, '$.catalog_hidden') = 1 ELSE 0 END
+)";
+
 /// SQLite implementation of the authoritative typed Thread event store.
 pub struct SqliteThreadStore {
     path: PathBuf,
@@ -520,10 +528,10 @@ impl ThreadStore for SqliteThreadStore {
             ));
         }
         let mut statement = connection
-            .prepare(
+            .prepare(&format!(
                 "SELECT session_id, record_json, record_version, record_digest
-                 FROM session_catalog ORDER BY session_id",
-            )
+                 FROM session_catalog WHERE {LISTED_SESSION} ORDER BY session_id"
+            ))
             .map_err(storage_error)?;
         statement
             .query_map([], |row| {
@@ -550,7 +558,8 @@ impl ThreadStore for SqliteThreadStore {
         let mut connection = self.catalog_connection()?;
         let transaction = connection.transaction().map_err(storage_error)?;
         let sql = format!(
-            "SELECT session_id, record_json, record_version, record_digest FROM session_catalog WHERE session_id IN ({}) ORDER BY session_id",
+            "SELECT session_id, record_json, record_version, record_digest FROM session_catalog
+             WHERE session_id IN ({}) AND {LISTED_SESSION} ORDER BY session_id",
             vec!["?"; ids.len()].join(",")
         );
         let sessions = {

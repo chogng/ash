@@ -789,6 +789,31 @@ impl ThreadController {
         binder: &dyn ThreadWorktreeBinder,
         request: StartThreadRequest,
     ) -> Result<ThreadSnapshot, CoreError> {
+        self.start_session_thread(binder, request, None)
+    }
+
+    pub(crate) fn prepare_session_thread(
+        &self,
+        binder: &dyn ThreadWorktreeBinder,
+        request: StartThreadRequest,
+    ) -> Result<ThreadSnapshot, CoreError> {
+        let thread_id = command_thread_id("thread", &request.command_id)?;
+        self.start_session_thread(
+            binder,
+            request,
+            Some(ThreadEvent::SessionCatalogVisibilityChanged {
+                thread_id,
+                listed: false,
+            }),
+        )
+    }
+
+    fn start_session_thread(
+        &self,
+        binder: &dyn ThreadWorktreeBinder,
+        request: StartThreadRequest,
+        initial_event: Option<ThreadEvent>,
+    ) -> Result<ThreadSnapshot, CoreError> {
         // An empty title opts a root Thread into automatic naming. Explicit names
         // still use the same validation as a rename.
         if request.title.is_empty() {
@@ -823,9 +848,28 @@ impl ThreadController {
                 execution_target: request.execution_target,
             },
             ThreadCreationKind::Fixed(request.kind),
-            Vec::new(),
+            initial_event.into_iter().collect(),
             Vec::new(),
         )
+    }
+
+    pub(crate) fn publish_session_thread(&self, thread_id: &ThreadId) -> Result<(), CoreError> {
+        self.mutate_thread(thread_id, |snapshot| {
+            if snapshot.catalog_hidden {
+                let (next, batch) = self.project_batch(
+                    Some(snapshot.clone()),
+                    thread_id,
+                    vec![ThreadEvent::SessionCatalogVisibilityChanged {
+                        thread_id: thread_id.clone(),
+                        listed: true,
+                    }],
+                    BatchCommand::None,
+                )?;
+                self.commit_batch(&batch)?;
+                *snapshot = next;
+            }
+            Ok(())
+        })
     }
 
     /// Creates an empty branch in an existing Session tree.
@@ -4517,6 +4561,7 @@ fn thread_catalog_record(snapshot: &ThreadSnapshot) -> ThreadCatalogRecord {
         },
         session_id: snapshot.session_id.clone(),
         kind: snapshot.kind,
+        catalog_hidden: snapshot.catalog_hidden,
         preview: crate::thread_title::preview(snapshot),
         thread: SessionThread {
             origin: match &snapshot.origin {
@@ -5113,7 +5158,11 @@ impl ThreadStore for InMemoryThreadStore {
                 .or_default()
                 .push(record);
         }
-        grouped.into_values().map(session_from_catalog).collect()
+        grouped
+            .into_values()
+            .filter(|records| !records.iter().any(|record| record.catalog_hidden))
+            .map(session_from_catalog)
+            .collect()
     }
 
     fn read_session(&self, session_id: &SessionId) -> Result<Option<Session>, ThreadStoreError> {

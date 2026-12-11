@@ -453,7 +453,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			source: agent.builtIn ? { type: 'builtIn' as const }
 				: agent.userDefined ? { type: 'user' as const } : { type: 'directory' as const, id: agent.sourceId },
 		} : { type: 'default' as const };
-		const created = await this.sessionApi.create({ commandId: `desktop-session-${creationId}`, title: options?.automaticTitle ? '' : title, executionTarget, kind: options?.kind ?? 'code', branchName: options?.branchName, worktreeStart: options?.worktreeStart, environmentVariables: options?.environmentVariables, agentId: options?.agentId, agent: selection });
+		const created = await this.sessionApi.create({ commandId: `desktop-session-${creationId}`, title: options?.automaticTitle ? '' : title, executionTarget, kind: options?.kind ?? 'code', branchName: options?.branchName, worktreeStart: options?.worktreeStart, environmentVariables: options?.environmentVariables, agentId: options?.agentId, agent: selection, deferCatalog: options?.deferCatalog });
 		// Creation also subscribes this connection to the new Session on the server.
 		if (this.isDisposed && generation === this.appServer.connectionGeneration && epoch === this.connectionEpoch) {
 			await this.sessionApi.unsubscribe({ sessionId: created.session.sessionId });

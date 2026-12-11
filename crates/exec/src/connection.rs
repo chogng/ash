@@ -228,6 +228,7 @@ impl ExecConnection for ServerConnection {
     ) -> Result<Session, ConnectionError> {
         self.client
             .create_session(SessionCreateParams {
+                defer_catalog: false,
                 kind: ash_protocol::SessionKind::Code,
                 branch_name: None,
                 worktree_start: None,

@@ -2175,12 +2175,13 @@ test('the New Chat slash command opens an untitled session', async () => {
 	dom.window.close();
 });
 
-test('failed first send keeps the untitled session and its input draft', async () => {
+test('first Turn rejection keeps the prepared session as an input draft', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using contextViewService = new BrowserContextViewService(dom.window.document.body);
 	const fake = fakeApi({
 		sessions: [],
-		createSessionError: new Error('Cannot create Session'),
+		createSession: session('session-1', 'thread-1', 'New Chat'),
+		startTurnError: () => new Error('First request rejected'),
 	});
 	const services = new InstantiationService();
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
@@ -2244,9 +2245,11 @@ test('failed first send keeps the untitled session and its input draft', async (
 		key: 'Enter',
 	}));
 	await waitFor(() => input.value === 'failed commit Keep this draft'
-		&& (pane.element.querySelector('.ash-chat-input-notification-message')?.textContent ?? '').includes('Cannot create Session'));
+		&& (pane.element.querySelector('.ash-chat-input-notification-message')?.textContent ?? '').includes('First request rejected'));
 
 	assert.equal(fake.createSessionRequests.length, 1);
+	assert.equal(fake.createSessionRequests[0]?.deferCatalog, true);
+	assert.equal(fake.turnStartRequests.length, 1);
 	assert.equal(sessions.sessions.length, 0);
 	assert.equal(sessions.untitledSessions.length, 1);
 	assert.equal(pane.element.querySelector('.ash-chat-input-attachments'), null);
@@ -2255,7 +2258,7 @@ test('failed first send keeps the untitled session and its input draft', async (
 	assert.equal(pane.element.querySelector<HTMLElement>("[role='tabpanel']")?.classList.contains('empty'), true);
 	assert.equal(pane.element.querySelector<HTMLElement>("[role='tabpanel']")?.classList.contains('has-conversation'), false);
 	assert.equal(pane.element.querySelector<HTMLElement>('.ash-chat-welcome')?.hidden, false);
-	assert.match(pane.element.querySelector<HTMLElement>('.ash-chat-input-notification-message')?.textContent ?? '', /Cannot create Session/);
+	assert.match(pane.element.querySelector<HTMLElement>('.ash-chat-input-notification-message')?.textContent ?? '', /First request rejected/);
 
 	dom.window.close();
 });

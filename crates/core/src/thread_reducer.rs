@@ -96,6 +96,7 @@ pub struct ThreadSnapshot {
     pub(crate) recap: Option<crate::thread_recap::SavedThreadRecap>,
     pub execution_target: Option<ash_protocol::SessionExecutionTarget>,
     pub(crate) directory_configured: bool,
+    pub(crate) catalog_hidden: bool,
     pub status: ThreadStatus,
     pub archived_at_unix_ms: Option<u64>,
     pub archive_reason: Option<ThreadArchiveReason>,
@@ -531,6 +532,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     creation_title: title.clone(),
                     execution_target: execution_target.clone(),
                     directory_configured: false,
+                    catalog_hidden: false,
                     status: ThreadStatus::Active,
                     archived_at_unix_ms: None,
                     archive_reason: None,
@@ -790,6 +792,21 @@ pub(crate) fn reduce_thread_event_with_prefix(
             return Err(CoreError::Journal(
                 "Thread cannot be created more than once".into(),
             ));
+        }
+        ThreadEvent::SessionCatalogVisibilityChanged { listed, .. } => {
+            if envelope.schema_version < 41
+                || snapshot.thread_id.as_str() != snapshot.session_id.as_str()
+                || if *listed {
+                    !snapshot.catalog_hidden
+                } else {
+                    snapshot.sequence != 1
+                }
+            {
+                return Err(CoreError::Journal(
+                    "Invalid Session catalog transition".into(),
+                ));
+            }
+            snapshot.catalog_hidden = !listed;
         }
         ThreadEvent::ThreadDirectoryChanged { root, .. } => {
             let receipt = envelope.command.clone().ok_or_else(|| {
@@ -1492,6 +1509,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
             tool_profile,
             ..
         } => {
+            snapshot.catalog_hidden = false;
             snapshot.history_redo.clear();
             snapshot.history_workspace = None;
             if let Some(config) = advisor {

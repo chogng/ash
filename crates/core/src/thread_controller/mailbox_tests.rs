@@ -341,6 +341,7 @@ fn snapshot(thread_id: &ThreadId) -> ThreadSnapshot {
         voice_transcripts: Vec::new(),
         execution_target: None,
         directory_configured: false,
+        catalog_hidden: false,
         advisor: Default::default(),
         user_time_contexts: Default::default(),
         message_times: Default::default(),

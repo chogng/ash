@@ -65,6 +65,7 @@ fn batch(expected_sequence: u64, event_sequence: u64) -> ThreadEventBatch {
                 status: ThreadStatus::Active,
             },
             directory_configured: false,
+            catalog_hidden: false,
             execution_target: None,
             sequence: event_sequence,
             manager: SessionManagerInfo::default(),
