@@ -410,7 +410,6 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 					'terminalAutoReplies',
 					'terminalTelemetry',
 					'workbench.contrib.sessionBrowserViewController',
-					'sessions.contrib.firstWorkspaceNotice',
 					'sessions.contrib.codeReview.replies',
 					'workbench.contrib.browserView.restore',
 					'workbench.contrib.chatAccessibilitySignals',

@@ -1,5 +1,3 @@
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -15,7 +13,7 @@ import { AutomationSessionsListingContribution } from './automationSessionsListi
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { combinedDisposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../browser/menus.js';
@@ -28,7 +26,7 @@ import { autorun, derived, observableFromEvent } from '../../../../base/common/o
 import { isRecord } from '../../../../base/common/types.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -41,34 +39,6 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSelectedChatListEntry, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { NativeChatShare } from '../../chat/browser/nativeChatShare.js';
-
-// Keep the folder introduction visible across launches until the user starts or dismisses it.
-registerWorkbenchContribution('sessions.contrib.firstWorkspaceNotice', WorkbenchPhase.AfterRestored, accessor => {
-	const sessions = accessor.get(ISessionsManagementService);
-	const list = accessor.get(ISessionsListModelService);
-	const storage = accessor.get(IStorageService);
-	const commands = accessor.get(ICommandService);
-	const resources = new DisposableStore();
-	const notice = resources.add(new MutableDisposable());
-	const key = 'sessions.list.firstWorkspaceIntroductionSeen';
-	const dismiss = () => storage.store(key, true, StorageScope.PROFILE, StorageTarget.USER);
-	const update = () => {
-		if (storage.getBoolean(key, StorageScope.PROFILE, false)) { notice.clear(); return; }
-		if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) { notice.clear(); return; }
-		if (sessions.sessions.some(session => session.kind === 'code')) { dismiss(); return; }
-		notice.value ??= list.showNotice({
-			mode: 'code', message: localize('sessions.list.firstWorkspace', 'Choose a project folder for your first Code conversation.'),
-			dismiss, actions: [
-				{ label: localize('sessions.newSession.pickFolderQuickPick.label', 'New Session in Folder…'), run: async () => { await commands.executeCommand('workbench.action.sessions.newSession.pickFolderQuickPick'); } },
-				{ label: localize('sessions.storage.dismissSuggestion', 'Dismiss'), run: dismiss },
-			],
-		});
-	};
-	resources.add(sessions.onDidChange(update));
-	resources.add(storage.onDidChangeValue(event => { if (event.scope === StorageScope.PROFILE && event.key === key) update(); }));
-	update();
-	return resources;
-});
 
 const shareAvailable = new RawContextKey<boolean>('sessions.conversationShareAvailable', false);
 const shareEnabled = new RawContextKey<boolean>('sessions.conversationShareEnabled', false);
