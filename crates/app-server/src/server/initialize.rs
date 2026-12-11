@@ -209,10 +209,7 @@ impl AppServer {
             );
         }
 
-        if capabilities.mcp
-            && self.history_store.is_some()
-            && self.local_environment_tool_ports().is_some()
-        {
+        if capabilities.mcp && self.history_store.is_some() && self.local_tool_runtime().is_some() {
             capabilities.contracts.insert(
                 "sessionMcpServers".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },

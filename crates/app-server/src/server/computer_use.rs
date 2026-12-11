@@ -67,7 +67,7 @@ use serde_json::json;
 
 use super::desktop_capabilities;
 use crate::client_host::ClientHost;
-use crate::tool_composition::ToolPort;
+use crate::tool_composition::ToolSource;
 use ash_http_client::OutboundNetworkPolicy;
 
 pub(super) const PACKAGE: &str = "desktop-computer-use";
@@ -80,11 +80,11 @@ const WINDOW_QUESTION: &str = "ash.computerUse.window";
 const MAX_PAYLOAD: usize = 12 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(super) fn tool_port(
+pub(super) fn tool_source(
     clients: Arc<ClientHost>,
     network_policy: OutboundNetworkPolicy,
     home: Option<&ash_home::AshHome>,
-) -> Option<ToolPort> {
+) -> Option<ToolSource> {
     let context = InstallContext::current();
     let source = if desktop_capabilities::is_declared(PACKAGE) {
         Source::Download {
@@ -100,7 +100,7 @@ pub(super) fn tool_port(
         Source::Bundled(executable)
     };
     Some(
-        ToolPort::host(
+        ToolSource::host(
             Arc::new(ComputerUseTools {
                 clients,
                 source,

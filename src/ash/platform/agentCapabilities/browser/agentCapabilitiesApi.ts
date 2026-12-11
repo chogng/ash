@@ -9,7 +9,7 @@ export function createAppServerAgentCapabilitiesApi(connection: AppServerProtoco
 		isAvailable: true,
 		onDidChange: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification(event => {
-				if (event.method === 'agent/tools/changed') listener.call(thisArgs);
+				if (event.method === 'agent/tools/changed' && event.params.sessionId === undefined) listener.call(thisArgs);
 			});
 			if (Array.isArray(disposables)) disposables.push(subscription);
 			else disposables?.add(subscription);

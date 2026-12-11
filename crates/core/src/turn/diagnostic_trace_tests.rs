@@ -231,8 +231,8 @@ impl ToolService for ConsultationTool {
         facts: &ToolExecutionFacts,
         _: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        let response = crate::ToolModel::new(self.threads.clone()).invoke(
-            crate::ToolModelRequest {
+        let response = crate::AdvisorModelInvoker::new(self.threads.clone()).invoke(
+            crate::AdvisorModelRequest {
                 identity: facts.execution_identity().unwrap(),
                 call_id: &call.id,
                 model: &self.model,
@@ -249,7 +249,7 @@ impl ToolService for ConsultationTool {
 }
 
 #[test]
-fn diagnostic_trace_records_tool_model_consultation_through_the_real_turn_mailbox() {
+fn diagnostic_trace_records_advisor_consultation_through_the_real_turn_mailbox() {
     let root = tempfile::tempdir().unwrap();
     let (threads, thread, initial, trace) = recorded_turn(root.path().into());
     threads

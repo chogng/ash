@@ -871,8 +871,8 @@ fn call(
 
 #[test]
 fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
-    use crate::tool_composition::ToolPort;
-    use crate::tool_composition::combine_tool_ports;
+    use crate::tool_composition::ToolSource;
+    use crate::tool_composition::compose_test_tools;
     use ash_mcp_extension::McpRuntimeStatusSnapshot;
     use ash_mcp_extension::McpServerRuntimeState;
     use ash_mcp_extension::McpServerRuntimeStatus;
@@ -899,9 +899,9 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
         },
     ])
     .unwrap();
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(Arc::new(CatalogTools), Arc::new(UnusedPolicy)).unwrap(),
-        ToolPort::from_mcp(McpToolComposition {
+    let combined = compose_test_tools(vec![
+        ToolSource::local(Arc::new(CatalogTools), Arc::new(UnusedPolicy)).unwrap(),
+        ToolSource::from_mcp(McpToolComposition {
             tools: Arc::new(IssueMcpTools),
             policy: Arc::new(IssueMcpTools),
             status: McpRuntimeStatusSnapshot {

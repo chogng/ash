@@ -1,12 +1,13 @@
-import type { ToolProductProfile } from '../../../../../platform/agentHost/common/agentToolsApi.js';
+import type { ToolProductProfile } from '../../../../../platform/agentHost/common/agentToolCatalogApi.js';
 import type { ChatToolSource } from '../../../../../platform/agentHost/common/agent.js';
-import { IAgentToolsApi } from '../../../../../platform/agentHost/common/agentToolsApi.js';
+import { IAgentToolCatalogApi } from '../../../../../platform/agentHost/common/agentToolCatalogApi.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { canceled, isCancellationError, onUnexpectedError } from '../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { derived, observableValue } from '../../../../../base/common/observable.js';
-import { isToolSet, type ILanguageModelToolsService, type IToolData, type IToolSet } from '../../common/tools/languageModelToolsService.js';
+import { isToolSet, type ILanguageModelToolCatalog, type ILanguageModelToolsService, type IToolData, type IToolSet } from '../../common/tools/languageModelToolsService.js';
+import type { StartTurnOptions } from '../../../../services/chat/common/chatService.js';
 
 interface Catalog {
 	readonly profiles: readonly ToolProductProfile[];
@@ -20,7 +21,7 @@ interface Catalog {
 const emptyCatalog: Catalog = Object.freeze({ profiles: Object.freeze([]), tools: Object.freeze([]), sets: Object.freeze([]), names: new Map(), references: new Map() });
 
 /** Builds the window view of the domain catalog; the backend remains the only tool registry. */
-export class LanguageModelToolsService extends Disposable implements ILanguageModelToolsService {
+class ToolCatalogView extends Disposable implements ILanguageModelToolCatalog {
 	private readonly catalog = observableValue<Catalog>(this, emptyCatalog);
 	readonly profiles = derived(reader => this.catalog.read(reader).profiles);
 	readonly toolSets = derived<Iterable<IToolSet>>(reader => this.catalog.read(reader).sets);
@@ -33,8 +34,10 @@ export class LanguageModelToolsService extends Disposable implements ILanguageMo
 	private disposed = false;
 
 	constructor(
-		@IAgentToolsApi private readonly api: IAgentToolsApi,
-		@IAppServerApi private readonly appServer: IAppServerApi,
+		protected readonly api: IAgentToolCatalogApi,
+		protected readonly appServer: IAppServerApi,
+		private readonly sessionId?: string,
+		private readonly toolScope?: StartTurnOptions['toolScope'],
 	) {
 		super();
 		const connectionState = appServer.onConnectionState(state => {
@@ -43,7 +46,8 @@ export class LanguageModelToolsService extends Disposable implements ILanguageMo
 		});
 		this._register(toDisposable(() => connectionState.dispose()));
 		this._register(toDisposable(() => { this.disposed = true; this.clear(); }));
-		this._register(api.onDidChangeTools(() => {
+		this._register(api.onDidChangeTools(sessionId => {
+			if (sessionId !== undefined && sessionId !== this.sessionId) return;
 			// Collapse invalidations during a read into one further read before publishing.
 			this.readAgain = true;
 			if (this.requested) this.refreshInBackground();
@@ -62,10 +66,13 @@ export class LanguageModelToolsService extends Disposable implements ILanguageMo
 			let result;
 			do {
 				this.readAgain = false;
-				result = await this.api.read();
+				result = await this.api.read(this.sessionId);
 				if (this.disposed || epoch !== this.epoch || generation !== this.appServer.connectionGeneration) throw canceled();
 			} while (this.readAgain);
-			const tools: readonly IToolData[] = Object.freeze(result.tools.map(tool => Object.freeze({
+			const allowed = this.toolScope?.allowed && new Set(this.toolScope.allowed);
+			const disabled = new Set(this.toolScope?.disabled);
+			const visible = result.tools.filter(tool => (!allowed || allowed.has(tool.name)) && !disabled.has(tool.name));
+			const tools: readonly IToolData[] = Object.freeze(visible.map(tool => Object.freeze({
 				id: tool.name,
 				category: tool.category ?? undefined,
 				toolReferenceName: tool.name,
@@ -153,6 +160,19 @@ export class LanguageModelToolsService extends Disposable implements ILanguageMo
 		const changed = this.catalog.get() !== emptyCatalog;
 		this.catalog.set(emptyCatalog);
 		if (changed && !this.disposed) this.didChangeTools.fire();
+	}
+}
+
+export class LanguageModelToolsService extends ToolCatalogView implements ILanguageModelToolsService {
+	constructor(
+		@IAgentToolCatalogApi api: IAgentToolCatalogApi,
+		@IAppServerApi appServer: IAppServerApi,
+	) {
+		super(api, appServer);
+	}
+
+	createSessionCatalog(sessionId: string | undefined, toolScope?: StartTurnOptions['toolScope']): ILanguageModelToolCatalog {
+		return new ToolCatalogView(this.api, this.appServer, sessionId, toolScope);
 	}
 }
 

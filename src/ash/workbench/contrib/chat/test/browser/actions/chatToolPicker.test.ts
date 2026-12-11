@@ -26,7 +26,9 @@ test('browser group selection uses available built-in names without disabling a 
 	] as const;
 	using service = createTestLanguageModelToolsService({
 		isAvailable: true, read: async () => ({
-			tools: tools.map(tool => ({ ...tool, name: tool.id, description: tool.modelDescription })), sourceGroups: [],
+			tools: tools.map(tool => ({ ...tool, name: tool.id, description: tool.modelDescription })),
+			sourceGroups: [{ id: 'browser-owner', source: 'local', sourceId: 'browser', tools: ['browser_open', 'browser_click'] }],
+			toolSets: [{ id: 'core.browser', tools: ['browser_open', 'browser_click'] }],
 		})
 	});
 	await service.refresh();

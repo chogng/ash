@@ -33,7 +33,7 @@ impl TurnExecutor {
         };
         let read_paths = match (snapshot.as_ref(), latest) {
             (Some(snapshot), Some(turn)) => {
-                crate::services::read_paths_for_turn(snapshot, &turn.turn_id)
+                crate::tool_execution_facts::read_paths_for_turn(snapshot, &turn.turn_id)
             }
             _ => Vec::new(),
         };
@@ -101,7 +101,7 @@ impl TurnExecutor {
             additional,
         );
         let tool_results = match (snapshot.as_ref(), latest) {
-            (Some(snapshot), Some(turn)) => crate::services::tool_activation_results(
+            (Some(snapshot), Some(turn)) => crate::model_tool_catalog::tool_activation_results(
                 snapshot
                     .items
                     .iter()

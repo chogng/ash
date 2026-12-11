@@ -45,6 +45,18 @@ pub fn control_definitions() -> Vec<ToolDefinition> {
     ]
 }
 
+#[cfg(feature = "code-mode")]
+pub(crate) fn control_definition(name: &ToolName) -> Option<ToolDefinition> {
+    control_definitions()
+        .into_iter()
+        .find(|definition| &definition.name == name)
+}
+
+#[cfg(feature = "code-mode")]
+pub(crate) fn is_control_name(name: &ToolName) -> bool {
+    matches!(name.as_str(), EXEC_TOOL_NAME | WAIT_TOOL_NAME)
+}
+
 fn tool_name(value: &str) -> ToolName {
     ToolName::new(value).expect("Code Mode control tool names are valid")
 }

@@ -313,7 +313,7 @@ pub(crate) use environment_runtime::DirGrantPolicy;
 use environment_runtime::EnvironmentRuntime;
 pub(crate) use environment_runtime::EnvironmentRuntimeControl;
 pub(crate) use environment_runtime::EnvironmentRuntimeError;
-pub(crate) use environment_runtime::EnvironmentToolPorts;
+pub(crate) use environment_runtime::EnvironmentToolRuntime;
 use environment_runtime::LocalEnvironmentHost;
 use notification_queue::NotificationListener;
 use notification_queue::NotificationQueue;
@@ -417,15 +417,15 @@ pub struct AppServer {
     web_configuration: Arc<RwLock<Option<browser_workspace::ConfigurationFile>>>,
     turn_backend: Arc<turn_backend_router::TurnBackendHandle>,
     local_environment_host: Option<LocalEnvironmentHost>,
-    dynamic_tool_port: Option<crate::tool_composition::ToolPort>,
-    execution_tool_port: Option<crate::tool_composition::ToolPort>,
-    extension_tool_port: Option<crate::tool_composition::ToolPort>,
+    dynamic_tool_source: Option<crate::tool_composition::ToolSource>,
+    execution_tool_source: Option<crate::tool_composition::ToolSource>,
+    extension_tool_source: Option<crate::tool_composition::ToolSource>,
     browser_host: Arc<BrowserHost>,
     ide_registry: Arc<crate::ide_registry::IdeRegistry>,
     pub(super) client_host: Arc<crate::client_host::ClientHost>,
     pub(super) text_document_host: Arc<crate::text_document_host::TextDocumentHost>,
-    browser_tool_port: crate::tool_composition::ToolPort,
-    app_tool_port: crate::tool_composition::ToolPort,
+    browser_tool_source: crate::tool_composition::ToolSource,
+    app_tool_source: crate::tool_composition::ToolSource,
     app_tools_host: Arc<crate::app_tools_host::AppToolsHost>,
     environment_state: EnvironmentStateMode,
     debug_workspaces: Option<Arc<ash_debug_manager::DebugWorkspaceStore>>,
@@ -1381,13 +1381,13 @@ impl AppServer {
             Arc::clone(&client_host),
         ));
         let app_tools_host = Arc::new(crate::app_tools_host::AppToolsHost::default());
-        let app_tool_port = crate::tool_composition::ToolPort::application(
+        let app_tool_source = crate::tool_composition::ToolSource::application(
             Arc::new(app_tools::AppToolService::new(app_tools_host.clone())),
             Arc::new(app_tools::AppToolPolicy),
         )
         .expect("static application tool definitions are valid");
-        let application = crate::tool_composition::combine_tool_ports_at_generation_with_search(
-            vec![app_tool_port.clone()],
+        let application = crate::tool_composition::compose_tool_generation(
+            vec![app_tool_source.clone()],
             ash_tools::ToolRegistryGeneration::new(1),
             Default::default(),
         )
@@ -1457,7 +1457,7 @@ impl AppServer {
                 )
             }),
         ));
-        let browser_tool_port = crate::tool_composition::ToolPort::host(
+        let browser_tool_source = crate::tool_composition::ToolSource::host(
             Arc::new(BrowserToolService::new(Arc::clone(&browser_host))),
             Arc::new(BrowserToolPolicy),
         )
@@ -1570,15 +1570,15 @@ impl AppServer {
             web_configuration: Arc::new(RwLock::new(None)),
             turn_backend,
             local_environment_host: None,
-            dynamic_tool_port: None,
-            execution_tool_port: None,
-            extension_tool_port: None,
+            dynamic_tool_source: None,
+            execution_tool_source: None,
+            extension_tool_source: None,
             browser_host,
             ide_registry: Arc::new(crate::ide_registry::IdeRegistry::default()),
             client_host,
             text_document_host,
-            browser_tool_port,
-            app_tool_port,
+            browser_tool_source,
+            app_tool_source,
             app_tools_host,
             environment_state: EnvironmentStateMode::Unconfigured,
             debug_workspaces: None,
@@ -2628,7 +2628,7 @@ impl AppServer {
         self.notes = Some(notes);
         self.message_board = Some(message_board);
         self.update_extension_config_watcher();
-        self.with_extension_tool_port(port)
+        self.with_extension_tool_source(port)
             .map_err(|e| e.to_string())
     }
 
@@ -2660,7 +2660,7 @@ impl AppServer {
             ash_web_search_extension::install(&mut builder, backend);
         }
         let agent_extensions = Arc::new(builder.build());
-        let extension_tool_port =
+        let extension_tool_source =
             crate::extension_tools::compose_extension_tools(agent_extensions.as_ref())
                 .map_err(|error| error.to_string())?;
         self.threads
@@ -2675,7 +2675,7 @@ impl AppServer {
         self.agent_extensions = agent_extensions;
         self.update_extension_config_watcher();
         self = self
-            .with_extension_tool_port(extension_tool_port)
+            .with_extension_tool_source(extension_tool_source)
             .map_err(|error| error.to_string())?;
         self.skills = Some(runtime);
         Ok(self)
@@ -3045,6 +3045,28 @@ impl AppServer {
         &self.threads
     }
 
+    fn agent_tools_read(&self, params: &Value) -> Result<Value, RpcError> {
+        let params: ash_app_server_protocol::protocol::agent::AgentToolsReadParams =
+            decode(params)?;
+        let mut disabled_mcp = BTreeSet::new();
+        if let Some(session) = params.session_id {
+            if self
+                .agent_runtime()
+                .read_session_catalog(&session)
+                .map_err(core_error)?
+                .is_none()
+            {
+                return Err(core_error(CoreError::NotFound(session.to_string())));
+            }
+            if let Some(store) = &self.history_store {
+                disabled_mcp = store
+                    .disabled_mcp_servers(&session)
+                    .map_err(|error| core_error(error.into()))?;
+            }
+        }
+        self.agent_processor().agent_tools_read(&disabled_mcp)
+    }
+
     pub fn with_workflow_store(mut self, store: Arc<workflows::Store>) -> Self {
         self.workflows = store;
         self
@@ -3084,7 +3106,7 @@ impl AppServer {
         if let (Some(store), Some(profile)) = (&self.history_store, &mut request.tool_profile) {
             let disabled = store.disabled_mcp_servers(&record.session_id)?;
             if !disabled.is_empty()
-                && let Some(ports) = self.local_environment_tool_ports()
+                && let Some(ports) = self.local_tool_runtime()
             {
                 ports.restrict_mcp_servers(profile, &disabled);
             }
@@ -3940,6 +3962,7 @@ impl AppServer {
             Some(ClientMethod::AgentCapabilitiesRead) => {
                 self.agent_processor().agent_capabilities_read(connection)
             }
+            Some(ClientMethod::AgentToolsRead) => self.agent_tools_read(&request.params),
             Some(ClientMethod::SessionList) => self
                 .session_processor()
                 .session_list(connection, &request.params),

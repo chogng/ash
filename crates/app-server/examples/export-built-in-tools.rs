@@ -5,6 +5,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(result) = arg0::dispatch(std::env::args_os().skip(1)) {
         return result.map_err(Into::into);
     }
+    let mut args = std::env::args().skip(1);
+    let markdown = match (args.next().as_deref(), args.next()) {
+        (None, None) => false,
+        (Some("--markdown"), None) => true,
+        _ => return Err("usage: export-built-in-tools [--markdown]".into()),
+    };
     let fixture = tempfile::tempdir()?;
     let workspace = fixture.path().join("workspace");
     std::fs::create_dir(&workspace)?;
@@ -13,6 +19,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_dir_root(workspace);
     let server = open_app_server(options, |_| unreachable!("export does not request diffs"))?;
     let definitions = server.tool_catalog_for_export();
-    print!("{}", serde_saphyr::to_string(&definitions)?);
+    if markdown {
+        println!(
+            "# Ash 内置工具目录\n\n共 {} 个工具，包含按宿主或模式启用的定义。\n",
+            definitions.len()
+        );
+        for tool in definitions {
+            println!("## `{}`\n\n{}\n", tool.name, tool.description.trim());
+        }
+    } else {
+        print!("{}", serde_saphyr::to_string(&definitions)?);
+    }
     Ok(())
 }

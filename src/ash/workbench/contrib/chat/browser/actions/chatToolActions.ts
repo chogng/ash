@@ -126,13 +126,16 @@ export class ConfigureToolsAction extends Action2 {
 		const tools = widget.input.languageModelTools;
 		const quickInput = accessor.get(IQuickInputService);
 		if (!tools.isAvailable) { return; }
+		const sessionId = widget.sessionId;
 		try {
+			const backendId = sessionId ? accessor.get(ISessionProviderScopeService).getScope(sessionId).backendIdentity(sessionId) : undefined;
 			await widget.acquireContext(async signal => {
-				await tools.refresh();
+				using catalog = tools.createSessionCatalog(backendId, widget.model?.toolScope);
+				await catalog.refresh();
 				if (signal.aborted) { return []; }
 				const disabled = await readChatSelectedTools(widget.input.attachmentModel.attachments);
 				if (signal.aborted) { return []; }
-				const result = await showToolsPicker(quickInput, tools, disabled, signal);
+				const result = await showToolsPicker(quickInput, catalog, disabled, signal);
 				return result && !signal.aborted ? [createToolSelectionAttachment(result)] : [];
 			});
 		} catch (error) {

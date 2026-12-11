@@ -2605,7 +2605,7 @@ fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure()
             matches!(
                 result.item,
                 ThreadItem::ToolResult { ref text, .. }
-                    if text.contains(crate::tool_repetition::TOOL_REPETITION_REMINDER)
+                    if text.contains(crate::tool_failure_streak::TOOL_REPETITION_REMINDER)
             ),
             index == 3
         );
@@ -2620,7 +2620,7 @@ fn repeated_tool_failures_persist_one_reminder_and_recover_as_a_stable_failure()
             .filter(|item| matches!(
                 item,
                 ThreadItem::ToolResult { text, .. }
-                    if text.contains(crate::tool_repetition::TOOL_REPETITION_REMINDER)
+                    if text.contains(crate::tool_failure_streak::TOOL_REPETITION_REMINDER)
             ))
             .count(),
         1

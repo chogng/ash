@@ -1,15 +1,13 @@
 use super::super::tool_execution::ToolExecutionContext;
-use super::catalog::control_definition;
-use super::catalog::is_control_name;
-use super::catalog::optional_u64;
-use super::catalog::parse_exec_source;
-use super::catalog::projected_tools;
-use super::catalog::required_string;
+use super::arguments::optional_u64;
+use super::arguments::parse_exec_source;
+use super::arguments::required_string;
 use super::invoker::BrokerToolInvoker;
-use super::response::cancellation_aware_terminate_or_wait;
-use super::response::observe_runtime;
-use super::response::runtime_error;
 use super::response::runtime_wait_output;
+use super::runtime_wait::cancellation_aware_terminate_or_wait;
+use super::runtime_wait::observe_runtime;
+use super::runtime_wait::runtime_error;
+use super::tool_projection::projected_tools;
 use crate::ActionPolicyService;
 use crate::CoreError;
 use crate::HookService;
@@ -17,9 +15,11 @@ use crate::ThreadController;
 use crate::ThreadUpdateSink;
 use crate::ToolExecutionOutput;
 use crate::ToolService;
-use crate::code_mode_tool_catalog::EXEC_TOOL_NAME;
-use crate::code_mode_tool_catalog::WAIT_TOOL_NAME;
-use crate::code_mode_tool_catalog::control_definitions;
+use crate::code_mode_controls::EXEC_TOOL_NAME;
+use crate::code_mode_controls::WAIT_TOOL_NAME;
+use crate::code_mode_controls::control_definition;
+use crate::code_mode_controls::control_definitions;
+use crate::code_mode_controls::is_control_name;
 use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationToken;
@@ -371,7 +371,7 @@ impl CodeModeBroker {
         let turn_id = context.turn_id().clone();
         let snapshot = self.inner.threads.read_thread(&thread_id)?;
         let key = TurnKey::new(snapshot.session_id.to_string(), &thread_id, &turn_id);
-        let tool_results = crate::services::tool_activation_results(
+        let tool_results = crate::model_tool_catalog::tool_activation_results(
             snapshot
                 .items
                 .iter()

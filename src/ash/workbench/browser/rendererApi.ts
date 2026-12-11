@@ -36,7 +36,7 @@ import { createDisconnectedExtensionHostApi } from '../../platform/extensions/br
 import { createDisconnectedExtensionsApi } from '../../platform/extensionManagement/browser/extensionManagementApi.js';
 import { createDisconnectedWorkspaceTrustApi } from '../../platform/workspace/browser/workspaceTrustApi.js';
 import { createDisconnectedAgentCapabilitiesApi } from '../../platform/agentCapabilities/browser/agentCapabilitiesApi.js';
-import { createDisconnectedAgentToolsApi } from '../../platform/agentHost/browser/agentToolsApi.js';
+import { createDisconnectedAgentToolCatalogApi } from '../../platform/agentHost/browser/agentToolCatalogApi.js';
 import { createDisconnectedMcpServerStatusApi } from '../../platform/mcp/browser/mcpServerStatusApi.js';
 import { createDisconnectedMcpServerManagementService } from '../../platform/mcp/browser/appServerMcpServerManagementService.js';
 import { createDisconnectedTraceSettingsApi } from '../../platform/trace/browser/traceSettingsApi.js';
@@ -135,7 +135,7 @@ export function createDisconnectedRendererApi(isAvailable = false): IWorkbenchHo
 		issueReporter: createDisconnectedIssueReporterService(unavailableOperation),
 		github: createDisconnectedGitHubService(),
 		agentCapabilities: createDisconnectedAgentCapabilitiesApi(unavailableOperation),
-		agentTools: createDisconnectedAgentToolsApi(unavailableOperation),
+		agentToolCatalog: createDisconnectedAgentToolCatalogApi(unavailableOperation),
 		mcpServerStatus: createDisconnectedMcpServerStatusApi(unavailableOperation),
 		mcpServerManagement: createDisconnectedMcpServerManagementService(unavailableOperation),
 		traceSettings: createDisconnectedTraceSettingsApi(unavailableOperation),

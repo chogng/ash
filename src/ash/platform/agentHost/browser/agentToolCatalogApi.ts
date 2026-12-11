@@ -1,27 +1,27 @@
 import type { AppServerProtocolClient } from './appServerProtocolClient.js';
 import { appServerRequest } from './appServerRequest.js';
-import type { IAgentToolsApi } from '../common/agentToolsApi.js';
+import type { IAgentToolCatalogApi } from '../common/agentToolCatalogApi.js';
 import type { UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
 import { Event } from '../../../base/common/event.js';
 
-export function createAppServerAgentToolsApi(connection: AppServerProtocolClient): IAgentToolsApi {
+export function createAppServerAgentToolCatalogApi(connection: AppServerProtocolClient): IAgentToolCatalogApi {
 	return {
 		isAvailable: true,
 		onDidChangeTools: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification(event => {
-				if (event.method === 'agent/tools/changed') listener.call(thisArgs);
+				if (event.method === 'agent/tools/changed') listener.call(thisArgs, event.params.sessionId);
 			});
 			if (Array.isArray(disposables)) disposables.push(subscription);
 			else disposables?.add(subscription);
 			return subscription;
 		},
-		read: async () => {
-			const { tools, toolSets, sourceGroups, profiles } = await appServerRequest(connection, 'agent/capabilities/read', {});
+		read: async sessionId => {
+			const { tools, toolSets, sourceGroups, profiles } = await appServerRequest(connection, 'agent/tools/read', sessionId === undefined ? {} : { sessionId });
 			return { tools: tools.map(tool => ({ ...tool, category: tool.category ?? undefined })), toolSets, sourceGroups, profiles };
 		},
 	};
 }
 
-export function createDisconnectedAgentToolsApi(unavailable: UnavailableOperation): IAgentToolsApi {
-	return { isAvailable: false, onDidChangeTools: Event.None, read: () => unavailable('agentTools.read') };
+export function createDisconnectedAgentToolCatalogApi(unavailable: UnavailableOperation): IAgentToolCatalogApi {
+	return { isAvailable: false, onDidChangeTools: Event.None, read: () => unavailable('agentToolCatalog.read') };
 }

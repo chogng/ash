@@ -1,5 +1,5 @@
 import { IMcpServerManagementService } from '../../../../../platform/mcp/common/mcpServerManagementService.js';
-import { IAgentToolsApi } from '../../../../../platform/agentHost/common/agentToolsApi.js';
+import { IAgentToolCatalogApi } from '../../../../../platform/agentHost/common/agentToolCatalogApi.js';
 import { LanguageModelToolsService } from '../../../../../workbench/contrib/chat/browser/tools/languageModelToolsService.js';
 import { ILanguageModelToolsService } from '../../../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import type { DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -33,7 +33,7 @@ export function createAgentHostSessionScope(parent: IInstantiationService, api: 
 	scope.registerInstance(IAgentTurnService, api.turn);
 	scope.registerInstance(ITurnChangesApi, api.turnChanges);
 	scope.registerInstance(IAgentExecutionSettingsService, api.executionSettings);
-	scope.registerInstance(IAgentToolsApi, api.agentTools);
+	scope.registerInstance(IAgentToolCatalogApi, api.agentToolCatalog);
 	scope.registerInstance(ILanguageModelToolsService, lifetime.add(scope.createInstance(LanguageModelToolsService)));
 	scope.registerInstance(IAppServerSkillApi, api.skills);
 	scope.registerInstance(IAppServerHookApi, api.hooks);

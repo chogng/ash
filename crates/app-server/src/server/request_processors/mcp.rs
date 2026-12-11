@@ -782,6 +782,8 @@ impl super::AppServer {
             store
                 .set_session_mcp_enabled(session, server, enabled)
                 .map_err(|error| super::core_error(error.into()))?;
+            self.updates
+                .publish_agent_tools_changed(Some(session.clone()));
         }
         let disabled_server_ids = store
             .disabled_mcp_servers(session)

@@ -26,9 +26,6 @@ mod server;
 mod session_runtime_provider;
 mod text_document_host;
 mod tool_composition;
-mod tool_executor_adapter;
-mod tool_search_embedding;
-mod tool_search_models;
 mod trace;
 
 pub use ash_external_ext::packages::ExtensionRoot;

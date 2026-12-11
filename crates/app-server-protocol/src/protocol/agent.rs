@@ -172,6 +172,33 @@ pub struct AgentToolSourceGroupDto {
     pub tools: Vec<String>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolsReadParams {
+    /// When provided, apply the Session's persisted MCP enablement to the catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session_id: Option<SessionId>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolsReadResult {
+    pub tools: Vec<AgentToolCapabilityDto>,
+    pub source_groups: Vec<AgentToolSourceGroupDto>,
+    pub tool_sets: Vec<ash_protocol::ToolSetDefinition>,
+    pub profiles: Vec<ash_protocol::ToolProductProfile>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolsChangedParams {
+    /// Omitted when the registered catalog has changed for all Sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session_id: Option<SessionId>,
+}
+
 /// A snapshot of registered tools and configured local process isolation.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

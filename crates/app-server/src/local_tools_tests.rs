@@ -334,7 +334,8 @@ fn shell_executor_runs_in_a_session_dir() {
     let prepared = reviewer
         .prepare_shell(&call, Some(&session_id), None)
         .unwrap();
-    let (request, authorizations) = crate::tool_executor_adapter::prepared_shell_parts(prepared);
+    let (request, authorizations) =
+        crate::tool_composition::executor::prepared_shell_parts(prepared);
     let authorization = authorizations[0].clone();
     assert_eq!(
         authorizations[0].dir().canonical_path(),
@@ -681,11 +682,11 @@ fn local_composition(
 }
 
 #[test]
-fn local_tool_port_exposes_one_canonical_coding_tool_surface() {
+fn local_tool_source_exposes_one_canonical_coding_tool_surface() {
     let dir = TestDir::new();
     let composition = local_composition(&dir, Arc::new(crate::dir_grants::DirGrants::default()));
     let combined =
-        crate::tool_composition::combine_tool_ports(vec![composition.tool_port().unwrap()])
+        crate::tool_composition::compose_test_tools(vec![composition.tool_source().unwrap()])
             .unwrap()
             .unwrap();
 
@@ -697,25 +698,25 @@ fn local_tool_port_exposes_one_canonical_coding_tool_surface() {
         .map(|definition| definition.name.to_string())
         .collect::<Vec<_>>();
 
-    assert_eq!(
-        visible,
-        vec![
-            "apply_patch",
-            "edit",
-            "glob",
-            "grep",
-            "pdf_annotate",
-            "pdf_read",
-            "read_file",
-            "shell-command",
-            "shell-session",
-            "write_file"
-        ]
-    );
+    let mut expected = vec![
+        "apply_patch",
+        "edit",
+        "glob",
+        "grep",
+        "read_file",
+        "shell-command",
+        "shell-session",
+        "write_file",
+    ];
+    if ash_pdf::PdfService::installed().is_available() {
+        expected.extend(["pdf_annotate", "pdf_read"]);
+        expected.sort_unstable();
+    }
+    assert_eq!(visible, expected);
 }
 
 #[test]
-fn agent_commands_and_sessions_use_the_selected_repository_through_the_tool_port() {
+fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
     let default_dir = TestDir::new();
     let selected_dir = TestDir::new();
     let session_id = SessionId::new("command-session").unwrap();
@@ -736,7 +737,7 @@ fn agent_commands_and_sessions_use_the_selected_repository_through_the_tool_port
     let mut composition = local_composition(&default_dir, dir_grants);
     composition.policy = Arc::new(CommandWorkflowPolicy);
     let combined =
-        crate::tool_composition::combine_tool_ports(vec![composition.tool_port().unwrap()])
+        crate::tool_composition::compose_test_tools(vec![composition.tool_source().unwrap()])
             .unwrap()
             .unwrap();
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(

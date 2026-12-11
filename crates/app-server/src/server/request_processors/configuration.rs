@@ -103,8 +103,8 @@ use model_provider_info::ModelContextConfig;
 use model_provider_info::ModelProviderConfig;
 use serde_json::Value;
 
-use crate::tool_search_models::ToolSearchEmbeddingStatus;
-use crate::tool_search_models::resolve_tool_search;
+use crate::tool_composition::search::configuration::ToolSearchEmbeddingStatus;
+use crate::tool_composition::search::configuration::resolve_tool_search;
 use ash_app_server_protocol::protocol::config::ExecPolicyActionKindDto;
 use ash_app_server_protocol::protocol::config::ExecPolicyEffectDto;
 use ash_app_server_protocol::protocol::config::ExecPolicyHostMatcherDto;
@@ -149,7 +149,9 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
         &self,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig);
-    fn tool_search_embedding_status(&self) -> crate::tool_search_models::ToolSearchEmbeddingStatus;
+    fn tool_search_embedding_status(
+        &self,
+    ) -> crate::tool_composition::search::configuration::ToolSearchEmbeddingStatus;
 }
 
 pub(super) struct ConfigRequestProcessor<'ctx, C: ConfigRequestProcessorContext + ?Sized> {

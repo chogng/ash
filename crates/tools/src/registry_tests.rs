@@ -134,6 +134,39 @@ fn registry_rejects_reserved_and_duplicate_names() {
 }
 
 #[test]
+fn discovery_control_has_a_registry_binding_and_follows_ordinary_model_tools() {
+    let mut builder = ToolRegistryBuilder::new(ToolRegistryGeneration::new(3));
+    builder
+        .register(registration(
+            "z_tool",
+            "Ordinary tool",
+            ToolExposure::Direct,
+        ))
+        .unwrap();
+    builder
+        .register_tool_search(registration(
+            TOOL_SEARCH_TOOL_NAME,
+            "Discover deferred tools",
+            ToolExposure::Direct,
+        ))
+        .unwrap();
+    let registry = builder.build().unwrap();
+    let search = registry
+        .resolve(&ToolName::new(TOOL_SEARCH_TOOL_NAME).unwrap())
+        .unwrap();
+    assert_eq!(
+        search.binding().registry_generation(),
+        registry.generation()
+    );
+    let loaded = BTreeSet::new();
+    let names: Vec<_> = registry
+        .model_definitions(&loaded)
+        .map(|tool| tool.name().as_str())
+        .collect();
+    assert_eq!(names, ["z_tool", TOOL_SEARCH_TOOL_NAME]);
+}
+
+#[test]
 fn rebuilt_search_indexes_preserve_ranking_and_isolate_generations() {
     let query =
         ToolSearchQuery::new("repository issues", ToolSearchLimit::new(2).unwrap()).unwrap();

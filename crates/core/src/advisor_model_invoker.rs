@@ -24,11 +24,11 @@ use std::time::UNIX_EPOCH;
 
 /// Executes an auxiliary model within an already-authorized durable Tool Call.
 /// Core owns context, attachments and accounting; the capability owns its prompt and selection.
-pub struct ToolModel {
+pub struct AdvisorModelInvoker {
     threads: Arc<ThreadController>,
 }
 
-pub struct ToolModelRequest<'a> {
+pub struct AdvisorModelRequest<'a> {
     pub identity: &'a ToolExecutionIdentity,
     pub call_id: &'a ToolCallId,
     pub model: &'a ModelRef,
@@ -38,23 +38,23 @@ pub struct ToolModelRequest<'a> {
     pub reasoning: Option<ReasoningConfig>,
 }
 
-pub struct ToolModelResponse {
+pub struct AdvisorModelResponse {
     pub response: ModelResponse,
     pub source_sequence: u64,
     pub checkpoint: Option<ash_protocol::ContextSourceRange>,
     pub elapsed_ms: u64,
 }
 
-impl ToolModel {
+impl AdvisorModelInvoker {
     pub fn new(threads: Arc<ThreadController>) -> Self {
         Self { threads }
     }
 
     pub fn invoke(
         &self,
-        request: ToolModelRequest<'_>,
+        request: AdvisorModelRequest<'_>,
         cancellation: &CancellationToken,
-    ) -> Result<ToolModelResponse, CoreError> {
+    ) -> Result<AdvisorModelResponse, CoreError> {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
@@ -214,7 +214,7 @@ impl ToolModel {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        Ok(ToolModelResponse {
+        Ok(AdvisorModelResponse {
             response: response?,
             source_sequence,
             checkpoint,

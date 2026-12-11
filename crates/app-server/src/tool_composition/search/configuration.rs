@@ -9,7 +9,7 @@ use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
 use model_provider_info::ModelProviderConfig;
 
-use crate::tool_composition::ToolSearchOptions;
+use super::ToolSearchOptions;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ToolSearchEmbeddingStatus {
@@ -85,5 +85,5 @@ fn resolve_hybrid(
 }
 
 #[cfg(test)]
-#[path = "tool_search_models_tests.rs"]
+#[path = "configuration_tests.rs"]
 mod tests;

@@ -122,7 +122,7 @@ import { IAgentHostConnectionsService } from '../../platform/agentHost/common/ag
 import { ILocalTranscriptionService, ILocalTranscriptionModelService } from '../../platform/localTranscription/common/localTranscription.js';
 import { NullLocalTranscriptionService } from '../services/localTranscription/browser/localTranscriptionService.js';
 import { IAgentCapabilitiesService } from '../../platform/agentCapabilities/common/agentCapabilitiesService.js';
-import { IAgentToolsApi } from '../../platform/agentHost/common/agentToolsApi.js';
+import { IAgentToolCatalogApi } from '../../platform/agentHost/common/agentToolCatalogApi.js';
 import { IMcpServerStatusService } from '../../platform/mcp/common/mcpServerStatusService.js';
 import { IMcpServerManagementService } from '../../platform/mcp/common/mcpServerManagementService.js';
 import { ITraceSettingsService } from '../../platform/trace/common/traceSettingsService.js';
@@ -760,7 +760,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(ILocalTranscriptionService, localTranscription);
 		services.registerInstance(ILocalTranscriptionModelService, api.localTranscriptionModels ?? (localTranscription instanceof NullLocalTranscriptionService ? localTranscription : this._register(new NullLocalTranscriptionService())));
 		services.registerInstance(IAgentCapabilitiesService, api.agentCapabilities);
-		services.registerInstance(IAgentToolsApi, api.agentTools);
+		services.registerInstance(IAgentToolCatalogApi, api.agentToolCatalog);
 		services.registerInstance(IMcpServerStatusService, api.mcpServerStatus);
 		services.registerInstance(IMcpServerManagementService, api.mcpServerManagement);
 		services.registerInstance(ITraceSettingsService, api.traceSettings);

@@ -31,6 +31,9 @@ use crate::ToolService;
 use crate::TurnExecutionObserver;
 use crate::approval_request::approval_matches_review;
 use crate::durable_approval_request;
+use crate::tool_execution_facts::read_paths_before_call;
+use crate::tool_failure_streak::TOOL_REPETITION_FAILURE_THRESHOLD;
+use crate::tool_failure_streak::project_tool_failures;
 use ash_action_policy::ExecutionDecision;
 use ash_async_utils::CancellationToken;
 use ash_protocol::ActionApprovalDecision;
@@ -163,9 +166,8 @@ impl ToolScheduler {
                 .check()
                 .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
             let snapshot = self.threads.read_thread(thread_id)?;
-            if let Some(streak) =
-                crate::tool_repetition::project_tool_failures(&snapshot.items, turn_id)?.active()
-                && streak.count >= crate::tool_repetition::TOOL_REPETITION_FAILURE_THRESHOLD
+            if let Some(streak) = project_tool_failures(&snapshot.items, turn_id)?.active()
+                && streak.count >= TOOL_REPETITION_FAILURE_THRESHOLD
             {
                 return Err(CoreError::ToolRepetition(format!(
                     "{} with arguments digest {} failed {} consecutive times",
@@ -236,7 +238,7 @@ impl ToolScheduler {
                     }) => parent_tool_call_id,
                     _ => &pending.call.id,
                 };
-                let paths = crate::services::read_paths_before_call(&snapshot, turn_id, boundary);
+                let paths = read_paths_before_call(&snapshot, turn_id, boundary);
                 let request = crate::HarnessContextRequest {
                     scope: crate::HarnessContextScope::Turn {
                         session_id: &snapshot.session_id,

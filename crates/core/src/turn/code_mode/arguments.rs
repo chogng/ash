@@ -1,23 +1,4 @@
 use crate::CoreError;
-use ash_code_mode_protocol::CodeModeToolKind;
-use ash_code_mode_protocol::EnabledTool;
-use ash_protocol::ToolDefinition;
-use ash_protocol::ToolName;
-use std::collections::BTreeSet;
-
-use crate::code_mode_tool_catalog::EXEC_TOOL_NAME;
-use crate::code_mode_tool_catalog::WAIT_TOOL_NAME;
-use crate::code_mode_tool_catalog::control_definitions;
-
-pub fn control_definition(name: &ToolName) -> Option<ToolDefinition> {
-    control_definitions()
-        .into_iter()
-        .find(|definition| &definition.name == name)
-}
-
-pub fn is_control_name(name: &ToolName) -> bool {
-    matches!(name.as_str(), EXEC_TOOL_NAME | WAIT_TOOL_NAME)
-}
 
 #[derive(Debug)]
 pub(super) struct ParsedExecSource {
@@ -102,42 +83,6 @@ fn directive_u64(
         }
     }
     Ok(value)
-}
-
-pub fn normalize_code_name(name: &str) -> Result<String, CoreError> {
-    ash_tools::CodeModeToolName::from_tool_name(name)
-        .map(|name| name.as_str().to_owned())
-        .map_err(|error| CoreError::Policy(error.to_string()))
-}
-
-pub fn projected_tools(definitions: &[ToolDefinition]) -> Result<Vec<EnabledTool>, CoreError> {
-    let mut projected = definitions
-        .iter()
-        .map(|definition| {
-            Ok(EnabledTool {
-                global_name: normalize_code_name(definition.name.as_str())?,
-                tool_name: definition.name.to_string(),
-                description: format!(
-                    "{}\nCode mode: await tools.{}(<arguments>)",
-                    definition.description,
-                    normalize_code_name(definition.name.as_str())?
-                ),
-                kind: CodeModeToolKind::Function,
-                input_schema: definition.parameters.clone(),
-            })
-        })
-        .collect::<Result<Vec<_>, CoreError>>()?;
-    projected.sort_by(|left, right| left.global_name.cmp(&right.global_name));
-    let mut names = BTreeSet::new();
-    for tool in &projected {
-        if !names.insert(tool.global_name.clone()) {
-            return Err(CoreError::Policy(format!(
-                "Code Mode tool name collision: {}",
-                tool.global_name
-            )));
-        }
-    }
-    Ok(projected)
 }
 
 pub(super) fn required_string(

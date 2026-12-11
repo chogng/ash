@@ -12,14 +12,14 @@ export interface ToolCatalogFixture {
 }
 
 /** The caller or a singleton registration owns the returned service. */
-export function createTestLanguageModelToolsService(api: { readonly isAvailable: boolean; readonly onDidChangeTools?: Event<void>; read(): Promise<ToolCatalogFixture>; } = {
+export function createTestLanguageModelToolsService(api: { readonly isAvailable: boolean; readonly onDidChangeTools?: Event<void>; read(sessionId?: string): Promise<ToolCatalogFixture>; } = {
 	isAvailable: false, read: async () => ({ tools: [], sourceGroups: [] }),
 }): LanguageModelToolsService {
 	return new LanguageModelToolsService({
 		isAvailable: api.isAvailable,
 		onDidChangeTools: api.onDidChangeTools ?? Event.None,
-		read: async () => {
-			const catalog = await api.read();
+		read: async sessionId => {
+			const catalog = await api.read(sessionId);
 			return {
 				tools: catalog.tools.map(({ sourceDetails, ...tool }) => ({ ...tool, category: tool.category ?? undefined, sourceChain: sourceDetails.map(id => ({ type: 'system' as const, id })) })),
 				sourceGroups: catalog.sourceGroups,

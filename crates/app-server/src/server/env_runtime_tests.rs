@@ -464,11 +464,11 @@ impl EmbeddingInvoker for PermissionBoundSemanticEmbedding {
 
 #[test]
 fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
-    let tools = EnvironmentToolPorts::new(
+    let tools = EnvironmentToolRuntime::new(
         Arc::new(UpdateBroker::default()),
-        ToolPort::host(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
+        ToolSource::host(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
         None,
-        ToolPort::application(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
+        ToolSource::application(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
         None,
         None,
         None,

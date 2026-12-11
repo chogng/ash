@@ -2,11 +2,11 @@
 use action_policy::ActionReviewRequest;
 use action_policy::ResolvedAction;
 use action_policy::SandboxCompatibility;
+use ash_core::AdvisorModelInvoker;
+use ash_core::AdvisorModelRequest;
 use ash_core::ThreadController;
 use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
-use ash_core::ToolModel;
-use ash_core::ToolModelRequest;
 use ash_core::ToolOutputSink;
 use ash_core::ToolService;
 use async_utils::CancellationToken;
@@ -31,14 +31,14 @@ pub const TOOL_NAME: &str = "advisor";
 
 pub struct AdvisorToolService {
     threads: Arc<ThreadController>,
-    model: ToolModel,
+    invoker: AdvisorModelInvoker,
     revision: ActionPolicyRevision,
 }
 
 impl AdvisorToolService {
     pub fn new(threads: Arc<ThreadController>, revision: ActionPolicyRevision) -> Self {
         Self {
-            model: ToolModel::new(Arc::clone(&threads)),
+            invoker: AdvisorModelInvoker::new(Arc::clone(&threads)),
             threads,
             revision,
         }
@@ -84,8 +84,8 @@ impl AdvisorToolService {
         }
         let roles = agent_roles::built_in_roles();
         let role = roles.get("advisor").expect("packaged advisor role");
-        let result = self.model.invoke(
-            ToolModelRequest {
+        let result = self.invoker.invoke(
+            AdvisorModelRequest {
                 identity,
                 call_id: &call.id,
                 model: config

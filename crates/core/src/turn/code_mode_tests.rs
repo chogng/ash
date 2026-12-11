@@ -1,7 +1,7 @@
-use super::catalog::parse_exec_source;
-use super::catalog::projected_tools;
+use super::arguments::parse_exec_source;
+use super::tool_projection::projected_tools;
 use super::*;
-use crate::code_mode_tool_catalog::control_definitions;
+use crate::code_mode_controls::control_definitions;
 use ash_protocol::ToolDefinition;
 use ash_protocol::ToolName;
 
@@ -36,19 +36,19 @@ fn strict_control_nulls_preserve_defaults_and_the_code_alias() {
         "maxOutputTokens": null
     });
     assert_eq!(
-        super::catalog::required_string(&arguments, &["source", "code"], "source").unwrap(),
+        super::arguments::required_string(&arguments, &["source", "code"], "source").unwrap(),
         "text(42)"
     );
     for key in ["yieldTimeMs", "maxOutputTokens"] {
         assert_eq!(
-            super::catalog::optional_u64(&arguments, &[key]).unwrap(),
+            super::arguments::optional_u64(&arguments, &[key]).unwrap(),
             None
         );
         assert_eq!(
-            super::catalog::optional_u64(&serde_json::json!({key: 17}), &[key]).unwrap(),
+            super::arguments::optional_u64(&serde_json::json!({key: 17}), &[key]).unwrap(),
             Some(17)
         );
-        assert!(super::catalog::optional_u64(&serde_json::json!({key: "17"}), &[key]).is_err());
+        assert!(super::arguments::optional_u64(&serde_json::json!({key: "17"}), &[key]).is_err());
     }
 }
 

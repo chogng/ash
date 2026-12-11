@@ -182,7 +182,7 @@ impl AppServer {
         self.environment_runtime_mut().turn_executor = executor;
         self.agent_extensions = registry;
         self.update_extension_config_watcher();
-        self.with_extension_tool_port(tools)
+        self.with_extension_tool_source(tools)
             .map_err(|error| error.to_string())
     }
 }

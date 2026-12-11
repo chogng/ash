@@ -947,12 +947,12 @@ fn connect_environment(path: &Path, entry: EndpointConfig) -> Result<ExecutionEn
     Ok(ExecutionEnvironment::Remote(client))
 }
 
-pub(crate) fn port(
+pub(crate) fn tool_source(
     environments: Vec<ExecutionEnvironment>,
     permissions: Arc<dyn Fn() -> crate::local_tools::LocalToolConfig + Send + Sync>,
-) -> Result<(crate::tool_composition::ToolPort, Arc<dyn ContextSource>), String> {
+) -> Result<(crate::tool_composition::ToolSource, Arc<dyn ContextSource>), String> {
     let tools = Arc::new(EnvironmentTools::new(environments, permissions)?);
-    let port = crate::tool_composition::ToolPort::environment(
+    let port = crate::tool_composition::ToolSource::environment(
         tools.clone(),
         Arc::new(EnvironmentPolicy {
             tools: Some(tools.clone()),

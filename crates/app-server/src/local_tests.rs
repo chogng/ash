@@ -3231,7 +3231,7 @@ fn local_web_search_is_absent_by_default_and_registered_when_injected() {
     .unwrap();
     assert!(
         default_server
-            .local_environment_tool_ports()
+            .local_tool_runtime()
             .unwrap()
             .definitions()
             .iter()
@@ -3249,7 +3249,7 @@ fn local_web_search_is_absent_by_default_and_registered_when_injected() {
     .unwrap();
     assert!(
         injected_server
-            .local_environment_tool_ports()
+            .local_tool_runtime()
             .unwrap()
             .definitions()
             .iter()
@@ -4659,7 +4659,7 @@ fn directory_edit_before_watcher_start_is_applied_without_another_event() {
         network,
         network_policy,
         dir_config: Some(tracker),
-        environment_tools: server.local_environment_tool_ports().unwrap(),
+        environment_tools: server.local_tool_runtime().unwrap(),
         environment_runtime: server.environment_runtime_control().unwrap(),
         connector_runtime: None,
         mcp_oauth: Arc::new(McpOAuthService::new(

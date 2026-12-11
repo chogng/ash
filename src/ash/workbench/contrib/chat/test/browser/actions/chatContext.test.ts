@@ -33,6 +33,10 @@ import { IChatSessionNavigationService } from '../../../../../services/chat/comm
 import { IChatService } from '../../../../../services/chat/common/chatService.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { ILanguageModelToolsService } from '../../../common/tools/languageModelToolsService.js';
+import type { IChatWidget } from '../../../browser/chat.js';
+import { createToolSelectionAttachment } from '../../../browser/widget/input/chatSelectedTools.js';
+import { createTestLanguageModelToolsService } from '../../common/tools/testLanguageModelToolsService.js';
+import { ISessionProviderScopeService } from '../../../../sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { Event } from '../../../../../../base/common/event.js';
 import { ScreenshotCommandId } from '../../../common/constants.js';
 
@@ -109,7 +113,25 @@ suite('Registered attachment source contracts', () => {
 		services.registerInstance(IScreenshotToolService, { isSupported: true, accessibilityHelp: '', captureAndEdit: signal => editors.capture(signal), show: async () => { } });
 		services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 		services.registerInstance(IChatService, {} as IChatService);
-		services.registerInstance(ILanguageModelToolsService, { isAvailable: false, onDidChangeTools: Event.None } as ILanguageModelToolsService);
+		const tools = resources.add(createTestLanguageModelToolsService({
+			isAvailable: true,
+			read: async sessionId => {
+				assert.equal(sessionId, 'backend-session');
+				return {
+					tools: ['read_bound_artifact', 'edit_bound_document', 'read_file'].map(name => ({
+						name, description: name, source: 'local', sourceDetails: [], exposure: 'direct', authority: 'productService',
+					})),
+					sourceGroups: [],
+				};
+			},
+		}));
+		services.registerInstance(ILanguageModelToolsService, tools);
+		services.registerInstance(ISessionProviderScopeService, {
+			getScope: (sessionId: string) => {
+				assert.equal(sessionId, 'window-session');
+				return { backendIdentity: () => 'backend-session' };
+			},
+		} as unknown as ISessionProviderScopeService);
 		services.registerInstance(IQuickInputService, pickerHost(resources));
 		const contribution = resources.add(services.createInstance(ChatContextContributions));
 		const references = resources.add(services.createInstance(ChatReferenceContextContribution));
@@ -120,6 +142,20 @@ suite('Registered attachment source contracts', () => {
 		const signal = new AbortController().signal;
 		assert.equal(await screenshot.asAttachment(undefined, signal), undefined);
 		assert.deepEqual(requests, [signal]);
+		const toolSource = [...contexts.items].find(source => source.label === 'Tools…');
+		assert.ok(toolSource?.type === 'pickerPick');
+		const toolPicker = toolSource.asPicker({
+			sessionId: 'window-session',
+			model: { toolScope: { allowed: ['read_bound_artifact', 'edit_bound_document'] } },
+			input: { languageModelTools: tools, attachmentModel: { attachments: [createToolSelectionAttachment(['edit_bound_document'])] } },
+		} as unknown as IChatWidget);
+		using pickerLifetime = new CancellationTokenSource();
+		using closePicker = toDisposable(() => { pickerLifetime.cancel(); toolPicker.dispose?.(); });
+		if (typeof toolPicker.picks !== 'function') assert.fail('Tools must expose a live picker');
+		const picks = toolPicker.picks(observableValue('query', ''), pickerLifetime.token);
+		await ready(() => !picks.get().busy);
+		assert.equal(picks.get().error, undefined);
+		assert.deepEqual(picks.get().picks.map(pick => pick.label), ['read_bound_artifact', 'Configure tools…']);
 		contribution.dispose();
 		references.dispose();
 		assert.deepEqual([...contexts.items], []);

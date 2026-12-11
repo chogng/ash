@@ -163,7 +163,7 @@ fn tool_catalog_invalidation_fans_out_only_to_its_environment_connections() {
     broker.register(2, true, &second);
     foreign.register(3, true, &unrelated);
 
-    broker.publish_agent_tools_changed();
+    broker.publish_agent_tools_changed(None);
     for queue in [&first, &second] {
         let notifications = queue.drain();
         assert_eq!(notifications.len(), 1);
@@ -172,7 +172,7 @@ fn tool_catalog_invalidation_fans_out_only_to_its_environment_connections() {
     }
     assert!(unrelated.drain().is_empty());
     broker.unregister(2);
-    broker.publish_agent_tools_changed();
+    broker.publish_agent_tools_changed(None);
     assert_eq!(first.drain().len(), 1);
     assert!(second.drain().is_empty());
 }

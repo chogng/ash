@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import type { AgentToolsCatalog } from '../../../../../../platform/agentHost/common/agentToolsApi.js';
-import { createDisconnectedAgentToolsApi } from '../../../../../../platform/agentHost/browser/agentToolsApi.js';
-import { IAgentToolsApi } from '../../../../../../platform/agentHost/common/agentToolsApi.js';
+import type { AgentToolCatalog } from '../../../../../../platform/agentHost/common/agentToolCatalogApi.js';
+import { createDisconnectedAgentToolCatalogApi } from '../../../../../../platform/agentHost/browser/agentToolCatalogApi.js';
+import { IAgentToolCatalogApi } from '../../../../../../platform/agentHost/common/agentToolCatalogApi.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { unavailableOperation, WebAppServerUnavailableError } from '../../../../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { LanguageModelToolsService } from '../../../browser/tools/languageModelToolsService.js';
@@ -16,14 +16,46 @@ import { ILanguageModelToolsService, isToolSet } from '../../../common/tools/lan
 import { createTestLanguageModelToolsService } from '../../common/tools/testLanguageModelToolsService.js';
 import '../../../browser/chat.shared.contribution.js';
 
-type TestCatalog = Omit<AgentToolsCatalog, 'sourceGroups'> & {
-	sourceGroups: (Omit<AgentToolsCatalog['sourceGroups'][number], 'tools'> & { tools: string[]; })[];
+type TestCatalog = Omit<AgentToolCatalog, 'sourceGroups'> & {
+	sourceGroups: (Omit<AgentToolCatalog['sourceGroups'][number], 'tools'> & { tools: string[]; })[];
 };
+
+test('a Session invalidation refreshes only its catalog and keeps the Composer tool ceiling', async () => {
+	using invalidated = new Emitter<string | void>();
+	const reads: (string | undefined)[] = [];
+	let mcpEnabled = true;
+	using service = new LanguageModelToolsService({
+		isAvailable: true,
+		onDidChangeTools: invalidated.event,
+		read: async sessionId => {
+			reads.push(sessionId);
+			const names = sessionId === 'a' && !mcpEnabled ? ['read_file', 'write_file'] : ['read_file', 'write_file', 'search_docs'];
+			return {
+				tools: names.map(name => ({ name, description: name, source: 'local', sourceChain: [], exposure: 'direct', authority: 'directoryRead' })),
+				toolSets: [{ id: 'files', tools: names }],
+				sourceGroups: [],
+				profiles: [],
+			};
+		},
+	}, createDisconnectedAppServerApi(unavailableOperation));
+	using one = service.createSessionCatalog('a', { allowed: ['read_file', 'search_docs'] });
+	using two = service.createSessionCatalog('b');
+	await Promise.all([service.refresh(), one.refresh(), two.refresh()]);
+	assert.deepEqual([...one.getFullReferenceNames()], ['read_file', 'search_docs', 'files']);
+	mcpEnabled = false;
+	invalidated.fire('a');
+	await one.refresh();
+	assert.deepEqual(reads, [undefined, 'a', 'b', 'a']);
+	assert.deepEqual([...one.getFullReferenceNames()], ['read_file', 'files']);
+	assert.equal(one.getToolByFullReferenceName('search_docs'), undefined);
+	assert.ok(two.getToolByFullReferenceName('search_docs'));
+	assert.ok(service.getToolByFullReferenceName('search_docs'));
+});
 
 
 test('Tool catalog service requires its transport API and reads current backend tools without an environment snapshot', async () => {
 	using services = new InstantiationService();
-	assert.throws(() => services.createInstance(LanguageModelToolsService), /Unknown service: agentToolsApi/);
+	assert.throws(() => services.createInstance(LanguageModelToolsService), /Unknown service: agentToolCatalogApi/);
 	services.registerInstance(IAppServerApi, createDisconnectedAppServerApi(unavailableOperation));
 	let catalog: TestCatalog = {
 		tools: [{
@@ -37,7 +69,7 @@ test('Tool catalog service requires its transport API and reads current backend 
 		toolSets: [], profiles: [], sourceGroups: [{ id: 'docs-set', source: 'mcp', sourceId: 'docs-server', tools: ['search_docs'] }],
 	};
 	let reads = 0;
-	services.registerInstance(IAgentToolsApi, {
+	services.registerInstance(IAgentToolCatalogApi, {
 		isAvailable: true,
 		onDidChangeTools: Event.None,
 		read: async () => { reads++; return catalog; },
@@ -63,7 +95,7 @@ test('Tool catalog service requires its transport API and reads current backend 
 
 test('Disconnected hosts expose unavailable tools and preserve the host error', async () => {
 	using services = new InstantiationService();
-	services.registerInstance(IAgentToolsApi, createDisconnectedAgentToolsApi(unavailableOperation));
+	services.registerInstance(IAgentToolCatalogApi, createDisconnectedAgentToolCatalogApi(unavailableOperation));
 	services.registerInstance(IAppServerApi, createDisconnectedAppServerApi(unavailableOperation));
 	using service = services.createInstance(LanguageModelToolsService);
 	assert.equal(service.isAvailable, false);
@@ -75,7 +107,7 @@ test('Tool catalog read failures propagate and a later read can recover', async 
 	const failure = new Error('Catalog unavailable');
 	services.registerInstance(IAppServerApi, createDisconnectedAppServerApi(unavailableOperation));
 	let fail = true;
-	services.registerInstance(IAgentToolsApi, {
+	services.registerInstance(IAgentToolCatalogApi, {
 		isAvailable: true,
 		onDidChangeTools: Event.None,
 		read: async () => {

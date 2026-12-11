@@ -153,7 +153,7 @@ fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
             assert!(description.contains("Filesystem access is read-only."));
             assert!(description.contains("Network access is blocked."));
         }
-        crate::tool_executor_adapter::assert_managed_sandbox_execution(
+        crate::tool_composition::executor::assert_managed_sandbox_execution(
             command,
             Arc::clone(&shell.reviewer),
         );

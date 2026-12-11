@@ -1,6 +1,7 @@
 use super::ConnectorsChanged;
 use super::ServerNotification;
 use super::decode_server_notification;
+use crate::protocol::agent::AgentToolsChangedParams;
 use crate::protocol::memory::MemoryChanged;
 use crate::protocol::provider::ProviderModelsListResult;
 use crate::protocol::provider::ProviderModelsUpdated;
@@ -12,7 +13,19 @@ fn registry_decodes_tool_catalog_invalidation_without_a_version() {
     let notification = decode_server_notification("agent/tools/changed".into(), json!({})).unwrap();
     assert_eq!(
         notification,
-        ServerNotification::AgentToolsChanged(crate::protocol::common::EmptyParams {})
+        ServerNotification::AgentToolsChanged(AgentToolsChangedParams { session_id: None })
+    );
+
+    let notification = decode_server_notification(
+        "agent/tools/changed".into(),
+        json!({"sessionId": "catalog-session"}),
+    )
+    .unwrap();
+    assert_eq!(
+        notification,
+        ServerNotification::AgentToolsChanged(AgentToolsChangedParams {
+            session_id: Some(ash_protocol::SessionId::new("catalog-session").unwrap()),
+        })
     );
 }
 

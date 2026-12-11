@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::compose_extension_tools;
-use crate::tool_composition::combine_tool_ports;
+use crate::tool_composition::compose_test_tools;
 use ash_action_policy::ExecutionDecision;
 use ash_async_utils::CancellationSource;
 use ash_extension_api::CapabilityToolContribution;
@@ -74,7 +74,7 @@ fn read_only_extension_contributors_enter_the_shared_registry_and_policy() {
     builder.read_only_tool_contributor("test", Arc::new(Contributor));
     let registry = builder.build();
     let port = compose_extension_tools(&registry).unwrap().unwrap();
-    let combined = combine_tool_ports(vec![port]).unwrap().unwrap();
+    let combined = compose_test_tools(vec![port]).unwrap().unwrap();
     assert_eq!(
         combined
             .tools
@@ -119,7 +119,7 @@ fn managed_state_reads_receive_only_their_domain_read_permission() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.capability_tool_contributor("managed-read", Arc::new(ManagedReadContributor));
     let port = compose_extension_tools(&builder.build()).unwrap().unwrap();
-    let combined = combine_tool_ports(vec![port]).unwrap().unwrap();
+    let combined = compose_test_tools(vec![port]).unwrap().unwrap();
     let review = combined
         .tools
         .prepare(&ToolCall {
@@ -176,7 +176,7 @@ fn capability_extension_tools_freeze_scopes_and_require_user_approval() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.capability_tool_contributor("network", Arc::new(NetworkContributor));
     let port = compose_extension_tools(&builder.build()).unwrap().unwrap();
-    let combined = combine_tool_ports(vec![port]).unwrap().unwrap();
+    let combined = compose_test_tools(vec![port]).unwrap().unwrap();
     let call = ToolCall {
         id: ToolCallId::new("call-network").unwrap(),
         name: ash_protocol::ToolName::new("web_search").unwrap(),

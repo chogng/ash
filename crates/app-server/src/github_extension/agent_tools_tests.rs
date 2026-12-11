@@ -66,7 +66,7 @@ fn github_tools_are_deferred_and_reviewed_by_the_extension_policy() {
     let port = crate::extension_tools::compose_extension_tools(&builder.build())
         .unwrap()
         .unwrap();
-    let combined = crate::tool_composition::combine_tool_ports(vec![port])
+    let combined = crate::tool_composition::compose_test_tools(vec![port])
         .unwrap()
         .unwrap();
     let model = combined

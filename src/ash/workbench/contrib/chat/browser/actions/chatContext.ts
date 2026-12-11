@@ -6,7 +6,8 @@ import { ScreenshotCommandId } from '../../common/constants.js';
 import type { IChatWidget } from '../chat.js';
 import { IScreenshotToolService } from '../../../screenshotTool/browser/screenshotTool.js';
 import { captureTerminalAttachment } from '../../../terminal/browser/chatTerminalCommandMirror.js';
-import { ILanguageModelToolsService, isToolSet } from '../../common/tools/languageModelToolsService.js';
+import { ILanguageModelToolsService, isToolSet, type ILanguageModelToolCatalog } from '../../common/tools/languageModelToolsService.js';
+import { ISessionProviderScopeService } from '../../../sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { ITerminalService, type ITerminalView } from '../../../terminal/browser/terminal.js';
 import { TERMINAL_VIEW_ID } from '../../../terminal/common/terminal.js';
@@ -70,6 +71,7 @@ class ToolsContextPickerPick implements IChatContextPickerItem {
 	constructor(
 		@ILanguageModelToolsService private readonly toolsService: ILanguageModelToolsService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
+		@ISessionProviderScopeService private readonly providerScopes: ISessionProviderScopeService,
 	) { }
 
 	public isEnabled(widget?: IChatWidget): boolean {
@@ -77,8 +79,13 @@ class ToolsContextPickerPick implements IChatContextPickerItem {
 	}
 
 	public asPicker(widget?: IChatWidget): IChatContextPicker {
-		const toolsService = widget?.input.languageModelTools ?? this.toolsService;
 		const lifetime = new DisposableStore();
+		let toolsService: ILanguageModelToolCatalog = widget?.input.languageModelTools ?? this.toolsService;
+		if (widget) {
+			const sessionId = widget.sessionId;
+			const backendId = sessionId ? this.providerScopes.getScope(sessionId).backendIdentity(sessionId) : undefined;
+			toolsService = lifetime.add(widget.input.languageModelTools.createSessionCatalog(backendId, widget.model?.toolScope));
+		}
 		const controller = new AbortController();
 		lifetime.add(toDisposable(() => controller.abort()));
 		const changed = observableSignalFromEvent(lifetime, toolsService.onDidChangeTools);
@@ -135,7 +142,7 @@ class ToolsContextPickerPick implements IChatContextPickerItem {
 		};
 	}
 
-	private captureReference(toolsService: ILanguageModelToolsService, name: string, disabled: readonly string[]): ChatContextAttachment | undefined {
+	private captureReference(toolsService: ILanguageModelToolCatalog, name: string, disabled: readonly string[]): ChatContextAttachment | undefined {
 		const reference = toolsService.getToolByFullReferenceName(name);
 		const set = isToolSet(reference) ? reference : undefined;
 		const tool = reference && !isToolSet(reference) ? reference : undefined;

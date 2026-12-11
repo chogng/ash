@@ -406,17 +406,19 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
     .unwrap()
     .unwrap();
     fixture.wait_for_stream();
-    let threads = Arc::new(ThreadController::with_store(Arc::new(
-        InMemoryThreadStore::default(),
-    )));
+    let history = Arc::new(
+        ash_state::SqliteThreadStore::open(profile.path().join("threads.sqlite3")).unwrap(),
+    );
+    let threads = Arc::new(ThreadController::with_store(history.clone()));
     let model = Arc::new(CatalogModel::default());
     let server = AppServer::new(threads.clone(), model.clone(), ash_app_server_diff::compute)
+        .with_history_store(history)
         .with_ephemeral_environment_state()
         .with_config_store(config.clone())
         .with_environment_config(&snapshot.values)
         .with_mcp_status_snapshot(initial.status)
         .with_local_environment_host(
-            Some(ToolPort::mcp(initial.tools, initial.policy).unwrap()),
+            Some(ToolSource::mcp(initial.tools, initial.policy).unwrap()),
             crate::server::DirGrantPolicy::UserConfig(config.clone()),
         )
         .unwrap();
@@ -432,7 +434,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
         network,
         network_policy,
         dir_config: None,
-        environment_tools: server.local_environment_tool_ports().unwrap(),
+        environment_tools: server.local_tool_runtime().unwrap(),
         environment_runtime: server.environment_runtime_control().unwrap(),
         connector_runtime: None,
         mcp_oauth: Arc::new(McpOAuthService::new(
@@ -452,13 +454,14 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
     );
     assert!(initialized.get("result").is_some(), "{initialized}");
     let thread_id = ThreadId::new("catalog-thread").unwrap();
+    let session_id = SessionId::new("catalog-session").unwrap();
     threads
         .create_thread(CreateThreadRequest {
             execution_target: None,
             agent_id: AgentId::new("catalog-agent").unwrap(),
             origin: Default::default(),
             agent: None,
-            session_id: SessionId::new("catalog-session").unwrap(),
+            session_id: session_id.clone(),
             thread_id: thread_id.clone(),
             title: "MCP refresh".into(),
         })
@@ -501,7 +504,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
             let capabilities = local_call(
                 &server,
                 &mut connection,
-                json!({"jsonrpc":"2.0", "id":request_id, "method":"agent/capabilities/read", "params":{}}),
+                json!({"jsonrpc":"2.0", "id":request_id, "method":"agent/tools/read", "params":{"sessionId":session_id}}),
             );
             let current_names = capabilities["result"]["tools"]
                 .as_array()
@@ -519,13 +522,10 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
             );
             let mut restricted =
                 core_api::AgentRuntime::tool_profile(&server.agent_runtime()).unwrap();
-            server
-                .local_environment_tool_ports()
-                .unwrap()
-                .restrict_mcp_servers(
-                    &mut restricted,
-                    &std::collections::BTreeSet::from(["user:mcp:catalog".into()]),
-                );
+            server.local_tool_runtime().unwrap().restrict_mcp_servers(
+                &mut restricted,
+                &std::collections::BTreeSet::from(["user:mcp:catalog".into()]),
+            );
             assert!(restricted.allows_tool(&ToolName::new("exec").unwrap()));
             for tool in capabilities["result"]["tools"].as_array().unwrap() {
                 if tool["sourceChain"]
@@ -541,10 +541,52 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
                 }
             }
         }
+        if stage == 2 {
+            request_id += 1;
+            let disabled = local_call(
+                &server,
+                &mut connection,
+                json!({"jsonrpc":"2.0", "id":request_id, "method":"mcp/session/server/enablement/set", "params":{"sessionId":session_id,"serverId":"user:mcp:catalog","enabled":false}}),
+            );
+            assert_eq!(
+                disabled["result"]["disabledServerIds"],
+                json!(["user:mcp:catalog"])
+            );
+            assert!(
+                server
+                    .drain_notifications(&mut connection)
+                    .iter()
+                    .any(|raw| {
+                        let event: Value = serde_json::from_str(raw).unwrap();
+                        event["method"] == "agent/tools/changed"
+                            && event["params"]["sessionId"] == json!(session_id)
+                    })
+            );
+            request_id += 1;
+            let scoped = local_call(
+                &server,
+                &mut connection,
+                json!({"jsonrpc":"2.0", "id":request_id, "method":"agent/tools/read", "params":{"sessionId":session_id}}),
+            );
+            assert!(
+                scoped["result"]["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|tool| tool["source"] != "mcp")
+            );
+            assert!(
+                scoped["result"]["sourceGroups"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|group| group["source"] != "mcp")
+            );
+        }
         // A notification must cause a new runtime catalog without any config mutation.
         assert_eq!(config.read_snapshot().unwrap().revision, snapshot.revision);
-        let turn = threads
-            .start_turn(
+        let turn = server
+            .admit_bound_turn(
                 &thread_id,
                 StartTurnRequest {
                     context_policy: Default::default(),
@@ -558,12 +600,16 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
                     policy_revision: server.test_action_policy_revision(),
                     approval_mode: ash_protocol::ApprovalMode::BypassPermissions,
                     tool_mode: ToolMode::CodeModeOnly,
-                    tool_profile: None,
+                    tool_profile: Some(
+                        core_api::AgentRuntime::tool_profile(&server.agent_runtime()).unwrap(),
+                    ),
                     activated_skills: Vec::new(),
                     input: vec![ash_protocol::UserInput::Text {
                         text: "discover and call current MCP tools".into(),
                     }],
                 },
+                None,
+                crate::client_host::TextDocumentMode::FileSystem,
             )
             .unwrap();
         server
@@ -610,7 +656,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("MCP stage {stage}: {:?}", completed.items));
-        let expected = catalog(stage).into_iter().map(|(name, version)| json!({
+        let expected = catalog(stage).into_iter().filter(|_| stage != 2).map(|(name, version)| json!({
             "name": name, "schema": schema(name, version), "result": format!("{name}-{version}"), "isError": false
         })).collect::<Vec<_>>();
         assert_eq!(

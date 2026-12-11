@@ -24,12 +24,12 @@ use crate::local::InitialDirGrantPolicy;
 use crate::local_tools::LocalToolConfig;
 use crate::local_tools::append_local_tool;
 use crate::local_tools::compose_local_tools_with_config;
-use crate::tool_composition::ReloadableToolPorts;
-use crate::tool_composition::ToolPort;
-use crate::tool_composition::ToolSearchOptions;
-use crate::tool_composition::combine_tool_ports_at_generation_with_search;
-use crate::tool_search_models::ToolSearchEmbeddingStatus;
-use crate::tool_search_models::resolve_tool_search;
+use crate::tool_composition::ReloadableTools;
+use crate::tool_composition::ToolSource;
+use crate::tool_composition::compose_tool_generation;
+use crate::tool_composition::search::ToolSearchOptions;
+use crate::tool_composition::search::configuration::ToolSearchEmbeddingStatus;
+use crate::tool_composition::search::configuration::resolve_tool_search;
 use agent::MultiAgentToolService;
 use ash_app_server_daemon::startup_trace::StartupTrace;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -392,7 +392,7 @@ fn release_grep_indexes(grep: Option<Arc<grep::Service>>, roots: BTreeSet<PathBu
 }
 
 pub(super) struct LocalEnvironmentHost {
-    tools: Arc<EnvironmentToolPorts>,
+    tools: Arc<EnvironmentToolRuntime>,
     hooks: Arc<DeclarativeHookRuntime>,
     pub(super) grants: DirGrantPolicy,
 }
@@ -447,7 +447,7 @@ pub(crate) struct EnvironmentRuntimeControl {
     runtime: Arc<RwLock<EnvironmentRuntime>>,
     web_configuration: Arc<RwLock<Option<super::browser_workspace::ConfigurationFile>>>,
     language: Arc<Mutex<super::language_runtime::AppServerLanguageRuntime>>,
-    tools: Arc<EnvironmentToolPorts>,
+    tools: Arc<EnvironmentToolRuntime>,
     threads: Arc<ThreadController>,
     multi_agent: Arc<MultiAgentCoordinator>,
     project_agents: Arc<std::sync::OnceLock<Arc<dyn agent::ProjectAgentResolver>>>,
@@ -622,7 +622,7 @@ impl EnvironmentRuntimeControl {
             customizations.as_ref(),
         )?;
         let local_port = local
-            .tool_port()
+            .tool_source()
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.tools.replace_local(Some(local_port))?;
         *self
@@ -633,7 +633,7 @@ impl EnvironmentRuntimeControl {
         // executors and their effective configuration are installed, so diagnostics
         // do not remain on a snapshot read before asynchronous reconciliation.
         if tool_policy_changed {
-            self.tools.updates.publish_agent_tools_changed();
+            self.tools.updates.publish_agent_tools_changed(None);
         }
         Ok(())
     }
@@ -798,7 +798,7 @@ impl EnvironmentRuntimeControl {
             None
         };
         let local_port = local
-            .tool_port()
+            .tool_source()
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.tools.replace_local(Some(local_port))?;
         let context_source = if authorization.permissions().allows(Permission::SearchFiles) {
@@ -1242,31 +1242,31 @@ fn host_directory_capabilities() -> Permissions {
     ])
 }
 
-struct EnvironmentToolPortState {
-    environment: Option<ToolPort>,
-    dynamic: Option<ToolPort>,
+struct EnvironmentToolState {
+    environment: Option<ToolSource>,
+    dynamic: Option<ToolSource>,
     executables_enabled: bool,
-    extension: Option<ToolPort>,
-    host: Option<ToolPort>,
+    extension: Option<ToolSource>,
+    host: Option<ToolSource>,
     host_available: bool,
-    local: Option<ToolPort>,
-    mcp: Option<ToolPort>,
+    local: Option<ToolSource>,
+    mcp: Option<ToolSource>,
     search: ToolSearchOptions,
     search_status: ToolSearchEmbeddingStatus,
     registry_generation: ToolRegistryGeneration,
 }
 
-pub(crate) struct EnvironmentToolPorts {
-    state: Mutex<EnvironmentToolPortState>,
-    reloadable: Arc<ReloadableToolPorts>,
+pub(crate) struct EnvironmentToolRuntime {
+    state: Mutex<EnvironmentToolState>,
+    reloadable: Arc<ReloadableTools>,
     updates: Arc<UpdateBroker>,
-    host: ToolPort,
-    desktop_tools: Option<ToolPort>,
-    application: ToolPort,
+    host: ToolSource,
+    desktop_tools: Option<ToolSource>,
+    application: ToolSource,
     semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
 }
 
-impl Drop for EnvironmentToolPorts {
+impl Drop for EnvironmentToolRuntime {
     fn drop(&mut self) {
         // Agent tools retain their Hook policy, whose reloadable view points back to
         // this catalogue. Retire the host-owned generation to break that cycle when
@@ -1275,7 +1275,7 @@ impl Drop for EnvironmentToolPorts {
     }
 }
 
-impl EnvironmentToolPorts {
+impl EnvironmentToolRuntime {
     pub(super) fn command_terminals(
         &self,
     ) -> Option<Arc<dyn crate::local_tools::CommandTerminalService>> {
@@ -1300,8 +1300,18 @@ impl EnvironmentToolPorts {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (tools, sets) = self.reloadable.capability_catalog();
+        let (tools, sets) = self.tool_catalog(&std::collections::BTreeSet::new());
         (tools, sets, state.executables_enabled)
+    }
+
+    pub(crate) fn tool_catalog(
+        &self,
+        disabled_mcp: &std::collections::BTreeSet<String>,
+    ) -> (
+        Vec<ash_app_server_protocol::protocol::agent::AgentToolCapabilityDto>,
+        Vec<ash_protocol::ToolSetDefinition>,
+    ) {
+        self.reloadable.capability_catalog(disabled_mcp)
     }
 
     pub(crate) fn restrict_mcp_servers(
@@ -1323,13 +1333,13 @@ impl EnvironmentToolPorts {
 
     fn new(
         updates: Arc<UpdateBroker>,
-        host: ToolPort,
-        desktop_tools: Option<ToolPort>,
-        application: ToolPort,
-        environment: Option<ToolPort>,
-        mcp: Option<ToolPort>,
-        dynamic: Option<ToolPort>,
-        extension: Option<ToolPort>,
+        host: ToolSource,
+        desktop_tools: Option<ToolSource>,
+        application: ToolSource,
+        environment: Option<ToolSource>,
+        mcp: Option<ToolSource>,
+        dynamic: Option<ToolSource>,
+        extension: Option<ToolSource>,
         search_config: &ToolSearchConfig,
         providers: &std::collections::BTreeMap<ProviderId, ModelProviderConfig>,
         semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
@@ -1337,21 +1347,18 @@ impl EnvironmentToolPorts {
         let search =
             resolve_tool_search(search_config, providers, semantic_model_provider.as_ref());
         let registry_generation = ToolRegistryGeneration::new(1);
-        let ports = std::iter::once(&application)
+        let sources = std::iter::once(&application)
             .chain(extension.iter())
             .chain(environment.iter())
             .chain(dynamic.iter())
             .chain(mcp.iter())
             .cloned()
             .collect();
-        let combined = combine_tool_ports_at_generation_with_search(
-            ports,
-            registry_generation,
-            search.options.clone(),
-        )
-        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
+        let generation =
+            compose_tool_generation(sources, registry_generation, search.options.clone())
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         Ok(Arc::new(Self {
-            state: Mutex::new(EnvironmentToolPortState {
+            state: Mutex::new(EnvironmentToolState {
                 environment,
                 dynamic,
                 executables_enabled: false,
@@ -1364,7 +1371,7 @@ impl EnvironmentToolPorts {
                 search_status: search.status,
                 registry_generation,
             }),
-            reloadable: ReloadableToolPorts::new(combined),
+            reloadable: ReloadableTools::new(generation),
             updates,
             host,
             desktop_tools,
@@ -1373,7 +1380,7 @@ impl EnvironmentToolPorts {
         }))
     }
 
-    fn replace_local(&self, local: Option<ToolPort>) -> Result<(), EnvironmentRuntimeError> {
+    fn replace_local(&self, local: Option<ToolSource>) -> Result<(), EnvironmentRuntimeError> {
         self.replace(|state| {
             state.local = local;
             Ok(())
@@ -1382,7 +1389,7 @@ impl EnvironmentToolPorts {
 
     fn replace_executable(
         &self,
-        local: Option<ToolPort>,
+        local: Option<ToolSource>,
         executables_enabled: bool,
     ) -> Result<(), EnvironmentRuntimeError> {
         let host = self.host.clone();
@@ -1406,7 +1413,7 @@ impl EnvironmentToolPorts {
         })
     }
 
-    fn replace_dynamic(&self, dynamic: Option<ToolPort>) -> Result<(), EnvironmentRuntimeError> {
+    fn replace_dynamic(&self, dynamic: Option<ToolSource>) -> Result<(), EnvironmentRuntimeError> {
         self.replace(|state| {
             state.dynamic = dynamic;
             Ok(())
@@ -1415,7 +1422,7 @@ impl EnvironmentToolPorts {
 
     fn replace_extension(
         &self,
-        extension: Option<ToolPort>,
+        extension: Option<ToolSource>,
     ) -> Result<(), EnvironmentRuntimeError> {
         self.replace(|state| {
             state.extension = extension;
@@ -1425,7 +1432,7 @@ impl EnvironmentToolPorts {
 
     pub(crate) fn reconcile_user_config(
         &self,
-        mcp: Option<ToolPort>,
+        mcp: Option<ToolSource>,
         search_config: &ToolSearchConfig,
         providers: &std::collections::BTreeMap<ProviderId, ModelProviderConfig>,
     ) -> Result<(), EnvironmentRuntimeError> {
@@ -1444,13 +1451,13 @@ impl EnvironmentToolPorts {
 
     fn replace(
         &self,
-        update: impl FnOnce(&mut EnvironmentToolPortState) -> Result<(), EnvironmentRuntimeError>,
+        update: impl FnOnce(&mut EnvironmentToolState) -> Result<(), EnvironmentRuntimeError>,
     ) -> Result<(), EnvironmentRuntimeError> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| EnvironmentRuntimeError::Failed("Directory tool state poisoned".into()))?;
-        let mut next = EnvironmentToolPortState {
+        let mut next = EnvironmentToolState {
             environment: state.environment.clone(),
             dynamic: state.dynamic.clone(),
             executables_enabled: state.executables_enabled,
@@ -1474,7 +1481,7 @@ impl EnvironmentToolPorts {
             ),
         };
         update(&mut next)?;
-        let ports = std::iter::once(&self.application)
+        let sources = std::iter::once(&self.application)
             .chain(next.extension.iter())
             .chain(next.environment.iter())
             .chain(next.dynamic.iter())
@@ -1488,21 +1495,18 @@ impl EnvironmentToolPorts {
             .chain(next.mcp.iter())
             .cloned()
             .collect();
-        let combined = combine_tool_ports_at_generation_with_search(
-            ports,
-            next.registry_generation,
-            next.search.clone(),
-        )
-        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
+        let generation =
+            compose_tool_generation(sources, next.registry_generation, next.search.clone())
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let previous_catalog = self.reloadable.catalog();
         *state = next;
-        self.reloadable.replace(combined);
+        self.reloadable.replace(generation);
         let catalog_changed = previous_catalog != self.reloadable.catalog();
         drop(state);
         // Notify only after installation. Configuration and provider events can precede
         // reconciliation, so they cannot serve as tool-catalog invalidations.
         if catalog_changed {
-            self.updates.publish_agent_tools_changed();
+            self.updates.publish_agent_tools_changed(None);
         }
         Ok(())
     }
@@ -1581,7 +1585,7 @@ impl AppServer {
         mut self,
         environments: Vec<exec_server::ExecutionEnvironment>,
     ) -> Result<Self, String> {
-        if self.execution_tool_port.is_some() {
+        if self.execution_tool_source.is_some() {
             return Err("execution environments are already installed".into());
         }
         if environments.is_empty() {
@@ -1589,7 +1593,7 @@ impl AppServer {
         }
         let config = self.environment_config.clone();
         let store = self.config.clone();
-        let (port, context_source) = crate::execution_environments::port(
+        let (source, context_source) = crate::execution_environments::tool_source(
             environments,
             Arc::new(move || {
                 let tools = config
@@ -1607,25 +1611,25 @@ impl AppServer {
         if let Some(host) = &self.local_environment_host {
             host.tools
                 .replace(|state| {
-                    state.environment = Some(port.clone());
+                    state.environment = Some(source.clone());
                     Ok(())
                 })
                 .map_err(|error| error.to_string())?;
         } else {
-            let ports = std::iter::once(&self.app_tool_port)
-                .chain(self.extension_tool_port.iter())
-                .chain(self.dynamic_tool_port.iter())
+            let sources = std::iter::once(&self.app_tool_source)
+                .chain(self.extension_tool_source.iter())
+                .chain(self.dynamic_tool_source.iter())
                 .cloned()
-                .chain(std::iter::once(port.clone()))
+                .chain(std::iter::once(source.clone()))
                 .collect();
-            let combined = combine_tool_ports_at_generation_with_search(
-                ports,
+            let generation = compose_tool_generation(
+                sources,
                 ToolRegistryGeneration::new(1),
                 ToolSearchOptions::default(),
             )
             .map_err(|error| error.to_string())?
-            .expect("environment port is present");
-            self = self.with_tool_service(combined.tools, combined.policy);
+            .expect("environment source is present");
+            self = self.with_tool_service(generation.tools, generation.policy);
         }
         let context_source =
             SessionExecutionRouter::new(&self.threads).workspace_evidence(context_source);
@@ -1636,13 +1640,13 @@ impl AppServer {
         if self.local_environment_host.is_none() {
             self.turn_backend.install_executor(executor);
         }
-        self.execution_tool_port = Some(port);
+        self.execution_tool_source = Some(source);
         Ok(self)
     }
 
-    pub(crate) fn with_extension_tool_port(
+    pub(crate) fn with_extension_tool_source(
         mut self,
-        extension: Option<ToolPort>,
+        extension: Option<ToolSource>,
     ) -> Result<Self, EnvironmentRuntimeError> {
         let Some(extension) = extension else {
             return Ok(self);
@@ -1654,21 +1658,21 @@ impl AppServer {
         {
             tools.replace_extension(Some(extension.clone()))?;
         } else {
-            let ports = std::iter::once(self.app_tool_port.clone())
+            let sources = std::iter::once(self.app_tool_source.clone())
                 .chain(std::iter::once(extension.clone()))
-                .chain(self.dynamic_tool_port.iter().cloned())
-                .chain(self.execution_tool_port.iter().cloned())
+                .chain(self.dynamic_tool_source.iter().cloned())
+                .chain(self.execution_tool_source.iter().cloned())
                 .collect();
-            let combined = combine_tool_ports_at_generation_with_search(
-                ports,
+            let generation = compose_tool_generation(
+                sources,
                 ToolRegistryGeneration::new(1),
                 ToolSearchOptions::default(),
             )
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
-            .expect("one extension ToolPort produces a combined runtime");
-            self = self.with_tool_service(combined.tools, combined.policy);
+            .expect("an extension source produces a tool generation");
+            self = self.with_tool_service(generation.tools, generation.policy);
         }
-        self.extension_tool_port = Some(extension);
+        self.extension_tool_source = Some(extension);
         Ok(self)
     }
 
@@ -1682,7 +1686,7 @@ impl AppServer {
         mut self,
         specifications: Vec<ash_protocol::DynamicToolSpec>,
     ) -> Result<Self, DynamicToolCompositionError> {
-        if self.dynamic_tool_port.is_some() {
+        if self.dynamic_tool_source.is_some() {
             return Err(DynamicToolCompositionError::configuration(
                 "dynamic tools are already installed",
             ));
@@ -1690,32 +1694,32 @@ impl AppServer {
         let Some(composition) = compose_dynamic_tools(specifications)? else {
             return Ok(self);
         };
-        let port = ToolPort::dynamic(composition);
+        let source = ToolSource::dynamic(composition);
         if let Some(tools) = self
             .local_environment_host
             .as_ref()
             .map(|host| Arc::clone(&host.tools))
         {
             tools
-                .replace_dynamic(Some(port.clone()))
+                .replace_dynamic(Some(source.clone()))
                 .map_err(|error| DynamicToolCompositionError::configuration(error.to_string()))?;
         } else {
-            let ports = std::iter::once(&self.app_tool_port)
-                .chain(self.extension_tool_port.iter())
+            let sources = std::iter::once(&self.app_tool_source)
+                .chain(self.extension_tool_source.iter())
                 .cloned()
-                .chain(self.execution_tool_port.iter().cloned())
-                .chain(std::iter::once(port.clone()))
+                .chain(self.execution_tool_source.iter().cloned())
+                .chain(std::iter::once(source.clone()))
                 .collect();
-            let combined = combine_tool_ports_at_generation_with_search(
-                ports,
+            let generation = compose_tool_generation(
+                sources,
                 ToolRegistryGeneration::new(1),
                 ToolSearchOptions::default(),
             )
             .map_err(|error| DynamicToolCompositionError::configuration(error.to_string()))?
-            .expect("one dynamic ToolPort produces a combined runtime");
-            self = self.with_tool_service(combined.tools, combined.policy);
+            .expect("a dynamic source produces a tool generation");
+            self = self.with_tool_service(generation.tools, generation.policy);
         }
-        self.dynamic_tool_port = Some(port);
+        self.dynamic_tool_source = Some(source);
         Ok(self)
     }
 
@@ -1744,7 +1748,7 @@ impl AppServer {
 
     pub(crate) fn with_local_environment_host(
         mut self,
-        mcp: Option<ToolPort>,
+        mcp: Option<ToolSource>,
         grants: DirGrantPolicy,
     ) -> Result<Self, EnvironmentRuntimeError> {
         if self.local_environment_host.is_some() {
@@ -1774,22 +1778,22 @@ impl AppServer {
                 Default::default(),
             ),
         };
-        let tools = EnvironmentToolPorts::new(
+        let tools = EnvironmentToolRuntime::new(
             Arc::clone(&self.updates),
-            self.browser_tool_port.clone(),
+            self.browser_tool_source.clone(),
             #[cfg(all(windows, target_arch = "x86_64"))]
-            super::computer_use::tool_port(
+            super::computer_use::tool_source(
                 Arc::clone(&self.client_host),
                 self.network_policy.clone(),
                 self.home.as_deref(),
             ),
             #[cfg(not(all(windows, target_arch = "x86_64")))]
             None,
-            self.app_tool_port.clone(),
-            self.execution_tool_port.clone(),
+            self.app_tool_source.clone(),
+            self.execution_tool_source.clone(),
             mcp,
-            self.dynamic_tool_port.clone(),
-            self.extension_tool_port.clone(),
+            self.dynamic_tool_source.clone(),
+            self.extension_tool_source.clone(),
             &search_config,
             &providers,
             self.semantic_model_provider.clone(),
@@ -1871,7 +1875,7 @@ impl AppServer {
         self
     }
 
-    pub(crate) fn local_environment_tool_ports(&self) -> Option<Arc<EnvironmentToolPorts>> {
+    pub(crate) fn local_tool_runtime(&self) -> Option<Arc<EnvironmentToolRuntime>> {
         self.local_environment_host
             .as_ref()
             .map(|host| Arc::clone(&host.tools))
@@ -3244,7 +3248,7 @@ impl AppServer {
             Some(&customizations),
         )?;
         let local_port = local
-            .tool_port()
+            .tool_source()
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let (existing_search, existing_terminals) = {
             let current = self

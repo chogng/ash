@@ -23,6 +23,8 @@ use crate::ToolOutputSink;
 use crate::ToolService;
 use crate::ToolUserInputOutcome;
 use crate::TurnExecutionOutcome;
+use crate::model_tool_catalog::tool_activation_results;
+use crate::tool_execution_facts::read_paths_for_turn;
 use ash_action_policy::ActionReviewRequest;
 use ash_action_policy::ExecutionDecision;
 use ash_action_policy::ResolvedAction;
@@ -1562,7 +1564,7 @@ fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error() {
             if result.content.iter().any(|content| matches!(
                 content,
                 ContentPart::Text(text)
-                    if text.contains(crate::tool_repetition::TOOL_REPETITION_REMINDER)
+                    if text.contains(crate::tool_failure_streak::TOOL_REPETITION_REMINDER)
             ))
     )));
     let snapshot = threads.read_thread(&thread_id).unwrap();
@@ -4422,7 +4424,7 @@ fn long_thread_model_step_benchmark() {
         let read_full_snapshot =
             || {
                 let snapshot = threads.read_thread(&thread_id).unwrap();
-                let tool_results = crate::services::tool_activation_results(
+                let tool_results = tool_activation_results(
                     snapshot
                         .items
                         .iter()
@@ -4442,7 +4444,7 @@ fn long_thread_model_step_benchmark() {
                         turn.instructions.as_ref(),
                     )
                     .unwrap();
-                let read_paths = crate::services::read_paths_for_turn(&snapshot, &turn_id);
+                let read_paths = read_paths_for_turn(&snapshot, &turn_id);
                 // The active Turn already has a Tool Call, so it has no first-invocation query.
                 assert!(snapshot.items.iter().any(|item| item.turn_id() == &turn_id
                     && matches!(item, ThreadItem::ToolCall { .. })));

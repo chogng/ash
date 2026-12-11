@@ -331,8 +331,8 @@ fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn()
 
 #[test]
 fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
-    use crate::tool_composition::ToolPort;
-    use crate::tool_composition::combine_tool_ports;
+    use crate::tool_composition::ToolSource;
+    use crate::tool_composition::compose_test_tools;
     use ash_core::ToolAuthorization;
     use ash_core::ToolService;
     use ash_protocol::ToolDefinition;
@@ -400,13 +400,13 @@ fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
-    let tools = ToolPort::local(Arc::new(RoleTools), Arc::new(RoleTools))
+    let tools = ToolSource::local(Arc::new(RoleTools), Arc::new(RoleTools))
         .unwrap()
         .with_tool_exposure(&ToolName::new("read_pr").unwrap(), ToolExposure::Deferred)
         .unwrap()
         .with_tool_exposure(&ToolName::new("app_only").unwrap(), ToolExposure::Hidden)
         .unwrap();
-    let combined = combine_tool_ports(vec![tools]).unwrap().unwrap();
+    let combined = compose_test_tools(vec![tools]).unwrap().unwrap();
     let mut server = crate::AppServer::new(
         threads.clone(),
         Arc::new(TextModel),

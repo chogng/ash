@@ -42,17 +42,17 @@ use ash_tools::ToolExposure;
 use core_api::ActionPolicyService;
 use core_api::CoreError;
 
-use super::CombinedToolPorts;
-use super::ReloadableToolPorts;
-use super::ToolPort;
+use super::ReloadableTools;
+use super::ToolGeneration;
 use super::ToolSearchOptions;
-use super::combine_tool_ports;
-use super::combine_tool_ports_at_generation;
-use super::combine_tool_ports_at_generation_with_search;
+use super::ToolSource;
+use super::compose_test_tools;
+use super::compose_test_tools_at_generation;
+use super::compose_tool_generation;
 
 #[test]
 fn registered_canvas_actions_use_the_browser_host_policy_without_a_browser_name_prefix() {
-    let policy = super::CompositeActionPolicyService {
+    let policy = super::ToolPolicyRouter {
         environment: None,
         dynamic: None,
         extension: None,
@@ -232,8 +232,8 @@ impl ToolService for FakeTools {
 
 #[test]
 fn small_mcp_catalog_is_exposed_directly() {
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(
+    let combined = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "read_file",
                 ActionSource::BuiltInTool,
@@ -242,7 +242,7 @@ fn small_mcp_catalog_is_exposed_directly() {
             Arc::new(AskPolicy),
         )
         .unwrap(),
-        ToolPort::mcp(
+        ToolSource::mcp(
             Arc::new(FakeTools::new(
                 "external_status",
                 ActionSource::McpServer,
@@ -284,8 +284,8 @@ fn small_mcp_catalog_is_exposed_directly() {
 
 #[test]
 fn binding_carries_declared_activity_for_an_opaque_tool_name() {
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(
+    let combined = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(
                 FakeTools::new("opaque_tool", ActionSource::BuiltInTool, "activity").with_activity(
                     ToolActivity::Read {
@@ -326,7 +326,7 @@ fn binding_carries_declared_activity_for_an_opaque_tool_name() {
 #[test]
 fn one_tool_can_override_its_source_default_exposure() {
     let external = ToolName::new("external_status").unwrap();
-    let mcp = ToolPort::mcp(
+    let mcp = ToolSource::mcp(
         Arc::new(FakeTools::new(
             external.as_str(),
             ActionSource::McpServer,
@@ -337,7 +337,7 @@ fn one_tool_can_override_its_source_default_exposure() {
     .unwrap()
     .with_tool_exposure(&external, ToolExposure::Direct)
     .unwrap();
-    let combined = combine_tool_ports(vec![mcp]).unwrap().unwrap();
+    let combined = compose_test_tools(vec![mcp]).unwrap().unwrap();
 
     let visible = combined
         .tools
@@ -359,16 +359,16 @@ fn large_mcp_catalog_uses_a_fixed_search_and_call_surface() {
     local
         .definitions
         .extend(FakeTools::new("agent_lookup", ActionSource::BuiltInTool, "local").definitions);
-    let combined = combine_tool_ports_at_generation(
+    let combined = compose_test_tools_at_generation(
         vec![
-            ToolPort::local(Arc::new(local), Arc::new(AskPolicy))
+            ToolSource::local(Arc::new(local), Arc::new(AskPolicy))
                 .unwrap()
                 .with_tool_exposure(
                     &ToolName::new("agent_lookup").unwrap(),
                     ToolExposure::Deferred,
                 )
                 .unwrap(),
-            ToolPort::mcp(
+            ToolSource::mcp(
                 Arc::new(FakeTools::catalog(
                     "external",
                     20,
@@ -491,9 +491,9 @@ impl EmbeddingInvoker for TestEmbedding {
     }
 }
 
-fn external_catalog() -> Vec<ToolPort> {
-    let mut port = ToolPort::from_service(
-        super::ToolPortKind::Dynamic,
+fn external_catalog() -> Vec<ToolSource> {
+    let mut port = ToolSource::from_service(
+        super::ToolSourceKind::Dynamic,
         ToolExposure::Direct,
         Arc::new(FakeTools::catalog(
             "external",
@@ -516,7 +516,7 @@ fn external_catalog() -> Vec<ToolPort> {
 }
 
 fn try_execute_search(
-    combined: &CombinedToolPorts,
+    combined: &ToolGeneration,
     query: &str,
     strategy: &str,
 ) -> Result<Vec<String>, CoreError> {
@@ -557,7 +557,7 @@ fn try_execute_search(
     )
 }
 
-fn execute_search(combined: &CombinedToolPorts, query: &str, strategy: &str) -> Vec<String> {
+fn execute_search(combined: &ToolGeneration, query: &str, strategy: &str) -> Vec<String> {
     try_execute_search(combined, query, strategy).unwrap()
 }
 
@@ -569,7 +569,7 @@ fn lexical_mode_never_invokes_an_available_embedding_model() {
         calls: Arc::clone(&calls),
     });
     let options = ToolSearchOptions::new().with_embedding(embedding).unwrap();
-    let combined = combine_tool_ports_at_generation_with_search(
+    let combined = compose_tool_generation(
         external_catalog(),
         ash_tools::ToolRegistryGeneration::new(1),
         options,
@@ -596,7 +596,7 @@ fn hybrid_mode_adds_embedding_recall_to_the_lexical_ranking() {
         .unwrap()
         .with_mode(ToolSearchModeConfig::HybridEmbedding)
         .unwrap();
-    let combined = combine_tool_ports_at_generation_with_search(
+    let combined = compose_tool_generation(
         external_catalog(),
         ash_tools::ToolRegistryGeneration::new(1),
         options,
@@ -682,7 +682,7 @@ fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
             .unwrap()
             .with_mode(ToolSearchModeConfig::HybridEmbedding)
             .unwrap();
-        let combined = combine_tool_ports_at_generation_with_search(
+        let combined = compose_tool_generation(
             external_catalog(),
             ash_tools::ToolRegistryGeneration::new(1),
             options,
@@ -724,7 +724,7 @@ fn enabled_hybrid_mode_reports_runtime_embedding_failure_without_fallback() {
         .unwrap()
         .with_mode(ToolSearchModeConfig::HybridEmbedding)
         .unwrap();
-    let combined = combine_tool_ports_at_generation_with_search(
+    let combined = compose_tool_generation(
         external_catalog(),
         ash_tools::ToolRegistryGeneration::new(1),
         options,
@@ -743,7 +743,7 @@ fn enabled_hybrid_mode_reports_runtime_embedding_failure_without_fallback() {
 
 #[test]
 fn unavailable_persisted_hybrid_mode_does_not_silently_fallback_to_bm25() {
-    let combined = combine_tool_ports_at_generation_with_search(
+    let combined = compose_tool_generation(
         external_catalog(),
         ash_tools::ToolRegistryGeneration::new(1),
         ToolSearchOptions::unavailable("configured embedding model is offline"),
@@ -773,13 +773,13 @@ fn app_hidden_routes_preserve_the_model_catalog_and_reject_retired_origins() {
             FakeTools::catalog("external", 20, ActionSource::McpServer, "user:mcp:test");
         service.app_only =
             FakeTools::new("app_edit", ActionSource::McpServer, "user:mcp:test").definitions;
-        combine_tool_ports_at_generation(
-            vec![ToolPort::mcp(Arc::new(service), Arc::new(AskPolicy)).unwrap()],
+        compose_test_tools_at_generation(
+            vec![ToolSource::mcp(Arc::new(service), Arc::new(AskPolicy)).unwrap()],
             ash_tools::ToolRegistryGeneration::new(generation),
         )
         .unwrap()
     };
-    let ports = ReloadableToolPorts::new(compose(7));
+    let ports = ReloadableTools::new(compose(7));
     let tools = ports.tools();
     let model = tools.model_definitions(&Default::default()).unwrap();
     assert_eq!(
@@ -985,11 +985,7 @@ fn fake_review(
     ))
 }
 
-fn scoped_tools(
-    ports: &Arc<ReloadableToolPorts>,
-    thread: &str,
-    turn: &str,
-) -> Arc<dyn ToolService> {
+fn scoped_tools(ports: &Arc<ReloadableTools>, thread: &str, turn: &str) -> Arc<dyn ToolService> {
     ports
         .tools()
         .scoped_to_turn(
@@ -1020,9 +1016,9 @@ fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
     }
 
     let compose = |generation, grant| {
-        combine_tool_ports_at_generation(
+        compose_test_tools_at_generation(
             vec![
-                ToolPort::local(
+                ToolSource::local(
                     Arc::new(FakeTools::new(
                         "shared_tool",
                         ActionSource::BuiltInTool,
@@ -1041,7 +1037,7 @@ fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
         name: ToolName::new("shared_tool").unwrap(),
         arguments: serde_json::json!({}),
     };
-    let ports = ReloadableToolPorts::new(compose(1, "old-policy"));
+    let ports = ReloadableTools::new(compose(1, "old-policy"));
     let older = scoped_tools(&ports, "older-thread", "same-turn-id");
     let older_binding = older
         .bind_call(&call, ash_protocol::ToolCallCaller::Direct)
@@ -1181,9 +1177,9 @@ fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
     let (prepared, preparing) = mpsc::channel();
     let (reloaded, reload_gate) = mpsc::channel();
     let (checked, checking) = mpsc::channel();
-    let ports = ReloadableToolPorts::new(
-        combine_tool_ports(vec![
-            ToolPort::local(
+    let ports = ReloadableTools::new(
+        compose_test_tools(vec![
+            ToolSource::local(
                 Arc::new(FakeTools::new(
                     "blocked_tool",
                     ActionSource::BuiltInTool,
@@ -1198,7 +1194,7 @@ fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
         ])
         .unwrap(),
     );
-    let retired = Arc::downgrade(&ports.generation());
+    let retired = Arc::downgrade(&ports.current_generation());
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
         ash_core::InMemoryThreadStore::default(),
     )));
@@ -1255,8 +1251,8 @@ fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
 
 #[test]
 fn routes_tool_and_policy_by_frozen_definition_and_provenance() {
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(
+    let combined = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "local_tool",
                 ActionSource::BuiltInTool,
@@ -1265,7 +1261,7 @@ fn routes_tool_and_policy_by_frozen_definition_and_provenance() {
             Arc::new(AskPolicy),
         )
         .unwrap(),
-        ToolPort::mcp(
+        ToolSource::mcp(
             Arc::new(FakeTools::new(
                 "mcp_tool",
                 ActionSource::McpServer,
@@ -1296,9 +1292,9 @@ fn routes_tool_and_policy_by_frozen_definition_and_provenance() {
 
 #[test]
 fn durable_binding_rejects_same_named_tool_from_a_new_generation() {
-    let initial = combine_tool_ports_at_generation(
+    let initial = compose_test_tools_at_generation(
         vec![
-            ToolPort::local(
+            ToolSource::local(
                 Arc::new(FakeTools::new(
                     "shared_tool",
                     ActionSource::BuiltInTool,
@@ -1328,9 +1324,9 @@ fn durable_binding_rejects_same_named_tool_from_a_new_generation() {
         .validate_call_binding(&call, Some(&binding))
         .unwrap();
 
-    let replacement = combine_tool_ports_at_generation(
+    let replacement = compose_test_tools_at_generation(
         vec![
-            ToolPort::local(
+            ToolSource::local(
                 Arc::new(FakeTools::new(
                     "shared_tool",
                     ActionSource::BuiltInTool,
@@ -1357,8 +1353,8 @@ fn durable_binding_rejects_same_named_tool_from_a_new_generation() {
 
 #[test]
 fn rejects_duplicate_model_tool_names() {
-    let result = combine_tool_ports(vec![
-        ToolPort::local(
+    let result = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "duplicate",
                 ActionSource::BuiltInTool,
@@ -1367,7 +1363,7 @@ fn rejects_duplicate_model_tool_names() {
             Arc::new(AskPolicy),
         )
         .unwrap(),
-        ToolPort::mcp(
+        ToolSource::mcp(
             Arc::new(FakeTools::new(
                 "duplicate",
                 ActionSource::McpServer,
@@ -1383,8 +1379,8 @@ fn rejects_duplicate_model_tool_names() {
 
 #[test]
 fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
-    let initial = combine_tool_ports(vec![
-        ToolPort::local(
+    let initial = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "shared_tool",
                 ActionSource::BuiltInTool,
@@ -1395,7 +1391,7 @@ fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
         .unwrap(),
     ])
     .unwrap();
-    let reloadable = ReloadableToolPorts::new(initial);
+    let reloadable = ReloadableTools::new(initial);
     let tools = scoped_tools(&reloadable, "thread", "turn");
     let prepared = ToolCall {
         id: ash_protocol::ToolCallId::new("prepared-call").unwrap(),
@@ -1406,8 +1402,8 @@ fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
     tools
         .prepare(&prepared)
         .expect("prepare initial generation");
-    let replacement = combine_tool_ports(vec![
-        ToolPort::local(
+    let replacement = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "shared_tool",
                 ActionSource::BuiltInTool,
@@ -1456,8 +1452,8 @@ fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
 
 #[test]
 fn capability_catalog_tracks_the_current_tool_generation() {
-    let initial = combine_tool_ports(vec![
-        ToolPort::local(
+    let initial = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "read_file",
                 ActionSource::BuiltInTool,
@@ -1468,14 +1464,14 @@ fn capability_catalog_tracks_the_current_tool_generation() {
         .unwrap(),
     ])
     .unwrap();
-    let ports = ReloadableToolPorts::new(initial);
+    let ports = ReloadableTools::new(initial);
     assert_eq!(
         ports.catalog()[0].authority,
         ToolAuthorityDto::DirectoryRead
     );
 
-    let replacement = combine_tool_ports(vec![
-        ToolPort::mcp(
+    let replacement = compose_test_tools(vec![
+        ToolSource::mcp(
             Arc::new(FakeTools::new(
                 "external_status",
                 ActionSource::McpServer,
@@ -1497,8 +1493,8 @@ fn capability_catalog_tracks_the_current_tool_generation() {
 
 #[test]
 fn reload_after_durable_binding_but_before_prepare_keeps_original_generation() {
-    let initial = combine_tool_ports(vec![
-        ToolPort::local(
+    let initial = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "shared_tool",
                 ActionSource::BuiltInTool,
@@ -1509,7 +1505,7 @@ fn reload_after_durable_binding_but_before_prepare_keeps_original_generation() {
         .unwrap(),
     ])
     .unwrap();
-    let reloadable = ReloadableToolPorts::new(initial);
+    let reloadable = ReloadableTools::new(initial);
     let tools = scoped_tools(&reloadable, "thread", "turn");
     let call = ToolCall {
         id: ash_protocol::ToolCallId::new("bound-before-prepare").unwrap(),
@@ -1522,8 +1518,8 @@ fn reload_after_durable_binding_but_before_prepare_keeps_original_generation() {
         .unwrap();
 
     reloadable.replace(
-        combine_tool_ports(vec![
-            ToolPort::local(
+        compose_test_tools(vec![
+            ToolSource::local(
                 Arc::new(FakeTools::new(
                     "shared_tool",
                     ActionSource::BuiltInTool,
@@ -1557,8 +1553,8 @@ fn reload_after_durable_binding_but_before_prepare_keeps_original_generation() {
 
 #[test]
 fn model_catalog_snapshot_binds_response_to_the_generation_visible_to_the_model() {
-    let initial = combine_tool_ports(vec![
-        ToolPort::local(
+    let initial = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "shared_tool",
                 ActionSource::BuiltInTool,
@@ -1569,15 +1565,15 @@ fn model_catalog_snapshot_binds_response_to_the_generation_visible_to_the_model(
         .unwrap(),
     ])
     .unwrap();
-    let reloadable = ReloadableToolPorts::new(initial);
+    let reloadable = ReloadableTools::new(initial);
     let tools = scoped_tools(&reloadable, "thread", "turn");
     let catalog = tools
         .model_catalog_snapshot(&mut std::iter::empty())
         .expect("freeze model catalog");
 
     reloadable.replace(
-        combine_tool_ports(vec![
-            ToolPort::local(
+        compose_test_tools(vec![
+            ToolSource::local(
                 Arc::new(FakeTools::new(
                     "shared_tool",
                     ActionSource::BuiltInTool,
@@ -1621,8 +1617,8 @@ fn model_catalog_snapshot_binds_response_to_the_generation_visible_to_the_model(
 
 #[test]
 fn durable_binding_from_another_process_incarnation_fails_closed() {
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(
+    let combined = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "shared_tool",
                 ActionSource::BuiltInTool,
@@ -1633,7 +1629,7 @@ fn durable_binding_from_another_process_incarnation_fails_closed() {
         .unwrap(),
     ])
     .unwrap();
-    let first = ReloadableToolPorts::new(combined);
+    let first = ReloadableTools::new(combined);
     let call = ToolCall {
         id: ash_protocol::ToolCallId::new("restart-call").unwrap(),
         name: ToolName::new("shared_tool").unwrap(),
@@ -1645,9 +1641,9 @@ fn durable_binding_from_another_process_incarnation_fails_closed() {
         .unwrap()
         .unwrap();
 
-    let recovered = ReloadableToolPorts::new(
-        combine_tool_ports(vec![
-            ToolPort::local(
+    let recovered = ReloadableTools::new(
+        compose_test_tools(vec![
+            ToolSource::local(
                 Arc::new(FakeTools::new(
                     "shared_tool",
                     ActionSource::BuiltInTool,
@@ -1675,8 +1671,8 @@ fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
         parameters: serde_json::json!({"type": "object"}),
         strict: false,
     };
-    let initial = combine_tool_ports(vec![
-        ToolPort::local(
+    let initial = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(SandboxThenSuccessTools {
                 definition: definition.clone(),
                 result: "initial",
@@ -1687,7 +1683,7 @@ fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
         .unwrap(),
     ])
     .unwrap();
-    let reloadable = ReloadableToolPorts::new(initial);
+    let reloadable = ReloadableTools::new(initial);
     let tools = scoped_tools(&reloadable, "thread", "turn");
     let call = ToolCall {
         id: ash_protocol::ToolCallId::new("sandbox-retry").unwrap(),
@@ -1709,8 +1705,8 @@ fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
         ToolExecutionOutput::SandboxDenied(_)
     ));
 
-    let replacement = combine_tool_ports(vec![
-        ToolPort::local(
+    let replacement = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(SandboxThenSuccessTools {
                 definition: ToolDefinition {
                     name: ToolName::new("sandboxed-tool").unwrap(),
@@ -1743,22 +1739,22 @@ fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
 }
 
 #[test]
-fn reloadable_and_composite_layers_preserve_durable_execution_facts() {
+fn reloadable_tools_and_router_preserve_durable_execution_facts() {
     let definition = ToolDefinition {
         name: ToolName::new("facts-aware").unwrap(),
         description: "facts aware".into(),
         parameters: serde_json::json!({"type": "object"}),
         strict: false,
     };
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(
+    let combined = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FactsAwareTools { definition }),
             Arc::new(AskPolicy),
         )
         .unwrap(),
     ])
     .unwrap();
-    let reloadable = ReloadableToolPorts::new(combined);
+    let reloadable = ReloadableTools::new(combined);
     let tools = reloadable.tools();
     let call = ToolCall {
         id: ash_protocol::ToolCallId::new("facts-call").unwrap(),
@@ -1787,7 +1783,7 @@ fn reloadable_and_composite_layers_preserve_durable_execution_facts() {
 
 #[test]
 fn successful_replacement_clears_reconcile_diagnostic() {
-    let reloadable = ReloadableToolPorts::new(None);
+    let reloadable = ReloadableTools::new(None);
     reloadable.record_reconcile_failure("invalid MCP config");
     assert_eq!(
         reloadable.diagnostic().as_deref(),
@@ -1802,8 +1798,8 @@ fn successful_replacement_clears_reconcile_diagnostic() {
 #[test]
 fn code_mode_catalog_excludes_direct_model_only_tools_after_reloadable_composition() {
     let name = ToolName::new("approval").unwrap();
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(
+    let combined = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "approval",
                 ActionSource::BuiltInTool,
@@ -1816,7 +1812,7 @@ fn code_mode_catalog_excludes_direct_model_only_tools_after_reloadable_compositi
         .unwrap(),
     ])
     .unwrap();
-    let reloadable = ReloadableToolPorts::new(combined);
+    let reloadable = ReloadableTools::new(combined);
     let tools = reloadable.tools();
     assert!(
         tools
@@ -1949,9 +1945,9 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
         let mut ports = vec![
             // Code Mode control requests use the built-in policy; nested calls retain
             // their MCP or dynamic source policy through the real composition path.
-            ToolPort::local(Arc::new(ash_core::NoTools), Arc::clone(&policy)).unwrap(),
-            ToolPort::from_service(
-                super::ToolPortKind::Dynamic,
+            ToolSource::local(Arc::new(ash_core::NoTools), Arc::clone(&policy)).unwrap(),
+            ToolSource::from_service(
+                super::ToolSourceKind::Dynamic,
                 ToolExposure::Direct,
                 Arc::new(FakeTools::new(dynamic, ActionSource::DynamicTool, result)),
                 Arc::clone(&policy),
@@ -1962,12 +1958,12 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
             let mut tools = FakeTools::new("catalog_status", ActionSource::McpServer, result);
             tools.definitions[0].parameters = mcp_schema(version);
             tools.definitions[0].description = format!("MCP status {version}");
-            ports.push(ToolPort::mcp(Arc::new(tools), policy).unwrap());
+            ports.push(ToolSource::mcp(Arc::new(tools), policy).unwrap());
         }
-        combine_tool_ports_at_generation(ports, ash_tools::ToolRegistryGeneration::new(generation))
+        compose_test_tools_at_generation(ports, ash_tools::ToolRegistryGeneration::new(generation))
             .unwrap()
     };
-    let ports = ReloadableToolPorts::new(catalog(
+    let ports = ReloadableTools::new(catalog(
         1,
         Some(("v1", "mcp-v1")),
         "catalog_removed",
@@ -2153,7 +2149,7 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
 #[test]
 fn large_mcp_catalog_preserves_selectable_members_and_rejects_ambiguous_names() {
     let mcp = || {
-        ToolPort::mcp(
+        ToolSource::mcp(
             Arc::new(FakeTools::catalog(
                 "external",
                 16,
@@ -2164,7 +2160,7 @@ fn large_mcp_catalog_preserves_selectable_members_and_rejects_ambiguous_names() 
         )
         .unwrap()
     };
-    let combined = combine_tool_ports(vec![mcp()]).unwrap().unwrap();
+    let combined = compose_test_tools(vec![mcp()]).unwrap().unwrap();
     assert_eq!(combined.catalog.len(), 19);
     for index in 0..16 {
         let name = format!("external_{index}");
@@ -2180,9 +2176,9 @@ fn large_mcp_catalog_preserves_selectable_members_and_rejects_ambiguous_names() 
         );
     }
     assert!(
-        combine_tool_ports(vec![
+        compose_test_tools(vec![
             mcp(),
-            ToolPort::local(
+            ToolSource::local(
                 Arc::new(FakeTools::new(
                     "external_7",
                     ActionSource::BuiltInTool,
@@ -2198,8 +2194,8 @@ fn large_mcp_catalog_preserves_selectable_members_and_rejects_ambiguous_names() 
 
 #[test]
 fn configured_hooks_route_to_the_local_policy_revision_and_other_user_actions_are_rejected() {
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(
+    let combined = compose_test_tools(vec![
+        ToolSource::local(
             Arc::new(FakeTools::new(
                 "local_tool",
                 ActionSource::BuiltInTool,
@@ -2240,10 +2236,10 @@ fn capability_scope_combines_named_sets_and_exact_tools_without_category_grants(
     reader.tool_set = Some("core.files");
     let mut unrelated = FakeTools::new("third_party_read", ActionSource::DynamicTool, "unrelated");
     unrelated.category = Some(ash_protocol::ToolCategory::Read);
-    let combined = combine_tool_ports(vec![
-        ToolPort::local(Arc::new(reader), Arc::new(AskPolicy)).unwrap(),
-        ToolPort::from_service(
-            super::ToolPortKind::Dynamic,
+    let combined = compose_test_tools(vec![
+        ToolSource::local(Arc::new(reader), Arc::new(AskPolicy)).unwrap(),
+        ToolSource::from_service(
+            super::ToolSourceKind::Dynamic,
             ToolExposure::Direct,
             Arc::new(unrelated),
             Arc::new(AskPolicy),

@@ -1,10 +1,9 @@
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
-import type { ILanguageModelToolsService, IToolData, IToolSet, ToolSource } from '../../common/tools/languageModelToolsService.js';
+import type { ILanguageModelToolCatalog, IToolData, IToolSet, ToolSource } from '../../common/tools/languageModelToolsService.js';
 import type { IQuickInputService, IQuickTreeItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { maxDisabledChatTools } from '../../../../services/chat/common/chatContextService.js';
-import { browserChatToolReferenceNames } from '../../../../../platform/browserView/common/browserChatToolReferenceNames.js';
 import Severity from '../../../../../base/common/severity.js';
 
 interface ToolPick extends IQuickTreeItem {
@@ -14,6 +13,9 @@ interface ToolPick extends IQuickTreeItem {
 }
 
 export function toolSetLabel(set: IToolSet): string {
+	if (set.kind === 'capability') {
+		return set.id === 'core.browser' ? localize('chat.tools.browser', 'Browser tools') : set.referenceName;
+	}
 	const labels: Record<ToolSource, string> = {
 		environment: localize('chat.tools.environment', 'Environment tools'),
 		dynamic: localize('chat.tools.dynamic', 'Client tools'),
@@ -26,7 +28,7 @@ export function toolSetLabel(set: IToolSet): string {
 }
 
 /** Edits an unsent selection. Escape discards it; Apply commits it to the originating composer. */
-export function showToolsPicker(quickInput: IQuickInputService, toolsService: ILanguageModelToolsService, currentDisabled: readonly string[], signal: AbortSignal): Promise<readonly string[] | undefined> {
+export function showToolsPicker(quickInput: IQuickInputService, toolsService: ILanguageModelToolCatalog, currentDisabled: readonly string[], signal: AbortSignal): Promise<readonly string[] | undefined> {
 	const resources = new DisposableStore();
 	const picker = resources.add(quickInput.createQuickTree<ToolPick>());
 	resources.add(toDisposable(() => picker.hide()));
@@ -59,13 +61,10 @@ export function showToolsPicker(quickInput: IQuickInputService, toolsService: IL
 				const children = members.filter(tool => !assigned.has(tool.id)).map(tool => { assigned.add(tool.id); return toolItem(tool); });
 				if (children.length) items.push({ id, label, children });
 			};
-			const browserTools = tools.filter(tool => tool.source === 'local' && browserChatToolReferenceNames.includes(tool.id));
-			if (browserTools.length) {
-				addGroup('browser', localize('chat.tools.browser', 'Browser tools'), browserTools);
-			}
-			for (const set of toolSets) {
-				const names = new Set([...set.getTools()].map(tool => tool.id));
-				addGroup(`set:${set.id}`, toolSetLabel(set), tools.filter(tool => names.has(tool.id)));
+			for (const kind of ['capability', 'source'] as const) {
+				for (const set of toolSets) {
+					if (set.kind === kind) addGroup(`set:${set.id}`, toolSetLabel(set), [...set.getTools()]);
+				}
 			}
 			for (const tool of tools) {
 				if (!assigned.has(tool.id)) items.push(toolItem(tool));

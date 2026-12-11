@@ -7,10 +7,10 @@ use crate::github_extension::GitHubExtensionRuntime;
 use crate::model_catalog::ModelCatalog;
 use crate::model_provider_error::map_model_provider_error;
 use crate::server::DirGrantPolicy;
-use crate::server::EnvironmentToolPorts;
+use crate::server::EnvironmentToolRuntime;
 use crate::server::ProfileTurnChanges;
 use crate::server::update_broker::UpdateBroker;
-use crate::tool_composition::ToolPort;
+use crate::tool_composition::ToolSource;
 use ash_async_utils::CancellationToken;
 use ash_async_utils::FutureCancellationExt;
 use ash_chatgpt::ChatGptOAuth;
@@ -2455,7 +2455,7 @@ pub fn open_app_server_with_codebase_providers(
         .map(|mcp| mcp.status.clone())
         .unwrap_or_else(|| McpRuntimeStatusSnapshot::empty(1));
     let mcp = mcp
-        .map(ToolPort::from_mcp)
+        .map(ToolSource::from_mcp)
         .transpose()
         .map_err(open_error)?;
     server = server.with_mcp_status_snapshot(mcp_status);
@@ -2570,7 +2570,7 @@ pub fn open_app_server_with_codebase_providers(
         .map_err(open_error)?;
     drop(recovery);
     let environment_tools = server
-        .local_environment_tool_ports()
+        .local_tool_runtime()
         .ok_or_else(|| OpenAppServerError("local Directory tools are unavailable".into()))?;
     let environment_runtime = server
         .environment_runtime_control()
@@ -2633,7 +2633,7 @@ struct ToolConfigWatcherInputs {
     network: ash_http_client::OutboundNetworkSnapshot,
     network_policy: OutboundNetworkPolicy,
     dir_config: Option<Arc<DirConfigTracker>>,
-    environment_tools: Arc<EnvironmentToolPorts>,
+    environment_tools: Arc<EnvironmentToolRuntime>,
     environment_runtime: crate::server::EnvironmentRuntimeControl,
     connector_runtime: Option<Arc<Mutex<LocalConnectorRuntime>>>,
     mcp_oauth: Arc<McpOAuthService>,
@@ -2912,7 +2912,7 @@ impl ToolConfigWatcher {
                     let (mcp, mcp_status) = match composition {
                         Ok(Some(mcp)) => {
                             let status = mcp.status.clone();
-                            match ToolPort::from_mcp(mcp) {
+                            match ToolSource::from_mcp(mcp) {
                                 Ok(port) => (Some(port), status),
                                 Err(error) => {
                                     environment_tools.record_reconcile_failure(error.to_string());

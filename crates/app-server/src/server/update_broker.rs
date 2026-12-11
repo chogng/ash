@@ -1590,7 +1590,9 @@ impl UpdateBroker {
         });
     }
 
-    pub(super) fn publish_agent_tools_changed(&self) {
+    pub(super) fn publish_agent_tools_changed(&self, session_id: Option<ash_protocol::SessionId>) {
+        let params =
+            ash_app_server_protocol::protocol::agent::AgentToolsChangedParams { session_id };
         let Ok(mut state) = self.state.lock() else {
             return;
         };
@@ -1601,7 +1603,7 @@ impl UpdateBroker {
             if subscriber.scope_id == self.scope_id {
                 queue.push(notification(
                     ServerNotificationMethod::AgentToolsChanged,
-                    &EmptyParams {},
+                    &params,
                 ));
             }
             true

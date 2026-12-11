@@ -1,23 +1,17 @@
-# Ash 完整工具目录
-
-核对日期：2026-10-14；工具名称、用途和执行条件以当前本地源码为基准。
-本文按已确定的目标方案列出 **26 个 ToolSet、86 个不同固定工具名称**，全部固定工具都有明确集合归属。
-另列 1 个未找到产品装配入口的库工具；MCP、外部扩展和客户端 dynamic 工具按实际运行时目录枚举。
+# Ash 工具目录与业务分组
 
 所有目标 ToolSet ID 统一使用小写字母与下划线组成的无前缀业务名称，不再维护独立分类列。
-基础清单每个工具列一次，真实组合可以显式复用成员；来源、执行位置、宿主条件与启用策略分别维护。
+下表记录目标业务分组。完整工具清单由定义导出，MCP、外部扩展和客户端 dynamic 工具按实际运行时目录枚举。
 
-**这是待实现的目标分组，不是当前协议已接受的集合 ID。** 当前代码仍有 17 个带前缀旧集合、76 个集合成员；
-五个已有产品工具缺少集合元数据，另五个发现、转调与 Code Mode 入口尚未统一归组。
-命名、成员、旧输入和运行时目录的迁移见[当前实现与迁移边界](tools.md#67-当前实现与迁移边界)。本次只改文档。
+当前协议使用带前缀的集合 ID。命名、成员、旧输入和运行时目录的迁移见[当前实现与迁移边界](tools.md#67-当前实现与迁移边界)。
 
 ## 内置工具说明维护
 
 模型说明和 `input_schema` 引用在所属 Rust crate 的 `tools/<领域>/tools.yaml` 维护。[App Tools](../../crates/ext/app-tools/src/tools/) 的目录位于 `src/tools/`。参数 schema、实际注册条件和权限继续由 Rust 管理。Cargo 和 Bazel 共用[目录校验器](../../crates/tool-catalog/src/lib.rs)核对工具 ID、领域和 schema 引用。
 
-`just export-built-in-tools` 从隔离的 App Server 导出全部内置工具定义，包含条件启用的浏览器、MCP 转调、Code Mode 和 Windows Computer Use 等定义。环境工具的动态枚举使用示例环境 ID。`just export-app-tools` 导出 App Tools，可附加领域名称，例如 `just export-app-tools sessions`。`just export-artifact-tools` 导出作品领域。
+`just export-built-in-tools` 从隔离的 App Server 导出内置工具的 YAML 定义。`just export-built-in-tools --markdown` 从同一份定义生成可读目录。导出包含条件启用的浏览器、MCP 转调、Code Mode 和 Windows Computer Use 等定义。环境工具的动态枚举使用示例环境 ID。`just export-app-tools` 导出 App Tools，可附加领域名称，例如 `just export-app-tools sessions`。`just export-artifact-tools` 导出作品领域。
 
-## ToolSet 总表
+## 目标 ToolSet
 
 | ToolSet          | 数量 | 完整工具成员                                                                                                                                                                                                                                                                                |
 | ---------------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -48,7 +42,6 @@
 | `tool_discovery` |    3 | `tool_search`、`search_tools`、`call_mcp_tool`                                                                                                                                                                                                                                              |
 | `code_mode`      |    2 | `exec`、`wait`                                                                                                                                                                                                                                                                              |
 
-总计 26 个集合、89 个不同固定工具。集合数随真实能力发展，不作为封闭分类或必须满足的数量。
 默认／可选组合、启用条件与范围约束统一维护在[工具系统](tools.md#默认启用与可选组合)。
 下文保留每个工具的用途、定义入口、执行归属和关键条件；完整参数 schema 以链接的定义为准。
 注册、选择或加载某个集合不代表具体操作已经获批，最终暴露方式和嵌套资格仍需单独检查。
@@ -376,7 +369,7 @@ ToolSet：`remote_tasks`（目标）。
 
 ToolSet：`tool_discovery`（目标）。
 
-定义：[通用搜索](../../crates/app-server/src/tool_composition.rs)、[MCP 搜索与转调](../../crates/app-server/src/tool_composition/mcp_exposure.rs)。
+定义：[通用搜索](../../crates/app-server/src/tool_composition/search.rs)、[MCP 搜索与转调](../../crates/app-server/src/tool_composition/mcp_exposure.rs)。
 产品默认组合可明确引用本组，仅提供实际已注册的发现／转调入口。搜索候选与实际目标调用都受冻结的目标名单和来源授权约束；只选本组不授予其他工具。
 默认与显式选择规则见[默认启用与可选组合](tools.md#默认启用与可选组合)。
 
@@ -390,7 +383,7 @@ ToolSet：`tool_discovery`（目标）。
 
 ToolSet：`code_mode`（目标）。
 
-定义：[Core 控制目录](../../crates/core/src/turn/code_mode/catalog.rs)、[Broker](../../crates/core/src/turn/code_mode/broker.rs)。
+定义：[Core 控制定义](../../crates/core/src/code_mode_controls.rs)、[Broker](../../crates/core/src/turn/code_mode/broker.rs)。
 `exec` 与 `wait` 共同管理 JavaScript cell。仅在本组被选择、Tool Mode 启用 Code Mode 且运行时可用时提供；不与 Shell 执行混为一组。
 范围与配置冲突处理见[默认启用与可选组合](tools.md#默认启用与可选组合)。
 
@@ -406,9 +399,9 @@ model-only、hidden 或不支持的调用形式不能仅因进入 ToolSet 就获
 
 ## 库工具与动态目录
 
-| 工具          | 用途／主要操作                        | ToolSet（目标） | 接入状态                                                                                                                       |
-| ------------- | ------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `file-system` | 在授权目录 read、list、metadata；只读 | —               | [库中已有定义](../../crates/file-system-tool/src/lib.rs)，当前未找到 App Server／CLI／TUI 的产品装配调用；不计入 86 个产品名称 |
+| 工具          | 用途／主要操作                        | ToolSet（目标） | 接入状态                                                                                                 |
+| ------------- | ------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------- |
+| `file-system` | 在授权目录 read、list、metadata；只读 | —               | [库中已有定义](../../crates/file-system-tool/src/lib.rs)，当前未找到 App Server／CLI／TUI 的产品装配调用 |
 
 以下来源不能用一份静态名称清单穷举。工具数量取决于当前安装、启用、连接、来源授权和 scope。
 

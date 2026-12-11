@@ -97,7 +97,7 @@ import { PromptsService } from '../../workbench/contrib/chat/common/promptSyntax
 import { IWorkspaceTrustApi, IWorkspaceTrustManagementService } from '../../platform/workspace/common/workspaceTrust.js';
 import { WorkspaceTrustManagementService } from '../../workbench/services/workspaces/common/workspaceTrust.js';
 import { IAgentCapabilitiesService } from '../../platform/agentCapabilities/common/agentCapabilitiesService.js';
-import { IAgentToolsApi } from '../../platform/agentHost/common/agentToolsApi.js';
+import { IAgentToolCatalogApi } from '../../platform/agentHost/common/agentToolCatalogApi.js';
 import { IMcpServerStatusService } from '../../platform/mcp/common/mcpServerStatusService.js';
 import { IMcpServerManagementService } from '../../platform/mcp/common/mcpServerManagementService.js';
 import { IMemoriesService } from '../../platform/memories/common/memoriesService.js';
@@ -927,7 +927,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(ILanguageModelsConfigurationService, this._register(services.createInstance(LanguageModelsConfigurationService, ChatModelPreferences)));
 		primaryHostServices.registerInstance(ILanguageModelsService, this._register(primaryHostServices.createInstance(LanguageModelsService)));
 		services.registerInstance(IAgentCapabilitiesService, options.api.agentCapabilities);
-		services.registerInstance(IAgentToolsApi, options.api.agentTools);
+		services.registerInstance(IAgentToolCatalogApi, options.api.agentToolCatalog);
 		services.registerInstance(IMcpServerStatusService, options.api.mcpServerStatus);
 		services.registerInstance(IMcpServerManagementService, options.api.mcpServerManagement);
 		const memories = options.api.memories;

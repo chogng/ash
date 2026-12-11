@@ -1,18 +1,22 @@
 #[cfg(feature = "code-mode")]
-mod broker;
+mod arguments;
 #[cfg(feature = "code-mode")]
-mod catalog;
+mod broker;
 #[cfg(feature = "code-mode")]
 mod invoker;
 #[cfg(feature = "code-mode")]
 mod nested;
 #[cfg(feature = "code-mode")]
 mod response;
+#[cfg(feature = "code-mode")]
+mod runtime_wait;
+#[cfg(feature = "code-mode")]
+mod tool_projection;
 
 #[cfg(all(test, feature = "code-mode"))]
-pub(super) use crate::code_mode_tool_catalog::EXEC_TOOL_NAME;
+pub(super) use crate::code_mode_controls::EXEC_TOOL_NAME;
 #[cfg(all(test, feature = "code-mode"))]
-pub(super) use crate::code_mode_tool_catalog::WAIT_TOOL_NAME;
+pub(super) use crate::code_mode_controls::WAIT_TOOL_NAME;
 #[cfg(feature = "code-mode")]
 pub(super) use broker::CodeModeBroker;
 

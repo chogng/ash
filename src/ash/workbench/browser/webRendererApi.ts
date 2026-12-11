@@ -50,7 +50,7 @@ import { createAppServerExtensionHostApi } from '../../platform/extensions/brows
 import { createAppServerExtensionManagementApi } from '../../platform/extensionManagement/browser/extensionManagementApi.js';
 import { createAppServerWorkspaceTrustApi } from '../../platform/workspace/browser/workspaceTrustApi.js';
 import { createAppServerAgentCapabilitiesApi } from '../../platform/agentCapabilities/browser/agentCapabilitiesApi.js';
-import { createAppServerAgentToolsApi } from '../../platform/agentHost/browser/agentToolsApi.js';
+import { createAppServerAgentToolCatalogApi } from '../../platform/agentHost/browser/agentToolCatalogApi.js';
 import { createAppServerMcpServerStatusApi } from '../../platform/mcp/browser/mcpServerStatusApi.js';
 import { AppServerMcpServerManagementService } from '../../platform/mcp/browser/appServerMcpServerManagementService.js';
 import { createAppServerTraceSettingsApi } from '../../platform/trace/browser/traceSettingsApi.js';
@@ -164,7 +164,7 @@ export function createRendererHost(connection: AppServerProtocolClient, connecto
 			issueReporter: new AppServerIssueReporterService(connection),
 			github: new AppServerGitHubService(connection),
 			agentCapabilities: createAppServerAgentCapabilitiesApi(connection),
-			agentTools: createAppServerAgentToolsApi(connection),
+			agentToolCatalog: createAppServerAgentToolCatalogApi(connection),
 			mcpServerStatus: createAppServerMcpServerStatusApi(connection),
 			mcpServerManagement: new AppServerMcpServerManagementService(connection, connectorHostServices),
 			traceSettings: createAppServerTraceSettingsApi(connection),

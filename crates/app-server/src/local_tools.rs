@@ -86,9 +86,9 @@ use std::time::Duration;
 
 use crate::dir_grants::DirGrants;
 use crate::tool_composition::ToolCompositionError;
-use crate::tool_composition::ToolPort;
-use crate::tool_executor_adapter::PreparedToolExecution;
-use crate::tool_executor_adapter::ToolExecutorReviewer;
+use crate::tool_composition::ToolSource;
+use crate::tool_composition::executor::PreparedToolExecution;
+use crate::tool_composition::executor::ToolExecutorReviewer;
 
 mod grep_output;
 mod permission_requests;
@@ -454,9 +454,9 @@ impl LocalToolComposition {
         &self.action_policy_revision
     }
 
-    pub(crate) fn tool_port(&self) -> Result<ToolPort, ToolCompositionError> {
-        let mut port = ToolPort::local(Arc::clone(&self.tools), Arc::clone(&self.policy))?;
-        port.command_terminals = self.command_terminals.clone();
+    pub(crate) fn tool_source(&self) -> Result<ToolSource, ToolCompositionError> {
+        let mut source = ToolSource::local(Arc::clone(&self.tools), Arc::clone(&self.policy))?;
+        source.command_terminals = self.command_terminals.clone();
         let local_definitions = self.tools.definitions();
         let shell_name =
             ash_protocol::ToolName::new("shell-command").expect("static local tool name is valid");
@@ -464,16 +464,16 @@ impl LocalToolComposition {
             .iter()
             .any(|definition| definition.name == shell_name)
         {
-            port = port.with_tool_exposure(&shell_name, ash_tools::ToolExposure::Hidden)?;
+            source = source.with_tool_exposure(&shell_name, ash_tools::ToolExposure::Hidden)?;
         }
         for contribution in &self.executors {
-            port = port.with_executor(
+            source = source.with_executor(
                 Arc::clone(&contribution.executor),
                 contribution.environment_id.clone(),
                 Arc::clone(&contribution.reviewer),
             )?;
         }
-        Ok(port)
+        Ok(source)
     }
 }
 

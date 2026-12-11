@@ -2905,13 +2905,13 @@ impl ThreadController {
             call_id: request.tool_call_id.clone(),
         };
         let result = self.mutate_thread(thread_id, |snapshot| {
-            let failure_count = crate::tool_repetition::next_tool_failure_count(
+            let failure_count = crate::tool_failure_streak::next_tool_failure_count(
                 &snapshot.items,
                 turn_id,
                 &request.tool_call_id,
                 is_error,
             )?;
-            if failure_count == crate::tool_repetition::TOOL_REPETITION_REMINDER_THRESHOLD {
+            if failure_count == crate::tool_failure_streak::TOOL_REPETITION_REMINDER_THRESHOLD {
                 append_tool_repetition_reminder(&mut text, &mut content);
             }
             let item = ThreadItem::ToolResult {
@@ -3807,11 +3807,14 @@ impl ThreadController {
             }
             // Recovery cannot resume work under an execution policy that no longer exists.
             if !turn.execution_restart_required
-                && crate::tool_repetition::project_tool_failures(&snapshot.items, &turn.turn_id)?
-                    .active()
-                    .is_some_and(|streak| {
-                        streak.count >= crate::tool_repetition::TOOL_REPETITION_FAILURE_THRESHOLD
-                    })
+                && crate::tool_failure_streak::project_tool_failures(
+                    &snapshot.items,
+                    &turn.turn_id,
+                )?
+                .active()
+                .is_some_and(|streak| {
+                    streak.count >= crate::tool_failure_streak::TOOL_REPETITION_FAILURE_THRESHOLD
+                })
             {
                 recovery_events.push(ThreadEvent::TurnFailed {
                     thread_id: thread_id.clone(),
@@ -4384,10 +4387,10 @@ fn append_tool_repetition_reminder(text: &mut String, content: &mut Option<Vec<C
     if !text.trim().is_empty() {
         text.push_str("\n\n");
     }
-    text.push_str(crate::tool_repetition::TOOL_REPETITION_REMINDER);
+    text.push_str(crate::tool_failure_streak::TOOL_REPETITION_REMINDER);
     if let Some(content) = content {
         content.push(ContentPart::Text(
-            crate::tool_repetition::TOOL_REPETITION_REMINDER.into(),
+            crate::tool_failure_streak::TOOL_REPETITION_REMINDER.into(),
         ));
     }
 }

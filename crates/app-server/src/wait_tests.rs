@@ -1,5 +1,5 @@
 use super::compose_extension_tools;
-use crate::tool_composition::combine_tool_ports;
+use crate::tool_composition::compose_test_tools;
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use ash_core::InMemoryThreadStore;
@@ -41,7 +41,7 @@ fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
         sleep::install(&mut builder, items);
         let registry = Arc::new(builder.build());
         let port = compose_extension_tools(&registry).unwrap().unwrap();
-        let port = combine_tool_ports(vec![port]).unwrap().unwrap();
+        let port = compose_test_tools(vec![port]).unwrap().unwrap();
         threads.install_extensions(registry).unwrap();
         let parent = threads
             .start_thread(

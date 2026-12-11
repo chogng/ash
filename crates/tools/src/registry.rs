@@ -145,6 +145,25 @@ impl ToolRegistryBuilder {
                 TOOL_SEARCH_TOOL_NAME.to_owned(),
             ));
         }
+        self.register_unique(registration)
+    }
+
+    /// Registers the host-owned discovery endpoint without admitting reserved provider names.
+    pub fn register_tool_search(
+        &mut self,
+        registration: ToolRegistryRegistration,
+    ) -> Result<(), ToolRegistryError> {
+        let name = registration.definition.name().as_str();
+        if name != TOOL_SEARCH_TOOL_NAME {
+            return Err(ToolRegistryError::ReservedName(name.to_owned()));
+        }
+        self.register_unique(registration)
+    }
+
+    fn register_unique(
+        &mut self,
+        registration: ToolRegistryRegistration,
+    ) -> Result<(), ToolRegistryError> {
         if self
             .registrations
             .iter()
@@ -159,8 +178,13 @@ impl ToolRegistryBuilder {
     }
 
     pub fn build(mut self) -> Result<ToolRegistrySnapshot, ToolRegistryError> {
-        self.registrations
-            .sort_by(|left, right| left.definition.name().cmp(right.definition.name()));
+        // The discovery control follows ordinary tools in the model's request.
+        self.registrations.sort_by(|left, right| {
+            let left = left.definition.name();
+            let right = right.definition.name();
+            (left.as_str() == TOOL_SEARCH_TOOL_NAME, left)
+                .cmp(&(right.as_str() == TOOL_SEARCH_TOOL_NAME, right))
+        });
         let entries = self
             .registrations
             .into_iter()
@@ -231,12 +255,6 @@ impl ToolRegistrySnapshot {
 
     pub fn resolve(&self, name: &ToolName) -> Option<&RegisteredTool> {
         self.position(name).map(|index| &self.entries[index])
-    }
-
-    pub fn has_deferred_tools(&self) -> bool {
-        self.entries
-            .iter()
-            .any(|entry| entry.exposure == ToolExposure::Deferred)
     }
 
     pub fn model_definitions<'a>(

@@ -137,7 +137,9 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
             runtime.reconcile_configuration(configuration);
         }
     }
-    fn tool_search_embedding_status(&self) -> crate::tool_search_models::ToolSearchEmbeddingStatus {
+    fn tool_search_embedding_status(
+        &self,
+    ) -> crate::tool_composition::search::configuration::ToolSearchEmbeddingStatus {
         AppServer::tool_search_embedding_status(self)
     }
 }
@@ -761,7 +763,7 @@ impl super::terminal_operations::TerminalRequestProcessorContext for AppServer {
     fn command_terminals(
         &self,
     ) -> Option<std::sync::Arc<dyn crate::local_tools::CommandTerminalService>> {
-        self.local_environment_tool_ports()?.command_terminals()
+        self.local_tool_runtime()?.command_terminals()
     }
 
     fn session_dir_authorization(
@@ -990,10 +992,10 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         self.session_processor()
             .fork_session_request(mutation, parent_thread_id, title, comparison)
     }
-    fn local_environment_tool_ports(
+    fn local_tool_runtime(
         &self,
-    ) -> Option<std::sync::Arc<super::environment_runtime::EnvironmentToolPorts>> {
-        AppServer::local_environment_tool_ports(self)
+    ) -> Option<std::sync::Arc<super::environment_runtime::EnvironmentToolRuntime>> {
+        AppServer::local_tool_runtime(self)
     }
     fn refresh_analytics(&self) -> Result<(), super::RpcError> {
         self.diagnostics_processor().refresh_analytics()

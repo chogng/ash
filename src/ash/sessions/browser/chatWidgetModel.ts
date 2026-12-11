@@ -428,6 +428,11 @@ export class ChatWidgetModel extends Disposable {
 		return this.activeSession?.session.sessionId;
 	}
 
+	get toolScope() {
+		const active = this.activeSession;
+		return active ? this.captureToolScope(active).toolScope : undefined;
+	}
+
 	get canRestoreArchivedSession(): boolean {
 		return this.activeSession?.session.status === 'archived';
 	}
@@ -1026,8 +1031,7 @@ export class ChatWidgetModel extends Disposable {
 				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
 			}
 			const turn = activeTurn(thread);
-			const nativeChat = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
-			const boundArtifact = nativeChat ? getArtifactSessionBinding(this.storage, active.session.sessionId, active.threadId) : undefined;
+			const { boundArtifact, toolScope } = this.captureToolScope(active);
 			const artifactContext = boundArtifact ? {
 				name: 'ash.boundArtifact',
 				content: `This Session is bound to an editable Ash ${boundArtifact.kind} artifact. For creation or revision requests, read the open artifact, then apply edits to it with the provided tools and the returned revision. Preserve existing content outside the requested changes. Read the artifact again if the revision changed. Only report a change after the editor confirms it was saved. For questions, read the artifact and answer without editing.`,
@@ -1047,7 +1051,7 @@ export class ChatWidgetModel extends Disposable {
 				...(automatic && { modelRouting: 'auto' as const }),
 				reasoningEffort,
 				contexts: artifactContext ? [...(contexts ?? []), artifactContext] : contexts,
-				toolScope: nativeChat ? artifactToolScope(boundArtifact?.kind) : undefined,
+				toolScope,
 				...(boundArtifact && { toolMode: 'direct' as const }),
 				signal: operation.signal,
 				commandId: options?.commandId,
@@ -2034,6 +2038,14 @@ export class ChatWidgetModel extends Disposable {
 
 	private get activeSession(): IActiveSessionThread | undefined {
 		return this.selection.kind === 'session' ? this.selection.active : undefined;
+	}
+
+	private captureToolScope({ session, threadId }: IActiveSessionThread) {
+		if ((session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) !== LOCAL_AGENT_HOST_PROVIDER_ID) {
+			return {};
+		}
+		const boundArtifact = getArtifactSessionBinding(this.storage, session.sessionId, threadId);
+		return { boundArtifact, toolScope: artifactToolScope(boundArtifact?.kind) };
 	}
 
 	private requireChangeOwner(): { readonly sessionId: SessionId; readonly threadId: ThreadId; } {

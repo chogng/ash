@@ -414,7 +414,7 @@ impl ToolExecutorRuntime {
 }
 
 #[cfg(test)]
-#[path = "tool_executor_adapter_tests.rs"]
+#[path = "executor_tests.rs"]
 mod tests;
 
 #[cfg(test)]

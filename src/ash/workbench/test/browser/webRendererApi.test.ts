@@ -132,8 +132,9 @@ test('Renderer host separates the tool transport from sandbox and connection dia
 	using cleanup = toDisposable(() => connected.dispose());
 	let changes = 0;
 	let diagnosticChanges = 0;
+	let changedSession: string | void = undefined;
 	using subscriptions = new DisposableStore();
-	connected.api.agentTools.onDidChangeTools(() => changes++, undefined, subscriptions);
+	connected.api.agentToolCatalog.onDidChangeTools(sessionId => { changes++; changedSession = sessionId; }, undefined, subscriptions);
 	connected.api.agentCapabilities.onDidChange(() => diagnosticChanges++, undefined, subscriptions);
 	transport.emitNotification({ method: 'config/changed', params: { revision: 2, generation: 2 } });
 	assert.equal(changes, 0, 'Configuration events precede catalog reconciliation');
@@ -141,9 +142,13 @@ test('Renderer host separates the tool transport from sandbox and connection dia
 	transport.emitNotification({ method: 'agent/tools/changed', params: {} });
 	assert.equal(changes, 1);
 	assert.equal(diagnosticChanges, 1);
+	transport.emitNotification({ method: 'agent/tools/changed', params: { sessionId: 'session-1' } });
+	assert.equal(changes, 2);
+	assert.equal(changedSession, 'session-1');
+	assert.equal(diagnosticChanges, 1);
 	subscriptions.dispose();
 	transport.emitNotification({ method: 'agent/tools/changed', params: {} });
-	assert.equal(changes, 1);
+	assert.equal(changes, 2);
 	assert.equal(diagnosticChanges, 1);
 	const tools = [{ name: 'read_file', description: 'Read a file', source: 'local', sourceChain: [{ type: 'product', component: 'directory' }], exposure: 'direct', authority: 'directoryRead', category: undefined }];
 	const toolSets = [{ id: 'directory', source: 'local', sourceId: 'directory', tools: ['read_file'] }];
@@ -151,9 +156,9 @@ test('Renderer host separates the tool transport from sandbox and connection dia
 		localProcessSandboxConfigured: true, sandboxBackends: ['mxc'], directoryGrantsReadable: false,
 		sandboxDiagnostics: [{ backend: 'mxc', network: 'managed', readiness: { type: 'unsupported', reason: 'Network policy unsupported' } }],
 	};
-	const toolRead = connected.api.agentTools.read();
-	assert.deepEqual({ method: transport.requests.at(-1)?.method, params: transport.requests.at(-1)?.params }, { method: 'agent/capabilities/read', params: {} });
-	transport.respondAt(-1, { tools, toolSets, sourceGroups: [], profiles: [], ...environment });
+	const toolRead = connected.api.agentToolCatalog.read('session-1');
+	assert.deepEqual({ method: transport.requests.at(-1)?.method, params: transport.requests.at(-1)?.params }, { method: 'agent/tools/read', params: { sessionId: 'session-1' } });
+	transport.respondAt(-1, { tools, toolSets, sourceGroups: [], profiles: [] });
 	assert.deepEqual(await toolRead, { tools, toolSets, sourceGroups: [], profiles: [] });
 	const environmentRead = connected.api.agentCapabilities.read();
 	transport.respondAt(-1, { tools, toolSets, sourceGroups: [], profiles: [], ...environment });

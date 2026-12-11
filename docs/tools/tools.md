@@ -17,8 +17,8 @@
 工具系统把本地工具、MCP 和动态来源转换成统一、可验证的能力目录；它定义和绑定工具，但最终
 授权、执行顺序与持久化仍由相邻系统负责。
 
-本文统一维护架构、业务能力工具集、产品组合、范围和执行契约，并分别标明当前实现与待实现规则。
-逐项名称、用途、执行归属与可用条件只维护在[完整工具目录](tool-catalog.md)。
+本文维护架构、业务能力工具集、产品组合、范围和执行契约。
+[工具目录](tool-catalog.md)记录定义导出命令和目标业务分组。
 
 | 读者首先会问                     | 直接答案                                                                                                            | 深入阅读                                                                         |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -606,8 +606,7 @@ Workbench、Agent Window、TUI 是宿主，Code、Cowork、Design 是产品组�
 
 ### 6.6 业务能力工具集（目标）
 
-目标为 **26 个 ToolSet、86 个不同固定工具**，完整成员定义统一维护在
-[ToolSet 总表](tool-catalog.md#toolset-总表)，格式为“ToolSet、数量、完整工具成员”。
+目标成员关系见[目标 ToolSet](tool-catalog.md#目标-toolset)。完整定义由 `just export-built-in-tools` 导出。
 总表覆盖全部固定入口，不另设未归组的机制工具；详细用途、执行归属和条件紧随总表维护。
 基础清单每个工具列一次，有实际消费者时仍可由可信组合复用成员并去重。
 
@@ -623,7 +622,7 @@ Workbench、Agent Window、TUI 是宿主，Code、Cowork、Design 是产品组�
 
 ### 6.7 当前实现与迁移边界
 
-**本节记录代码现状，目标分组和命名尚未落地。** 当前实现有 17 个集合、76 个成员，仍使用带前缀的旧 ID。
+当前实现仍使用带前缀的集合 ID。实时成员由 App Server 从工具贡献中装配，选择器消费同一份业务分组。
 例如旧 `core.files` 对应 `files`，旧 `app.sessions` 对应 `sessions`；发生职责拆分的集合按精确成员迁移：
 旧 `core.memory` 拆为 `memory`、`history`、`notes`，旧 `agent.control` 拆为 `modes`、`consultation`、`waiting`，
 旧 `core.execution` 的 8 个成员拆为 `execution` 的 3 个命令／环境工具和 `tasks` 的 5 个工作台任务工具。
@@ -633,7 +632,7 @@ Workbench、Agent Window、TUI 是宿主，Code、Cowork、Design 是产品组�
 当前代码没有独立的 Tasks、权限请求、远程任务集合；`request_permissions` 和四个 `remote_task_*` 已有产品接入，但缺少集合元数据。
 本文全部 26 个无前缀 ID 都属于待实现的目标命名，当前协议不会把它们识别为旧 ID 的别名，提交时会返回未知集合错误。
 迁移需要同步修改成员声明、产品组合与范围解析，并处理保存的旧选择；不能同时保留两套不同成员定义或绕过原有范围限制。
-已冻结的精确工具名单与执行绑定继续按既有生命周期处理。固定工具及控制入口仍为 86 个，不新增工具实现。
+已冻结的精确工具名单与执行绑定继续按既有生命周期处理。
 
 当前 `ToolService::tool_set()`／`ToolExecutor::tool_set()` 每个工具至多返回一个集合，
 后续成员复用应由可信组合显式声明，不能将该接口现状固化为业务工具必须唯一归组的要求。
@@ -823,16 +822,19 @@ App Server 按 Thread、Turn 和 Tool Call ID 保留调用选定的注册表与�
 
 #### 范围实现入口
 
-| 内容                            | 代码入口                                                                                                                                                                                        |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 集合、产品声明及冻结范围类型    | [共享工具范围契约](../../crates/protocol/src/turn/tool_profile.rs)                                                                                                                              |
-| 产品组合、集合汇总与 Scope 解析 | [App Server composition](../../crates/app-server/src/tool_composition.rs)                                                                                                                       |
-| Turn 输入转换与目录 RPC         | [App Server Agent 请求处理器](../../crates/app-server/src/server/request_processors/agent.rs)                                                                                                   |
-| 当前调用与委派能力判断          | [ToolExecutionFacts](../../crates/core/src/services.rs)                                                                                                                                         |
-| 准备与执行前检查                | [ToolScheduler](../../crates/core/src/turn/tool_scheduler.rs)、[ToolExecution](../../crates/core/src/turn/tool_execution.rs)                                                                    |
-| 子 Agent 创建边界               | [MultiAgentCoordinator](../../crates/core/src/multi_agent/coordinator.rs)                                                                                                                       |
-| 搜索候选过滤                    | [BM25 / 正则](../../crates/tools/src/registry/search.rs)、[语义搜索](../../crates/app-server/src/tool_search_embedding.rs)、[MCP](../../crates/app-server/src/tool_composition/mcp_exposure.rs) |
-| Code Mode 控制与嵌套目录        | [控制目录](../../crates/core/src/turn/code_mode/catalog.rs)、[Broker](../../crates/core/src/turn/code_mode/broker.rs)                                                                           |
+| 内容                         | 代码入口                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 集合、产品声明及冻结范围类型 | [共享工具范围契约](../../crates/protocol/src/turn/tool_profile.rs)                                                                                                                                                                                                                                                        |
+| 来源装配、产品与工具集       | [工具装配](../../crates/app-server/src/tool_composition.rs)                                                                                                                                                                                                                                                               |
+| 范围解析与绑定执行           | [工具路由](../../crates/app-server/src/tool_composition/router.rs)                                                                                                                                                                                                                                                        |
+| 代际切换与在途调用保留       | [工具热更新](../../crates/app-server/src/tool_composition/reloadable.rs)                                                                                                                                                                                                                                                  |
+| 按来源和策略版本选择授权方   | [工具策略路由](../../crates/app-server/src/tool_composition/policy.rs)                                                                                                                                                                                                                                                    |
+| Turn 输入转换与目录 RPC      | [App Server Agent 请求处理器](../../crates/app-server/src/server/request_processors/agent.rs)                                                                                                                                                                                                                             |
+| 当前调用与委派能力判断       | [ToolExecutionFacts](../../crates/core/src/tool_execution_facts.rs)                                                                                                                                                                                                                                                       |
+| 准备与执行前检查             | [ToolScheduler](../../crates/core/src/turn/tool_scheduler.rs)、[ToolExecution](../../crates/core/src/turn/tool_execution.rs)                                                                                                                                                                                              |
+| 子 Agent 创建边界            | [MultiAgentCoordinator](../../crates/core/src/multi_agent/coordinator.rs)                                                                                                                                                                                                                                                 |
+| 搜索候选过滤                 | [BM25 / 正则](../../crates/tools/src/registry/search.rs)、[通用工具搜索](../../crates/app-server/src/tool_composition/search.rs)、[语义搜索](../../crates/app-server/src/tool_composition/search/embedding.rs)、[MCP](../../crates/app-server/src/tool_composition/mcp_exposure.rs)                                       |
+| Code Mode 控制与嵌套目录     | [控制定义](../../crates/core/src/code_mode_controls.rs)、[参数解析](../../crates/core/src/turn/code_mode/arguments.rs)、[工具投影](../../crates/core/src/turn/code_mode/tool_projection.rs)、[Broker](../../crates/core/src/turn/code_mode/broker.rs)、[等待与取消](../../crates/core/src/turn/code_mode/runtime_wait.rs) |
 
 ### 7.5 产品组合与接纳规则
 
@@ -1729,6 +1731,10 @@ Core/host policy 只信任后者。Source claim 只用于 diagnostic 和保守�
 `kind: capability` 表示能力集合。现有输出仍含遗留的 `categories`／`unclassified`，后续随分类字段迁移，
 不能将当前快照解读为已经使用本文的目标业务分组。
 
+`agent/tools/read` 提供轻量目录。传入 Session ID 时，App Server 使用与 Turn 接纳相同的 MCP 排除规则。
+会话级启用变更只使该会话的目录失效。选择器与 Chat 工具引用同时应用 Composer 的产品范围，
+例如绑定文档只提供读取作品和编辑文档。沙箱诊断由 `agent/capabilities/read` 提供。
+
 目标目录围绕业务 ToolSet 展示成员，并单独保留来源、绑定、暴露方式和宿主可用条件；
 Tasks、发现与 Code Mode 均按各自 ToolSet 展示；Code Mode 的 Core 目录也需纳入完整视图，来源汇总不能冒充业务集合。
 真实 Turn 的允许名单、加载状态与拒绝原因需从该 Turn 的快照诊断，不能从注册目录推断“当前可调用”。
@@ -1917,7 +1923,7 @@ ranking 只证明 gate、document embedding、cosine ranking 和 hybrid merge �
 | 可信产品范围     | 将可信上下文上限与可选输入 Profile 分开                                            | 缺省 Scope、改填其他 Profile、桌面／TUI／无窗口入口都不能扩大上限                                                |
 | 外部贡献接纳     | 明确产品对精确来源及未来新增工具的接纳规则                                         | 新 MCP、同名不同来源、连接更换、未授权集合声明                                                                   |
 | 生命周期         | 联合验证 Turn 名单、请求绑定及实时撤权                                             | 新增工具、热更新、停用、断连、迟到结果及不确定写入                                                               |
-| 集合与客户端条件 | 落实 26 个无前缀集合及拆分成员，统一发现／Code Mode 入口目录，保留实际客户端条件   | 86 个工具都有集合归属；两份文档成员一致；旧选择不扩大范围；Tasks 与 Shell 独立；无窗口与指定 IDE 场景            |
+| 集合与客户端条件 | 迁移无前缀集合及拆分成员，统一发现／Code Mode 入口目录                             | 已装配工具可以追溯到所属集合；旧选择不扩大范围；Tasks 与 Shell 独立；无窗口与指定 IDE 场景                       |
 | 遗留分类迁移     | 移除分类模型、Scope 分类筛选及目录分类展示，保留或明确拒绝旧输入的既有限制         | 旧读取筛选不会带入修改工具；分类字段未迁移前不声称已删除；目录按业务组展示                                       |
 | 默认与可选组合   | 实现[默认与可选规则](#默认启用与可选组合)，发现与 Code Mode 也服从显式范围和禁用项 | 交互式／无人值守 Code；远程任务默认关闭；空 Scope；只选发现不获目标；CodeModeOnly 缺入口报冲突；资源批准不扩名单 |
 | 操作级限制       | 需要限制复合工具某些动作时接入真实动作策略                                         | 自动化只读范围不能保存／运行；环境读取范围不能写入／执行                                                         |

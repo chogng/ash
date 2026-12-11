@@ -41,7 +41,7 @@ fn selected_catalog_rejects_excluded_calls_before_the_frozen_binder() {
     use std::sync::atomic::Ordering;
     let called = Arc::new(AtomicBool::new(false));
     let observed = called.clone();
-    let catalog = crate::services::ModelToolCatalogSnapshot::new(vec![
+    let catalog = crate::model_tool_catalog::ModelToolCatalogSnapshot::new(vec![
         definition("read_file", "Read"),
         definition("write_file", "Write"),
     ])

@@ -64,6 +64,11 @@ use crate::protocol::agent::AgentThread;
 use crate::protocol::agent::AgentToolCapabilityDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::agent::AgentToolSourceGroupDto;
+use crate::protocol::agent::AgentToolsChangedParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::agent::AgentToolsReadParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::agent::AgentToolsReadResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::agent::SandboxDiagnosticDto;
 #[cfg(any(test, feature = "export"))]
@@ -4356,6 +4361,11 @@ client_methods! {
         response: AgentCapabilitiesReadResult,
         serialization: GlobalSharedRead,
     },
+    AgentToolsRead => "agent/tools/read" {
+        params: AgentToolsReadParams,
+        response: AgentToolsReadResult,
+        serialization: GlobalSharedRead,
+    },
     SessionRead => "session/read" {
         params: SessionReadParams,
         response: SessionResult,
@@ -6818,8 +6828,8 @@ server_notifications! {
         params: MemoryChanged,
     },
     // Invalidation after the connection's environment tool catalog has been replaced.
-    // Clients reread agent/capabilities/read; this carries no catalog version or tool state.
-    AgentToolsChanged => "agent/tools/changed" { params: EmptyParams, },
+    // Clients reread their tool snapshots; this carries no catalog or tool state.
+    AgentToolsChanged => "agent/tools/changed" { params: AgentToolsChangedParams, },
     QueueChanged => "queue/changed" { params: QueueChanged, },
     SymphonyChanged => "symphony/changed" { params: EmptyParams, },
     AutomationChanged => "automation/changed" {
@@ -7513,6 +7523,9 @@ typescript_bindings! {
     crate::protocol::agent::AgentRoleDefinition,
     crate::protocol::agent::AgentRoleLaunch,
     AgentCapabilitiesReadResult,
+    AgentToolsChangedParams,
+    AgentToolsReadParams,
+    AgentToolsReadResult,
     crate::protocol::agent::SandboxPolicyDto,
     crate::protocol::agent::SandboxHostReadDto,
     ash_protocol::SandboxMode,

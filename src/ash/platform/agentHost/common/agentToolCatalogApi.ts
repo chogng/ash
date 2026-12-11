@@ -4,7 +4,7 @@ import type { Event } from '../../../base/common/event.js';
 
 export type ToolCategory = 'read' | 'edit' | 'search' | 'execute' | 'browser' | 'web' | 'agent' | 'plan' | 'workbench' | 'sessions' | 'projects' | 'automations' | 'app' | 'memory' | 'skills' | 'image';
 
-export interface AgentTool {
+export interface AgentToolCatalogEntry {
 	readonly category?: ToolCategory;
 	readonly name: string;
 	readonly description: string;
@@ -21,11 +21,11 @@ export interface ToolProductProfile {
 }
 
 /** Frontend catalog snapshot; registration and policy remain backend-owned. */
-export interface AgentToolsCatalog {
-	readonly tools: readonly AgentTool[];
+export interface AgentToolCatalog {
+	readonly tools: readonly AgentToolCatalogEntry[];
 	readonly sourceGroups: readonly {
 		readonly id: string;
-		readonly source: AgentTool['source'];
+		readonly source: AgentToolCatalogEntry['source'];
 		readonly sourceId: string;
 		readonly tools: readonly string[];
 	}[];
@@ -34,11 +34,11 @@ export interface AgentToolsCatalog {
 }
 
 /** Catalog adapter contract. Tool consumers use ILanguageModelToolsService. */
-export interface IAgentToolsApi {
+export interface IAgentToolCatalogApi {
 	readonly isAvailable: boolean;
-	/** Backend invalidation after a catalog replacement, scoped to this connection. */
-	readonly onDidChangeTools: Event<void>;
-	read(): Promise<AgentToolsCatalog>;
+	/** A Session ID limits invalidation to that Session; an absent ID invalidates all views. */
+	readonly onDidChangeTools: Event<string | void>;
+	read(sessionId?: string): Promise<AgentToolCatalog>;
 }
 
-export const IAgentToolsApi = createServiceIdentifier<IAgentToolsApi>('agentToolsApi');
+export const IAgentToolCatalogApi = createServiceIdentifier<IAgentToolCatalogApi>('agentToolCatalogApi');

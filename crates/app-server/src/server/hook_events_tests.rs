@@ -20,9 +20,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-struct ToolModel(AtomicUsize);
+struct HookToolCallingModel(AtomicUsize);
 
-impl ModelService for ToolModel {
+impl ModelService for HookToolCallingModel {
     fn invoke(
         &self,
         _: ModelSelection<'_>,
@@ -89,7 +89,7 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
             crate::AppServerOptions::new(profile.path())
                 .without_built_in_skills()
                 .with_dir_root(directory.path())
-                .with_agent_model_service(Arc::new(ToolModel(AtomicUsize::new(0)))),
+                .with_agent_model_service(Arc::new(HookToolCallingModel(AtomicUsize::new(0)))),
             ash_app_server_diff::compute,
         )
         .unwrap();

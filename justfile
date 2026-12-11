@@ -191,8 +191,8 @@ export-app-tools *args:
 export-artifact-tools: (export-app-tools "artifacts")
 
 # Export resolved native definitions, including optional built-in providers.
-export-built-in-tools:
-    @{{ python }} -B scripts/cargo.py run --profile dev-small --quiet -p ash-app-server-runtime --example export-built-in-tools
+export-built-in-tools *args:
+    @{{ python }} -B scripts/cargo.py run --profile dev-small --quiet -p ash-app-server-runtime --example export-built-in-tools -- {{ recipe_args }}
 
 # Prepare the cached App Server schema, metadata and TypeScript client.
 generate-protocol:

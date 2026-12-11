@@ -10,7 +10,7 @@ impl AppServer {
     /// Optional providers contribute their schemas without acquiring a runtime connection.
     pub fn tool_catalog_for_export(&self) -> Vec<ToolDefinition> {
         let mut definitions = self
-            .local_environment_tool_ports()
+            .local_tool_runtime()
             .map(|ports| ports.definitions())
             .unwrap_or_default()
             .into_iter()
@@ -32,7 +32,7 @@ impl AppServer {
             .chain(super::computer_use_catalog::definitions())
             .chain(crate::tool_composition::discovery_tool_definitions())
             .chain(crate::local_tools::pdf_tool_definitions())
-            .chain(ash_core::code_mode_tool_definitions())
+            .chain(ash_core::code_mode_control_definitions())
             .chain(extension_definitions)
             .chain([environment])
         {

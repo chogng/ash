@@ -24,8 +24,8 @@ use super::MCP_DIRECT_TOKEN_LIMIT;
 use super::MCP_SEARCH_TOOLS_NAME;
 use super::decide_mcp_catalog_search;
 use super::estimate_definition_tokens;
-use crate::tool_composition::ToolPort;
-use crate::tool_composition::combine_tool_ports;
+use crate::tool_composition::ToolSource;
+use crate::tool_composition::compose_test_tools;
 
 struct CatalogTools {
     definitions: Vec<ToolDefinition>,
@@ -124,10 +124,12 @@ impl core_api::ActionPolicyService for CatalogPolicy {
     }
 }
 
-fn compose_mcp(tools: Arc<dyn ToolService>) -> crate::tool_composition::CombinedToolPorts {
-    combine_tool_ports(vec![ToolPort::mcp(tools, Arc::new(CatalogPolicy)).unwrap()])
-        .unwrap()
-        .unwrap()
+fn compose_mcp(tools: Arc<dyn ToolService>) -> crate::tool_composition::ToolGeneration {
+    compose_test_tools(vec![
+        ToolSource::mcp(tools, Arc::new(CatalogPolicy)).unwrap(),
+    ])
+    .unwrap()
+    .unwrap()
 }
 
 fn model_definitions(service: &dyn ToolService) -> Vec<ToolDefinition> {
@@ -357,14 +359,14 @@ fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal() {
     use core_api::SequenceExpectation;
     use serde_json::json;
 
-    use crate::tool_composition::CombinedToolPorts;
-    use crate::tool_composition::ReloadableToolPorts;
-    use crate::tool_composition::combine_tool_ports_at_generation;
+    use crate::tool_composition::ReloadableTools;
+    use crate::tool_composition::ToolGeneration;
+    use crate::tool_composition::compose_test_tools_at_generation;
 
     struct ReloadingModel {
-        ports: Arc<ReloadableToolPorts>,
-        replacement: Mutex<Option<CombinedToolPorts>>,
-        small_catalog: Mutex<Option<CombinedToolPorts>>,
+        ports: Arc<ReloadableTools>,
+        replacement: Mutex<Option<ToolGeneration>>,
+        small_catalog: Mutex<Option<ToolGeneration>>,
         requests: Mutex<Vec<ModelRequest>>,
     }
 
@@ -417,13 +419,13 @@ fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal() {
     }
 
     let compose = |tools: CatalogTools, generation| {
-        combine_tool_ports_at_generation(
-            vec![ToolPort::mcp(Arc::new(tools), Arc::new(CatalogPolicy)).unwrap()],
+        compose_test_tools_at_generation(
+            vec![ToolSource::mcp(Arc::new(tools), Arc::new(CatalogPolicy)).unwrap()],
             ash_tools::ToolRegistryGeneration::new(generation),
         )
         .unwrap()
     };
-    let ports = ReloadableToolPorts::new(compose(CatalogTools::with_count(20), 7));
+    let ports = ReloadableTools::new(compose(CatalogTools::with_count(20), 7));
     let mut refreshed = CatalogTools::with_count(20);
     refreshed.definitions[1].description = "Replacement definition".into();
     refreshed.definitions.remove(2);

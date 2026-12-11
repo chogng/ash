@@ -345,16 +345,18 @@ fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
         ToolLoading::Eager,
     )
     .unwrap();
-    let port =
-        crate::tool_composition::ToolPort::local(Arc::new(ash_core::NoTools), Arc::new(TestPolicy))
-            .unwrap()
-            .with_executor(
-                Arc::new(SchemaExecutor(definition.clone())),
-                EnvironmentId::local(),
-                Arc::new(UnusedReviewer),
-            )
-            .unwrap();
-    let combined = crate::tool_composition::combine_tool_ports(vec![port])
+    let port = crate::tool_composition::ToolSource::local(
+        Arc::new(ash_core::NoTools),
+        Arc::new(TestPolicy),
+    )
+    .unwrap()
+    .with_executor(
+        Arc::new(SchemaExecutor(definition.clone())),
+        EnvironmentId::local(),
+        Arc::new(UnusedReviewer),
+    )
+    .unwrap();
+    let combined = crate::tool_composition::compose_test_tools(vec![port])
         .unwrap()
         .unwrap();
     let call = ToolCall {

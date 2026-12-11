@@ -29,15 +29,15 @@ use core_api::ActionPolicyService;
 use core_api::CoreError;
 use serde_json::json;
 
-use crate::tool_composition::ToolPort;
-use crate::tool_executor_adapter::PreparedToolExecution;
-use crate::tool_executor_adapter::ToolExecutorReviewer;
+use crate::tool_composition::ToolSource;
+use crate::tool_composition::executor::PreparedToolExecution;
+use crate::tool_composition::executor::ToolExecutorReviewer;
 
 const EXTENSION_TOOL_POLICY_REVISION: &str = "host-extension-authority-v2";
 
 pub(crate) fn compose_extension_tools(
     registry: &ExtensionRegistry,
-) -> Result<Option<ToolPort>, ExtensionToolCompositionError> {
+) -> Result<Option<ToolSource>, ExtensionToolCompositionError> {
     let read_only_executors = registry
         .contribute_read_only_tools()
         .map_err(|error| ExtensionToolCompositionError(error.to_string()))?;
@@ -92,7 +92,7 @@ pub(crate) fn compose_extension_tools(
     let registrations = Arc::new(registrations);
     let environment_id = EnvironmentId::new("host-extensions")
         .map_err(|error| ExtensionToolCompositionError(error.to_string()))?;
-    ToolPort::extension(
+    ToolSource::extension(
         executors,
         environment_id,
         Arc::new(ExtensionToolReviewer {

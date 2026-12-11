@@ -5,6 +5,10 @@ use super::decode;
 use super::result;
 use super::session_operations::SessionDirectoryChange;
 use ash_app_server_protocol::protocol::agent::AgentCapabilitiesReadResult;
+use ash_app_server_protocol::protocol::agent::AgentToolCapabilityDto;
+use ash_app_server_protocol::protocol::agent::AgentToolSourceGroupDto;
+use ash_app_server_protocol::protocol::agent::AgentToolsReadResult;
+use ash_app_server_protocol::protocol::agent::ToolExposureDto;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::goal::ThreadGoalClearParams;
 use ash_app_server_protocol::protocol::goal::ThreadGoalClearResponse;
@@ -263,9 +267,9 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         session_id: &ash_protocol::SessionId,
         member_id: &ash_protocol::AgentId,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, RpcError>;
-    fn local_environment_tool_ports(
+    fn local_tool_runtime(
         &self,
-    ) -> Option<std::sync::Arc<super::environment_runtime::EnvironmentToolPorts>>;
+    ) -> Option<std::sync::Arc<super::environment_runtime::EnvironmentToolRuntime>>;
     fn refresh_analytics(&self) -> Result<(), super::RpcError>;
     fn restore_session_request(
         &self,
@@ -494,12 +498,28 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         })
     }
 
+    pub(super) fn agent_tools_read(
+        &self,
+        disabled_mcp: &std::collections::BTreeSet<String>,
+    ) -> Result<Value, RpcError> {
+        let (tools, tool_sets) = self
+            .context
+            .local_tool_runtime()
+            .map(|ports| ports.tool_catalog(disabled_mcp))
+            .unwrap_or_default();
+        result(&AgentToolsReadResult {
+            source_groups: tool_source_groups(&tools)?,
+            tools,
+            tool_sets,
+            profiles: crate::tool_composition::product_tool_profiles(),
+        })
+    }
+
     pub(super) fn agent_capabilities_read(
         &self,
         connection: &ConnectionState,
     ) -> Result<Value, RpcError> {
-        let (tools, capability_sets, configured) = match self.context.local_environment_tool_ports()
-        {
+        let (tools, capability_sets, configured) = match self.context.local_tool_runtime() {
             Some(ports) => ports.capabilities_snapshot(),
             None => (Vec::new(), Vec::new(), false),
         };
@@ -591,46 +611,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         } else {
             Vec::new()
         };
-        let mut tool_sets = std::collections::BTreeMap::new();
-        for tool in tools.iter().filter(|tool| {
-            tool.exposure != ash_app_server_protocol::protocol::agent::ToolExposureDto::Hidden
-        }) {
-            // Source identity excludes catalog generations and remote tool names so a group's
-            // identity survives reconnects and does not merge independent MCP servers.
-            let source_id = tool
-                .source_chain
-                .iter()
-                .rev()
-                .find_map(|source| match source {
-                    ash_protocol::ToolSourceProvenance::Mcp { server_id, .. } => {
-                        Some(server_id.to_string())
-                    }
-                    ash_protocol::ToolSourceProvenance::Plugin { plugin_id, .. } => {
-                        Some(plugin_id.to_string())
-                    }
-                    ash_protocol::ToolSourceProvenance::Extension { id } => Some(id.clone()),
-                    ash_protocol::ToolSourceProvenance::Product { component } => {
-                        Some(component.clone())
-                    }
-                    ash_protocol::ToolSourceProvenance::Dynamic { .. }
-                    | ash_protocol::ToolSourceProvenance::System { .. } => None,
-                })
-                .unwrap_or_default();
-            let id = serde_json::to_string(&(tool.source, &source_id))
-                .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?;
-            let group = tool_sets.entry(id.clone()).or_insert_with(|| {
-                ash_app_server_protocol::protocol::agent::AgentToolSourceGroupDto {
-                    id,
-                    source: tool.source,
-                    source_id,
-                    tools: Vec::new(),
-                }
-            });
-            group.tools.push(tool.name.clone());
-        }
         result(&AgentCapabilitiesReadResult {
+            source_groups: tool_source_groups(&tools)?,
             tools,
-            source_groups: tool_sets.into_values().collect(),
             tool_sets: capability_sets,
             profiles: crate::tool_composition::product_tool_profiles(),
             local_process_sandbox_configured: configured,
@@ -3480,4 +3463,48 @@ fn turn_start_result(receipt: core_api::TurnReceipt) -> TurnStartResult {
         turn_id: receipt.turn_id,
         sequence: receipt.sequence,
     }
+}
+
+fn tool_source_groups(
+    tools: &[AgentToolCapabilityDto],
+) -> Result<Vec<AgentToolSourceGroupDto>, RpcError> {
+    let mut tool_sets = std::collections::BTreeMap::new();
+    for tool in tools
+        .iter()
+        .filter(|tool| tool.exposure != ToolExposureDto::Hidden)
+    {
+        // Source identity excludes catalog generations and remote tool names so a group's
+        // identity survives reconnects and does not merge independent MCP servers.
+        let source_id = tool
+            .source_chain
+            .iter()
+            .rev()
+            .find_map(|source| match source {
+                ash_protocol::ToolSourceProvenance::Mcp { server_id, .. } => {
+                    Some(server_id.to_string())
+                }
+                ash_protocol::ToolSourceProvenance::Plugin { plugin_id, .. } => {
+                    Some(plugin_id.to_string())
+                }
+                ash_protocol::ToolSourceProvenance::Extension { id } => Some(id.clone()),
+                ash_protocol::ToolSourceProvenance::Product { component } => {
+                    Some(component.clone())
+                }
+                ash_protocol::ToolSourceProvenance::Dynamic { .. }
+                | ash_protocol::ToolSourceProvenance::System { .. } => None,
+            })
+            .unwrap_or_default();
+        let id = serde_json::to_string(&(tool.source, &source_id))
+            .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?;
+        let group = tool_sets
+            .entry(id.clone())
+            .or_insert_with(|| AgentToolSourceGroupDto {
+                id,
+                source: tool.source,
+                source_id,
+                tools: Vec::new(),
+            });
+        group.tools.push(tool.name.clone());
+    }
+    Ok(tool_sets.into_values().collect())
 }
