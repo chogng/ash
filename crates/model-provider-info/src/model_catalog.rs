@@ -147,12 +147,16 @@ pub fn find_static_model(model: &ModelRef) -> Option<&'static StaticModelSpec> {
 
 pub(crate) fn attach_static_models(definitions: &mut [crate::ProviderDefinition]) {
     for definition in definitions {
-        definition.models = STATIC_MODEL_CATALOG
-            .iter()
-            .filter(|spec| spec.provider_id == definition.id.as_str())
-            .map(StaticModelSpec::model)
-            .collect();
+        definition.models = static_models(definition.id.as_str());
     }
+}
+
+pub(crate) fn static_models(provider: &str) -> Vec<ash_protocol::Model> {
+    STATIC_MODEL_CATALOG
+        .iter()
+        .filter(|spec| spec.provider_id == provider)
+        .map(StaticModelSpec::model)
+        .collect()
 }
 
 #[cfg(test)]

@@ -78,6 +78,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await desktop.driver.workbench.settingsEditor.element.locator('.ash-modal-editor-close').click();
 			const peer = await desktop.driver.workbench.openAgentsWindow('electron');
 			await new QuickAccess(peer).runCommand('workbench.action.chat.manage');
+			await peer.getByRole('tab', { name: chinese ? '自定义' : 'Custom', exact: true }).click();
 			const peerCard = peer.locator('[data-settings-tree-item-id^="models.providers.custom-"]');
 			await expect(peerCard.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true })).toHaveValue('Development fixture');
 			await expect(peer.getByRole('dialog').getByRole('button', { name: credentialStorageControl })).toHaveCount(0);
@@ -250,8 +251,8 @@ for (const host of ['Workbench', 'Sessions']) {
 			await expect(modelCard.getByRole('heading', { name: 'Model list', exact: true })).toBeVisible();
 			const widths = await Promise.all([modelCard, subscriptions, api].map(card => card.evaluate(element => element.getBoundingClientRect().width)));
 			expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
-			await expect(subscriptions.locator('.ash-settings-tree-group-title')).toContainText('Subscription accounts');
-			await expect(api.locator('.ash-settings-tree-group-title')).toContainText('API access');
+			await expect(subscriptions.locator('.ash-settings-tree-group-title')).toContainText('Subscriptions');
+			await expect(api.locator('.ash-settings-tree-group-title')).toContainText('API keys');
 		}
 		await test.info().attach(`models-three-cards-${host}`, { body: await page.screenshot(), contentType: 'image/png' });
 	});
@@ -315,7 +316,7 @@ test('Models Settings offers provider creation with compact fields and keyboard 
 	await expect(searchHelp.getByRole('textbox')).toHaveValue(/enabled models appear first[\s\S]*Search matches names and IDs/);
 	await searchHelp.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(search).toBeFocused();
-	const heading = settings.getByRole('heading', { name: /API access/ });
+	const heading = settings.getByRole('heading', { name: /API keys/ });
 	await expect(heading).toBeVisible();
 	await add.focus();
 	await add.press('Enter');
@@ -786,14 +787,30 @@ for (const host of ['Workbench', 'Sessions']) {
 			const page = host === 'Workbench' ? workbench.page : await workbench.openAgentsWindow(target.kind);
 			await new QuickAccess(page).runCommand('workbench.action.chat.manage');
 			const settings = page.getByRole(host === 'Workbench' ? 'dialog' : 'region', { name: host === 'Workbench' ? 'Ash Settings' : 'Settings', exact: true });
-			await settings.getByRole('button', { name: 'New provider', exact: true }).click();
+			const tabs = page.getByRole('tablist', { name: 'Model providers', exact: true });
+			const providerName = 'Managed fixture';
+			const baseUrl = `http://127.0.0.1:${address.port}/v1`;
 			const card = settings.locator('[data-settings-tree-item-id^="models.providers.custom-"]').first();
-			await card.getByRole('textbox', { name: 'Provider name', exact: true }).fill('Managed fixture');
-			const url = card.getByRole('textbox', { name: 'Base URL', exact: true });
-			await url.fill(`http://127.0.0.1:${address.port}/v1`); await url.press('Tab');
-			const key = card.locator('input[type="password"]');
-			await key.fill('synthetic-fixture-key'); await key.press('Tab');
-			await expect(key).toHaveValue('••••••••');
+			if (host === 'Sessions') {
+				await page.locator('.ash-sessions-settings-toolbar').getByRole('button', { name: 'New provider', exact: true }).click();
+				const form = page.getByRole('dialog', { name: 'New provider', exact: true });
+				await form.getByRole('textbox', { name: 'Provider name', exact: true }).fill(providerName);
+				await form.getByRole('textbox', { name: 'Base URL', exact: true }).fill(baseUrl);
+				await form.locator('input[type="password"]').fill('synthetic-fixture-key');
+				await form.getByRole('button', { name: 'Save', exact: true }).click();
+				await expect(tabs.getByRole('tab', { name: 'Custom', exact: true })).toHaveAttribute('aria-selected', 'true');
+				await card.locator('details > summary').click();
+			} else {
+				await settings.getByRole('button', { name: 'New provider', exact: true }).click();
+				await card.getByRole('textbox', { name: 'Provider name', exact: true }).fill(providerName);
+				const url = card.getByRole('textbox', { name: 'Base URL', exact: true });
+				await url.fill(baseUrl);
+				await url.press('Tab');
+				const key = card.locator('input[type="password"]');
+				await key.fill('synthetic-fixture-key');
+				await key.press('Tab');
+			}
+			await expect(card.locator('input[type="password"]')).toHaveValue('••••••••');
 			await card.getByRole('button', { name: 'Add model', exact: true }).click();
 			await card.getByRole('textbox', { name: 'Model ID', exact: true }).fill('managed-fixture');
 			await card.getByRole('spinbutton', { name: 'Context window (tokens)', exact: true }).fill('128000');
@@ -802,7 +819,7 @@ for (const host of ['Workbench', 'Sessions']) {
 			await expect(card.getByRole('status')).toContainText(/model/);
 			const catalog = settings.locator('.ash-chat-models-catalog');
 			const search = catalog.getByRole('combobox', { name: 'Search models', exact: true });
-			await search.fill('@provider:"Managed fixture"');
+			if (host === 'Workbench') await search.fill('@provider:"Managed fixture"');
 			await expect(catalog.getByRole('switch', { name: 'Show managed-fixture in model picker', exact: true })).toBeVisible();
 			failDiscovery = true;
 			await card.getByRole('button', { name: 'Refresh models', exact: true }).click();
@@ -813,9 +830,11 @@ for (const host of ['Workbench', 'Sessions']) {
 			failDiscovery = false;
 			await card.getByRole('button', { name: 'Refresh models', exact: true }).click();
 			await expect(card.getByRole('status')).not.toContainText(/failed|unavailable|rejected/i);
-			await search.fill('');
+			if (host === 'Workbench') await search.fill('');
+			else await tabs.getByRole('tab', { name: 'OpenAI', exact: true }).click();
 			await expect(catalog.getByRole('switch', { name: 'Show Sol 6.1 in model picker', exact: true })).toBeVisible();
-			await search.fill('@provider:"Managed fixture"');
+			if (host === 'Workbench') await search.fill('@provider:"Managed fixture"');
+			else await tabs.getByRole('tab', { name: 'Custom', exact: true }).click();
 			await catalog.getByRole('button', { name: 'Configure model', exact: true }).click();
 			await expect(card.getByRole('spinbutton', { name: 'Context window (tokens)', exact: true })).toBeFocused();
 			await expect(card.getByRole('textbox', { name: 'Model ID', exact: true })).toHaveValue('managed-fixture');

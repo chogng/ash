@@ -351,6 +351,16 @@ impl UpdateBroker {
         self.broadcast_notification(ServerNotificationMethod::ProviderModelsUpdated, &updated);
     }
 
+    pub(super) fn publish_provider_subscription_reuse_changed(
+        &self,
+        changed: &ash_app_server_protocol::protocol::provider::ProviderSubscriptionReuse,
+    ) {
+        self.broadcast_notification(
+            ServerNotificationMethod::ProviderSubscriptionReuseChanged,
+            changed,
+        );
+    }
+
     pub(super) fn publish_provider_api_key_changed(
         &self,
         changed: ash_app_server_protocol::protocol::provider::ProviderApiKeySetResult,

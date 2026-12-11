@@ -31,3 +31,18 @@ pub struct QuotaWindows {
 pub struct Usage {
     pub usages: QuotaWindows,
 }
+
+/// The Desktop gateway reports an aggregate quota in integer units, with no window duration.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUsage {
+    pub total_quota: Option<DesktopQuota>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopQuota {
+    pub limit: String,
+    pub used: String,
+    pub reset_time: Option<DateTime<FixedOffset>>,
+}

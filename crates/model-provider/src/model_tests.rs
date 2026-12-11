@@ -1314,7 +1314,10 @@ api_key = "desktop-key"
     let transport = Arc::new(DesktopTransport {
         requests: Mutex::new(Vec::new()),
     });
-    let desktop = Arc::new(KimiDesktop::at(path.clone()));
+    let desktop = Arc::new(KimiDesktop::at(
+        path.clone(),
+        Arc::new(MemorySecretStore::default()),
+    ));
     let runtime = ModelProviderRuntime::with_client_and_secrets(
         ProviderConfigRegistry::builtin(),
         transport.clone(),
@@ -2422,6 +2425,66 @@ fn read_http_request(stream: &mut impl Read) -> String {
             return String::from_utf8(request).unwrap();
         }
     }
+}
+
+#[test]
+fn unsaved_anthropic_connection_reads_the_model_list_with_draft_authentication() {
+    use model_provider_info::CustomProviderConfig;
+    use model_provider_info::CustomProviderProtocol;
+
+    struct ModelList;
+    impl OperationClient for ModelList {
+        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
+            assert_eq!(request.method(), ash_http_client::HttpMethod::Get);
+            assert_eq!(request.url(), "https://example.test/gateway/v1/models");
+            for (name, value) in [
+                ("x-api-key", "draft-key"),
+                ("anthropic-version", "2023-06-01"),
+            ] {
+                assert!(
+                    request
+                        .headers()
+                        .iter()
+                        .any(|header| header.name().eq_ignore_ascii_case(name)
+                            && header.value() == value)
+                );
+            }
+            Ok(ClientResponse::new(
+                200,
+                vec![],
+                br#"{"data":[{"id":"fixture-model"}]}"#.to_vec(),
+            ))
+        }
+    }
+
+    let secrets = Arc::new(MemorySecretStore::default());
+    let runtime = ModelProviderRuntime::with_client_and_secrets(
+        ProviderConfigRegistry::builtin(),
+        Arc::new(ModelList),
+        secrets.clone(),
+    );
+    let mut config = ModelProviderConfig::new(provider_id("custom-probe"));
+    config.base_url = Some("https://example.test/gateway/v1".into());
+    config.custom = Some(CustomProviderConfig {
+        model_aliases: Default::default(),
+        context_window: 272_000,
+        order: 0,
+        model: None,
+        name: "Draft".into(),
+        protocol: CustomProviderProtocol::AnthropicMessages,
+    });
+    assert_eq!(
+        runtime
+            .probe_connection(&config, Some(b"draft-key".to_vec()), None)
+            .unwrap(),
+        Some(vec!["fixture-model".to_owned()])
+    );
+    assert!(
+        secrets
+            .load(&crate::provider_api_key_secret_key(&config.connection))
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

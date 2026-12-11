@@ -5,14 +5,15 @@ import type { AccountRateLimits } from '../../../../../platform/accounts/common/
 export const quotaProviders = new Set(['chatgpt-subscription', 'kimi-subscription', 'xai-subscription',
 	'bigmodel-coding-plan', 'zai-coding-plan', 'bigmodel-start-plan', 'zai-start-plan']);
 
-export function formatSubscriptionQuota<T>(value: AccountRateLimits, info: (label: string, description: string, detail?: string) => T): T[] {
+export function formatSubscriptionQuota<T>(value: Pick<AccountRateLimits, 'plan' | 'limits' | 'credits' | 'xai'>, info: (label: string, description: string, detail?: string) => T): T[] {
 	const title = localize('chat.status.subscriptionQuota', 'Subscription quota');
 	const unknown = localize('chat.status.notReported', 'Not reported');
 	const rows: T[] = [];
 	if (value.plan) { rows.push(info(localize('chat.status.subscriptionPlan', 'Subscription plan'), value.plan)); }
 	if (!value.limits.length && !value.xai) { rows.push(info(title, unknown)); }
 	for (const limit of value.limits) {
-		const baseName = limit.name ?? limit.id;
+		const total = limit.id === 'kimi-total';
+		const baseName = total ? localize('chat.status.totalQuota', 'Total quota') : limit.name ?? limit.id;
 		const name = limit.model && limit.model.toLowerCase() !== baseName.toLowerCase() ? `${baseName} · ${limit.model}` : baseName;
 		if (limit.limitReached === true || limit.allowed === false) {
 			rows.push(info(name, limit.limitReached === true
@@ -28,7 +29,7 @@ export function formatSubscriptionQuota<T>(value: AccountRateLimits, info: (labe
 				else if (seconds % 3600 === 0) { duration = localize('chat.status.quotaHours', '{0}-hour window', seconds / 3600); }
 				else { duration = localize('chat.status.quotaSeconds', '{0}-second window', seconds); }
 			}
-			rows.push(info(`${name} · ${duration}`, remaining(window.usedPercent), resetTime(window.resetsAt === null ? null : window.resetsAt * 1000)));
+			rows.push(info(total ? name : `${name} · ${duration}`, remaining(window.usedPercent), resetTime(window.resetsAt === null ? null : window.resetsAt * 1000)));
 		}
 	}
 	if (value.credits) {

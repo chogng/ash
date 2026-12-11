@@ -18,6 +18,7 @@ import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sess
 import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { LanguageModelSettings, type ModelSubscriptionSettings } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
+import { getModelSettingsProviderId } from '../../../../workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.js';
 import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
 import { IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -137,6 +138,7 @@ interface SettingsCategory {
 	readonly icon: Icon;
 	readonly settings: readonly ISetting[];
 	readonly settingGroups?: readonly ISettingsGroup[];
+	readonly hidePageTitle?: true;
 }
 
 interface SettingsSection {
@@ -308,7 +310,7 @@ export class SessionsPreferences extends Disposable {
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses the initial window. Project files sets the local folder for saved project files.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
-						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API access. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', languageModelsTitle()) + '\n\n'
+						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API keys. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', languageModelsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
@@ -671,7 +673,7 @@ export class SessionsPreferences extends Disposable {
 				page.setEditorToolbarHost(query.isEmpty && activePages.includes(page) ? editorToolbar : undefined);
 			}
 			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
-			heading.hidden = treeModel.visibleItems.length === 0;
+			heading.hidden = treeModel.visibleItems.length === 0 || (query.isEmpty && categories[activeCategory].hidePageTitle === true);
 			empty.hidden = treeModel.visibleItems.length !== 0 || query.isEmpty;
 			for (const [index, button] of buttons.entries()) {
 				const isCurrent = query.isEmpty && index === activeCategory;
@@ -856,7 +858,7 @@ export class SessionsPreferences extends Disposable {
 
 		return [{
 			categories: [
-				{ id: MODELS_SETTINGS_SECTION, title: languageModelsTitle(), icon: Lxicon.sparkle, settings: [] },
+				{ id: MODELS_SETTINGS_SECTION, title: languageModelsTitle(), icon: Lxicon.sparkle, settings: [], hidePageTitle: true },
 			],
 		}, {
 			title: localize('sessions.settings.section.basics', 'Basics'),
@@ -1978,7 +1980,7 @@ const accountConnectionsTitle = () => localize('sessions.account.connectionsTitl
 const accountHelp = () => localize('sessions.account.help', 'Use Tab to reach Connect or Disconnect beside an account. Connect starts sign-in in the browser. During sign-in, Cancel stops that attempt. Disconnect signs out only the selected account. External client accounts are read-only. Manage model subscriptions and view their usage in Language Models.');
 const usageKeywords = () => [localize('chat.usage.title', 'Usage'), localize('chat.status.subscriptionQuota', 'Subscription quota'), 'usage', 'quota'];
 
-function accountAction(entry: AccountEntry, operation: AccountOperation | undefined, run: () => Promise<void>, subscription = false): ManagementFormField {
+function accountAction(entry: AccountEntry, operation: AccountOperation | undefined, run: () => Promise<void>, subscription = false): Extract<ManagementFormField, { kind: 'action'; }> {
 	const action = operation
 		? operation.cancelling ? localize('sessions.account.cancelling', 'Cancelling…')
 			: operation.loginId ? localize('sessions.account.cancel', 'Cancel')
@@ -2113,34 +2115,36 @@ class AccountSettings extends Disposable {
 	}
 
 	private getSubscriptionItems(provider: string | undefined): ReturnType<ModelSubscriptionSettings['getItems']> {
-		const providers = new Set<string>();
-		for (const entry of this.entries) {
-			if (entry.modelProvider !== undefined && (provider === undefined || provider === entry.modelProvider)) {
-				providers.add(entry.modelProvider);
-			}
-		}
+		// Keep subscription forms in the projection when a provider tab hides them.
+		const providers = new Set(this.entries.flatMap(entry => entry.modelProvider ? [entry.modelProvider] : []));
 		const settings = this;
 		return [...providers].map(id => {
-			const current = () => this.subscriptionCandidates(id)[0];
+			const current = () => settings.reusableSubscription(id) ?? settings.subscriptionCandidates(id)[0];
+			const title = () => id === 'kimi' ? 'Kimi' : current()?.title ?? '';
 			return {
-				kind: 'form', transient: true,
+				kind: 'form', transient: true, visible: provider === undefined || provider === id,
 				model: {
 					itemId: `models.subscriptions.${encodeURIComponent(id)}`, categoryId: MODELS_SETTINGS_SECTION, groupId: null, hideInnerTitle: true, description: '',
-					get title() { return current()?.title ?? ''; },
+					get title() { return title(); },
 					get keywords() {
-						return [`@provider:${id}`, ...usageKeywords(), ...settings.entries.filter(entry => entry.modelProvider === id).map(entry => entry.provider)];
+						const sources = settings.entries.filter(entry => entry.modelProvider === id);
+						return [`@provider:${id}`, ...usageKeywords(), ...sources.flatMap(entry => [entry.provider, entry.title])];
 					},
-					get help() { return localize('sessions.account.modelSubscriptionHelp', 'Use Sign in to connect the subscription in your browser. Cancel stops the current sign-in attempt. Use Sign out to disconnect the selected account. Expand Subscription quota to see remaining usage and reset times.'); },
+					get help() {
+						return localize('sessions.account.modelSubscriptionHelp', 'Use Sign in to connect the subscription. Cancel stops a sign-in attempt. Use Sign out to disconnect the selected account in Ash. Expand Subscription quota to see remaining usage and reset times.');
+					},
 					get ariaBusy() { return settings.operations.has(current()?.id ?? ''); },
 					get accessibleContent() {
 						const entry = current();
-						return entry ? [entry.title, entry.description, ...settings.subscriptionUsage(id)].filter(Boolean).join('\n') : '';
+						if (!entry) return '';
+						return [title(), entry.description, ...settings.subscriptionUsage(id)].filter(Boolean).join('\n');
 					},
 					get fields(): readonly ManagementFormField[] {
 						const entry = current();
 						if (!entry) return [];
+						const action = accountAction({ ...entry, title: title() }, settings.operations.get(entry.id), () => settings.activateSubscription(id), true);
 						return [
-							accountAction(entry, settings.operations.get(entry.id), () => settings.activateSubscription(id), true),
+							action,
 							{ id: 'usage', kind: 'details', label: localize('chat.status.subscriptionQuota', 'Subscription quota'), lines: settings.subscriptionUsage(id) },
 						];
 					},
@@ -2150,8 +2154,14 @@ class AccountSettings extends Disposable {
 		});
 	}
 
+	private reusableSubscription(provider: string): AccountEntry | undefined {
+		return this.entries.find(entry => entry.modelProvider === provider && entry.status === 'ready' && !loginMethods.has(entry.provider));
+	}
+
 	private subscriptionUsage(provider: string): readonly string[] {
-		const entries = this.entries.filter(entry => entry.modelProvider === provider && entry.quota);
+		const external = this.reusableSubscription(provider);
+		if (external) return external.quota ? external.quota.split('\n') : [];
+		const entries = this.entries.filter(entry => entry.modelProvider === provider && loginMethods.has(entry.provider) && entry.quota);
 		return entries.flatMap(entry => entries.length === 1
 			? entry.quota.split('\n')
 			: [entry.description || entry.title, ...entry.quota.split('\n')]);
@@ -2161,13 +2171,22 @@ class AccountSettings extends Disposable {
 		const entries = this.entries.filter(entry => entry.modelProvider === provider);
 		const pending = entries.find(entry => this.operations.has(entry.id));
 		if (pending) return [pending];
-		const connected = entries.filter(entry => entry.status === 'ready' && entry.account);
-		return connected.length ? connected : [...new Map(entries.map(entry => [entry.provider, entry])).values()];
+		const owned = entries.filter(entry => loginMethods.has(entry.provider));
+		const connected = owned.filter(entry => entry.status === 'ready' && entry.account);
+		if (connected.length) return connected;
+		const reconnect = entries.find(entry => entry.provider === 'kimi-desktop' && entry.status === 'disconnected');
+		return reconnect ? [reconnect] : [...new Map(owned.map(entry => [entry.provider, entry])).values()];
 	}
 
 	private async activateSubscription(provider: string): Promise<void> {
+		if (this.subscriptionPicker.value) return;
+		const external = this.reusableSubscription(provider);
+		if (external) {
+			await this.activate(external.id);
+			return;
+		}
 		const candidates = this.subscriptionCandidates(provider);
-		if (!candidates.length || this.subscriptionPicker.value) return;
+		if (!candidates.length) return;
 		if (candidates.length === 1) {
 			await this.activate(candidates[0].id);
 			return;
@@ -2190,7 +2209,7 @@ class AccountSettings extends Disposable {
 				picker.show();
 			});
 			this.subscriptionPicker.clear();
-			if (entry && !this.isDisposed) await this.activate(entry.id);
+			if (entry && !this.isDisposed && !this.reusableSubscription(provider)) await this.activate(entry.id);
 		} finally {
 			if (this.subscriptionPicker.value === resources) this.subscriptionPicker.clear();
 		}
@@ -2234,17 +2253,21 @@ class AccountSettings extends Disposable {
 			return;
 		}
 		const method = loginMethods.get(entry.provider);
-		if (!method) { return; }
-		const disconnect = entry.status === 'ready' && entry.account !== undefined;
+		const external = entry.provider === 'kimi-desktop';
+		if (!external && !method) { return; }
+		const disconnect = entry.status === 'ready' && (external || entry.account !== undefined);
 		const operation: AccountOperation = { kind: disconnect ? 'disconnect' : 'connect' };
 		this.operations.set(id, operation);
 		this.publish();
 		try {
-			if (disconnect) {
+			if (external) {
+				await this.languageModels.setProviderSubscriptionReuse(entry.provider, !disconnect);
+				this.operations.delete(id);
+			} else if (disconnect) {
 				await this.accounts.logout(entry.provider, entry.account!.accountId);
 				this.operations.delete(id);
 			} else {
-				const challenge = await this.accounts.startLogin(method);
+				const challenge = await this.accounts.startLogin(method!);
 				if (this.isDisposed) {
 					if (challenge.type !== 'connected') { await this.accounts.cancelLogin(challenge.loginId); }
 					return;
@@ -2263,6 +2286,7 @@ class AccountSettings extends Disposable {
 				this.notifications.error(disconnect
 					? localize('sessions.account.disconnectFailed', 'Could not disconnect {0}. Try again.', entry.title)
 					: localize('sessions.account.connectFailed', 'Could not connect {0}. Try again.', entry.title));
+				if (external && this.visible) { void this.load(); }
 			}
 		} finally {
 			if (![...this.operations.values()].some(operation => operation.kind === 'connect' && !operation.loginId)) { this.earlyCompletions.clear(); }
@@ -2291,8 +2315,8 @@ class AccountSettings extends Disposable {
 			]);
 			if (!active()) { return; }
 			const labels = new Map(providers.map(provider => [provider.connection, provider.displayName]));
-			const modelProviders = new Map(providers.filter(provider => provider.access === 'subscription' && loginMethods.has(provider.connection))
-				.map(provider => [provider.connection, provider.provider]));
+			const modelProviders = new Map(providers.filter(provider => provider.access === 'subscription' && (loginMethods.has(provider.connection) || provider.connection === 'kimi-desktop'))
+				.map(provider => [provider.connection, getModelSettingsProviderId(provider.provider)]));
 			labels.set('github', 'GitHub');
 			const managed = new Set<string>();
 			this.entries = accounts.map(account => {
@@ -2310,14 +2334,15 @@ class AccountSettings extends Disposable {
 			});
 			for (const id of this.primaryAccounts.keys()) if (!managed.has(id)) this.primaryAccounts.delete(id);
 			const available = providers.filter(provider => provider.access === 'subscription' && (provider.configured || loginMethods.has(provider.connection)))
-				.map(provider => ({ provider: provider.connection, title: provider.displayName, ready: provider.ready }));
-			available.push({ provider: 'github', title: 'GitHub', ready: false });
+				.map(provider => ({ provider: provider.connection, title: provider.connection === 'kimi-desktop' ? 'Kimi' : provider.displayName, ready: provider.ready, reconnect: provider.selection?.type === 'disconnected' }));
+			available.push({ provider: 'github', title: 'GitHub', ready: false, reconnect: false });
 			const webLabel = getAccountProviderLabel('chatgpt-web');
-			if (webLabel) { available.push({ provider: 'chatgpt-web', title: webLabel, ready: false }); }
+			if (webLabel) { available.push({ provider: 'chatgpt-web', title: webLabel, ready: false, reconnect: false }); }
 			this.entries = [...this.entries, ...available.filter(provider => !managed.has(provider.provider)).map(provider => ({
 				id: `sessions.account.${provider.provider}`, provider: provider.provider, title: provider.title, description: '', modelProvider: modelProviders.get(provider.provider),
-				status: loginMethods.has(provider.provider) ? 'disconnected' as const : provider.ready ? 'ready' as const : 'unavailable' as const,
-				quota: loginMethods.has(provider.provider) ? '' : [localize('chat.status.subscriptionQuota', 'Subscription quota'), localize('chat.status.notReported', 'Not reported')].join(' · '),
+				status: loginMethods.has(provider.provider) || provider.reconnect ? 'disconnected' as const : provider.ready ? 'ready' as const : 'unavailable' as const,
+				quota: loginMethods.has(provider.provider) || modelProviders.has(provider.provider)
+					? '' : [localize('chat.status.subscriptionQuota', 'Subscription quota'), localize('chat.status.notReported', 'Not reported')].join(' · '),
 			}))];
 			const ids = new Set(this.entries.map(entry => entry.id));
 			for (const [id] of this.rows) { if (!ids.has(id)) { this.rows.deleteAndDispose(id); } }
@@ -2325,13 +2350,18 @@ class AccountSettings extends Disposable {
 			this.publish();
 			if (!this.visibleSections.has('models')) return;
 			await Promise.all(this.entries.map(async entry => {
-				if (!entry.modelProvider || !entry.account || entry.account.status !== 'ready' || !quotaProviders.has(entry.account.provider)) { return; }
+				if (!entry.modelProvider || entry.status !== 'ready') return;
+				const external = this.reusableSubscription(entry.modelProvider);
+				if (external ? entry !== external : !entry.account || !quotaProviders.has(entry.provider)) return;
 				try {
-					const limits = await this.accounts.readRateLimits(entry.account.provider, entry.account.accountId, controller.signal);
+					const quota = entry.account
+						? await this.accounts.readRateLimits(entry.account.provider, entry.account.accountId, controller.signal)
+						: { limits: await this.languageModels.readProviderSubscriptionQuota(entry.provider, controller.signal), plan: null, credits: null, xai: null };
 					if (!active()) { return; }
-					entry.quota = formatSubscriptionQuota(limits, (label, description, detail) => [label, description, detail].filter(Boolean).join(' · ')).join('\n');
+					if (external && !quota.limits.length) return;
+					entry.quota = formatSubscriptionQuota(quota, (label, description, detail) => [label, description, detail].filter(Boolean).join(' · ')).join('\n');
 				} catch {
-					if (!active()) { return; }
+					if (!active() || external) return;
 					entry.quota = localize('sessions.account.quotaFailed', 'Could not load usage. Reopen Language Models settings to retry.');
 				}
 				this.publish();
@@ -2353,8 +2383,8 @@ registerSettingsSection({
 
 registerSettingsSection({
 	id: 'sessions.models', categoryId: MODELS_SETTINGS_SECTION, host: 'sessions',
-	createModel: (instantiation, { container, host }) => instantiation.createInstance(LanguageModelSettings, {
-		container, host, subscriptions: instantiation.invokeFunction(accessor => accessor.get(ISettingsAccounts).createSubscriptionSection()),
+	createModel: (instantiation, context) => instantiation.createInstance(LanguageModelSettings, {
+		...context, subscriptions: instantiation.invokeFunction(accessor => accessor.get(ISettingsAccounts).createSubscriptionSection()),
 	}),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,

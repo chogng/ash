@@ -2288,7 +2288,7 @@ test(
 			.click();
 		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 
-		await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: /^API keys/u })).toBeVisible();
 		const apiConnection = settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"])').first();
 		await expect(apiConnection).toBeVisible();
 		await expect(apiConnection.locator('input[type="password"]')).toBeVisible();
@@ -2506,7 +2506,7 @@ test(
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 		await expect(settings.getByRole('combobox', { name: 'Search models', exact: true })).toBeVisible();
 		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
-		await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: /^API keys/u })).toBeVisible();
 		if (target.appServerMode === 'required') {
 			await expect(
 				settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"])').first().locator('input[type="password"]'),

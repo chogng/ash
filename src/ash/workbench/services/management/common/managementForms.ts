@@ -96,17 +96,31 @@ export type ManagementFormField = {
 		| { readonly id: string; readonly kind: 'table'; readonly label: string; readonly columns: readonly string[]; readonly rows: readonly { readonly id: string; readonly cells: readonly ManagementTableCell[]; }[]; readonly enabled: boolean; }
 		| {
 			readonly id: string;
+			readonly kind: 'checkboxList';
+			readonly label: string;
+			readonly enabled: boolean;
+			readonly options: readonly { readonly id: string; readonly label: string; readonly checked: boolean; }[];
+			readonly setChecked: (id: string, checked: boolean) => void;
+		}
+		| {
+			readonly id: string;
 			readonly kind: 'secret';
 			readonly label: string;
 			readonly ariaLabel: string;
 			readonly placeholder: string;
-			readonly configured: boolean;
 			readonly enabled: boolean;
+		} & ({
+			/** Keep a new credential in the form until the user submits it. */
+			readonly draft: true;
+			readonly onEdit: (value: string) => void;
+		} | {
+			readonly draft?: false;
+			readonly configured: boolean;
 			readonly onEdit?: () => void;
 			readonly save: (value: string) => Promise<void>;
 			readonly afterSave?: () => Promise<void>;
 			readonly reportError: (error: unknown, committed: boolean) => string;
-		}
+		})
 		| { readonly id: string; readonly kind: 'progress'; readonly label: string; readonly value?: number; readonly hidden?: boolean; }
 		| { readonly id: string; readonly kind: 'report'; readonly label: string; readonly blocks: readonly ManagementReportBlock[]; }
 		| { readonly id: string; readonly kind: 'list'; readonly label: string; readonly rows: readonly ManagementFormListRow[]; readonly projectRows?: boolean; readonly showTitle?: boolean; readonly actionsEnabled?: boolean; }
@@ -138,4 +152,21 @@ export type ManagementFormField = {
 		}
 		| { readonly id: string; readonly kind: 'select'; readonly label: string; readonly value: string | undefined; readonly options: readonly { readonly value: string; readonly label: string; readonly separatorBefore?: boolean; }[]; readonly enabled: boolean; readonly setValue: (value: string) => void; }
 		| { readonly id: string; readonly kind: 'menu'; readonly label: string; readonly value: string; readonly valueLabel: string; readonly valueDescription?: string; readonly options: readonly ManagementMenuOption[]; readonly enabled: boolean; readonly setValue: (value: string) => void; }
-		| { readonly id: string; readonly kind: 'action'; readonly label: string; readonly actionLabel?: string; readonly ariaLabel?: string; readonly ariaDescription?: string; readonly hasPopup?: 'dialog'; readonly enabled: boolean; readonly hidden?: boolean; readonly presentation?: 'setting' | 'inline' | 'heading'; readonly tone?: 'danger' | 'quiet'; readonly icon?: Icon; readonly iconOnly?: boolean; readonly confirm?: () => Promise<boolean>; readonly commitFields?: readonly string[]; readonly run: () => Promise<void>; });
+		| {
+			readonly id: string;
+			readonly kind: 'action';
+			readonly label: string;
+			readonly actionLabel?: string;
+			readonly ariaLabel?: string;
+			readonly ariaDescription?: string;
+			readonly hasPopup?: 'dialog';
+			readonly enabled: boolean;
+			readonly hidden?: boolean;
+			readonly presentation?: 'setting' | 'inline' | 'heading';
+			readonly tone?: 'danger' | 'quiet';
+			readonly icon?: Icon;
+			readonly iconOnly?: boolean;
+			readonly confirm?: () => Promise<boolean>;
+			readonly commitFields?: readonly string[];
+			readonly run: () => Promise<void>;
+		});

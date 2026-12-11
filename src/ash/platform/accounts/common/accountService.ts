@@ -37,20 +37,22 @@ interface AccountRateLimitWindow {
 	readonly resetsAt: number | null;
 }
 
+export interface SubscriptionQuotaLimit {
+	readonly id: string;
+	readonly name: string | null;
+	readonly model: string | null;
+	readonly allowed: boolean | null;
+	readonly limitReached: boolean | null;
+	readonly primary: AccountRateLimitWindow | null;
+	readonly secondary: AccountRateLimitWindow | null;
+}
+
 /** Subscription limits are independent of conversation token accounting. Null means not reported. */
 export interface AccountRateLimits {
 	readonly provider: string;
 	readonly accountId: string;
 	readonly plan: string | null;
-	readonly limits: readonly {
-		readonly id: string;
-		readonly name: string | null;
-		readonly model: string | null;
-		readonly allowed: boolean | null;
-		readonly limitReached: boolean | null;
-		readonly primary: AccountRateLimitWindow | null;
-		readonly secondary: AccountRateLimitWindow | null;
-	}[];
+	readonly limits: readonly SubscriptionQuotaLimit[];
 	readonly credits: {
 		readonly hasCredits: boolean;
 		readonly unlimited: boolean;

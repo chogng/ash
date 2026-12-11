@@ -8,6 +8,7 @@ pub use backend_models::kimi::Usage;
 use crate::RequestError;
 use crate::client::Client as HttpClient;
 use async_utils::CancellationToken;
+use backend_models::kimi::DesktopUsage;
 use client::OperationClient;
 use client::ResolvedApiTarget;
 use http_client::HttpHeader;
@@ -58,6 +59,32 @@ impl<'a> Client<'a> {
             }
         }
         Ok(usage)
+    }
+
+    pub fn read_desktop_usage(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<QuotaWindow>, RequestError> {
+        let usage: DesktopUsage = self.http.get(
+            self.http.endpoint(["usages"])?,
+            &[HttpHeader::new("Accept", "application/json")],
+            cancellation,
+        )?;
+        let Some(quota) = usage.total_quota else {
+            return Ok(None);
+        };
+        let limit = quota
+            .limit
+            .parse::<u64>()
+            .map_err(|_| RequestError::InvalidResponse)?;
+        let used = quota
+            .used
+            .parse::<u64>()
+            .map_err(|_| RequestError::InvalidResponse)?;
+        Ok((limit > 0).then(|| QuotaWindow {
+            used_ratio: used as f64 / limit as f64,
+            reset_time: quota.reset_time,
+        }))
     }
 }
 

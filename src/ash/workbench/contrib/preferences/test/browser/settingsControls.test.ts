@@ -314,15 +314,16 @@ suite('table browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`healthy credential storage stays out of API access (${locale})`, async function () {
+		test(`healthy credential storage stays out of API keys (${locale})`, async function () {
 			const { page } = browserTests;
 
 			await page.goto(`/table.html?locale=${locale}`);
 			await page.evaluate(() => window.ashTableIntegration.showCredentialSettings());
 			const root = page.locator('#credential-settings');
 			const apiAccess = root.locator('[data-settings-tree-group-id="models.providers"]');
-			await expect(apiAccess.getByRole('heading', { name: locale === 'zh-CN' ? /API 接入/ : /API access/ })).toBeVisible();
+			await expect(apiAccess.getByRole('heading', { name: locale === 'zh-CN' ? 'API 密钥' : 'API keys', exact: true })).toBeVisible();
 			const key = apiAccess.locator('input[type="password"]');
+			await expect(key).toHaveAttribute('placeholder', locale === 'zh-CN' ? '输入 API 密钥' : 'Enter an API key');
 			for (const mode of ['file', 'encrypted'] as const) {
 				await page.evaluate(mode => window.ashTableIntegration.setCredentialStorageMode(mode), mode);
 				await expect(key).toHaveValue('••••••••');

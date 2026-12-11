@@ -1,4 +1,4 @@
-import type { SettingsCompositionItem, SettingsCompositionModel } from '../../../preferences/browser/settingsTree.js';
+import type { SettingsCompositionItem, SettingsCompositionModel, SettingsSectionContext } from '../../../preferences/browser/settingsTree.js';
 import { registerSettingsSection, type SettingsHost, type SettingsSectionContribution, SettingsSearchQuery } from '../../../preferences/browser/settingsTreeModels.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
 import { MANAGE_CHAT_COMMAND_ID, MODELS_SETTINGS_SECTION } from '../../common/constants.js';
@@ -6,9 +6,10 @@ import { addDisposableListener, getWindow, h } from '../../../../../base/browser
 import { createUuid } from '../../../../../base/common/uuid.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import type { CustomModelProvider, ModelProviderApiFormat } from '../../../../../platform/models/common/agentModels.js';
+import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW, type CustomModelProvider, type ModelProviderApiFormat, type ModelProviderConnectionDraft, type ModelProviderConnectionTestResult } from '../../../../../platform/models/common/agentModels.js';
 import type { ManagementFormField, ManagementFormModel, ManagementTableCell } from '../../../../services/management/common/managementForms.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { Disposable, DisposableStore, DisposableMap, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -16,7 +17,7 @@ import { IInstantiationService } from '../../../../../platform/instantiation/com
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { type ModelProviderCredentialStatus } from '../../../../services/chat/common/chatService.js';
-import { ChatModelsWidget } from './chatModelsWidget.js';
+import { ChatModelsWidget, customProvidersTab } from './chatModelsWidget.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { ISecretStorageStatusService, SecretStorageError, secretStorageStateMessage, type SecretStorageState, type SecretStorageMode } from '../../../../../platform/secrets/common/secrets.js';
 
@@ -91,7 +92,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		focus: (): void => this.modelsWidget.focusSearch(),
 	};
 
-	constructor({ container, host, subscriptions }: { readonly container: HTMLElement; readonly host: SettingsHost; readonly subscriptions?: ModelSubscriptionSettings; }, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @ISecretStorageStatusService private readonly secretStorage: ISecretStorageStatusService, @IInstantiationService private readonly instantiation: IInstantiationService, @INotificationService private readonly notifications: INotificationService, @ICommandService private readonly commands: ICommandService) {
+	constructor({ container, host, subscriptions, openFormDialog }: Pick<SettingsSectionContext, 'container' | 'host' | 'openFormDialog'> & { readonly subscriptions?: ModelSubscriptionSettings; }, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @ISecretStorageStatusService private readonly secretStorage: ISecretStorageStatusService, @IInstantiationService private readonly instantiation: IInstantiationService, @INotificationService private readonly notifications: INotificationService, @ICommandService private readonly commands: ICommandService) {
 		super();
 		this.document = container.ownerDocument;
 		this.subscriptionSettings = subscriptions;
@@ -129,11 +130,16 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			get ariaBusy() { return widget.isLoading; },
 			get fields(): readonly ManagementFormField[] {
 				const providers = widget.providerTabs;
-				return [...(providers ? [providers] : []), {
+				const addProvider: ManagementFormField[] = settings.providerPanel ? [{
+					id: 'add', kind: 'action', presentation: 'heading', label: localize('models.provider.new', 'New provider'),
+					enabled: true, hasPopup: 'dialog', run: () => settings.openNewProvider(openFormDialog),
+				}] : [];
+				return [...(providers ? [providers] : []), ...addProvider, {
 					id: 'refresh', kind: 'action', presentation: 'heading', label: localize('models.catalog.refresh', 'Refresh model list'),
 					icon: Lxicon.refresh, iconOnly: true, tone: 'quiet', enabled: !widget.isLoading, run: () => widget.refresh(),
 				}];
 			},
+			onDidRequestFieldFocus: this.providerPanel ? this.providerFocus.event : undefined,
 			onDidChange: Event.any(widget.onDidChangeLoading, widget.onDidChangeProviderTabs),
 		};
 		this.modelsWidget.setVisible(false);
@@ -166,9 +172,35 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		const providerNode = (model: ApiProviderSettingsModel | ProviderSettingsModel, id: string) => ({
 			kind: 'form' as const, model, transient: true, visible: providerId === undefined || providerId === id,
 		});
-		const customNodes = [...this.customProviders].reverse().map(([id, provider]) => providerNode(provider, id));
+		const customNodes = [...this.customProviders].reverse().map(([, provider]) => providerNode(provider, customProvidersTab));
 		const providerNodes = this.apiElements.map(provider => providerNode(provider, provider.providerId));
 		const showStorage = !!this.storageMessage;
+		const apiTitle = () => localize('models.connections.api', 'API keys');
+		const apiForms: readonly SettingsCompositionItem[] = [
+			...(showStorage ? [this.connectionForm('models.credentials.storage', () => localize('models.keys.title', 'API key'), () => [
+				{ id: 'status', kind: 'status', text: this.storageMessage },
+				{
+					id: 'authorize', kind: 'action', label: localize('credentials.storage.authorize', 'Authorize system keyring'),
+					enabled: this.storageCanAuthorize && !this.authorizingStorage, hidden: !this.storageCanAuthorize,
+					run: () => this.authorizeStorage()
+				},
+			], { hideTitle: true, focus: this.storageFocus.event, description: () => this.storageMessage })] : []),
+			...customNodes,
+			...providerNodes,
+			...(providerId === customProvidersTab && !customNodes.length && !showStorage ? [this.connectionForm('models.providers.custom.status', apiTitle,
+				() => [{ id: 'status', kind: 'status', text: localize('models.providers.noCustom', 'No custom providers.') }], { hideTitle: true })] : []),
+			...(!this.apiElements.length && providerId === undefined && this.providersStatus ? [this.connectionForm('models.providers.status',
+				() => localize('models.keys.title', 'API key'), () => [{ id: 'status', kind: 'status', text: this.providersStatus }],
+				{ hideTitle: true })] : []),
+		];
+		const apiHeading = this.connectionForm('models.providers.actions', apiTitle, () => this.providerPanel ? [] : [{
+			id: 'add', kind: 'action', presentation: 'heading', label: localize('models.provider.new', 'New provider'), enabled: true,
+			run: async () => this.addProvider(),
+		}], {
+			focus: this.providerFocus.event,
+			accessibleContent: () => this.connectionAccessibleContent(),
+			children: this.providerPanel ? apiForms : undefined,
+		});
 		const children: readonly SettingsCompositionItem[] = [
 			{
 				kind: 'group',
@@ -185,27 +217,9 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			this.subscriptionItems(providerId),
 			{
 				kind: 'group',
-				visible: providerId === undefined || showStorage || providerNodes.some(node => node.visible) || customNodes.some(node => node.visible),
-				group: { kind: 'group', id: 'models.providers', hideHeading: true, title: localize('models.connections.api', 'API access'), description: '' },
-				children: [
-					this.connectionForm('models.providers.actions', () => localize('models.connections.api', 'API access'), () => [{
-						id: 'add', kind: 'action', presentation: 'heading', label: localize('models.provider.new', 'New provider'), enabled: true, hidden: this.modelsWidget.activeProviderId !== undefined,
-						run: async () => this.addProvider(),
-					}], { focus: this.providerFocus.event, accessibleContent: () => this.connectionAccessibleContent() }),
-					...(showStorage ? [this.connectionForm('models.credentials.storage', () => localize('models.keys.title', 'API key'), () => [
-						{ id: 'status', kind: 'status', text: this.storageMessage },
-						{
-							id: 'authorize', kind: 'action', label: localize('credentials.storage.authorize', 'Authorize system keyring'),
-							enabled: this.storageCanAuthorize && !this.authorizingStorage, hidden: !this.storageCanAuthorize,
-							run: () => this.authorizeStorage()
-						},
-					], { hideTitle: true, focus: this.storageFocus.event, description: () => this.storageMessage })] : []),
-					...customNodes,
-					...providerNodes,
-					...(!this.apiElements.length && providerId === undefined && this.providersStatus ? [this.connectionForm('models.providers.status',
-						() => localize('models.keys.title', 'API key'), () => [{ id: 'status', kind: 'status', text: this.providersStatus }],
-						{ hideTitle: true })] : []),
-				],
+				visible: providerId === undefined || providerId === customProvidersTab || showStorage || providerNodes.some(node => node.visible),
+				group: { kind: 'group', id: 'models.providers', hideHeading: true, title: apiTitle(), description: '' },
+				children: this.providerPanel ? [apiHeading] : [apiHeading, ...apiForms],
 			},
 		];
 		const panel = this.providerPanel;
@@ -223,10 +237,11 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		description?: () => string;
 		focus?: Event<string>;
 		accessibleContent?: () => string;
+		children?: readonly SettingsCompositionItem[];
 	}): SettingsCompositionItem {
 		const showConnectionStatus = !this.providerPanel;
 		return {
-			kind: 'form', transient: true, model: {
+			kind: 'form', transient: true, children: options?.children, model: {
 				categoryId: MODELS_SETTINGS_SECTION, itemId: id, groupId: null, hideInnerTitle: options?.hideTitle,
 				get title() { return title(); },
 				get description() { return options?.description?.() ?? ''; },
@@ -239,11 +254,11 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 	}
 
 	private subscriptionItems(providerId: string | undefined): SettingsCompositionItem {
-		const title = () => localize('models.connections.subscriptions', 'Subscription accounts');
+		const title = () => localize('models.connections.subscriptions', 'Subscriptions');
 		const group = { kind: 'group' as const, id: 'models.subscriptions', title: title(), description: '' };
 		if (this.providerPanel) {
 			const children = this.subscriptionSettings?.getItems(providerId) ?? [];
-			return { kind: 'group', group, visible: children.length > 0, children };
+			return { kind: 'group', group, visible: children.some(child => child.visible !== false), children };
 		}
 		return {
 			kind: 'group', group: { ...group, hideHeading: true },
@@ -275,6 +290,51 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		card.focus();
 	}
 
+	private async openNewProvider(openFormDialog: SettingsSectionContext['openFormDialog']): Promise<void> {
+		let created: { provider: CustomModelProvider; keyConfigured: boolean; } | undefined;
+		await openFormDialog({
+			createModel: () => new NewModelProviderForm(async (provider, apiKey) => {
+				await this.saveNewProvider(provider, apiKey);
+				created = { provider, keyConfigured: !!apiKey };
+			}, draft => this.languageModels.testProviderConnection(draft)),
+			saveLabel: localize('models.provider.save', 'Save'),
+			cancelLabel: localize('models.provider.cancel', 'Cancel'),
+		});
+		if (!created || this.isDisposed || !this.visible) return;
+		const { provider, keyConfigured } = created;
+		let card = this.customProviders.get(provider.id);
+		if (!card) {
+			card = this.instantiation.createInstance(ProviderSettingsModel, provider, keyConfigured, false);
+			card.setCredentialStorageAvailable(this.storageAvailable);
+			this.trackProvider(provider.id, card);
+			void card.initialize();
+		} else {
+			card.updateConnection(keyConfigured, '');
+		}
+		this.modelsWidget.selectProvider(customProvidersTab);
+		this.changed.fire();
+		if (keyConfigured) card.focus();
+		else card.focusApiKey();
+		void this.loadApiConnections(++this.apiLoadVersion);
+	}
+
+	private async saveNewProvider(provider: CustomModelProvider, apiKey: string): Promise<void> {
+		await this.languageModels.saveCustomModelProvider(provider);
+		if (!apiKey) return;
+		try {
+			await this.languageModels.setModelProviderApiKey(provider.id, apiKey);
+		} catch (error) {
+			try {
+				// Removal also clears a key if the credential write completed before its request failed.
+				await this.languageModels.removeCustomModelProvider(provider.id);
+			} catch {
+				throw new Error(localize('models.provider.newKeyCleanupFailed', 'The API key could not be saved. The provider may already appear in Custom. Retry this form to finish setup.'));
+			}
+			if (error instanceof SecretStorageError) throw error;
+			throw new Error(localize('models.provider.newKeySaveFailed', 'Could not save the API key. Check credential storage and try again.'));
+		}
+	}
+
 	public setVisible(visible: boolean): void {
 		if (this.visible === visible) return;
 		this.visible = visible;
@@ -304,6 +364,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		if (this.isDisposed || !this.visible) { return; }
 		const card = this.customProviders.get(connection);
 		if (card) {
+			this.modelsWidget.selectProvider(customProvidersTab);
 			await card.initialize();
 			if (this.isDisposed || !this.visible) { return; }
 			if (model) { card.focusModel(model); }
@@ -311,7 +372,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			return;
 		}
 		const provider = this.apiProviders.get(connection);
-		if (provider) { provider.focus(); return; }
+		if (provider) { this.modelsWidget.selectProvider(provider.providerId); provider.focus(); return; }
 		await this.commands.executeCommand('workbench.action.manageAccounts');
 	}
 
@@ -322,21 +383,29 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 
 	private connectionAccessibleContent(): string {
 		const providerId = this.modelsWidget.activeProviderId;
+		const customProviders = providerId === undefined || providerId === customProvidersTab ? [...this.customProviders] : [];
 		return [
 			this.storageMessage,
 			...this.subscriptions.map(row => [row.title, row.description].filter(Boolean).join(', ')),
-			...(this.subscriptionSettings?.getItems(providerId).map(({ model }) => model.accessibleContent ?? model.title) ?? []),
+			...(this.subscriptionSettings?.getItems(providerId).filter(item => item.visible !== false).map(({ model }) => model.accessibleContent ?? model.title) ?? []),
 			...this.apiElements.filter(provider => providerId === undefined || provider.providerId === providerId).map(provider => [provider.title, provider.description].filter(Boolean).join(', ')),
-			...[...this.customProviders].filter(([id]) => providerId === undefined || id === providerId).map(([, provider]) => [provider.title, provider.description].filter(Boolean).join(', ')),
+			...customProviders.map(([, provider]) => [provider.title, provider.description].filter(Boolean).join(', ')),
 		].filter(Boolean).join('\n\n');
 	}
 
 	private updateSubscriptions(providers: readonly ModelProviderCredentialStatus[], status: (provider: ModelProviderCredentialStatus) => string): void {
-		this.subscriptions = providers.filter(provider => provider.access === 'subscription' && provider.configured).map(provider => ({
-			id: `models.subscriptions.${provider.connection}`,
-			title: provider.displayName,
-			description: status(provider) || localize('models.connections.connected', 'Account connected'),
-		}));
+		const configured = providers.filter(provider => provider.access === 'subscription' && provider.configured);
+		const reusedKimi = configured.find(provider => provider.connection === 'kimi-desktop');
+		const ownedKimi = configured.find(provider => provider.connection === 'kimi-subscription');
+		const kimi = reusedKimi?.ready || !ownedKimi?.ready ? reusedKimi ?? ownedKimi : ownedKimi;
+		this.subscriptions = configured.flatMap(provider => {
+			if (provider !== kimi && (provider === reusedKimi || provider === ownedKimi)) return [];
+			return [{
+				id: `models.subscriptions.${provider === kimi ? 'kimi' : provider.connection}`,
+				title: provider === kimi ? 'Kimi' : provider.displayName,
+				description: status(provider) || localize('models.connections.connected', 'Account connected'),
+			}];
+		});
 		this.subscriptionStatus = localize('models.connections.none', 'No subscription accounts connected.');
 	}
 
@@ -348,8 +417,8 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		this.customProviders.deleteAndDispose(id);
 		this.changed.fire();
 		if (focused && this.visible) {
-			if (this.modelsWidget.activeProviderId === undefined) this.providerFocus.fire('add');
-			else this.modelsWidget.focusSearch();
+			if (!this.catalogQuery.isEmpty && this.providerPanel) this.modelsWidget.focusSearch();
+			else this.providerFocus.fire('add');
 		}
 	}
 
@@ -383,6 +452,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 						return localize('models.connections.lowerPriority', 'Profile defaults to {0}', byConnection.get(connection)?.displayName ?? connection);
 					}
 					case 'credentialsNotReady': return localize('models.connections.credentialsNotReady', 'Credentials not ready');
+					case 'disconnected': return localize('models.connections.disconnected', 'Signed out');
 					case 'configurationRequired': return localize('models.connections.configurationRequired', 'Setup required');
 					case undefined: return '';
 				}
@@ -499,7 +569,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		const provider = this.apiElements.find(element => providerId === undefined || element.providerId === providerId);
 		if (this.storageCanAuthorize) { this.storageFocus.fire('authorize'); }
 		else if (this.storageAvailable && provider) { provider.focus(); }
-		else if (providerId === undefined) { this.providerFocus.fire('add'); }
+		else if (providerId === undefined || providerId === customProvidersTab) { this.providerFocus.fire('add'); }
 		else { this.modelsWidget.focusSearch(); }
 	}
 
@@ -507,7 +577,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 
 function languageModelConnectionHelp(showConnectionStatus: boolean): string {
 	return [
-		localize('models.settings.help', 'The Model list card contains all models and their supported settings. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Use the subscription account controls to sign in or sign out. The API access card manages keys and custom endpoints. Use Settings search to find models by name or ID. API keys save when the field loses focus; clear the field to remove a key. Ash checks credential storage in the background. If credentials are stored in memory, they are lost when Ash exits. When available, use Authorize system keyring to restore persistent storage. New provider adds a card with provider name, Base URL, API key and API format. Delete provider removes its configuration and saved API key after confirmation. Test models tests the current table, fetching the endpoint list first when empty. Refresh models fetches the list again. Use Add model for a missing ID or to declare its context window. Edit context and delete manual declarations from the row actions. Each Enabled switch controls picker availability independently of test results. Test status: orange means it has not passed and green means it passed. Use Tab and Shift+Tab to move between fields and buttons.'),
+		localize('models.settings.help', 'The Model list card contains all models and their supported settings. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Use the controls in Subscriptions to sign in or sign out. The API keys section manages keys and custom endpoints. Use Settings search to find models by name or ID. API keys save when the field loses focus; clear the field to remove a key. Ash checks credential storage in the background. If credentials are stored in memory, they are lost when Ash exits. When available, use Authorize system keyring to restore persistent storage. New provider adds a card with provider name, Base URL, API key and API format. Delete provider removes its configuration and saved API key after confirmation. Test models tests the current table, fetching the endpoint list first when empty. Refresh models fetches the list again. Use Add model for a missing ID or to declare its context window. Edit context and delete manual declarations from the row actions. Each Enabled switch controls picker availability independently of test results. Test status: orange means it has not passed and green means it passed. Use Tab and Shift+Tab to move between fields and buttons.'),
 		...(showConnectionStatus ? [localize('models.connections.selectionHelp', 'Connection rows show the profile default or the credentials or setup needed to use the connection.')] : []),
 	].join('\n');
 }
@@ -524,7 +594,7 @@ function providerSecretField(
 	return {
 		kind: 'secret', id: 'key', label: provider.label ?? localize('models.keys.title', 'API key'),
 		ariaLabel: provider.label ?? localize('chat.providerKeys.inputTitle', 'API key for {0}', provider.name),
-		placeholder: localize('chat.providerKeys.inputPlaceholder', 'Paste an API key'),
+		placeholder: localize('chat.providerKeys.inputPlaceholder', 'Enter an API key'),
 		configured: provider.configured, enabled: provider.enabled, onEdit,
 		save: async value => {
 			await beforeSave?.();
@@ -584,6 +654,169 @@ class ApiProviderSettingsModel extends Disposable implements ManagementFormModel
 	}
 
 	public focus(): void { this.requestFocus.fire('key'); }
+}
+
+function modelProviderApiFormats(): readonly { readonly value: ModelProviderApiFormat; readonly label: string; }[] {
+	return [
+		{ value: 'responses', label: localize('models.provider.apiFormat.responses', 'responses') },
+		{ value: 'chatCompletions', label: localize('models.provider.apiFormat.chatCompletions', 'chat completion') },
+		{ value: 'anthropicMessages', label: localize('models.provider.apiFormat.messages', 'messages') },
+	];
+}
+
+function validateModelProvider(provider: Pick<CustomModelProvider, 'name' | 'baseUrl'>): void {
+	if (!provider.name || provider.name.length > 80 || /\p{Cc}/u.test(provider.name)) {
+		throw new Error(localize('models.provider.nameRequired', 'Enter a provider name of 1–80 characters.'));
+	}
+	validateModelProviderUrl(provider.baseUrl);
+}
+
+function validateModelProviderUrl(baseUrl: string): void {
+	let url: URL;
+	try { url = new URL(baseUrl); } catch { throw new Error(localize('models.provider.urlInvalid', 'Enter a valid HTTP or HTTPS base URL.')); }
+	if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) {
+		throw new Error(localize('models.provider.urlInvalid', 'Enter a valid HTTP or HTTPS base URL.'));
+	}
+}
+
+class NewModelProviderForm extends Disposable implements ManagementFormModel {
+	public readonly categoryId = MODELS_SETTINGS_SECTION;
+	public readonly title = localize('models.provider.new', 'New provider');
+	public readonly hideInnerTitle = true;
+	public readonly description = '';
+	public readonly help = localize('models.provider.newHelp', 'Enter the provider name and base URL, then choose the API format. Enter an API key if the provider requires one. Use Test connection to read the model list. Press Tab to reach the list and Space to select models. Save adds the selected models and opens the Custom tab.');
+	private readonly changed = this._register(new Emitter<void>());
+	public readonly onDidChange = this.changed.event;
+	private readonly providerId = `custom-${createUuid()}`;
+	private readonly order = Date.now();
+	private name = '';
+	private baseUrl = '';
+	private apiFormat: ModelProviderApiFormat = 'responses';
+	private apiKey = '';
+	private saving = false;
+	private saved = false;
+	private error = '';
+	private testing = false;
+	private connectionRevision = 0;
+	private testResult: { readonly text: string; readonly error: boolean; } | undefined;
+	private modelSelections = new Map<string, boolean>();
+
+	constructor(
+		private readonly saveProvider: (provider: CustomModelProvider, apiKey: string) => Promise<void>,
+		private readonly probeConnection: (draft: ModelProviderConnectionDraft) => Promise<ModelProviderConnectionTestResult>,
+	) { super(); }
+
+	public get hasChanges(): boolean { return !this.saved && (!!this.name || !!this.baseUrl || this.apiFormat !== 'responses' || !!this.apiKey); }
+	public get isSaving(): boolean { return this.saving; }
+	public get ariaBusy(): boolean { return this.saving || this.testing; }
+
+	public get fields(): readonly ManagementFormField[] {
+		const enabled = !this.saving;
+		const options = modelProviderApiFormats();
+		const keyLabel = localize('models.provider.newKey', 'API key (optional)');
+		return [{
+			id: 'name', kind: 'text', label: localize('models.provider.name', 'Provider name'), placeholder: '', value: this.name, enabled,
+			setValue: value => { this.name = value; this.changed.fire(); },
+		}, {
+			id: 'baseUrl', kind: 'text', label: localize('models.provider.baseUrl', 'Base URL'), placeholder: '', value: this.baseUrl, enabled,
+			setValue: value => { this.baseUrl = value; this.connectionChanged(); },
+		}, {
+			id: 'api-format', kind: 'select', label: localize('models.provider.apiFormat', 'API format'), value: this.apiFormat, enabled, options,
+			setValue: value => {
+				const format = options.find(option => option.value === value);
+				if (format) { this.apiFormat = format.value; this.connectionChanged(); }
+			},
+		}, {
+			id: 'key', kind: 'secret', draft: true, label: keyLabel, ariaLabel: keyLabel, enabled,
+			placeholder: localize('chat.providerKeys.inputPlaceholder', 'Enter an API key'),
+			onEdit: value => { this.apiKey = value; this.connectionChanged(); },
+		}, {
+			id: 'test', kind: 'action', presentation: 'inline', label: localize('models.provider.testConnection', 'Test connection'),
+			enabled: enabled && !this.testing && !!this.baseUrl.trim(), run: () => this.testConnection(),
+		}, {
+			id: 'test-result', kind: 'status',
+			text: this.testing ? localize('models.provider.testingConnection', 'Testing connection…') : this.testResult?.text ?? '',
+			error: this.testResult?.error ?? false,
+		}, {
+			id: 'model-selection', kind: 'checkboxList', label: localize('models.provider.modelsToAdd', 'Models to add'),
+			enabled: enabled && !this.testing,
+			options: [...this.modelSelections].map(([id, checked]) => ({ id, label: id, checked })),
+			setChecked: (id, checked) => {
+				if (!this.modelSelections.has(id)) return;
+				this.modelSelections.set(id, checked);
+				this.changed.fire();
+			},
+		}, { id: 'status', kind: 'status', text: this.error, error: !!this.error }];
+	}
+
+	private connectionChanged(): void {
+		this.connectionRevision++;
+		this.testResult = undefined;
+		this.modelSelections.clear();
+		this.changed.fire();
+	}
+
+	private async testConnection(): Promise<void> {
+		if (this.testing || this.saving) return;
+		const draft = { baseUrl: this.baseUrl.trim(), apiFormat: this.apiFormat, apiKey: this.apiKey.trim() };
+		try { validateModelProviderUrl(draft.baseUrl); } catch (error) {
+			this.testResult = { text: toErrorMessage(error), error: true };
+			this.changed.fire();
+			return;
+		}
+		const revision = this.connectionRevision;
+		this.testResult = undefined;
+		this.testing = true;
+		this.changed.fire();
+		let result: ModelProviderConnectionTestResult;
+		try {
+			result = await this.probeConnection(draft);
+		} catch {
+			result = { type: 'failed', message: localize('models.provider.connectionUnavailable', 'Check the Base URL and try again.') };
+		}
+		if (this.isDisposed) return;
+		this.testing = false;
+		if (revision === this.connectionRevision) {
+			if (result.type === 'passed') {
+				this.modelSelections = new Map(result.modelIds.map(id => [id, this.modelSelections.get(id) ?? false]));
+				this.testResult = {
+					text: this.modelSelections.size
+						? localize('models.provider.connectionPassed', 'Connection successful. Model list received.')
+						: localize('models.provider.connectionNoModels', 'Connection successful. The endpoint returned no models.'),
+					error: false,
+				};
+			} else {
+				this.modelSelections.clear();
+				this.testResult = { text: localize('models.provider.connectionFailed', 'Connection test failed. {0}', result.message), error: true };
+			}
+		}
+		this.changed.fire();
+	}
+
+	public async save(): Promise<boolean> {
+		if (this.saving || !this.hasChanges) return false;
+		this.saving = true;
+		this.error = '';
+		this.connectionRevision++;
+		this.changed.fire();
+		try {
+			const provider: CustomModelProvider = {
+				id: this.providerId, order: this.order, name: this.name.trim(), baseUrl: this.baseUrl.trim(), apiFormat: this.apiFormat,
+				models: [...this.modelSelections].flatMap(([id, checked]) => checked ? [{ id, contextWindow: DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW }] : []),
+			};
+			validateModelProvider(provider);
+			await this.saveProvider(provider, this.apiKey.trim());
+			this.apiKey = '';
+			this.saved = true;
+			return true;
+		} catch (error) {
+			this.error = toErrorMessage(error);
+			return false;
+		} finally {
+			this.saving = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
+	}
 }
 
 export class ProviderSettingsModel extends Disposable implements ManagementFormModel {
@@ -651,11 +884,7 @@ export class ProviderSettingsModel extends Disposable implements ManagementFormM
 			{
 				id: 'api-format', kind: 'select', label: localize('models.provider.apiFormat', 'API format'),
 				value: this.draft.apiFormat, enabled,
-				options: [
-					{ value: 'responses', label: localize('models.provider.apiFormat.responses', 'responses') },
-					{ value: 'chatCompletions', label: localize('models.provider.apiFormat.chatCompletions', 'chat completion') },
-					{ value: 'anthropicMessages', label: localize('models.provider.apiFormat.messages', 'messages') },
-				],
+				options: modelProviderApiFormats(),
 				setValue: value => {
 					this.draft.apiFormat = value as ModelProviderApiFormat;
 					this.viewModel.invalidateTests();
@@ -702,6 +931,7 @@ export class ProviderSettingsModel extends Disposable implements ManagementFormM
 	}
 
 	public focus(): void { this.requestFocus.fire('name'); }
+	public focusApiKey(): void { this.requestFocus.fire(this.storageAvailable ? 'key' : 'name'); }
 	public focusModel(id: string): void {
 		const model = this.viewModel.rows.find(row => row.id === id);
 		if (model) this.openEditor(model);
@@ -962,10 +1192,7 @@ class ProviderModelsViewModel extends Disposable {
 		const fingerprint = JSON.stringify(config);
 		const operation = this.writes.then(async () => {
 			if (fingerprint === this.saved) { return; }
-			if (!config.name || config.name.length > 80 || /\p{Cc}/u.test(config.name)) { throw new Error(localize('models.provider.nameRequired', 'Enter a provider name of 1–80 characters.')); }
-			let url: URL;
-			try { url = new URL(config.baseUrl); } catch { throw new Error(localize('models.provider.urlInvalid', 'Enter a valid HTTP or HTTPS base URL.')); }
-			if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) { throw new Error(localize('models.provider.urlInvalid', 'Enter a valid HTTP or HTTPS base URL.')); }
+			validateModelProvider(config);
 			await this.models.saveCustomModelProvider(config);
 			this.saved = fingerprint;
 			await this.models.refreshModels();
@@ -1054,7 +1281,7 @@ export const languageModelSettings: SettingsSectionContribution = {
 	host: 'workbench',
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
-	createModel: (instantiation, { container, host }) => instantiation.createInstance(LanguageModelSettings, { container, host }),
+	createModel: (instantiation, context) => instantiation.createInstance(LanguageModelSettings, context),
 };
 
 registerSettingsSection(languageModelSettings);

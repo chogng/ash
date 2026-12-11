@@ -42,21 +42,24 @@ pub(crate) fn anthropic_catalog_binding(
     diagnostics: Option<Arc<dyn ResponseDiagnosticSink>>,
     endpoint: ash_api::ApiEndpoint,
 ) -> Result<ModelCatalogBinding, crate::ModelProviderError> {
+    let (target, path) = anthropic_model_list_target(target, endpoint)?;
+    http_catalog_binding(config, target, client, diagnostics, path)
+}
+
+pub(crate) fn anthropic_model_list_target(
+    target: ash_client::ResolvedApiTarget,
+    endpoint: ash_api::ApiEndpoint,
+) -> Result<(ash_client::ResolvedApiTarget, &'static str), crate::ModelProviderError> {
     let target = target.with_headers(vec![ash_http_client::HttpHeader::new(
         "anthropic-version",
         "2023-06-01",
     )])?;
-    http_catalog_binding(
-        config,
-        target,
-        client,
-        diagnostics,
-        if endpoint == ash_api::ApiEndpoint::AnthropicMessagesAtBase {
-            "models"
-        } else {
-            "v1/models"
-        },
-    )
+    let path = if endpoint == ash_api::ApiEndpoint::AnthropicMessagesAtBase {
+        "models"
+    } else {
+        "v1/models"
+    };
+    Ok((target, path))
 }
 
 fn http_catalog_binding(

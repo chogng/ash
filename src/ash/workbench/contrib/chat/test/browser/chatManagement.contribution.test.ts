@@ -256,6 +256,39 @@ test('Settings search bypasses the preview even when every model matches and emp
 	assert.equal(root.querySelector('.ash-models-settings-empty')?.textContent, 'No models found.');
 });
 
+test('Provider tabs place the expansion button below the model card and retain focus on activation', async () => {
+	using resources = new DisposableStore();
+	const { services, root } = setup(resources, async () => longCatalog);
+	let searching = false;
+	const widget = createCatalogWidget(resources, services, { useProviderTabs: true, isSearching: () => searching });
+	root.append(widget.element);
+	widget.render();
+	await nextTurn();
+
+	const expand = root.querySelector<HTMLButtonElement>('.ash-models-settings-expand')!;
+	const card = widget.list.closest('.ash-settings-card')!;
+	const rowCount = () => widget.list.querySelectorAll('.ash-models-settings-model-row').length;
+	assert.equal(widget.activeProviderId, 'openai');
+	assert.equal(card.nextElementSibling, expand);
+	assert.equal(expand.getAttribute('aria-controls'), widget.list.id);
+	assert.equal(rowCount(), 5);
+	expand.focus();
+	expand.click();
+	assert.equal(rowCount(), 7);
+	assert.equal(expand.getAttribute('aria-expanded'), 'true');
+	assert.equal(document.activeElement, expand);
+	expand.click();
+	assert.equal(rowCount(), 5);
+	assert.equal(expand.getAttribute('aria-expanded'), 'false');
+	assert.equal(document.activeElement, expand);
+
+	searching = true;
+	widget.render();
+	assert.equal(rowCount(), 8);
+	assert.equal(expand.isConnected, false);
+	assert.equal(document.activeElement, widget.element);
+});
+
 test('A failed model visibility write restores the switch and reports the error inline', async () => {
 	using resources = new DisposableStore();
 	const { services, root, notifications, writes } = setup(resources);

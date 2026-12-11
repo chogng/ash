@@ -308,7 +308,7 @@
     "chat.draftChangedDuringHandoff": "打开 Agents 窗口时草稿发生了变化，请重试。",
     "chat.draftHandoffConflict": "Agents 窗口中的这个聊天已有未发送的草稿。",
     "chat.providerKeys.inputTitle": "{0} 的 API 密钥",
-    "chat.providerKeys.inputPlaceholder": "粘贴 API 密钥",
+    "chat.providerKeys.inputPlaceholder": "输入 API 密钥",
     "chat.providerKeys.refreshFailed": "API 密钥已保存，但无法刷新模型列表",
     "chat.recap.commandDescription": "生成这段对话的回顾",
     "chat.recap.needsConversation": "请先完成一轮对话，再使用 /recap。",

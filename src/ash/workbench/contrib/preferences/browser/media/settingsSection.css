@@ -393,8 +393,43 @@
 	color: var(--ash-error-foreground);
 }
 
+.ash-settings-checkbox-list {
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.ash-settings-checkbox-list > legend {
+	padding: 0;
+}
+
+.ash-settings-checkbox-list-options {
+	max-block-size: calc(6 * var(--ash-spacing-size280));
+	margin-block-start: var(--ash-spacing-size40);
+	padding-inline: var(--ash-spacing-size40);
+	overflow-y: auto;
+}
+
+.ash-settings-checkbox-list-options > .ash-checkbox {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	justify-content: start;
+	min-block-size: var(--ash-spacing-size280);
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-checkbox-list-options > .ash-checkbox + .ash-checkbox {
+	border-block-start: var(--ash-strokeThickness) solid
+		var(--ash-settings-itemSeparator);
+}
+
 .ash-dialog.ash-settings-form-dialog {
 	inline-size: 480px;
+}
+
+.ash-settings-form-dialog .ash-dialog-footer > .ash-settings-section-actions {
+	justify-content: flex-end;
 }
 
 .ash-settings-form-dialog .ash-settings-section {
@@ -419,7 +454,8 @@
 	gap: var(--ash-spacing-size120);
 }
 
-.ash-settings-section-heading > .ash-settings-card-title,
+:is(.ash-settings-section-heading, .ash-settings-section-branch-header)
+	> .ash-settings-card-title,
 .ash-settings-section-summary > .ash-settings-card-title {
 	margin: 0;
 	font-size: var(--ash-fontSize-heading3);
@@ -460,6 +496,7 @@
 .ash-settings-section .ash-button[hidden],
 .ash-settings-section .ash-switch[hidden],
 .ash-settings-section-actions[hidden],
+.ash-settings-action-row[hidden],
 .ash-settings-field-row[hidden],
 .ash-settings-section-list-title[hidden],
 .ash-settings-section-list[hidden] {
@@ -479,6 +516,7 @@
 .ash-settings-section-branch-header {
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	gap: var(--ash-spacing-size120);
 	min-inline-size: 0;
 }
@@ -529,4 +567,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--ash-spacing-size120);
+}
+
+.ash-settings-section-children > .ash-settings-card:empty {
+	display: none;
 }

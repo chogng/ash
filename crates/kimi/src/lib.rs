@@ -46,6 +46,7 @@ use zeroize::Zeroize;
 pub const KIMI_PROVIDER_ID: &str = "kimi-subscription";
 pub const KIMI_CODE_API_BASE_URL: &str = "https://api.kimi.com/coding/v1";
 pub use backend_client::kimi::Account;
+pub use backend_client::kimi::QuotaWindow;
 pub use backend_client::kimi::Usage;
 
 mod desktop;
@@ -181,6 +182,17 @@ impl KimiOAuth {
     pub fn install_login_service(&self, service: &Arc<LoginService>) -> Result<(), LoginError> {
         *self.login_service.lock().map_err(login_lock_error)? = Arc::downgrade(service);
         Ok(())
+    }
+
+    /// Keeps background account observation from renewing a standby OAuth credential.
+    pub fn account_metadata_refresher(
+        self: &Arc<Self>,
+        reused: Option<Arc<KimiDesktop>>,
+    ) -> Arc<dyn AccountMetadataRefresher> {
+        Arc::new(KimiAccountMetadataRefresher {
+            oauth: Arc::clone(self),
+            reused,
+        })
     }
 
     /// Resolves a fresh bearer target for one Kimi Coding API invocation.
@@ -713,7 +725,12 @@ impl InteractiveLoginDriver for KimiOAuth {
     }
 }
 
-impl AccountMetadataRefresher for KimiOAuth {
+struct KimiAccountMetadataRefresher {
+    oauth: Arc<KimiOAuth>,
+    reused: Option<Arc<KimiDesktop>>,
+}
+
+impl AccountMetadataRefresher for KimiAccountMetadataRefresher {
     fn provider_id(&self) -> &'static str {
         KIMI_PROVIDER_ID
     }
@@ -723,7 +740,12 @@ impl AccountMetadataRefresher for KimiOAuth {
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<(), LoginError> {
-        KimiOAuth::refresh_account(self, account_id, cancellation).map_err(login_driver_error)
+        if self.reused.as_ref().is_some_and(|source| source.is_ready()) {
+            return Ok(());
+        }
+        self.oauth
+            .refresh_account(account_id, cancellation)
+            .map_err(login_driver_error)
     }
 }
 

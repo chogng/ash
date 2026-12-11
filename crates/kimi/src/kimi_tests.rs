@@ -183,6 +183,84 @@ fn api_target_refreshes_expiring_credentials_and_rotates_the_stored_revision() {
 }
 
 #[test]
+fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() {
+    let client = Arc::new(ScriptedClient::new([
+        r#"{"user_id":"user-a","user_level_name":"Allegro"}"#,
+        r#"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"Bearer","expires_in":3600}"#,
+        r#"{"user_id":"user-a","user_level_name":"Allegro"}"#,
+    ]));
+    let secrets = Arc::new(MemorySecretStore::default());
+    let runtime = KimiOAuth::with_client(secrets.clone(), client.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop.toml");
+    let reused = Arc::new(KimiDesktop::at(path.clone(), secrets));
+    let mut credential = TokenCredential {
+        access_token: "old-access".into(),
+        refresh_token: "old-refresh".into(),
+        token_type: "Bearer".into(),
+        scope: "coding".into(),
+        expires_at: Some(now_epoch_seconds() + 3600),
+        device_id: "device-id".into(),
+        credential_revision: 1,
+    };
+    runtime.store_credential(&credential).unwrap();
+    let login = Arc::new(
+        LoginService::new(runtime.clone())
+            .unwrap()
+            .with_account_metadata_refreshers([
+                runtime.account_metadata_refresher(Some(reused.clone()))
+            ])
+            .unwrap(),
+    );
+    runtime.install_login_service(&login).unwrap();
+    let account = runtime.read_account().unwrap().unwrap().account;
+    let cancellation = CancellationSource::new();
+    let observe = || {
+        login
+            .refresh_account_metadata(KIMI_PROVIDER_ID, &account.account_id, &cancellation.token())
+            .unwrap();
+    };
+    observe();
+
+    std::fs::write(
+        path,
+        "[providers.daimon-kimi-code]\ntype = \"kimi\"\nbase_url = \"https://agent-gw.kimi.com/coding/v1\"\napi_key = \"desktop-key\"\n",
+    )
+    .unwrap();
+    credential.expires_at = Some(1);
+    runtime.store_credential(&credential).unwrap();
+    observe();
+    assert_eq!(client.requests.lock().unwrap().len(), 1);
+    assert_eq!(
+        runtime
+            .load_credential()
+            .unwrap()
+            .unwrap()
+            .credential_revision,
+        1
+    );
+
+    // A request that needs the fallback can still renew it with reuse enabled.
+    runtime.api_target().unwrap();
+    assert_eq!(
+        runtime
+            .load_credential()
+            .unwrap()
+            .unwrap()
+            .credential_revision,
+        2
+    );
+
+    reused.set_reuse_enabled(false).unwrap();
+    observe();
+    let requests = client.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].url().ends_with("/me"));
+    assert_eq!(requests[1].url(), TOKEN_URL);
+    assert!(requests[2].url().ends_with("/me"));
+}
+
+#[test]
 fn logout_removes_only_the_local_kimi_oauth_envelope() {
     let client = Arc::new(ScriptedClient::new([]));
     let secrets = Arc::new(MemorySecretStore::default());

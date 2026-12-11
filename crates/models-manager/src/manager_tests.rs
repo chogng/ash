@@ -14,6 +14,7 @@ use crate::DiscoveredCatalog;
 use crate::DiscoveredModel;
 use crate::DiscoveryCoverage;
 use crate::ModelCapabilitiesPatch;
+use crate::ModelCatalogEntry;
 use crate::ModelCatalogSource;
 use crate::ModelMetadataPatch;
 use crate::ModelRequirements;
@@ -572,9 +573,20 @@ fn automatic_selection_preserves_order_and_requires_tools_media_and_budget() {
             .entry()
             .clone()
     };
-    let select = |candidates, modalities: &[ModelInputModality]| {
-        crate::select_automatic_model(candidates, 1000, modalities)
+    let select = |candidates: Vec<(ModelCatalogEntry, u32)>, modalities: &[ModelInputModality]| {
+        crate::select_automatic_model(
+            candidates
+                .into_iter()
+                .map(|(entry, usable)| (entry.model().clone(), entry, usable)),
+            1000,
+            modalities,
+        )
     };
+    let configured = model_ref("configured", "image");
+    assert_eq!(
+        crate::select_automatic_model([(configured.clone(), entry("image"), 2000)], 1000, &[]),
+        Some(configured)
+    );
     assert_eq!(
         select(vec![(entry("text"), 1000), (entry("image"), 2000)], &[]),
         Some(model_ref("strict", "text"))

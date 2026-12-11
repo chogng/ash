@@ -3,7 +3,8 @@ import { test } from 'mocha';
 import type { AppServerProtocolClient } from '../../../agentHost/browser/appServerProtocolClient.js';
 import type {
 	ConfigUpdateParams,
-	ModelPreferencesUpdateParams
+	ModelPreferencesUpdateParams,
+	ProviderProbeParams
 } from '../../../../../../.build/protocol/typescript/index.js';
 import { createAppServerAgentModelsService } from '../../browser/appServerAgentModels.js';
 import { SecretStorageError } from '../../../secrets/common/secrets.js';
@@ -31,6 +32,32 @@ test('Credential operations preserve storage failures as domain errors and trans
 	} finally {
 		setNlsMessages('en', {});
 	}
+});
+
+test('Draft connection tests send the selected protocol and ephemeral key without configuring a provider', async () => {
+	const probes: ProviderProbeParams[] = [];
+	const failure = { type: 'failed', message: 'Authentication failed' } as const;
+	const api = createAppServerAgentModelsService({
+		async request(definition: { method: string; }, params: ProviderProbeParams): Promise<unknown> {
+			assert.equal(definition.method, 'provider/probe');
+			probes.push(params);
+			return params.apiKey ? { type: 'models', models: ['fixture-model'] } : failure;
+		},
+	} as unknown as AppServerProtocolClient);
+	const baseUrl = 'https://example.invalid/v1';
+	assert.deepEqual(await api.testProviderConnection({ baseUrl, apiFormat: 'anthropicMessages', apiKey: 'draft-key' }), {
+		type: 'passed', modelIds: ['fixture-model'],
+	});
+	assert.deepEqual(await api.testProviderConnection({ baseUrl, apiFormat: 'responses', apiKey: '' }), failure);
+	const [authenticated, anonymous] = probes;
+	assert.equal(authenticated.config.baseUrl, baseUrl);
+	assert.equal(authenticated.config.custom?.protocol, 'anthropicMessages');
+	assert.equal(authenticated.apiKey, 'draft-key');
+	assert.equal(authenticated.model, null);
+	assert.equal(anonymous.config.custom?.protocol, 'responses');
+	assert.equal(anonymous.apiKey, null);
+	assert.match(authenticated.config.connection, /^custom-/u);
+	assert.notEqual(authenticated.config.connection, anonymous.config.connection);
 });
 
 test('Model preferences send a targeted update with the current revision', async () => {

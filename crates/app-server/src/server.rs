@@ -4448,6 +4448,12 @@ impl AppServer {
                 .provider_processor()
                 .provider_probe(std::mem::take(&mut request.params)),
             Some(ClientMethod::ProviderList) => self.provider_processor().provider_list(),
+            Some(ClientMethod::ProviderSubscriptionQuotaRead) => self
+                .provider_processor()
+                .provider_subscription_quota_read(&request.params, cancellation),
+            Some(ClientMethod::ProviderSubscriptionReuseSet) => self
+                .provider_processor()
+                .provider_subscription_reuse_set(&request.params),
             Some(ClientMethod::SecretsStatus) => {
                 self.secret_processor.secrets_status(&request.params)
             }

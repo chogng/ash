@@ -419,7 +419,7 @@ fn acceleration_options(
 ) -> Vec<ash_protocol::ModelAccelerationOption> {
     if model.capabilities.fast_mode == ash_protocol::CapabilitySupport::Unsupported
         || connection.as_str() == "xai-subscription"
-        || (provider.as_str() == "kimi"
+        || (matches!(provider.as_str(), "kimi" | "kimi-desktop")
             && model.id.as_str() == "kimi-k2.7-code"
             && connection.as_str() != "kimi-subscription")
     {

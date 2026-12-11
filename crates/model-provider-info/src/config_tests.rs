@@ -798,7 +798,14 @@ fn switching_connections_preserves_the_model_catalog() {
                 connection.transport.model_catalog_policy,
                 ModelCatalogPolicy::AllowUnlisted
             );
-            assert!(connection.transport.models.is_empty());
+            if connection.runtime == ModelConnectionRuntime::KimiDesktop {
+                assert_eq!(
+                    connection.transport.models,
+                    crate::model_catalog::static_models("kimi")
+                );
+            } else {
+                assert!(connection.transport.models.is_empty());
+            }
         }
         let mut config = ModelProviderConfig::for_connection(connection.id.clone());
         if connection.transport.endpoint == EndpointPolicy::ConfiguredOnly {

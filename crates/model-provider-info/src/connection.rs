@@ -155,11 +155,13 @@ fn declare(
     transport.id = provider.clone();
     // A remote listing is observation, not permission to select an Ash built-in model.
     transport.model_catalog_policy = crate::ModelCatalogPolicy::AllowUnlisted;
-    if !matches!(
-        runtime,
-        ModelConnectionRuntime::KimiDesktop | ModelConnectionRuntime::KimiCli
-    ) {
-        crate::model_catalog::attach_static_models(std::slice::from_mut(&mut transport));
+    match runtime {
+        // Share metadata for matching IDs. The Desktop gateway still owns membership.
+        ModelConnectionRuntime::KimiDesktop => {
+            transport.models = crate::model_catalog::static_models("kimi");
+        }
+        ModelConnectionRuntime::KimiCli => {}
+        _ => crate::model_catalog::attach_static_models(std::slice::from_mut(&mut transport)),
     }
     ModelConnectionDefinition {
         id,

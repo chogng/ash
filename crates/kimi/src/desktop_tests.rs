@@ -1,4 +1,9 @@
 use super::*;
+use ash_async_utils::CancellationSource;
+use ash_client::ClientError;
+use ash_client::ClientRequest;
+use ash_client::ClientResponse;
+use ash_secrets::MemorySecretStore;
 
 fn config(key: &str, base_url: &str) -> String {
     format!(
@@ -16,7 +21,7 @@ fn desktop_connection_reads_current_key_without_copying_or_rewriting_it() {
     let path = directory.path().join("config.toml");
     let initial = config("first-key", DESKTOP_GATEWAY);
     fs::write(&path, &initial).unwrap();
-    let desktop = KimiDesktop::at(path.clone());
+    let desktop = KimiDesktop::at(path.clone(), Arc::new(MemorySecretStore::default()));
 
     assert!(desktop.is_ready());
     let first = desktop.api_target().unwrap();
@@ -42,7 +47,7 @@ fn desktop_connection_reads_current_key_without_copying_or_rewriting_it() {
 fn desktop_connection_rejects_other_endpoints_and_missing_credentials() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.toml");
-    let desktop = KimiDesktop::at(path.clone());
+    let desktop = KimiDesktop::at(path.clone(), Arc::new(MemorySecretStore::default()));
     assert!(!desktop.is_ready());
 
     fs::write(&path, config("key", "https://example.test/coding/v1")).unwrap();
@@ -51,4 +56,70 @@ fn desktop_connection_rejects_other_endpoints_and_missing_credentials() {
 
     fs::write(&path, config("", DESKTOP_GATEWAY)).unwrap();
     assert!(!desktop.is_ready());
+}
+
+#[test]
+fn desktop_quota_is_bound_to_the_gateway_and_the_current_credential() {
+    struct Gateway {
+        rotate: Option<PathBuf>,
+    }
+
+    impl OperationClient for Gateway {
+        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
+            assert_eq!(request.url(), format!("{DESKTOP_GATEWAY}/usages"));
+            assert_eq!(request.method(), ash_http_client::HttpMethod::Get);
+            assert!(request.headers().iter().any(|header| {
+                header.name() == "Authorization" && header.value() == "Bearer first-key"
+            }));
+            if let Some(path) = &self.rotate {
+                fs::write(path, config("second-key", DESKTOP_GATEWAY)).unwrap();
+            }
+            Ok(ClientResponse::new(
+                200,
+                Vec::new(),
+                br#"{"totalQuota":{"limit":"400","used":"100"}}"#.to_vec(),
+            ))
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let initial = config("first-key", DESKTOP_GATEWAY);
+    fs::write(&path, &initial).unwrap();
+    let desktop = KimiDesktop::at(path.clone(), Arc::new(MemorySecretStore::default()));
+    let cancellation = CancellationSource::new().token();
+    let quota = desktop
+        .read_usage(&Gateway { rotate: None }, &cancellation)
+        .unwrap()
+        .unwrap();
+    assert_eq!(quota.used_ratio, 0.25);
+    assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+
+    let gateway = Gateway { rotate: Some(path) };
+    assert_eq!(
+        desktop
+            .read_usage(&gateway, &cancellation)
+            .unwrap_err()
+            .kind(),
+        KimiErrorKind::AccountChanged
+    );
+}
+
+#[test]
+fn sign_out_only_stops_ash_reuse_and_survives_reopening_the_profile() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let original = config("first-key", DESKTOP_GATEWAY);
+    fs::write(&path, &original).unwrap();
+    let secrets = Arc::new(MemorySecretStore::default());
+    let desktop = KimiDesktop::at(path.clone(), secrets.clone());
+    desktop.set_reuse_enabled(false).unwrap();
+    let reopened = KimiDesktop::at(path.clone(), secrets);
+    assert!(reopened.can_reconnect());
+    assert!(reopened.api_target().is_err());
+    assert!(reopened.catalog_identity().is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    reopened.set_reuse_enabled(true).unwrap();
+    assert!(desktop.is_ready());
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
 }

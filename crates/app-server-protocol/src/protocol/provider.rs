@@ -1,5 +1,6 @@
 use crate::JsonSchema;
 use crate::TS;
+use crate::protocol::account::AccountRateLimitDto;
 use crate::protocol::model::ModelCatalogEntry;
 use serde::Deserialize;
 use serde::Serialize;
@@ -40,6 +41,7 @@ pub enum ProviderConnectionSelectionDto {
     LowerPriority { selected_connection: String },
     CredentialsNotReady,
     ConfigurationRequired,
+    Disconnected,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -53,6 +55,25 @@ pub struct ProviderListResult {
         optional
     )]
     pub connection_selection: BTreeMap<String, ProviderConnectionSelectionDto>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSubscriptionQuotaReadParams {
+    pub connection: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSubscriptionQuotaReadResult {
+    pub limits: Vec<AccountRateLimitDto>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSubscriptionReuse {
+    pub connection: String,
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

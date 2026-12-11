@@ -4,11 +4,11 @@ import { Emitter, type Event } from '../../../../base/common/event.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { IAgentModelsService, type CustomModelProvider, type ModelProviderTestResult } from '../../../../platform/models/common/agentModels.js';
+import { IAgentModelsService, type CustomModelProvider, type ModelProviderConnectionDraft, type ModelProviderConnectionTestResult, type ModelProviderTestResult } from '../../../../platform/models/common/agentModels.js';
 import type { ModelPreferencesUpdate } from '../../../../platform/models/common/agentModels.js';
 import type { ApprovalReviewModelSelection } from '../../../../platform/models/common/agentModels.js';
 import { IAppServerApi } from '../../../../platform/agentHost/common/appServerApi.js';
-import { IAccountService, type AccountState } from '../../../../platform/accounts/common/accountService.js';
+import { IAccountService, type AccountState, type SubscriptionQuotaLimit } from '../../../../platform/accounts/common/accountService.js';
 import { ILanguageModelsConfigurationService } from './languageModelsConfiguration.js';
 import type { ModelRef, ModelProviderCredentialStatus } from '../../../services/chat/common/chatService.js';
 import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
@@ -28,8 +28,11 @@ export interface ILanguageModelsService {
 	listModelCatalog(): Promise<readonly ModelCatalogEntry[]>;
 	listCustomModelProviders(): Promise<readonly CustomModelProvider[]>;
 	saveCustomModelProvider(provider: CustomModelProvider): Promise<void>;
+	testProviderConnection(draft: ModelProviderConnectionDraft): Promise<ModelProviderConnectionTestResult>;
 	testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult>;
 	listModelProviders(): Promise<readonly ModelProviderCredentialStatus[]>;
+	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]>;
+	setProviderSubscriptionReuse(connection: string, enabled: boolean): Promise<void>;
 	setModelProviderApiKey(connection: string, apiKey: string): Promise<void>;
 	removeModelProviderApiKey(connection: string): Promise<void>;
 	listAdvisorModels(): Promise<readonly ModelCatalogEntry[]>;
@@ -213,6 +216,10 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		await this.refreshModels();
 	}
 
+	public testProviderConnection(draft: ModelProviderConnectionDraft): Promise<ModelProviderConnectionTestResult> {
+		return this.modelApi.testProviderConnection(draft);
+	}
+
 	public async testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult> {
 		return this.modelApi.testProviderModel(provider, model);
 	}
@@ -220,6 +227,12 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 	public async listModelProviders(): Promise<readonly ModelProviderCredentialStatus[]> {
 		const result = await this.modelApi.listProviders();
 		return modelProviderStatuses(result, this.catalogStatuses);
+	}
+	public readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]> {
+		return this.modelApi.readProviderSubscriptionQuota(connection, signal);
+	}
+	public setProviderSubscriptionReuse(connection: string, enabled: boolean): Promise<void> {
+		return this.modelApi.setProviderSubscriptionReuse(connection, enabled);
 	}
 
 	public async setModelProviderApiKey(connection: string, apiKey: string): Promise<void> {

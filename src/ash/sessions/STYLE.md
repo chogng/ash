@@ -144,7 +144,7 @@ Session 是工作上下文，Chat 是其中的一段对话。侧栏选择 Sessio
 
 - 按项目排列时使用 Pinned、Projects、Recents，平铺时使用 Pinned、Recents。列表操作栏放在 Projects 或平铺时的 Recents 标题右侧。带操作栏的组为空时保留标题并省略展开箭头。
 - 展开箭头紧跟标题，整行可点击。顶层分组标题内边距上下 4px、左右 8px，文字距箭头 8px。带工具栏时标题和工具栏间隔 4px，标题控件尾侧内边距为 0。Chat 标题距首项及相邻条目间隔均为 2px，组间 8px。
-- 侧栏、选择器与菜单中的项目图标按模式选择。Chat 用 `projects`，展开用 `projects-filled`。Code 用 `folder`，项目与小组展开用 `folder-opened`。自定义图标优先。Code 的会话标题前显示图标。
+- 侧栏、选择器与菜单中的项目图标按模式选择。Chat 用 `projects`，展开用 `projects-filled`。Code 用 `folder`，项目与小组展开用 `folder-opened`。自定义图标优先。Code 项目内的会话隐藏行首图标，项目外保留。
 - Chat、Work 和 Code 复用行首状态与换图标控件，各自拥有行布局。换图标通过行首 ActionBar 打开共享选择器。运行状态可暂占图标槽，结束后恢复图标。
 - Chat、Projects 与 Code 的项目树隐藏缩进引导线。Chat 和 Projects 的项目行与子对话行共用图标列及文字起点。项目文件和 Code 项目下的会话缩进 24px。
 - 组标题和条目静置透明。浅色与深色主题的悬停底色由选中底色以 50% 与透明混合，高对比度用 `list.hoverBackground`。悬停或菜单打开时保留已有选中底色。Code 由共享树行绘制整行反馈。后台更新保留选择与滚动位置，不重排正在操作的条目。

@@ -401,7 +401,7 @@ fn supergrok_error(error: supergrok::SuperGrokError) -> RpcError {
     )
 }
 
-fn kimi_error(error: ash_kimi::KimiError) -> RpcError {
+pub(super) fn kimi_error(error: ash_kimi::KimiError) -> RpcError {
     use ash_kimi::KimiErrorKind;
     let name = match error.kind() {
         KimiErrorKind::Cancelled => AppServerErrorName::RequestCancelled,
@@ -500,25 +500,7 @@ fn kimi_usage(
     ]
     .into_iter()
     .filter_map(|(id, name, seconds, window)| {
-        window.map(|window| {
-            let used_percent = (window.used_ratio * 100.0).ceil() as u32;
-            let resets_at = window
-                .reset_time
-                .and_then(|time| u64::try_from(time.timestamp()).ok());
-            AccountRateLimitDto {
-                id: id.into(),
-                name: Some(name.into()),
-                model: None,
-                allowed: None,
-                limit_reached: Some(window.used_ratio >= 1.0),
-                primary: Some(AccountRateLimitWindowDto {
-                    used_percent,
-                    window_seconds: seconds,
-                    resets_at,
-                }),
-                secondary: None,
-            }
-        })
+        window.map(|window| kimi_limit(id, Some(name), seconds, window))
     })
     .collect();
     AccountRateLimitsReadResult {
@@ -530,6 +512,29 @@ fn kimi_usage(
         limits,
         credits: None,
         xai: None,
+    }
+}
+
+pub(super) fn kimi_limit(
+    id: &str,
+    name: Option<&str>,
+    window_seconds: u32,
+    window: ash_kimi::QuotaWindow,
+) -> AccountRateLimitDto {
+    AccountRateLimitDto {
+        id: id.into(),
+        name: name.map(str::to_owned),
+        model: None,
+        allowed: None,
+        limit_reached: Some(window.used_ratio >= 1.0),
+        primary: Some(AccountRateLimitWindowDto {
+            used_percent: (window.used_ratio * 100.0).ceil() as u32,
+            window_seconds,
+            resets_at: window
+                .reset_time
+                .and_then(|time| u64::try_from(time.timestamp()).ok()),
+        }),
+        secondary: None,
     }
 }
 

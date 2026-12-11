@@ -20,6 +20,7 @@ import { Emitter, type Event } from '../../../../base/common/event.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import {
 	defaultButtonStyles,
+	defaultCheckboxStyles,
 	defaultCountBadgeStyles,
 	defaultInputBoxStyles,
 	defaultProgressBarStyles,
@@ -39,7 +40,7 @@ import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
+import { Checkbox, Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -912,7 +913,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly openResource: SettingsSectionPlacement['openResource'];
 	private readonly records = this._register(new DisposableMap<string, ManagementRecord>());
 	private orderedRecords: readonly ManagementRecord[] = [];
-	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox<boolean> | ProgressBar | SelectBox | Switch | SettingsSectionList | SettingsSecretInput | SettingsSectionTable | TabList<string> | HTMLElement>();
+	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox<boolean> | ProgressBar | SelectBox | Switch | SettingsSectionList | SettingsSecretInput | SettingsSectionTable | SettingsCheckboxList | TabList<string> | HTMLElement>();
 	private readonly groups = new Map<string, HTMLElement>();
 	private readonly groupActions = new Map<string, HTMLElement>();
 	private readonly activeActions = new Map<string, readonly string[]>();
@@ -1240,6 +1241,11 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				case 'progress': return field.hidden ? '' : field.label;
 				case 'report': return [field.label, ...reportText(field.blocks)].filter(Boolean).join('\n');
 				case 'list': return [field.label, ...field.rows.map(row => [row.group?.label, row.label].filter(Boolean).join(' · '))].join('\n');
+				case 'checkboxList': return field.options.length ? [field.label, ...field.options.map(option =>
+					option.checked
+						? localize({ bundle: 'ash.settings', key: 'section.checkboxSelected' }, '{0} · Selected', option.label)
+						: localize({ bundle: 'ash.settings', key: 'section.checkboxUnselected' }, '{0} · Unselected', option.label)
+				)].join('\n') : '';
 				case 'details': return [field.label, ...field.lines].join('\n');
 				case 'breakdown': return [field.label, field.total, ...field.entries.map(entry => this.breakdownValue(entry))].filter(Boolean).join('\n');
 				case 'action': return field.hidden ? '' : [field.label, field.description, field.actionLabel].filter(Boolean).join(': ');
@@ -1349,7 +1355,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				const parent = headingToggle || (field.parent && this.groups.get(field.parent)) || this.fieldsDomNode;
 				let container = parent;
 				let copy = container;
-				if (settingAction || field.kind === 'secret' || standalone && (field.kind === 'boolean' && !headingToggle || field.kind === 'text' || field.kind === 'select' || field.kind === 'menu')) {
+				if (settingAction || field.kind === 'secret' && !field.draft || standalone && (field.kind === 'boolean' && !headingToggle || field.kind === 'text' || field.kind === 'select' || field.kind === 'menu')) {
 					container = h(this.domNode.ownerDocument, 'div');
 					container.className = generalRow ? 'ash-configuration-setting' : 'ash-settings-field-row';
 					if (settingAction) container.classList.add('ash-settings-action-row');
@@ -1360,10 +1366,11 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					parent.append(container);
 					if (this.projectSettings && field.settingId || projectsField) this.settingRows.set(field.id, container);
 					if (generalRow || field.description) container.setAttribute('role', 'group');
-					if (field.description) {
+					if (field.description || settingAction) {
 						const description = h(this.domNode.ownerDocument, generalRow ? 'span' : 'p');
 						description.className = generalRow ? 'ash-configuration-setting-description' : 'ash-settings-field-description';
-						description.textContent = field.description;
+						description.textContent = field.description ?? '';
+						description.hidden = !field.description;
 						description.id = `settingsFieldDescription-${generateUuid()}`;
 						copy.append(description);
 						this.descriptions.set(field.id, description);
@@ -1392,9 +1399,12 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					parent.append(control);
 				} else if (field.kind === 'table') {
 					control = this._register(new SettingsSectionTable(parent, field));
+				} else if (field.kind === 'checkboxList') {
+					control = this._register(new SettingsCheckboxList(parent, field));
 				} else if (field.kind === 'secret') {
-					const label = h(copy.ownerDocument, 'span', {}, field.label);
-					copy.prepend(label);
+					const label = h(copy.ownerDocument, field.draft ? 'label' : 'span', {}, field.label);
+					if (field.draft) copy.append(label);
+					else copy.prepend(label);
 					control = this._register(new SettingsSecretInput(container, field, label));
 				} else if (field.kind === 'progress') {
 					control = this._register(new ProgressBar(parent, defaultProgressBarStyles));
@@ -1585,6 +1595,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			else if (field.kind === 'group' && isHTMLElement(control)) control.hidden = field.hidden ?? false;
 			else if (field.kind === 'secret' && control instanceof SettingsSecretInput) control.update(field);
 			else if (field.kind === 'table' && control instanceof SettingsSectionTable) control.update(field);
+			else if (field.kind === 'checkboxList' && control instanceof SettingsCheckboxList) control.update(field);
 			else if (field.kind === 'progress' && control instanceof ProgressBar && !structuralEquals(field, previous)) {
 				control.element.setAttribute('aria-label', field.label);
 				control.element.hidden = field.hidden ?? false;
@@ -1659,12 +1670,16 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					if (field.ariaDescription) control.element.setAttribute('aria-description', field.ariaDescription);
 					else control.element.removeAttribute('aria-description');
 				}
+				const row = control.element.closest<HTMLElement>('.ash-settings-action-row');
 				if (this.model.ariaBusy !== undefined && control.hasFocus() && (!field.enabled || field.hidden)) this.pendingFocus = control.element;
 				control.enabled = field.enabled;
-				(this.settingRows.get(field.id) ?? control.element.closest<HTMLElement>('.ash-settings-action-row') ?? control.element).hidden = field.hidden ?? false;
+				(this.settingRows.get(field.id) ?? row ?? control.element).hidden = field.hidden ?? false;
 			}
 			const description = this.descriptions.get(field.id);
-			if (description) description.textContent = field.description ?? '';
+			if (description) {
+				if (field.kind === 'action' && field.presentation === 'setting') description.hidden = !field.description;
+				if (description.textContent !== (field.description ?? '')) description.textContent = field.description ?? '';
+			}
 		}
 		if (this.helpButton) {
 			this.helpButton.label = this.model.helpButtonLabel!;
@@ -1821,19 +1836,27 @@ class SettingsSecretInput extends Disposable {
 
 	constructor(container: HTMLElement, private field: SecretField, private readonly label: HTMLElement) {
 		super();
-		this.configured = field.configured;
+		this.configured = !field.draft && field.configured;
 		this.input = this._register(new InputBox(container, {
 			inputBoxStyles: defaultInputBoxStyles,
 			type: 'password', presentation: 'field', placeholder: field.placeholder, ariaLabel: field.ariaLabel,
 		}));
+		if (field.draft) {
+			this.input.inputElement.id = `settingsField-${generateUuid()}`;
+			label.setAttribute('for', this.input.inputElement.id);
+		}
 		this.input.value = this.configured ? SettingsSecretInput.mask : '';
 		this._register(addDisposableListener(this.input.inputElement, 'input', () => {
+			if (this.field.draft) {
+				this.field.onEdit(this.input.value);
+				return;
+			}
 			this.dirty = true;
 			this.field.onEdit?.();
 		}));
 		this._register(this.input.onDidBlur(() => { void this.commit().catch(() => { }); }));
 		this._register(this.input.onKeyDown(event => {
-			if (event.key !== 'Enter' || event.isComposing) return;
+			if (this.field.draft || event.key !== 'Enter' || event.isComposing) return;
 			event.preventDefault();
 			this.input.inputElement.blur();
 		}));
@@ -1842,18 +1865,19 @@ class SettingsSecretInput extends Disposable {
 	public focus(): void { this.input.focus(); }
 
 	public update(field: SecretField): void {
-		if (field.configured !== this.field.configured && !this.dirty && !this.saving) this.configured = field.configured;
+		const previous = this.field;
+		if (!field.draft && !previous.draft && field.configured !== previous.configured && !this.dirty && !this.saving) this.configured = field.configured;
 		if (field.label !== this.field.label) this.label.textContent = field.label;
 		if (field.ariaLabel !== this.field.ariaLabel) this.input.inputElement.setAttribute('aria-label', field.ariaLabel);
 		this.field = field;
-		if (!this.dirty && !this.saving && !this.input.hasFocus()) this.input.value = this.configured ? SettingsSecretInput.mask : '';
+		if (!field.draft && !this.dirty && !this.saving && !this.input.hasFocus()) this.input.value = this.configured ? SettingsSecretInput.mask : '';
 		this.input.enabled = field.enabled && !this.saving;
 	}
 
 	public commit(): Promise<void> {
 		if (this.saving) return this.saving;
-		if (!this.dirty) return Promise.resolve();
 		const field = this.field;
+		if (field.draft || !this.dirty) return Promise.resolve();
 		const key = this.input.value.trim();
 		const operation = Promise.resolve().then(async () => {
 			this.input.enabled = false;
@@ -1878,6 +1902,48 @@ class SettingsSecretInput extends Disposable {
 		});
 		this.saving = operation;
 		return operation;
+	}
+}
+
+type CheckboxListField = Extract<ManagementFormField, { kind: 'checkboxList'; }>;
+
+class SettingsCheckboxList extends Disposable {
+	private readonly element: HTMLFieldSetElement;
+	private readonly legend: HTMLLegendElement;
+	private readonly options: HTMLElement;
+	private readonly checkboxes = this._register(new DisposableMap<string, Checkbox & { readonly label: HTMLElement; }>());
+
+	constructor(container: HTMLElement, private field: CheckboxListField) {
+		super();
+		const document = container.ownerDocument;
+		this.legend = h(document, 'legend', {}, field.label);
+		this.options = h(document, 'div', { className: 'ash-settings-checkbox-list-options' });
+		this.element = h(document, 'fieldset', { className: 'ash-settings-checkbox-list' }, this.legend, this.options);
+		container.append(this.element);
+		this._register(toDisposable(() => this.element.remove()));
+	}
+
+	public update(field: CheckboxListField): void {
+		this.field = field;
+		this.element.hidden = field.options.length === 0;
+		if (this.legend.textContent !== field.label) this.legend.textContent = field.label;
+		const ids = new Set(field.options.map(option => option.id));
+		for (const id of this.checkboxes.keys()) if (!ids.has(id)) this.checkboxes.deleteAndDispose(id);
+		const options = field.options.map(option => {
+			let checkbox = this.checkboxes.get(option.id);
+			if (!checkbox) {
+				const label = h(this.options.ownerDocument, 'span', {}, option.label);
+				checkbox = Object.assign(new Checkbox(this.options, {
+					...defaultCheckboxStyles, content: label, onChange: checked => this.field.setChecked(option.id, checked),
+				}), { label });
+				this.checkboxes.set(option.id, checkbox);
+			}
+			if (checkbox.label.textContent !== option.label) checkbox.label.textContent = option.label;
+			checkbox.checked = option.checked;
+			checkbox.enabled = field.enabled;
+			return checkbox.element;
+		});
+		reconcileSettingsChildren(this.options, options);
 	}
 }
 

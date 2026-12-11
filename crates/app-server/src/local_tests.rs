@@ -6311,7 +6311,10 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
         )
         .with_catalog_cache(profile.path().join("models"));
         let runtime = Arc::new(if connection_name == "kimi-desktop" {
-            runtime.with_kimi_desktop(Arc::new(ash_kimi::KimiDesktop::at(path.clone())))
+            runtime.with_kimi_desktop(Arc::new(ash_kimi::KimiDesktop::at(
+                path.clone(),
+                Arc::new(MemorySecretStore::default()),
+            )))
         } else {
             runtime.with_kimi_cli(Arc::new(ash_kimi::KimiCli::at(home)))
         });
@@ -6375,6 +6378,203 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
         assert!(!cache.contains("credential-a"));
         assert!(!cache.contains("credential-b"));
     }
+}
+
+#[test]
+fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
+    use ash_protocol::ModelConnectionId;
+    use ash_secrets::SecretKey;
+    use ash_secrets::SecretValue;
+
+    const MODEL: &str = "kimi-k2.7-code";
+    const DESKTOP_URL: &str = "https://agent-gw.kimi.com/coding/v1/chat/completions";
+    const OAUTH_URL: &str = "https://api.kimi.com/coding/v1/chat/completions";
+
+    struct Endpoint {
+        desktop_models: Mutex<Vec<&'static str>>,
+        invocations: Mutex<Vec<(String, String, String)>>,
+    }
+    impl OperationClient for Endpoint {
+        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
+            assert_eq!(request.url(), "https://agent-gw.kimi.com/coding/v1/models");
+            let data: Vec<_> = self
+                .desktop_models
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|id| serde_json::json!({"id": id}))
+                .collect();
+            Ok(ClientResponse::new(
+                200,
+                vec![],
+                serde_json::to_vec(&serde_json::json!({"data": data})).unwrap(),
+            ))
+        }
+
+        fn execute_streaming(
+            &self,
+            request: &ClientRequest,
+            sink: &mut dyn ash_client::OperationStreamSink,
+        ) -> Result<ClientResponse, ClientError> {
+            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
+            let authorization = request
+                .headers()
+                .iter()
+                .find(|header| header.name().eq_ignore_ascii_case("authorization"))
+                .unwrap()
+                .value()
+                .to_owned();
+            self.invocations.lock().unwrap().push((
+                request.url().into(),
+                authorization,
+                body["model"].as_str().unwrap().into(),
+            ));
+            sink.emit(b"data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")?;
+            Ok(ClientResponse::new(200, vec![], vec![]))
+        }
+    }
+
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("desktop.toml");
+    let desktop_credential = "[providers.daimon-kimi-code]\ntype = \"kimi\"\nbase_url = \"https://agent-gw.kimi.com/coding/v1\"\napi_key = \"desktop-fixture\"\n";
+    std::fs::write(&path, desktop_credential).unwrap();
+    let desktop = ModelConnectionId::new("kimi-desktop").unwrap();
+    let oauth = ModelConnectionId::new("kimi-subscription").unwrap();
+    let secrets = Arc::new(MemorySecretStore::default());
+    let oauth_key = SecretKey::new("provider/kimi/current/oauth").unwrap();
+    secrets.store(&oauth_key, &SecretValue::new(br#"{"access_token":"oauth-fixture","refresh_token":"refresh-fixture","token_type":"Bearer","scope":"coding","expires_at":4102444800,"device_id":"test-device","credential_revision":1}"#.to_vec())).unwrap();
+    let client = Arc::new(Endpoint {
+        desktop_models: Mutex::new(vec![MODEL, "desktop-only"]),
+        invocations: Mutex::new(Vec::new()),
+    });
+    let registry = ProviderConfigRegistry::builtin();
+    let runtime = Arc::new(
+        ModelProviderRuntime::with_client_and_secrets(
+            registry.clone(),
+            client.clone(),
+            secrets.clone(),
+        )
+        .with_kimi_desktop(Arc::new(ash_kimi::KimiDesktop::at(
+            path.clone(),
+            secrets.clone(),
+        )))
+        .with_kimi_oauth(ash_kimi::KimiOAuth::with_client(
+            secrets.clone(),
+            client.clone(),
+        )),
+    );
+    let service = ConfigBackedModelService {
+        config: Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap()),
+        dir_config: None,
+        provider_configs: registry,
+        models_manager: runtime.models_manager(),
+        catalog_provider: runtime.clone(),
+        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        resolver: Arc::new(ModelProviderSnapshotResolver {
+            model_provider: runtime.clone(),
+        }),
+    };
+    let model = |provider, id| {
+        ModelRef::new(
+            ProviderId::new(provider).unwrap(),
+            ModelId::new(id).unwrap(),
+        )
+    };
+    let kimi = model("kimi", MODEL);
+    let desktop_model = model("kimi-desktop", MODEL);
+    let select = |model: &ModelRef| {
+        service
+            .snapshot(ModelSelection::Session(model))
+            .unwrap()
+            .unwrap()
+    };
+    let invoke = |model: &dyn ModelService, url: &str, authorization: &str, upstream: &str| {
+        assert_eq!(invoke_text(model, "hello"), "ok");
+        let (actual_url, actual_auth, actual_upstream) =
+            client.invocations.lock().unwrap().pop().unwrap();
+        assert_eq!(
+            (
+                actual_url.as_str(),
+                actual_auth.as_str(),
+                actual_upstream.as_str()
+            ),
+            (url, authorization, upstream)
+        );
+    };
+    let oauth_request = |model: &dyn ModelService| {
+        invoke(model, OAUTH_URL, "Bearer oauth-fixture", "kimi-for-coding")
+    };
+    let desktop_request =
+        |model: &dyn ModelService| invoke(model, DESKTOP_URL, "Bearer desktop-fixture", MODEL);
+
+    service.refresh(&oauth).unwrap();
+    oauth_request(select(&kimi).as_ref());
+    service.refresh(&desktop).unwrap();
+    let bound = select(&kimi);
+    desktop_request(bound.as_ref());
+    let catalog = service.list().unwrap();
+    let entry = catalog.iter().find(|entry| entry.model == kimi).unwrap();
+    assert_eq!(entry.source.as_ref().unwrap().connection_id, desktop);
+    assert_eq!(entry.context_window, Some(256_000));
+    assert!(entry.acceleration_options.is_empty());
+    assert_eq!(
+        bound
+            .billing_scope(ModelSelection::ConfiguredDefault)
+            .unwrap(),
+        ModelBillingScope::SubscriptionPlan
+    );
+
+    runtime.set_kimi_desktop_reuse(false).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), desktop_credential);
+    assert!(
+        runtime
+            .read_kimi_desktop_usage(&CancellationSource::new().token())
+            .is_err()
+    );
+    oauth_request(select(&kimi).as_ref());
+    oauth_request(select(&desktop_model).as_ref());
+    runtime.set_kimi_desktop_reuse(true).unwrap();
+    desktop_request(select(&kimi).as_ref());
+    assert_eq!(
+        service
+            .execution_availability(Some(&kimi))
+            .unwrap()
+            .selected,
+        ash_app_server_protocol::protocol::model::ModelExecutionAvailability::Ready
+    );
+
+    // Removal from the catalog affects new bindings. A bound Turn keeps its route.
+    *client.desktop_models.lock().unwrap() = vec!["desktop-only"];
+    service.refresh(&desktop).unwrap();
+    oauth_request(select(&kimi).as_ref());
+    desktop_request(bound.as_ref());
+    oauth_request(select(&desktop_model).as_ref());
+
+    *client.desktop_models.lock().unwrap() = vec![MODEL];
+    service.refresh(&desktop).unwrap();
+    std::fs::write(
+        &path,
+        desktop_credential.replace("desktop-fixture", "rotated-fixture"),
+    )
+    .unwrap();
+    oauth_request(select(&kimi).as_ref());
+    std::fs::remove_file(&path).unwrap();
+    oauth_request(select(&desktop_model).as_ref());
+    assert!(
+        service
+            .invoke(
+                ModelSelection::Session(&model("kimi-desktop", "desktop-only")),
+                &ModelRequest::text("hello"),
+                &CancellationSource::new().token(),
+            )
+            .is_err()
+    );
+    assert!(client.invocations.lock().unwrap().is_empty());
+
+    std::fs::write(&path, desktop_credential).unwrap();
+    service.refresh(&desktop).unwrap();
+    secrets.delete(&oauth_key).unwrap();
+    desktop_request(select(&kimi).as_ref());
 }
 
 #[test]

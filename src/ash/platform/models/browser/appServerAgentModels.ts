@@ -1,6 +1,7 @@
 import type { ModelListResult } from '../../../../../.build/protocol/typescript/index.js';
+import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 import type { ModelCatalogEntry } from '../common/agentModels.js';
-import { ModelPurpose } from '../common/agentModels.js';
+import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW, ModelPurpose } from '../common/agentModels.js';
 import type { ModelInvalidation } from '../common/agentModels.js';
 import { Event } from '../../../base/common/event.js';
 import { localize } from '../../../nls.js';
@@ -27,9 +28,12 @@ export function createDisconnectedAgentModelsService(unavailable: UnavailableOpe
 		listCustomProviders: () => unavailable('model.listCustomProviders'),
 		saveCustomProvider: () => unavailable('model.saveCustomProvider'),
 		removeCustomProvider: () => unavailable('model.removeCustomProvider'),
+		testProviderConnection: () => unavailable('model.testProviderConnection'),
 		testProviderModel: () => unavailable('model.testProviderModel'),
 		listModels: () => unavailable('model.listModels'),
 		listProviders: () => unavailable('model.listProviders'),
+		readProviderSubscriptionQuota: () => unavailable('model.readProviderSubscriptionQuota'),
+		setProviderSubscriptionReuse: () => unavailable('model.setProviderSubscriptionReuse'),
 		listProviderModels: () => unavailable('model.listProviderModels'),
 		setProviderApiKey: () => unavailable('model.setProviderApiKey'),
 		removeProviderApiKey: () => unavailable('model.removeProviderApiKey'),
@@ -46,6 +50,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			switch (notification.method) {
 				case 'config/changed': listener.call(thisArgs, { reason: 'configuration' }); break;
 				case 'provider/apiKey/changed': listener.call(thisArgs, { reason: 'credentials' }); break;
+				case 'provider/subscriptionReuse/changed': listener.call(thisArgs, { reason: 'credentials' }); break;
 				case 'provider/models/updated': {
 					const scope = 'catalogScope' in notification.params ? notification.params.catalogScope : undefined;
 					// The provider outcome is not a replacement for the complete model catalog.
@@ -184,6 +189,16 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			if (!provider.startsWith('custom-') || !snapshot.connections[provider]?.custom) { throw new TypeError(localize('models.provider.removeCustomOnly', 'Only a configured custom provider can be removed.')); }
 			await withSecretStorageErrors(appServerRequest(connection, 'provider/remove', { commandId: createUuid(), expectedRevision: snapshot.revision, connection: provider }));
 		},
+		testProviderConnection: async ({ baseUrl, apiFormat, apiKey }) => {
+			// A fresh connection ID keeps a blank draft key independent of saved credentials.
+			const id = `custom-${createUuid()}`;
+			const result = await connection.request(APP_SERVER_METHODS['provider/probe'], {
+				config: customProviderConfig({ id, name: id, baseUrl, apiFormat, order: 0, models: [] }),
+				apiKey: apiKey || null,
+				model: null
+			}, { timeoutBehavior: 'rejectRequest' });
+			return result.type === 'failed' ? result : { type: 'passed', modelIds: result.type === 'models' ? result.models : [] };
+		},
 		testProviderModel: async (provider, model) => {
 			const result = await appServerRequest(connection, 'provider/probe', {
 				config: customProviderConfig(provider),
@@ -217,6 +232,13 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 				throw new Error(modelDiscoveryMessage(result.failure.code));
 			}
 			return result.type === 'models' ? result.models.map(modelCatalogEntry) : [];
+		},
+		readProviderSubscriptionQuota: async (provider, signal) => {
+			const result = await connection.request(APP_SERVER_METHODS['provider/subscriptionQuota/read'], { connection: provider }, { signal });
+			return result.limits;
+		},
+		setProviderSubscriptionReuse: async (provider, enabled) => {
+			await withSecretStorageErrors(appServerRequest(connection, 'provider/subscriptionReuse/set', { connection: provider, enabled }));
 		},
 		setProviderApiKey: (params) => withSecretStorageErrors(appServerRequest(connection, 'provider/apiKey/set', params)),
 		removeProviderApiKey: async (provider) => {
@@ -252,7 +274,7 @@ function customProviderConfig(provider: CustomModelProvider): ProviderConfigDto 
 			name: provider.name,
 			protocol: provider.apiFormat,
 			order: provider.order,
-			contextWindow: 272_000,
+			contextWindow: DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW,
 			model: null,
 			modelAliases: Object.fromEntries(
 				provider.models.filter((model) => model.upstreamModel).map((model) => [model.id, model.upstreamModel!])

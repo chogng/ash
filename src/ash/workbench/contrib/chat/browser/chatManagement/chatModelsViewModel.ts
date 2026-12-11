@@ -62,6 +62,9 @@ export function isLanguageModelProviderEntry(entry: IViewModelEntry): entry is I
 export function isStatusEntry(entry: IViewModelEntry): entry is IStatusEntry { return entry.type === 'status'; }
 export function getManageModelsProviderLabel(model: ILanguageModel): string { return model.provider.group.name; }
 
+/** Settings groups Kimi Desktop with Kimi while keeping the connection's model identities. */
+export function getModelSettingsProviderId(provider: string): string { return provider === 'kimi-desktop' ? 'kimi' : provider; }
+
 /** Owns the catalog projection. Durable visibility and provider declarations remain in their services. */
 export class ChatModelsViewModel extends Disposable {
 	private readonly changed = this._register(new Emitter<IViewModelChangeEvent>());
@@ -97,9 +100,9 @@ export class ChatModelsViewModel extends Disposable {
 	}
 
 	public getCatalogProviders(): readonly { readonly id: string; readonly label: string; }[] {
-		return [...new Set(this.catalog.map(entry => entry.model.provider))].map(id => ({
+		return [...new Set(this.catalog.map(entry => getModelSettingsProviderId(entry.model.provider)))].map(id => ({
 			id,
-			label: this.catalogProviderNames.get(id) ?? this.provider(id).group.name,
+			label: this.catalogProviderNames.get(id) ?? (id === 'kimi' ? 'Kimi' : this.provider(id).group.name),
 		}));
 	}
 

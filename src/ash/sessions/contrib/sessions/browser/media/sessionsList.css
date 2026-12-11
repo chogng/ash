@@ -542,6 +542,18 @@
 	);
 }
 
+.ash-sessions-list[data-mode="code"]
+	.ash-sessions-list-row[data-parent-project-id] {
+	> .ash-session-leading-icon,
+	> .ash-sessions-list-item > .ash-icon {
+		display: none;
+	}
+
+	&.has-leading-icon > .ash-sessions-list-item {
+		padding-inline-start: var(--ash-sessions-sidebar-item-inset);
+	}
+}
+
 .ash-sessions-list-actions {
 	position: absolute;
 	inset-block-start: 50%;

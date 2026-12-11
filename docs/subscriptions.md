@@ -8,7 +8,7 @@ Ash Code 的订阅区目前提供 ChatGPT、Kimi、Super Grok、BigModel Coding 
 | ------------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | ChatGPT                              | `chatgpt-subscription` 账户；复用或维护 Codex 兼容登录            | `openai` 的 ChatGPT 订阅 Responses 服务                                                               | 套餐、额度窗口、点数                           |
 | Kimi                                 | `kimi-subscription` 账户；Ash 设备码登录和 profile SecretStore    | `kimi` 的 Kimi Coding API                                                                             | 套餐与上游返回的五小时、每周、每月额度         |
-| Kimi Desktop                         | `kimi-desktop` 连接；只读使用桌面端的 Kimi Code 运行配置          | `kimi-desktop` 的桌面端 Code 网关                                                                     | 尚未接入账户和额度查询                         |
+| Kimi Desktop                         | `kimi-desktop` 连接，只读使用桌面端的 Kimi Code 运行配置          | `kimi-desktop` 的桌面端 Code 网关                                                                     | Agent Window 的 Kimi 订阅区可查看总额度        |
 | Kimi Code CLI                        | `kimi-cli` 连接；只读使用 CLI 的 OAuth 凭据文件                   | `kimi-cli` 的 CLI 配置端点                                                                            | 尚未接入账户和额度查询                         |
 | Super Grok                           | `xai-subscription` 账户；Ash 设备码登录，或只读使用已有 Grok 登录 | `xai` 的 Grok 订阅代理                                                                                | 套餐、使用比例、周期和余额                     |
 | BigModel                             | 只读复用 ZCode 个人版 Coding Plan 账号，或在 Ash 浏览器登录       | `open.bigmodel.cn` 的 Coding Plan 端点                                                                | 上游返回的额度窗口与重置时间；套餐等级未提供   |
@@ -59,7 +59,7 @@ ChatGPT 账户如何登录、复用 Codex 凭据、刷新及断开，见[ChatGPT
 
 ## Kimi Code
 
-Ash 的 Kimi 账户使用设备码登录，凭据由 Ash 维护，可查询账户、套餐和实际返回的额度窗口。Kimi Desktop 与 Kimi Code CLI 连接只读使用各自的凭据，用于模型调用，不进入账户页或 `/usage`。详情见[Kimi Code 连接](models/kimi.md)。
+Ash 的 Kimi 账户使用设备码登录，凭据由 Ash 维护，可查询账户、套餐和实际返回的额度窗口。Agent Window 优先复用 Kimi Desktop 订阅，额度由 Desktop 网关提供。在 Ash 点击“退出登录”会断开复用，Kimi Desktop 保持登录。Kimi Code CLI 的凭据由 CLI 维护。Ash Code 的 `/usage` 查询 Ash 自己的 OAuth 登录额度。详情见[Kimi Code 连接](models/kimi.md)。
 
 ## Super Grok
 

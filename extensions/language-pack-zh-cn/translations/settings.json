@@ -42,6 +42,8 @@
     "section.breakdownValue": "{0} · {1}",
     "section.menuValue": "{0}：{1}",
     "section.off": "关闭",
+    "section.checkboxSelected": "{0} · 已勾选",
+    "section.checkboxUnselected": "{0} · 未勾选",
     "trace.title": "执行轨迹",
     "trace.description": "管理当前连接的 App Server 配置中的本地请求与响应记录。关闭详细记录后，执行历史仍然可查看。",
     "trace.help": "执行轨迹设置\n用 Tab 在详细记录开关、目录和保存按钮之间移动。请输入 App Server 所在机器上的绝对目录路径；本地连接可使用“选择目录”。保存修改的是后端配置，重启所属 App Server 后生效；仅重开窗口可能仍会复用原后端。当前记录状态独立于未保存和已保存的修改。“刷新”重新读取配置并丢弃草稿。正文可能包含用户消息、指令、附件与工具内容。记录保存在后端机器，不上传。覆盖 Agent、上下文压缩和工具内辅助模型调用，不包含 HTTP 报文、逐个流式片段或所有内部模型调用。大小上限与存储故障可能省略证据，完整性请查看各会话轨迹。关闭页面释放监听并忽略迟到结果。Escape 关闭帮助并返回原控件。",

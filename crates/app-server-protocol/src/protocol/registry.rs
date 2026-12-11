@@ -2321,6 +2321,11 @@ use crate::protocol::provider::ProviderProbeParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::provider::ProviderProbeResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::provider::ProviderSubscriptionQuotaReadParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::provider::ProviderSubscriptionQuotaReadResult;
+use crate::protocol::provider::ProviderSubscriptionReuse;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::queue::QueueCancelParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::queue::QueueChangeTarget;
@@ -4914,6 +4919,16 @@ client_methods! {
         response: ProviderListResult,
         serialization: GlobalSharedRead,
     },
+    ProviderSubscriptionQuotaRead => "provider/subscriptionQuota/read" {
+        params: ProviderSubscriptionQuotaReadParams,
+        response: ProviderSubscriptionQuotaReadResult,
+        serialization: None,
+    },
+    ProviderSubscriptionReuseSet => "provider/subscriptionReuse/set" {
+        params: ProviderSubscriptionReuse,
+        response: ProviderSubscriptionReuse,
+        serialization: GlobalExclusive,
+    },
     SecretsStatus => "secrets/status" {
         params: EmptyParams,
         response: SecretStorageStatusResult,
@@ -6655,6 +6670,9 @@ server_notifications! {
     ProviderModelsUpdated => "provider/models/updated" {
         params: ProviderModelsUpdated,
     },
+    ProviderSubscriptionReuseChanged => "provider/subscriptionReuse/changed" {
+        params: ProviderSubscriptionReuse,
+    },
     AgentRequest => "agent/request" {
         params: AgentRequestEnvelope,
     },
@@ -7751,6 +7769,9 @@ typescript_bindings! {
     ProviderCatalogEntryDto,
     ProviderConnectionSelectionDto,
     ProviderListResult,
+    ProviderSubscriptionQuotaReadParams,
+    ProviderSubscriptionQuotaReadResult,
+    ProviderSubscriptionReuse,
     SecretStorageStatus,
     SecretStorageStatusResult,
     SecretStorageType,

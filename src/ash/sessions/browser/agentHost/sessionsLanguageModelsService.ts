@@ -66,6 +66,10 @@ export class SessionsLanguageModelsService extends Disposable implements ILangua
 		const scope = this.scopes.getScope(); scope.assertCurrent();
 		return scope.services.models.saveCustomModelProvider(...args);
 	}
+	testProviderConnection(...args: Parameters<ILanguageModelsService['testProviderConnection']>): ReturnType<ILanguageModelsService['testProviderConnection']> {
+		const scope = this.scopes.getScope(); scope.assertCurrent();
+		return scope.services.models.testProviderConnection(...args);
+	}
 	testProviderModel(...args: Parameters<ILanguageModelsService['testProviderModel']>): ReturnType<ILanguageModelsService['testProviderModel']> {
 		const scope = this.scopes.getScope(); scope.assertCurrent();
 		return scope.services.models.testProviderModel(...args);
@@ -73,6 +77,14 @@ export class SessionsLanguageModelsService extends Disposable implements ILangua
 	listModelProviders(...args: Parameters<ILanguageModelsService['listModelProviders']>): ReturnType<ILanguageModelsService['listModelProviders']> {
 		const scope = this.scopes.getScope(); scope.assertCurrent();
 		return scope.services.models.listModelProviders(...args);
+	}
+	readProviderSubscriptionQuota(...args: Parameters<ILanguageModelsService['readProviderSubscriptionQuota']>): ReturnType<ILanguageModelsService['readProviderSubscriptionQuota']> {
+		const scope = this.scopes.getScope(); scope.assertCurrent();
+		return scope.services.models.readProviderSubscriptionQuota(...args);
+	}
+	setProviderSubscriptionReuse(...args: Parameters<ILanguageModelsService['setProviderSubscriptionReuse']>): ReturnType<ILanguageModelsService['setProviderSubscriptionReuse']> {
+		const scope = this.scopes.getScope(); scope.assertCurrent();
+		return scope.services.models.setProviderSubscriptionReuse(...args);
 	}
 	setModelProviderApiKey(...args: Parameters<ILanguageModelsService['setModelProviderApiKey']>): ReturnType<ILanguageModelsService['setModelProviderApiKey']> {
 		const scope = this.scopes.getScope(); scope.assertCurrent();

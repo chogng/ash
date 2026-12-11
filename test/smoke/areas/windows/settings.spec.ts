@@ -552,7 +552,7 @@ test('Dictation settings separate local models and cloud API connections with ke
 	if (target.appServerMode === 'required') { await expect(settings.getByText('This cloud API service requires an API key. Configure it in Models.', { exact: true })).toBeVisible(); }
 	else { await expect(settings.getByText('Could not read the dictation connection.', { exact: true })).toBeVisible(); }
 	await settings.getByRole('button', { name: 'Manage API connections' }).click();
-	await expect(settings.getByRole('heading', { name: 'API access' })).toBeVisible();
+	await expect(settings.getByRole('heading', { name: 'API keys' })).toBeVisible();
 	await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 });
 
@@ -652,7 +652,7 @@ test('Workbench and Sessions Models share model visibility', { tag: ['@electron-
 	const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 	await settings.locator('[data-settings-group-id="agents"]').click();
 	await settings.locator('[data-settings-category-id="models"]').click();
-	await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
+	await expect(settings.getByRole('heading', { name: /^API keys/u })).toBeVisible();
 	const firstModel = settings.locator('.ash-models-settings-model-row').first();
 	await expect(firstModel).toBeVisible();
 	const modelLabel = await firstModel.getByRole('switch').getAttribute('aria-label');

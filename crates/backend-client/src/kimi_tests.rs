@@ -98,3 +98,31 @@ fn quota_requests_preserve_status_cancellation_and_invalid_data() {
     );
     assert_eq!(transport.requests.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn desktop_quota_normalizes_a_positive_total_and_preserves_the_reset_time() {
+    let target = target();
+    let cancellation = CancellationSource::new().token();
+    let transport = Transport::response(
+        200,
+        r#"{"totalQuota":{"limit":"400","used":"100","remaining":"300","resetTime":"2026-12-31T10:00:00+08:00"}}"#,
+    );
+    let quota = Client::new(&transport, &target)
+        .unwrap()
+        .read_desktop_usage(&cancellation)
+        .unwrap()
+        .unwrap();
+    assert_eq!(quota.used_ratio, 0.25);
+    assert_eq!(
+        quota.reset_time.unwrap().to_rfc3339(),
+        "2026-12-31T10:00:00+08:00"
+    );
+
+    for body in [r#"{}"#, r#"{"totalQuota":{"limit":"0","used":"0"}}"#] {
+        let transport = Transport::response(200, body);
+        let result = Client::new(&transport, &target)
+            .unwrap()
+            .read_desktop_usage(&cancellation);
+        assert_eq!(result, Ok(None));
+    }
+}

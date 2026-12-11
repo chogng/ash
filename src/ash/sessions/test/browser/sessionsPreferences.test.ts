@@ -11,7 +11,7 @@ import { ChatWidgetService } from '../../../workbench/contrib/chat/browser/widge
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
-import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../platform/models/common/agentModels.js';
+import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW, IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate, type CustomModelProvider, type ModelProviderConnectionDraft, type ModelProviderConnectionTestResult } from '../../../platform/models/common/agentModels.js';
 import { ITeamsManagementService } from '../../../workbench/services/teams/common/teamsManagement.js';
 import { autorun, constObservable, observableValue } from '../../../base/common/observable.js';
 import { DeferredPromise } from '../../../base/common/async.js';
@@ -101,7 +101,8 @@ import { localize } from '../../../nls.js';
 import { ILocalizationService } from '../../../workbench/services/localization/common/localizationService.js';
 import { IChatListCatalog, type ArchivedCatalogConversation } from '../../contrib/chat/browser/chatListModel.js';
 import type { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
-import type { IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewType, type IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewRegistry } from '../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import type { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 
 test('worktree storage suggestion opens review for eligible archived worktrees on a low disk', async () => {
@@ -216,12 +217,26 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const ConfigurationService = testConfigurationService(SessionsConfigurationService); const model = { provider: 'openai', model: 'gpt-test' };
 	const otherModel = { provider: 'anthropic', model: 'claude-test' };
 	const changed = new Emitter<void>();
-	let modelCatalog = [{ model, displayName: 'GPT Test' }, { model: otherModel, displayName: 'Claude Test' }];
+	let modelCatalog = [
+		{ model, displayName: 'GPT Test' },
+		{ model: otherModel, displayName: 'Claude Test' },
+		{ model: { provider: 'kimi', model: 'kimi-test' }, displayName: 'Kimi Test' },
+		{ model: { provider: 'kimi-desktop', model: 'desktop-test' }, displayName: 'Desktop Test' },
+	];
 	let readRefreshedCatalog = async () => modelCatalog;
 	let visible = true;
 	const writes: boolean[] = [];
 	const savedKeys: string[] = [];
+	const customProviders = new Map<string, CustomModelProvider>();
+	const customKeys = new Map<string, string>();
+	const customProviderWrites: string[] = [];
+	const connectionProbes: ModelProviderConnectionDraft[] = [];
+	let probeConnection = async (): Promise<ModelProviderConnectionTestResult> => ({ type: 'passed', modelIds: [] });
 	let saveApiKey = async () => { };
+	let desktopReady = true;
+	let desktopReuse = true;
+	const desktopReuseWrites: boolean[] = [];
+	let desktopQuotaReported = false;
 	const removedKeys: string[] = [];
 	const advisorModel = { provider: 'openai', model: 'gpt-6.1-sol' };
 	let advisor: import('../../../workbench/services/chat/common/chatService.js').AdvisorConfig | null = { model: advisorModel, enabled: true, maxCalls: 5, maxOutputTokens: 4096, reasoningEffort: 'high' };
@@ -236,19 +251,51 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		listModelCatalog: async () => modelCatalog,
 		listModels: async () => [{ model, displayName: 'GPT Test' }],
 		setModelPreferences: async () => { },
-		listCustomModelProviders: async () => [],
-		saveCustomModelProvider: async () => { },
+		listCustomModelProviders: async () => [...customProviders.values()],
+		saveCustomModelProvider: async (provider: CustomModelProvider) => {
+			customProviderWrites.push(provider.id);
+			customProviders.set(provider.id, provider);
+			changed.fire();
+		},
+		removeCustomModelProvider: async (id: string) => { customProviders.delete(id); customKeys.delete(id); changed.fire(); },
+		testProviderConnection: async (draft: ModelProviderConnectionDraft) => { connectionProbes.push(draft); return probeConnection(); },
 		testProviderModel: async () => ({ type: 'passed' }),
 		listModelProviders: async () => [
 			{ connection: 'openai', provider: 'openai', displayName: 'OpenAI API', access: 'apiKey', active: true, configured: true, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: savedKeys.length > 0, selection: { type: 'credentialsNotReady' } },
 			{ connection: 'anthropic-api', provider: 'anthropic', displayName: 'Anthropic API', access: 'apiKey', active: false, configured: false, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: false },
 			{ connection: 'chatgpt-subscription', provider: 'openai', displayName: 'ChatGPT Subscription', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false, selection: { type: 'selected' } },
 			{ connection: 'chatgpt-plan', provider: 'openai', displayName: 'ChatGPT Plan (Ash)', access: 'subscription', active: false, configured: false, ready: false, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
+			{ connection: 'kimi', provider: 'kimi', displayName: 'Kimi', access: 'apiKey', active: false, configured: false, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: false },
 			{ connection: 'kimi-subscription', provider: 'kimi', displayName: 'Kimi Subscription', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
-			{ connection: 'kimi-desktop', provider: 'kimi-desktop', displayName: 'Kimi Desktop', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
+			{ connection: 'kimi-desktop', provider: 'kimi-desktop', displayName: 'Kimi Desktop', access: 'subscription', active: desktopReady && desktopReuse, configured: desktopReady, ready: desktopReady && desktopReuse, apiKeyPolicy: 'unsupported', apiKeyConfigured: false, ...(!desktopReuse && desktopReady ? { selection: { type: 'disconnected' } } : {}) },
+			...[...customProviders.values()].map(({ id, name }) => ({
+				connection: id, provider: id, displayName: name, access: 'apiKey', active: true, configured: true, ready: true,
+				apiKeyPolicy: 'optional', apiKeyConfigured: customKeys.has(id),
+			})),
 		],
+		readProviderSubscriptionQuota: async (connection: string) => {
+			assert.equal(connection, 'kimi-desktop');
+			return desktopQuotaReported ? [{
+				id: 'kimi-total', name: null, model: null, allowed: null, limitReached: false,
+				primary: { usedPercent: 25, windowSeconds: 0, resetsAt: 1800000000 }, secondary: null,
+			}] : [];
+		},
+		setProviderSubscriptionReuse: async (connection: string, enabled: boolean) => {
+			assert.equal(connection, 'kimi-desktop');
+			desktopReuseWrites.push(enabled);
+			desktopReuse = enabled;
+			changed.fire();
+		},
 		isModelVisible: () => visible,
-		setModelProviderApiKey: async (_connection: string, key: string) => { await saveApiKey(); savedKeys.push(key); },
+		setModelProviderApiKey: async (connection: string, key: string) => {
+			await saveApiKey();
+			if (customProviders.has(connection)) {
+				customKeys.set(connection, key);
+				changed.fire();
+			} else {
+				savedKeys.push(key);
+			}
+		},
 		removeModelProviderApiKey: async (connection: string) => { removedKeys.push(connection); },
 		refreshModels: () => readRefreshedCatalog(),
 		setModelVisible: async (_model: typeof model, next: boolean) => {
@@ -610,6 +657,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const loginStarts: AccountLoginMethod[] = [];
 	const logouts: { provider: string; accountId?: string; }[] = [];
 	const cancelledLogins: string[] = [];
+	const quotaReads: string[] = [];
 	let beginLogin: () => Promise<AccountLoginChallenge> = async () => ({ type: 'deviceCode', loginId: 'pending-login', verificationUrl: 'https://example.invalid/auth', userCode: 'TEST' });
 	let finishLogout: () => Promise<void> = async () => { };
 	let finishCancellation: () => Promise<void> = async () => { };
@@ -620,14 +668,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		]
 	};
 	services.registerInstance(IAccountService, {
-		readRateLimits: async (provider, accountId) => ({
-			provider, accountId, plan: 'Plus', credits: null, xai: null,
-			limits: [{
-				id: 'codex', name: 'Codex', model: null, allowed: true, limitReached: false,
-				primary: { usedPercent: provider === 'kimi-subscription' ? 60 : 37, windowSeconds: 18000, resetsAt: 1800000000 },
-				secondary: { usedPercent: 20, windowSeconds: 604800, resetsAt: 1800200000 },
-			}],
-		}),
+		readRateLimits: async (provider, accountId) => {
+			quotaReads.push(provider);
+			return {
+				provider, accountId, plan: 'Plus', credits: null, xai: null,
+				limits: [{
+					id: 'codex', name: 'Codex', model: null, allowed: true, limitReached: false,
+					primary: { usedPercent: provider === 'kimi-subscription' ? 60 : 37, windowSeconds: 18000, resetsAt: 1800000000 },
+					secondary: { usedPercent: 20, windowSeconds: 604800, resetsAt: 1800200000 },
+				}],
+			};
+		},
 		onDidChangeAccounts: accountsChanged.event,
 		onDidCompleteLogin: loginCompleted.event,
 		read: async () => accountState,
@@ -892,7 +943,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(usage('openai').open, false);
 	assert.match(usage('openai').textContent ?? '', /5-hour window · 63% remaining [(]37% used[)] · Resets:/u);
 	assert.match(usage('openai').textContent ?? '', /7-day window · 80% remaining [(]20% used[)] · Resets:/u);
-	assert.match(usage('kimi').textContent ?? '', /40% remaining [(]60% used[)]/u);
+	assert.equal(usage('kimi'), null);
 	assert.doesNotMatch(usage('openai').textContent ?? '', /40% remaining/u);
 	await preferences.open({ query: '@id:models.subscriptions.openai' });
 	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 1);
@@ -904,8 +955,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const accountConnections = window.document.querySelector('[data-settings-tree-group-id="sessions.account.connections"]')!;
 	assert.match(accountConnections.textContent ?? '', /Service accounts/u);
 	assert.match(accountConnections.textContent ?? '', /GitHub/u);
-	assert.match(accountConnections.textContent ?? '', /Kimi Desktop/u);
-	assert.equal(connectionButton('kimi-desktop'), null, 'external client accounts remain read-only');
+	assert.doesNotMatch(accountConnections.textContent ?? '', /Kimi Desktop/u);
 	assert.equal(connectionButton('chatgpt-subscription'), null, 'subscription sign-in and sign-out belong to Models');
 	const connectedState = accountState;
 	const disconnectDone = new DeferredPromise<void>();
@@ -928,7 +978,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(chatGPTAction.disabled, false);
 	assert.equal(window.document.activeElement, chatGPTAction);
 	assert.equal(usage('openai').hidden, true, 'sign-out hides obsolete usage');
-	assert.match(usage('kimi').textContent ?? '', /40% remaining/u);
+	assert.equal(usage('kimi'), null);
 	const loginStarted = new DeferredPromise<AccountLoginChallenge>();
 	beginLogin = () => loginStarted.p;
 	chatGPTAction.click();
@@ -981,14 +1031,45 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	accountState = { revision: 2n, accounts: [accountState.accounts[0]] };
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 2);
+	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 1);
 	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]'), null);
 	await preferences.open({ section: 'models' });
 	await new Promise<void>(resolve => setImmediate(resolve));
+	const providerTabs = settingsToolbar.querySelector('[role="tablist"][aria-label="Model providers"]')!;
+	const [openAI, anthropic, kimi, custom] = providerTabs.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+	assert.equal(openAI.getAttribute('aria-selected'), 'true');
+	kimi.click();
+	const kimiSubscription = () => settingsPage()!.querySelector('[data-settings-tree-item-id="models.subscriptions.kimi"]')!;
+	assert.equal(kimiSubscription().querySelector('.ash-settings-action-row .ash-configuration-setting-title')?.textContent, 'Kimi');
+	assert.doesNotMatch(kimiSubscription().textContent ?? '', /Kimi Desktop/u);
+	assert.equal(modelSubscriptionButton('kimi').getAttribute('aria-label'), 'Sign out: Kimi');
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
+	assert.equal(modelSubscriptionButton('kimi').closest('[hidden]'), null);
+	assert.equal(usage('kimi').hidden, true);
+	const originalLoginCount = loginStarts.length;
+	const originalLogoutCount = logouts.length;
+	modelSubscriptionButton('kimi').click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(desktopReuseWrites, [false]);
 	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign in');
+	assert.equal(logouts.length, originalLogoutCount);
+	modelSubscriptionButton('kimi').click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(desktopReuseWrites, [false, true]);
+	assert.equal(loginStarts.length, originalLoginCount);
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
+	desktopReady = false;
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign in');
+	modelSubscriptionButton('kimi').click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(loginStarts.at(-1), { type: 'kimiDeviceCode' });
+	desktopReady = true;
 	accountState = initialAccounts;
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
+	openAI.click();
 	await preferences.open({ section: 'design' });
 	const pageBeforeModelCommand = settingsPage();
 	await commands.executeCommand('workbench.action.chat.manage', '@provider:openai');
@@ -1003,20 +1084,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ section: 'models' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(settingsPage()!.querySelector('.ash-chat-models-catalog input[type="search"]'), null);
-	const providerTabs = settingsToolbar.querySelector('[role="tablist"][aria-label="Model providers"]')!;
-	const [allProviders, openAI, anthropic] = providerTabs.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-	assert.deepEqual([allProviders.textContent, openAI.textContent, anthropic.textContent], ['All', 'OpenAI API', 'Anthropic API']);
-	assert.equal(allProviders.getAttribute('aria-selected'), 'true');
+	assert.equal(settingsPage()!.querySelector<HTMLHeadingElement>('h1.ash-sessions-settings-page-title')?.hidden, true);
+	const tabs = [...providerTabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+	assert.deepEqual(tabs.map(tab => tab.textContent), ['OpenAI API', 'Anthropic API', 'Kimi', 'Custom']);
+	assert.equal(openAI.getAttribute('aria-selected'), 'true');
 	const connection = (id: string) => settingsPage()!.querySelector(`[data-settings-tree-item-id="${id}"]`);
-	assert.ok(connection('models.providers.openai'));
-	assert.ok(connection('models.providers.anthropic-api'));
-	assert.ok(connection('models.subscriptions.openai'));
-	assert.ok(connection('models.subscriptions.kimi'));
-	allProviders.focus();
-	allProviders.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-	assert.equal(window.document.activeElement, openAI);
-	assert.equal(allProviders.getAttribute('aria-selected'), 'true');
-	openAI.click();
+	openAI.focus();
+	openAI.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+	assert.equal(window.document.activeElement, anthropic);
 	assert.equal(openAI.getAttribute('aria-selected'), 'true');
 	const catalogPanel = settingsPage()!.querySelector('.ash-models-settings-provider-panel')!;
 	assert.equal(catalogPanel.getAttribute('role'), 'tabpanel');
@@ -1032,7 +1107,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(modelSubscriptionButton('openai').textContent, 'Sign out');
 	assert.equal(connection('models.providers.anthropic-api'), null);
 	assert.equal(connection('models.subscriptions.kimi'), null);
-	assert.equal(connection('models.providers.actions')?.querySelector('button')?.hidden, true);
+	assert.equal(connection('models.subscriptions.kimi-desktop'), null);
+	const apiSection = catalogPanel.querySelector('[data-settings-tree-group-id="models.providers.actions.group"]')!;
+	assert.equal(apiSection.querySelector('.ash-settings-card-title')?.textContent, 'API keys');
+	assert.ok(apiSection.querySelector('.ash-settings-section-children')?.contains(connection('models.providers.openai')));
+	assert.equal(apiSection.querySelector('[aria-label="New provider"]'), null);
 
 	const pendingKey = new DeferredPromise<void>();
 	saveApiKey = () => pendingKey.p;
@@ -1050,15 +1129,158 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(connection('models.providers.openai'), null);
 	assert.equal(connection('models.subscriptions.openai'), null);
 	assert.equal(connection('models.subscriptions.actions'), null);
-	allProviders.click();
-	assert.ok(connection('models.subscriptions.kimi'));
+	assert.equal(catalogPanel.querySelector('[data-settings-tree-group-id="models.subscriptions"]'), null);
+	kimi.click();
+	assert.ok(connection('models.catalog.kimi/kimi-test'));
+	assert.ok(connection('models.catalog.kimi-desktop/desktop-test'));
+	assert.equal(connection('models.catalog.openai/gpt-test'), null);
+	assert.ok(connection('models.providers.kimi'));
+	assert.equal(catalogPanel.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 1);
+	assert.equal(connection('models.subscriptions.kimi-desktop'), null);
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
+	assert.doesNotMatch(kimiSubscription().textContent ?? '', /Kimi Desktop/u);
+	assert.equal(modelSubscriptionButton('kimi').closest('[hidden]'), null);
+	assert.equal(usage('kimi').hidden, true);
+	assert.equal(quotaReads.includes('kimi-subscription'), false);
+	desktopQuotaReported = true;
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const desktopQuota = usage('kimi');
+	assert.equal(desktopQuota.hidden, false);
+	assert.equal(desktopQuota.open, false);
+	assert.equal(desktopQuota.querySelector('summary')?.textContent, 'Subscription quota');
+	desktopQuota.querySelector('summary')!.click();
+	assert.equal(desktopQuota.open, true);
+	assert.match(desktopQuota.textContent ?? '', /Total quota.*75% remaining [(]25% used[)].*Resets/u);
+	assert.equal(quotaReads.includes('kimi-subscription'), false);
+	desktopReady = false;
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
+	assert.equal(modelSubscriptionButton('kimi').closest('[hidden]'), null);
+	assert.match(usage('kimi').textContent ?? '', /40% remaining [(]60% used[)]/u);
+	const fallbackQuotaReads = quotaReads.filter(provider => provider === 'kimi-subscription').length;
+	assert.ok(fallbackQuotaReads > 0);
+	desktopReady = true;
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
+	assert.equal(quotaReads.filter(provider => provider === 'kimi-subscription').length, fallbackQuotaReads);
+	openAI.click();
 	assert.equal(connection('models.providers.openai')?.querySelector('input[type="password"]'), openAIKey);
-	assert.equal(connection('models.providers.actions')?.querySelector('button')?.hidden, false);
 	await pendingKey.complete();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(savedKeys, ['fixture-key']);
 	assert.equal(openAIKey.value, '••••••••');
+	const addProvider = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+	assert.equal(addProvider.textContent, 'New provider');
+	addProvider.focus();
+	addProvider.click();
+	const dialog = window.document.querySelector<HTMLDialogElement>('.ash-settings-form-dialog[open]')!;
+	assert.ok(dialog);
+	const enter = (label: string, value: string) => {
+		const input = dialog.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+		input.value = value;
+		input.dispatchEvent(new window.Event('input', { bubbles: true }));
+	};
+	const save = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Save')!;
+	const testConnection = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Test connection')!;
+	assert.equal(save.disabled, true);
+	assert.equal(testConnection.disabled, true);
+	enter('Provider name', 'Example provider');
+	enter('Base URL', 'invalid');
+	const draftKey = dialog.querySelector<HTMLInputElement>('input[type="password"][aria-label="API key (optional)"]')!;
+	assert.equal(draftKey.labels?.item(0)?.textContent, 'API key (optional)');
+	enter('API key (optional)', 'synthetic-custom-key');
+	draftKey.focus();
+	using formView = services.invokeFunction(accessor => {
+		for (const implementation of AccessibleViewRegistry.getImplementations()) {
+			if (implementation.type !== AccessibleViewType.View || !implementation.name.startsWith('settingsSection-')) continue;
+			const provider = implementation.getProvider(accessor);
+			if (provider) return provider;
+		}
+		return undefined;
+	});
+	assert.ok(formView);
+	const accessibleForm = formView.provideContent();
+	assert.match(accessibleForm, /API key \(optional\)/u);
+	assert.doesNotMatch(accessibleForm, /synthetic-custom-key/u);
+	save.focus();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(customProviderWrites, [], 'leaving the password field does not save the draft');
+	assert.equal(customKeys.size, 0);
+	save.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(dialog.textContent ?? '', /Enter a valid HTTP or HTTPS base URL/u);
+	assert.equal(customProviders.size, 0);
+	enter('Base URL', 'https://example.invalid/v1');
+	const pendingProbe = new DeferredPromise<ModelProviderConnectionTestResult>();
+	probeConnection = () => pendingProbe.p;
+	testConnection.click();
+	assert.equal(testConnection.disabled, true);
+	assert.match(dialog.textContent ?? '', /Testing connection/u);
+	enter('Base URL', 'https://example.invalid/updated');
+	await pendingProbe.complete({ type: 'passed', modelIds: ['stale-model'] });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.doesNotMatch(dialog.textContent ?? '', /Connection successful/u);
+	assert.equal(dialog.querySelectorAll('input[type="checkbox"]').length, 0);
+	assert.equal(testConnection.disabled, false);
+	probeConnection = async () => ({ type: 'failed', message: 'Authentication failed' });
+	testConnection.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(dialog.textContent ?? '', /Connection test failed\. Authentication failed/u);
+	enter('Base URL', 'https://example.invalid/v1');
+	probeConnection = async () => ({ type: 'passed', modelIds: ['first-model', 'removed-model', 'other-model'] });
+	testConnection.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(dialog.textContent ?? '', /Connection successful/u);
+	const modelCheckboxes = () => [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+	const [first, removed, other] = modelCheckboxes();
+	assert.deepEqual(modelCheckboxes().map(input => input.labels?.[0].textContent), ['first-model', 'removed-model', 'other-model']);
+	assert.ok(modelCheckboxes().every(input => !input.checked));
+	first.click();
+	removed.click();
+	assert.match(formView.provideContent(), /first-model · Selected/u);
+	assert.match(formView.provideContent(), /other-model · Unselected/u);
+	probeConnection = async () => ({ type: 'passed', modelIds: ['other-model', 'first-model', 'new-model'] });
+	testConnection.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(modelCheckboxes().slice(0, 2), [other, first]);
+	assert.equal(first.checked, true);
+	assert.equal(other.checked, false);
+	assert.equal(removed.isConnected, false);
+	assert.deepEqual(connectionProbes, ['v1', 'updated', 'v1', 'v1'].map(path => ({
+		baseUrl: `https://example.invalid/${path}`, apiFormat: 'responses', apiKey: 'synthetic-custom-key',
+	})));
+	assert.deepEqual(customProviderWrites, []);
+	assert.equal(customKeys.size, 0);
+	saveApiKey = async () => { throw new Error('fixture credential write failed'); };
+	save.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(dialog.isConnected, true);
+	assert.match(dialog.textContent ?? '', /Could not save the API key/u);
+	assert.equal(draftKey.value, 'synthetic-custom-key');
+	assert.equal(first.checked, true);
+	assert.equal(customProviders.size, 0, 'a failed key write rolls back the new provider');
+	assert.equal(customKeys.size, 0);
+	saveApiKey = async () => { };
+	save.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(dialog.isConnected, false);
+	assert.equal(custom.getAttribute('aria-selected'), 'true');
+	assert.equal(customProviders.size, 1);
+	const [created] = customProviders.values();
+	assert.deepEqual(customProviderWrites, [created.id, created.id]);
+	assert.equal(customKeys.get(created.id), 'synthetic-custom-key');
+	assert.equal(created.name, 'Example provider');
+	assert.equal(created.baseUrl, 'https://example.invalid/v1');
+	assert.deepEqual(created.models, [{ id: 'first-model', contextWindow: DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW }]);
+	const customCard = connection(`models.providers.${created.id}`)!;
+	assert.equal(customCard.querySelector<HTMLInputElement>('input[type="password"]')?.value, '••••••••');
+	assert.equal(window.document.activeElement, customCard.querySelector('[aria-label="Provider name"]'));
+	assert.equal(connection('models.providers.openai'), null);
 	openAI.click();
+	assert.equal(customCard.isConnected, false);
 	const refreshCatalog = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="Refresh model list"]')!;
 	assert.ok(refreshCatalog);
 	assert.equal(settingsPage()!.contains(refreshCatalog), false);
@@ -1087,6 +1309,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsToolbar.childElementCount, 0);
 	assert.ok(settingsPage()!.querySelector('[aria-label="Show Claude Test in model picker"]'));
 	assert.equal(catalogPanel.getAttribute('role'), null);
+	await preferences.open({ query: '@id:models.subscriptions.kimi' });
+	assert.ok(connection('models.subscriptions.kimi'));
+	assert.equal(connection('models.subscriptions.kimi-desktop'), null);
 	await preferences.open({ section: 'models' });
 	assert.equal(settingsToolbar.querySelector('button[aria-label="Refresh model list"]'), refreshCatalog);
 	assert.equal(openAI.getAttribute('aria-selected'), 'true');
@@ -1271,7 +1496,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	try {
 		await preferences.open({ section: 'models' });
 		assert.ok(settingsToolbar.querySelector('button[aria-label="刷新模型列表"]'));
-		assert.equal(settingsToolbar.querySelector('[role="tablist"][aria-label="模型供应商"] [role="tab"]')?.textContent, '全部');
+		assert.equal(settingsToolbar.querySelector('[role="tablist"][aria-label="模型供应商"] [role="tab"]')?.textContent, 'OpenAI API');
 		await new Promise<void>(resolve => setImmediate(resolve));
 		const localizedKey = connection('models.providers.openai');
 		const label = '用于 OpenAI API 的 API 密钥';
@@ -1457,8 +1682,16 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(connectionButton('chatgpt-subscription'), null);
 		await preferences.open({ section: 'models' });
 		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.deepEqual([...settingsToolbar.querySelectorAll('[role="tab"]')].map(tab => tab.textContent), ['OpenAI API', 'Anthropic API', 'Kimi', '自定义']);
+		assert.equal(settingsToolbar.querySelector('button[aria-haspopup="dialog"]')?.textContent, '新增供应商');
 		assert.match(usage('openai').textContent ?? '', /剩余 63%.*已用 37%/u);
 		assert.equal(modelSubscriptionButton('openai').textContent, '退出登录');
+		[...settingsToolbar.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent === 'Kimi')!.click();
+		assert.doesNotMatch(kimiSubscription().textContent ?? '', /Kimi Desktop/u);
+		assert.equal(modelSubscriptionButton('kimi').getAttribute('aria-label'), '退出登录：Kimi');
+		assert.equal(modelSubscriptionButton('kimi').textContent, '退出登录');
+		assert.equal(modelSubscriptionButton('kimi').closest('[hidden]'), null);
+		assert.equal(connection('models.subscriptions.kimi-desktop'), null);
 
 		back();
 	} finally {

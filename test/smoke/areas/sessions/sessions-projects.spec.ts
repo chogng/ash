@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -589,6 +589,12 @@ test.describe('Code project removal in Simplified Chinese', () => {
 			const page = await workbench.openAgentsWindow(target.kind);
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 			const row = page.getByRole('button', { name, exact: true });
+			await expect(row.locator('[data-ash-icon-id="folder-opened"]')).toBeVisible();
+			for (const { id } of members) {
+				const member = page.locator(`[data-item="session:${id}"][data-parent-project-id="${project.projectId}"]`);
+				await expect(member.locator('.ash-session-leading-icon')).toBeHidden();
+				await expect(member.locator('.ash-sessions-list-item')).toHaveCSS('padding-inline-start', '4px');
+			}
 			const dialog = page.getByRole('dialog').filter({ hasText: '移除项目“分页”？' });
 			const openRemove = async () => {
 				await row.press('Shift+F10');
@@ -615,11 +621,13 @@ test.describe('Code project removal in Simplified Chinese', () => {
 			expect(added.sessionIds).toEqual([]);
 			expect(await statuses()).toEqual(['archived', 'archived', 'active']);
 
-			// An ordinary archive invokes cleanup with a keep count below the number of archived worktrees.
+			// Cleanup can remove the ordinary archived checkout even though both project checkouts are protected.
+			await access(outside.checkout);
 			await client.request(APP_SERVER_METHODS['session/request'], {
 				commandId: randomUUID(), sessionId: outside.id, request: { type: 'archive' },
 			});
-			for (const { checkout } of [...members, outside]) {
+			await expect(access(outside.checkout)).rejects.toMatchObject({ code: 'ENOENT' });
+			for (const { checkout } of members) {
 				expect(await readFile(join(checkout, 'main.ts'), 'utf8')).toBe('const value = 1;\n');
 			}
 			expect(await readFile(generated, 'utf8')).toBe('project output\n');

@@ -107,22 +107,24 @@ test.describe('Settings in Simplified Chinese', () => {
 		const models = navigation.getByRole('button', { name: '语言模型', exact: true });
 		await models.press('Enter');
 		await expect(models).toHaveAttribute('aria-current', 'page');
-		await expect(settings.getByRole('heading', { name: '语言模型', exact: true, level: 1 })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: '语言模型', exact: true, level: 1 })).toHaveCount(0);
 		const catalog = settings.locator('.ash-chat-models-catalog');
-		await expect(catalog).toHaveCSS('outline-style', 'solid');
+		await expect(catalog.locator(':scope > .ash-settings-card')).toHaveCSS('outline-style', 'solid');
 		await expect(catalog.locator('.ash-chat-models-list')).toHaveCSS('outline-style', 'none');
-		const modelSearch = settings.getByRole('combobox', { name: '搜索模型', exact: true });
-		await expect(modelSearch).toBeInViewport();
-		await modelSearch.fill('Sol');
-		await expect(modelSearch).toHaveValue('Sol');
-		await modelSearch.press('Escape');
-		await expect(modelSearch).toHaveValue('');
+		const providerTabs = page.getByRole('tablist', { name: '模型供应商', exact: true });
+		await expect(providerTabs).toBeVisible();
+		await search.fill('Sol');
+		await expect(search).toHaveValue('Sol');
+		await expect(providerTabs).toHaveCount(0);
+		await search.press('Escape');
+		await expect(search).toHaveValue('');
+		await expect(providerTabs).toBeVisible();
 		await expect(models).toHaveAttribute('aria-current', 'page');
 		await navigation.getByRole('button', { name: '通用', exact: true }).click();
-		await expect(modelSearch).toHaveCount(0);
+		await expect(catalog).toHaveCount(0);
 		await new QuickAccess(page).runCommand('workbench.action.chat.manage');
 		await expect(models).toHaveAttribute('aria-current', 'page');
-		await expect(modelSearch).toBeFocused();
+		await expect(settings).toBeFocused();
 	});
 
 	test('Built-in Hooks start disabled on a fresh profile and save only their enablement', { tag: ['@electron-app-server'] }, async ({ application, target, workbench }) => {

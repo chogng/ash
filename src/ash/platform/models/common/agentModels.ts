@@ -1,5 +1,6 @@
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import type { Event } from '../../../base/common/event.js';
+import type { SubscriptionQuotaLimit } from '../../accounts/common/accountService.js';
 
 export interface ModelRef {
 	readonly provider: string;
@@ -142,6 +143,7 @@ export type ModelProviderConnectionSelection =
 	| { readonly type: 'selected'; }
 	| { readonly type: 'lowerPriority'; readonly selectedConnection: string; }
 	| { readonly type: 'credentialsNotReady'; }
+	| { readonly type: 'disconnected'; }
 	| { readonly type: 'configurationRequired'; };
 
 /** Discovery evidence for one connection; it does not certify model invocation readiness. */
@@ -162,6 +164,8 @@ export interface AgentModelProviders { readonly providers: readonly ModelProvide
 
 export type ModelProviderApiFormat = 'responses' | 'chatCompletions' | 'anthropicMessages';
 
+export const DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW = 272_000;
+
 /** User-owned connection declarations; credentials remain in the secret store. */
 export interface CustomModelProvider {
 	readonly id: string;
@@ -178,6 +182,15 @@ export interface CustomModelProvider {
 
 export type ModelProviderTestResult =
 	{ readonly type: 'passed'; } | { readonly type: 'failed'; readonly message: string; };
+
+export type ModelProviderConnectionTestResult =
+	{ readonly type: 'passed'; readonly modelIds: readonly string[]; } | Extract<ModelProviderTestResult, { type: 'failed'; }>;
+
+export interface ModelProviderConnectionDraft {
+	readonly baseUrl: string;
+	readonly apiFormat: ModelProviderApiFormat;
+	readonly apiKey: string;
+}
 
 export interface ModelPreferencesUpdate {
 	readonly acceleration?: string | null;
@@ -243,9 +256,12 @@ export interface IAgentModelsService {
 	listCustomProviders(): Promise<readonly CustomModelProvider[]>;
 	saveCustomProvider(provider: CustomModelProvider): Promise<void>;
 	removeCustomProvider(connection: string): Promise<void>;
+	testProviderConnection(draft: ModelProviderConnectionDraft): Promise<ModelProviderConnectionTestResult>;
 	testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult>;
 	listModels(): Promise<AgentModelCatalog>;
 	listProviders(): Promise<AgentModelProviders>;
+	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]>;
+	setProviderSubscriptionReuse(connection: string, enabled: boolean): Promise<void>;
 	listProviderModels(connection: string): Promise<readonly ModelCatalogEntry[]>;
 	setProviderApiKey(params: {
 		readonly connection: string;

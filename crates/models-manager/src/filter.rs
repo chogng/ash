@@ -191,8 +191,9 @@ pub(crate) fn validate_requirements(
 
 /// Selects the first eligible candidate from the host's ordered, ready connections.
 /// The host supplies effective input budgets after provider configuration is applied.
+/// Returns the configured identity of the first candidate whose bound catalog entry can serve the input.
 pub fn select_automatic_model(
-    candidates: impl IntoIterator<Item = (ModelCatalogEntry, u32)>,
+    candidates: impl IntoIterator<Item = (ModelRef, ModelCatalogEntry, u32)>,
     input_tokens: u32,
     input_modalities: &[ModelInputModality],
 ) -> Option<ModelRef> {
@@ -201,7 +202,7 @@ pub fn select_automatic_model(
         .with_unknown_capability_policy(UnknownCapabilityPolicy::Exclude);
     candidates
         .into_iter()
-        .find(|(entry, usable_input)| {
+        .find(|(_, entry, usable_input)| {
             *usable_input >= input_tokens
                 && entry.info().capabilities.agent_mode != CapabilitySupport::Unsupported
                 && input_modalities.iter().all(|modality| {
@@ -214,7 +215,7 @@ pub fn select_automatic_model(
                 })
                 && validate_requirements(entry, &requirements).is_ok()
         })
-        .map(|(entry, _)| entry.model().clone())
+        .map(|(model, _, _)| model)
 }
 
 fn capability_support(

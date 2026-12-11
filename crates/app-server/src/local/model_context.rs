@@ -12,6 +12,7 @@ use ash_models_manager::ModelsManager;
 use ash_models_manager::ModelsManagerError;
 use ash_protocol::ContextWindow;
 use ash_protocol::ModelAvailability;
+use ash_protocol::ModelCatalogFreshness;
 use ash_protocol::ModelInfo;
 use ash_protocol::ModelLifecycle;
 use ash_protocol::ModelRef;
@@ -124,6 +125,72 @@ impl ModelContextCatalog {
         self.discovered.get(provider).map_or(&[], Vec::as_slice)
     }
 
+    /// Chooses a subscription for the same model ID using this Turn's account-scoped evidence.
+    pub(super) fn subscription_route(
+        &self,
+        config: &ResolvedConfig,
+        model: &ModelRef,
+    ) -> Option<ModelRef> {
+        if !matches!(model.provider.as_str(), "kimi" | "kimi-desktop") {
+            return None;
+        }
+        // Kimi OAuth's acceleration selects a different upstream model.
+        if config
+            .providers
+            .get(&model.provider)
+            .is_some_and(|provider| {
+                provider.connection.as_str() == "kimi-subscription"
+                    && provider.model_acceleration.contains_key(&model.model)
+            })
+        {
+            return None;
+        }
+        ["kimi-desktop", "kimi-subscription"]
+            .into_iter()
+            .find_map(|connection| {
+                let entry = self.observed_subscription(&model.model, connection)?;
+                let provider = config.providers.get(&entry.model().provider)?;
+                if provider.connection.as_str() != connection
+                    || provider.model_acceleration.contains_key(&model.model)
+                {
+                    return None;
+                }
+                ModelContext::resolve(entry, provider, &self.registry)
+                    .and_then(|context| context.require_budget())
+                    .ok()?;
+                Some(entry.model())
+            })
+            .filter(|route| *route != model)
+            .cloned()
+    }
+
+    pub(super) fn route_selected_subscription(&self, config: &mut ResolvedConfig) {
+        if let Some(model) = config.model.as_ref()
+            && let Some(route) = self.subscription_route(config, model)
+        {
+            config.model = Some(route);
+        }
+    }
+
+    fn observed_subscription(
+        &self,
+        model: &ash_protocol::ModelId,
+        connection: &str,
+    ) -> Option<&ModelCatalogEntry> {
+        let snapshot = self.snapshots.get(connection)?;
+        if !matches!(
+            snapshot.freshness(),
+            ModelCatalogFreshness::Fresh | ModelCatalogFreshness::StaleUsable
+        ) {
+            return None;
+        }
+        snapshot.entries().iter().find(|entry| {
+            &entry.model().model == model
+                && entry.availability() == ModelAvailability::Available
+                && entry.lifecycle() != ModelLifecycle::Retired
+        })
+    }
+
     pub(super) fn entry(&self, model: &ModelRef) -> Result<ModelCatalogEntry, CoreError> {
         self.resolve_entry(model)
             .map_err(|error| CoreError::Model(error.to_string()))
@@ -152,6 +219,16 @@ impl ModelContextCatalog {
             });
         }
         if entry.availability() == ModelAvailability::Unavailable {
+            return Err(ModelsManagerError::ModelUnavailable {
+                provider: model.provider.clone(),
+                model: model.model.clone(),
+            });
+        }
+        if model.provider.as_str() == "kimi-desktop"
+            && self
+                .observed_subscription(&model.model, "kimi-desktop")
+                .is_none()
+        {
             return Err(ModelsManagerError::ModelUnavailable {
                 provider: model.provider.clone(),
                 model: model.model.clone(),

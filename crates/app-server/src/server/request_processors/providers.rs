@@ -1,4 +1,6 @@
 use super::RpcError;
+use super::account_operations::kimi_error;
+use super::account_operations::kimi_limit;
 use super::decode;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -9,6 +11,10 @@ use ash_app_server_protocol::protocol::provider::ProviderApiKeySetResult;
 use ash_app_server_protocol::protocol::provider::ProviderCatalogEntryDto;
 use ash_app_server_protocol::protocol::provider::ProviderConnectionSelectionDto;
 use ash_app_server_protocol::protocol::provider::ProviderListResult;
+use ash_app_server_protocol::protocol::provider::ProviderSubscriptionQuotaReadParams;
+use ash_app_server_protocol::protocol::provider::ProviderSubscriptionQuotaReadResult;
+use ash_app_server_protocol::protocol::provider::ProviderSubscriptionReuse;
+use ash_async_utils::CancellationToken;
 use ash_model_provider::ProviderConnectionSelection;
 use ash_model_provider::ProviderCredentialError;
 use ash_protocol::ModelConnectionId;
@@ -26,6 +32,48 @@ pub(super) struct ProviderRequestProcessor<'a> {
 }
 
 impl<'a> ProviderRequestProcessor<'a> {
+    pub(super) fn provider_subscription_reuse_set(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: ProviderSubscriptionReuse = decode(params)?;
+        if params.connection != "kimi-desktop" {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        self.provider_runtime
+            .as_ref()
+            .ok_or_else(provider_credentials_unavailable)?
+            .set_kimi_desktop_reuse(params.enabled)
+            .map_err(|_| RpcError::new(-32030, AppServerErrorName::AccountOperationFailed))?;
+        self.updates
+            .publish_provider_subscription_reuse_changed(&params);
+        result(&params)
+    }
+
+    pub(super) fn provider_subscription_quota_read(
+        &self,
+        params: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let params: ProviderSubscriptionQuotaReadParams = decode(params)?;
+        if params.connection != "kimi-desktop" {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        let runtime = self
+            .provider_runtime
+            .as_ref()
+            .ok_or_else(provider_credentials_unavailable)?;
+        let quota = runtime
+            .read_kimi_desktop_usage(cancellation)
+            .map_err(kimi_error)?;
+        result(&ProviderSubscriptionQuotaReadResult {
+            limits: quota
+                .into_iter()
+                .map(|window| kimi_limit("kimi-total", None, 0, window))
+                .collect(),
+        })
+    }
+
     pub(super) fn new(
         config: &'a Option<super::Arc<super::ConfigStore>>,
         login: &'a Option<super::Arc<ash_login::LoginService>>,
@@ -149,7 +197,8 @@ impl<'a> ProviderRequestProcessor<'a> {
                 ProviderCatalogEntryDto {
                     active: matches!(reason, Some(ProviderConnectionSelection::Selected)),
                     configured: config.values.connections.contains_key(&entry.connection)
-                        || ((oauth || external) && ready),
+                        || ((oauth || external) && ready)
+                        || matches!(reason, Some(ProviderConnectionSelection::Disconnected)),
                     ready,
                     access: match entry.access_mode {
                         model_provider_info::ProviderAccessMode::Api => {
@@ -186,6 +235,9 @@ impl<'a> ProviderRequestProcessor<'a> {
                         }
                         ProviderConnectionSelection::ConfigurationRequired => {
                             ProviderConnectionSelectionDto::ConfigurationRequired
+                        }
+                        ProviderConnectionSelection::Disconnected => {
+                            ProviderConnectionSelectionDto::Disconnected
                         }
                     };
                     (connection.to_string(), dto)

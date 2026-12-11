@@ -1916,10 +1916,15 @@ pub fn open_app_server_with_codebase_providers(
     .with_kimi_oauth(Arc::clone(&kimi_oauth))
     .with_glm_accounts(glm_accounts.clone())
     .with_supergrok_oauth(Arc::clone(&supergrok_oauth));
+    let kimi_desktop = options
+        .host_kimi_credentials
+        .then(|| KimiDesktop::production(Arc::clone(&profile_secrets)))
+        .flatten()
+        .map(Arc::new);
+    if let Some(desktop) = &kimi_desktop {
+        model_provider = model_provider.with_kimi_desktop(Arc::clone(desktop));
+    }
     if options.host_kimi_credentials {
-        if let Some(desktop) = KimiDesktop::production() {
-            model_provider = model_provider.with_kimi_desktop(Arc::new(desktop));
-        }
         if let Some(cli) = KimiCli::production() {
             model_provider = model_provider.with_kimi_cli(Arc::new(cli));
         }
@@ -2084,8 +2089,10 @@ pub fn open_app_server_with_codebase_providers(
     if let Some(github) = &github_oauth {
         login_drivers.push(github.clone());
     }
-    let metadata_refreshers: Vec<Arc<dyn AccountMetadataRefresher>> =
-        vec![kimi_oauth.clone(), supergrok_oauth.clone()];
+    let metadata_refreshers: Vec<Arc<dyn AccountMetadataRefresher>> = vec![
+        kimi_oauth.account_metadata_refresher(kimi_desktop),
+        supergrok_oauth.clone(),
+    ];
     let login_service = Arc::new(
         LoginService::deferred_with_drivers(login_drivers)
             .and_then(|service| service.with_account_metadata_refreshers(metadata_refreshers))
@@ -3079,26 +3086,23 @@ impl ModelService for ConfigBackedModelService {
     }
 
     fn billing_scope(&self, selection: ModelSelection<'_>) -> Result<ModelBillingScope, CoreError> {
-        let config = self.config_for_selection(selection)?;
+        let (config, _) = self.execution_config(selection)?;
         Ok(billing_scope_for_config(&config))
     }
 
     fn context_budget(&self, selection: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
-        let config = self.config_for_selection(selection)?;
-        self.context_catalog(&config)?.budget(&config)
+        let (config, catalog) = self.execution_config(selection)?;
+        catalog.budget(&config)
     }
 
     fn image_input_policy(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<PromptImageDetailLimits, CoreError> {
-        let config = self.config_for_selection(selection)?;
+        let (config, catalog) = self.execution_config(selection)?;
         Ok(self
             .resolver
-            .resolve(
-                &config,
-                Some(&self.context_catalog(&config)?.info(&config)?),
-            )
+            .resolve(&config, Some(&catalog.info(&config)?))
             .image_input_policy())
     }
 
@@ -3107,11 +3111,11 @@ impl ModelService for ConfigBackedModelService {
         selection: ModelSelection<'_>,
         requested: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<Option<ash_protocol::ReasoningConfig>, CoreError> {
-        let config = self.config_for_selection(selection)?;
+        let (config, catalog) = self.execution_config(selection)?;
         if config.model.is_none() {
             return Ok(None);
         }
-        let info = self.context_catalog(&config)?.info(&config)?;
+        let info = catalog.info(&config)?;
         Ok(invocation_reasoning_config(&config, &info, requested))
     }
 
@@ -3119,11 +3123,11 @@ impl ModelService for ConfigBackedModelService {
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<ContextTokenMeasurementCapability, CoreError> {
-        let config = self.config_for_selection(selection)?;
-        ProviderModelService::new(self.resolver.resolve(
-            &config,
-            Some(&self.context_catalog(&config)?.info(&config)?),
-        ))
+        let (config, catalog) = self.execution_config(selection)?;
+        ProviderModelService::new(
+            self.resolver
+                .resolve(&config, Some(&catalog.info(&config)?)),
+        )
         .input_token_measurement_capability(ModelSelection::ConfiguredDefault)
     }
 
@@ -3133,11 +3137,11 @@ impl ModelService for ConfigBackedModelService {
         request: &ash_protocol::ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        let config = self.config_for_selection(selection)?;
-        ProviderModelService::new(self.resolver.resolve(
-            &config,
-            Some(&self.context_catalog(&config)?.info(&config)?),
-        ))
+        let (config, catalog) = self.execution_config(selection)?;
+        ProviderModelService::new(
+            self.resolver
+                .resolve(&config, Some(&catalog.info(&config)?)),
+        )
         .measure_input(ModelSelection::ConfiguredDefault, request, cancellation)
     }
 
@@ -3147,8 +3151,7 @@ impl ModelService for ConfigBackedModelService {
         request: &ash_protocol::ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let config = self.config_for_selection(selection)?;
-        let catalog = self.context_catalog(&config)?;
+        let (config, catalog) = self.execution_config(selection)?;
         let budget = catalog.budget(&config)?;
         let request = model_context::request_with_output_limit(request, budget);
         ProviderModelService::new(
@@ -3165,8 +3168,7 @@ impl ModelService for ConfigBackedModelService {
         cancellation: &CancellationToken,
         sink: &mut dyn CoreModelStreamSink,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let config = self.config_for_selection(selection)?;
-        let catalog = self.context_catalog(&config)?;
+        let (config, catalog) = self.execution_config(selection)?;
         let budget = catalog.budget(&config)?;
         let request = model_context::request_with_output_limit(request, budget);
         ProviderModelService::new(
@@ -3191,15 +3193,20 @@ impl ModelCatalog for ConfigBackedModelService {
         let config = self
             .resolved_config()
             .map_err(ModelPreferencesError::Catalog)?;
-        let entry = self
+        let contexts = self
             .context_catalog(&config)
-            .and_then(|catalog| catalog.entry(&command.model))
+            .map_err(ModelPreferencesError::Catalog)?;
+        let model = contexts
+            .subscription_route(&config, &command.model)
+            .unwrap_or(command.model);
+        let entry = contexts
+            .entry(&model)
             .map_err(ModelPreferencesError::Catalog)?;
         let mut provider = config
             .providers
-            .get(&command.model.provider)
+            .get(&model.provider)
             .cloned()
-            .unwrap_or_else(|| ModelProviderConfig::new(command.model.provider.clone()));
+            .unwrap_or_else(|| ModelProviderConfig::new(model.provider.clone()));
         if let ash_protocol::Patch::Value(selected) = &command.update.acceleration {
             let info = entry
                 .model_info(&provider)
@@ -3350,14 +3357,11 @@ impl ModelCatalog for ConfigBackedModelService {
                 .entry(ash_protocol::ProviderId::new(connection).expect("external provider ID"))
                 .or_insert_with(|| ModelProviderConfig::for_connection(id));
         }
-        let registry = self
-            .provider_configs
-            .with_configs(config.providers.values())
-            .map_err(|error| CoreError::Model(error.to_string()))?;
         let product_manager = self
             .models_manager
             .with_registry(ProviderConfigRegistry::builtin());
         let contexts = self.context_catalog(&config)?;
+        let registry = contexts.registry();
         // Product identities and order stay fixed. Unconfigured rows still use the product's
         // effective defaults; connection definitions only affect their configured provider.
         let mut models: Vec<_> = model_provider_info::STATIC_MODEL_CATALOG
@@ -3373,7 +3377,7 @@ impl ModelCatalog for ConfigBackedModelService {
                         .entry()
                         .clone()
                 };
-                runtime_catalog_entry(&entry, &config, &registry, &self.catalog_provider)
+                self.routed_catalog_entry(&entry, &config, &contexts)
             })
             .collect::<Result<_, CoreError>>()?;
         let mut custom: Vec<_> = config
@@ -3391,7 +3395,7 @@ impl ModelCatalog for ConfigBackedModelService {
                 discovered.insert(entry.model().model.clone());
                 if !provider.model_context.contains_key(&entry.model().model) {
                     let mut result =
-                        runtime_catalog_entry(entry, &config, &registry, &self.catalog_provider)?;
+                        runtime_catalog_entry(entry, &config, registry, &self.catalog_provider)?;
                     result.discovered = Some(true);
                     models.push(result);
                 }
@@ -3403,7 +3407,7 @@ impl ModelCatalog for ConfigBackedModelService {
                 let mut entry = runtime_catalog_entry(
                     &contexts.entry(&model)?,
                     &config,
-                    &registry,
+                    registry,
                     &self.catalog_provider,
                 )?;
                 entry.discovered = Some(discovered.contains(id));
@@ -3417,8 +3421,7 @@ impl ModelCatalog for ConfigBackedModelService {
                 if models.iter().any(|model| &model.model == entry.model()) {
                     continue;
                 }
-                let mut model =
-                    runtime_catalog_entry(entry, &config, &registry, &self.catalog_provider)?;
+                let mut model = self.routed_catalog_entry(entry, &config, &contexts)?;
                 model.discovered = Some(true);
                 models.push(model);
             }
@@ -3471,12 +3474,13 @@ impl ModelCatalog for ConfigBackedModelService {
     }
 
     fn current_access(&self, model: &ash_protocol::ModelRef) -> Result<ModelAccess, CoreError> {
-        let config = self.resolved_config()?;
-        let provider = config.providers.get(&model.provider).ok_or_else(|| {
-            CoreError::Model(format!("provider '{}' is not configured", model.provider))
+        let (config, _) = self.execution_config(ModelSelection::Session(model))?;
+        let routed = config.model.as_ref().expect("explicit model selection");
+        let provider = config.providers.get(&routed.provider).ok_or_else(|| {
+            CoreError::Model(format!("provider '{}' is not configured", routed.provider))
         })?;
         self.catalog_provider
-            .model_info(provider, model)
+            .model_info(provider, routed)
             .map(|info| info.access)
             .map_err(|error| CoreError::Model(error.to_string()))
     }
@@ -3501,13 +3505,15 @@ impl ModelCatalog for ConfigBackedModelService {
         config.providers.extend(preferred);
         let contexts = self.context_catalog(&config)?;
         let candidates = config.auto_model_candidates.iter().filter_map(|model| {
-            if !ready.contains(&model.provider) {
+            let route = contexts.subscription_route(&config, model);
+            let routed = route.as_ref().unwrap_or(model);
+            if !ready.contains(&routed.provider) {
                 return None;
             }
-            let provider = config.providers.get(&model.provider)?;
-            let entry = contexts.execution_entry(model).ok()?;
+            let provider = config.providers.get(&routed.provider)?;
+            let entry = contexts.execution_entry(routed).ok()?;
             let context = ModelContext::resolve(&entry, provider, contexts.registry()).ok()?;
-            Some((entry, context.usable_input()?))
+            Some((model.clone(), entry, context.usable_input()?))
         });
 
         let mut text_bytes = 0usize;
@@ -3556,6 +3562,8 @@ impl ModelCatalog for ConfigBackedModelService {
         config.providers.extend(preferred);
         let contexts = self.context_catalog(&config)?;
         let availability = |model: &ash_protocol::ModelRef| {
+            let route = contexts.subscription_route(&config, model);
+            let model = route.as_ref().unwrap_or(model);
             let Some(provider) = config.providers.get(&model.provider) else {
                 return ModelExecutionAvailability::ConnectionUnavailable;
             };
@@ -3604,6 +3612,37 @@ impl ModelCatalog for ConfigBackedModelService {
 }
 
 impl ConfigBackedModelService {
+    fn routed_catalog_entry(
+        &self,
+        entry: &ash_models_manager::ModelCatalogEntry,
+        config: &ResolvedConfig,
+        contexts: &ModelContextCatalog,
+    ) -> Result<ash_app_server_protocol::protocol::model::ModelCatalogEntry, CoreError> {
+        let route = contexts.subscription_route(config, entry.model());
+        let routed = route
+            .as_ref()
+            .map(|model| contexts.entry(model))
+            .transpose()?;
+        let mut result = runtime_catalog_entry(
+            routed.as_ref().unwrap_or(entry),
+            config,
+            contexts.registry(),
+            &self.catalog_provider,
+        )?;
+        result.model = entry.model().clone();
+        Ok(result)
+    }
+
+    fn execution_config(
+        &self,
+        selection: ModelSelection<'_>,
+    ) -> Result<(ResolvedConfig, ModelContextCatalog), CoreError> {
+        let mut config = self.config_for_selection(selection)?;
+        let catalog = self.context_catalog(&config)?;
+        catalog.route_selected_subscription(&mut config);
+        Ok((config, catalog))
+    }
+
     fn context_catalog(&self, config: &ResolvedConfig) -> Result<ModelContextCatalog, CoreError> {
         ModelContextCatalog::capture(
             config,
@@ -4123,6 +4162,11 @@ impl FrozenModelSource {
         if let ModelSelection::Session(model) = selection {
             config.model = Some(model.clone());
         }
+        self.contexts.route_selected_subscription(&mut config);
+        Ok(self.bind(config))
+    }
+
+    fn bind(self: &Arc<Self>, config: ResolvedConfig) -> Arc<dyn ModelService> {
         // Freeze configuration failures too: execution persists their actionable cause on the
         // Turn instead of rejecting snapshot creation with a generic dispatch error.
         let budget = self.contexts.budget(&config);
@@ -4140,14 +4184,14 @@ impl FrozenModelSource {
                 .and_then(|(provider, model)| {
                     ModelProviderRuntime::ultra_default_reasoning_effort(provider, model)
                 });
-        Ok(Arc::new(FrozenModelService {
+        Arc::new(FrozenModelService {
             source: self.clone(),
             provider: ProviderModelService::new(provider),
             budget,
             billing_scope: billing_scope_for_config(&config),
             reasoning_model: info.ok(),
             ultra_default_effort,
-        }))
+        })
     }
 }
 
@@ -4223,7 +4267,17 @@ impl ModelService for FrozenModelService {
             contexts: self.source.contexts.clone(),
             resolver: self.source.resolver.clone(),
         });
-        let runtime = source.resolve(ModelSelection::ConfiguredDefault)?;
+        let runtime = if matches!(
+            source.config.approval_review_model,
+            ash_config::ApprovalReviewModelSelection::Explicit {
+                connection: Some(_),
+                ..
+            }
+        ) {
+            source.bind(source.config.clone())
+        } else {
+            source.resolve(ModelSelection::ConfiguredDefault)?
+        };
         Ok(Some((model, runtime)))
     }
 

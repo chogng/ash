@@ -987,6 +987,7 @@ pub enum ProviderConnectionSelection {
     },
     CredentialsNotReady,
     ConfigurationRequired,
+    Disconnected,
 }
 
 /// One resolution supplies both invocation bindings and connection diagnostics.
@@ -1153,10 +1154,17 @@ impl ModelProviderRuntime {
                 },
             };
             if !ready {
-                reasons.insert(
-                    connection.id,
-                    ProviderConnectionSelection::CredentialsNotReady,
-                );
+                let reason = if connection.id.as_str() == "kimi-desktop"
+                    && runtime
+                        .kimi_desktop
+                        .as_ref()
+                        .is_some_and(|desktop| desktop.can_reconnect())
+                {
+                    ProviderConnectionSelection::Disconnected
+                } else {
+                    ProviderConnectionSelection::CredentialsNotReady
+                };
+                reasons.insert(connection.id, reason);
                 continue;
             }
             ready_connections.push((connection.id.clone(), connection.provider.clone()));
@@ -1311,6 +1319,26 @@ impl ModelProviderRuntime {
         self
     }
 
+    pub fn read_kimi_desktop_usage(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<ash_kimi::QuotaWindow>, ash_kimi::KimiError> {
+        let Some(desktop) = &self.kimi_desktop else {
+            return Ok(None);
+        };
+        desktop.read_usage(self.client.as_ref(), cancellation)
+    }
+
+    pub fn set_kimi_desktop_reuse(&self, enabled: bool) -> Result<(), ModelProviderError> {
+        self.kimi_desktop
+            .as_ref()
+            .ok_or_else(|| {
+                ModelProviderError::Credential("Kimi Desktop connection is unavailable".into())
+            })?
+            .set_reuse_enabled(enabled)
+            .map_err(|error| ModelProviderError::Credential(error.to_string()))
+    }
+
     pub fn with_kimi_cli(mut self, cli: Arc<KimiCli>) -> Self {
         self.kimi_cli = Some(cli);
         self
@@ -1399,11 +1427,20 @@ impl ModelProviderRuntime {
                 };
                 return Ok(None);
             }
+            let endpoint = adapter.endpoint();
+            let (target, model_list_path) = if matches!(
+                endpoint,
+                ApiEndpoint::AnthropicMessages | ApiEndpoint::AnthropicMessagesAtBase
+            ) {
+                crate::catalog::anthropic_model_list_target(target, endpoint)?
+            } else {
+                (target, "models")
+            };
             let request = target
                 .request(
                     ash_http_client::HttpMethod::Get,
                     target
-                        .endpoint("models")
+                        .endpoint(model_list_path)
                         .map_err(|error| ModelProviderError::InvalidRequest(error.to_string()))?,
                     Vec::new(),
                     Vec::new(),

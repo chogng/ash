@@ -36,7 +36,7 @@
 	color: var(--ash-link-foreground);
 }
 
-.ash-models-settings-expand:not(:disabled):hover {
+.ash-chat-models-list > .ash-models-settings-expand:not(:disabled):hover {
 	background: var(--ash-list-hoverBackground);
 }
 
@@ -45,13 +45,17 @@
 	outline: 0;
 }
 
-.ash-models-settings-expand:focus-visible::after {
+.ash-chat-models-list > .ash-models-settings-expand:focus-visible::after {
 	position: absolute;
 	inset: var(--ash-spacing-size40);
 	border: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	border-radius: var(--ash-cornerRadius-small);
 	content: "";
 	pointer-events: none;
+}
+
+.ash-chat-models-catalog > .ash-models-settings-expand {
+	margin-block-start: var(--ash-spacing-size80);
 }
 
 .ash-chat-models-catalog .ash-models-settings-model-row {
