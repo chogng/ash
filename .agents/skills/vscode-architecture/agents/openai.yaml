@@ -1,0 +1,4 @@
+interface:
+  display_name: "VS Code Architecture"
+  short_description: "Design Ash features using VS Code architecture"
+  default_prompt: "Use $vscode-architecture to design or review this Ash TypeScript feature against the local VS Code architecture."

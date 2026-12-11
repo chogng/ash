@@ -1,15 +1,48 @@
 ---
-name: vscode-naming
-description: 按本地 VS Code 源码的职责和调用链为 Ash 的 TypeScript 文件、目录、类和配套 CSS 命名。用于新建、重命名或审查注册入口、Service、编辑器、工作台 Part、内容控件、布局和动作的命名。
+name: vscode-architecture
+description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架构。用于判断 Workbench 模块归属和运行环境，设计 Service 注册、注入和生命周期，以及确定目录、文件和公开契约。
 ---
 
-# VS Code 职责命名
+# VS Code 架构设计
 
-## 判定职责
+## 设计流程
 
-1. 从 Ash 的真实入口追到创建者和释放者。核对谁注册功能、谁拥有 DOM 和状态、谁决定容器位置、谁渲染内容。把当前文件的主要职责写成一句话。
-2. 在仓库根目录旁的 `../vscode/src/vs` 查找相同职责。先找同层、同运行环境的模块，再读它的生产调用方。核对实际路径、文件名、公开类名和配套 CSS。多个候选都能解释名称时，用创建和调用关系决定。
-3. 同一职责沿用对应的命名和文件层次。Ash 专属功能借鉴最接近的分工，用本功能的术语命名。目录已提供上下文时，按相邻实现判断文件是否还需要功能前缀。对照不到同职责的上游模块时，明确这是本地命名决定。
+1. 从 Ash 的真实入口追到执行位置。确认谁注册并创建对象、谁持有状态或 DOM、谁在窗口、编辑器、会话或组件关闭时释放资源。
+2. 按职责归属和运行环境确定模块落位。先找现有实现和调用方，再决定是否需要抽取共享契约或引入新模块。核对新增依赖能否沿现有层级从调用方到达契约。
+3. 在 `../vscode/src/vs` 找同层、同运行环境的对应职责，沿注册、创建和调用链核对分工。对应职责沿用其目录层级和公开名称。Ash 专属功能借鉴最接近的分工，用本功能的术语命名。
+4. 从生产入口验证注册、创建和调用。移动文件时更新静态和动态 import、注册入口、fixture 和相关测试引用。用 `rg` 查旧路径和旧符号，再运行类型检查和定向测试。
+
+## `workbench/contrib` 与 `workbench/services`
+
+沿生产调用链确认能力由谁拥有，并判断移除该功能后，Workbench 核心是否仍需要这份能力。依赖方向按 [源码组织指引](../../../.github/instructions/source-code-organization.instructions.md#workbench-organization) 核对。
+
+- `workbench/contrib/<feature>` 承接功能的视图、命令、配置和功能自己的 Service。其他贡献需要它时，通过功能的公开契约接入。Ash 和 VS Code 的 Timeline 都由 `contrib/timeline` 管理，Local History 通过 `ITimelineService` 注册历史提供者。
+- `workbench/services/<capability>` 承接核心编辑器、窗口或共享服务需要的 Workbench 能力。`IWorkingCopyService` 管理工作副本，Ash 的核心编辑器文件操作依赖它。核心只需要扩展点时，由核心或共享服务定义契约，功能实现留在 `contrib`。
+
+## Service 与组件
+
+从接口标识追到 DI 注册和生产调用方，核对哪一层创建、持有和释放资源。按实际管理的资源或能力命名，例如 `PdfWorkingCopyService` 管理 PDF 工作副本及备份。
+
+- 状态或资源有独立于单个组件的生命周期，或多个入口必须共享同一份状态、操作顺序或开关规则时，由对应作用域的 Service 统一管理。随一次组件打开而创建、关闭后释放的渲染、表单草稿、校验和提交交互，留在该组件。
+- `ProjectMaterialFileService` 保留窗口级协调入口。材料页和文件菜单通过它按同一 URI 协调下载、移动和删除。删除取消尚未写入的下载，并等已经交给文件系统的写入结束后再删除。材料卡片和菜单由组件负责。
+- `ProjectDialogService` 只管理窗口内当前打开的弹窗、关闭释放和焦点恢复。`ChatProjectDialog` 和 `CodeProjectDialog` 各自管理表单及提交，`ProjectMaterialTextDialog` 管理材料文本编辑和预览。
+
+## Service 注册与注入
+
+从接口和标识追到注册入口、创建方和第一个生产消费者。注册和作用域约束见 [TypeScript Service 与依赖注入](../../../.github/instructions/typescript-services.instructions.md#dependency-injection)。
+
+1. **定义契约。** Ash 的 `contrib/timeline/common/timeline.ts` 导出 `ITimelineService` 接口及同名 DI 标识。消费方通过这个契约访问能力。
+2. **在所属入口注册。** `timeline.service.contribution.ts` 使用 `registerSingleton(ITimelineService, TimelineService, InstantiationType.Delayed)`，由 Timeline 的贡献入口加载。核心 Service 由 Workbench 的运行环境入口或启动装配绑定。例如 `workbench/browser/workbench.ts` 创建并持有 `BrowserWorkingCopyService`，再用 `registerInstance` 把该实例提供给容器。
+3. **通过构造函数注入。** `LocalHistoryTimeline` 声明 `@ITimelineService timeline: ITimelineService`，由 `localHistory.contribution.ts` 中的 `IInstantiationService.createInstance(LocalHistoryTimeline)` 解析依赖。若构造函数还需要实例参数，放在注入参数前，由创建方传入。`workbench.ts` 创建 `EditorWorkingCopyFileOperations` 时传入备份跟踪器，其余服务由容器注入。
+4. **核对运行环境和作用域。** 从目标启动入口确认注册实际加载，并通过生产创建路径验证注入。需要窗口、编辑器或会话级实例时，确认哪个对象拥有对应容器，以及关闭时在哪里释放。
+
+## Learnings
+
+### `workbench/contrib/<feature>/common` 的落位
+
+- 只有本功能的浏览器代码使用的状态和辅助逻辑可以留在 `browser`。VS Code 和 Ash 的 `outline/browser/outlineViewState.ts` 都由各自的 `OutlinePane` 持有。
+- 功能拥有的逻辑需要在 Worker 等环境执行时，检查其依赖是否满足 `common` 的运行环境约束。VS Code 的 `output/browser/outputLinkProvider.ts` 将 `output/common/outputLinkComputerMain.ts` 配置为链接检测的 Worker 入口。
+- 跨功能调用沿 import 核对公开契约。VS Code 的 `searchEditor/browser/searchEditor.contribution.ts` 从 `search/common/search.ts` 读取 `searchConfigurationNode`。若消费方是 Workbench 核心或共享服务，沿调用链查找负责该契约的下层模块。
 
 ## 用名称表达边界
 
@@ -17,7 +50,7 @@ description: 按本地 VS Code 源码的职责和调用链为 Ash 的 TypeScript
 - `Pane`、`Control`、`Viewer`、`Widget` 从相邻实现和实际契约选用。单独的内容文件应当有独立的输入、行为或生命周期。局部辅助类留在拥有它的模块里。
 - 借鉴 Chat 的宿主与内容分工时，各内容模块分别按自己的职责命名。专门承载虚拟行、选中和滚动的组件可参照 `TerminalTabList` 或 `MultiDiffEditorFileList`。
 - `layout.ts`、`actions.ts` 等职责文件从实际内容判断。布局模块负责尺寸、位置或布局状态。动作模块负责命令、菜单或动作定义。工具栏文件负责组装和渲染操作控件。
-- 同时检查目录、文件、公开符号和 CSS owner。移动文件时更新静态和动态 import、注册入口、fixture 和相关测试引用。用 `rg` 查旧路径和旧符号，再运行类型检查与从真实入口触发的定向测试。
+- 同时检查目录、文件、公开符号和 CSS 归属。目录已提供功能上下文时，参照相邻实现决定文件是否还需要功能前缀。
 
 ## Editor 与 ViewPane
 
@@ -45,14 +78,6 @@ description: 按本地 VS Code 源码的职责和调用链为 Ash 的 TypeScript
 - `changes.contribution.ts` 注册 Changes 容器、View Pane、编辑器、服务和配置，并导入子入口 `changesView.contribution.ts`。
 - `changesView.contribution.ts` 注册会话标题栏操作栏、变更集下拉框、列表／树形命令和空态菜单。`changesView.fixture.ts` 直接导入它来加载这些界面注册。
 - Ash 的 `changes.contribution.ts` 集中注册容器、View Pane、编辑器和服务，并导入 `changesViewActions.ts` 注册列表／树形命令。这些注册随功能一起加载，保留一个功能入口即可。
-
-## Service 与组件
-
-从接口标识追到 DI 注册和生产调用方，核对哪一层创建、持有和释放资源。按实际管理的资源或能力命名，例如 `PdfWorkingCopyService` 管理 PDF 工作副本及备份。
-
-- 状态或资源有独立于单个组件的生命周期，或多个入口必须共享同一份状态、操作顺序或开关规则时，由对应作用域的 Service 统一管理。随一次组件打开而创建、关闭后释放的渲染、表单草稿、校验和提交交互，留在该组件。
-- `ProjectMaterialFileService` 保留窗口级协调入口。材料页和文件菜单通过它按同一 URI 协调下载、移动和删除。删除取消尚未写入的下载，并等已经交给文件系统的写入结束后再删除。材料卡片和菜单由组件负责。
-- `ProjectDialogService` 只管理窗口内当前打开的弹窗、关闭释放和焦点恢复。`ChatProjectDialog` 和 `CodeProjectDialog` 各自管理表单及提交，`ProjectMaterialTextDialog` 管理材料文本编辑和预览。
 
 ## 公开标识
 
