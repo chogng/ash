@@ -24,11 +24,30 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`IDE Welcome (${loc
 		await workbench.quickaccess.runCommand('workbench.action.openAgentSessionsWelcome');
 		const welcomeChat = page.locator('.ash-agent-sessions-welcome-chat .ash-chat:visible');
 		const heading = locale === 'en' ? 'Build with Agent' : '与智能体一起开发';
+		const addContext = locale === 'en' ? 'Add context' : '添加上下文';
+		const attachMenu = page.getByRole('menu', { name: locale === 'en' ? 'Add content or context' : '添加内容或上下文', exact: true });
 		for (const chat of [welcomeChat, sidebarChat]) {
 			await expect(chat.locator('.ash-chat-welcome').getByRole('heading')).toHaveText(heading);
-			await expect(chat.locator('.ash-chat-input-agent-action')).toHaveText(defaultAgent);
+			const toolbar = chat.locator('.ash-chat-input-container .ash-chat-input-toolbars');
+			const agent = toolbar.locator('.ash-chat-input-agent-action');
+			await expect(agent).toHaveText(defaultAgent);
 			await expect(chat.locator('.ash-chat-input-model-action')).toBeVisible();
 			await expect(chat.locator('.ash-chat-input-configuration-action')).toBeHidden();
+
+			const attach = toolbar.getByRole('button', { name: addContext, exact: true });
+			await expect(chat.getByRole('button', { name: addContext, exact: true })).toHaveCount(1);
+			await expect(attach).toBeVisible();
+			const attachBounds = (await attach.boundingBox())!;
+			const agentBounds = (await agent.boundingBox())!;
+			expect(attachBounds.x + attachBounds.width).toBeLessThanOrEqual(agentBounds.x);
+			expect(Math.abs(attachBounds.y - agentBounds.y)).toBeLessThan(attachBounds.height);
+
+			await attach.press('Enter');
+			await expect(attachMenu).toBeVisible();
+			await expect(attach).toHaveAttribute('aria-expanded', 'true');
+			await page.keyboard.press('Escape');
+			await expect(attachMenu).toBeHidden();
+			await expect(attach).toHaveAttribute('aria-expanded', 'false');
 		}
 		await expect(tabs).toHaveCount(1);
 		await expect(sidebarChat).toHaveAttribute('data-untitled-session-id', sidebarDraft!);

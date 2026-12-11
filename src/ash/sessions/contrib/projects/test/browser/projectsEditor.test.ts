@@ -313,15 +313,16 @@ suite('Projects toolbar', () => {
 			const attach = form.getByRole('button', { name: chinese ? '添加上下文' : 'Add context', exact: true });
 			const model = form.locator('.ash-chat-input-model-action');
 			const voice = form.locator('.ash-chat-input-voice');
+			await expect(form).toHaveClass(/\bexpanded\b/u);
 			await expect(model).toHaveAccessibleName(chinese ? '选择模型' : 'Select model');
 			const [editorBounds, attachBounds, voiceBounds, modelBounds] = await Promise.all(
 				[editorHost, attach, voice, model].map(control => control.boundingBox()),
 			);
-			expect(attachBounds!.y + attachBounds!.height / 2).toBeCloseTo(editorBounds!.y + editorBounds!.height / 2);
+			expect(attachBounds!.y).toBeGreaterThanOrEqual(editorBounds!.y + editorBounds!.height);
 			expect(voiceBounds!.y).toBe(attachBounds!.y);
-			expect(attachBounds!.x + attachBounds!.width).toBeLessThanOrEqual(editorBounds!.x);
+			expect(attachBounds!.x).toBeCloseTo(editorBounds!.x);
 			expect(modelBounds!.y).toBeCloseTo(voiceBounds!.y);
-			expect(modelBounds!.x).toBeGreaterThanOrEqual(editorBounds!.x + editorBounds!.width);
+			expect(modelBounds!.x).toBeGreaterThan(attachBounds!.x + attachBounds!.width);
 			expect(modelBounds!.x + modelBounds!.width).toBeLessThanOrEqual(voiceBounds!.x);
 
 			await model.press('Enter');

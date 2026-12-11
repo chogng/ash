@@ -44,6 +44,11 @@
 	grid-area: editor;
 }
 
+.ash-chat-input-adaptive.expanded > .ash-chat-input-editor-host {
+	box-sizing: border-box;
+	padding-left: var(--ash-spacing-size20);
+}
+
 .ash-chat-input-adaptive > .ash-chat-input-inline-toolbar {
 	grid-area: actions;
 	width: auto;

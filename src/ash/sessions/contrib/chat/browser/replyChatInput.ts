@@ -1,6 +1,4 @@
-import { derived, type IReader } from '../../../../base/common/observable.js';
-import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
-import { SessionsConfiguration } from '../../../common/configuration.js';
+import { observeSessionsChatInputExpanded } from '../../../common/configuration.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
@@ -21,7 +19,7 @@ import { ChatInputTipPresenter } from '../../../../workbench/contrib/chat/browse
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { ChatConfiguration } from '../../../../workbench/contrib/chat/common/constants.js';
 import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
-import { SESSIONS_COMPACT_INPUT_HEIGHT } from '../../../browser/chatPresentation.js';
+import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from '../../../browser/chatPresentation.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { getNativeChatAccessibilityHelp } from './nativeChatAccessibilityHelp.js';
 import './media/chatInput.css';
@@ -63,10 +61,7 @@ export class ReplyChatInputFactory {
 			openChanges: undefined,
 			readWorkspaceChanges: undefined,
 			selectApprovalMode: undefined,
-		}, {
-			placeholder: localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'),
-			height: SESSIONS_COMPACT_INPUT_HEIGHT,
-		}, {
+		}, localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'), {
 			replyOnly: true,
 			stageImages: !delegate.draft,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
@@ -100,7 +95,7 @@ export class ReplyChatInputFactory {
 					throw error;
 				}
 			},
-		}, { placeholder: '', height: SESSIONS_COMPACT_INPUT_HEIGHT }, {
+		}, '', {
 			replyOnly: true,
 			replySideChat: true,
 			accessibilityHelp: () => `${getNativeChatAccessibilityHelp()}\n${getChatCreationHelp()}`,
@@ -146,16 +141,21 @@ export class ReplyChatInputFactory {
 		return input;
 	}
 
-	private createInput(container: HTMLElement, delegate: ChatInputDelegate, editor: Pick<ChatInputEditorOptions, 'placeholder' | 'height'>,
+	private createInput(container: HTMLElement, delegate: ChatInputDelegate, placeholder: string,
 		options: Omit<ChatInputPartOptions, 'layout' | 'alwaysExpanded' | 'agentPicker' | 'modelPickerPosition' | 'renderSecondaryToolbar' | 'draftStorage'>): ChatInputPart {
-		const observableLayout = observableConfigValue<'compact' | 'stacked'>(SessionsConfiguration.chatInputLayout, 'compact', this.configuration);
 		return this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
-			create: (editorOptions: ChatInputEditorOptions) => this.instantiation.createInstance(ChatInputEditor, { ...editorOptions, ...editor, tabFocusMode: true }),
+			create: (editorOptions: ChatInputEditorOptions) => this.instantiation.createInstance(ChatInputEditor, {
+				...editorOptions,
+				placeholder,
+				height: SESSIONS_CHAT_INPUT_HEIGHT,
+				expandedMinLines: SESSIONS_CHAT_INPUT_EXPANDED_LINES,
+				tabFocusMode: true,
+			}),
 		}, [], {
 			...options,
 			layout: 'compact',
 			modelPickerPosition: 'inline',
-			alwaysExpanded: derived((reader: IReader) => observableLayout.read(reader) === 'stacked'),
+			alwaysExpanded: observeSessionsChatInputExpanded(this.configuration),
 			agentPicker: 'hidden', renderSecondaryToolbar: false, draftStorage: 'host',
 		});
 	}

@@ -16,7 +16,7 @@ import { installChatInputLayout } from './chatInputLayout.js';
 import '../media/chat.css';
 
 export type ChatInputLayout = 'compact' | 'compact-without-footer';
-export type ChatInputModelPickerPosition = 'leading' | 'trailing' | 'inline';
+export type ChatInputModelPickerPosition = 'leading' | 'inline';
 
 interface ChatInputSurfaceOptions<T extends IChatInputEditor> {
 	readonly createEditor: (container: HTMLElement) => T;
@@ -61,7 +61,6 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 		if (options.layout !== 'compact-without-footer') {
 			this.toolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, { ariaLabel, actionViewItemProvider }));
 			this.toolbar.element.classList.add('ash-chat-input-toolbars');
-			this.toolbar.element.classList.toggle('model-picker-trailing', options.modelPickerPosition === 'trailing');
 			if (options.layout === 'compact') {
 				this.footer = h(document, 'div', { className: 'ash-chat-input-footer' }, this.toolbar.element);
 			}

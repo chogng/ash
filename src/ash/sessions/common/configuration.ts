@@ -1,7 +1,9 @@
+import { derived } from '../../base/common/observable.js';
 import type { URI } from '../../base/common/uri.js';
 import type { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { localize } from '../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
+import { observableConfigValue } from '../../platform/observable/common/platformObservableUtils.js';
 import { Registry } from '../../platform/registry/common/platform.js';
 import { ActivityBarPosition } from '../../workbench/common/configuration.js';
 
@@ -11,6 +13,12 @@ const detailsPositions = ['top', 'bottom', 'left', 'right', 'floating'] as const
 export type SessionsDetailsPosition = (typeof detailsPositions)[number];
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
+const defaultChatInputLayout = 'stacked';
+
+export function observeSessionsChatInputExpanded(configuration: IConfigurationService) {
+	const layout = observableConfigValue<'compact' | 'stacked'>(SessionsConfiguration.chatInputLayout, defaultChatInputLayout, configuration);
+	return derived(reader => layout.read(reader) === 'stacked');
+}
 
 /** Built-in Git owns the setting. Worktree creation also works without the Git extension's configuration registered. */
 export function worktreeBranchPrefix(configuration: IConfigurationService, resource?: URI): string {
@@ -84,7 +92,7 @@ export const SessionsConfiguration = Object.freeze({
 	}),
 	chatInputLayout: configurationRegistry.registerConfiguration<'compact' | 'stacked'>({
 		key: 'sessions.chat.inputLayout',
-		defaultValue: 'compact',
+		defaultValue: defaultChatInputLayout,
 		scope: ConfigurationScope.APPLICATION,
 		schema: { type: 'string', enum: ['compact', 'stacked'] },
 		parse(value: unknown) {
@@ -95,7 +103,7 @@ export const SessionsConfiguration = Object.freeze({
 			included: false,
 			valueType: 'select',
 			get title() { return localize('sessions.chat.inputLayout.title', 'Chat input layout'); },
-			get description() { return localize('sessions.chat.inputLayout.description', 'Single line expands as text grows. Stacked keeps the controls below the text.'); },
+			get description() { return localize('sessions.chat.inputLayout.description', 'Applies to Chat and Code. Single line expands as text grows. Stacked reserves two lines for text and keeps controls below it.'); },
 			get options() {
 				return [
 					{ value: 'compact', label: localize('sessions.chat.inputLayout.compact', 'Single line') },

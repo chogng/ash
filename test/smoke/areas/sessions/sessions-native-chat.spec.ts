@@ -2,11 +2,54 @@ import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
 import type { Page } from '@playwright/test';
+import { expandChatModelList } from './chatModelPicker.js';
 
 async function openCollaboration(page: Page): Promise<void> {
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
 	await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
 }
+
+test('Code shows its model and effort inside the input', async ({ target, workbench }, testInfo) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	const code = page.locator('.ash-sessions-chat-input:visible');
+	const codeCard = code.locator('.ash-chat-input-container');
+	const codeActions = codeCard.getByRole('toolbar', { name: 'Chat input actions', exact: true });
+	const codeModel = codeActions.locator('.ash-chat-input-model-action');
+	const codeDictation = codeActions.getByRole('button', { name: 'Dictate message', exact: true });
+	await expect(code.locator('.ash-chat-input-model-action')).toHaveCount(1);
+	await expect(codeModel).toBeVisible();
+	await expect(codeDictation).toBeVisible();
+	await expect(code.locator('.ash-chat-input-footer').getByRole('button', { name: /^Permissions:/u })).toBeVisible();
+	const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
+	await codeModel.press('ArrowDown');
+	await expect(picker).toBeVisible();
+	if (target.appServerMode === 'required') {
+		await expandChatModelList(picker);
+		await picker.getByRole('menuitemradio', { name: 'Luna 6', exact: true }).press('Enter');
+		await expect(picker.getByRole('slider', { name: 'Effort', exact: true })).toBeVisible();
+	}
+	await page.keyboard.press('Escape');
+	await expect(picker).toBeHidden();
+	await expect(codeModel).toBeFocused();
+	if (target.appServerMode === 'required') {
+		await expect(codeModel).toContainText('Luna 6');
+		await expect(codeModel.locator('.ash-chat-input-model-effort')).toBeVisible();
+	}
+	await expect.poll(async () => {
+		const [modelBounds, dictationBounds] = await Promise.all([
+			codeActions.locator('.ash-chat-model-picker-control').boundingBox(),
+			codeDictation.boundingBox(),
+		]);
+		if (!modelBounds || !dictationBounds) return undefined;
+		const modelCenter = modelBounds.y + modelBounds.height / 2;
+		const dictationCenter = dictationBounds.y + dictationBounds.height / 2;
+		return {
+			beforeDictation: modelBounds.x + modelBounds.width <= dictationBounds.x,
+			sameRow: Math.abs(modelCenter - dictationCenter) < 1,
+		};
+	}).toEqual({ beforeDictation: true, sameRow: true });
+	await code.screenshot({ path: testInfo.outputPath('code-inline-model-picker.png') });
+});
 
 test('Chat shares input operations with model settings on the right and no mode picker', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);

@@ -2,6 +2,7 @@ import { FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID } from '../../../../workb
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { attachSessionGitHubReference } from './sessionChatInputToolbar.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
+import { observeSessionsChatInputExpanded } from '../../../common/configuration.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -18,7 +19,7 @@ import { ChatInputPart, type ChatInputPartOptions } from '../../../../workbench/
 import type { IChatInputEditorProvider } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputEditorRegistry.js';
 import { ChatInputEditor } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputEditor.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { SESSIONS_COMPACT_INPUT_HEIGHT } from '../../../browser/chatPresentation.js';
+import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from '../../../browser/chatPresentation.js';
 import { approvalModeDefinition, approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
 import { getSessionsChatAccessibilityHelp } from './sessionsChatAccessibilityHelp.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -96,14 +97,20 @@ export class SharedChatInputComposer extends Disposable {
 					...options,
 					placeholder: inputLabel ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'),
 					tabFocusMode: true,
-					// Let the row center the actual text height beside its 28px controls.
-					height: options.height ?? SESSIONS_COMPACT_INPUT_HEIGHT,
+					height: options.height ?? SESSIONS_CHAT_INPUT_HEIGHT,
+					expandedMinLines: hasFooter ? SESSIONS_CHAT_INPUT_EXPANDED_LINES : undefined,
 				});
 				this.registerAgentBotCompletions(editor, model, languageFeatures);
 				return editor;
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {
-			layout, modelPickerPosition: 'trailing', configureModelInMenu: true, chatModelSlider: true, renderSecondaryToolbar: false, draftStorage: 'host',
+			layout,
+			alwaysExpanded: hasFooter ? observeSessionsChatInputExpanded(configuration) : undefined,
+			modelPickerPosition: hasFooter ? 'inline' : 'leading',
+			configureModelInMenu: true,
+			chatModelSlider: true,
+			renderSecondaryToolbar: false,
+			draftStorage: 'host',
 			stageImages: true,
 			contextUsageInFooter: hasFooter,
 			agentPicker: 'hidden',

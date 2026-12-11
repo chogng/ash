@@ -52,18 +52,21 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	private height = CHAT_INPUT_MIN_HEIGHT;
 	private readonly minimumHeight: number;
 	private readonly maximumHeight: number;
+	private readonly expandedMinLines: number;
+	private compactLayout = true;
 	private readonly defaultPlaceholder: string;
 	private readonly tabFocusMode: boolean;
 	private readonly inlineAttachments: ChatInlineAttachments;
 
 	constructor(
-		options: ChatInputEditorOptions,
+		options: ChatInputEditorOptions & { readonly expandedMinLines?: number; },
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 	) {
 		super();
 		this.minimumHeight = options.height?.minimum ?? CHAT_INPUT_MIN_HEIGHT;
 		this.maximumHeight = options.height?.maximum ?? CHAT_INPUT_DEFAULT_MAX_HEIGHT;
+		this.expandedMinLines = options.expandedMinLines ?? 0;
 		this.defaultPlaceholder = options.placeholder;
 		this.tabFocusMode = options.tabFocusMode ?? false;
 		this.height = this.minimumHeight;
@@ -228,9 +231,11 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	setCompactLayout(compact: boolean, rightPadding: number): boolean {
+		const layoutChanged = this.compactLayout !== compact;
+		this.compactLayout = compact;
 		const wordWrap = compact ? 'off' : 'on';
 		const scrollbarInset = compact ? 0 : Math.min(rightPadding, CHAT_INPUT_SCROLLBAR_WIDTH);
-		if (this.editor.getOption(EditorOption.wordWrap) === wordWrap && this.scrollbarInset === scrollbarInset) return false;
+		if (this.editor.getOption(EditorOption.wordWrap) === wordWrap && this.scrollbarInset === scrollbarInset) return layoutChanged;
 		this.scrollbarInset = scrollbarInset;
 		this.editor.updateOptions({ wordWrap, scrollbar: { verticalScrollbarSize: scrollbarInset } });
 		return true;
@@ -249,7 +254,8 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		const contentHeight = this.editor.getBottomForLineNumber(this.model.lineCount) + CHAT_INPUT_EDITOR_PADDING.bottom;
 		const needsScrollbar = this.scrollbarInset === 0 && contentHeight > this.maximumHeight;
 		if (needsScrollbar) this.editor.updateOptions({ scrollbar: { verticalScrollbarSize: this.verticalScrollbarSize } });
-		const height = Math.min(this.maximumHeight, Math.max(this.minimumHeight, contentHeight));
+		const expandedHeight = this.compactLayout ? 0 : this.expandedMinLines * this.editor.getOption(EditorOption.lineHeight);
+		const height = Math.min(this.maximumHeight, Math.max(this.minimumHeight, expandedHeight, contentHeight));
 		if (height !== this.height) {
 			this.height = height;
 			this.element.style.height = `${height}px`;

@@ -1343,6 +1343,10 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				const composer = page.locator('.ash-chat-input-container');
 				const input = composer.getByRole('textbox', { name: locale === 'en' ? 'Ask ChatGPT' : '询问 ChatGPT' });
 				const editor = composer.locator('.ash-chat-input-editor');
+				await expect(composer).toHaveClass(/\bexpanded\b/u);
+				await expect(editor).toHaveCSS('height', '40px');
+				await page.evaluate(() => window.ashChatGPTIntegration.setConfiguration('sessions.chat.inputLayout', 'compact'));
+				await expect(composer).not.toHaveClass(/\bexpanded\b/u);
 				const attach = composer.locator('.ash-chat-input-attachment-toolbar button');
 				const model = composer.locator('.ash-chat-input-model-action');
 				const dictation = composer.locator('.ash-chat-input-mic-action');
@@ -1402,8 +1406,8 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				await fillMessage(page, Array.from({ length: 30 }, (_, index) => `Line ${index}`).join('\n'));
 				await expect(editor).toHaveCSS('height', '240px');
 				await fillMessage(page, 'Hi');
-				await expect(editor).toHaveCSS('height', '20px');
 				await expect(composer).toHaveClass(/\bexpanded\b/u);
+				await expect(editor).toHaveCSS('height', '40px');
 				await page.setViewportSize({ width: 1280, height: 720 });
 				await expect(composer).not.toHaveClass(/\bexpanded\b/u);
 				await page.mouse.move(1, 1);

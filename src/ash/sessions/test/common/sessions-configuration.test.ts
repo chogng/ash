@@ -173,18 +173,18 @@ test('Agent Window and the IDE share the terminal default location and other ter
 	assert.equal(sessions.getValue(location), 'view');
 });
 
-test('Chat input layout defaults to one line, persists in the profile and rejects invalid values', async () => {
+test('Chat input layout defaults to stacked, persists in the profile and rejects invalid values', async () => {
 	using files = new TestConfigurationFiles();
 	using configuration = new WorkbenchConfigurationService({ files });
 	const key = SessionsConfiguration.chatInputLayout;
-	assert.equal(configuration.getValue(key), 'compact');
-	await configuration.updateValue(key, 'stacked');
-	using reopened = new WorkbenchConfigurationService({ files });
-	await reopened.reloadConfiguration();
-	assert.equal(reopened.getValue(key), 'stacked');
-	await assert.rejects(configuration.updateValue(key, 'wide'), /Choose Single line or Stacked/);
 	assert.equal(configuration.getValue(key), 'stacked');
 	await configuration.updateValue(key, 'compact');
+	using reopened = new WorkbenchConfigurationService({ files });
 	await reopened.reloadConfiguration();
 	assert.equal(reopened.getValue(key), 'compact');
+	await assert.rejects(configuration.updateValue(key, 'wide'), /Choose Single line or Stacked/);
+	assert.equal(configuration.getValue(key), 'compact');
+	await configuration.updateValue(key, undefined);
+	await reopened.reloadConfiguration();
+	assert.equal(reopened.getValue(key), 'stacked');
 });

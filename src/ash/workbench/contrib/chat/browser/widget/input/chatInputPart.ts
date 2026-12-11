@@ -1063,7 +1063,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (!this.inputFooter) return;
 		this.pickerResponsiveLayout?.setFooter(this.inputFooter, () => [
 			getLeadingPickers(),
-			[this.agentPickerActionItem, this.modelPickerActionItem, this.permissionWidget].flatMap(item => item && !item.isDisposed ? [item] : []),
+			[
+				this.agentPickerActionItem,
+				this.isModelPickerInline ? undefined : this.modelPickerActionItem,
+				this.permissionWidget,
+			].flatMap(item => item && !item.isDisposed ? [item] : []),
 		]);
 	}
 
@@ -2095,7 +2099,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		// Localized getters must be evaluated for each presentation; ActionBar retains identical action objects.
 		const additionalActions = this.additionalActions.filter(action => action.id !== 'ash.chat.input.attach').map(action => ({ ...action, run: (...args: readonly unknown[]) => action.run(...args) }));
-		if (!this.secondaryToolbarContainer && !this.attachmentToolbar) additionalActions.unshift(this.attachAction);
 		const commandInput = this.toolbarState.inputKind === 'command';
 		const inlineModelPicker = this.isModelPickerInline;
 		const pickerActions: IAction[] = agentAction ? [agentAction] : [];
@@ -2120,6 +2123,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			dictationActions.push(new DictationToolbarAction(micAction));
 		}
 		const inputActions = commandInput ? pickerActions : [...additionalActions, ...pickerActions, ...(this.inlineActionsToolbar ? [] : dictationActions)];
+		if (!this.attachmentToolbar && (!commandInput || this.secondaryToolbarContainer)) inputActions.unshift(this.attachAction);
 		this.attachmentToolbar?.setActions([this.attachAction]);
 		const showInlineDictation = recording || trailingActions.length === 0
 			|| executionActions.length === 0 && !this.toolbarState.canInterrupt && !voice?.isActive;
@@ -2194,11 +2198,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 		const secondaryToolbar = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, container, MenuId.ChatInputSecondary, {
 			ariaLabel: localize('chat.input.secondaryActions', 'Chat secondary actions'),
-			leadingActions: [this.attachAction, permissions],
+			leadingActions: [permissions],
 			presentation: 'inherit-foreground',
 			toolbarOptions: { primaryGroup: () => true },
 			actionViewItemProvider: action => {
-				if (action.id === this.attachAction.id) return new ChatAttachContextActionViewItem(action, { buttonStyles: defaultButtonStyles });
 				if (action !== permissions) return undefined;
 				this.permissionWidget = this.instantiationService.createInstance(PermissionPickerActionItem, action, this.footerChanged.event, {
 					getActions: () => approvalModeDefinitions.map(definition => ({

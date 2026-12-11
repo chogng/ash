@@ -1405,8 +1405,9 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 		const microphone = form.querySelector<HTMLButtonElement>('[data-action-id="workbench.action.chat.toggleSpeechToText"] button')!;
 		assert.ok(microphone);
 		assert.equal(microphone.getAttribute('aria-label'), locale === 'en' ? 'Dictate message' : '听写');
-		assert.equal(form.querySelector('[data-action-id="ash.chat.input.model"]'), null);
-		assert.ok(footer.querySelector('[data-action-id="ash.chat.input.model"]'));
+		const model = '[data-action-id="ash.chat.input.model"]';
+		assert.ok(form.querySelector(`.ash-chat-input-inline-toolbar ${model}`));
+		assert.equal(footer.querySelector(model), null);
 		assert.equal(footer.querySelector('[data-action-id="ash.chat.input.send"]'), null);
 		const sendButton = '[data-action-id="ash.chat.input.send"] button';
 		const voiceButton = '[data-action-id="ash.chat.input.voice"] button';
@@ -1430,6 +1431,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 		fixture.input.focus();
 		using help = focusedChatHelp(fixture.services);
 		assert.match(help.provideContent(), locale === 'en' ? /Dictation inserts editable text without sending it/u : /不会自动发送/u);
+		assert.match(help.provideContent(), locale === 'en' ? /the model and thinking effort are on the right inside the input/u : /模型和思考强度位于输入框内右侧/u);
 		const editor = form.querySelector('.stanza-editor-input')!;
 		editor.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
 		assert.deepEqual(sent, []);

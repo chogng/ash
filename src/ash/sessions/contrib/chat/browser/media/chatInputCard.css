@@ -39,6 +39,7 @@
 
 .ash-sessions-chat-input > .ash-chat-input-footer > .ash-chat-input-toolbars {
 	width: auto;
+	justify-content: flex-end;
 }
 
 .ash-session-workspace-status {

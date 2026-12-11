@@ -1268,6 +1268,29 @@ test('Code composer shows image preparation on the pasted thumbnail', { tag: ['@
 	await expect(readyPreview).toHaveCSS('border-top-color', tileBorder);
 	await expect(readyPreview).toHaveCSS('padding', '0px');
 	expect(await readyPreview.evaluate(element => getComputedStyle(element, '::after').animationName)).toBe('none');
+	const placeholder = form.locator('.stanza-editor-placeholder-text');
+	const caret = form.locator('.stanza-editor-cursors-layer > .cursor');
+	const addContext = form.getByRole('button', { name: 'Add context', exact: true });
+	const editorRow = form.locator('.ash-chat-input-editor-host');
+	await editor.waitForEditorFocus();
+	await expect.poll(async () => {
+		const [thumbnail, text, cursor, button, card, row] = await Promise.all(
+			[readyPreview, placeholder, caret, addContext, form, editorRow].map(locator => locator.boundingBox()),
+		);
+		if (!thumbnail || !text || !cursor || !button || !card || !row) return undefined;
+		const rowGap = await form.evaluate(element => parseFloat(getComputedStyle(element).rowGap));
+		const leftInset = thumbnail.x - card.x;
+		const topInset = thumbnail.y - card.y;
+		const previewToEditor = row.y - (thumbnail.y + thumbnail.height);
+		return {
+			textInset: Math.round(text.x - thumbnail.x),
+			caretAligned: Math.abs(cursor.x - text.x) < 1,
+			buttonAligned: Math.abs(thumbnail.x - button.x) < 1,
+			equalEdgeInsets: Math.abs(topInset - leftInset) < 1,
+			usesRowGap: Math.abs(previewToEditor - rowGap) < 1,
+		};
+	}).toEqual({ textInset: 2, caretAligned: true, buttonAligned: true, equalEdgeInsets: true, usesRowGap: true });
+	await form.screenshot({ path: testInfo.outputPath('code-attachment-alignment.png') });
 	await readyPreview.click();
 	const dialog = page.getByRole('dialog', { name: 'Preview clipboard.png', exact: true });
 	await expect(dialog.getByRole('img', { name: 'clipboard.png', exact: true })).toBeVisible();
@@ -1746,17 +1769,29 @@ focusTest(
 	},
 );
 
-test('Chat input layout switches live in Settings and survives reopening', { tag: ['@electron-ui', '@browser-ui'] }, async ({ application, target, workbench }, testInfo) => {
+test('Chat and Code default to two lines and share the saved input layout', { tag: ['@electron-ui', '@browser-ui'] }, async ({ application, target, workbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
+	const expectTwoLines = async (card: Locator): Promise<void> => {
+		await expect(card).toHaveClass(/\bexpanded\b/u);
+		await expect.poll(() => card.locator('.ash-chat-input-editor').evaluate(element => {
+			const line = element.querySelector('.view-line');
+			return line ? parseFloat(getComputedStyle(element).height) / parseFloat(getComputedStyle(line).lineHeight) : 0;
+		})).toBe(2);
+	};
+	const code = await openSessionsComposer(page, 'Code');
+	const codeCard = code.locator('.ash-chat-input-container');
+	await expectTwoLines(codeCard);
+	await codeCard.screenshot({ path: testInfo.outputPath('code-input-stacked.png') });
 	await openSessionsComposer(page, 'Collab');
 	const cardSelector = '.ash-native-chat:visible .ash-chat-input-container';
 	let card = page.locator(cardSelector);
 	await expect(card).toHaveClass(/ash-chat-input-adaptive/u);
-	await expect(card).not.toHaveClass(/\bexpanded\b/u);
+	await expectTwoLines(card);
 	let editor = new Editor(card);
 	await editor.waitForEditorFocus();
 	await editor.waitForTypeInEditor('Keep this draft');
-	const compactHeight = (await card.boundingBox())!.height;
+	const stackedHeight = (await card.boundingBox())!.height;
+	await card.screenshot({ path: testInfo.outputPath('chat-input-stacked.png') });
 
 	const openLayoutSettings = async (): Promise<Locator> => {
 		const navigation = page.locator('.ash-sessions-activity-bottom');
@@ -1769,29 +1804,28 @@ test('Chat input layout switches live in Settings and survives reopening', { tag
 	let settings = await openLayoutSettings();
 	const layoutSelector = '[data-configuration-key="sessions.chat.inputLayout"]';
 	let picker = settings.locator(layoutSelector).getByRole('combobox');
-	await expect(picker).toHaveText('Single line');
+	await expect(picker).toHaveText('Stacked');
 	// Both preferences use the same Settings control and type scale.
 	const reference = settings.locator('[data-configuration-key="sessions.backgroundColor"]').getByRole('combobox');
 	expect(await picker.evaluate(element => getComputedStyle(element).fontSize)).toBe(await reference.evaluate(element => getComputedStyle(element).fontSize));
 	await picker.focus();
 	await picker.press('Enter');
-	await page.getByRole('option', { name: 'Stacked', exact: true }).click();
-	await expect(card).toHaveClass(/\bexpanded\b/u);
+	await page.getByRole('option', { name: 'Single line', exact: true }).click();
+	await expect(picker).toHaveText('Single line');
 	await testInfo.attach('chat-input-layout-settings', { body: await settings.screenshot(), contentType: 'image/png' });
 	await page.keyboard.press('Escape');
 	await editor.waitForEditorContents(text => text === 'Keep this draft');
-	expect((await card.boundingBox())!.height).toBeGreaterThan(compactHeight);
-	await testInfo.attach('chat-input-stacked', { body: await card.screenshot(), contentType: 'image/png' });
+	await expect(card).not.toHaveClass(/\bexpanded\b/u);
+	expect((await card.boundingBox())!.height).toBeLessThan(stackedHeight);
+	await expect((await openSessionsComposer(page, 'Code')).locator('.ash-chat-input-container')).not.toHaveClass(/\bexpanded\b/u);
 
 	page = await workbench.reopenAgentsWindow(application, page);
 	await openSessionsComposer(page, 'Collab');
 	card = page.locator(cardSelector);
-	await expect(card).toHaveClass(/\bexpanded\b/u);
+	await expect(card).not.toHaveClass(/\bexpanded\b/u);
 	settings = await openLayoutSettings();
 	picker = settings.locator(layoutSelector).getByRole('combobox');
-	await expect(picker).toHaveText('Stacked');
-	await picker.click();
-	await page.getByRole('option', { name: 'Single line', exact: true }).click();
+	await expect(picker).toHaveText('Single line');
 	await page.keyboard.press('Escape');
 	await expect(card).not.toHaveClass(/\bexpanded\b/u);
 	editor = new Editor(card);
@@ -1826,7 +1860,7 @@ test('Sessions empty chat centers a growing input card and keeps the draft acros
 	// Windows display scaling can serialize a one-pixel border as a fractional CSS width.
 	expect(await card.evaluate(element => Math.round(parseFloat(getComputedStyle(element).borderTopWidth)))).toBe(1);
 	await expect(chat.locator(':is(.ash-chat-textarea-input,.ash-native-chat-textarea-input)')).toHaveCount(0);
-	await expect(card).not.toHaveClass(/\bexpanded\b/u);
+	await expect(card).toHaveClass(/\bexpanded\b/u);
 	await expect(editor.lines).toHaveCount(1);
 	const bounds = await chat.boundingBox();
 	const cardBounds = await card.boundingBox();
