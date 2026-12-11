@@ -71,6 +71,14 @@ pub(super) struct ToolExecutionContext<'a> {
 }
 
 impl<'a> ToolExecutionContext<'a> {
+    fn policy_context(&self) -> core_api::ActionPolicyContext<'a> {
+        core_api::ActionPolicyContext {
+            session: self.session_id,
+            thread: self.thread_id,
+            turn: self.turn_id,
+        }
+    }
+
     pub(super) fn new(
         session_id: &'a ash_protocol::SessionId,
         thread_id: &'a ThreadId,
@@ -190,7 +198,8 @@ impl ToolExecutionOrchestrator {
             ));
         }
         self.policy.check_approval_mode(context.approval_mode)?;
-        self.policy.validate_execution(
+        self.policy.validate_execution_in_context(
+            &context.policy_context(),
             reviewed,
             execution_authority(&authorization),
             context.cancellation,
@@ -283,7 +292,8 @@ impl ToolExecutionOrchestrator {
             ));
         }
         self.policy.check_approval_mode(context.approval_mode)?;
-        self.policy.validate_execution(
+        self.policy.validate_execution_in_context(
+            &context.policy_context(),
             reviewed,
             execution_authority(&authorization),
             context.cancellation,
@@ -399,7 +409,8 @@ impl ToolExecutionOrchestrator {
             ));
         }
         self.policy.check_approval_mode(context.approval_mode)?;
-        self.policy.validate_execution(
+        self.policy.validate_execution_in_context(
+            &context.policy_context(),
             reviewed,
             execution_authority(&authorization),
             context.cancellation,

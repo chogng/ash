@@ -28,6 +28,7 @@ export class AppServerProjectService implements IProjectService {
 				icon: project.icon, color: project.color,
 				sessionIds: project.sessionIds, externalConversationIds: project.externalConversationIds,
 				folders: project.folderPaths?.map(path => URI.parse(path)),
+				primaryFolder: project.primaryFolder ? URI.parse(project.primaryFolder) : undefined,
 				defaultTeamId: project.defaultTeamId,
 			}));
 		} catch (error) { throw projectError(error); }
@@ -105,9 +106,12 @@ export class AppServerProjectService implements IProjectService {
 		} catch (error) { throw projectError(error); }
 	}
 
-	public async update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<Project> {
+	public async update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[], primaryFolder?: URI): Promise<Project> {
 		try {
-			return fromDto((await appServerRequest(this.connection, 'project/details/update', { commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision, name, description, materials: toMaterials(materials) })).project);
+			return fromDto((await appServerRequest(this.connection, 'project/details/update', {
+				commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision, name, description,
+				materials: toMaterials(materials), primaryFolder: primaryFolder?.toString(),
+			})).project);
 		} catch (error) { throw projectError(error); }
 	}
 
@@ -149,6 +153,7 @@ function fromDto(project: ProjectDto): Project {
 		defaultTeamId: project.defaultTeamId,
 		sessionCount: project.sessionIds.length + (project.externalConversationIds?.length ?? 0),
 		roots: project.roots.map(root => URI.parse(root.path)),
+		primaryFolder: project.primaryFolder ? URI.parse(project.primaryFolder) : undefined,
 		materials: project.materials.map(material => {
 			if (material.kind === 'text') {
 				return { kind: material.kind, id: material.id, name: material.name, content: material.content };

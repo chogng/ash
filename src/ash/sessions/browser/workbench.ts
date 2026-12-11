@@ -830,7 +830,15 @@ export abstract class Workbench extends Disposable {
 		});
 		services.registerInstance(IWorkspaceContextService, configurationService);
 		services.registerInstance(IMarkerService, this._register(new MarkerService()));
-		const files = this._register(services.createInstance(SessionFileService, options.api, () => [...options.workspace().folders.map(folder => ({ uri: folder.uri, target: { type: 'environment' as const, dirId: folder.id } })), ...sessions.sessions.filter(session => (session.providerId ?? provider.id) === provider.id).flatMap(session => [session.workspace, ...session.chats.map(chat => chat.workspace)].flatMap(workspace => workspace ? [{ uri: sessionWorkspaceUri(workspace), target: { type: 'session' as const, sessionId: session.backendSessionId ?? session.sessionId, path: workspace.root } }] : []))]));
+		const files = this._register(services.createInstance(SessionFileService, options.api, () => [
+			...options.workspace().folders.map(folder => ({ uri: folder.uri, target: { type: 'environment' as const, dirId: folder.id } })),
+			...sessions.sessions.filter(session => (session.providerId ?? provider.id) === provider.id)
+				.flatMap(session => [session.workspace, ...session.chats.map(chat => chat.workspace), ...session.fileFolders ?? []]
+					.flatMap(workspace => workspace ? [{
+						uri: sessionWorkspaceUri(workspace),
+						target: { type: 'session' as const, sessionId: session.backendSessionId ?? session.sessionId, path: workspace.root },
+					}] : [])),
+		]));
 		const agentHostFiles = this._register(services.createInstance(AgentHostFileSystemService, files, options.browserFileSystemProvider));
 		services.registerInstance(IAgentHostFileSystemService, agentHostFiles);
 		return { primaryHostServices, providerId: provider.id, view, chat, files };

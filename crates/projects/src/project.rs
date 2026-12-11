@@ -92,9 +92,31 @@ pub struct Project {
     pub external_conversation_ids: BTreeSet<String>,
     #[serde(default)]
     pub materials: Vec<ProjectMaterial>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) primary_folder: Option<PathBuf>,
 }
 
 impl Project {
+    /// The Code Project's default for new Sessions. Catalog references grant no file access.
+    pub fn primary_folder(&self) -> Option<&std::path::Path> {
+        if self.scope() != ProjectScope::Code {
+            return None;
+        }
+        self.primary_folder
+            .as_deref()
+            .or_else(|| self.folder_paths().next())
+    }
+
+    pub(crate) fn folder_paths(&self) -> impl Iterator<Item = &std::path::Path> {
+        self.materials
+            .iter()
+            .filter_map(|material| match material {
+                ProjectMaterial::Folder { path, .. } => Some(path.as_path()),
+                _ => None,
+            })
+            .chain(self.roots.values().map(|root| root.path.as_path()))
+    }
+
     pub fn scope(&self) -> ProjectScope {
         self.scope.unwrap_or_else(|| {
             let id = self.project_id.as_str();
@@ -138,6 +160,14 @@ impl Project {
             ));
         }
         validate_text("Project name", &self.name)?;
+        if let Some(primary) = &self.primary_folder
+            && (self.scope() != ProjectScope::Code
+                || !self.folder_paths().any(|folder| folder == primary))
+        {
+            return Err(crate::ProjectError::InvalidInput(
+                "The primary folder must belong to the Code Project".into(),
+            ));
+        }
         for id in &self.external_conversation_ids {
             if id.is_empty()
                 || id.len() > 512

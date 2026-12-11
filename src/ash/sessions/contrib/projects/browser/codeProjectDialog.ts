@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -6,9 +7,12 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
+import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -19,12 +23,15 @@ import type { SessionWorkspaceSelection } from '../../../../workbench/services/s
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
 
+export const CodeProjectEditingFocused = new RawContextKey<boolean>('sessionsCodeProjectEditingFocused', false);
+
 /** Owns the Code project form and its folder selection. */
 export class CodeProjectDialog {
 	constructor(
 		@IProjectService private readonly projects: IProjectService,
 		@IFileDialogService private readonly files: IFileDialogService,
 		@ICommandService private readonly commands: ICommandService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ISessionFolderAuthorizationService private readonly folderAuthorization: ISessionFolderAuthorizationService,
 	) { }
@@ -52,10 +59,17 @@ export class CodeProjectDialog {
 		nameField.append(name);
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
 		const form = h(document, 'form', { className: 'ash-projects-form' }, nameField);
+		if (editing) CodeProjectEditingFocused.bindTo(store.add(this.contextKeys.createScoped(form))).set(true);
 		form.id = generateUuid();
 		const id = generateUuid();
 		const initialMaterials = base?.materials.filter(material => material.kind === 'folder') ?? [];
-		const materials = new Map(initialMaterials.map(material => [extUriBiasedIgnorePathCase.getComparisonKey(material.resource), material]));
+		const folderKey = (resource: URI) => extUriBiasedIgnorePathCase.getComparisonKey(resource);
+		const materials = new Map(initialMaterials.map(material => [folderKey(material.resource), material]));
+		const roots = new Map(base?.roots?.map(resource => [folderKey(resource), {
+			resource, name: basename(resource) || resource.fsPath,
+		}]));
+		const sourceFolders = () => new Map<string, { resource: URI; name: string; }>([...materials, ...roots]);
+		let primaryKey = base?.primaryFolder ? folderKey(base.primaryFolder) : sourceFolders().keys().next().value;
 		const rows = store.add(new DisposableStore());
 		const sourceLabel = localize('projects.code.sourceFolders', 'Source folders');
 		const list = h(document, 'ul', { className: 'ash-code-project-folder-list', attributes: { 'aria-label': sourceLabel }, properties: { hidden: true } });
@@ -85,10 +99,13 @@ export class CodeProjectDialog {
 					for (const resource of folders ?? []) {
 						if (resource.scheme !== 'file' || resource.authority) continue;
 						const folderName = basename(resource);
-						materials.set(extUriBiasedIgnorePathCase.getComparisonKey(resource), {
+						const key = folderKey(resource);
+						if (roots.has(key)) continue;
+						materials.set(key, {
 							kind: 'folder', resource, name: folderName.trim() ? folderName : resource.fsPath,
 						});
 					}
+					primaryKey ??= sourceFolders().keys().next().value;
 					renderFolders();
 				} catch {
 					if (!store.isDisposed) feedback.textContent = localize('projects.code.pickFailed', 'Could not add folders. Try again.');
@@ -105,19 +122,43 @@ export class CodeProjectDialog {
 			return materials.values().next().value?.name;
 		}
 
-		function renderFolders(): void {
+		function renderFolders(focusPrimary = false): void {
 			rows.clear();
 			list.replaceChildren();
-			list.hidden = materials.size === 0;
+			const folders = sourceFolders();
+			list.hidden = folders.size === 0;
 			name.placeholder = firstFolderName() ?? nameLabel;
-			for (const [key, material] of materials) {
-				const path = material.resource.fsPath;
+			for (const [key, folder] of folders) {
+				const path = folder.resource.fsPath;
 				const row = h(document, 'li');
 				appendIcon(Lxicon.folder, row);
-				row.append(h(document, 'span', { className: 'ash-code-project-folder-name', attributes: { title: path } }, material.name));
+				row.append(h(document, 'span', { className: 'ash-code-project-folder-name', attributes: { title: path } }, folder.name));
+				const actions = h(document, 'div', { className: 'ash-code-project-folder-actions' });
+				row.append(actions);
 				list.append(row);
+				if (editing && key === primaryKey) {
+					actions.append(h(document, 'span', { className: 'ash-code-project-primary-label' }, localize('projects.code.primaryFolder', 'Primary')));
+					if (focusPrimary) {
+						row.tabIndex = -1;
+						row.focus();
+					}
+				} else if (editing) {
+					const makePrimary = rows.add(new Button(actions, {
+						...defaultButtonStyles,
+						label: localize('projects.code.setPrimaryFolder', 'Make primary'),
+						ariaLabel: localize('projects.code.setPrimaryFolderAria', 'Make {0} primary', path),
+						presentation: 'quiet',
+						onClick: () => {
+							primaryKey = key;
+							renderFolders(true);
+							status(localize('projects.code.primaryFolderSelected', '{0} is the primary folder.', folder.name));
+						},
+					}));
+					makePrimary.element.classList.add('ash-code-project-set-primary');
+				}
+				if (!materials.has(key) || roots.has(key)) continue;
 				const label = localize('projects.code.removeFolder', 'Remove {0}', path);
-				rows.add(new Button(row, {
+				rows.add(new Button(actions, {
 					...defaultButtonStyles,
 					label,
 					title: label,
@@ -126,6 +167,9 @@ export class CodeProjectDialog {
 					presentation: 'quiet',
 					onClick: () => {
 						materials.delete(key);
+						if (primaryKey === key) {
+							primaryKey = sourceFolders().keys().next().value;
+						}
 						renderFolders();
 						updateSubmit();
 						add.focus();
@@ -139,11 +183,14 @@ export class CodeProjectDialog {
 			return materials.size !== savedFolders.length ||
 				savedFolders.some(material => !materials.has(extUriBiasedIgnorePathCase.getComparisonKey(material.resource)));
 		};
+		const primaryChanged = (): boolean => primaryKey !== (base?.primaryFolder
+			? folderKey(base.primaryFolder)
+			: base?.materials.filter(material => material.kind === 'folder').map(material => folderKey(material.resource))[0] ?? roots.keys().next().value);
 		const dialog = store.add(createProjectFormDialog(container, editing
 			? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
 			: localize('projects.createTitle', 'Create a project'), form, actions, {
 			canClose: () => !picking && !saving,
-			shouldConfirmDiscard: () => name.value !== (base?.name ?? '') || foldersChanged() ||
+			shouldConfirmDiscard: () => name.value !== (base?.name ?? '') || foldersChanged() || (editing && primaryChanged()) ||
 				appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,
 		}));
 		store.add(new Button(actions, {
@@ -175,9 +222,10 @@ export class CodeProjectDialog {
 			updateSubmit();
 			try {
 				if (base) {
-					if (title !== base.name || foldersChanged()) {
+					if (title !== base.name || foldersChanged() || primaryChanged()) {
 						const files = base.materials.filter(material => material.kind !== 'folder');
-						base = await this.projects.update(base, title, base.description, [...files, ...materials.values()]);
+						const primary = primaryKey === undefined ? undefined : sourceFolders().get(primaryKey)?.resource;
+						base = await this.projects.update(base, title, base.description, [...files, ...materials.values()], primary);
 					}
 					// Keep each committed revision so a retry only saves the remaining draft fields.
 					const draft = appearance.appearance;

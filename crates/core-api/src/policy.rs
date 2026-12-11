@@ -102,6 +102,16 @@ pub trait ActionPolicyService: Send + Sync {
         Ok(())
     }
 
+    fn validate_execution_in_context(
+        &self,
+        _: &ActionPolicyContext<'_>,
+        request: &ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &CancellationToken,
+    ) -> Result<(), CoreError> {
+        self.validate_execution(request, authority, cancellation)
+    }
+
     fn decide_in_context(
         &self,
         _: &ActionPolicyContext<'_>,

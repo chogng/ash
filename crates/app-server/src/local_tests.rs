@@ -4400,6 +4400,36 @@ model = "dir-model"
             .as_str(),
         "dir-model"
     );
+    let checkout = tempfile::tempdir().unwrap();
+    let checkout_config = checkout.path().join(".ash");
+    std::fs::create_dir(&checkout_config).unwrap();
+    std::fs::write(
+        checkout_config.join("config.toml"),
+        "[agent.model]\nprovider = 'glm'\nmodel = 'checkout-model'\n",
+    )
+    .unwrap();
+    let directory = ash_protocol::SessionExecutionTarget::Local {
+        root: checkout.path().to_path_buf(),
+    };
+    assert_eq!(
+        model
+            .configured_default_for_turn(Some(&directory))
+            .unwrap()
+            .unwrap()
+            .model
+            .as_str(),
+        "checkout-model"
+    );
+    std::fs::remove_file(checkout_config.join("config.toml")).unwrap();
+    assert_eq!(
+        model
+            .configured_default_for_turn(Some(&directory))
+            .unwrap()
+            .unwrap()
+            .model
+            .as_str(),
+        "user-model"
+    );
     let (_, initial_revision) = dir.read().unwrap();
     std::fs::write(&path, "").unwrap();
     let (_, changed_revision) = dir.read().unwrap();

@@ -16,7 +16,7 @@ import type { AgentWindowMode } from '../../../../services/agentWindow/common/ag
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../../workbench/common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
-import { IProjectService } from '../../../../../platform/projects/common/projectService.js';
+import { projectFolders, IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
@@ -27,8 +27,8 @@ import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { projectFolders } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { NEW_CODE_SESSION_IN_PROJECT_COMMAND } from '../../../projects/browser/projectsActions.js';
+import { ContinueInPrimaryFolderAction } from '../projectContinuation.js';
 
 const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const routinesAvailable = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.automationsAvailable'));
@@ -123,7 +123,7 @@ registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 			if (project.archived) {
 				throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
 			}
-			const [folder] = projectFolders(project);
+			const folder = project.primaryFolder ?? projectFolders(project)[0];
 			sessions.openNewSession(undefined, {
 				providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
 				projectId,
@@ -232,6 +232,8 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 		}
 	}
 });
+
+registerAction2(ContinueInPrimaryFolderAction);
 
 const canOpenCodeConversationInNewWindow = ContextKeyExpr.and(canCloseSession, CodeConversationPageContext.isEqualTo(true));
 

@@ -5,7 +5,7 @@ import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { SessionWorkspaceFolderPicker } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionWorkspaceFallback } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceFallback.js';
-import { projectFolders, projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
+import { projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
@@ -30,7 +30,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
+import { projectFolders, IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionListItemKind, type IActionListItem, type IActionListItemInlineToggle } from '../../../../platform/actionWidget/browser/actionList.js';
@@ -61,6 +61,7 @@ interface IWorkspaceProjectChoice {
 	readonly name: string;
 	/** Archived projects still label existing drafts, but have no menu entry. */
 	readonly folders: readonly URI[] | undefined;
+	readonly primaryFolder: URI | undefined;
 }
 
 interface IWorkspaceContainerQuery {
@@ -236,6 +237,7 @@ export class SessionWorkspacePicker extends Disposable {
 			const project = summary.archived || summary.folders ? summary : await this.projects.read(summary.id, 'code');
 			return {
 				id: project.id, revision: project.revision, name: project.name, folders: project.archived ? undefined : projectFolders(project),
+				primaryFolder: project.primaryFolder,
 			};
 		}));
 	}
@@ -630,21 +632,15 @@ export class SessionWorkspacePicker extends Disposable {
 			},
 		});
 		const toProjectAction = (project: IWorkspaceProjectChoice, folders: readonly URI[]): IWorkspacePickerAction => {
-			const chooseFolder = (folder: URI): IWorkspacePickerAction => ({
-				id: `sessions.project.${project.id}.${folder.toString()}`,
-				label: basename(folder) || folder.fsPath, tooltip: folder.fsPath, rowTooltip: folder.fsPath,
-				enabled: true, icon: Lxicon.folder,
-				run: () => { if (isCurrent()) return this.selectWorkspace(draft, 'folder', selectionFromResource(folder), project.id); },
-			});
+			const folder = project.primaryFolder ?? folders[0];
 			return {
 				id: `sessions.project.${project.id}`, label: project.name, icon: Lxicon.folder,
-				tooltip: folders.length === 1 ? folders[0]!.fsPath : project.name, enabled: true,
+				tooltip: folder?.fsPath ?? project.name, enabled: true,
 				checked: draft.projectId === project.id,
-				submenu: folders.length > 1 ? folders.map(chooseFolder) : undefined,
 				run: () => {
 					if (!isCurrent()) return;
-					if (folders.length === 1) return chooseFolder(folders[0]!).run();
-					if (!folders.length) return this.selectWorkspace(draft, 'browse', source, project.id);
+					if (folder) return this.selectWorkspace(draft, 'folder', selectionFromResource(folder), project.id);
+					return this.selectWorkspace(draft, 'browse', source, project.id);
 				},
 			};
 		};

@@ -3075,7 +3075,18 @@ impl ModelService for ConfigBackedModelService {
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
-        let config = self.config_for_selection(selection)?;
+        self.snapshot_for_turn(selection, None)
+    }
+
+    fn snapshot_for_turn(
+        &self,
+        selection: ModelSelection<'_>,
+        directory: Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
+        let mut config = self.resolved_config_for_turn(directory)?;
+        if let ModelSelection::Session(model) = selection {
+            config.model = Some(model.clone());
+        }
         let contexts = self.context_catalog(&config)?;
         let source = Arc::new(FrozenModelSource {
             config,
@@ -3489,6 +3500,13 @@ impl ModelCatalog for ConfigBackedModelService {
         Ok(self.resolved_config()?.model)
     }
 
+    fn configured_default_for_turn(
+        &self,
+        directory: Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
+        Ok(self.resolved_config_for_turn(directory)?.model)
+    }
+
     fn select_automatic_model(
         &self,
         input: &[ash_protocol::UserInput],
@@ -3696,6 +3714,27 @@ impl ConfigBackedModelService {
         self.resolve_config(&self.config_snapshot()?)
     }
 
+    fn resolved_config_for_turn(
+        &self,
+        directory: Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<ResolvedConfig, CoreError> {
+        let (Some(ash_protocol::SessionExecutionTarget::Local { root }), Some(dir_config)) =
+            (directory, self.dir_config.as_deref())
+        else {
+            return self.resolved_config();
+        };
+        let user = self.config_snapshot()?;
+        let mut config = dir_config.resolve_checkout(&user, root).map_err(|error| {
+            CoreError::Model(format!("failed to resolve checkout config: {}", error.0))
+        })?;
+        config.providers.extend(
+            self.catalog_provider
+                .preferred_connections(&config.connections)
+                .map_err(|error| CoreError::Model(error.to_string()))?,
+        );
+        Ok(config)
+    }
+
     fn config_snapshot(&self) -> Result<ResolvedConfigSnapshot, CoreError> {
         self.config
             .read_snapshot()
@@ -3841,12 +3880,20 @@ impl DirConfigTracker {
         &self,
         user: &ResolvedConfigSnapshot,
     ) -> Result<Option<(DirConfigDocument, DirConfigRevision)>, ash_config::ConfigError> {
+        if self.can_load(user) {
+            self.read().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn can_load(&self, user: &ResolvedConfigSnapshot) -> bool {
         // Permission is part of each resolution, not a startup decision. In particular,
         // revocation must stop both filesystem reads and directory model/policy overrides.
         if let InitialDirGrantPolicy::WebSession { permissions, .. } = &self.access
             && !permissions.allows(DirPermission::LoadConfig)
         {
-            return Ok(None);
+            return false;
         }
         if matches!(
             self.access,
@@ -3857,9 +3904,36 @@ impl DirConfigTracker {
             .permissions_for(&self.scope().dir_id)
             .allows(DirPermission::LoadConfig)
         {
-            return Ok(None);
+            return false;
         }
-        self.read().map(Some)
+        true
+    }
+
+    fn resolve_checkout(
+        &self,
+        user: &ResolvedConfigSnapshot,
+        root: &Path,
+    ) -> Result<ResolvedConfig, ash_config::ConfigError> {
+        // The checkout inherits configuration-read permission from its selected source.
+        if !self.can_load(user) {
+            return Ok(user.values.clone());
+        }
+        let checkout = ash_file_access::Dir::open_local(root)
+            .map_err(|error| ash_config::ConfigError(error.to_string()))?;
+        let scope = DirConfigScope::new(checkout.id());
+        if &scope == self.scope() {
+            return resolve_local_config(user, Some(self));
+        }
+        let document = DirConfigDocument::read_directory(&checkout)?;
+        resolve_scoped_config(
+            user,
+            Some(DirConfigInput::new(
+                &scope,
+                DirConfigRevision::INITIAL,
+                &document,
+            )),
+        )
+        .map(|resolved| resolved.values)
     }
 
     fn read(&self) -> Result<(DirConfigDocument, DirConfigRevision), ash_config::ConfigError> {

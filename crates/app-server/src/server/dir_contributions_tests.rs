@@ -492,7 +492,13 @@ fn thread_environment_matches_execution_authority_without_changing_session_roots
         "Source-owned instructions.",
     )
     .unwrap();
+    fs::write(
+        managed.path().join("AGENTS.md"),
+        "Checkout-owned instructions.",
+    )
+    .unwrap();
     fs::write(managed.path().join("managed-only.txt"), "Managed contents.").unwrap();
+    fs::write(extra.path().join("AGENTS.md"), "Other folder instructions.").unwrap();
     let session = SessionId::new("thread-environment-session").unwrap();
     let thread = ThreadId::new("thread-environment-root").unwrap();
     let grants = Arc::new(DirGrants::default());
@@ -543,13 +549,10 @@ fn thread_environment_matches_execution_authority_without_changing_session_roots
     assert!(rendered.contains("<git_branch>managed-root</git_branch>"));
     assert!(rendered.contains("managed-only.txt"));
     assert!(!rendered.contains("<git_branch>source-main</git_branch>"));
-    assert!(
-        snapshot
-            .instructions()
-            .directory_instructions()
-            .unwrap()
-            .contains("Source-owned instructions.")
-    );
+    let instructions = snapshot.instructions().directory_instructions().unwrap();
+    assert!(instructions.contains("Checkout-owned instructions."));
+    assert!(!instructions.contains("Source-owned instructions."));
+    assert!(!instructions.contains("Other folder instructions."));
     assert_eq!(
         contributions.workspace_environment().cwd(),
         Dir::open_local(source.path()).unwrap().canonical_path()

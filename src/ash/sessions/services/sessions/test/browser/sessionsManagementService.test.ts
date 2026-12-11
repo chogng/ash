@@ -32,10 +32,47 @@ import { IArtifactCatalogService } from '../../../../../workbench/services/artif
 import { createTestArtifactCatalogService, createTestDocsService } from '../../../../test/common/testArtifactCatalogService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { BotAgentRole } from '../../../../../workbench/contrib/sessions/common/agentBot.js';
+import type { Project } from '../../../../../platform/projects/common/projectService.js';
 
 type SessionDto = Omit<BackendSession, 'executionTarget'> & Pick<import('../../../../../platform/agentHost/common/agent.js').AgentSession, 'executionTarget'>;
 
 ensureNoDisposablesAreLeakedInTestSuite();
+
+test('a new Code Project session uses its saved primary folder and attaches the others for file access', async () => {
+	const source = URI.file('/project/source');
+	const docs = URI.file('/project/docs');
+	const existing = { ...session('old', 'old-root'), executionTarget: { type: 'local' as const, root: source.fsPath } };
+	const fake = sessionHost([existing]);
+	let project: Project = {
+		id: 'code-project', revision: 1, name: 'Code project', description: '', archived: false,
+		primaryFolder: source, sessionIds: ['old'], sessionCount: 1,
+		materials: [source, docs].map(resource => ({ kind: 'folder', resource, name: resource.fsPath })),
+	};
+	const folders: [string, string, string | undefined][] = [];
+	fake.host.session.addWorkspaceFolder = async (sessionId, path, access) => { folders.push([sessionId, path, access]); };
+	fake.host.session.listWorkspaceFolders = async sessionId => folders.filter(([id]) => id === sessionId).map(([, path]) => path);
+	fake.host.session.create = async ({ executionTarget }) => {
+		const created = { ...session('new', 'new-root'), executionTarget };
+		fake.sessions.push(created);
+		return { session: created, agentTree: { roots: [] } };
+	};
+	using management = new SessionsManagementService(createProvider(fake), {
+		...createDisconnectedRendererApi().projects,
+		list: async () => [project],
+		read: async () => project,
+		addSession: async (_project, id) => project = { ...project, sessionIds: [...project.sessionIds, id] },
+	});
+	await management.initialize();
+	project = { ...project, primaryFolder: docs, revision: 2 };
+	const target = await management.resolveNewSessionTarget();
+	assert.deepEqual(target.workspace, { type: 'local', root: docs.fsPath });
+	const draft = management.createUntitledSession('New', target.workspace, target.providerId, true, undefined, { projectId: target.projectId });
+	const next = await management.materializeUntitledSession(draft.untitledSessionId);
+	assert.equal(next.session.workspace?.root, docs.fsPath);
+	assert.deepEqual(next.session.fileFolders, [{ authorityId: 'local', root: source.fsPath }]);
+	assert.equal(management.sessions.find(item => item.sessionId === 'old')?.workspace?.root, source.fsPath);
+	assert.deepEqual(folders, [['new', source.fsPath, 'files']]);
+});
 
 test('lists only addressable roles from the current host with their exact sources', async () => {
 	const workspace = { type: 'local', root: '/project' } as const;

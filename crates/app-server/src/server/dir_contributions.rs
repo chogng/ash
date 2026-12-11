@@ -644,34 +644,47 @@ impl HarnessContextProvider for DirContributions {
         &self,
         request: &HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
-        let base_paths = matching_paths(&self.dir_root, request.read_paths);
-        self.refresh_instructions();
-        let primary = self.instruction_snapshot();
-        let nested = self
-            .environment_dir
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let thread_dir = match &request.scope {
+            HarnessContextScope::Environment => None,
+            HarnessContextScope::Thread { thread_id, .. }
+            | HarnessContextScope::Turn { thread_id, .. } => self.dir_grants.thread_dir(thread_id),
+        };
+        let instruction_root = thread_dir
             .as_ref()
-            .filter(|catalog| catalog.authorization.is_active())
-            .map(|catalog| catalog.instructions.nested_instructions(&base_paths))
-            .unwrap_or_default();
+            .map_or(self.dir_root.as_path(), |dir| dir.canonical_path());
+        let base_paths = matching_paths(instruction_root, request.read_paths);
+        self.refresh_instructions();
+        let (primary, nested) = {
+            let catalog = self
+                .environment_dir
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match catalog
+                .as_ref()
+                .filter(|catalog| catalog.authorization.is_active())
+            {
+                None => (Arc::default(), Default::default()),
+                Some(catalog) if instruction_root == self.dir_root => (
+                    catalog.instructions.snapshot(),
+                    catalog.instructions.nested_instructions(&base_paths),
+                ),
+                Some(_) => {
+                    let checkout = InstructionCatalog::discover(instruction_root);
+                    (
+                        checkout.snapshot(),
+                        checkout.nested_instructions(&base_paths),
+                    )
+                }
+            }
+        };
         let mut nested_diagnostics = nested
             .diagnostics()
             .iter()
             .cloned()
-            .map(|diagnostic| (self.dir_root.clone(), diagnostic))
+            .map(|diagnostic| (instruction_root.to_path_buf(), diagnostic))
             .collect::<Vec<_>>();
-        let mut contributions = if self
-            .environment_dir
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .is_some_and(|catalog| catalog.authorization.is_active())
-        {
-            directory_contributions(&primary, &nested, &base_paths, &self.dir_root)
-        } else {
-            Vec::new()
-        };
+        let mut contributions =
+            directory_contributions(&primary, &nested, &base_paths, instruction_root);
         // Root membership is location metadata, not proof of a file, command or
         // repository capability. In particular, a read-only root need not grant Git inspection.
         let mut roots = request
@@ -697,11 +710,6 @@ impl HarnessContextProvider for DirContributions {
             .cloned()
             .unwrap_or_else(|| self.workspace_environment());
         drop(environments);
-        let thread_dir = match &request.scope {
-            HarnessContextScope::Environment => None,
-            HarnessContextScope::Thread { thread_id, .. }
-            | HarnessContextScope::Turn { thread_id, .. } => self.dir_grants.thread_dir(thread_id),
-        };
         // The Session retains its source context. A bound Thread owns Tool-relative paths,
         // so its invocation must describe that directory and its repository facts.
         let source = if let Some(dir) = thread_dir

@@ -39,6 +39,76 @@ impl ActionPolicyService for DomainPolicy {
 }
 
 #[test]
+fn checkout_rules_are_rechecked_before_execution() {
+    let server = crate::tests::server();
+    let source = tempfile::tempdir().unwrap();
+    let checkout = tempfile::tempdir().unwrap();
+    let checkout_config = checkout.path().join(".ash");
+    std::fs::create_dir(&checkout_config).unwrap();
+    let session = ash_protocol::SessionId::new("project-session").unwrap();
+    let thread = ash_protocol::ThreadId::new("checkout-thread").unwrap();
+    let turn = ash_protocol::TurnId::new("checkout-turn").unwrap();
+    {
+        let mut runtime = server.environment_runtime.write().unwrap();
+        runtime.selected_grant = Some(ash_file_access::Grant::for_environment(
+            ash_file_access::Dir::open_local(source.path()).unwrap(),
+            ash_file_access::GrantSource::HostConfiguration,
+            ash_file_access::Permissions::new([ash_file_access::Permission::LoadConfig]),
+        ));
+        runtime.dir_grants.bind_thread_dir(
+            thread.clone(),
+            ash_file_access::Dir::open_local(checkout.path()).unwrap(),
+        );
+    }
+    let policy = server.shared_action_policy(Arc::new(DomainPolicy));
+    let cancellation = ash_async_utils::CancellationSource::new().token();
+    let context = core_api::ActionPolicyContext {
+        session: &session,
+        thread: &thread,
+        turn: &turn,
+    };
+    let request = ActionReviewRequest::new(
+        ash_action_policy::ResolvedAction::new(
+            ActionDigest::from_canonical_bytes(b"proposed edit"),
+            ActionKind::FileSystemMutation,
+            "edit file",
+            CapabilitySet::new([]),
+        ),
+        ActionProvenance::new(ActionSource::BuiltInTool, "apply_patch"),
+        ash_action_policy::SandboxCompatibility::NotApplicable {
+            reason: "host file tool".into(),
+        },
+        ActionPolicyRevision::new("domain"),
+    );
+    assert!(matches!(
+        policy.decide_in_context(&context, &request, &cancellation),
+        Ok(ExecutionDecision::AskUser(_))
+    ));
+    std::fs::write(
+        checkout_config.join("config.toml"),
+        r#"
+[[execPolicy.rules]]
+id = "checkout-protection"
+selector = { kind = "any" }
+effect = { kind = "deny", reason = "fixture protection" }
+"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        policy.decide_in_context(&context, &request, &cancellation),
+        Ok(ExecutionDecision::Block(_))
+    ));
+    let authority = ash_protocol::ToolExecutionAuthority::ApprovedOnce {
+        request_id: ash_protocol::RequestId::new("previous-approval").unwrap(),
+    };
+    assert!(
+        policy
+            .validate_execution_in_context(&context, &request, authority, &cancellation)
+            .is_err()
+    );
+}
+
+#[test]
 fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_session() {
     use ash_protocol::ActionApprovalDecision;
     use ash_protocol::ApprovalMode;

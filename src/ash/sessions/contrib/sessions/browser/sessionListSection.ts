@@ -18,9 +18,8 @@ import type { IContextKey } from '../../../../platform/contextkey/common/context
 import type { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
-import type { ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { projectFolders, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { Menus } from '../../../browser/menus.js';
-import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
 import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../../projects/browser/projectsActions.js';
 import { SessionListPreview } from '../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 

@@ -6,6 +6,7 @@ import { addDisposableListener, getActiveElement, h, stopEvent } from '../../../
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { raceCancellation } from '../../../../base/common/async.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -23,6 +24,7 @@ import { IHoverService } from '../../../../platform/hover/browser/hoverService.j
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -45,6 +47,7 @@ import { ISessionsConversationService } from '../../../services/sessions/common/
 import { IBlockedSessionsIndicatorService } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import { BlockedSessionsCIFixModel } from './blockedSessionsCIFixModel.js';
 import { showBlockedSessionsList } from './blockedSessionsList.js';
+import { canContinueProjectConversation, createProjectContinuationAction, projectContinuationTarget } from './projectContinuation.js';
 
 function renameTarget(selection: SessionsViewSelection | undefined): string | { untitledSessionId: string; } | undefined {
 	if (selection?.kind === 'session') return selection.active.session.sessionId;
@@ -90,6 +93,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		@IChatListCatalog catalog: IChatListCatalog,
 		@ISessionsConversationService conversation: ISessionsConversationService,
 		@IConfigurationService configuration: IConfigurationService,
+		@IProjectService projects: IProjectService,
 	) {
 		super(action, options);
 		const fixes = instantiation.createInstance(BlockedSessionsCIFixModel);
@@ -200,23 +204,23 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				}
 			}
 		};
-		let activeMenu: { readonly key: string; readonly cancellation: CancellationTokenSource; } | undefined;
+		let activeMenu: { readonly key: string; readonly threadId?: string; readonly cancellation: CancellationTokenSource; } | undefined;
 		this._register(toDisposable(() => activeMenu?.cancellation.cancel()));
-		const showMenu = (keyboard: boolean) => {
+		const showMenu = async (keyboard: boolean) => {
 			if (activeMenu) {
 				activeMenu.cancellation.cancel();
 				return;
 			}
 			if (element.hidden || moreButton.hidden || !moreButton.enabled) return;
 			const key = activeKey();
-			const actions = desktopChat.get() ? getDesktopChatActions() : getSessionActions(mode.get());
-			if (!key || !actions.length) return;
+			if (!key) return;
+			const surface = mode.get();
+			const selection = sessions.activeSelection;
+			const active = selection?.kind === 'session' ? selection.active : undefined;
 			const cancellation = new CancellationTokenSource();
-			const request = { key, cancellation };
+			const request = { key, threadId: active?.threadId, cancellation };
 			activeMenu = request;
-			setMenuOpen(true);
 			const anchor = moreButton.element;
-			anchor.setAttribute('aria-expanded', 'true');
 			const close = (reason?: ContextViewHideReason) => {
 				if (activeMenu !== request) return;
 				activeMenu = undefined;
@@ -226,6 +230,19 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				if (reason === ContextViewHideReason.Escape && anchor.isConnected && !element.hidden && !moreButton.hidden) moreButton.focus();
 			};
 			try {
+				let continuation: IAction | undefined;
+				if (surface === 'code' && active && canContinueProjectConversation(active)) {
+					const revision = sessions.navigationRevision;
+					// The remaining conversation actions work even when the Project catalog is unavailable.
+					const available = await raceCancellation(projects.list('code').catch(() => []), cancellation.token);
+					if (!available || cancellation.token.isCancellationRequested || revision !== sessions.navigationRevision) return close();
+					const project = projectContinuationTarget(active, available);
+					if (project) continuation = createProjectContinuationAction(active, project.id, commands);
+				}
+				const actions = desktopChat.get() ? getDesktopChatActions() : getSessionActions(surface, continuation);
+				if (!actions.length) return close();
+				setMenuOpen(true);
+				anchor.setAttribute('aria-expanded', 'true');
 				contextMenus.showContextMenu({
 					getAnchor: () => anchor,
 					getActions: () => actions,
@@ -295,7 +312,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			});
 			return actions;
 		};
-		const getSessionActions = (surface: 'chat' | 'code'): IAction[] => {
+		const getSessionActions = (surface: 'chat' | 'code', continuation?: IAction): IAction[] => {
 			const selection = sessions.activeSelection;
 			const target = renameTarget(selection);
 			if (!selection || target === undefined || (surface === 'code' && selection.kind !== 'session')) return [];
@@ -304,6 +321,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const workspaceActions = surface === 'code' && selection.kind === 'session'
 				? createSessionWorkspaceActions(selection.active.session.sessionId, selection.active.threadId, management, commands)
 				: [];
+			if (continuation) workspaceActions.push(continuation);
 			const actions = Separator.join(workspaceActions, [...createSessionItemActions(selection, commands, listModel, notifications, {
 				projectScope: surface,
 				openInNewWindow: surface === 'code' ? () => commands.executeCommand('sessions.openInNewWindow', selection) : undefined,
@@ -327,7 +345,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			iconOnly: true,
 			label: more,
 			title: more,
-			onClick: event => showMenu(event.detail === 0),
+			onClick: event => { void showMenu(event.detail === 0).catch(onUnexpectedError); },
 		}));
 		moreButton.element.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-more');
 		moreButton.element.setAttribute('aria-haspopup', 'menu');
@@ -343,11 +361,11 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp'
 				&& event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
 			stopEvent(event);
-			showMenu(true);
+			void showMenu(true).catch(onUnexpectedError);
 		}));
 		this._register(addDisposableListener(moreButton.element, 'contextmenu', event => {
 			stopEvent(event);
-			showMenu(false);
+			void showMenu(false).catch(onUnexpectedError);
 		}));
 		this._register(addDisposableListener(conversationTitle, 'contextmenu', stopEvent));
 		this._register(addDisposableListener(conversationTitle, 'dblclick', () => getRenameAction()?.()));
@@ -376,7 +394,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			moreButton.enabled = !entry || canAct(entry);
 			conversationTitle.classList.toggle('editable', entry ? !!entry.rename && canAct(entry) : hasActions);
 			updateTitleVisibility();
-			if (activeMenu && (element.hidden || key !== activeMenu.key || moreButton.hidden || !moreButton.enabled)) {
+			const threadId = selection?.kind === 'session' ? selection.active.threadId : undefined;
+			if (activeMenu && (element.hidden || key !== activeMenu.key || threadId !== activeMenu.threadId || moreButton.hidden || !moreButton.enabled)) {
 				activeMenu.cancellation.cancel();
 			}
 			if (edit && (element.hidden || count || edit.target.key !== key)) {

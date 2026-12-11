@@ -58,6 +58,15 @@ pub trait ModelService: Send + Sync {
         Ok(None)
     }
 
+    /// Freezes model configuration for the host-admitted directory of this Turn.
+    fn snapshot_for_turn(
+        &self,
+        selection: ModelSelection<'_>,
+        _: Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<Option<std::sync::Arc<dyn ModelService>>, CoreError> {
+        self.snapshot(selection)
+    }
+
     /// Resolves the configured approval model against this Turn's frozen configuration.
     /// Absence means automatic model review is unavailable.
     fn approval_review_model(

@@ -2456,6 +2456,39 @@ suite('sessions browser component', () => {
 		await expect(savedIcon).toHaveCSS('color', previewColor);
 	});
 
+	test('Code project edit switches the primary folder for the next conversation (zh-CN)', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?projectCreation&codeProjectPrimary&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();
+		const project = page.locator('.ash-sessions-list[data-mode="code"]:visible').getByRole('button', { name: 'Code project', exact: true });
+		const dialog = page.getByRole('dialog', { name: '编辑', exact: true });
+		const first = dialog.getByRole('listitem').filter({ hasText: 'first' });
+		const second = dialog.getByRole('listitem').filter({ hasText: 'second' });
+		const edit = async () => {
+			await project.click({ button: 'right' });
+			await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
+		};
+		await edit();
+		await expect(first.getByText('主要', { exact: true })).toBeVisible();
+		const action = second.getByRole('button', { name: `将 ${URI.file('/workspace/second').fsPath} 设为主要` });
+		await expect(action).toHaveCSS('opacity', '0');
+		await second.hover();
+		await expect(action).toHaveCSS('opacity', '1');
+		await action.press('Enter');
+		await expect(second.getByText('主要', { exact: true })).toBeVisible();
+		await expect(second).toBeFocused();
+		await dialog.getByRole('button', { name: '保存更改', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		await edit();
+		await expect(second.getByText('主要', { exact: true })).toBeVisible();
+		await dialog.getByRole('button', { name: '取消', exact: true }).click();
+		await project.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: /新建.*对话/u }).click();
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker'))
+			.toHaveAttribute('aria-label', /\/workspace\/second$/u);
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		suite(`Chat project creation (${locale})`, () => {
 			const chinese = locale === 'zh-CN';

@@ -1,5 +1,6 @@
 import type { URI } from '../../../base/common/uri.js';
 import type { Event } from '../../../base/common/event.js';
+import { extUriBiasedIgnorePathCase } from '../../../base/common/resources.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
 /** Project text and source references that never grant file access. */
@@ -26,6 +27,7 @@ export interface ProjectSummary extends ProjectAppearance {
 	readonly sessionIds?: readonly string[];
 	readonly externalConversationIds?: readonly string[];
 	readonly folders?: readonly URI[];
+	readonly primaryFolder?: URI;
 	readonly defaultTeamId?: string;
 }
 
@@ -37,6 +39,13 @@ export interface Project extends ProjectSummary {
 }
 
 export type ProjectScope = 'chat' | 'code';
+
+export function projectFolders(project: ProjectSummary | Project): URI[] {
+	const folders = project.folders ?? ('materials' in project
+		? [...project.roots ?? [], ...project.materials.filter(material => material.kind === 'folder').map(material => material.resource)] : []);
+	return [...new Map(folders.filter(folder => folder.scheme === 'file' && !folder.authority)
+		.map(folder => [extUriBiasedIgnorePathCase.getComparisonKey(folder), folder])).values()];
+}
 
 /** The backend owns durable projects. Consumers retain only disposable UI projections. */
 export interface IProjectService {
@@ -52,7 +61,7 @@ export interface IProjectService {
 	moveSession(sessionId: string, fromProjectId: string | undefined, toProjectId: string | undefined): Promise<void>;
 	/** Organizes an account-scoped provider conversation without creating an Ash Thread. */
 	moveExternalConversation(conversationId: string, fromProjectId: string | undefined, toProjectId: string | undefined): Promise<void>;
-	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<Project>;
+	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[], primaryFolder?: URI): Promise<Project>;
 	/** Returns the saved project and its revision for subsequent edits. */
 	setAppearance(project: ProjectSummary, field: 'icon' | 'color', value: string | undefined): Promise<Project>;
 	archive(project: ProjectSummary): Promise<Project>;

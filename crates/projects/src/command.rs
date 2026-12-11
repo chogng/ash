@@ -7,6 +7,7 @@ use ash_protocol::ProjectId;
 use ash_protocol::SessionId;
 use serde::Deserialize;
 use serde::Serialize;
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type")]
@@ -28,6 +29,8 @@ pub enum ProjectCommand {
         description: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         materials: Option<Vec<ProjectMaterial>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        primary_folder: Option<PathBuf>,
     },
     SetIcon {
         icon: Option<String>,

@@ -4,7 +4,9 @@ import { IAgentConnection } from '../../../../platform/agentHost/common/agentSer
 import { findAgentRoleDefinition, type AgentRoleDefinition, type SessionArchiveReason } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { ISecretStorageService } from '../../../../platform/secrets/common/secrets.js';
-import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, projectFolders, type Project } from '../../../../platform/projects/common/projectService.js';
+import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
+import { URI } from '../../../../base/common/uri.js';
 import { ITeamsManagementService } from '../../../services/teams/common/teamsManagement.js';
 import { agentBotRole, agentRoleKey, chatAgentForRole, type AgentBot, type ProjectMemberBot, type RoleBot } from '../common/agentBot.js';
 import type { TeamMember } from '../../../services/teams/common/team.js';
@@ -390,17 +392,32 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			const source = runtime?.providerId === 'ash.dev-containers'
 				? { authorityId: runtime.hostAuthority ?? 'local', root: runtime.workspace }
 				: workspace && !runtime ? workspace : undefined;
-			const target = draft?.workspace ?? (source ? selectionFromResource(sessionWorkspaceUri(source)) : undefined);
+			let target = draft?.workspace ?? (source ? selectionFromResource(sessionWorkspaceUri(source)) : undefined);
 			const devContainer = draft?.devContainer === true || runtime?.providerId === 'ash.dev-containers';
+			let project: Project | undefined;
+			if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID && (draft?.kind ?? session?.kind ?? 'code') === 'code') {
+				if (draft?.projectId) {
+					project = await this.projects?.read(draft.projectId, 'code').catch(() => undefined);
+				} else if (session) {
+					project = await this.findSessionProject(session.sessionId);
+				}
+			}
+			const projectId = project?.id ?? draft?.projectId;
+			const primaryFolder = project && !project.archived ? project.primaryFolder ?? projectFolders(project)[0] : undefined;
+			if (primaryFolder && (!target || target.type === 'current' || target.type === 'local')) {
+				target = selectionFromResource(primaryFolder);
+			}
 			// An incomplete Project draft must wait for its own folder instead of using a host default.
 			if (draft?.projectId && target?.type === 'current') {
 				return { providerId, workspace: target, projectId: draft.projectId };
 			}
 			if (target && target.type !== 'current' && await this.canReuseWorkspace(provider, target, devContainer)
 				&& this.isAvailableForNewSession(provider)) {
-				const projectId = draft?.projectId ?? (session && providerId === this.defaultProviderId
-					? await this.findSessionProject(session.sessionId) : undefined);
 				return { providerId, workspace: target, ...(devContainer ? { devContainer: true } : {}), ...(projectId ? { projectId } : {}) };
+			}
+			if (primaryFolder && target?.type === 'local' && this.isAvailableForNewSession(provider)) {
+				// A project default can require a fresh trust grant at creation.
+				return { providerId, workspace: target, projectId };
 			}
 		}
 		const fallback = provider && this.isAvailableForNewSession(provider) ? provider : this.requireProvider(this.defaultProviderId);
@@ -416,13 +433,14 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return { providerId: this.isAvailableForNewSession(fallback) ? fallback.id : this.defaultProviderId, workspace: { type: 'current' } };
 	}
 
-	private async findSessionProject(sessionId: SessionId): Promise<string | undefined> {
+	private async findSessionProject(sessionId: SessionId): Promise<Project | undefined> {
 		if (!this.projects) return undefined;
 		try {
 			const projects = await this.projects.list('code');
-			const members = await Promise.all(projects.filter(project => !project.archived && project.sessionCount > 0)
+			const members = await Promise.all(projects.filter(project => !project.archived && project.sessionCount > 0
+				&& (project.sessionIds?.includes(sessionId) ?? true))
 				.map(project => this.projects!.read(project.id, 'code')));
-			return members.find(project => !project.archived && project.sessionIds.includes(sessionId))?.id;
+			return members.find(project => !project.archived && project.sessionIds.includes(sessionId));
 		} catch {
 			// The execution target can still seed the picker while Projects reconnects.
 			return undefined;
@@ -624,15 +642,27 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					}
 				}
 				if (cancellation.token.isCancellationRequested) throw canceled();
-				const workspace = session.workspace;
+				const localProject = project && session.kind !== 'chat' && session.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? project : undefined;
+				const folders = localProject ? projectFolders(localProject) : [];
+				const primaryFolder = localProject?.primaryFolder ?? folders[0];
+				const workspace = session.workspace.type === 'current' && primaryFolder ? selectionFromResource(primaryFolder) : session.workspace;
 				const additionalFolders = session.environment?.folders.filter(folder =>
 					!('root' in workspace) || workspace.type !== folder.type || workspace.root !== folder.root);
+				let projectFiles: SessionExecutionTarget[] | undefined;
+				if (folders.length && workspace.type === 'local' && !session.devContainer) {
+					const selected = URI.file(workspace.root);
+					// A selected checkout outside the folder list stands in for its primary repository.
+					const main = folders.find(folder => extUriBiasedIgnorePathCase.isEqual(folder, selected)) ?? primaryFolder;
+					projectFiles = folders.filter(folder => !extUriBiasedIgnorePathCase.isEqual(folder, main)
+						&& !additionalFolders?.some(target => target.type === 'local' && extUriBiasedIgnorePathCase.isEqual(folder, URI.file(target.root))))
+						.map(selectionFromResource);
+				}
 				const role = coordinator?.role;
 				const agent = session.agent ?? (role?.type === 'exact' ? chatAgentForRole(role, coordinator!.responsibility) : undefined);
 				const active = await this.createSession(session.title, workspace, agent, session.creationId ?? untitledSessionId, session.providerId, {
 					token: cancellation.token, devContainer: session.devContainer, branchName: session.branchName,
 					agentId: coordinator?.agentId,
-					additionalFolders, environmentVariables, automaticTitle: session.automaticTitle, kind: session.kind,
+					additionalFolders, projectFiles, environmentVariables, automaticTitle: session.automaticTitle, kind: session.kind,
 					catalogOnly: session.kind === 'chat' ? true : undefined,
 					deferCatalog: options?.deferCatalog,
 				}, session.forkSource);

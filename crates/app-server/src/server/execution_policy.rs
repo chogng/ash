@@ -49,6 +49,56 @@ struct PermissionContext {
 }
 
 impl SharedExecutionPolicy {
+    fn checkout_decision(
+        &self,
+        context: &core_api::ActionPolicyContext<'_>,
+        request: &ActionReviewRequest,
+    ) -> Result<Option<ExecutionDecision>, CoreError> {
+        let Some(runtime) = self
+            .runtime
+            .as_ref()
+            .and_then(|context| context.runtime.upgrade())
+        else {
+            return Ok(None);
+        };
+        let (source, checkout) = {
+            let runtime = runtime
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                runtime.selected_grant.as_ref().and_then(|grant| {
+                    grant
+                        .authorize(ash_file_access::Permission::LoadConfig)
+                        .ok()
+                }),
+                runtime.dir_grants.thread_dir(context.thread),
+            )
+        };
+        let (Some(source), Some(checkout)) = (source, checkout) else {
+            return Ok(None);
+        };
+        if source.dir() == &checkout {
+            return Ok(None);
+        }
+        source
+            .ensure_active()
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+        let config = ash_config::DirConfigDocument::read_directory(&checkout)
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+        if config.exec_policy.rules.is_empty() {
+            return Ok(None);
+        }
+        let rules = ash_config::compose_exec_policy(
+            ash_execpolicy::ExecPolicyDefault::Continue,
+            Vec::new(),
+            &Default::default(),
+            Some((&checkout.id(), &config.exec_policy)),
+        )
+        .map_err(|error| CoreError::Policy(error.to_string()))?;
+        ash_action_policy::decide_exec_policy(&rules, request)
+            .map_err(|error| CoreError::Policy(error.to_string()))
+    }
+
     fn exact_session_approval(&self, request: &ActionReviewRequest) -> SessionApproval {
         SessionApproval::ExactAction {
             provenance: request.provenance().clone(),
@@ -452,6 +502,43 @@ impl ActionPolicyService for SharedExecutionPolicy {
             .validate_execution(request, authority, cancellation)
     }
 
+    fn validate_execution_in_context(
+        &self,
+        context: &core_api::ActionPolicyContext<'_>,
+        request: &ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &CancellationToken,
+    ) -> Result<(), CoreError> {
+        match self.checkout_decision(context, request)? {
+            Some(ExecutionDecision::Block(reason)) => {
+                return Err(CoreError::Policy(format!(
+                    "checkout policy prohibits execution: {reason:?}"
+                )));
+            }
+            Some(ExecutionDecision::RunSandboxed(_))
+                if authority != ash_protocol::ToolExecutionAuthority::Sandboxed =>
+            {
+                return Err(CoreError::Policy(
+                    "checkout policy requires sandboxed execution".into(),
+                ));
+            }
+            Some(ExecutionDecision::AskUser(_))
+                if !matches!(
+                    authority,
+                    ash_protocol::ToolExecutionAuthority::ApprovedOnce { .. }
+                        | ash_protocol::ToolExecutionAuthority::AutoReviewed { .. }
+                        | ash_protocol::ToolExecutionAuthority::PermissionBypassed
+                ) =>
+            {
+                return Err(CoreError::Policy(
+                    "checkout policy requires approval".into(),
+                ));
+            }
+            _ => {}
+        }
+        self.validate_execution(request, authority, cancellation)
+    }
+
     fn decide_in_context(
         &self,
         context: &core_api::ActionPolicyContext<'_>,
@@ -459,6 +546,37 @@ impl ActionPolicyService for SharedExecutionPolicy {
         cancellation: &CancellationToken,
     ) -> Result<ExecutionDecision, CoreError> {
         let decision = self.decide(request, cancellation)?;
+        if matches!(
+            decision,
+            ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
+        ) {
+            return Ok(decision);
+        }
+        match self.checkout_decision(context, request)? {
+            Some(result @ ExecutionDecision::Block(_)) => return Ok(result),
+            Some(result @ ExecutionDecision::AskUser(_)) => {
+                return if self.approval_available(request)? {
+                    Ok(result)
+                } else {
+                    Ok(ExecutionDecision::Block(
+                        ash_action_policy::BlockReason::DeterministicRule {
+                            source: None,
+                            reason: "approval prompts are disabled for this operation".into(),
+                        },
+                    ))
+                };
+            }
+            Some(result @ ExecutionDecision::RunSandboxed(_))
+                if matches!(
+                    decision,
+                    ExecutionDecision::RunUnsandboxed { .. }
+                        | ExecutionDecision::RunExecPolicyGranted(_)
+                ) =>
+            {
+                return Ok(result);
+            }
+            _ => {}
+        }
         if !matches!(decision, ExecutionDecision::AskUser(_)) {
             return Ok(decision);
         }

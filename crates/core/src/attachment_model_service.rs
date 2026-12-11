@@ -122,6 +122,19 @@ impl ModelService for AttachmentModelService {
         }))
     }
 
+    fn snapshot_for_turn(
+        &self,
+        selection: ModelSelection<'_>,
+        directory: Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
+        Ok(self
+            .inner
+            .snapshot_for_turn(selection, directory)?
+            .map(|inner| {
+                Arc::new(Self::new(inner, Arc::clone(&self.attachments))) as Arc<dyn ModelService>
+            }))
+    }
+
     fn billing_scope(
         &self,
         selection: ModelSelection<'_>,

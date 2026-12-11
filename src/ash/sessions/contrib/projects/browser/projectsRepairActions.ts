@@ -5,12 +5,12 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
+import { projectFolders, IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
+import { projectForFolder, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
 
 registerAction2(class RepairArchivedProjects extends Action2 {
 	constructor() {

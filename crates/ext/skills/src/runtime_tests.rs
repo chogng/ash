@@ -584,6 +584,54 @@ fn dir_source_and_watcher_filter_are_runtime_owned() {
 }
 
 #[test]
+fn session_loads_skills_from_its_checkout() {
+    struct Checkout(PathBuf);
+
+    impl crate::SessionSkillSourceProvider for Checkout {
+        fn snapshot(
+            &self,
+            _: &ash_protocol::SessionId,
+        ) -> Result<crate::DynamicSkillSourceSnapshot, String> {
+            Ok(crate::DynamicSkillSourceSnapshot {
+                generation: 1,
+                roots: Vec::new(),
+            })
+        }
+
+        fn workspace_directory(&self, _: &ash_protocol::SessionId) -> Option<PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+
+    let source = test_directory("skill-workspace");
+    let checkout = test_directory("skill-checkout");
+    write_skill(&source.join(".ash/skills"), "source-only", "Source skill");
+    write_skill(
+        &checkout.join(".ash/skills"),
+        "checkout-only",
+        "Checkout skill",
+    );
+    let runtime = runtime(BuiltInSkillSource::Omitted, Arc::new(TestConfig::new()));
+    runtime.bind_dir_root(source.clone()).unwrap();
+    runtime
+        .bind_session_sources(Arc::new(Checkout(checkout.clone())))
+        .unwrap();
+    let session = ash_protocol::SessionId::new("checkout-session").unwrap();
+    for snapshot in [
+        runtime.list_for_session(&session).unwrap(),
+        runtime.list_context_for_session(&session).unwrap(),
+    ] {
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(
+            snapshot.entries[0].catalog_entry.id().name.as_str(),
+            "checkout-only"
+        );
+    }
+    let _ = fs::remove_dir_all(source);
+    let _ = fs::remove_dir_all(checkout);
+}
+
+#[test]
 fn directory_skill_watch_scope_stays_on_the_catalog_when_missing_or_present() {
     let dir = test_directory("watch-scope");
     let root = dir.join(".ash/skills");

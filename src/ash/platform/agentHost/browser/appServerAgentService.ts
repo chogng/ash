@@ -275,12 +275,19 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 			const result = await appServerRequest(connection, 'session/environmentProfile/read', { environmentId });
 			return result.variables ?? undefined;
 		},
-		async addWorkspaceFolder(sessionId, path) {
+		async addWorkspaceFolder(sessionId, path, access = 'workspace') {
 			const current = await appServerRequest(connection, 'session/dirs/list', { sessionId });
 			if (current.dirs.some(folder => folder.path === path)) return;
 			await appServerRequest(connection, 'session/dirs/add', {
-				sessionId, path, permissions: ['readFiles', 'writeFiles', 'executeCommands', 'browseFiles', 'searchFiles', 'inspectRepository'],
+				sessionId, path, permissions: access === 'files'
+					? ['readFiles', 'writeFiles', 'browseFiles', 'searchFiles', 'watchFiles']
+					: ['readFiles', 'writeFiles', 'executeCommands', 'browseFiles', 'searchFiles', 'inspectRepository'],
 			});
+		},
+		async listWorkspaceFolders(sessionId) {
+			const { dirs } = await appServerRequest(connection, 'session/dirs/list', { sessionId });
+			return dirs.filter(({ permissions }) => permissions.includes('browseFiles') && permissions.includes('searchFiles') && permissions.includes('readFiles'))
+				.map(({ path }) => path);
 		},
 		listAgents: () => appServerRequest(connection, 'agent/roles/list', {}),
 		async createUserRole(role) { await appServerRequest(connection, 'agent/roles/createUser', role); },

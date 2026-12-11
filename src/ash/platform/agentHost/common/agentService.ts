@@ -173,7 +173,8 @@ export interface IAgentSessionService {
 	canClearDirectory?(): boolean;
 	/** Binds an unbound Session to a directory, or clears its current binding. */
 	changeDirectory?(params: Agent.SessionMutationParams & { readonly root: string | null; readonly expectedRoot?: string; }): Promise<void>;
-	addWorkspaceFolder?(sessionId: string, path: string): Promise<void>;
+	addWorkspaceFolder?(sessionId: string, path: string, access?: 'workspace' | 'files'): Promise<void>;
+	listWorkspaceFolders?(sessionId: string): Promise<readonly string[]>;
 	saveEnvironmentProfile?(environmentId: string, variables: Readonly<Record<string, string>>): Promise<void>;
 	readEnvironmentProfile?(environmentId: string): Promise<Readonly<Record<string, string>> | undefined>;
 	listAgents(): Promise<Agent.AgentRoleListResult>;

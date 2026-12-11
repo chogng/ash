@@ -230,6 +230,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (!this.connectionReady) await this.initialConnectionState;
 		this.assertCurrentConnection(generation, epoch);
 		if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
+		const needsFolders = session.fileFolders === undefined || !this.subscribed.has(session.sessionId);
 		// The Session list uses the latest Turn status. Each open Chat loads its own history window.
 		const result = await this.sessionApi.subscribe({ sessionId: session.sessionId, threadTurnLimit: 1 });
 		if ((this.isDisposed || (this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision)
@@ -250,6 +251,15 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			await this.sessionApi.unsubscribe({ sessionId: session.sessionId });
 			this.assertCurrentConnection(generation, epoch);
 			if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
+		} else if ((needsFolders || next.fileFolders === undefined) && this.sessionApi.listWorkspaceFolders
+			&& next.kind === 'code' && next.workspace?.authorityId === 'local') {
+			const paths = await this.sessionApi.listWorkspaceFolders(session.sessionId).catch(() => undefined);
+			this.assertCurrentConnection(generation, epoch);
+			if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
+			return {
+				...next,
+				fileFolders: paths?.map(root => ({ root, authorityId: 'local' })),
+			};
 		}
 		return next;
 	}
@@ -425,11 +435,15 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			: workspace.type === 'current' ? null : workspace;
 		if (executionTarget === undefined) throw canceled();
 		const token = options?.token ?? CancellationToken.None;
+		const additional = [
+			...(options?.additionalFolders ?? []).map(folder => ({ folder, access: 'workspace' as const })),
+			...(options?.projectFiles ?? []).map(folder => ({ folder, access: 'files' as const })),
+		];
 		if (this.host.authorizeWorkspace) {
 			const authorization = new AbortController();
 			using cancellation = token.onCancellationRequested(() => authorization.abort());
 			if (token.isCancellationRequested) throw canceled();
-			for (const target of [...(executionTarget ? [executionTarget] : []), ...options?.additionalFolders ?? []]) {
+			for (const target of [...(executionTarget ? [executionTarget] : []), ...additional.map(({ folder }) => folder)]) {
 				if (!await this.authorizeWorkspace(target, authorization.signal)) throw canceled();
 			}
 		}
@@ -444,8 +458,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (!this.connectionReady) await this.initialConnectionState;
 		this.assertCurrentConnection(generation, epoch);
 		if (token.isCancellationRequested) throw canceled();
-		const additional = options?.additionalFolders ?? [];
-		if (additional.length && (!this.sessionApi.addWorkspaceFolder || additional.some(folder => !this.ownsSourceAuthority(buildAgentHostSessionWorkspace(folder)!.authorityId)))) {
+		if (additional.length && (!this.sessionApi.addWorkspaceFolder || additional.some(({ folder }) => !this.ownsSourceAuthority(buildAgentHostSessionWorkspace(folder)!.authorityId)))) {
 			throw new Error(localize('sessions.environment.foldersUnavailable', 'The selected host cannot access every environment folder.'));
 		}
 		const selection = agent ? {
@@ -473,10 +486,10 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			throw new Error(localize('sessions.create.noActiveChat', 'The new session has no active chat.'));
 		}
 		try {
-			for (const folder of additional) {
+			for (const { folder, access } of additional) {
 				if (token.isCancellationRequested) throw canceled();
 				this.assertCurrentConnection(generation, epoch);
-				await this.sessionApi.addWorkspaceFolder!(created.session.sessionId, folder.root);
+				await this.sessionApi.addWorkspaceFolder!(created.session.sessionId, folder.root, access);
 			}
 			if (options?.catalogOnly && !hadDetails) {
 				await this.unsubscribe(created.session.sessionId);
@@ -707,6 +720,7 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 		title: session.title || localize('chat.title.new', 'New Chat'),
 		status: session.status,
 		workspace,
+		fileFolders: directoryChanged ? undefined : previous?.fileFolders,
 		model: session.model,
 		management: { ...session.manager },
 		artifacts,

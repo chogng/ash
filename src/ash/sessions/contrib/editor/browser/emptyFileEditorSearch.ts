@@ -18,7 +18,7 @@ import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uri
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { chatExecutionWorkspace, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
+import { chatExecutionWorkspace, sessionFileWorkspaces, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
 import { ChatConversationPageContext } from '../../../common/contextkeys.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -116,10 +116,10 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 		if (selection?.kind === 'session') {
 			const { session, threadId } = selection.active;
 			const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
-			return workspace ? [{
-				folder: sessionWorkspaceUri(workspace),
-				sessionDirectory: { type: 'session', sessionId: session.sessionId, path: workspace.root },
-			}] : [];
+			return sessionFileWorkspaces(session, workspace).map(directory => ({
+				folder: sessionWorkspaceUri(directory),
+				sessionDirectory: { type: 'session', sessionId: session.sessionId, path: directory.root },
+			}));
 		}
 		if (!code) return [];
 		const folders = this.workspace.getWorkspace().folders.map(folder => ({ folder: folder.uri }));

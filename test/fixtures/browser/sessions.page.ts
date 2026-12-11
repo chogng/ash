@@ -319,11 +319,15 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	}
 	const codeProjectCreation = new URL(location.href).searchParams.has('codeProjectCreation');
 	const codeProjectEdit = new URL(location.href).searchParams.has('codeProjectEdit');
+	const codeProjectPrimary = new URL(location.href).searchParams.has('codeProjectPrimary');
 	let failCodeSave = codeProjectCreation;
 	let failColorSave = codeProjectEdit;
-	if (codeProjectEdit) {
+	if (codeProjectEdit || codeProjectPrimary) {
 		const id = 'code-project';
-		projects.set(id, { id, name: 'Code project', description: '', materials: [], revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
+		const materials = codeProjectPrimary
+			? ['first', 'second'].map(name => ({ kind: 'folder' as const, name, resource: URI.file(`/workspace/${name}`) }))
+			: [];
+		projects.set(id, { id, name: 'Code project', description: '', materials, primaryFolder: materials[0]?.resource, revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
 		scopes.set(id, 'code');
 	}
 	if (codeProjectCreation) {
@@ -367,9 +371,9 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 				projectChanges.fire();
 				return project;
 			},
-			update: async (project, name, description, materials) => {
+			update: async (project, name, description, materials, primaryFolder) => {
 				if (projects.get(project.id)?.revision !== project.revision) throw new Error('Unexpected project revision');
-				const saved = { ...project, name, description, materials, revision: project.revision + 1 };
+				const saved = { ...project, name, description, materials, primaryFolder: primaryFolder ?? project.primaryFolder, revision: project.revision + 1 };
 				projects.set(saved.id, saved);
 				projectChanges.fire();
 				return saved;

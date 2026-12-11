@@ -509,3 +509,25 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+.ash-code-project-folder-actions {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-code-project-primary-label {
+	padding-inline: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+	white-space: nowrap;
+}
+
+@media (hover: hover) {
+	.ash-code-project-folder-list
+		> li:not(:hover, :focus-within)
+		.ash-code-project-set-primary {
+		opacity: 0;
+		pointer-events: none;
+	}
+}

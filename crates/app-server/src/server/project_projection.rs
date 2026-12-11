@@ -21,6 +21,7 @@ pub(super) fn project(project: &Project) -> ProjectDto {
         description: project.description.clone(),
         icon: project.icon.clone(),
         color: project.color.clone(),
+        primary_folder: project.primary_folder().map(material_path),
         roots: project
             .roots
             .values()
@@ -104,6 +105,7 @@ pub(super) fn summary(project: &Project) -> ProjectSummaryDto {
         external_conversation_ids: (!project.external_conversation_ids.is_empty())
             .then(|| project.external_conversation_ids.iter().cloned().collect()),
         folder_paths: Some(folder_paths),
+        primary_folder: project.primary_folder().map(material_path),
         default_team_id: project.default_team_id.clone(),
     }
 }

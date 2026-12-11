@@ -126,6 +126,17 @@ impl ActionPolicyService for TurnActionPolicy {
             .validate_execution(request, authority, cancellation)
     }
 
+    fn validate_execution_in_context(
+        &self,
+        context: &core_api::ActionPolicyContext<'_>,
+        request: &ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+        cancellation: &CancellationToken,
+    ) -> Result<(), CoreError> {
+        self.base
+            .validate_execution_in_context(context, request, authority, cancellation)
+    }
+
     fn decide_in_context(
         &self,
         context: &core_api::ActionPolicyContext<'_>,

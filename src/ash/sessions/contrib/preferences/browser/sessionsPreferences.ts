@@ -99,8 +99,7 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
 import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
-import { IProjectService } from '../../../../platform/projects/common/projectService.js';
-import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
+import { projectFolders, IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';

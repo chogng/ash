@@ -50,6 +50,11 @@ pub trait DynamicSkillSourceProvider: Send + Sync {
 pub trait SessionSkillSourceProvider: Send + Sync {
     fn snapshot(&self, session_id: &SessionId) -> Result<DynamicSkillSourceSnapshot, String>;
 
+    /// Substitutes the live checkout for the authorized default directory source.
+    fn workspace_directory(&self, _: &SessionId) -> Option<PathBuf> {
+        None
+    }
+
     /// Resolves directory sources for automatic model context. Returning no snapshot also
     /// omits the runtime's default directory; explicit skill selection uses `snapshot`.
     fn automatic_snapshot(
@@ -539,6 +544,9 @@ impl SkillRuntime {
             .lock()
             .map_err(|_| "Session Skill source lock poisoned".to_string())?
             .clone();
+        let checkout = provider
+            .as_ref()
+            .and_then(|provider| provider.workspace_directory(session_id));
         let config = self.config.snapshot()?;
         let session = match (provider, purpose) {
             (Some(provider), SessionCatalogUse::Explicit) => Some(provider.snapshot(session_id)?),
@@ -554,7 +562,8 @@ impl SkillRuntime {
             self.dir_root
                 .lock()
                 .map_err(|_| "Directory Skill source lock poisoned".to_string())?
-                .clone()
+                .as_ref()
+                .map(|dir| checkout.as_ref().unwrap_or(dir).clone())
         } else {
             None
         };

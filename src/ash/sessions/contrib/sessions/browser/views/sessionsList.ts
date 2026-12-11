@@ -5,7 +5,7 @@ import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
 import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
+import { projectForFolder, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
@@ -24,6 +24,7 @@ import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Event } from '../../../../../base/common/event.js';
 import { AbstractDisposable, Disposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { SessionActionFeedback } from '../sessionActionFeedback.js';
+import { CanContinueInPrimaryFolderContext, createProjectContinuationAction, projectContinuationTarget } from '../projectContinuation.js';
 import { getSessionsListEntries, sessionSortTime } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListFilters.js';
 import { catalogConversationActions, conversationMenuActions, sessionListProjectActions, sessionProjectOrganization, startConversationRename, type ConversationMenuTarget, type SessionListOrganization, type SessionListProjectOrganization } from './sessionsListActions.js';
 import { DomWidget } from '../../../../../platform/domWidget/browser/domWidget.js';
@@ -45,7 +46,7 @@ import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
-import { IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
+import { projectFolders, IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
@@ -1029,11 +1030,13 @@ export class SessionsList extends DomWidget {
 		const project = this.getOrganization(item.domNode)?.project;
 		if (project) actions.push(...this.projectActions(item, project));
 		actions.push(...this.automationVisibilityActions(selection));
-		this.showConversationMenu(item, anchor, actions, { sessionId: session.sessionId, threadId }, this.listModel.isSessionPinned(session));
+		const destination = this.mode === 'code' ? projectContinuationTarget(selection.active, this.projects, project?.current) : undefined;
+		const continuation = destination && createProjectContinuationAction(selection.active, destination.id, this.commands);
+		this.showConversationMenu(item, anchor, actions, { sessionId: session.sessionId, threadId }, this.listModel.isSessionPinned(session), continuation);
 	}
 
 	private showConversationMenu(item: SessionListItem, anchor: ContextMenuAnchor, actions: IAction[],
-		target?: ConversationMenuTarget, pinned = false): void {
+		target?: ConversationMenuTarget, pinned = false, continuation?: IAction): void {
 		const menu = this.rowMenu.value = new DisposableStore();
 		const context = this.contextKeys && menu.add(this.contextKeys.createScoped(item.domNode));
 		const workspace = this.mode === 'code' && target && 'sessionId' in target && target.threadId
@@ -1044,10 +1047,12 @@ export class SessionsList extends DomWidget {
 			SessionsMenuCanSetFolderContext.bindTo(context).set(!!workspace);
 			SessionsMenuWorkspaceIdleContext.bindTo(context).set(workspace?.enabled === true);
 			SessionsMenuCanMoveConversationContext.bindTo(context).set(!!this.sessionService.getChatMoveDestinations?.(sessionId, target.threadId).length);
+			CanContinueInPrimaryFolderContext.bindTo(context).set(!!continuation);
 		}
 		this.showRowMenu(item, anchor, {
 			cancellationToken: cancelOnDispose(menu),
 			getActions: () => conversationMenuActions(this.mode, this.menus, this.commands, context, target, pinned, actions).map(action => {
+				if (action.id === continuation?.id) return { ...action, run: () => continuation.run() };
 				const sessionActions = this.sessionActions;
 				if (action.id === 'agentSession.rename' && sessionActions && target && !('catalogId' in target)) {
 					return {

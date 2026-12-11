@@ -547,7 +547,7 @@ impl TurnExecutor {
             .map_or(ModelSelection::ConfiguredDefault, ModelSelection::Session);
         let model = self
             .model_source
-            .snapshot(selection)?
+            .snapshot_for_turn(selection, turn.directory.as_ref())?
             .unwrap_or_else(|| Arc::clone(&self.model_source));
         let policy = self
             .policy_source

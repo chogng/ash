@@ -1,5 +1,5 @@
 import { extUriBiasedIgnorePathCase, basename } from '../../../../base/common/resources.js';
-import { sessionWorkspaceUri, type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
+import { sessionFileWorkspaces, sessionWorkspaceUri, type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { sessionWorkspaceFolderId, type IWorkspace, type IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -30,8 +30,7 @@ export class WorkspaceFolderManagementContribution extends Disposable {
 		const target = selected?.kind === 'untitled' ? selected.session.workspace : undefined;
 		if (target?.type !== 'local') this.draftFolder = undefined;
 		if (selected?.kind === 'session') {
-			const folder = this.sessionFolder(selected.active);
-			this.workspaceContext.updateWorkspace({ id: selected.active.session.sessionId, folders: folder ? [folder] : [] });
+			this.workspaceContext.updateWorkspace({ id: selected.active.session.sessionId, folders: this.sessionFolders(selected.active) });
 			return;
 		}
 		const host = this.workspaceContext.getHostWorkspace();
@@ -73,16 +72,15 @@ export class WorkspaceFolderManagementContribution extends Disposable {
 		this.workspaceContext.updateWorkspace(host);
 	}
 
-	private sessionFolder({ session, threadId }: IActiveSessionThread): IWorkspaceFolder | undefined {
+	private sessionFolders({ session, threadId }: IActiveSessionThread): IWorkspaceFolder[] {
 		// Wait for the Thread to publish its directory before projecting an Explorer root.
 		const workspace = session.chats.find(chat => chat.threadId === threadId)?.workspace;
-		if (!workspace) return undefined;
-		return {
+		return sessionFileWorkspaces(session, workspace).map((folder, index) => ({
 			// Moving a Session must not redirect an already open file.
-			id: sessionWorkspaceFolderId(session.sessionId, workspace.root),
-			uri: sessionWorkspaceUri(workspace),
-			name: this.folderLabels.getWorkspaceFolderLabel(workspace, session.workspace),
-			index: 0,
-		};
+			id: sessionWorkspaceFolderId(session.sessionId, folder.root),
+			uri: sessionWorkspaceUri(folder),
+			name: this.folderLabels.getWorkspaceFolderLabel(folder, session.workspace),
+			index,
+		}));
 	}
 }

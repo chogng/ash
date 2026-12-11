@@ -1,7 +1,7 @@
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
-import type { IProjectService, Project, ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { projectFolders, type IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 
 export async function readCodeProjects(projects: IProjectService): Promise<readonly Project[]> {
@@ -19,13 +19,6 @@ export function unassignedCodeFolder(session: ISession, organized: ReadonlySet<s
 		|| !session.workspace || organized.has(session.sessionId)) return undefined;
 	const resource = sessionWorkspaceUri(session.workspace);
 	return resource.scheme === 'file' && !resource.authority ? resource : undefined;
-}
-
-export function projectFolders(project: ProjectSummary | Project): URI[] {
-	const folders = project.folders ?? ('materials' in project
-		? [...project.roots ?? [], ...project.materials.filter(material => material.kind === 'folder').map(material => material.resource)] : []);
-	return [...new Map(folders.filter(folder => folder.scheme === 'file' && !folder.authority)
-		.map(folder => [extUriBiasedIgnorePathCase.getComparisonKey(folder), folder])).values()];
 }
 
 export async function projectForFolder(service: IProjectService, projects: readonly Project[], resource: URI, intent: 'open' | 'migration' = 'open'): Promise<Project> {

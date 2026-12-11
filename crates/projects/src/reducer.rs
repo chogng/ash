@@ -49,6 +49,7 @@ pub(crate) fn apply(
                 default_team_id: None,
                 external_conversation_ids: BTreeSet::new(),
                 materials: materials.clone(),
+                primary_folder: None,
             }
         }
         (None, _) => return Err(ProjectError::NotFound(request.project_id.to_string())),
@@ -97,6 +98,7 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
             project.default_team_id = None;
             project.external_conversation_ids.clear();
             project.materials.clear();
+            project.primary_folder = None;
             return Ok(());
         }
         ProjectCommand::Restore => {
@@ -117,12 +119,22 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
             name,
             description,
             materials,
+            primary_folder,
         } => {
             validate_text("Project name", name)?;
             project.name = name.clone();
             project.description = description.clone();
             if let Some(materials) = materials {
                 project.materials = materials.clone();
+            }
+            if let Some(primary_folder) = primary_folder {
+                project.primary_folder = Some(primary_folder.clone());
+            } else if project
+                .primary_folder
+                .as_ref()
+                .is_some_and(|primary| !project.folder_paths().any(|folder| folder == primary))
+            {
+                project.primary_folder = None;
             }
         }
         ProjectCommand::SetIcon { icon } => project.icon.clone_from(icon),
@@ -159,10 +171,15 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
             root.purpose = purpose.clone();
         }
         ProjectCommand::RemoveRoot { dir_id } => {
-            project
+            let root = project
                 .roots
                 .remove(dir_id)
                 .ok_or_else(|| ProjectError::NotFound(dir_id.to_string()))?;
+            if project.primary_folder.as_ref() == Some(&root.path)
+                && !project.folder_paths().any(|folder| folder == root.path)
+            {
+                project.primary_folder = None;
+            }
         }
         ProjectCommand::LinkSession { session_id } => {
             if !project.session_ids.insert(session_id.clone()) {

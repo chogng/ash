@@ -92,6 +92,7 @@ fn project_times_preserve_creation_and_follow_committed_updates() {
         "update-project-time",
         1,
         ProjectCommand::UpdateDetails {
+            primary_folder: None,
             name: "Renamed".into(),
             description: String::new(),
             materials: None,
@@ -138,6 +139,7 @@ fn project_commands_are_revision_checked_and_retry_safe() {
             "stale-project-update",
             0,
             ProjectCommand::UpdateDetails {
+                primary_folder: None,
                 name: "stale".into(),
                 description: String::new(),
                 materials: None,
@@ -320,6 +322,7 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
         "duplicate-material",
         1,
         ProjectCommand::UpdateDetails {
+            primary_folder: None,
             name: created.name.clone(),
             description: created.description.clone(),
             materials: Some(vec![material.clone(), material]),
@@ -332,6 +335,7 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
             "rename-material-project",
             1,
             ProjectCommand::UpdateDetails {
+                primary_folder: None,
                 name: "Research notes".into(),
                 description: created.description,
                 materials: None,
@@ -345,6 +349,7 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
             "remove-material",
             2,
             ProjectCommand::UpdateDetails {
+                primary_folder: None,
                 name: renamed.name,
                 description: renamed.description,
                 materials: Some(Vec::new()),
@@ -353,4 +358,59 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
         .unwrap()
         .project;
     assert!(removed.materials.is_empty());
+}
+
+#[test]
+fn primary_folder_is_saved_and_must_belong_to_the_code_project() {
+    let coordinator = coordinator();
+    let code = std::env::temp_dir().join("code");
+    let docs = std::env::temp_dir().join("docs");
+    let folder = |path: &std::path::Path| super::ProjectMaterial::Folder {
+        name: path.file_name().unwrap().to_str().unwrap().into(),
+        path: path.to_path_buf(),
+    };
+    let created = coordinator
+        .apply(request(
+            "create-code-project",
+            0,
+            ProjectCommand::Create {
+                icon: None,
+                color: None,
+                scope: Some(super::ProjectScope::Code),
+                name: "Code".into(),
+                description: String::new(),
+                materials: vec![folder(&code), folder(&docs)],
+            },
+        ))
+        .unwrap()
+        .project;
+    assert_eq!(created.primary_folder(), Some(code.as_path()));
+    let update = |id, revision, primary_folder, materials| {
+        request(
+            id,
+            revision,
+            ProjectCommand::UpdateDetails {
+                name: created.name.clone(),
+                description: String::new(),
+                materials,
+                primary_folder,
+            },
+        )
+    };
+    let switched = coordinator
+        .apply(update("switch-primary", 1, Some(docs.clone()), None))
+        .unwrap()
+        .project;
+    let reopened = coordinator.read(&switched.project_id).unwrap();
+    assert_eq!(reopened.primary_folder(), Some(docs.as_path()));
+    assert_eq!(reopened.materials, created.materials);
+    assert!(matches!(
+        coordinator.apply(update("outside-project", 2, Some(docs.join("child")), None)),
+        Err(ProjectError::InvalidInput(_))
+    ));
+    let removed = coordinator
+        .apply(update("remove-primary", 2, None, Some(vec![folder(&code)])))
+        .unwrap()
+        .project;
+    assert_eq!(removed.primary_folder(), Some(code.as_path()));
 }

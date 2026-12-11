@@ -329,6 +329,7 @@ impl<'a> ProjectRequestProcessor<'a> {
                 command: ProjectCommand::UpdateDetails {
                     name: params.name,
                     description: params.description,
+                    primary_folder: params.primary_folder.map(project_host_path).transpose()?,
                     materials: params
                         .materials
                         .map(|materials| {
@@ -675,26 +676,27 @@ fn project_error(error: ProjectError) -> RpcError {
     }
 }
 
+fn project_host_path(path: ash_utils_path_uri::PathUri) -> Result<PathBuf, RpcError> {
+    Ok(path
+        .to_host_path()
+        .map_err(|_| invalid_project_reference())?
+        .as_path()
+        .to_path_buf())
+}
+
 fn material_from_dto(material: ProjectMaterialDto) -> Result<ProjectMaterial, RpcError> {
-    let host_path = |path: ash_utils_path_uri::PathUri| -> Result<PathBuf, RpcError> {
-        Ok(path
-            .to_host_path()
-            .map_err(|_| invalid_project_reference())?
-            .as_path()
-            .to_path_buf())
-    };
     Ok(match material {
         ProjectMaterialDto::File {
             path,
             name,
             size_bytes,
         } => ProjectMaterial::File {
-            path: host_path(path)?,
+            path: project_host_path(path)?,
             name,
             size_bytes,
         },
         ProjectMaterialDto::Folder { path, name } => ProjectMaterial::Folder {
-            path: host_path(path)?,
+            path: project_host_path(path)?,
             name,
         },
         ProjectMaterialDto::Text { id, name, content } => {

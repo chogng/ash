@@ -147,6 +147,13 @@ pub(crate) trait ModelCatalog: Send + Sync {
     /// Reads the current request path for a model; catalog metadata can differ from the active account.
     fn current_access(&self, model: &ModelRef) -> Result<ModelAccess, CoreError>;
     fn configured_default(&self) -> Result<Option<ModelRef>, CoreError>;
+
+    fn configured_default_for_turn(
+        &self,
+        _: Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<Option<ModelRef>, CoreError> {
+        self.configured_default()
+    }
     fn select_automatic_model(
         &self,
         _input: &[ash_protocol::UserInput],

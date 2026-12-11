@@ -177,6 +177,30 @@ pub struct DirConfigDocument {
 }
 
 impl DirConfigDocument {
+    /// Reads the standard config through the supplied directory's contained file handle.
+    pub fn read_directory(root: &ash_file_access::Dir) -> Result<Self, ConfigError> {
+        root.directory().ensure_current().map_err(io_error)?;
+        match root.directory().handle().read_to_string(".ash/config.toml") {
+            Ok(source) => Self::parse(&source, &DirConfigScope::new(root.id())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(io_error(error)),
+        }
+    }
+
+    fn parse(source: &str, scope: &DirConfigScope) -> Result<Self, ConfigError> {
+        let mut document: Self =
+            toml::from_str(source).map_err(|error| ConfigError(error.to_string()))?;
+        // Loading a legacy model identity does not authorize rewriting the file.
+        if let Some(model) = &mut document.agent.model
+            && let Some(provider) =
+                model_provider_info::legacy_model_providers().remove(&model.provider)
+        {
+            model.provider = provider;
+        }
+        document.validate(scope)?;
+        Ok(document)
+    }
+
     pub fn validate(&self, scope: &DirConfigScope) -> Result<(), ConfigError> {
         let namespace = scope.namespace();
         self.mcp.validate(&namespace)?;
@@ -209,19 +233,7 @@ impl DirConfigStore {
             return Ok(DirConfigDocument::default());
         }
         let source = fs::read_to_string(&self.path).map_err(io_error)?;
-        let mut document: DirConfigDocument =
-            toml::from_str(&source).map_err(|error| ConfigError(error.to_string()))?;
-        // A directory's read grant does not authorize rewriting its source. Import the old
-        // model identity into the canonical snapshot, without changing connection selection.
-        if let Some(model) = &mut document.agent.model {
-            if let Some(provider) =
-                model_provider_info::legacy_model_providers().remove(&model.provider)
-            {
-                model.provider = provider;
-            }
-        }
-        document.validate(&self.scope)?;
-        Ok(document)
+        DirConfigDocument::parse(&source, &self.scope)
     }
 
     pub fn path(&self) -> &Path {

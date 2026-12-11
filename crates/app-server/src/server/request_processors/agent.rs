@@ -2550,7 +2550,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             Some(model) => Some(model.clone()),
             None => self
                 .model_catalog
-                .configured_default()
+                .configured_default_for_turn(
+                    self.context.thread_directory(&thread.thread_id)?.as_ref(),
+                )
                 .map_err(core_error)?,
         };
         Ok((model, routing))

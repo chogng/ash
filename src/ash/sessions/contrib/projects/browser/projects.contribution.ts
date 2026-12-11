@@ -28,6 +28,7 @@ import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService, ProjectsViewService, projectsViewContainerId, projectsViewId } from './projectsViewService.js';
 import { IProjectMaterialFileService, ProjectMaterialFileService } from './projectMaterialFileService.js';
 import { IProjectDialogService } from './projectDialogService.js';
+import { CodeProjectEditingFocused } from './codeProjectDialog.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
@@ -97,13 +98,23 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 });
 
 for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
+	const projectsFocused = ContextKeyExpr.has('sessionsProjectsFocused');
 	AccessibleViewRegistry.register({
 		type,
 		priority: 100,
 		name: `sessionsProjects${type}`,
-		when: ContextKeyExpr.has('sessionsProjectsFocused'),
+		when: type === AccessibleViewType.Help ? ContextKeyExpr.or(projectsFocused, CodeProjectEditingFocused.isEqualTo(true)) : projectsFocused,
 		getProvider: accessor => {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
+			if (type === AccessibleViewType.Help && accessor.get(IContextKeyService).getContext(focused).getValue(CodeProjectEditingFocused.key)) {
+				return new AccessibleContentProvider(
+					AccessibleViewProviderId.Projects,
+					{ type },
+					() => localize('projects.code.primaryFolderHelp', 'In the Code project edit dialog, press Tab to reach Make primary, then save changes. New sessions start in the primary folder.'),
+					() => focused.focus(),
+					AccessibilityVerbositySettingId.Projects,
+				);
+			}
 			const projects = accessor.get(IProjectsViewService);
 			return new AccessibleContentProvider(
 				AccessibleViewProviderId.Projects,

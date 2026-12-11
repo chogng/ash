@@ -41,6 +41,7 @@ fn sqlite_projects_persist_records_and_original_command_results() {
             project_id: create.project_id.clone(),
             expected_revision: 1,
             command: ProjectCommand::UpdateDetails {
+                primary_folder: None,
                 name: "Renamed".into(),
                 description: "still the same weak associations".into(),
                 materials: None,

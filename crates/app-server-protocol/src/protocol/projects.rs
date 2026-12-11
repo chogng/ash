@@ -81,6 +81,9 @@ pub struct ProjectDto {
     #[ts(optional)]
     pub color: Option<String>,
     pub roots: Vec<ProjectRootDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub primary_folder: Option<PathUri>,
     pub session_ids: Vec<SessionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -125,6 +128,9 @@ pub struct ProjectSummaryDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub folder_paths: Option<Vec<PathUri>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub primary_folder: Option<PathUri>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub default_team_id: Option<ash_protocol::TeamId>,
@@ -185,6 +191,9 @@ pub struct ProjectDetailsUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub materials: Option<Vec<ProjectMaterialDto>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub primary_folder: Option<PathUri>,
     pub command_id: CommandId,
     pub project_id: ProjectId,
     #[ts(type = "number")]

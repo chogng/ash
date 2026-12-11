@@ -17,6 +17,7 @@ use ash_protocol::SessionKind;
 use ash_skills_extension::DynamicSkillSourceSnapshot;
 use ash_skills_extension::SessionSkillSourceProvider;
 use core_api::CoreError;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Weak;
 
@@ -289,6 +290,13 @@ struct RoutedSkills {
 impl SessionSkillSourceProvider for RoutedSkills {
     fn snapshot(&self, session_id: &SessionId) -> Result<DynamicSkillSourceSnapshot, String> {
         self.grants.snapshot(session_id)
+    }
+
+    fn workspace_directory(&self, session_id: &SessionId) -> Option<PathBuf> {
+        let root_thread = ash_protocol::ThreadId::new(session_id.as_str()).ok()?;
+        self.grants
+            .thread_dir(&root_thread)
+            .map(|dir| dir.canonical_path().to_path_buf())
     }
 
     fn automatic_snapshot(

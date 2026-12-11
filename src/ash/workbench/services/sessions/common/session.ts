@@ -5,7 +5,7 @@ export type { AgentSessionActivity as SessionManagementInfo } from '../../../../
 import type { ApprovalMode, ChatAgent, ModelRef, SessionId, TaskSlashCommandName, ThreadId } from '../../chat/common/chatService.js';
 import type { TurnChangeFile, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { IObservable } from '../../../../base/common/observable.js';
-import { extUri } from '../../../../base/common/resources.js';
+import { extUri, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { ThemeIcon } from '../../../../base/common/themables.js';
 import type { ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
@@ -193,6 +193,14 @@ export function sessionWorkspaceUri(workspace: ISessionWorkspace): URI {
 	return withRemoteWorkspacePath(URI.from({ scheme: ASH_REMOTE_SCHEME, authority: workspace.authorityId }), workspace.root);
 }
 
+/** Keeps the execution folder first when presenting the Session's file access. */
+export function sessionFileWorkspaces(session: ISession, workspace: ISessionWorkspace | null | undefined): readonly ISessionWorkspace[] {
+	if (!workspace) return [];
+	const uri = sessionWorkspaceUri(workspace);
+	return [workspace, ...(session.fileFolders ?? []).filter(folder =>
+		!extUriBiasedIgnorePathCase.isEqual(uri, sessionWorkspaceUri(folder)))];
+}
+
 const qualifiedSessionPrefix = 'ash-session:';
 
 /** Window identities isolate identical backend identifiers without changing protocol identities. */
@@ -235,6 +243,8 @@ export interface ISession {
 	readonly model?: ModelRef | null;
 	readonly management?: SessionManagementInfo;
 	readonly workspace?: ISessionWorkspace | null;
+	/** File roots granted to this Session independently of its execution directory. */
+	readonly fileFolders?: readonly ISessionWorkspace[];
 	readonly nextApprovalMode: ApprovalMode;
 	readonly chats: readonly IChat[];
 	/** Provider-owned artifacts and references. Absence means the provider has no projection. */

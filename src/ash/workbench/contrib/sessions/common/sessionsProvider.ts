@@ -33,6 +33,7 @@ export interface ISessionCreateOptions {
 	readonly worktreeStart?: SessionWorktreeStart;
 	readonly environmentVariables?: Readonly<Record<string, string>>;
 	readonly additionalFolders?: readonly SessionExecutionTarget[];
+	readonly projectFiles?: readonly SessionExecutionTarget[];
 	readonly token: CancellationToken;
 }
 
