@@ -12,7 +12,7 @@ import { ILogService, NullLoggerService } from '../../../../../platform/log/comm
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { TestWorkspaceService } from '../../../configuration/test/common/testServices.js';
 import { WorkingCopyBackupService } from '../../browser/workingCopyBackupService.js';
-import type { WorkingCopyBackup } from '../../common/workingCopyBackupService.js';
+import { workingCopyBackupKey, type WorkingCopyBackup } from '../../common/workingCopyBackupService.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -67,7 +67,7 @@ test('startup resolves one resource and bulk recovery cannot adopt a newer revis
 	assert.equal((await backups.resolve(target))?.content, 'first draft');
 	assert.equal(list.mock.callCount(), 0);
 	await backend.store(workspace, content(target, 'other window draft'), old.revision);
-	assert.deepEqual((await backups.list(new Set([target.toString()]))).map(backup => backup.content), ['other draft']);
+	assert.deepEqual((await backups.list(new Set([workingCopyBackupKey(target)]))).map(backup => backup.content), ['other draft']);
 	await assert.rejects(backups.store({ resource: target, kind: 'text', content: 'my input', updatedAt: 1 }), error => error instanceof BackupError && error.code === 'conflict');
 	assert.equal((await backend.read('startup', target))?.content.content, content(target, 'other window draft').content);
 });
@@ -98,15 +98,105 @@ test('working-copy backups preserve text and structured metadata using the backe
 	using context = new TestWorkspaceService({ id: 'one' });
 	const backend = new VersionedBackups();
 	using backups = assemble(services, backend, context);
-	const text: WorkingCopyBackup = { resource: URI.parse('untitled:/draft'), kind: 'text', content: '内容\nunsaved', languageId: 'typescript', label: 'draft', updatedAt: 1 };
-	const structured: WorkingCopyBackup = { resource: URI.file('C:\\project\\note.ash'), kind: 'structuredDocument', content: '{"cells":["draft"]}', contentType: 'application/ash', updatedAt: 2 };
+	const text: WorkingCopyBackup = { resource: URI.parse('untitled:/draft'), kind: 'text', typeId: 'textFile', content: '内容\nunsaved', languageId: 'typescript', label: 'draft', updatedAt: 1 };
+	const structured: WorkingCopyBackup = { resource: URI.file('C:\\project\\note.ash'), kind: 'structuredDocument', typeId: 'document:academy', content: '{"cells":["draft"]}', contentType: 'application/ash', updatedAt: 2 };
 	await backups.store(text);
 	await backups.store(structured);
 	assert.deepEqual(await backups.list(), [{ ...text, updatedAt: 101 }, { ...structured, updatedAt: 102 }]);
 	assert.deepEqual(await backend.getWorkspaces(), [{ id: 'one', folders: [] }]);
-	await backups.delete(text.resource);
-	await backups.delete(structured.resource);
+	await backups.delete(text.resource, text.typeId);
+	await backups.delete(structured.resource, structured.typeId);
 	assert.deepEqual(await backend.getWorkspaces(), []);
+});
+
+test('a saved typed text backup takes precedence over its legacy IndexedDB draft', async () => {
+	using services = new InstantiationService();
+	using context = new TestWorkspaceService({ id: 'legacy-conflict' });
+	const backend = new VersionedBackups();
+	const workspace = { id: 'legacy-conflict', folders: [] };
+	const resource = URI.file('/workspace/shared.txt');
+	const legacy: WorkingCopyBackup = { resource, kind: 'text', content: 'older IndexedDB draft', updatedAt: 1 };
+	await backend.store(workspace, {
+		resource, typeId: 'textFile', format: 'ash.working-copy.v1', content: JSON.stringify({ kind: 'text', typeId: 'textFile', content: 'durable typed draft' }),
+	});
+	const list = mock.method(IndexedDbWorkingCopyBackupService.prototype, 'list', async () => [legacy]);
+	const resolve = mock.method(IndexedDbWorkingCopyBackupService.prototype, 'resolve', async () => legacy);
+	const remove = mock.method(IndexedDbWorkingCopyBackupService.prototype, 'deleteIfUnchanged', async () => { });
+	try {
+		using point = assemble(services, backend, context);
+		assert.equal((await point.resolve(resource, 'textFile'))?.content, 'durable typed draft');
+		assert.deepEqual((await point.list()).map(backup => backup.content), ['durable typed draft']);
+		assert.equal(remove.mock.callCount(), 0);
+		await point.delete(resource, 'textFile');
+		assert.deepEqual(remove.mock.calls.map(call => call.arguments), [[legacy]]);
+		assert.deepEqual(await backend.list(workspace.id), []);
+	} finally {
+		remove.mock.restore();
+		resolve.mock.restore();
+		list.mock.restore();
+	}
+});
+
+test('a migrated untyped backend row cannot mask a typed text draft or a separate document draft', async () => {
+	using services = new InstantiationService();
+	using context = new TestWorkspaceService({ id: 'old-backend-row' });
+	const backend = new VersionedBackups();
+	const workspace = { id: 'old-backend-row', folders: [] };
+	const resource = URI.file('/workspace/shared');
+	for (const backup of [
+		{ typeId: 'document:test', kind: 'structuredDocument', content: 'document' },
+		{ typeId: 'textFile', kind: 'text', content: 'typed' },
+		{ kind: 'text', content: 'migrated legacy' },
+	]) {
+		await backend.store(workspace, { resource, typeId: backup.typeId, format: 'ash.working-copy.v1', content: JSON.stringify(backup) });
+	}
+	using backups = assemble(services, backend, context);
+	assert.equal((await backups.resolve(resource))?.content, 'typed');
+	assert.deepEqual((await backups.list()).map(backup => backup.content), ['document', 'typed']);
+	await backups.delete(resource, 'textFile');
+	assert.deepEqual((await backups.list()).map(backup => backup.content), ['document']);
+});
+
+test('typed backups at the same URI keep separate drafts and observe only their own revisions', async () => {
+	using services = new InstantiationService();
+	using context = new TestWorkspaceService({ id: 'shared-resource' });
+	const backend = new VersionedBackups();
+	const resource = URI.file('/workspace/shared');
+	const text: WorkingCopyBackup = { resource, kind: 'text', typeId: 'textFile', content: 'text draft', updatedAt: 1 };
+	const document: WorkingCopyBackup = { resource, kind: 'structuredDocument', typeId: 'document:test', content: '{"draft":true}', updatedAt: 2 };
+	for (const backups of [assemble(services, backend, context), new IndexedDbWorkingCopyBackupService('shared-resource', undefined)]) {
+		using scope = backups;
+		await backups.store(text);
+		await backups.store(document);
+		assert.equal((await backups.resolve(resource, text.typeId))?.content, text.content);
+		assert.equal((await backups.resolve(resource, document.typeId))?.content, document.content);
+		assert.deepEqual((await backups.list(new Set([workingCopyBackupKey(resource, text.typeId)]))).map(backup => backup.typeId), [document.typeId]);
+		await backups.delete(resource, text.typeId);
+		assert.equal(await backups.resolve(resource, text.typeId), undefined);
+		assert.equal((await backups.resolve(resource, document.typeId))?.content, document.content);
+	}
+});
+
+test('a typed owner can retire its recovered legacy draft without discarding another type', async () => {
+	using services = new InstantiationService();
+	using context = new TestWorkspaceService({ id: 'legacy-owner' });
+	const backend = new VersionedBackups();
+	const resource = URI.file('/workspace/shared');
+	const text: WorkingCopyBackup = { resource, kind: 'text', content: 'legacy text', updatedAt: 1 };
+	const document: WorkingCopyBackup = { resource, kind: 'structuredDocument', typeId: 'document:test', content: '{"draft":true}', updatedAt: 2 };
+	for (const backups of [assemble(services, backend, context), new IndexedDbWorkingCopyBackupService('legacy-owner', undefined)]) {
+		using scope = backups;
+		await backups.store(text);
+		await backups.store(document);
+		const legacy = await backups.resolve(resource, 'textFile');
+		assert.equal(legacy?.content, text.content);
+		backups.claimLegacyBackup(legacy!, 'textFile');
+		await backups.store({ ...text, typeId: 'textFile', content: 'updated text' });
+		assert.deepEqual((await backups.list()).map(backup => backup.typeId).sort(), ['document:test', 'textFile']);
+		await backups.delete(resource, 'textFile');
+		assert.equal(await backups.resolve(resource, 'textFile'), undefined);
+		assert.equal((await backups.resolve(resource, document.typeId))?.content, document.content);
+	}
 });
 
 test('an editor cannot overwrite or delete an unobserved recovery record', async () => {
@@ -291,9 +381,14 @@ class VersionedBackups implements IBackupService {
 	private readonly workspaces = new Map<string, IBackupWorkspace>();
 	async getWorkspaces(): Promise<readonly IBackupWorkspace[]> { return [...this.workspaces.values()]; }
 	async list(id: string): Promise<readonly IBackupRecord[]> { return [...this.records.entries()].filter(([key]) => key.startsWith(`${id}\0`)).map(([, record]) => record); }
-	async read(id: string, resource: URI): Promise<IBackupRecord | undefined> { return this.records.get(`${id}\0${resource.toString()}`); }
+	async read(id: string, resource: URI, typeId?: string): Promise<IBackupRecord | undefined> {
+		if (typeId !== undefined) return this.records.get(this.key(id, resource, typeId));
+		const records = [...this.records].filter(([key, record]) => key.startsWith(id + '\0') && record.content.resource.toString() === resource.toString()).map(([, record]) => record);
+		return records.sort((left, right) => right.updatedAt - left.updatedAt)[0];
+	}
+	private key(id: string, resource: URI, typeId?: string): string { return id + '\0' + workingCopyBackupKey(resource, typeId); }
 	async store(workspace: IBackupWorkspace, content: IBackupContent, expectedRevision?: string): Promise<IBackupRecord> {
-		const key = `${workspace.id}\0${content.resource.toString()}`;
+		const key = this.key(workspace.id, content.resource, content.typeId);
 		const current = this.records.get(key);
 		if (current?.content.content === content.content && current.content.format === content.format) return current;
 		if (current?.revision !== expectedRevision) throw new BackupError('conflict');
@@ -304,23 +399,22 @@ class VersionedBackups implements IBackupService {
 	}
 	async move(sourceId: string, target: IBackupWorkspace, expected: readonly IBackupRevision[]): Promise<readonly IBackupRevision[]> {
 		const prepared = expected.map(record => {
-			const source = this.records.get(`${sourceId}\0${record.resource.toString()}`);
-			const destination = this.records.get(`${target.id}\0${record.resource.toString()}`);
+			const source = this.records.get(this.key(sourceId, record.resource, record.typeId));
+			const destination = this.records.get(this.key(target.id, record.resource, record.typeId));
 			if (!source || source.revision !== record.revision || destination && (destination.content.format !== source.content.format || destination.content.content !== source.content.content)) throw new BackupError('conflict');
 			return destination ?? source;
 		});
 		for (const record of prepared) {
-			const key = record.content.resource.toString();
-			this.records.set(`${target.id}\0${key}`, record);
-			this.records.delete(`${sourceId}\0${key}`);
+			this.records.set(this.key(target.id, record.content.resource, record.content.typeId), record);
+			this.records.delete(this.key(sourceId, record.content.resource, record.content.typeId));
 		}
 		if (prepared.length) this.workspaces.set(target.id, target);
 		if (!(await this.list(sourceId)).length) this.workspaces.delete(sourceId);
-		return prepared.map(record => ({ resource: record.content.resource, revision: record.revision }));
+		return prepared.map(record => ({ resource: record.content.resource, revision: record.revision, ...(record.content.typeId ? { typeId: record.content.typeId } : {}) }));
 	}
 
-	async discard(id: string, resource: URI, expectedRevision: string): Promise<void> {
-		const key = `${id}\0${resource.toString()}`;
+	async discard(id: string, resource: URI, expectedRevision: string, typeId?: string): Promise<void> {
+		const key = this.key(id, resource, typeId);
 		const current = this.records.get(key);
 		if (current && current.revision !== expectedRevision) throw new BackupError('conflict');
 		this.records.delete(key);
@@ -349,8 +443,8 @@ class ControlledBackups extends VersionedBackups {
 		return result;
 	}
 
-	public override async discard(workspaceId: string, resource: URI, expectedRevision: string): Promise<void> {
-		await super.discard(workspaceId, resource, expectedRevision);
+	public override async discard(workspaceId: string, resource: URI, expectedRevision: string, typeId?: string): Promise<void> {
+		await super.discard(workspaceId, resource, expectedRevision, typeId);
 		await this.wait('discard');
 	}
 

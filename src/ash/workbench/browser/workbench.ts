@@ -1,3 +1,4 @@
+import '../services/editor/browser/editorResolverService.js';
 import { ICollabService } from '../services/collab/common/collabService.js';
 import { CollabService } from '../services/collab/browser/collabService.js';
 import { AppServerCollabService } from '../services/collab/browser/appServerCollabService.js';
@@ -44,14 +45,14 @@ import { getMediaMime, getMediaOrTextMime } from '../../base/common/mime.js';
 import { extname } from '../../base/common/path.js';
 import { CODE_EDITOR_ID } from '../common/editor/codeEditorId.js';
 import { isEditorPaneWithSelection, isResourceDiffEditorInput, type IResourceEditorInput } from '../common/editor.js';
-import { associatedEditorId, EditorAssociationsConfiguration } from './parts/editor/editorConfiguration.js';
+import { associatedEditorId, EditorAssociationsConfiguration } from '../services/editor/common/editorConfiguration.js';
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
 import { IUserDataProfileService } from '../services/userDataProfile/common/userDataProfile.js';
 import { UserDataProfileService } from '../services/userDataProfile/browser/userDataProfileService.js';
 import { IKeybindingEditingService, KeybindingsEditingService } from '../services/keybinding/common/keybindingEditing.js';
 import { PaneCompositePart } from './parts/paneCompositePart.js';
 import { ITextResourcePropertiesService } from '../../editor/common/services/textResourceConfiguration.js';
-import { TextResourcePropertiesService } from '../services/textresourceProperties/common/textResourcePropertiesService.js';
+import '../services/textresourceProperties/common/textResourcePropertiesService.js';
 import { IModelService } from '../../editor/common/services/model.js';
 import { ModelService } from '../../editor/common/services/modelService.js';
 import { IAssetService } from '../../platform/assets/common/assetService.js';
@@ -72,7 +73,7 @@ import { BrowserHostColorSchemeService } from '../services/themes/browser/browse
 import { getActivityHoverPosition } from './parts/compositeBarActions.js';
 import { IAppServerHookApi, IAppServerSkillApi } from '../../platform/agentHost/common/appServerApi.js';
 import { ILanguageServerService } from '../../platform/language/common/languageServerService.js';
-import { ILanguageFeatureDebounceService, LanguageFeatureDebounceService } from '../../editor/common/services/languageFeatureDebounce.js';
+import '../../editor/common/services/languageFeatureDebounce.js';
 import { IInlineCompletionsService, InlineCompletionsService } from '../../editor/browser/services/inlineCompletionsService.js';
 import { ICallService } from '../../platform/call/common/callService.js';
 import { MarkerDecorationsService } from '../../editor/common/services/markerDecorationsService.js';
@@ -226,6 +227,7 @@ import { EditorContextKeyController } from './parts/editor/editorContextKeys.js'
 import { EditorOpenSupersededError, EditorPart, IEditorPart, type IEditorPartOptions } from './parts/editor/editorPart.js';
 import { BreadcrumbsFilePicker, BreadcrumbsSymbolPicker } from './parts/editor/breadcrumbsPicker.js';
 import { BreadcrumbsService, IBreadcrumbsService } from './parts/editor/breadcrumbs.js';
+import { EditorWorkingCopyFileOperations } from './parts/editor/editorWorkingCopyFileOperations.js';
 import { EditorParts, IEditorPartsService } from './parts/editor/editorParts.js';
 import { HistoryService } from '../services/history/browser/historyService.js';
 import { IHistoryService } from '../services/history/common/history.js';
@@ -297,10 +299,14 @@ import { UntitledTextEditorInput } from '../services/untitled/common/untitledTex
 import { BrowserWorkingCopyService } from '../services/workingCopy/browser/browserWorkingCopyService.js';
 import { ITitleService } from '../services/title/browser/titleService.js';
 import { IWorkingCopyService } from '../services/workingCopy/common/workingCopyService.js';
+import '../services/workingCopy/common/workingCopyFileService.js';
+import { IWorkingCopyEditorService } from '../services/workingCopy/common/workingCopyEditorService.js';
+import { IWorkingCopyBackupRestorer, matchesWorkingCopyBackup } from '../services/workingCopy/common/workingCopyBackupTracker.js';
 import { IActivityService } from '../services/activity/common/activity.js';
 import { ActivityService } from '../services/activity/browser/activityService.js';
 import { WorkingCopyBackupTracker } from '../services/workingCopy/browser/workingCopyBackupTracker.js';
-import { IWorkingCopyBackupService, type WorkingCopyBackup } from '../services/workingCopy/common/workingCopyBackupService.js';
+import { TEXT_FILE_WORKING_COPY_TYPE_ID } from '../services/workingCopy/common/workingCopy.js';
+import { IWorkingCopyBackupService, workingCopyBackupKey, type WorkingCopyBackup } from '../services/workingCopy/common/workingCopyBackupService.js';
 import { IFileTextModelService, ITextModelResourceService } from '../services/textmodelResolver/common/textModelResourceService.js';
 import { IDocumentEditorTextModelService } from '../services/documentEditor/common/documentTypes.js';
 import { DocumentEditorTextModelService } from '../services/documentEditor/browser/documentEditorTextModelService.js';
@@ -605,7 +611,7 @@ export class Workbench extends Disposable {
 	private readonly untitledTextEditorService: IUntitledTextEditorService;
 	private readonly workbenchLayout: WorkbenchLayout;
 	private readonly workingCopyBackups: IWorkingCopyBackupService;
-	private readonly workingCopies: IWorkingCopyService;
+	private readonly workingCopyBackupRestorer: IWorkingCopyBackupRestorer;
 	private readonly workingCopyBackupTracker: WorkingCopyBackupTracker;
 	private readonly workbenchWindow: WorkbenchWindow;
 	private readonly logService: ILogService;
@@ -849,7 +855,6 @@ export class Workbench extends Disposable {
 		themes.watchSourceSaves(textFileService);
 		services.registerInstance(ITextFileService, textFileService);
 		const workingCopyService = this._register(services.createInstance(BrowserWorkingCopyService));
-		this.workingCopies = workingCopyService;
 		services.registerInstance(IWorkingCopyService, workingCopyService);
 		const documentTextModelService = this._register(services.createInstance(DocumentEditorTextModelService));
 		services.registerInstance(IDocumentEditorTextModelService, documentTextModelService);
@@ -859,17 +864,16 @@ export class Workbench extends Disposable {
 		const workingCopyBackups = this._register(createWorkingCopyBackupService(services, workspace.id));
 		this.workingCopyBackups = workingCopyBackups;
 		services.registerInstance(IWorkingCopyBackupService, workingCopyBackups);
+		this.workingCopyBackupRestorer = services.get(IWorkingCopyBackupRestorer);
 		services.registerInstance(ILanguageService, languageService);
 		const languageConfigurationService = services.get(ILanguageConfigurationService);
 		const languageFeaturesService = this._register(new LanguageFeaturesService());
 		services.registerInstance(ILanguageFeaturesService, languageFeaturesService);
-		services.registerSingleton(ITextResourcePropertiesService, () => services.createInstance(TextResourcePropertiesService));
 		services.registerSingleton(IModelService, () => new ModelService(configuration, services.get(ITextResourcePropertiesService), languageService, languageFeaturesService, languageConfigurationService));
 		// Markdown and opener services receive this before EditorParts exists;
 		// defer construction until an editor operation needs the completed Parts.
 		services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService), { instantiation: InstantiationType.Delayed });
 		services.registerSingleton(IInlineCompletionsService, () => services.createInstance(InlineCompletionsService));
-		services.registerSingleton(ILanguageFeatureDebounceService, () => services.createInstance(LanguageFeatureDebounceService));
 		const treeSitterLibrary = this._register(services.createInstance(TreeSitterLibraryService));
 		services.registerInstance(ITreeSitterLibraryService, treeSitterLibrary);
 		this._register(new TreeSitterSyntaxProviders(languageFeaturesService, treeSitterLibrary));
@@ -1223,7 +1227,7 @@ export class Workbench extends Disposable {
 		const editorOptions: IEditorPartOptions = {
 			prepareRestoredInput: (input, paneId, signal) => {
 				if (paneId !== CODE_EDITOR_ID || !untitledTextEditorService.isUntitled(input.resource) || input.readOnly || textModelService.getModel(input.resource)) return;
-				return raceCancellationError(workingCopyBackups.resolve(input.resource), signal).then(backup => {
+				return raceCancellationError(workingCopyBackups.resolve(input.resource, TEXT_FILE_WORKING_COPY_TYPE_ID), signal).then(backup => {
 					if (backup?.kind !== 'text') return undefined;
 					// Seed the shared model before the pane can mark its serialized template text dirty.
 					return textModelService.acquire({
@@ -1319,6 +1323,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IEditorGroupsService, editorParts);
 		this._register(new EditorContextKeyController(contextKeys, editorParts, EditorPanes, languageService));
 		services.registerInstance(IEditorPart, editorParts);
+		this._register(instantiationService.createInstance(EditorWorkingCopyFileOperations, workingCopyBackupTracker));
 		const historyService = this._register(instantiationService.createInstance(HistoryService));
 		services.registerInstance(IHistoryService, historyService);
 		let editorProvidersPending = true;
@@ -1345,6 +1350,7 @@ export class Workbench extends Disposable {
 		const targetLayoutReady = new DeferredPromise<void>();
 		this._register(toDisposable(() => { void targetLayoutReady.complete(); }));
 		const ownedStartupResources = new Set<string>();
+		const ownedStartupBackups = new Set<string>();
 		let openedStartupEditor = false;
 		let startupOpen = Promise.resolve();
 		let restoreTargetState: StartupEditorViewState | undefined;
@@ -1365,7 +1371,11 @@ export class Workbench extends Disposable {
 				let backup: WorkingCopyBackup | undefined;
 				ownedStartupResources.add(key);
 				try {
-					if (!owned) backup = await workingCopyBackups.resolve(resource);
+					if (!owned) {
+						const preferredEditor = options.preferredEditorId ?? input.editorId;
+						backup = await workingCopyBackups.resolve(resource, preferredEditor === CODE_EDITOR_ID ? TEXT_FILE_WORKING_COPY_TYPE_ID : undefined);
+					}
+					if (backup) ownedStartupBackups.add(workingCopyBackupKey(backup.resource, backup.typeId));
 				} catch (error) {
 					if (!owned) ownedStartupResources.delete(key);
 					if (isCancellationError(error)) throw error;
@@ -1392,11 +1402,12 @@ export class Workbench extends Disposable {
 					}
 					if (backup) {
 						const copy = pane.workingCopy;
-						if (!copy || copy.backupKind !== backup.kind) {
+						if (!copy || !matchesWorkingCopyBackup(backup, copy)) {
+							ownedStartupBackups.delete(workingCopyBackupKey(backup.resource, backup.typeId));
 							if (!owned) ownedStartupResources.delete(key);
 							return false;
 						}
-						if (!copy.isDirty) copy.restoreBackup(backup.content);
+						await this.workingCopyBackupRestorer.restoreWorkingCopy(backup, copy, () => !this.isDisposed);
 					}
 					if (!owned) restoreTargetState?.(pane, pane.group?.activeInput ?? request);
 					if (options.selection) {
@@ -1407,6 +1418,7 @@ export class Workbench extends Disposable {
 					performance.mark('ash.workbench.startup-target-ready');
 					return true;
 				} catch (error) {
+					if (backup) ownedStartupBackups.delete(workingCopyBackupKey(backup.resource, backup.typeId));
 					if (!owned) ownedStartupResources.delete(key);
 					throw error;
 				}
@@ -1443,6 +1455,7 @@ export class Workbench extends Disposable {
 		const editorService = this._register(new BrowserEditorService(editorParts, editorRestoration.p, prepareUserOpen, openStartupEditor));
 		void editorRestoration.p.then(() => {
 			ownedStartupResources.clear();
+			ownedStartupBackups.clear();
 			restoreTargetState = undefined;
 		});
 		services.registerInstance(IEditorService, editorService);
@@ -1463,6 +1476,20 @@ export class Workbench extends Disposable {
 		}
 		const panel = this._register(services.createInstance(PanelPart, workbenchRoot));
 		this.editor = editorParts;
+		this._register(services.get(IWorkingCopyEditorService).registerHandler({
+			handles: () => true,
+			createEditor: backup => {
+				const textFile = backup.typeId === TEXT_FILE_WORKING_COPY_TYPE_ID;
+				const untitled = backup.kind === 'text' && (textFile || !backup.typeId) ? this.untitledTextEditorService.get(backup.resource) : undefined;
+				return untitled ? new UntitledTextEditorInput(untitled) : {
+					resource: backup.resource,
+					...(textFile ? { editorId: CODE_EDITOR_ID } : {}),
+					languageId: backup.languageId,
+					contentType: backup.contentType,
+					label: backup.label,
+				};
+			},
+		}));
 		const auxiliarybar = this._register(services.createInstance(AuxiliaryBarPart, workbenchRoot));
 		const statusbar = this._register(services.createInstance(StatusbarPart, workbenchRoot));
 		const banner = this._register(services.createInstance(BannerPart, workbenchRoot, (visible: boolean) => {
@@ -1636,7 +1663,7 @@ export class Workbench extends Disposable {
 		});
 		// A maximized view owns editor visibility and must finish its layout first.
 		const editorLayoutReady = shellReady.then(restoresMaximizedLayout => restoresMaximizedLayout ? paneRestoration : undefined);
-		this.whenRestored = this.completeStartupRestoration([keybindingsReady, workspaceConfigurationReady, editorLayoutReady], paneRestoration, workingCopyBackups, editor, editorParts, editorProvidersReady, editorRestoration, saveFontInfo, startupEditors, ownedStartupResources);
+		this.whenRestored = this.completeStartupRestoration([keybindingsReady, workspaceConfigurationReady, editorLayoutReady], paneRestoration, workingCopyBackups, editorParts, editorProvidersReady, editorRestoration, saveFontInfo, startupEditors, ownedStartupBackups);
 		if (createWindow) {
 			this._register(createWindow(services));
 		}
@@ -1671,7 +1698,7 @@ export class Workbench extends Disposable {
 		return this.lifecycleService.shutdown(reason);
 	}
 
-	private async completeStartupRestoration(editorPrerequisites: readonly Promise<void>[], paneRestoration: Promise<void>, backups: IWorkingCopyBackupService, editor: IEditorPart, editorParts: IEditorPartsService, otherEditorsReady: Promise<void>, editorRestoration: DeferredPromise<void>, saveFontInfo: () => void, startup: StartupEditorRestoration, ownedResources: ReadonlySet<string>): Promise<void> {
+	private async completeStartupRestoration(editorPrerequisites: readonly Promise<void>[], paneRestoration: Promise<void>, backups: IWorkingCopyBackupService, editorParts: IEditorPartsService, otherEditorsReady: Promise<void>, editorRestoration: DeferredPromise<void>, saveFontInfo: () => void, startup: StartupEditorRestoration, ownedBackups: ReadonlySet<string>): Promise<void> {
 		const panesSettled = Promise.allSettled([paneRestoration]);
 		try {
 			await Promise.allSettled(editorPrerequisites);
@@ -1679,7 +1706,7 @@ export class Workbench extends Disposable {
 			await this.restoreEditorParts(editorParts, otherEditorsReady, startup);
 			if (this.isDisposed) return;
 			await startup.beforeEditors();
-			await this.restoreWorkingCopyBackups(backups, editor, otherEditorsReady, startup, ownedResources);
+			await this.restoreWorkingCopyBackups(backups, otherEditorsReady, startup, ownedBackups);
 			await startup.waitForOpen();
 			performance.mark('ash.workbench.editor-ready');
 		} finally {
@@ -1702,51 +1729,44 @@ export class Workbench extends Disposable {
 		}
 	}
 
-	private async restoreWorkingCopyBackups(backups: IWorkingCopyBackupService, editor: IEditorPart, otherEditorsReady?: Promise<void>, startup?: StartupEditorRestoration, ownedResources?: ReadonlySet<string>): Promise<void> {
+	private async restoreWorkingCopyBackups(backups: IWorkingCopyBackupService, otherEditorsReady?: Promise<void>, startup?: StartupEditorRestoration, ownedBackups?: ReadonlySet<string>): Promise<void> {
 		let pending: readonly WorkingCopyBackup[];
-		try { pending = await backups.list(ownedResources); }
+		try { pending = await backups.list(ownedBackups); }
 		catch (error) { this.logService.error('workingCopy', 'Failed to list working-copy backups', error); return; }
 		if (otherEditorsReady && pending.some(backup => !this.untitledTextEditorService.isUntitled(backup.resource))) {
 			await otherEditorsReady;
 			if (this.isDisposed) return;
 		}
 		for (const backup of pending) {
-			if (backup.kind === 'text' && this.untitledTextEditorService.isUntitled(backup.resource) && !this.workingCopies.get(backup.resource).some(copy => copy.backupKind === backup.kind)) {
+			if (backup.kind === 'text' && (!backup.typeId || backup.typeId === TEXT_FILE_WORKING_COPY_TYPE_ID) && this.untitledTextEditorService.isUntitled(backup.resource) && !this.workingCopyBackupRestorer.findWorkingCopy(backup)) {
 				this.untitledTextEditorService.create({ untitledResource: backup.resource, initialValue: backup.content, languageId: backup.languageId, label: backup.label });
 			}
 		}
 		for (const backup of pending) {
 			if (startup) await startup.waitForOpen();
-			if (this.isDisposed || ownedResources?.has(backup.resource.toString())) continue;
+			if (this.isDisposed || ownedBackups?.has(workingCopyBackupKey(backup.resource, backup.typeId))) continue;
 			for (; ;) {
 				try {
-					// Session restoration already chose the editor and window. Recover its
-					// document in place instead of opening another default text view.
-					const restored = this.workingCopies.get(backup.resource).find(copy => copy.backupKind === backup.kind);
-					if (restored) {
-						if (!restored.isDirty) restored.restoreBackup(backup.content);
-						break;
-					}
 					const options: EditorOpenOptions = startup?.hasOpened() ? { inactive: true, preserveFocus: true, pinned: true } : {};
-					let pane;
-					const untitled = backup.kind === 'text' ? this.untitledTextEditorService.get(backup.resource) : undefined;
-					if (untitled) {
-						pane = await editor.openEditor(new UntitledTextEditorInput(untitled), options);
-					} else {
-						try {
-							pane = await editor.openEditor({ resource: backup.resource, ...(backup.languageId ? { languageId: backup.languageId } : {}), ...(backup.contentType ? { contentType: backup.contentType } : {}), ...(backup.label ? { label: backup.label } : {}) }, options);
-						} catch (error) {
-							if (isCancellationError(error)) throw error;
-							pane = await editor.openEditor({ resource: backup.resource, initialText: '', ...(backup.languageId ? { languageId: backup.languageId } : {}), ...(backup.contentType ? { contentType: backup.contentType } : {}), ...(backup.label ? { label: backup.label } : {}) }, options);
-						}
-					}
-					const workingCopy = pane.workingCopy;
-					if (!workingCopy || workingCopy.backupKind !== backup.kind) throw new Error(`Restored editor does not support ${backup.kind} backups`);
-					if (!workingCopy.isDirty && !ownedResources?.has(backup.resource.toString())) workingCopy.restoreBackup(backup.content);
+					await this.workingCopyBackupRestorer.restoreBackup(backup, {
+						canRestore: () => !this.isDisposed && !ownedBackups?.has(workingCopyBackupKey(backup.resource, backup.typeId)),
+						openEditor: async input => {
+							let pane;
+							try {
+								pane = await this.editor.openEditor(input, options);
+							} catch (error) {
+								if (input instanceof UntitledTextEditorInput || isCancellationError(error)) throw error;
+								pane = await this.editor.openEditor({ ...input, initialText: '' }, options);
+							}
+							const copy = pane.workingCopy;
+							if (!copy || !matchesWorkingCopyBackup(backup, copy)) throw new Error('Restored editor does not support ' + backup.kind + ' backups');
+							return copy;
+						},
+					});
 				} catch (error) {
 					if (startup && error instanceof EditorOpenSupersededError) {
 						await startup.waitForOpen();
-						if (!this.isDisposed && !ownedResources?.has(backup.resource.toString())) continue;
+						if (!this.isDisposed && !ownedBackups?.has(workingCopyBackupKey(backup.resource, backup.typeId))) continue;
 						break;
 					}
 					this.logService.error('workingCopy', `Failed to restore working-copy backup '${backup.resource.toString()}'`, error);
@@ -1806,7 +1826,7 @@ export class Workbench extends Disposable {
 		this.workbenchLayout.restoreWorkspaceState(nextWorkbenchState);
 		await this.restoreActiveViewContainers?.();
 		await this.restoreEditorParts(this.editor);
-		await this.restoreWorkingCopyBackups(this.workingCopyBackups, this.editor);
+		await this.restoreWorkingCopyBackups(this.workingCopyBackups);
 		await this.contributions.workspaceRestored();
 	}
 }

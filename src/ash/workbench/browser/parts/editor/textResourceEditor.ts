@@ -25,7 +25,8 @@ import { ITextModelResourceService, type TextModelInput, type TextModelReference
 import { type EditorTextDirection } from '../../../../editor/browser/view.js';
 import { EditorLineWrapping, type ConfigurationChangedEvent, type EditorLayoutInfo, type IEditorOptions } from '../../../../editor/common/config/editorOptions.js';
 import { EditorMinimapConfiguration } from '../../../../editor/common/config/editorConfigurationSchema.js';
-import { type IWorkingCopy, type IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import { type IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import { TEXT_FILE_WORKING_COPY_TYPE_ID, type IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 import { type Range } from '../../../../editor/common/core/range.js';
 import { type LanguageLocation, type LanguageWorkspaceEdit } from '../../../../editor/common/languages.js';
 import { type ILanguageDiagnosticsService } from '../../../services/language/common/languageDiagnosticsService.js';
@@ -546,6 +547,7 @@ function reportSaveError(error: unknown): void {
 
 export class EditorWorkingCopy extends Disposable implements IWorkingCopy {
 	readonly resource: URI;
+	readonly typeId = TEXT_FILE_WORKING_COPY_TYPE_ID;
 	readonly backupKind = 'text' as const;
 	readonly backupLanguageId: string | undefined;
 	readonly backupContentType: string | undefined;

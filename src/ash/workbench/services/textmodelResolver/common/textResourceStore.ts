@@ -63,6 +63,8 @@ export interface TextResourceChangeEvent {
  */
 export interface ITextResourceStore {
 	readonly onDidChange: Event<TextResourceChangeEvent>;
+	/** Optional metadata-only probe for stores backed by a filesystem provider. */
+	isPresent?(resource: URI, signal: AbortSignal): Promise<boolean>;
 	resolve(request: TextResourceResolveRequest, signal: AbortSignal): Promise<TextResourceContent>;
 	save(request: TextResourceSaveRequest, signal: AbortSignal): Promise<TextResourceSaveResult>;
 }

@@ -17,7 +17,8 @@ import { ILabelService } from '../../../../../../platform/label/common/label.js'
 import { LabelService } from '../../../../../services/label/common/labelService.js';
 import { IWorkspaceContextService, type IWorkspace } from '../../../../../../platform/workspace/common/workspace.js';
 import { BrowserWorkingCopyService } from '../../../../../services/workingCopy/browser/browserWorkingCopyService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../../services/workingCopy/common/workingCopy.js';
 import { TestWorkspaceService } from '../../../../../services/configuration/test/common/testServices.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -222,7 +223,8 @@ class TestWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly onDidChangeExternalChange = Event.None;
 	public readonly onDidChangeContent = Event.None;
 	public readonly hasExternalChange = false;
-	public readonly backupKind = 'text';
+	public readonly typeId: string = 'textFile';
+	readonly backupKind = 'text';
 	public isDirty = false;
 	constructor(public readonly resource: URI) { super(); }
 	public setDirty(value: boolean): void { this.isDirty = value; this.dirtyChanged.fire(); }

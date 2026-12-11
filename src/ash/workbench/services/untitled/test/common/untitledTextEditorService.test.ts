@@ -16,7 +16,8 @@ import { UntitledTextEditorWorkingCopyEditorHandler } from '../../common/untitle
 import { IUntitledTextEditorService } from '../../common/untitledTextEditorService.js';
 import { CommandService } from '../../../commands/common/commandService.js';
 import { BrowserWorkingCopyService } from '../../../workingCopy/browser/browserWorkingCopyService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../workingCopy/common/workingCopy.js';
 
 const uriIdentityServices = new TestUriIdentityServices();
 suiteTeardown(() => uriIdentityServices.dispose());
@@ -71,7 +72,7 @@ test('new untitled identities do not reuse drafts restored through resource inpu
 	using service = services.createInstance(UntitledTextEditorService);
 	const resource = URI.parse('untitled:/Untitled-1');
 	using restored = workingCopies.register({
-		resource, backupKind: 'text', isDirty: true, hasExternalChange: false,
+		resource, typeId: 'textFile', backupKind: 'text', isDirty: true, hasExternalChange: false,
 		onDidChangeDirty: Event.None, onDidChangeExternalChange: Event.None, onDidChangeContent: Event.None,
 		backup: () => 'recovered draft', restoreBackup: () => { },
 		save: async () => { }, saveAs: async () => { }, revert: async () => { },
@@ -139,7 +140,7 @@ test('closing the last working copy releases its untitled identity and shared te
 	const text = editor.textEditorModel!;
 	const copy: IWorkingCopy = {
 		resource: editor.resource,
-		backupKind: 'text',
+		typeId: 'textFile', backupKind: 'text',
 		isDirty: false,
 		hasExternalChange: false,
 		onDidChangeDirty: Event.None,
@@ -155,12 +156,14 @@ test('closing the last working copy releases its untitled identity and shared te
 	};
 	using first = workingCopies.register(copy);
 	using second = workingCopies.register({ ...copy });
+	using otherType = workingCopies.register({ ...copy, typeId: 'document:notes', backupKind: 'structuredDocument' });
 	first.dispose();
 	assert.equal(service.get(editor.resource), editor);
 	assert.equal(text.isDisposed(), false);
 	second.dispose();
 	assert.equal(service.get(editor.resource), undefined);
 	assert.equal(text.isDisposed(), true);
+	assert.equal(workingCopies.get(editor.resource).length, 1);
 });
 
 test('New Untitled Text Editor opens a compatible text editor input', async () => {
@@ -185,6 +188,25 @@ test('New Untitled Text Editor opens a compatible text editor input', async () =
 	assert.equal(opened[0]?.resource.toString(), 'untitled:/Untitled-1');
 	assert.equal(opened[0]?.label, 'Untitled-1');
 	assert.equal(opened[0]?.initialText, '');
+});
+
+test('a failed New Untitled editor releases its unattached model and identity', async () => {
+	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
+	using services = new InstantiationService();
+	using contexts = new ContextKeyService();
+	using models = createModels();
+	services.registerInstance(IContextKeyService, contexts);
+	services.registerInstance(IWorkingCopyService, workingCopies);
+	services.registerInstance(ITextModelResourceService, models);
+	using untitled = services.createInstance(UntitledTextEditorService);
+	services.registerInstance(IUntitledTextEditorService, untitled);
+	services.registerInstance(IEditorService, { openEditor: async () => { throw new Error('editor unavailable'); } } as unknown as IEditorService);
+	using commands = new CommandService(services);
+	const resource = URI.parse('untitled:/Untitled-1');
+
+	await assert.rejects(commands.executeCommand(NEW_UNTITLED_FILE_COMMAND_ID), /editor unavailable/u);
+	assert.equal(untitled.get(resource), undefined);
+	assert.equal(models.getModel(resource), null);
 });
 
 test('untitled inputs resolve the shared editable text and publish dirty changes', async () => {

@@ -5,14 +5,14 @@ import type { IResourceEditorInput } from '../../common/editor.js';
 import { EditorPane } from '../../browser/parts/editor/editorPane.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { createBinaryDiffEditorInput } from '../../common/editor/diffEditorInput.js';
-import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration } from '../../browser/parts/editor/editorConfiguration.js';
+import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration } from '../../services/editor/common/editorConfiguration.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { URI } from '../../../base/common/uri.js';
 import { Event } from '../../../base/common/event.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
-import type { IWorkingCopy } from '../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../services/workingCopy/common/workingCopy.js';
 
 import type { IEditorGroupsService } from '../../services/editor/common/editorGroupsService.js';
 
@@ -28,7 +28,7 @@ test('EditorGroupView retains its dirty pane when a disabled editor fails to reo
 		const resource = URI.file('/draft.ash-academy');
 		let dirty = true;
 		const copy: IWorkingCopy = {
-			...toDisposable(() => { }), resource, backupKind: 'structuredDocument', get isDirty() { return dirty; }, hasExternalChange: false,
+			...toDisposable(() => { }), resource, typeId: 'test.document', backupKind: 'structuredDocument', get isDirty() { return dirty; }, hasExternalChange: false,
 			onDidChangeDirty: Event.None, onDidChangeContent: Event.None, onDidChangeExternalChange: Event.None,
 			backup: () => 'unsaved document', restoreBackup() { }, async save() { }, async saveAs() { }, async revert() { dirty = false; },
 		};

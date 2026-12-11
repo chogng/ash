@@ -3,7 +3,8 @@ import { Emitter } from '../../../src/ash/base/common/event.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../src/ash/workbench/services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../src/ash/workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../src/ash/workbench/services/workingCopy/common/workingCopy.js';
 import type { IResourceEditorInput } from '../../../src/ash/workbench/common/editor.js';
 import { localize } from '../../../src/ash/nls.js';
 import { emptyLibrary, importRecords, LIBRARY_CONTENT_TYPE, parseLibrary, serializeLibrary, type ReferenceLibrary } from '../common/library.js';
@@ -11,6 +12,7 @@ import { parseRis } from '../common/ris.js';
 
 /** One window-local authoritative working copy per resource; disk revisions coordinate other windows. */
 export class ReferenceLibraryWorkingCopy extends Disposable implements IWorkingCopy {
+	readonly typeId = 'referenceLibrary';
 	readonly format = 'ash.reference-library.v1';
 	readonly backupKind = 'text' as const;
 	readonly backupContentType = LIBRARY_CONTENT_TYPE;

@@ -69,7 +69,7 @@ export interface IEditorGroupView extends IEditorGroup {
 	getEditorPane(input: IResourceEditorInput): IEditorPane | undefined;
 	activateEditor(input: IResourceEditorInput): IEditorPane;
 	confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean>;
-	replaceEditor(input: IResourceEditorInput, replacement: IResourceEditorInput): Promise<void>;
+	replaceEditor(input: IResourceEditorInput, replacement: IResourceEditorInput, beforeClose?: (pane: IEditorPane) => Promise<void>): Promise<void>;
 	moveEditorTo(input: IResourceEditorInput, target: IEditorGroupView, targetIndex: number): Promise<void>;
 	setContent(content: Element): Promise<boolean>;
 	setTitleVisible(visible: boolean): void;

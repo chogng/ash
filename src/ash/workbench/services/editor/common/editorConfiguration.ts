@@ -1,3 +1,4 @@
+import { match as globMatch } from '../../../../base/common/glob.js';
 import type { IEditorOptions } from '../../../../editor/common/config/editorOptions.js';
 import { localize } from '../../../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -14,6 +15,46 @@ export type EditorTitleScrollbarVisibility = 'auto' | 'visible' | 'hidden';
 type EditorTitleScrollbarPosition = 'auto' | 'top' | 'bottom';
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
+
+export type EditorAssociations = Readonly<Record<string, string>>;
+
+export const EditorAssociationsConfiguration = configurationRegistry.registerConfiguration<EditorAssociations>({
+	key: 'workbench.editorAssociations',
+	defaultValue: {},
+	parse: parseEditorAssociations,
+});
+
+export const DiffEditorAssociationsConfiguration = configurationRegistry.registerConfiguration<EditorAssociations>({
+	key: 'workbench.diffEditorAssociations',
+	defaultValue: {},
+	parse: parseEditorAssociations,
+});
+
+export function parseEditorAssociations(value: unknown): EditorAssociations {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError('Editor associations must map file patterns to editor IDs');
+	const result: Record<string, string> = {};
+	for (const [pattern, editorId] of Object.entries(value)) {
+		if (!pattern || typeof editorId !== 'string' || !editorId) throw new TypeError('Editor associations require non-empty patterns and editor IDs');
+		result[pattern] = editorId;
+	}
+	return result;
+}
+
+/** Workbench associations use the last match. Chat can prefer the longest matching pattern. */
+export function associatedEditorId(path: string, associations: EditorAssociations, preferSpecificMatch = false): string | undefined {
+	let matched: string | undefined;
+	let matchLength = 0;
+	const normalized = path.replaceAll('\\', '/');
+	const name = normalized.slice(normalized.lastIndexOf('/') + 1);
+	for (const [pattern, editorId] of Object.entries(associations)) {
+		if (preferSpecificMatch && pattern.length <= matchLength) continue;
+		if (globMatch(pattern.toLowerCase(), (pattern.includes('/') ? normalized : name).toLowerCase())) {
+			matched = editorId;
+			matchLength = pattern.length;
+		}
+	}
+	return matched;
+}
 
 export const EditorFocusRecentEditorAfterCloseConfiguration = configurationRegistry.registerConfiguration<boolean>({
 	key: 'workbench.editor.focusRecentEditorAfterClose', scope: ConfigurationScope.WINDOW,

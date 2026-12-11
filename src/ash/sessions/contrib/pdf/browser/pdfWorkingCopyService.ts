@@ -1,3 +1,4 @@
+import { matchesWorkingCopyBackup } from '../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
 import { createSingleCallFunction } from '../../../../base/common/functional.js';
 import type { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -8,7 +9,8 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { IndexedDbWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/browser/indexedDbWorkingCopyBackupService.js';
 import { WorkingCopyBackupTracker } from '../../../../workbench/services/workingCopy/browser/workingCopyBackupTracker.js';
 import type { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { PdfDocumentModel } from './pdfDocumentModel.js';
 
 export const IPdfWorkingCopyService = createServiceIdentifier<IPdfWorkingCopyService>('pdfWorkingCopyService');
@@ -55,7 +57,8 @@ export class PdfWorkingCopyService extends Disposable implements IPdfWorkingCopy
 	public async discardBackup(resource: URI): Promise<void> {
 		// Closing an editor can enqueue a final write of its dirty draft.
 		await this.tracker?.flush();
-		if (await this.backups.resolve(resource)) await this.backups.delete(resource);
+		const backup = await this.backups.resolve(resource, PdfDocumentModel.WORKING_COPY_TYPE_ID);
+		if (backup) await this.backups.delete(resource, backup.typeId);
 	}
 
 	public acquire(input: IResourceEditorInput): ReturnType<IPdfWorkingCopyService['acquire']> {
@@ -71,8 +74,10 @@ export class PdfWorkingCopyService extends Disposable implements IPdfWorkingCopy
 			const registration = new DisposableStore();
 			registration.add(this.copies.register(model));
 			const ready = model.open(async () => {
-				const backup = await (this.tracker?.resolveBackup(model.resource) ?? this.backups.resolve(model.resource));
-				return backup?.kind === model.backupKind && backup.contentType === model.backupContentType ? backup.content : undefined;
+				const backup = await (this.tracker?.resolveBackup(model.resource, model.typeId) ?? this.backups.resolve(model.resource, model.typeId));
+				if (!backup || backup.contentType !== model.backupContentType || !matchesWorkingCopyBackup(backup, model)) return undefined;
+				if (!backup.typeId) this.backups.claimLegacyBackup?.(backup, model.typeId);
+				return backup.content;
 			}).then(() => {
 				// Saving these drafts needs a user-selected destination.
 				if (model.savesCopy && !registration.isDisposed) registration.add(this.copies.registerAutoSave(model));

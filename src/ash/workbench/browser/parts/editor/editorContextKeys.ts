@@ -5,7 +5,7 @@ import type { IContextKeyService } from '../../../../platform/contextkey/browser
 import { isTextResourceLanguageInput, resolveTextResourceLanguageId, type TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 import { ActiveEditorAvailableEditorIdsContext, ActiveEditorCanRevertContext, ActiveEditorContext, ActiveEditorDirtyContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, ActiveEditorReadonlyContext, EditorGroupEditorsCountContext, EditorPartModalVisibleContext, ResourceContext, ResourceDirnameContext, ResourceExtensionContext, ResourceFilenameContext, ResourceLanguageIdContext, ResourcePathContext, ResourceSchemeContext, ResourceSetContext } from '../../../common/contextkeys.js';
 import type { EditorGroupChangeEvent, EditorGroupState, IEditorStateSource } from '../../../services/editor/common/editorState.js';
-import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 
 import type { IEditorPaneRegistry } from '../../editor.js';
 import { EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput, type IEditorPane } from '../../../common/editor.js';

@@ -1,3 +1,4 @@
+import { CancellationError } from '../../../../base/common/errors.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -89,6 +90,10 @@ export class UntitledTextEditorModel extends EditorModel implements IUntitledTex
 
 	private async acquireModel(): Promise<void> {
 		const reference = await this.models.acquire({ resource: this.resource, initialText: this.initialValue, languageId: this.languageId }, this.resolutionController.signal);
+		if (this.isDisposed()) {
+			reference.dispose();
+			throw new CancellationError();
+		}
 		this._register(reference);
 		this.reference = reference;
 		this._register(reference.model.onWillDispose(() => this.dispose()));

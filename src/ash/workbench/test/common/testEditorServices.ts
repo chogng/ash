@@ -1,3 +1,6 @@
+import { IWorkingCopyFileService, WorkingCopyFileService } from '../../services/workingCopy/common/workingCopyFileService.js';
+import { IEditorResolverService } from '../../services/editor/common/editorResolverService.js';
+import { EditorResolverService } from '../../services/editor/browser/editorResolverService.js';
 import { ImageResizeService } from '../../../platform/imageResize/browser/imageResizeService.js';
 import { IImageResizeService } from '../../../platform/imageResize/common/imageResizeService.js';
 import { IBufferCollabService } from '../../services/collab/common/bufferCollabService.js';
@@ -127,6 +130,7 @@ export function createTestComponentServices(storage?: IStorageService, parent?: 
 }
 
 export function registerTestComponentServices(services: InstantiationService, document: Document = globalThis.document): InstantiationService {
+	if (!services.has(IEditorResolverService)) services.registerSingleton(IEditorResolverService, () => services.createInstance(EditorResolverService));
 	if (!services.has(IImageResizeService)) { services.registerSingleton(IImageResizeService, () => services.createInstance(ImageResizeService)); }
 	if (!services.has(IActionViewItemService)) {
 		const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService)![1];
@@ -219,6 +223,7 @@ export function createTestEditorServices(configuration?: IConfigurationService, 
 	if (!services.has(IPathService)) services.registerSingleton(IPathService, () => services.createInstance(BrowserPathService));
 	if (!services.has(ILabelService)) services.registerSingleton(ILabelService, () => services.createInstance(LabelService));
 	if (!services.has(IWorkingCopyService)) services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
+	if (!services.has(IWorkingCopyFileService)) services.registerSingleton(IWorkingCopyFileService, () => services.createInstance(WorkingCopyFileService));
 	// File-based Chat services resolve in this host scope, alongside their file and working-copy owners.
 	if (!services.has(IFileSearchService)) services.registerSingleton(IFileSearchService, () => services.createInstance(BrowserFileSearchService));
 	services.registerSingleton(IChatAttachmentResolveService, () => services.createInstance(ChatAttachmentResolveService));

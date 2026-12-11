@@ -1,3 +1,7 @@
+import { WorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
+import type { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
+import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
+import type { IFileService } from '../../../../../platform/files/common/files.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { createTestFileService } from '../../../../test/common/testEditorServices.js';
 import { type IFileSystemProvider, type IFileWriteOptions, type IFileWriteResult, FileSystemProviderCapabilities } from '../../../../../platform/files/common/files.js';
@@ -53,6 +57,7 @@ export class BulkEditTestServices extends Disposable {
 	public readonly workingCopies = this._register(this.uriIdentityServices.createInstance(BrowserWorkingCopyService));
 	public readonly files: MemoryFileService;
 	public readonly service: BulkEditService;
+	public readonly workingCopyFiles: WorkingCopyFileService;
 	public readonly configuration = this._register(new InMemoryConfigurationService());
 	public readonly dialogs = new TestDialogService();
 	constructor(resources: readonly (readonly [URI, string])[]) {
@@ -60,8 +65,14 @@ export class BulkEditTestServices extends Disposable {
 		this.store = this._register(new MemoryResourceStore(resources));
 		this.models = this._register(this.uriIdentityServices.createInstance(BrowserTextModelService, this.store, {}));
 		this.files = new MemoryFileService(resources);
-		this.service = this._register(new BulkEditService(this.models, this.workingCopies, this._register(createTestFileService(this.files)), this.configuration, this.dialogs));
+		const files = this._register(createTestFileService(this.files));
+		this.workingCopyFiles = this._register(createTestWorkingCopyFileService(this.uriIdentityServices, this.workingCopies, files));
+		this.service = this._register(new BulkEditService(this.models, this.workingCopies, files, this.configuration, this.dialogs, this.workingCopyFiles));
 	}
+}
+
+export function createTestWorkingCopyFileService(services: TestUriIdentityServices, copies: IWorkingCopyService, files: IFileService): WorkingCopyFileService {
+	return new WorkingCopyFileService(copies, services.get(IUriIdentityService), files);
 }
 
 export class MemoryResourceStore implements ITextResourceStore {

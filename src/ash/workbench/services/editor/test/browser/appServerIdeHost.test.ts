@@ -68,7 +68,7 @@ async function fixture() {
 		const model = lifetime.add(new TextModel('unsaved selection', { resource }));
 		const workspace = lifetime.add(new TestWorkspaceService({ id: 'project', name: 'Project', folders: [{ id: 'folder', name: 'Project', index: 0, uri: URI.file('/project') }] }));
 		const workingCopies = lifetime.add(services.createInstance(BrowserWorkingCopyService));
-		lifetime.add(workingCopies.register({ resource, backupKind: 'text', isDirty: true, hasExternalChange: false, onDidChangeDirty: Event.None, onDidChangeExternalChange: Event.None, onDidChangeContent: Event.None, backup: () => model.getValue(), restoreBackup: () => assert.fail('context must not mutate the model'), save: async () => assert.fail('context must not save'), saveAs: async () => assert.fail('context must not save'), revert: async () => assert.fail('context must not revert'), ...toDisposable(() => { }) }));
+		lifetime.add(workingCopies.register({ resource, typeId: 'textFile', backupKind: 'text', isDirty: true, hasExternalChange: false, onDidChangeDirty: Event.None, onDidChangeExternalChange: Event.None, onDidChangeContent: Event.None, backup: () => model.getValue(), restoreBackup: () => assert.fail('context must not mutate the model'), save: async () => assert.fail('context must not save'), saveAs: async () => assert.fail('context must not save'), revert: async () => assert.fail('context must not revert'), ...toDisposable(() => { }) }));
 		services.registerInstance(IWorkspaceContextService, workspace);
 		services.registerInstance(IWorkingCopyService, workingCopies);
 		let selection = new Selection(1, 1, 1, 8);

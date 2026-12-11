@@ -1,3 +1,4 @@
+import { IEditorResolverService, type EditorResolverContext, type ResolvedEditor } from '../../../services/editor/common/editorResolverService.js';
 import { getActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import type { IActiveEditorActions } from '../../../services/editor/common/editorGroupsService.js';
 import type { IBulkEditOptions } from '../../../../editor/browser/services/bulkEditService.js';
@@ -33,7 +34,7 @@ import type { IEditorGroupEmptyState, IEditorGroupView, IEditorGroupViewOptions 
 import { ActiveEditorContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorGroupEditorsCountContext, MultipleEditorsSelectedInGroupContext, ResourceContext, ResourceLanguageIdContext, ResourceSchemeContext } from '../../../common/contextkeys.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 
-import { EditorCloseDiscards, getEditorWorkingCopies, EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, isResourceDiffEditorInput, type IResourceEditorInput, type IEditorIdentifier, isEditorPaneWithStatus, type IEditorPane } from '../../../common/editor.js';
+import { EditorCloseDiscards, getEditorWorkingCopies, EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput, type IEditorIdentifier, isEditorPaneWithStatus, type IEditorPane } from '../../../common/editor.js';
 import { isEditorPaneWithViewState } from './editorWithViewState.js';
 import { EditorPanes, type EditorPaneInstance } from './editorPanes.js';
 import { extractExternalEditorInputs } from './editorDropData.js';
@@ -63,9 +64,9 @@ import type { IBreadcrumbsService } from './breadcrumbs.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import type { LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
 import { Range } from '../../../../editor/common/core/range.js';
-import { associatedEditorId, DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration, EditorEnablePreviewConfiguration, type EditorAssociations } from './editorConfiguration.js';
+import { EditorEnablePreviewConfiguration } from './editorConfiguration.js';
 import { ActiveEditorGroupLockedContext } from '../../../common/contextkeys.js';
-import { EditorFocusRecentEditorAfterCloseConfiguration } from '../../../services/editor/common/editorConfiguration.js';
+import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration, EditorFocusRecentEditorAfterCloseConfiguration, type EditorAssociations } from '../../../services/editor/common/editorConfiguration.js';
 
 /** Construction inputs for one independently navigable EditorGroup. */
 export interface EditorGroupOptions extends IEditorGroupViewOptions {
@@ -144,6 +145,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	private readonly createEmptyState: IEditorGroupViewOptions['createEmptyState'];
 	private readonly panes: EditorPanes;
 	private readonly registry: IEditorPaneRegistry;
+	private readonly resolverContext: EditorResolverContext<IEditorPaneDescriptor>;
 	private readonly configurationService: IConfigurationService | undefined;
 	private readonly contextKeyService: IContextKeyService | undefined;
 	private readonly scopedContextKeyService: IScopedContextKeyService | undefined;
@@ -191,7 +193,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 
 	public get isOpening(): boolean { return this.pendingOpenSequence !== undefined; }
 
-	constructor(container: HTMLElement, options: EditorGroupOptions, @IInstantiationService instantiationService: IInstantiationService, @IUriIdentityService private readonly uriIdentity: IUriIdentityService) {
+	constructor(container: HTMLElement, options: EditorGroupOptions, @IInstantiationService instantiationService: IInstantiationService, @IUriIdentityService private readonly uriIdentity: IUriIdentityService, @IEditorResolverService private readonly editorResolver: IEditorResolverService) {
 		super();
 		this.model = new EditorGroupModel(options.id, options.editorLimit, uriIdentity.extUri);
 		this.id = this.model.id;
@@ -264,6 +266,12 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.instantiationService = this.scopedContextKeyService
 			? this._register(instantiationService.createChild(new ServiceCollection([IContextKeyService, this.scopedContextKeyService])))
 			: instantiationService;
+		this.resolverContext = {
+			registry: this.registry,
+			getAssociations: diff => this.configurationService?.getValue<EditorAssociations>(diff ? DiffEditorAssociationsConfiguration : EditorAssociationsConfiguration),
+			getLanguageId: input => this.languageResolver?.resolveLanguageId({ resource: input.resource, ...(input.contentType === undefined ? {} : { contentType: input.contentType }) }),
+			invokeInputFactory: factory => this.instantiationService.invokeFunction(factory),
+		};
 		if (this.scopedContextKeyService && this.configurationService) {
 			const context = this.scopedContextKeyService;
 			const configuration = this.configurationService;
@@ -547,43 +555,27 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	}
 
 	/** Resolve before routing requests so tab identity is consistent across groups and restores. */
-	public resolveEditorInput(input: IResourceEditorInput, options: EditorOpenOptions = {}): IResourceEditorInput | Promise<IResourceEditorInput> {
-		let descriptor: IEditorPaneDescriptor | undefined;
-		try {
-			descriptor = this.resolveEditorPane(input, options);
-		} catch {
-			// Opening owns error reporting and placeholders, including unavailable editor types.
-			return input;
-		}
-		if (descriptor?.resolveInput) {
-			if (!this.instantiationService) throw new Error('Editor input resolution requires the instantiation service');
-			return this.instantiationService.invokeFunction(accessor => descriptor.resolveInput!(input, accessor));
-		}
-		return descriptor?.createInput?.(input) ?? input;
+	public resolveEditor(input: IResourceEditorInput, options: EditorOpenOptions, prepared?: ResolvedEditor<IEditorPaneDescriptor>): ResolvedEditor<IEditorPaneDescriptor> | Promise<ResolvedEditor<IEditorPaneDescriptor>> {
+		// A provider may be disabled while group routing waits for an editor to close.
+		if (prepared && ('error' in prepared || this.registry.hasEditorPane(prepared.descriptor))) return prepared;
+		return this.editorResolver.resolveEditor(input, options, this.resolverContext);
 	}
 
-	private resolveEditorPane(input: IResourceEditorInput, options: EditorOpenOptions): IEditorPaneDescriptor | undefined {
-		const matchInput = this.languageResolver
-			? Object.create(input, { languageId: { value: input.languageId ?? this.languageResolver.resolveLanguageId({ resource: input.resource, ...(input.contentType === undefined ? {} : { contentType: input.contentType }) }) } }) as IResourceEditorInput
-			: input;
-		const association = options.preferredEditorId === undefined && this.configurationService
-			? associatedEditorId(
-				EditorResourceAccessor.getOriginalUri(input, { supportSideBySide: SideBySideEditor.PRIMARY })!.path,
-				this.configurationService.getValue<EditorAssociations>(isResourceDiffEditorInput(input) ? DiffEditorAssociationsConfiguration : EditorAssociationsConfiguration),
-			)
-			: undefined;
-		return this.registry.getEditorPane(matchInput, { ...options, preferredEditorId: options.preferredEditorId ?? input.editorId ?? association });
+	public getEditorChoices(input: IResourceEditorInput, options?: { readonly includeExplicit?: boolean; }): readonly IEditorPaneDescriptor[] {
+		return this.editorResolver.getEditors(input, this.resolverContext, options);
 	}
 
 	async openEditor(
 		input: IResourceEditorInput,
 		options: EditorOpenOptions & { readonly restoring?: boolean; } = {},
 		transferredInstanceId?: EditorInstanceId,
+		prepared?: ResolvedEditor<IEditorPaneDescriptor>,
+		handoff?: { readonly source: IResourceEditorInput; readonly beforeClose: (pane: IEditorPane) => Promise<void>; },
 	): Promise<IEditorPane> {
 		if (input.toUntyped && options.preferredEditorId !== undefined && options.preferredEditorId !== input.editorId) {
 			const previousIndex = this.model.indexOf(input);
 			const index = transferredInstanceId !== undefined && previousIndex < 0 ? options.index : previousIndex;
-			const pane = await this.openEditor(input.toUntyped(), { ...options, index }, transferredInstanceId);
+			const pane = await this.openEditor(input.toUntyped(), { ...options, index }, transferredInstanceId, prepared, handoff);
 			if (this.entry(input)) await this.closeEditor(input);
 			return pane;
 		}
@@ -622,25 +614,22 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		let existing = this.entry(input);
 		let descriptor: IEditorPaneDescriptor;
 		try {
-			const resolution = this.resolveEditorInput(input, options);
+			const resolution = this.resolveEditor(input, options, prepared);
 			const resolved = resolution instanceof Promise ? await resolution : resolution;
-			if (resolved.editorId !== input.editorId) options = { ...options, preferredEditorId: resolved.editorId };
-			input = resolved;
+			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
+			if ('error' in resolved) throw resolved.error;
+			input = resolved.input;
+			descriptor = resolved.descriptor;
 			const resolvedIdentity = this.uriIdentity.resolveCanonicalUri(input.resource);
 			if (!(resolvedIdentity instanceof URI)) await resolvedIdentity;
 			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
-			const selected = this.resolveEditorPane(input, options);
-			if (!selected) {
-				throw new RangeError(`No editor can open ${input.resource}`);
-			}
-			descriptor = selected;
-			input = descriptor.createInput?.(input) ?? input;
 			existing = this.entry(input);
 		} catch (error) {
 			return handleOpenError(error, existing);
 		}
 		const limitedReplacement = this.model.editorLimit === 1 ? this.model.getEditorToReplace(input, options) : undefined;
-		if (!existing && limitedReplacement && !await this.confirmCloseEditor(limitedReplacement.input, undefined, undefined, discards)) {
+		const willHandOff = handoff && this.entry(handoff.source)?.instanceId === limitedReplacement?.instanceId;
+		if (!existing && limitedReplacement && !willHandOff && !await this.confirmCloseEditor(limitedReplacement.input, undefined, undefined, discards)) {
 			throw new CancellationError('Replacing the editor was cancelled');
 		}
 		if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
@@ -653,6 +642,8 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		}
 		if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
 		if (existing?.paneInstance.pane.id === descriptor.id && !options.forceReload) {
+			if (handoff) await handoff.beforeClose(existing.paneInstance.pane);
+			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
 			if (existing.input instanceof EditorInput) input = existing.input;
 			const wasPreview = existing.preview;
 			const previousIndex = this.model.indexOf(input);
@@ -746,6 +737,13 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			return handleOpenError(error, existing);
 		}
 
+		try {
+			// In a single-editor group, committing the destination already closes the source.
+			if (handoff && sequence === this.openSequence) await handoff.beforeClose(pane);
+		} catch (error) {
+			this.panes.disposePane(paneInstance);
+			throw error;
+		}
 		if (
 			sequence !== this.openSequence ||
 			this.panes.pendingPane !== paneInstance
@@ -918,15 +916,17 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return pane;
 	}
 
-	async replaceEditor(input: IResourceEditorInput, replacement: IResourceEditorInput): Promise<void> {
-		replacement = await this.resolveEditorInput(replacement);
+	async replaceEditor(input: IResourceEditorInput, replacement: IResourceEditorInput, beforeClose?: (pane: IEditorPane) => Promise<void>): Promise<void> {
+		const resolution = await this.resolveEditor(replacement, {});
+		replacement = resolution.input;
 		const index = this.model.indexOf(input);
 		if (index < 0) throw new RangeError(`Editor is not open in this group: ${input.resource}`);
 		const wasSticky = this.isSticky(input);
 		const previouslyActive = this.activeInput;
 		const wasActive = this.activeEntry === this.entry(input);
 		const viewState = this.saveEditorViewState(input);
-		await this.openEditor(replacement, { index, inactive: !wasActive, preserveFocus: !wasActive });
+		await this.openEditor(replacement, { index, inactive: !wasActive, preserveFocus: !wasActive, ...(beforeClose && { ignoreError: true }) }, undefined, resolution,
+			beforeClose ? { source: input, beforeClose } : undefined);
 		if (wasSticky) this.stickEditor(replacement);
 		if (this.entry(input) !== this.entry(replacement)) {
 			await this.closeEditor(input, { skipConfirmation: true, reason: 'replace' });
@@ -966,7 +966,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			const { uri, selection } = extractSelection(input.resource);
 			const source = selection ? { ...input, resource: uri } : input;
 			// A specialized host must not replace its content with an unsupported file drop.
-			if (!this.registry.getEditorPanesForInput(source).length) continue;
+			if (!this.getEditorChoices(source).length) continue;
 			const range = selection ? new Range(selection.startLineNumber, selection.startColumn, selection.endLineNumber ?? selection.startLineNumber, selection.endColumn ?? selection.startColumn) : undefined;
 			await this.openEditor(source, { index, selection: range });
 			index += 1;
@@ -1165,7 +1165,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			closeActionTooltip,
 		})), this.activeInput, this.activePane, this.model.selectedEditorIds);
 		const input = this.activeInput;
-		this.titleControl.setEditorTypes(input ? this.registry.getEditorPanesForInput(input) : [], async id => {
+		this.titleControl.setEditorTypes(input ? this.getEditorChoices(input) : [], async id => {
 			if (input) await this.reopenEditorWith(input, id);
 		});
 	}

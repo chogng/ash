@@ -12,6 +12,7 @@ fn workspace() -> BackupWorkspace {
 fn content(text: &str) -> BackupContent {
     BackupContent {
         resource: "untitled:note".into(),
+        type_id: None,
         format: "text.v1".into(),
         content: text.into(),
     }
@@ -37,7 +38,13 @@ fn recovery_pages_bound_escaped_payloads_and_do_not_lose_any_records() {
     let mut resources = Vec::new();
     loop {
         let page = store
-            .list_page("editor", "workspace", cursor.as_deref(), 8 * 1024 * 1024)
+            .list_page(
+                "editor",
+                "workspace",
+                cursor.as_deref(),
+                None,
+                8 * 1024 * 1024,
+            )
             .unwrap();
         assert_eq!(page.backups.len(), 1);
         let record = &page.backups[0];
@@ -56,14 +63,14 @@ fn recovery_pages_bound_escaped_payloads_and_do_not_lose_any_records() {
     );
     assert!(
         store
-            .list_page("other-client", "workspace", None, 8 * 1024 * 1024)
+            .list_page("other-client", "workspace", None, None, 8 * 1024 * 1024)
             .unwrap()
             .backups
             .is_empty()
     );
     assert!(
         store
-            .list_page("editor", "other-workspace", None, 8 * 1024 * 1024)
+            .list_page("editor", "other-workspace", None, None, 8 * 1024 * 1024)
             .unwrap()
             .backups
             .is_empty()
@@ -86,7 +93,13 @@ fn backup_content_and_workspace_survive_restart_and_discard_together() {
         vec![record.clone()]
     );
     reopened
-        .discard("electron", "workspace", "untitled:note", &record.revision)
+        .discard(
+            "electron",
+            "workspace",
+            "untitled:note",
+            None,
+            &record.revision,
+        )
         .unwrap();
     assert!(reopened.workspaces("electron").unwrap().is_empty());
     assert!(reopened.list("electron", "workspace").unwrap().is_empty());
@@ -119,7 +132,13 @@ fn concurrent_connections_reject_stale_writes_and_deletes() {
         Err(BackupError::Conflict)
     ));
     assert!(matches!(
-        first.discard("electron", "workspace", "untitled:note", &initial.revision),
+        first.discard(
+            "electron",
+            "workspace",
+            "untitled:note",
+            None,
+            &initial.revision
+        ),
         Err(BackupError::Conflict)
     ));
     assert_eq!(first.list("electron", "workspace").unwrap(), vec![latest]);
@@ -149,14 +168,26 @@ fn product_formats_and_workspaces_are_isolated_and_retries_are_idempotent() {
             .is_empty()
     );
     store
-        .discard("electron", "workspace", "untitled:note", &electron.revision)
+        .discard(
+            "electron",
+            "workspace",
+            "untitled:note",
+            None,
+            &electron.revision,
+        )
         .unwrap();
     let recreated = store
         .write("electron", &workspace(), &content("new editor"), None)
         .unwrap();
     assert_ne!(recreated.revision, electron.revision);
     assert!(matches!(
-        store.discard("electron", "workspace", "untitled:note", &electron.revision),
+        store.discard(
+            "electron",
+            "workspace",
+            "untitled:note",
+            None,
+            &electron.revision
+        ),
         Err(BackupError::Conflict)
     ));
 }
@@ -180,12 +211,20 @@ fn moving_recovery_is_atomic_and_keeps_unrelated_target_records() {
             "editor",
             "workspace",
             &target,
-            &[(source.content.resource.clone(), source.revision.clone())],
+            &[(
+                source.content.resource.clone(),
+                None,
+                source.revision.clone(),
+            )],
         )
         .unwrap();
     assert_eq!(
         moved,
-        vec![(source.content.resource.clone(), source.revision.clone())]
+        vec![(
+            source.content.resource.clone(),
+            None,
+            source.revision.clone()
+        )]
     );
     drop(store);
     let reopened = SqliteBackupStore::open(&path).unwrap();
@@ -215,8 +254,12 @@ fn a_late_destination_conflict_rolls_back_preceding_moves() {
         .write("editor", &target, &second_content, None)
         .unwrap();
     let expected = vec![
-        (first.content.resource.clone(), first.revision.clone()),
-        (second.content.resource.clone(), second.revision.clone()),
+        (first.content.resource.clone(), None, first.revision.clone()),
+        (
+            second.content.resource.clone(),
+            None,
+            second.revision.clone(),
+        ),
     ];
     assert!(matches!(
         store.move_records("editor", "workspace", &target, &expected),
@@ -252,7 +295,7 @@ fn a_concurrent_source_writer_and_storage_failure_cannot_erase_recovery() {
             "editor",
             "workspace",
             &target,
-            &[(old.content.resource.clone(), old.revision)]
+            &[(old.content.resource.clone(), None, old.revision)]
         ),
         Err(BackupError::Conflict)
     ));
@@ -262,7 +305,11 @@ fn a_concurrent_source_writer_and_storage_failure_cannot_erase_recovery() {
             "editor",
             "workspace",
             &target,
-            &[(latest.content.resource.clone(), latest.revision.clone())]
+            &[(
+                latest.content.resource.clone(),
+                None,
+                latest.revision.clone()
+            )]
         ),
         Err(BackupError::Storage(_))
     ));
@@ -283,4 +330,123 @@ fn recovery_accepts_the_workspace_folder_limit() {
             .write("editor", &workspace, &content("many roots"), None)
             .is_ok()
     );
+}
+
+#[test]
+fn typed_records_share_a_resource_without_sharing_revisions_or_pages() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.db");
+    let store = SqliteBackupStore::open(&path).unwrap();
+    let mut first = content(&"a".repeat(5 * 1024 * 1024));
+    first.type_id = Some("text".into());
+    let mut second = content(&"b".repeat(5 * 1024 * 1024));
+    second.type_id = Some("document".into());
+    let first = store.write("editor", &workspace(), &first, None).unwrap();
+    let second = store.write("editor", &workspace(), &second, None).unwrap();
+    drop(store);
+    let store = SqliteBackupStore::open(&path).unwrap();
+    let page = store
+        .list_page("editor", "workspace", None, None, 8 * 1024 * 1024)
+        .unwrap();
+    assert_eq!(page.backups, vec![second.clone()]);
+    let next = store
+        .list_page(
+            "editor",
+            "workspace",
+            page.next_resource.as_deref(),
+            page.next_type_id.as_deref(),
+            8 * 1024 * 1024,
+        )
+        .unwrap();
+    assert_eq!(next.backups, vec![first.clone()]);
+    let mut target = workspace();
+    target.id = "saved".into();
+    let moved = store
+        .move_records(
+            "editor",
+            "workspace",
+            &target,
+            &[(
+                first.content.resource.clone(),
+                first.content.type_id.clone(),
+                first.revision.clone(),
+            )],
+        )
+        .unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(
+        store
+            .read("editor", "saved", &first.content.resource, Some("text"))
+            .unwrap(),
+        Some(first)
+    );
+    assert!(matches!(
+        store.discard(
+            "editor",
+            "workspace",
+            &second.content.resource,
+            Some("document"),
+            "wrong-revision"
+        ),
+        Err(BackupError::Conflict)
+    ));
+    assert_eq!(
+        store
+            .read(
+                "editor",
+                "workspace",
+                &second.content.resource,
+                Some("document")
+            )
+            .unwrap(),
+        Some(second)
+    );
+}
+
+#[test]
+fn upgrading_a_v1_backup_keeps_its_revision_and_recovers_its_working_copy_type() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.db");
+    let mut connection = open_sqlite_database(&path, SqliteDurability::Durable).unwrap();
+    Migrator::new(
+        "backups",
+        &[Migration::sql(
+            1,
+            include_str!("../migrations/backups/0001_backups.sql"),
+        )],
+    )
+    .run(&mut connection)
+    .unwrap();
+    let workspace = workspace();
+    connection
+        .execute(
+            "INSERT INTO backup_workspaces VALUES ('editor', ?1, ?2)",
+            params![workspace.id, serde_json::to_string(&workspace).unwrap()],
+        )
+        .unwrap();
+    let typed_content = r#"{"kind":"text","typeId":"textFile","content":"draft"}"#;
+    connection.execute(
+        "INSERT INTO backup_contents VALUES ('editor', 'workspace', 'file:///draft', 'ash.working-copy.v1', ?1, 'original', 123)",
+        [typed_content],
+    ).unwrap();
+    connection.execute(
+        "INSERT INTO backup_contents VALUES ('editor', 'workspace', 'file:///opaque', 'ash.working-copy.v1', 'unreadable payload', 'opaque', 124)",
+        [],
+    ).unwrap();
+    drop(connection);
+
+    let store = SqliteBackupStore::open(&path).unwrap();
+    let typed = store
+        .read("editor", "workspace", "file:///draft", Some("textFile"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(typed.revision, "original");
+    assert_eq!(typed.updated_at, 123);
+    assert_eq!(typed.content.content, typed_content);
+    let legacy = store
+        .read("editor", "workspace", "file:///opaque", Some(""))
+        .unwrap()
+        .unwrap();
+    assert_eq!(legacy.content.type_id, None);
+    assert_eq!(legacy.content.content, "unreadable payload");
 }

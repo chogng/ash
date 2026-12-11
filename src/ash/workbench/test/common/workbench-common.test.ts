@@ -513,6 +513,7 @@ class TestWorkingCopy extends Disposable {
 	readonly onDidChangeDirty = this.dirtyEmitter.event;
 	readonly onDidChangeContent = this.contentEmitter.event;
 	readonly onDidChangeExternalChange = this.externalChangeEmitter.event;
+	readonly typeId: string = 'textFile';
 	readonly backupKind = 'text' as const;
 	readonly hasExternalChange = false;
 	isDirty = false;

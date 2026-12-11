@@ -147,7 +147,7 @@ test('browser Save As writes an untitled editor to the selected folder', { tag: 
 async function hasWorkingCopyBackup(page: Page, content: string): Promise<boolean> {
 	return page.evaluate(async expectedContent => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open('ash-working-copy-backups', 1);
+			const request = indexedDB.open('ash-working-copy-backups');
 			request.onsuccess = () => resolve(request.result);
 			request.onerror = () => reject(request.error ?? new Error('Could not read working-copy backups'));
 		});

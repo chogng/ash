@@ -110,11 +110,17 @@ export async function exportActiveDocument(accessor: ServicesAccessor, format: D
 	const text = pane.exportText(format);
 	const extension = format === 'markdown' ? '.md' : '.txt';
 	const name = basename(copy.resource).replace(/\.[^.]+$/, '') + extension;
-	const untitled = await accessor.get(IUntitledTextEditorService).resolve({
+	const untitledEditors = accessor.get(IUntitledTextEditorService);
+	const untitled = await untitledEditors.resolve({
 		untitledResource: URI.from({ scheme: 'untitled', path: `/${generateUuid()}/${name}` }),
 		initialValue: text, languageId: format === 'markdown' ? 'markdown' : 'plaintext',
 	});
-	await editors.openEditor(new UntitledTextEditorInput(untitled), { pinned: true });
+	try {
+		await editors.openEditor(new UntitledTextEditorInput(untitled), { pinned: true, ignoreError: true });
+	} catch (error) {
+		untitledEditors.discardIfUnattached(untitled);
+		throw error;
+	}
 }
 
 /** Host-owned target selection and binary IO; the admitted package owns all format semantics. */

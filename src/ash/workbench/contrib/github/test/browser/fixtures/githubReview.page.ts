@@ -36,6 +36,7 @@ import { IStorageService } from '../../../../../../platform/storage/common/stora
 import { BrowserStorageService } from '../../../../../services/storage/browser/storageService.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyFileService, WorkingCopyFileService } from '../../../../../services/workingCopy/common/workingCopyFileService.js';
 import { IGitHubService } from '../../../../../../platform/github/common/githubService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -173,7 +174,12 @@ let dirty = false;
 resources.add(CommandsRegistry.register('git.getRepositoryContexts', () => [{ ...localRepository, root: localRepository.root.toString(), head: { type: 'branch', name: 'pr/7', objectId: 'd'.repeat(40) }, remotes: [{ name: 'origin', identity: { provider: 'github', host: 'github.com', owner: 'team', repository: 'repo' } }, { name: 'fork', identity: { provider: 'github', host: 'github.com', owner: 'contributor', repository: 'fork' } }] }]));
 resources.add(CommandsRegistry.register('git.executeRepositoryCommand', (_accessor, repositoryId, command) => { gitRequests.push({ method: 'git/command', params: { command, repositoryId } }); return { outcome: 'completed' }; }));
 
-services.registerInstance(IWorkingCopyService, { getAll: () => dirty ? [{ resource: URI.file('/workspace/a.rs'), isDirty: true }] : [] } as unknown as IWorkingCopyService);
+const workingCopies = {
+	get dirtyWorkingCopies() { return dirty ? [{ resource: URI.file('/workspace/a.rs'), isDirty: true }] : []; },
+} as unknown as IWorkingCopyService;
+services.registerInstance(IWorkingCopyService, workingCopies);
+uriIdentityServices.registerInstance(IWorkingCopyService, workingCopies);
+services.registerInstance(IWorkingCopyFileService, uriIdentityServices.createInstance(WorkingCopyFileService));
 const accounts = resources.add(new Emitter<AccountState>());
 const loggedOut: { provider: string; accountId?: string; }[] = [];
 const browserHosts: (string | undefined)[] = [];

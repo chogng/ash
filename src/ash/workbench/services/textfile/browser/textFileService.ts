@@ -1,3 +1,4 @@
+import type { URI } from '../../../../base/common/uri.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IElevatedFileService } from '../../files/common/elevatedFileService.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
@@ -24,6 +25,17 @@ export class TextFileService extends Disposable implements ITextFileService {
 			throw new TypeError('Text file service requires a file service');
 		}
 		this.onDidChangeFiles = files.onDidChangeFiles;
+	}
+
+	public async isPresent(resource: URI, signal: AbortSignal): Promise<boolean> {
+		throwIfCancelled(signal);
+		try {
+			await raceCancellationError(this.files.stat(resource), signal);
+			return true;
+		} catch (error) {
+			if (toFileSystemProviderErrorCode(error as Error) === FileSystemProviderErrorCode.FileNotFound) return false;
+			throw error;
+		}
 	}
 
 	public async resolve(request: TextFileResolveRequest, signal: AbortSignal): Promise<ResolvedTextFileContent> {

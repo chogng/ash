@@ -46,7 +46,7 @@ export class BrowserWorkspaceEditingService extends AbstractWorkspaceEditingServ
 			if (!configuration) return;
 			this.watch.add(files.watch(configuration, { recursive: false, excludes: [] }));
 			this.watch.add(files.onDidChangeFiles(event => {
-				if (!event.resources || event.resources.some(resource => extUriBiasedIgnorePathCase.isEqualOrParent(configuration, resource))) reload.schedule();
+				if (event.contains(configuration)) reload.schedule();
 			}));
 		};
 		this._register(workspace.onDidChangeWorkspace(watchConfiguration));

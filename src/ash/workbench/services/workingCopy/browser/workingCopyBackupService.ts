@@ -4,7 +4,8 @@ import type { URI } from '../../../../base/common/uri.js';
 import { IBackupService, type IBackupContent, type IBackupRecord, type IBackupWorkspace } from '../../../../platform/backup/common/backup.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import type { IWorkingCopyBackupService, WorkingCopyBackup } from '../common/workingCopyBackupService.js';
+import { workingCopyBackupKey, type IWorkingCopyBackupService, type WorkingCopyBackup } from '../common/workingCopyBackupService.js';
+import { TEXT_FILE_WORKING_COPY_TYPE_ID } from '../common/workingCopy.js';
 import { IndexedDbWorkingCopyBackupService } from './indexedDbWorkingCopyBackupService.js';
 
 const CONTENT_FORMAT = 'ash.working-copy.v1';
@@ -14,6 +15,8 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 	private workspaceId: string;
 	private workspaceGeneration = 0;
 	private readonly revisions = new Map<string, string>();
+	private readonly snapshots = new WeakMap<WorkingCopyBackup, { readonly generation: number; readonly revision: string; }>();
+	private readonly legacyClaims = new Map<string, string>();
 	private readonly legacyConflicts = new Map<string, WorkingCopyBackup>();
 	private readonly preparedResources = new Set<string>();
 	private readonly resolutions = new Map<string, Promise<WorkingCopyBackup | undefined>>();
@@ -39,28 +42,32 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 		this.assertCurrentWorkspace(generation);
 		const records = await this.backups.list(workspaceId);
 		this.assertCurrentWorkspace(generation);
+		const textFiles = new Set(records.filter(record => isTypedText(record)).map(record => record.content.resource.toString()));
 		const result: WorkingCopyBackup[] = [];
 		for (const record of records) {
-			if (exclude?.has(record.content.resource.toString())) {
-				continue;
-			}
 			try {
-				result.push(deserialize(record));
-				this.revisions.set(record.content.resource.toString(), record.revision);
+				const backup = deserialize(record);
+				if (isLegacyText(backup) && textFiles.has(backup.resource.toString())) {
+					this.noteDurableLegacyText(backup, record, generation);
+					continue;
+				}
+				if (exclude?.has(workingCopyBackupKey(backup.resource, backup.typeId))) continue;
+				result.push(backup);
+				this.observe(backup, record, generation);
 			} catch (error) {
-				this.logService.error('workingCopy', `Unable to interpret backup '${record.content.resource.toString()}'`, error);
+				this.logService.error('workingCopy', `Unable to interpret backup '${workingCopyBackupKey(record.content.resource, record.content.typeId)}'`, error);
 			}
 		}
 		return result;
 	}
 
-	resolve(resource: URI): Promise<WorkingCopyBackup | undefined> {
-		const key = resource.toString();
+	resolve(resource: URI, typeId?: string): Promise<WorkingCopyBackup | undefined> {
+		const key = typeId === undefined ? resource.toString() : workingCopyBackupKey(resource, typeId);
 		const pending = this.resolutions.get(key);
 		if (pending) {
 			return pending;
 		}
-		const resolution = this.resolveResource(resource, this.workspaceGeneration).finally(() => {
+		const resolution = this.resolveResource(resource, typeId, this.workspaceGeneration).finally(() => {
 			if (this.resolutions.get(key) === resolution) {
 				this.resolutions.delete(key);
 			}
@@ -69,52 +76,103 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 		return resolution;
 	}
 
-	private async resolveResource(resource: URI, generation: number): Promise<WorkingCopyBackup | undefined> {
+	private async resolveResource(resource: URI, typeId: string | undefined, generation: number): Promise<WorkingCopyBackup | undefined> {
 		const workspace = this.workspace();
 		await this.preparation;
 		this.assertCurrentWorkspace(generation);
-		const key = resource.toString();
-		const [stored, legacy] = await Promise.all([
-			this.backups.read(workspace.id, resource),
-			this.preparedResources.has(key) ? undefined : this.legacy.resolve(resource),
+		const key = workingCopyBackupKey(resource, typeId);
+		const [current, legacy] = await Promise.all([
+			this.backups.read(workspace.id, resource, typeId),
+			this.preparedResources.has(key) ? undefined : this.legacy.resolve(resource, typeId),
 		]);
 		this.assertCurrentWorkspace(generation);
-		const record = legacy ? await this.migrateRecord(workspace, legacy, stored, generation) : stored;
+		const untypedCurrent = current && readLegacyText(current);
+		const typedText = (typeId === undefined || typeId === TEXT_FILE_WORKING_COPY_TYPE_ID) && (untypedCurrent || legacy && isLegacyText(legacy))
+			? isTypedText(current) ? current : await this.backups.read(workspace.id, resource, TEXT_FILE_WORKING_COPY_TYPE_ID)
+			: undefined;
+		this.assertCurrentWorkspace(generation);
+		let record = current;
+		if (untypedCurrent && current && isTypedText(typedText)) {
+			this.noteDurableLegacyText(untypedCurrent, current, generation);
+			record = typedText;
+		}
+		if (legacy) {
+			const exact = isLegacyText(legacy) && isTypedText(typedText) ? typedText
+				: current && current.content.typeId === legacy.typeId ? current
+					: await this.backups.read(workspace.id, resource, legacy.typeId ?? '');
+			this.assertCurrentWorkspace(generation);
+			const migrated = await this.migrateRecord(workspace, legacy, exact, generation);
+			this.preparedResources.add(workingCopyBackupKey(resource, legacy.typeId));
+			if (!record || (typeId === undefined && migrated.updatedAt > record.updatedAt)) record = migrated;
+		}
+		if (!record && typeId !== undefined) record = await this.backups.read(workspace.id, resource, '');
 		this.assertCurrentWorkspace(generation);
 		const backup = record && deserialize(record);
-		if (record) {
-			this.revisions.set(key, record.revision);
-		}
+		if (backup && record) this.observe(backup, record, generation);
 		this.preparedResources.add(key);
 		return backup;
+	}
+
+	private noteDurableLegacyText(backup: WorkingCopyBackup, record: IBackupRecord, generation: number): void {
+		const typedKey = workingCopyBackupKey(backup.resource, TEXT_FILE_WORKING_COPY_TYPE_ID);
+		// An already observed legacy revision remains the limit of this writer's discard authority.
+		if (this.legacyClaims.has(typedKey)) return;
+		this.observe(backup, record, generation);
+		this.legacyClaims.set(typedKey, record.revision);
+	}
+
+	private observe(backup: WorkingCopyBackup, record: IBackupRecord, generation: number): void {
+		this.revisions.set(workingCopyBackupKey(backup.resource, record.content.typeId), record.revision);
+		if (!backup.typeId) this.snapshots.set(backup, { generation, revision: record.revision });
+	}
+
+	claimLegacyBackup(backup: WorkingCopyBackup, typeId: string): void {
+		const snapshot = this.snapshots.get(backup);
+		if (snapshot && snapshot.generation === this.workspaceGeneration && this.revisions.get(workingCopyBackupKey(backup.resource)) === snapshot.revision) {
+			this.legacyClaims.set(workingCopyBackupKey(backup.resource, typeId), snapshot.revision);
+		}
 	}
 
 	async store(backup: WorkingCopyBackup): Promise<void> {
 		const generation = this.workspaceGeneration;
 		const workspace = this.workspace();
-		if (!this.preparedResources.has(backup.resource.toString())) {
+		if (!this.preparedResources.has(workingCopyBackupKey(backup.resource, backup.typeId))) {
 			await this.prepare(generation);
 		}
 		this.assertCurrentWorkspace(generation);
-		const key = backup.resource.toString();
+		const key = workingCopyBackupKey(backup.resource, backup.typeId);
 		const record = await this.backups.store(workspace, serialize(backup), this.revisions.get(key));
 		this.assertCurrentWorkspace(generation);
 		this.revisions.set(key, record.revision);
+		await this.retireLegacy(workspace.id, backup.resource, key, generation);
 	}
 
-	async delete(resource: URI): Promise<void> {
+	async delete(resource: URI, typeId?: string): Promise<void> {
 		const generation = this.workspaceGeneration;
 		const workspaceId = this.workspaceId;
-		if (!this.preparedResources.has(resource.toString())) {
+		if (!this.preparedResources.has(workingCopyBackupKey(resource, typeId))) {
 			await this.prepare(generation);
 		}
 		this.assertCurrentWorkspace(generation);
-		const key = resource.toString();
-		const revision = this.revisions.get(key);
+		const key = workingCopyBackupKey(resource, typeId);
+		await this.discardVersion(workspaceId, resource, typeId, this.revisions.get(key), generation);
+		await this.retireLegacy(workspaceId, resource, key, generation);
+	}
+
+	private async retireLegacy(workspaceId: string, resource: URI, key: string, generation: number): Promise<void> {
+		const revision = this.legacyClaims.get(key);
+		if (!revision) return;
+		await this.discardVersion(workspaceId, resource, undefined, revision, generation);
+		if (this.legacyClaims.get(key) === revision) this.legacyClaims.delete(key);
+	}
+
+	private async discardVersion(workspaceId: string, resource: URI, typeId: string | undefined, revision: string | undefined, generation: number): Promise<void> {
 		// Opening a clean editor before recovery must not remove an unobserved backup.
 		if (revision === undefined) return;
-		await this.backups.discard(workspaceId, resource, revision);
+		await this.backups.discard(workspaceId, resource, revision, typeId);
 		this.assertCurrentWorkspace(generation);
+		const key = workingCopyBackupKey(resource, typeId);
+		if (this.revisions.get(key) !== revision) return;
 		const legacy = this.legacyConflicts.get(key);
 		if (legacy) {
 			// Explicit save/revert also discards the observed older version, preventing its resurrection.
@@ -135,13 +193,13 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 		const sourceId = this.workspaceId;
 		await this.prepare(generation);
 		const source = await this.backups.list(sourceId);
-		const observed = new Set(source.filter(record => this.revisions.get(record.content.resource.toString()) === record.revision).map(record => record.content.resource.toString()));
-		const moved = await this.backups.move(sourceId, target, source.map(record => ({ resource: record.content.resource, revision: record.revision })));
+		const observed = new Set(source.filter(record => this.revisions.get(workingCopyBackupKey(record.content.resource, record.content.typeId)) === record.revision).map(record => workingCopyBackupKey(record.content.resource, record.content.typeId)));
+		const moved = await this.backups.move(sourceId, target, source.map(record => ({ resource: record.content.resource, revision: record.revision, ...(record.content.typeId ? { typeId: record.content.typeId } : {}) })));
 		this.assertCurrentWorkspace(generation);
 		// Moving bytes does not acknowledge recovery content. Retain only revisions
 		// already observed by this editor; unknown formats and other writers' newer
 		// source records still require explicit restoration in the destination.
-		this.movedRevisions = { workspaceId: target.id, revisions: new Map(moved.filter(record => observed.has(record.resource.toString())).map(record => [record.resource.toString(), record.revision])) };
+		this.movedRevisions = { workspaceId: target.id, revisions: new Map(moved.filter(record => observed.has(workingCopyBackupKey(record.resource, record.typeId))).map(record => [workingCopyBackupKey(record.resource, record.typeId), record.revision])) };
 	}
 
 	switchWorkspace(workspaceId: string): void {
@@ -154,6 +212,7 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 		if (this.movedRevisions?.workspaceId === workspaceId) for (const [key, revision] of this.movedRevisions.revisions) this.revisions.set(key, revision);
 		this.movedRevisions = undefined;
 		this.legacyConflicts.clear();
+		this.legacyClaims.clear();
 		this.preparedResources.clear();
 		this.resolutions.clear();
 		this.preparation = undefined;
@@ -192,21 +251,23 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 			await Promise.allSettled(this.resolutions.values());
 			this.assertCurrentWorkspace(generation);
 		}
-		const legacy = await this.legacy.list(this.preparedResources);
+		const legacy = (await this.legacy.list()).filter(backup => !this.preparedResources.has(workingCopyBackupKey(backup.resource, backup.typeId)));
 		this.assertCurrentWorkspace(generation);
 		// The durable catalog is only needed to reconcile drafts that still need migration.
 		if (legacy.length === 0) return;
 
 		const records = await this.backups.list(workspace.id);
 		this.assertCurrentWorkspace(generation);
-		const existing = new Map(records.map(record => [record.content.resource.toString(), record]));
+		const existing = new Map(records.map(record => [workingCopyBackupKey(record.content.resource, record.content.typeId), record]));
 		for (const backup of legacy) {
-			const key = backup.resource.toString();
-			const record = await this.migrateRecord(workspace, backup, existing.get(key), generation);
+			const key = workingCopyBackupKey(backup.resource, backup.typeId);
+			const typedText = isLegacyText(backup) ? existing.get(workingCopyBackupKey(backup.resource, TEXT_FILE_WORKING_COPY_TYPE_ID)) : undefined;
+			const record = await this.migrateRecord(workspace, backup, isTypedText(typedText) ? typedText : existing.get(key), generation);
 			this.assertCurrentWorkspace(generation);
 			this.preparedResources.add(key);
-			if (!this.legacyConflicts.has(key)) {
-				this.revisions.set(key, record.revision);
+			const durableKey = workingCopyBackupKey(backup.resource, record.content.typeId);
+			if (!this.legacyConflicts.has(durableKey)) {
+				this.revisions.set(durableKey, record.revision);
 			}
 		}
 	}
@@ -215,7 +276,7 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 		const content = serialize(backup);
 		// A different durable backup belongs to a newer writer. Retain the old source for inspection.
 		if (stored && (stored.content.format !== content.format || stored.content.content !== content.content)) {
-			this.legacyConflicts.set(backup.resource.toString(), backup);
+			this.legacyConflicts.set(workingCopyBackupKey(backup.resource, stored.content.typeId), backup);
 			return stored;
 		}
 		const record = stored ?? await this.backups.store(workspace, content);
@@ -225,8 +286,26 @@ export class WorkingCopyBackupService extends Disposable implements IWorkingCopy
 	}
 }
 
+function isLegacyText(backup: WorkingCopyBackup): boolean {
+	return !backup.typeId && backup.kind === 'text' && (backup.contentType === undefined || backup.contentType.startsWith('text/'));
+}
+
+function isTypedText(record: IBackupRecord | undefined): record is IBackupRecord {
+	return record?.content.typeId === TEXT_FILE_WORKING_COPY_TYPE_ID && record.content.format === CONTENT_FORMAT;
+}
+
+function readLegacyText(record: IBackupRecord): WorkingCopyBackup | undefined {
+	if (record.content.typeId || record.content.format !== CONTENT_FORMAT) return undefined;
+	try {
+		const backup = deserialize(record);
+		return isLegacyText(backup) ? backup : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 function serialize(backup: WorkingCopyBackup): IBackupContent {
-	return { resource: backup.resource, format: CONTENT_FORMAT, content: JSON.stringify({ kind: backup.kind, content: backup.content, ...(backup.languageId !== undefined ? { languageId: backup.languageId } : {}), ...(backup.contentType !== undefined ? { contentType: backup.contentType } : {}), ...(backup.label !== undefined ? { label: backup.label } : {}) }) };
+	return { resource: backup.resource, ...(backup.typeId ? { typeId: backup.typeId } : {}), format: CONTENT_FORMAT, content: JSON.stringify({ kind: backup.kind, content: backup.content, ...(backup.typeId ? { typeId: backup.typeId } : {}), ...(backup.languageId !== undefined ? { languageId: backup.languageId } : {}), ...(backup.contentType !== undefined ? { contentType: backup.contentType } : {}), ...(backup.label !== undefined ? { label: backup.label } : {}) }) };
 }
 
 function deserialize(record: IBackupRecord): WorkingCopyBackup {
@@ -235,9 +314,10 @@ function deserialize(record: IBackupRecord): WorkingCopyBackup {
 	if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid working-copy backup');
 	const value = payload as Record<string, unknown>;
 	if ((value.kind !== 'text' && value.kind !== 'structuredDocument') || typeof value.content !== 'string'
-		|| ['languageId', 'contentType', 'label'].some(key => value[key] !== undefined && typeof value[key] !== 'string')) throw new Error('Invalid working-copy backup content');
+		|| ['typeId', 'languageId', 'contentType', 'label'].some(key => value[key] !== undefined && typeof value[key] !== 'string')) throw new Error('Invalid working-copy backup content');
 	return {
 		resource: record.content.resource, kind: value.kind, content: value.content, updatedAt: record.updatedAt,
+		...(record.content.typeId ? { typeId: record.content.typeId } : typeof value.typeId === 'string' && value.typeId ? { typeId: value.typeId } : {}),
 		...(typeof value.languageId === 'string' ? { languageId: value.languageId } : {}),
 		...(typeof value.contentType === 'string' ? { contentType: value.contentType } : {}),
 		...(typeof value.label === 'string' ? { label: value.label } : {}),

@@ -1,3 +1,4 @@
+import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration } from '../../../../../services/editor/common/editorConfiguration.js';
 import { createTestMenuToolbarServices } from '../../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import { testWorkbenchHostServices } from '../../../../../test/common/workbenchHostTestServices.js';
 import { IHostService } from '../../../../../services/host/browser/host.js';
@@ -72,8 +73,6 @@ import {
 	AutoLockGroupsConfiguration,
 	DefaultBinaryEditorConfiguration,
 	DynamicEditorConfigurations,
-	DiffEditorAssociationsConfiguration,
-	EditorAssociationsConfiguration,
 	EditorLargeFileConfirmationConfiguration,
 	EditorOpenErrorDialogConfiguration,
 } from '../../editorConfiguration.js';
@@ -173,7 +172,7 @@ import { MediaPlayerEditorInput } from '../../../../../contrib/mediaPreview/brow
 import '../../../../../contrib/mediaPreview/browser/mediaPreview.contribution.js';
 import { ActiveEditorContext } from '../../../../../../workbench/common/contextkeys.js';
 import { h, isHTMLElement } from '../../../../../../base/browser/dom.js';
-import type { IWorkingCopy } from '../../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { TextFileBinaryError } from '../../../../../../workbench/services/textfile/common/textFileService.js';
 import type {
 	AuxiliaryWindowBeforeUnloadEvent,
@@ -451,6 +450,44 @@ test('single-content replacement retains a dirty editor when its close decision 
 		{ inputs: [first], dirty: true, disposed: false },
 	);
 	dom.window.close();
+});
+
+test('single-content file replacement hands off the draft before retiring the source pane', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using browserOwner = toDisposable(() => dom.window.close());
+	const source = input('C:/project/original.ts');
+	const target = input('C:/project/moved.ts');
+	using sourceCopy = new TestWorkingCopy(source.resource);
+	using targetCopy = new TestWorkingCopy(target.resource);
+	sourceCopy.markDirty();
+	using registry = new EditorPaneRegistry();
+	const panes: TestEditorPane[] = [];
+	const paneId = 'ash.test.singleHandoff';
+	using registration = registry.registerEditorPane(descriptor(paneId, '.ts', () => {
+		const pane = new TestEditorPane(paneId, panes.length ? targetCopy : sourceCopy);
+		panes.push(pane);
+		return pane;
+	}));
+	using editor = createEditorPart(dom.window.document.body, { registry, editorLimit: 1 });
+	await editor.openEditor(source);
+	const group = editor.activeGroup;
+
+	await assert.rejects(group.replaceEditor(source, target, async () => {
+		throw new Error('Draft checkpoint failed');
+	}), /Draft checkpoint failed/u);
+	assert.deepEqual(group.inputs, [source]);
+	assert.equal(panes[0]!.disposed, false);
+	assert.equal(panes[1]!.disposed, true);
+
+	await group.replaceEditor(source, target, async pane => {
+		assert.equal(panes[0]!.disposed, false);
+		assert.equal(sourceCopy.isDirty, true);
+		assert.equal(pane.workingCopy, targetCopy);
+		targetCopy.markDirty();
+	});
+	assert.deepEqual(group.inputs, [target]);
+	assert.equal(panes[0]!.disposed, true);
+	assert.equal(targetCopy.isDirty, true);
 });
 
 test('protected tabs reject user closure while lifecycle reset can release them', async () => {
@@ -2185,6 +2222,7 @@ async function createSaveCloseFixture(
 }
 
 class CloseGateWorkingCopy extends Disposable implements IWorkingCopy {
+	readonly typeId: string = 'textFile';
 	readonly backupKind = 'text' as const;
 	constructor(private readonly reference: TextModelReference) {
 		super();
@@ -3350,26 +3388,51 @@ test('EditorParts restores supported editors around missing serializers and pres
 	}
 });
 
+test('EditorPart resolves the current provider after waiting for a modal to close', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
+	try {
+		using registry = new EditorPaneRegistry();
+		using modalRegistration = registry.registerEditorPane(descriptor('test.modal', '.modal', () => new TestEditorPane('test.modal')));
+		using oldRegistration = registry.registerEditorPane(descriptor('test.provider', '.txt', () => assert.fail('The retired provider must not create a pane')));
+		const replacement = new TestEditorPane('test.provider');
+		using editor = createEditorPart(dom.window.document.body, {
+			registry,
+			beforeCloseEditor: async () => {
+				oldRegistration.dispose();
+				registry.registerStatic(descriptor('test.provider', '.txt', () => replacement));
+				return true;
+			},
+		});
+		await editor.openEditor({ resource: URI.file('/preview.modal') }, {}, 'modalGroup');
+		assert.equal(await editor.openEditor({ resource: URI.file('/file.txt') }), replacement);
+	} finally { dom.window.close(); }
+});
+
 test('EditorPart resolves migrated resources before routing and restoring active sticky tabs', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		using registry = new EditorPaneRegistry();
 		const migrated = { resource: URI.file('/canonical.md'), editorId: 'test.migrated' };
+		let migrations = 0;
+		let inputsCreated = 0;
 		registry.registerEditorPane({
 			id: 'test.legacy', name: 'Legacy',
 			canOpen: source => source.resource.path.endsWith('.old') ? EditorPaneMatch.Default : EditorPaneMatch.None,
-			resolveInput: async () => migrated,
+			resolveInput: async () => { migrations++; return migrated; },
 			create() { throw new Error('Legacy pane must never be created'); },
 		});
 		registry.registerEditorPane({
 			id: 'test.migrated', name: 'Migrated',
 			canOpen: source => source.editorId === 'test.migrated' ? EditorPaneMatch.Default : EditorPaneMatch.None,
+			createInput: input => { inputsCreated++; return input; },
 			create: () => new TestEditorPane('test.migrated'),
 		});
 		using editor = createEditorPart(dom.window.document.body, { registry });
 		await editor.openEditor({ resource: URI.file('/legacy.old'), editorId: 'test.legacy' }, { preferredEditorId: 'test.legacy' });
 		assert.equal(editor.activePane?.id, 'test.migrated');
 		assert.equal(editor.activeInput, migrated);
+		assert.deepEqual([migrations, inputsCreated], [1, 1]);
 		const saved = editor.saveWorkingSet('legacy');
 		const legacy = {
 			...saved, groups: saved.groups.map(group => ({
@@ -3379,6 +3442,7 @@ test('EditorPart resolves migrated resources before routing and restoring active
 			}))
 		};
 		await editor.applyWorkingSet(legacy);
+		assert.deepEqual([migrations, inputsCreated], [2, 2]);
 		assert.equal(editor.activePane?.id, 'test.migrated');
 		assert.equal(editor.activeInput?.resource.toString(), migrated.resource.toString());
 		assert.equal(editor.activeGroup.isSticky(editor.activeInput!), true);
@@ -6575,6 +6639,7 @@ class TestWorkingCopy extends Disposable implements IWorkingCopy {
 	private readonly externalChangeEmitter = this._register(new Emitter<void>());
 	private readonly contentEmitter = this._register(new Emitter<void>());
 	private dirty = false;
+	readonly typeId: string = 'textFile';
 	readonly backupKind = 'text' as const;
 	readonly onDidChangeDirty = this.dirtyEmitter.event;
 	readonly onDidChangeExternalChange = this.externalChangeEmitter.event;

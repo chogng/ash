@@ -3,7 +3,8 @@ import { DisposableMap, Disposable, DisposableStore, toDisposable } from '../../
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { IWorkbenchContribution } from '../../../common/contributions.js';
 import { EditorAutoSaveConfiguration, EditorAutoSaveDelayConfiguration, type EditorAutoSaveMode } from '../../../services/editor/common/editorConfiguration.js';
-import { type IWorkingCopy, IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 import { IEditorPart } from './editorPart.js';
 import { SaveReason } from '../../../common/editor.js';
 
@@ -11,7 +12,6 @@ import { SaveReason } from '../../../common/editor.js';
 export class EditorAutoSave extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.editorAutoSave';
 
-	private readonly registrations = this._register(new DisposableMap<IWorkingCopy, DisposableStore>());
 	private readonly windowListeners = this._register(new DisposableMap<Window, DisposableStore>());
 	private readonly timers = new Map<IWorkingCopy, { readonly ownerWindow: Window; readonly handle: number; }>();
 	private readonly saving = new Set<IWorkingCopy>();
@@ -23,8 +23,10 @@ export class EditorAutoSave extends Disposable implements IWorkbenchContribution
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
-		for (const workingCopy of workingCopies.getAll()) this.attach(workingCopy);
-		this._register(workingCopies.onDidRegister(workingCopy => this.attach(workingCopy)));
+		for (const workingCopy of workingCopies.getAll()) this.schedule(workingCopy);
+		this._register(workingCopies.onDidRegister(workingCopy => this.schedule(workingCopy)));
+		this._register(workingCopies.onDidChangeContent(workingCopy => this.schedule(workingCopy)));
+		this._register(workingCopies.onDidChangeDirty(workingCopy => this.schedule(workingCopy)));
 		this._register(workingCopies.onDidUnregister(workingCopy => this.detach(workingCopy)));
 		this._register(workingCopies.onDidChangeAutoSave(() => {
 			for (const copy of workingCopies.getAll()) this.schedule(copy);
@@ -52,19 +54,6 @@ export class EditorAutoSave extends Disposable implements IWorkbenchContribution
 		return this.configuration.getValue(EditorAutoSaveConfiguration);
 	}
 
-	private attach(workingCopy: IWorkingCopy): void {
-		if (this.registrations.has(workingCopy)) return;
-		const resources = new DisposableStore();
-		resources.add(workingCopy.onDidChangeContent(() => this.schedule(workingCopy)));
-		resources.add(workingCopy.onDidChangeDirty(() => {
-			if (workingCopy.isDirty) this.schedule(workingCopy);
-			else this.clearTimer(workingCopy);
-		}));
-		resources.add(toDisposable(() => this.clearTimer(workingCopy)));
-		this.registrations.set(workingCopy, resources);
-		this.schedule(workingCopy);
-	}
-
 	private attachWindow(ownerWindow: Window | null): void {
 		if (!ownerWindow || this.windowListeners.has(ownerWindow)) return;
 		const listeners = new DisposableStore();
@@ -77,7 +66,7 @@ export class EditorAutoSave extends Disposable implements IWorkbenchContribution
 	}
 
 	private detach(workingCopy: IWorkingCopy): void {
-		this.registrations.deleteAndDispose(workingCopy);
+		this.clearTimer(workingCopy);
 		this.saving.delete(workingCopy);
 		if (this.activeWorkingCopy === workingCopy) this.activeWorkingCopy = undefined;
 	}

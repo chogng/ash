@@ -13,7 +13,8 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../../pla
 import { IVoiceCodeTranscriptionBackendService, SpeechInstructionsConflictError, type SpeechInstructionKind, type SpeechInstructionsDocument } from '../../../../../platform/dictation/common/dictation.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopy.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { CHAT_CATEGORY } from './chatActions.js';
 

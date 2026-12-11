@@ -15,7 +15,7 @@ test('aspdf saves an undo after a renderer crash', { tag: ['@electron-app-server
 	await writeFile(path, original);
 	const getBackup = () => page.evaluate(async (): Promise<{ edits: unknown[]; savedEdits: unknown[]; } | undefined> => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const opening = indexedDB.open('ash-working-copy-backups', 1);
+			const opening = indexedDB.open('ash-working-copy-backups');
 			opening.onsuccess = () => resolve(opening.result);
 			opening.onerror = () => reject(opening.error);
 		});

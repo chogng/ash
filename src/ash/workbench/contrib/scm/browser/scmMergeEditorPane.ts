@@ -19,7 +19,7 @@ import { RawContextKey } from '../../../../platform/contextkey/common/contextkey
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISCMService, type ISCMConflictFile, type ISCMConflictProvider, type ISCMConflictResolution } from '../common/scm.js';
-import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { TextFileBinaryError, TextFileTooLargeError } from '../../../services/textfile/common/textFileService.js';
 import { TextFileEditor } from '../../files/browser/editors/textFileEditor.js';

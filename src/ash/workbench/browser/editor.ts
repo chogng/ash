@@ -29,6 +29,7 @@ export interface IEditorPaneRegistry {
 	readonly onDidChange: Event<void>;
 	registerEditorPane(descriptor: IEditorPaneDescriptor): IDisposable;
 	getEditorPane(input: IResourceEditorInput, options?: EditorOpenOptions): IEditorPaneDescriptor | undefined;
+	hasEditorPane(descriptor: IEditorPaneDescriptor): boolean;
 	getEditorPanes(): readonly IEditorPaneDescriptor[];
 	getEditorPanesForInput(input: IResourceEditorInput, options?: { readonly includeExplicit?: boolean; }): readonly IEditorPaneDescriptor[];
 }
@@ -104,6 +105,10 @@ export class EditorPaneRegistry extends Disposable implements IEditorPaneRegistr
 	public hasStaticEditor(id: string): boolean {
 		const descriptor = this.descriptors.get(id);
 		return descriptor !== undefined && this.staticEditors.has(descriptor);
+	}
+
+	public hasEditorPane(descriptor: IEditorPaneDescriptor): boolean {
+		return this.descriptors.get(descriptor.id) === descriptor;
 	}
 
 	public getEditorPanes(): readonly IEditorPaneDescriptor[] {

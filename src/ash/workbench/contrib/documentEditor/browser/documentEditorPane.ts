@@ -22,7 +22,7 @@ import type { DocumentOutline } from '../../../services/documentEditor/common/do
 import type { IDocumentRoomService } from '../../../services/collab/common/collabService.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { IDocumentEditorTextModelService } from '../../../services/documentEditor/common/documentTypes.js';
-import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 import { DOCUMENT_EDITOR_ID } from './documentEditorInput.js';
 import { h } from '../../../../base/browser/dom.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';

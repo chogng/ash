@@ -154,7 +154,7 @@ test('replacement retains an open dirty model on save failure and undo saves its
 	using fixture = new BulkEditTestServices([[resource, 'needle']]);
 	using reference = await fixture.models.acquire({ resource }, options.signal);
 	using registration = fixture.workingCopies.register({
-		resource, backupKind: 'text',
+		resource, typeId: 'textFile', backupKind: 'text',
 		get isDirty() { return reference.isDirty; },
 		get hasExternalChange() { return reference.hasExternalChange; },
 		onDidChangeDirty: reference.onDidChangeDirty, onDidChangeExternalChange: reference.onDidChangeExternalChange,
@@ -177,7 +177,7 @@ test('replacement and undo skip save participants for open working copies', asyn
 	using fixture = new BulkEditTestServices([[resource, 'needle']]);
 	using reference = await fixture.models.acquire({ resource }, options.signal);
 	using registration = fixture.workingCopies.register({
-		resource, backupKind: 'text',
+		resource, typeId: 'textFile', backupKind: 'text',
 		get isDirty() { return reference.isDirty; },
 		get hasExternalChange() { return reference.hasExternalChange; },
 		onDidChangeDirty: reference.onDidChangeDirty, onDidChangeExternalChange: reference.onDidChangeExternalChange,
@@ -207,7 +207,7 @@ test('untitled replacement and undo keep the draft dirty without saving or reque
 	using fixture = new BulkEditTestServices([]);
 	using reference = await fixture.models.acquire({ resource: draft, initialText: 'needle' }, options.signal);
 	using registration = fixture.workingCopies.register({
-		resource: draft, backupKind: 'text',
+		resource: draft, typeId: 'textFile', backupKind: 'text',
 		dispose() { }, [Symbol.dispose]() { },
 		get isDirty() { return reference.isDirty; },
 		get hasExternalChange() { return reference.hasExternalChange; },

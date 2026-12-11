@@ -25,7 +25,7 @@ import { IAssetService, type AssetVersion } from '../../../../platform/assets/co
 import { ArtifactCanvasModel } from '../common/model/artifactCanvasModel.js';
 import { emptyArtifactCanvasResources, getArtifactCanvasResourceCatalog, getArtifactCanvasLibraryShapes, type ArtifactCanvasLibrary } from '../common/model/artifactCanvasResources.js';
 import { exportArtifactCanvasSvg } from './rendering/artifactCanvasSvgRenderer.js';
-import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 
@@ -45,6 +45,7 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 	}
 	public get artifactKind(): ArtifactCanvasKind | undefined { return this.artifact?.kind; }
 	public readonly resource: URI;
+	public readonly typeId = 'artifactCanvas';
 	public readonly backupKind = 'structuredDocument' as const;
 	public readonly backupContentType = 'application/vnd.ash.design+json';
 	private externalChange = false;

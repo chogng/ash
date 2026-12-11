@@ -17,9 +17,10 @@ export class AppServerBackupService implements IBackupService {
 	async list(workspaceId: string): Promise<readonly IBackupRecord[]> {
 		const backups: IBackupRecord[] = [];
 		let afterResource: string | null = null;
+		let afterTypeId: string | undefined;
 		do {
 			await this.client.whenReady();
-			const result: BackupListPageResult = await this.client.request(APP_SERVER_METHODS['backup/listPage'], { clientId: this.clientId, workspaceId, afterResource }).catch(async error => {
+			const result: BackupListPageResult = await this.client.request(APP_SERVER_METHODS['backup/listPage'], { clientId: this.clientId, workspaceId, afterResource, ...(afterTypeId !== undefined ? { afterTypeId } : {}) }).catch(async error => {
 				// Older servers expose only the original list contract.
 				if (afterResource === null && error instanceof AppServerRemoteError && error.code === -32601) {
 					const legacy = await this.client.request(APP_SERVER_METHODS['backup/list'], { clientId: this.clientId, workspaceId }).catch(explain);
@@ -28,19 +29,23 @@ export class AppServerBackupService implements IBackupService {
 				return explain(error);
 			});
 			backups.push(...result.backups.map(revive));
-			if (result.nextResource !== null && (result.nextResource === afterResource || result.backups.at(-1)?.content.resource !== result.nextResource)) {
-				throw new BackupError('failed');
+			if (result.nextResource !== null) {
+				const last = result.backups.at(-1)?.content;
+				if ((result.nextResource === afterResource && result.nextTypeId === afterTypeId)
+					|| last?.resource !== result.nextResource
+					|| (result.nextTypeId !== undefined && (last.typeId ?? '') !== result.nextTypeId)) throw new BackupError('failed');
 			}
 			afterResource = result.nextResource;
+			afterTypeId = result.nextTypeId;
 		} while (afterResource !== null);
 		return backups;
 	}
 
-	async read(workspaceId: string, resource: URI): Promise<IBackupRecord | undefined> {
+	async read(workspaceId: string, resource: URI, typeId?: string): Promise<IBackupRecord | undefined> {
 		await this.client.whenReady();
 		const key = resource.toString();
-		const { backup } = await this.client.request(APP_SERVER_METHODS['backup/read'], { clientId: this.clientId, workspaceId, resource: key }).catch(explain);
-		if (backup && backup.content.resource !== key) {
+		const { backup } = await this.client.request(APP_SERVER_METHODS['backup/read'], { clientId: this.clientId, workspaceId, resource: key, ...(typeId !== undefined ? { typeId } : {}) }).catch(explain);
+		if (backup && (backup.content.resource !== key || (typeId !== undefined && (backup.content.typeId ?? '') !== typeId))) {
 			throw new BackupError('failed');
 		}
 		return backup ? revive(backup) : undefined;
@@ -62,14 +67,14 @@ export class AppServerBackupService implements IBackupService {
 		const result = await this.client.request(APP_SERVER_METHODS['backup/move'], {
 			clientId: this.clientId, sourceWorkspaceId,
 			workspace: { id: workspace.id, folders: workspace.folders.map(folder => folder.toString()), configuration: workspace.configuration?.toString() ?? null, remoteAuthority: workspace.remoteAuthority ?? null },
-			backups: backups.map(backup => ({ resource: backup.resource.toString(), revision: backup.revision })),
+			backups: backups.map(backup => ({ resource: backup.resource.toString(), revision: backup.revision, ...(backup.typeId ? { typeId: backup.typeId } : {}) })),
 		}).catch(explain);
-		return result.backups.map(backup => ({ resource: URI.parse(backup.resource), revision: backup.revision }));
+		return result.backups.map(backup => ({ resource: URI.parse(backup.resource), revision: backup.revision, ...(backup.typeId ? { typeId: backup.typeId } : {}) }));
 	}
 
-	async discard(workspaceId: string, resource: URI, expectedRevision: string): Promise<void> {
+	async discard(workspaceId: string, resource: URI, expectedRevision: string, typeId?: string): Promise<void> {
 		await this.client.whenReady();
-		await this.client.request(APP_SERVER_METHODS['backup/discard'], { clientId: this.clientId, workspaceId, resource: resource.toString(), expectedRevision }).catch(explain);
+		await this.client.request(APP_SERVER_METHODS['backup/discard'], { clientId: this.clientId, workspaceId, resource: resource.toString(), expectedRevision, ...(typeId ? { typeId } : {}) }).catch(explain);
 	}
 }
 

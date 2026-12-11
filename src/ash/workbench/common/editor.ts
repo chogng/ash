@@ -12,7 +12,7 @@ import type { IDisposable } from '../../base/common/lifecycle.js';
 import type { ISize } from '../../base/common/layout.js';
 import type { MenuId } from '../../platform/actions/common/actions.js';
 import type { IComposite, ICompositeControl } from './composite.js';
-import type { IWorkingCopy } from '../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../services/workingCopy/common/workingCopy.js';
 import type { IEditorCloseHandler } from './editor/editorInput.js';
 
 /** Format-specific control exposed by a Workbench editor pane. */

@@ -709,10 +709,35 @@ test('FileService shares a subscription across schemes and releases it after the
 	local.dispose();
 	provider.emit(localResource);
 	provider.emit(remoteResource);
-	assert.deepEqual(observed, [{ resources: undefined }, { resources: [remoteResource] }, { resources: [remoteResource] }]);
+	assert.deepEqual(observed.map(event => event.resources), [undefined, [remoteResource], [remoteResource]]);
 	assert.equal(provider.hasListeners, true);
 	remote.dispose();
 	assert.equal(provider.hasListeners, false);
+});
+
+test('FileService events use provider casing and distinguish ancestor and descendant invalidations', () => {
+	using provider = new TestFileProvider('workspace');
+	using service = new FileService();
+	using registration = service.registerProvider('ash-remote', provider);
+	const directory = URI.parse('ash-remote://server/workspace/Folder');
+	const child = URI.joinPath(directory, 'file.txt');
+	const otherAuthority = child.with({ authority: 'other' });
+	const observed: import('../../common/files.js').FileChangesEvent[] = [];
+	using listener = service.onDidChangeFiles(event => observed.push(event));
+
+	provider.setCapabilities(FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.PathCaseSensitive);
+	provider.emit(directory.with({ path: directory.path.toLowerCase() }));
+	assert.equal(observed.at(-1)!.contains(child), false);
+	provider.emit(directory);
+	assert.equal(observed.at(-1)!.contains(child), true);
+	assert.equal(observed.at(-1)!.affects(otherAuthority), false);
+
+	provider.setCapabilities(FileSystemProviderCapabilities.FileReadWrite);
+	provider.emit(child.with({ path: child.path.toLowerCase() }));
+	assert.equal(observed.at(-1)!.contains(directory), false);
+	assert.equal(observed.at(-1)!.affects(directory), true);
+	provider.emit(undefined);
+	assert.equal(observed.at(-1)!.contains(otherAuthority), true);
 });
 
 test('FileService disposal releases registrations without disposing caller-owned providers', async () => {
@@ -879,7 +904,7 @@ suite('FileService capability and watch ownership', () => {
 		assert.deepEqual(provider.writeRequests, []);
 		provider.setCapabilities(FileSystemProviderCapabilities.FileReadWrite);
 		assert.equal((await service.stat(resource)).readonly, false);
-		assert.deepEqual(changes, [{ resources: undefined }, { resources: undefined }]);
+		assert.deepEqual(changes.map(event => event.resources), [undefined, undefined]);
 		registration.dispose();
 		assert.equal(service.hasCapability(resource, FileSystemProviderCapabilities.FileReadWrite), false);
 	});
@@ -965,27 +990,7 @@ suite('FileService capability and watch ownership', () => {
 	});
 });
 
-test('File rename notifications publish the completed move and exclude failed operations', async () => {
-	using files = new FileService();
-	using provider = new TestFileProvider('rename');
-	using registration = files.registerProvider('file', provider);
-	const completed = new DeferredPromise<void>();
-	provider.rename = () => completed.p;
-	const source = URI.file('/project/old.wav');
-	const target = URI.file('/project/new.wav');
-	const events: { readonly source: URI; readonly target: URI; }[] = [];
-	using listener = files.onDidRenameFile(event => events.push(event));
-	const renaming = files.rename(source, target, 'error');
-	assert.deepEqual(events, []);
-	await completed.complete();
-	await renaming;
-	assert.deepEqual(events, [{ source, target }]);
-	provider.rename = async () => { throw new Error('Rename denied'); };
-	await assert.rejects(files.rename(target, source, 'error'), /Rename denied/);
-	assert.deepEqual(events, [{ source, target }]);
-});
-
-test('Ignored rename collisions do not redirect editors to an existing file', async () => {
+test('Ignored rename collisions preserve both files', async () => {
 	using files = new FileService();
 	using provider = new InMemoryFileSystemProvider();
 	using registration = files.registerProvider('file', provider);
@@ -993,15 +998,14 @@ test('Ignored rename collisions do not redirect editors to an existing file', as
 	const target = URI.file('/target.wav');
 	await files.writeFileBytes(source, new Uint8Array([1]));
 	await files.writeFileBytes(target, new Uint8Array([2]));
-	const events: unknown[] = [];
-	using listener = files.onDidRenameFile(event => events.push(event));
 	await files.rename(source, target, 'ignore');
-	assert.deepEqual(events, []);
 	assert.deepEqual((await files.readFileBytes(source)).bytes, new Uint8Array([1]));
+	assert.deepEqual((await files.readFileBytes(target)).bytes, new Uint8Array([2]));
 	const available = URI.file('/available.wav');
 	await files.rename(source, available, 'ignore');
-	assert.deepEqual(events, [{ source, target: available }]);
+	assert.deepEqual((await files.readFileBytes(available)).bytes, new Uint8Array([1]));
 });
+
 
 class TestFileProvider implements IFileSystemProvider {
 	public capabilities: FileSystemProviderCapabilities = FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy;

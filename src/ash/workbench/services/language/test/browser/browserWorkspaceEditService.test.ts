@@ -1,7 +1,7 @@
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { createTestFileService } from '../../../../test/common/testEditorServices.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { TestDialogService } from '../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
+import { createTestWorkingCopyFileService, TestDialogService } from '../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
 import { MemoryResourceStore, MemoryFileService } from '../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
@@ -13,7 +13,7 @@ import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { type TextResourceChangeEvent, type TextResourceContent, type TextResourceResolveRequest, type TextResourceSaveRequest, type ITextResourceStore } from '../../../textmodelResolver/common/textResourceStore.js';
 import { BrowserWorkingCopyService } from '../../../workingCopy/browser/browserWorkingCopyService.js';
-import { type IWorkingCopy } from '../../../workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../workingCopy/common/workingCopy.js';
 import { BulkEditService } from '../../../../contrib/bulkEdit/browser/bulkEditService.js';
 import { ResourceTextEdit } from '../../../../../editor/browser/services/bulkEditService.js';
 import { FileKind, FileNotFoundError, type FileDeleteMode, type FileExistingTargetBehavior, type FileMissingTargetBehavior, type IFileService } from '../../../../../platform/files/common/files.js';
@@ -34,7 +34,7 @@ test('workspace edits preflight every document before mutating and persist close
 	const dialogs = new TestDialogService();
 	const files = new MemoryFileService([[first, 'alpha'], [second, 'bravo']]);
 	using fileService = createTestFileService(files);
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	await service.apply({
 		entries: [
@@ -57,7 +57,7 @@ test('workspace edit undo restores multiple closed documents', async () => {
 	using configuration = new InMemoryConfigurationService();
 	const dialogs = new TestDialogService();
 	using fileService = createTestFileService(new MemoryFileService([[first, 'alpha'], [second, 'bravo']]));
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	const applied = await service.apply({
 		entries: [
@@ -80,7 +80,7 @@ test('approved bulk edits still reject a document that changed during preview', 
 	const dialogs = new TestDialogService();
 
 	using fileService = createTestFileService(new MemoryFileService([[resource, 'original']]));
-	using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	using handler = bulkEdits.setPreviewHandler(async edits => {
 		reference.model.setValue('changed');
 		return edits;
@@ -99,7 +99,7 @@ test('bulk edit progress follows the committed operations and undo restores thei
 	const dialogs = new TestDialogService();
 
 	using fileService = createTestFileService(new MemoryFileService([[first, 'a'], [second, 'b']]));
-	using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	const progress: unknown[] = [];
 	const applied = await bulkEdits.apply({
 		entries: [
@@ -125,7 +125,7 @@ test('bulk edits with unchanged text and ignored file operations report no appli
 	const files = new MemoryFileService([[resource, 'original']]);
 
 	using fileService = createTestFileService(files);
-	using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	const progress: unknown[] = [];
 	const result = await bulkEdits.apply({
 		entries: [
@@ -148,7 +148,7 @@ test('bulk text edits against one resource use the original coordinate space', a
 	const dialogs = new TestDialogService();
 
 	using fileService = createTestFileService(new MemoryFileService([[resource, 'abc def']]));
-	using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	const result = await bulkEdits.apply([
 		new ResourceTextEdit(resource, { range: new Range(1, 1, 1, 4), text: 'longword' }),
@@ -170,7 +170,7 @@ test('bulk language workspace edits preserve explicitly ordered document operati
 	const dialogs = new TestDialogService();
 
 	using fileService = createTestFileService(new MemoryFileService([[resource, 'abc def']]));
-	using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using bulkEdits = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	const result = await bulkEdits.apply({
 		entries: [
@@ -193,7 +193,7 @@ test('workspace edit undo reverses a created file and its inserted text', async 
 	const dialogs = new TestDialogService();
 	const files = new MemoryFileService([]);
 	using fileService = createTestFileService(files);
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	const applied = await service.apply({
 		entries: [
@@ -218,7 +218,7 @@ test('workspace edit undo restores file creation, rename, and deletion together'
 	const dialogs = new TestDialogService();
 	const files = new MemoryFileService([[source, 'source'], [deleted, 'deleted']]);
 	using fileService = createTestFileService(files);
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	const applied = await service.apply({
 		entries: [
@@ -246,7 +246,7 @@ test('workspace edit undo leaves all resources intact when another target change
 	using configuration = new InMemoryConfigurationService();
 	const dialogs = new TestDialogService();
 	using fileService = createTestFileService(new MemoryFileService([[first, 'alpha'], [second, 'bravo']]));
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	const secondReference = await models.acquire({ resource: second }, new AbortController().signal);
 
 	const applied = await service.apply({
@@ -270,7 +270,7 @@ test('workspace edits keep open working copies dirty instead of saving behind th
 	using configuration = new InMemoryConfigurationService();
 	const dialogs = new TestDialogService();
 	using fileService = createTestFileService(new MemoryFileService([[resource, 'alpha']]));
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	const reference = await models.acquire({ resource }, new AbortController().signal);
 	const registration = workingCopies.register(workingCopy(reference));
 
@@ -292,7 +292,7 @@ test('workspace edit preflight rejects stale or invalid edits without changing a
 	using configuration = new InMemoryConfigurationService();
 	const dialogs = new TestDialogService();
 	using fileService = createTestFileService(new MemoryFileService([[first, 'alpha'], [second, 'bravo']]));
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	const reference = await models.acquire({ resource: first }, new AbortController().signal);
 
 	await assert.rejects(service.apply({
@@ -317,7 +317,7 @@ test('workspace edit preflight rejects a changed target content baseline atomica
 	using configuration = new InMemoryConfigurationService();
 	const dialogs = new TestDialogService();
 	using fileService = createTestFileService(new MemoryFileService([[first, 'first'], [second, 'changed']]));
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	await assert.rejects(service.apply({
 		entries: [
@@ -338,7 +338,7 @@ test('workspace edit applies create then text edit in protocol order', async () 
 	const dialogs = new TestDialogService();
 	const files = new MemoryFileService([]);
 	using fileService = createTestFileService(files);
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	await service.apply({
 		entries: [
@@ -362,7 +362,7 @@ test('workspace edit rolls back created resources when a later operation fails',
 	const files = new MemoryFileService([[target, 'occupied']]);
 	files.failRename = true;
 	using fileService = createTestFileService(files);
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 
 	await assert.rejects(service.apply({
 		entries: [
@@ -384,7 +384,7 @@ test('workspace edits classify caller cancellation before mutating resources', a
 	const dialogs = new TestDialogService();
 	const files = new MemoryFileService([]);
 	using fileService = createTestFileService(files);
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	const controller = new AbortController();
 	controller.abort('superseded');
 
@@ -400,14 +400,14 @@ test('workspace edits classify caller cancellation before mutating resources', a
 function workingCopy(reference: Awaited<ReturnType<BrowserTextModelService['acquire']>>): IWorkingCopy {
 	return {
 		resource: reference.resource,
-		backupKind: 'text',
+		typeId: 'textFile', backupKind: 'text',
 		get isDirty() { return reference.isDirty; },
 		get hasExternalChange() { return reference.hasExternalChange; },
 		onDidChangeDirty: reference.onDidChangeDirty,
 		onDidChangeExternalChange: reference.onDidChangeExternalChange,
 		onDidChangeContent: listener => reference.model.onDidChangeContent(() => listener()),
 		backup: () => reference.model.getText(),
-		restoreBackup: content => reference.model.reset(content),
+		restoreBackup: content => { reference.model.reset(content); },
 		save: signal => reference.save(signal),
 		saveAs: async () => { },
 		revert: signal => reference.revert(signal),
@@ -425,7 +425,7 @@ test('workspace edit content checks accept the current CRLF document and preserv
 	using configuration = new InMemoryConfigurationService();
 	const dialogs = new TestDialogService();
 	using fileService = createTestFileService(new MemoryFileService([[resource, 'alpha\r\nbravo']]));
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	const result = await service.apply({
 		entries: [{
 			kind: 'textDocument', resource, expectedText: 'alpha\r\nbravo',
@@ -457,7 +457,7 @@ test('workspace edits recheck model versions after asynchronous file operations'
 		}
 	}([[resource, 'original']]);
 	using fileService = createTestFileService(files);
-	using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService); using service = new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles);
 	await assert.rejects(service.apply({
 		entries: [
 			{ kind: 'create', resource: created, existing: 'error' },

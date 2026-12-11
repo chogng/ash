@@ -21,7 +21,8 @@ import { IVoiceCodeTranscriptionBackendService, SpeechInstructionsConflictError,
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../common/contributions.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
 import { BrowserWorkingCopyService } from '../../../../../services/workingCopy/browser/browserWorkingCopyService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../../services/workingCopy/common/workingCopy.js';
 import { CONFIGURE_DICTATION_INSTRUCTIONS_ACTION_ID, CONFIGURE_VOICE_INSTRUCTIONS_ACTION_ID } from '../../../browser/actions/configureVoiceInstructionsAction.js';
 
 const voice = URI.parse('ash-speech-instructions:/voice.md');
@@ -141,7 +142,8 @@ suite('Speech instructions through the registered editor actions', () => {
 		using listener = f.files.onDidChangeFiles(() => changes++);
 		using copy = new class extends Disposable implements IWorkingCopy {
 			readonly resource = voice; readonly onDidChangeDirty = Event.None; readonly onDidChangeExternalChange = Event.None; readonly onDidChangeContent = Event.None;
-			readonly isDirty = false; readonly hasExternalChange = false; readonly backupKind = 'text';
+			readonly isDirty = false; readonly hasExternalChange = false; readonly typeId: string = 'textFile';
+			readonly backupKind = 'text';
 			backup() { return ''; } restoreBackup() { } async save() { } async saveAs() { } async revert() { }
 		}();
 		using registration = f.copies.register(copy);

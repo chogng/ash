@@ -1,3 +1,4 @@
+import type { URI } from '../../../../base/common/uri.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IFileChangeEvent } from '../../../../platform/files/common/files.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -15,6 +16,8 @@ export interface IEncodingSupport {
 export interface ITextFileService {
 	readonly onDidChangeFiles: Event<IFileChangeEvent>;
 	readonly onDidSave: Event<ITextFileSaveEvent>;
+	/** Checks provider presence without reading document contents. */
+	isPresent?(resource: URI, signal: AbortSignal): Promise<boolean>;
 	resolve(request: TextFileResolveRequest, signal: AbortSignal): Promise<ResolvedTextFileContent>;
 	/** Waits for provider settlement even after cancellation; a committed write returns its revision. */
 	save(request: TextFileSaveRequest, signal: AbortSignal): Promise<TextFileSaveResult>;

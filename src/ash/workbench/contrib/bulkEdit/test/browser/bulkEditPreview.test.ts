@@ -1,3 +1,7 @@
+import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
+import { UriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentityService.js';
+import { IWorkingCopyFileService, WorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
+import type { IWorkingCopyIdentifier } from '../../../../services/workingCopy/common/workingCopy.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import { createTestFileService } from '../../../../test/common/testEditorServices.js';
 import { type IFileSystemProvider, type IFileWriteOptions, type IFileWriteResult, FileSystemProviderCapabilities } from '../../../../../platform/files/common/files.js';
@@ -134,6 +138,8 @@ for (const outcome of ['accept', 'conflict', 'cancel', 'dispose', 'abort', 'repl
 		services.registerInstance(IContextKeyService, contextKeys);
 		services.registerInstance(IEditorService, new TestEditorService());
 		services.registerInstance(IWorkingCopyService, emptyWorkingCopies());
+		services.registerSingleton(IUriIdentityService, () => services.createInstance(UriIdentityService));
+		services.registerSingleton(IWorkingCopyFileService, () => services.createInstance(WorkingCopyFileService));
 		services.registerInstance(IDialogService, {
 			onWillShowDialog: EventUtils.None, onDidShowDialog: EventUtils.None,
 			confirm: async () => ({ confirmed: true }),
@@ -355,12 +361,16 @@ function emptyWorkingCopies(): IWorkingCopyService {
 		onDidRegister: emptyEvent,
 		onDidUnregister: emptyEvent,
 		onDidChangeDirty: emptyEvent,
+		onDidChangeContent: () => toDisposable(() => { }),
 		onDidChangeAutoSave: emptyEvent,
 		registerAutoSave: () => toDisposable(() => undefined),
 		isAutoSaveManaged: () => false,
-		hasDirtyWorkingCopies: false,
+		hasDirty: false,
+		dirtyCount: 0,
+		dirtyWorkingCopies: [],
+		isDirty: () => false,
 		register: () => toDisposable(() => undefined),
-		get: () => [],
+		get: ((key: URI | IWorkingCopyIdentifier) => 'typeId' in key ? undefined : []) as IWorkingCopyService['get'],
 		getAll: () => [],
 		dispose() { },
 		[Symbol.dispose]() { },

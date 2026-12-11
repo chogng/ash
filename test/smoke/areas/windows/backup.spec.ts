@@ -67,7 +67,51 @@ test('Desktop restores an unsaved file from shared storage despite window restor
 		await expect.poll(() => readFile(testWorkspace.file, 'utf8')).toBe('const sharedRecovery = 42;');
 		await expect.poll(() => records(directory)).toEqual([]);
 		expect(desktop.application.windows()).toHaveLength(2);
-	} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true }); } }
+	} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10 }); } }
+});
+
+test('Explorer moves a dirty file draft to the new URI and discards it after confirmed deletion', { tag: ['@electron-app-server'] }, async ({ testWorkspace }) => {
+	test.setTimeout(120_000);
+	const directory = await profile('zh-CN');
+	let desktop: ElectronLaunchResult | undefined;
+	try {
+		desktop = await launchElectron({ appServerMode: 'required', userDataDirectory: directory, workspaceDirectory: testWorkspace.directory, workspacePermissions: 'development' });
+		const { application } = desktop;
+		const workbench = desktop.driver.workbench;
+		const page = workbench.page;
+		const explorer = page.locator('.ash-explorer');
+		const source = explorer.getByRole('treeitem', { name: 'main.ts', exact: true });
+		await source.click();
+		const input = page.locator('[data-part="editor"] .stanza-editor-input');
+		await input.focus();
+		await input.press('ControlOrMeta+A');
+		const draft = 'const movedDraft = 42;';
+		await input.type(draft);
+		await expect.poll(() => records(directory).map(record => JSON.parse(record.content).content)).toEqual([draft]);
+		await workbench.menus.select(application, () => source.click({ button: 'right' }), ['重命名']);
+		const renameInput = page.getByRole('dialog', { name: '重命名', exact: true }).getByRole('textbox');
+		await renameInput.fill('renamed.ts');
+		await renameInput.press('Enter');
+		await expect(source).toHaveCount(0);
+		const renamed = explorer.getByRole('treeitem', { name: 'renamed.ts', exact: true });
+		await expect(renamed).toBeVisible();
+		const tab = page.locator('.ash-tab').filter({ hasText: 'renamed.ts' });
+		await expect(tab).toHaveAttribute('data-state', 'dirty');
+		const target = join(testWorkspace.directory, 'renamed.ts');
+		await expect.poll(() => records(directory).map(record => [URI.parse(record.resource).fsPath.toLowerCase(), JSON.parse(record.content).content])).toEqual([[target.toLowerCase(), draft]]);
+		expect(await readFile(target, 'utf8')).toBe('const value = 1;\n');
+		await input.press('ControlOrMeta+S');
+		await expect.poll(() => readFile(target, 'utf8')).toBe(draft);
+		await input.press('End');
+		await input.type(' // discard');
+		await expect.poll(() => records(directory).map(record => JSON.parse(record.content).content)).toEqual([draft + ' // discard']);
+		const confirmation = await workbench.dialogs.confirm(application, '确认', '永久删除',
+			() => workbench.menus.select(application, () => renamed.click({ button: 'right' }), ['永久删除']));
+		expect(confirmation.detail).toBe('选中的文件包含未保存的更改。删除文件会丢弃这些更改。');
+		await expect(tab).toHaveCount(0);
+		await expect(renamed).toHaveCount(0);
+		await expect.poll(() => records(directory)).toEqual([]);
+	} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10 }); } }
 });
 
 for (const locale of ['en', 'zh-CN']) {
@@ -99,7 +143,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await recoveredWindow(desktop, edited);
 			expect(desktop.application.windows()).toHaveLength(2);
 			expect(records(directory)).toHaveLength(1);
-		} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true }); } }
+		} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10 }); } }
 	});
 }
 
@@ -115,7 +159,7 @@ test('Desktop migrates an IndexedDB draft only after shared storage acknowledges
 		await recoveredWindow(desktop, 'legacy draft 内容');
 		expect(records(directory).map(record => JSON.parse(record.content).content)).toEqual(['legacy draft 内容']);
 		expect(await legacyCount(page)).toBe(0);
-	} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true }); } }
+	} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10 }); } }
 });
 
 test('Desktop retains conflicting legacy content until an explicit save prevents its resurrection', { tag: ['@electron-app-server'] }, async ({ testWorkspace }) => {
@@ -142,7 +186,7 @@ test('Desktop retains conflicting legacy content until an explicit save prevents
 		await new Workbench(page).waitForReady();
 		expect(await readFile(testWorkspace.file, 'utf8')).toBe('latest durable content');
 		expect(records(directory)).toEqual([]);
-	} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true }); } }
+	} finally { try { await desktop?.close(); } finally { await rm(directory, { recursive: true, force: true, maxRetries: 10 }); } }
 });
 
 async function seedLegacy(page: Page, resource: string, content: string): Promise<void> {
@@ -150,7 +194,7 @@ async function seedLegacy(page: Page, resource: string, content: string): Promis
 		const bridge = (globalThis as unknown as { ash: ISandboxGlobals; }).ash;
 		const workspace = await bridge.ipcRenderer.invoke('ash:workspace:context:read') as { id: string; };
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const opening = indexedDB.open('ash-working-copy-backups', 1);
+			const opening = indexedDB.open('ash-working-copy-backups');
 			opening.onsuccess = () => resolve(opening.result);
 			opening.onerror = () => reject(opening.error);
 		});
@@ -167,7 +211,7 @@ async function seedLegacy(page: Page, resource: string, content: string): Promis
 
 async function legacyCount(page: Page): Promise<number> {
 	return page.evaluate(async () => {
-		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups', 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
 		try { return await new Promise<number>((resolve, reject) => { const request = database.transaction('backups', 'readonly').objectStore('backups').count(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }); }
 		finally { database.close(); }
 	});

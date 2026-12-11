@@ -8,7 +8,7 @@ import { Schemas } from '../../../../base/common/network.js';
 import { basename } from '../../../../base/common/resources.js';
 import { runWhenWindowIdle } from '../../../../base/browser/dom.js';
 import { TextModelConflictError, TextModelSaveCompletionError, type TextModelInput, type TextModelReference, type TextModelAcquireOptions, type IFileTextModelService, type ITextModelSaveCompletionParticipant, type TextModelSaveCompletion } from '../common/textModelResourceService.js';
-import { TextResourceConflictError, type TextResourceChangeEvent, type TextResourceContent, type TextResourceResolveRequest, type ITextResourceStore } from '../common/textResourceStore.js';
+import { TextResourceConflictError, type TextResourceContent, type TextResourceResolveRequest, type ITextResourceStore } from '../common/textResourceStore.js';
 import { ModelService } from '../../../../editor/common/services/modelService.js';
 import { createPieceTreeTextBuffer } from '../../../../editor/common/model/pieceTreeTextBuffer/pieceTreeTextBufferBuilder.js';
 import { EndOfLineSequence, EndOfLinePreference, type TextBufferSnapshot } from '../../../../editor/common/model.js';
@@ -28,7 +28,9 @@ import type { IInstantiationService } from '../../../../platform/instantiation/c
 import { EncodingMode, type IEncodingSupport } from '../../textfile/common/textfiles.js';
 import { assertEncoding } from '../../textfile/common/encoding.js';
 import { localize } from '../../../../nls.js';
-import { TernarySearchTree } from '../../../../base/common/ternarySearchTree.js';
+import { FileWorkingCopyManager } from '../../workingCopy/common/fileWorkingCopyManager.js';
+import { StoredFileWorkingCopyManager } from '../../workingCopy/common/storedFileWorkingCopyManager.js';
+import { FileNotFoundError } from '../../../../platform/files/common/files.js';
 
 // A saved model version shares immutable pieces. Reloads may already supply normalized text.
 type SavedText = string | TextBufferSnapshot;
@@ -69,8 +71,7 @@ interface TextModelEntry {
 	hasExternalChange: boolean;
 	disposed: boolean;
 	saveQueue: Promise<void>;
-	refresh: TextModelRefresh | undefined;
-	references: number;
+	orphaned: boolean;
 	languageFeatureReferences: number;
 }
 
@@ -84,11 +85,6 @@ interface SavedTextComparison {
 	readonly suffix: number;
 }
 
-interface TextModelRefresh {
-	controller: AbortController;
-	invalidated: boolean;
-	promise: Promise<void>;
-}
 
 interface TextModelResolution {
 	readonly request: TextResourceResolveRequest;
@@ -122,7 +118,11 @@ export interface BrowserTextModelServiceOptions {
 
 /** Shares text models by provider-aware resource identity while references are open. */
 export class BrowserTextModelService extends Disposable implements IFileTextModelService {
-	private readonly entries = new Map<string, TextModelEntry>();
+	private readonly stored: StoredFileWorkingCopyManager<TextModelEntry>;
+	private readonly untitled = new FileWorkingCopyManager<TextModelEntry>(
+		(left, right) => this.uriIdentity.extUri.isEqual(left, right),
+		entry => this.disposeEntry(entry),
+	);
 	private readonly resolutions = new Map<string, Set<TextModelResolution>>();
 	// Failed recovery outlives forced pane disposal; retrying the same URI owns its resolution.
 	private readonly saveRecovery = new Map<string, SaveRecoveryState>();
@@ -140,14 +140,14 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 	public readonly onModelLanguageChanged = this.modelLanguageChanged.event;
 	public readonly onDidRequestLanguageFeatures = this.languageFeaturesRequested.event;
 
-	public getModel(resource: URI): TextModel | null { return this.findEntry(resource)?.[1].model ?? null; }
-	public getModels(): readonly TextModel[] { return [...this.entries.values()].map(entry => entry.model); }
+	public getModel(resource: URI): TextModel | null { return this.manager(resource).get(resource)?.model ?? null; }
+	public getModels(): readonly TextModel[] { return [...this.stored.values(), ...this.untitled.values()].map(entry => entry.model); }
 	public getModelsRequestingLanguageFeatures(): readonly TextModel[] {
-		return [...this.entries.values()].filter(entry => entry.languageFeatureReferences > 0).map(entry => entry.model);
+		return [...this.stored.values(), ...this.untitled.values()].filter(entry => entry.languageFeatureReferences > 0).map(entry => entry.model);
 	}
 
 	public getEncodingSupport(resource: URI): IEncodingSupport | undefined {
-		const entry = this.findEntry(resource)?.[1];
+		const entry = this.manager(resource).get(resource);
 		if (!entry || entry.encoding === undefined || (resource.scheme !== Schemas.file && resource.scheme !== Schemas.untitled && entry.revision === undefined)) return undefined;
 		return {
 			getEncoding: () => entry.encoding,
@@ -168,7 +168,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			return;
 		}
 		if (entry.dirty) throw new Error(localize('files.encodingDirty', 'Save or revert your changes before reopening with an encoding.'));
-		const lifetime = this.reference(entry.resource.toString(), entry);
+		const lifetime = this.reference(entry);
 		const operation = entry.saveQueue.then(async () => {
 			this.ensureEntryAlive(entry);
 			if (entry.dirty) throw new Error(localize('files.encodingDirty', 'Save or revert your changes before reopening with an encoding.'));
@@ -177,6 +177,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			const content = await this.resourceStore.resolve({ resource: entry.resource, encoding }, new AbortController().signal);
 			this.ensureEntryAlive(entry);
 			if (entry.dirty || entry.model.version !== version || entry.encoding !== previousEncoding) throw new Error(localize('files.encodingChangedDuringRead', 'The document changed while reopening. Your changes were preserved.'));
+			entry.orphaned = false;
 			this.applyFileContent(entry, content, 'revert');
 			this.setExternalChange(entry, false);
 		});
@@ -229,7 +230,10 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		if (!resourceStore || typeof resourceStore.resolve !== 'function' || typeof resourceStore.save !== 'function' || typeof resourceStore.onDidChange !== 'function') {
 			throw new TypeError('Text model service requires a text resource store');
 		}
-		this._register(resourceStore.onDidChange(event => this.acceptFileChange(event)));
+		this.stored = new StoredFileWorkingCopyManager(
+			this.uriIdentity.extUri, resourceStore.onDidChange, entry => this.disposeEntry(entry),
+			(entry, signal, reconcile) => this.readRefresh(entry, signal, reconcile), !!resourceStore.isPresent,
+		);
 	}
 
 	async acquire(input: TextModelInput, signal: AbortSignal, options?: TextModelAcquireOptions): Promise<TextModelReference> {
@@ -242,9 +246,8 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		const resource = await this.uriIdentity.resolveCanonicalUri(input.resource, signal);
 		throwIfCancelled(signal, 'Text model acquisition was cancelled');
 		this.ensureAlive();
-		const key = resource.toString();
-		const current = this.findEntry(resource);
-		if (current) return this.acquireReference(current[0], current[1], signal, options);
+		const current = this.manager(resource).get(resource);
+		if (current) return this.acquireReference(current, signal, options);
 
 		const content = await this.resolveContent({
 			resource,
@@ -255,12 +258,12 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		}, signal);
 		throwIfCancelled(signal, 'Text model acquisition was cancelled');
 		this.ensureAlive();
-		const concurrent = this.findEntry(resource);
+		const concurrent = this.manager(resource).get(resource);
 		if (concurrent) {
 			// A concurrent editor load may have used a broader authority. Do not replace
 			// this operation's checked content with that newly published model.
 			if (input.readFile) throw new TextModelConflictError(resource);
-			return this.acquireReference(concurrent[0], concurrent[1], signal, options);
+			return this.acquireReference(concurrent, signal, options);
 		}
 		const languageSelection = this.options.languageService
 			? input.languageId !== undefined
@@ -304,7 +307,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			externalChangeEmitter,
 			modelChangeListener: model.onDidChangeContent(change => {
 				if (!entry.updatingFile) {
-					entry.refresh?.controller.abort();
+					this.stored.cancelRefresh(entry);
 					if (isBaselineChange?.(change, entry.dirty)) {
 						entry.savedText = model.getTextBuffer().createSnapshot();
 						this.refreshDirty(entry);
@@ -329,13 +332,12 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			hasExternalChange: false,
 			disposed: false,
 			saveQueue: Promise.resolve(),
-			refresh: undefined,
-			references: 0,
+			orphaned: false,
 			languageFeatureReferences: 0,
 		};
-		this.entries.set(key, entry);
+		this.manager(resource).add(entry);
 		this.modelAdded.fire(model);
-		return this.acquireReference(key, entry, signal, options);
+		return this.acquireReference(entry, signal, options);
 	}
 
 	protected override disposeCore(): void {
@@ -347,16 +349,13 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		this.saveCompletionParticipants.clear();
 		for (const recovery of this.saveRecovery.values()) recovery.identityLifetime.dispose();
 		this.saveRecovery.clear();
-		// Remove identities before notifying observers so they cannot resolve a closed model.
-		for (const [key, entry] of this.entries) {
-			this.entries.delete(key);
-			this.disposeEntry(entry);
-		}
+		this.stored.dispose();
+		this.untitled.dispose();
 		super.disposeCore();
 	}
 
-	private async acquireReference(key: string, entry: TextModelEntry, signal: AbortSignal, options?: TextModelAcquireOptions): Promise<TextModelReference> {
-		const reference = this.reference(key, entry, options?.activateLanguageFeatures !== false);
+	private async acquireReference(entry: TextModelEntry, signal: AbortSignal, options?: TextModelAcquireOptions): Promise<TextModelReference> {
+		const reference = this.reference(entry, options?.activateLanguageFeatures !== false);
 		try {
 			// Ordinary callers receive lexical support before the viewport. Hidden
 			// panes can overlap their construction and retain this gate at publication.
@@ -369,8 +368,8 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		}
 	}
 
-	private reference(key: string, entry: TextModelEntry, activateLanguageFeatures = false): TextModelReference {
-		entry.references += 1;
+	private reference(entry: TextModelEntry, activateLanguageFeatures = false): TextModelReference {
+		const lifetime = this.manager(entry.resource).acquire(entry);
 		if (activateLanguageFeatures) {
 			entry.languageFeatureReferences += 1;
 			if (entry.languageFeatureReferences === 1) this.languageFeaturesRequested.fire(entry.model);
@@ -379,12 +378,8 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		const dispose = (): void => {
 			if (released) return;
 			released = true;
-			if (this.entries.get(key) !== entry) return;
 			if (activateLanguageFeatures) entry.languageFeatureReferences -= 1;
-			entry.references -= 1;
-			if (entry.references > 0) return;
-			this.entries.delete(key);
-			this.disposeEntry(entry);
+			lifetime.dispose();
 		};
 		return Object.freeze({
 			resource: entry.resource,
@@ -420,7 +415,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		if (target.isDirty) {
 			throw new Error(localize('files.saveAsDirtyTarget', "Cannot save as '{0}' because it has unsaved changes. Choose a different destination to keep both files.", basename(target.resource)));
 		}
-		const targetEntry = this.findEntry(target.resource)?.[1];
+		const targetEntry = this.manager(target.resource).get(target.resource);
 		const shouldCarryEncoding = targetEntry && encoding !== undefined;
 		if (shouldCarryEncoding) targetEntry.encoding = encoding;
 		target.model.applyOperations([{ range: target.model.getFullModelRange(), text }]);
@@ -453,7 +448,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			this.saveRecovery.set(recoveryKey, recovery);
 		}
 		const state = recovery;
-		const lifetime = this.reference(key, entry);
+		const lifetime = this.reference(entry);
 		state.pending++;
 		let savedSnapshot = entry.model.getTextBuffer().createSnapshot();
 		let savedText = entry.model.getText();
@@ -505,6 +500,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 						...(entry.revision === undefined ? {} : { expectedRevision: entry.revision }),
 					}, signal);
 				} catch (error) {
+					if (error instanceof FileNotFoundError) this.setOrphaned(entry, true);
 					if (error instanceof TextResourceConflictError) {
 						this.setExternalChange(entry, true);
 						throw new TextModelConflictError(entry.resource);
@@ -515,6 +511,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 				entry.savedText = savedSnapshot;
 				entry.savedEncoding = encoding;
 				entry.revision = saved.revision;
+				entry.orphaned = false;
 				this.setExternalChange(entry, false);
 				this.refreshDirty(entry);
 				try {
@@ -553,24 +550,31 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		throwIfCancelled(signal, 'Text model revert was cancelled');
 		await entry.saveQueue;
 		this.ensureEntryAlive(entry);
-		if (entry.resource.scheme === Schemas.untitled) {
-			this.applyFileContent(entry, {
-				resource: entry.resource,
-				text: typeof entry.savedText === 'string' ? entry.savedText : entry.savedText.getText(),
-				revision: entry.revision,
-				...(entry.savedEncoding === undefined ? {} : { encoding: entry.savedEncoding }),
-			}, 'revert');
-			this.setExternalChange(entry, false);
-			return;
-		}
+		const untitled = entry.resource.scheme === Schemas.untitled;
 		const version = entry.model.version;
 		const encoding = entry.encoding;
-		const content = await this.resourceStore.resolve({ resource: entry.resource, ...(entry.savedEncoding === undefined ? {} : { encoding: entry.savedEncoding }) }, signal);
+		let orphaned = false;
+		let content: TextResourceContent | undefined;
+		if (!untitled) {
+			try {
+				content = await this.resourceStore.resolve({ resource: entry.resource, ...(entry.savedEncoding === undefined ? {} : { encoding: entry.savedEncoding }) }, signal);
+			} catch (error) {
+				if (!(error instanceof FileNotFoundError)) throw error;
+				orphaned = true;
+			}
+		}
 		throwIfCancelled(signal, 'Text model revert was cancelled');
 		this.ensureEntryAlive(entry);
 		if (entry.model.version !== version || entry.encoding !== encoding) throw new Error(localize('files.encodingChangedDuringRead', 'The document changed while reopening. Your changes were preserved.'));
-		this.applyFileContent(entry, content, 'revert');
-		this.setExternalChange(entry, false);
+		entry.orphaned = orphaned;
+		// An orphan can still discard edits without trying to recreate the file or losing its original revision guard.
+		this.applyFileContent(entry, content ?? {
+			resource: entry.resource,
+			text: typeof entry.savedText === 'string' ? entry.savedText : entry.savedText.getText(),
+			revision: entry.revision,
+			...(entry.savedEncoding === undefined ? {} : { encoding: entry.savedEncoding }),
+		}, 'revert');
+		this.setExternalChange(entry, orphaned);
 	}
 
 	private refreshDirty(entry: TextModelEntry, change?: TextModelChange): void {
@@ -600,7 +604,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		const dirty = !sameText || entry.encoding !== entry.savedEncoding;
 		const changed = entry.dirty !== dirty;
 		entry.dirty = dirty;
-		if (!dirty) {
+		if (!dirty && !entry.orphaned) {
 			this.setExternalChange(entry, false);
 		}
 		// Getters stay faithful to the file. Defer only the clean notification during recovery.
@@ -610,67 +614,45 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		entry.dirtyEmitter.fire();
 	}
 
-	private acceptFileChange(event: TextResourceChangeEvent): void {
-		if (!this.entries.size) return;
-		// Directory rescans include descendants. Index the batch by URI segments so
-		// provider casing and authority remain scoped without a paths × models scan.
-		const resources = event.resources && TernarySearchTree.forUris<boolean>(resource => this.uriIdentity.extUri.ignorePathCasing(resource));
-		if (resources) for (const resource of event.resources!) resources.set(resource, true);
-		for (const entry of this.entries.values()) {
-			if (entry.disposed || (resources && !resources.findSubstr(entry.resource))) continue;
-			// Watcher events are invalidations, including workspace rescans and our own writes.
-			void this.refreshEntry(entry, 'fileChange').catch(error => console.error('Could not refresh open file', error));
-		}
+	private manager(resource: URI): FileWorkingCopyManager<TextModelEntry> {
+		return resource.scheme === Schemas.untitled ? this.untitled : this.stored;
 	}
 
-	/** Rechecks an open file when its window regains focus and watcher events may have been missed. */
-	async refresh(resource: URI): Promise<void> {
+	/** Revalidates persisted files after focus returns. Untitled drafts have no provider to read. */
+	async refresh(resource: URI, reconcile = false): Promise<void> {
 		this.ensureAlive();
-		const entry = this.findEntry(resource)?.[1];
-		if (entry) await this.refreshEntry(entry);
+		if (resource.scheme === Schemas.untitled) return;
+		const entry = this.stored.get(resource);
+		if (entry) await this.stored.refresh(entry, false, reconcile);
 	}
 
-	private refreshEntry(entry: TextModelEntry, reason: 'focus' | 'fileChange' = 'focus'): Promise<void> {
-		if (entry.refresh) {
-			if (reason === 'fileChange') {
-				entry.refresh.invalidated = true;
-				entry.refresh.controller.abort();
-			}
-			return entry.refresh.promise;
-		}
-		if (entry.disposed || entry.dirty || entry.isSnapshot || entry.resource.scheme === Schemas.untitled) return Promise.resolve();
-		const observedSaveQueue = entry.saveQueue;
-		const refresh: TextModelRefresh = { controller: new AbortController(), invalidated: false, promise: Promise.resolve() };
-		entry.refresh = refresh;
-		refresh.promise = (async () => {
-			do {
-				refresh.invalidated = false;
-				refresh.controller = new AbortController();
-				try {
-					await this.readRefresh(entry, refresh.controller.signal);
-				} catch (error) {
-					if (!refresh.controller.signal.aborted) throw error;
-				}
-				// A mutation owns its acknowledged baseline. Watcher bursts can request
-				// one fresh read, but must never replay or wait behind a newly queued save.
-			} while (refresh.invalidated && !entry.disposed && !entry.dirty && entry.saveQueue === observedSaveQueue);
-		})().finally(() => { if (entry.refresh === refresh) entry.refresh = undefined; });
-		return refresh.promise;
-	}
-
-	private async readRefresh(entry: TextModelEntry, signal: AbortSignal): Promise<void> {
+	private async readRefresh(entry: TextModelEntry, signal: AbortSignal, reconcile: boolean): Promise<void> {
 		// Snapshot models belong to their content provider, not the filesystem watcher.
 		// Background reads must not advance the persisted baseline of local edits.
-		if (entry.disposed || entry.dirty || entry.isSnapshot || entry.resource.scheme === Schemas.untitled) return;
+		if (entry.disposed || entry.isSnapshot) return;
 		// A save can acknowledge a new revision without changing the text model version.
 		const observedSaveQueue = entry.saveQueue;
 		await observedSaveQueue;
 		throwIfCancelled(signal);
-		if (entry.disposed || entry.dirty || entry.saveQueue !== observedSaveQueue) return;
+		if (entry.disposed || entry.saveQueue !== observedSaveQueue) return;
+		if (entry.dirty && !reconcile) {
+			const present = await this.resourceStore.isPresent?.(entry.resource, signal);
+			throwIfCancelled(signal);
+			if (entry.disposed || entry.saveQueue !== observedSaveQueue) return;
+			if (!entry.orphaned || !present) {
+				if (present !== undefined) this.setOrphaned(entry, !present);
+				return;
+			}
+		}
 		const observedVersion = entry.model.version;
-		const content = await this.resourceStore.resolve({ resource: entry.resource, ...(entry.savedEncoding === undefined ? {} : { encoding: entry.savedEncoding }) }, signal);
+		const content = await this.resourceStore.resolve({ resource: entry.resource, ...(entry.savedEncoding === undefined ? {} : { encoding: entry.savedEncoding }) }, signal).catch(error => {
+			if (!(error instanceof FileNotFoundError)) throw error;
+			return undefined;
+		});
 		throwIfCancelled(signal);
-		if (entry.disposed || entry.dirty || entry.model.version !== observedVersion || entry.saveQueue !== observedSaveQueue) return;
+		if (entry.disposed || entry.model.version !== observedVersion || entry.saveQueue !== observedSaveQueue) return;
+		this.setOrphaned(entry, !content);
+		if (!content) return;
 		if (content.revision !== undefined && content.revision === entry.revision) {
 			this.setExternalChange(entry, false);
 			return;
@@ -684,9 +666,13 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			buffer.dispose();
 		}
 		// Compare with the persisted baseline, not local edits or raw mixed-EOL bytes.
-		if (sameSavedText(text, entry.savedText) && content.encoding === entry.encoding) {
+		if (sameSavedText(text, entry.savedText) && content.encoding === entry.savedEncoding) {
 			entry.revision = content.revision;
 			this.setExternalChange(entry, false);
+			return;
+		}
+		if (entry.dirty) {
+			this.setExternalChange(entry, true);
 			return;
 		}
 		this.applyFileContent(entry, content, 'reload');
@@ -720,6 +706,11 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		this.refreshDirty(entry);
 	}
 
+	private setOrphaned(entry: TextModelEntry, value: boolean): void {
+		entry.orphaned = value;
+		if (value || !entry.dirty) this.setExternalChange(entry, value);
+	}
+
 	private setExternalChange(entry: TextModelEntry, value: boolean): void {
 		if (entry.hasExternalChange === value) return;
 		entry.hasExternalChange = value;
@@ -728,7 +719,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 
 	private disposeEntry(entry: TextModelEntry): void {
 		entry.disposed = true;
-		entry.refresh?.controller.abort();
+		this.stored.cancelRefresh(entry);
 		this.undoRedoParticipant.remember(entry.resource, entry.model);
 		entry.identityLifetime.dispose();
 		entry.modelChangeListener.dispose();
@@ -782,23 +773,8 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		if (entry.disposed) throw new ReferenceError('Text model reference is already disposed');
 	}
 
-	private findEntry(resource: URI): [string, TextModelEntry] | undefined {
-		let match: [string, TextModelEntry] | undefined;
-		// Provider replacement and cache eviction must not orphan an open model or silently merge two edited models.
-		for (const entry of this.entries) {
-			if (!this.uriIdentity.extUri.isEqual(resource, entry[1].resource)) continue;
-			if (match) throw this.ambiguousIdentityError(resource);
-			match = entry;
-		}
-		return match;
-	}
-
 	private findSaveRecoveries(resource: URI): [string, SaveRecoveryState][] {
 		return [...this.saveRecovery].filter(([, state]) => this.uriIdentity.extUri.isEqual(resource, state.resource));
-	}
-
-	private ambiguousIdentityError(resource: URI): Error {
-		return new Error(localize('files.ambiguousIdentity', 'The file system identity for {0} matches multiple open documents. Close the duplicate documents before reopening.', resource.toString()));
 	}
 
 	private ensureAlive(): void {

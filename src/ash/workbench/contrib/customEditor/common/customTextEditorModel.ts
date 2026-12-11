@@ -2,10 +2,12 @@ import type { IResourceEditorInput, ISaveOptions } from '../../../common/editor.
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { TextModelReference } from '../../../services/textmodelResolver/common/textModelResourceService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import { TEXT_FILE_WORKING_COPY_TYPE_ID, type IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 
 /** Borrows the canonical text state; changing editor types must not create another document. */
 export class CustomTextEditorModel extends Disposable implements IWorkingCopy {
+	readonly typeId = TEXT_FILE_WORKING_COPY_TYPE_ID;
 	public readonly backupKind = 'text' as const;
 	public readonly resource: URI;
 	public readonly backupLabel: string | undefined;

@@ -21,12 +21,14 @@ import { ILifecycleService } from '../../../../../workbench/services/lifecycle/c
 import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { BrowserWorkingCopyService } from '../../../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { ArtifactAutoSaveService } from '../../browser/artifactAutoSaveService.js';
 import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 
 class TestWorkingCopy extends Disposable implements IWorkingCopy {
-	public readonly backupKind = 'text';
+	public readonly typeId: string = 'textFile';
+	readonly backupKind = 'text';
 	public readonly backupLabel = 'Generated plan';
 	private readonly contentChanged = this._register(new Emitter<void>());
 	private readonly dirtyChanged = this._register(new Emitter<void>());

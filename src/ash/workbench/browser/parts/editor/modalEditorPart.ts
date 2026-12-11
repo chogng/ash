@@ -19,13 +19,14 @@ import { type EditorGroupOptions, EditorOpenSupersededError } from './editorGrou
 import { applyEditorOpenOptions, EditorPane, type EditorPaneCreationOptions } from './editorPane.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
-import type { IEditorPaneRegistry } from '../../editor.js';
+import type { IEditorPaneDescriptor } from '../../editor.js';
+import type { ResolvedEditor } from '../../../services/editor/common/editorResolverService.js';
 import { localize } from '../../../../nls.js';
 import { getHoverDelegate, type IManagedHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 
 export interface ModalEditorPartOptions {
 	readonly container: HTMLElement;
-	readonly registry: IEditorPaneRegistry;
+	readonly resolveEditor: (input: IResourceEditorInput, options: EditorOpenOptions, prepared?: ResolvedEditor<IEditorPaneDescriptor>) => ResolvedEditor<IEditorPaneDescriptor> | Promise<ResolvedEditor<IEditorPaneDescriptor>>;
 	readonly resolveOpenError?: EditorGroupOptions['resolveOpenError'];
 	readonly onWillOpenEditor?: EditorGroupOptions['onWillOpenEditor'];
 	readonly onOpenError?: EditorGroupOptions['onOpenError'];
@@ -156,7 +157,7 @@ export class ModalEditorPart extends Disposable {
 		return this.visible;
 	}
 
-	public async openEditor(input: IResourceEditorInput, openOptions: EditorOpenOptions = {}): Promise<IEditorPane> {
+	public async openEditor(input: IResourceEditorInput, openOptions: EditorOpenOptions = {}, prepared?: ResolvedEditor<IEditorPaneDescriptor>): Promise<IEditorPane> {
 		const sequence = ++this.openSequence;
 		this.cancelPendingOpen();
 		using identityLifetime = this.uriIdentity.retainUri(input.resource);
@@ -164,10 +165,20 @@ export class ModalEditorPart extends Disposable {
 			const identity = this.uriIdentity.resolveCanonicalUri(input.resource);
 			if (!(identity instanceof URI)) await identity;
 			this.assertNotDisposed();
+			const resolution = this.options.resolveEditor(input, openOptions, prepared);
+			const resolved = resolution instanceof Promise ? await resolution : resolution;
+			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
+			if ('error' in resolved) throw resolved.error;
+			if (resolved.input.resource !== input.resource) {
+				const resolvedIdentity = this.uriIdentity.resolveCanonicalUri(resolved.input.resource);
+				if (!(resolvedIdentity instanceof URI)) await resolvedIdentity;
+				if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
+			}
+			input = resolved.input;
 			const confirmation = this.options.onWillOpenEditor?.(input, openOptions);
 			if (confirmation) await confirmation;
 			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
-			return await this.doOpenEditor(input, openOptions, sequence);
+			return await this.doOpenEditor(input, resolved.descriptor, openOptions, sequence);
 		} catch (error) {
 			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
 			if (openOptions.ignoreError || isCancellationError(error)) throw error;
@@ -193,11 +204,7 @@ export class ModalEditorPart extends Disposable {
 		}
 	}
 
-	private async doOpenEditor(input: IResourceEditorInput, openOptions: EditorOpenOptions, sequence: number): Promise<IEditorPane> {
-		const descriptor = this.options.registry.getEditorPane(input, openOptions);
-		if (!descriptor) {
-			throw new RangeError(`No editor can open ${input.resource}`);
-		}
+	private async doOpenEditor(input: IResourceEditorInput, descriptor: IEditorPaneDescriptor, openOptions: EditorOpenOptions, sequence: number): Promise<IEditorPane> {
 		if (this.currentEntry && this.isSameEditor(this.currentEntry.input, input) && this.currentEntry.instance.pane.id === descriptor.id) {
 			this.currentEntry = { input, instance: this.currentEntry.instance };
 			this.updateTitle(input);

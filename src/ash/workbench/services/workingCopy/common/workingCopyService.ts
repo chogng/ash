@@ -2,33 +2,7 @@ import { type Event } from '../../../../base/common/event.js';
 import { type IDisposable } from '../../../../base/common/lifecycle.js';
 import { type URI } from '../../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { ISaveOptions } from '../../../common/editor.js';
-
-/**
- * Format-neutral persistence lifecycle exposed by an editor domain to the Workbench.
- *
- * The implementation owns its editor model and serialization policy. The Workbench
- * uses this contract for dirty state, save/revert commands, and resource coordination.
- */
-export interface IWorkingCopy extends IDisposable {
-	readonly resource: URI;
-	readonly backupKind: 'text' | 'structuredDocument';
-	readonly backupLanguageId?: string;
-	readonly backupContentType?: string;
-	readonly backupLabel?: string;
-	readonly isDirty: boolean;
-	readonly hasExternalChange: boolean;
-	readonly onDidChangeDirty: Event<void>;
-	readonly onDidChangeExternalChange: Event<void>;
-	readonly onDidChangeContent: Event<void>;
-	/** Current serialized editor-domain content used for crash recovery. */
-	backup(): string;
-	/** Replaces current content with a crash backup while retaining the persisted baseline. */
-	restoreBackup(content: string): void;
-	save(signal: AbortSignal, options?: ISaveOptions): Promise<void>;
-	saveAs(resource: URI, signal: AbortSignal): Promise<void>;
-	revert(signal: AbortSignal): Promise<void>;
-}
+import type { IWorkingCopy, IWorkingCopyIdentifier } from './workingCopy.js';
 
 /**
  * Registry for active editor-domain working copies.
@@ -39,13 +13,18 @@ export interface IWorkingCopy extends IDisposable {
 export interface IWorkingCopyService extends IDisposable {
 	readonly onDidRegister: Event<IWorkingCopy>;
 	readonly onDidUnregister: Event<IWorkingCopy>;
-	readonly onDidChangeDirty: Event<void>;
+	readonly onDidChangeDirty: Event<IWorkingCopy>;
+	readonly onDidChangeContent: Event<IWorkingCopy>;
 	readonly onDidChangeAutoSave: Event<void>;
 	/** Domain save policies lease scheduling so the configured saver does not race them. */
 	registerAutoSave(workingCopy: IWorkingCopy): IDisposable;
 	isAutoSaveManaged(workingCopy: IWorkingCopy): boolean;
-	readonly hasDirtyWorkingCopies: boolean;
+	readonly hasDirty: boolean;
+	readonly dirtyCount: number;
+	readonly dirtyWorkingCopies: readonly IWorkingCopy[];
+	isDirty(resource: URI, typeId?: string): boolean;
 	register(workingCopy: IWorkingCopy): IDisposable;
+	get(identifier: IWorkingCopyIdentifier): IWorkingCopy | undefined;
 	get(resource: URI): readonly IWorkingCopy[];
 	getAll(): readonly IWorkingCopy[];
 }

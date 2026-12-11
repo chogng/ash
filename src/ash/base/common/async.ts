@@ -474,6 +474,31 @@ export class TaskQueue {
 	}
 }
 
+/** Runs tasks in order for each key, while independent keys can run concurrently. */
+export class SequencerByKey<TKey> {
+	private readonly tails = new Map<TKey, Promise<unknown>>();
+
+	queue<T>(key: TKey, task: () => Promise<T>): Promise<T> {
+		const previous = this.tails.get(key);
+		const result = (previous ? previous.then(() => undefined, () => undefined) : Promise.resolve()).then(task);
+		this.tails.set(key, result);
+		const release = () => {
+			if (this.tails.get(key) === result) this.tails.delete(key);
+		};
+		void result.then(release, release);
+		return result;
+	}
+
+	/** The current tail can be awaited before reading the state written by earlier tasks. */
+	getPending(key: TKey): Promise<unknown> | undefined {
+		return this.tails.get(key);
+	}
+
+	getAllPending(): readonly Promise<unknown>[] {
+		return [...this.tails.values()];
+	}
+}
+
 /** Serializes operations on the same resource and drops each queue when it becomes empty. */
 export class ResourceQueue extends AbstractDisposable {
 	private readonly queues = new Map<string, { queue: TaskQueue; size: number; }>();

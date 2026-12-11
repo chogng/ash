@@ -1,3 +1,4 @@
+import { TEXT_FILE_WORKING_COPY_TYPE_ID } from '../../workingCopy/common/workingCopy.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Disposable, DisposableMap, toDisposable, type IDisposable, type IReference } from '../../../../base/common/lifecycle.js';
 import { isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
@@ -73,8 +74,8 @@ export class AppServerTextDocumentHost extends Disposable {
 	private list(path: string, signal: AbortSignal): TextDocumentListResult {
 		throwIfCancelled(signal);
 		const root = documentComparisonResource(documentResource(path));
-		const documents = this.workingCopies.getAll()
-			.filter(copy => copy.backupKind === 'text' && copy.isDirty && extUri.isEqualOrParent(documentComparisonResource(copy.resource), root))
+		const documents = this.workingCopies.dirtyWorkingCopies
+			.filter(copy => copy.typeId === TEXT_FILE_WORKING_COPY_TYPE_ID && extUri.isEqualOrParent(documentComparisonResource(copy.resource), root))
 			.map(copy => ({ relativePath: copy.resource.path.slice(root.path.replace(/\/$/u, '').length).replace(/^\//u, ''), text: copy.backup() }));
 		return { kind: 'documents', documents };
 	}

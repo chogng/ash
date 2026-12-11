@@ -7,7 +7,8 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput, ISaveOptions } from '../../../common/editor.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 import { EditorWorkingCopy } from '../../../browser/parts/editor/textResourceEditor.js';
 import { TextFileBinaryError } from '../../../services/textfile/common/textFileService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';

@@ -5,7 +5,7 @@ import { getSingletonServiceDescriptors } from '../../../platform/instantiation/
 import { ResolvedKeybindingItem } from '../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import { KeybindingsRegistry, KeybindingRuleKind } from '../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ActionWidgetService, IActionWidgetService } from '../../../platform/actionWidget/browser/actionWidget.js';
-import { ILanguageFeatureDebounceService, LanguageFeatureDebounceService } from '../../common/services/languageFeatureDebounce.js';
+import '../../common/services/languageFeatureDebounce.js';
 import { StandaloneCodeEditorService } from './standaloneCodeEditorService.js';
 import { StandaloneLayoutService } from './standaloneLayoutService.js';
 import { IInlineCompletionsService, InlineCompletionsService } from '../../browser/services/inlineCompletionsService.js';
@@ -184,7 +184,6 @@ export class StandaloneServiceCollection extends InstantiationService {
 		this.registerSingleton(IInlineCompletionsService, () => this.createInstance(InlineCompletionsService));
 		this.registerInstance(IDataChannelService, new NullDataChannelService());
 		this.registerInstance(ITelemetryService, NullTelemetryService);
-		this.registerSingleton(ILanguageFeatureDebounceService, () => this.createInstance(LanguageFeatureDebounceService));
 		this.registerSingleton(IContextKeyService, () => new ContextKeyService());
 		this.registerSingleton(ICommandService, () => this.createInstance(StandaloneCommandService));
 		this.registerSingleton(INotificationService, () => this.createInstance(StandaloneNotificationService));

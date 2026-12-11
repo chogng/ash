@@ -15,7 +15,7 @@ import { BrowserWorkingCopyService } from '../../browser/browserWorkingCopyServi
 import { WorkingCopyBackupTracker } from '../../browser/workingCopyBackupTracker.js';
 import { IndexedDbWorkingCopyBackupService } from '../../browser/indexedDbWorkingCopyBackupService.js';
 import { type IWorkingCopyBackupService, type WorkingCopyBackup } from '../../common/workingCopyBackupService.js';
-import { type IWorkingCopy } from '../../common/workingCopyService.js';
+import type { IWorkingCopy } from '../../common/workingCopy.js';
 import { BrowserTextModelService } from '../../../textmodelResolver/browser/browserTextModelService.js';
 import { TextModelSaveCompletionError, type TextModelReference } from '../../../textmodelResolver/common/textModelResourceService.js';
 import { TextResourceConflictError, type ITextResourceStore, type TextResourceResolveRequest, type TextResourceSaveRequest } from '../../../textmodelResolver/common/textResourceStore.js';
@@ -789,6 +789,7 @@ class TestWorkingCopy extends Disposable implements IWorkingCopy {
 	private readonly dirtyChanges = this._register(new Emitter<void>());
 	private readonly contentChanges = this._register(new Emitter<void>());
 	readonly resource;
+	readonly typeId: string = 'textFile';
 	readonly backupKind = 'text' as const;
 	readonly onDidChangeDirty = this.dirtyChanges.event;
 	readonly onDidChangeContent = this.contentChanges.event;
@@ -889,6 +890,7 @@ class SaveBackupFixture extends Disposable {
 }
 
 class FileWorkingCopy extends Disposable implements IWorkingCopy {
+	readonly typeId: string = 'textFile';
 	readonly backupKind = 'text' as const;
 	readonly onDidChangeContent;
 	constructor(private readonly reference: TextModelReference) {

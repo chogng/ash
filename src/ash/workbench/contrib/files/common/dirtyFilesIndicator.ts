@@ -16,13 +16,11 @@ export class DirtyFilesIndicator extends Disposable implements IWorkbenchContrib
 	) {
 		super();
 		this._register(workingCopyService.onDidChangeDirty(() => this.update()));
-		this._register(workingCopyService.onDidRegister(() => this.update()));
-		this._register(workingCopyService.onDidUnregister(() => this.update()));
 		this.update();
 	}
 
 	private update(): void {
-		const count = this.workingCopyService.getAll().filter(copy => copy.isDirty).length;
+		const count = this.workingCopyService.dirtyCount;
 		if (count === 0) {
 			this.badge.clear();
 			return;

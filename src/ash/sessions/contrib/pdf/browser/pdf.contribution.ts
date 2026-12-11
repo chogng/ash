@@ -12,7 +12,9 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyBackupRestorer } from '../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
+import { IWorkingCopyEditorService } from '../../../../workbench/services/workingCopy/common/workingCopyEditorService.js';
+import type { WorkingCopyBackup } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { PdfDocumentModel } from './pdfDocumentModel.js';
 import { IPdfWorkingCopyService, PdfWorkingCopyService } from './pdfWorkingCopyService.js';
 import './pdfConfiguration.js';
@@ -23,7 +25,8 @@ const id = 'sessions.editor.pdfPreview';
 
 registerWorkbenchContribution('sessions.pdfPreview.backup', WorkbenchPhase.BlockRestore, accessor => {
 	const editors = accessor.get(IEditorPart);
-	const copies = accessor.get(IWorkingCopyService);
+	const restorer = accessor.get(IWorkingCopyBackupRestorer);
+	const editorResolver = accessor.get(IWorkingCopyEditorService);
 	const pdfWorkingCopies = accessor.get(IPdfWorkingCopyService);
 	const { backups } = pdfWorkingCopies;
 	const lifecycle = accessor.get(ILifecycleService);
@@ -37,7 +40,12 @@ registerWorkbenchContribution('sessions.pdfPreview.backup', WorkbenchPhase.Block
 	};
 	const reportBackupFailure = (error: unknown): void => reportFailure(error, 'PDF backup failed',
 		localize('sessions.pdfPreview.backupFailed', 'Could not back up PDF changes.'));
-	const isPdf = (copy: IWorkingCopy): copy is PdfDocumentModel => copy instanceof PdfDocumentModel;
+	const handles = (backup: WorkingCopyBackup) => backup.kind === 'structuredDocument' && backup.contentType === 'application/pdf' &&
+		(backup.typeId === undefined || backup.typeId === PdfDocumentModel.WORKING_COPY_TYPE_ID);
+	lifetime.add(editorResolver.registerHandler({
+		handles,
+		createEditor: backup => ({ resource: backup.resource, contentType: backup.contentType, editorId: id }),
+	}));
 	const tracker = lifetime.add(pdfWorkingCopies.trackBackups(editors.domNode.ownerDocument.defaultView!, reportBackupFailure));
 	lifetime.add(lifecycle.onWillShutdown(event => event.join(async () => {
 		try { await tracker.shutdown(); }
@@ -58,15 +66,15 @@ registerWorkbenchContribution('sessions.pdfPreview.backup', WorkbenchPhase.Block
 			});
 			for (const backup of pending) {
 				if (lifetime.isDisposed) return;
-				if (backup.kind !== 'structuredDocument' || backup.contentType !== 'application/pdf') continue;
+				if (!handles(backup)) continue;
 				try {
-					const model = copies.get(backup.resource).find(isPdf) ?? (await editors.openEditor({
-						resource: backup.resource,
-						contentType: backup.contentType,
-						editorId: id,
-					}, { pinned: true, preserveFocus: true })).workingCopy;
-					if (lifetime.isDisposed) return;
-					if (model instanceof PdfDocumentModel && !model.isDirty) await model.restoreBackup(backup.content);
+					await restorer.restoreBackup(backup, {
+						canRestore: () => !lifetime.isDisposed,
+						openEditor: async input => {
+							const copy = (await editors.openEditor(input, { pinned: true, preserveFocus: true })).workingCopy;
+							return copy instanceof PdfDocumentModel ? copy : undefined;
+						},
+					});
 				} catch (error) {
 					reportFailure(error, `PDF recovery failed for '${backup.resource.toString()}'`,
 						localize('sessions.pdfPreview.recoveryFailed', 'Could not recover PDF changes for {0}.', basename(backup.resource)));

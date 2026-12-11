@@ -1,3 +1,4 @@
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { basename, extUri } from '../../../../base/common/resources.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
@@ -164,8 +165,14 @@ registerEditorToolAction(class NewUntitledTextEditorAction extends Action2 {
 	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
 		const editors = accessor.get(IEditorService);
 		const target = context === undefined ? undefined : resolveCommandsContext([context], accessor.get(IEditorGroupsService)).groupedEditors[0]?.group;
-		const untitled = await accessor.get(IUntitledTextEditorService).resolve();
-		await editors.openEditor(new UntitledTextEditorInput(untitled), undefined, target && { groupId: target.id });
+		const untitledEditors = accessor.get(IUntitledTextEditorService);
+		const untitled = await untitledEditors.resolve();
+		try {
+			await editors.openEditor(new UntitledTextEditorInput(untitled), { ignoreError: true }, target && { groupId: target.id });
+		} catch (error) {
+			untitledEditors.discardIfUnattached(untitled);
+			if (!isCancellationError(error)) throw error;
+		}
 	}
 });
 

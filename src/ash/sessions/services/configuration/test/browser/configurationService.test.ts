@@ -26,7 +26,7 @@ import type { PolicyValue } from '../../../../../base/common/policy.js';
 import { PolicyValueSource, toSerializablePolicyDefinition, type IPolicyService, type PolicyDefinition } from '../../../../../platform/policy/common/policy.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { BrowserWorkingCopyService } from '../../../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
-import type { IWorkingCopy } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../../workbench/services/workingCopy/common/workingCopy.js';
 
 const ConfigurationService = testConfigurationService(SessionsConfigurationService);
 
@@ -362,7 +362,7 @@ test('Settings writes protect dirty working copies and explicit save retains unr
 	let dirty = true;
 	const edited = '{ "folders": [], "settings": { "editor.layer": "edited" }, "editorUnrelated": true }';
 	const copy: IWorkingCopy = {
-		resource: host.workspaceFile, backupKind: 'text', get isDirty() { return dirty; }, hasExternalChange: false,
+		resource: host.workspaceFile, typeId: 'textFile', backupKind: 'text', get isDirty() { return dirty; }, hasExternalChange: false,
 		onDidChangeDirty: Event.None, onDidChangeExternalChange: Event.None, onDidChangeContent: Event.None,
 		backup: () => edited, restoreBackup: () => { }, dispose: () => { }, [Symbol.dispose]: () => { },
 		save: async () => { await host.write(host.workspaceFile, edited); dirty = false; },

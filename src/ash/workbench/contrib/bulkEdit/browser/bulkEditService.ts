@@ -1,4 +1,6 @@
-import { BulkTextEdits } from './bulkTextEdits.js';
+import { TEXT_FILE_WORKING_COPY_TYPE_ID } from '../../../services/workingCopy/common/workingCopy.js';
+import { IWorkingCopyFileService, type WorkingCopyFileOperationRunner } from '../../../services/workingCopy/common/workingCopyFileService.js';
+import { BulkTextEdits, type BulkTextEditModel } from './bulkTextEdits.js';
 import { BulkFileEdits, sameFileBytes } from './bulkFileEdits.js';
 import { type URI } from '../../../../base/common/uri.js';
 import { normalizeTextLineEndings } from '../../../../editor/common/core/textChange.js';
@@ -46,11 +48,10 @@ interface WorkspaceEditResult {
 	readonly states: readonly AppliedResourceState[];
 }
 
-interface AcquiredModel {
-	readonly reference: TextModelReference;
-	readonly wasOpen: boolean;
-	version: number;
-	undoRedoSnapshot?: TextModelUndoRedoSnapshot;
+interface OpenDocument {
+	readonly origin: URI;
+	destination: URI;
+	model?: BulkTextEditModel;
 }
 
 interface VirtualFile {
@@ -59,14 +60,15 @@ interface VirtualFile {
 	revision?: string;
 	bytes?: Uint8Array;
 	synthetic: boolean;
-	document?: AcquiredModel;
+	document?: BulkTextEditModel;
 	serializedText?: string;
 }
 
 interface PreparedTextEdit {
 	readonly kind: 'textDocument';
 	readonly entry: LanguageTextDocumentEdit;
-	readonly model: AcquiredModel;
+	readonly model: BulkTextEditModel;
+	readonly open?: OpenDocument;
 	readonly before: string;
 	readonly after: string;
 }
@@ -77,12 +79,14 @@ interface PreparedResourceEdit {
 	readonly applies: boolean;
 	readonly sourceBefore?: string;
 	readonly sourceRevision?: string;
+	readonly sourceBytes?: Uint8Array;
 	readonly targetBefore?: string;
+	readonly targetBytes?: Uint8Array;
 	readonly binaryCreate?: { readonly contents: Uint8Array; readonly before?: Uint8Array; };
 }
 
 type PreparedEdit = PreparedTextEdit | PreparedResourceEdit;
-type UndoOperation = () => Promise<void>;
+type UndoOperation = (execute?: WorkingCopyFileOperationRunner) => Promise<void>;
 interface AppliedResourceState {
 	readonly resource: URI;
 	readonly expected: VirtualFile;
@@ -105,6 +109,7 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		@IFileService private readonly files: IFileService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IDialogService private readonly dialogs: IDialogService,
+		@IWorkingCopyFileService private readonly workingCopyFiles: IWorkingCopyFileService,
 	) {
 		super();
 		this._register(toDisposable(() => {
@@ -197,7 +202,7 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 			const latest = new Map<string, AppliedResourceState>();
 			for (const application of group.edits) {
 				for (const state of application.states) {
-					latest.set(state.resource.toString(), state);
+					latest.set(`${state.textModel ? 'text' : 'file'}:${state.resource.toString()}`, state);
 				}
 			}
 			await this.verifyAppliedState([...latest.values()]);
@@ -253,13 +258,17 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		const progress = options.progress;
 		const edit = normalizeLanguageWorkspaceEdit(value);
 		const states = new Map<string, VirtualFile>();
-		const acquired = new Map<string, AcquiredModel>();
+		const acquired = new Map<string, BulkTextEditModel>();
+		const openDocuments = new Map<string, OpenDocument | undefined>();
+		const openStates = new Map<string, VirtualFile>();
+		const editedOpenDocuments = new Set<OpenDocument>();
+		const changedFiles = new Set<string>();
 		const prepared: PreparedEdit[] = [];
 		const touched = new Map<string, { readonly resource: URI; readonly kind: PreparedEdit['kind']; }>();
 		try {
 			for (const [index, entry] of edit.entries.entries()) {
 				throwIfCancelled(signal, 'Workspace edit was cancelled');
-				prepared.push(await this.preflight(entry, states, acquired, signal, binaryCreates.get(index)?.buffer));
+				prepared.push(await this.preflight(entry, states, acquired, openDocuments, openStates, signal, binaryCreates.get(index)?.buffer));
 			}
 			const operations = prepared.filter(operation => operation.kind === 'textDocument' ? operation.before !== operation.after : operation.applies);
 			if (operations.length && options.validateBeforeCommit) {
@@ -270,31 +279,41 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 			}
 			const undo: UndoOperation[] = [];
 			progress?.report({ total: operations.length, increment: 0 });
-			try {
-				for (const operation of operations) {
-					throwIfCancelled(signal, 'Workspace edit was cancelled');
-					let resources: readonly URI[];
-					if (operation.kind === 'textDocument') {
-						const skipSave = options.skipSaveForResources?.some(resource => resource.toString() === operation.entry.resource.toString()) === true;
-						resources = await new BulkTextEdits(operation, this.models, undo, this.retainedFailedSaves, signal, options.reason, skipSave).apply();
-					} else {
-						resources = await new BulkFileEdits(operation, this.files, undo).apply();
+			const { completionErrors } = await this.workingCopyFiles.runFileOperations(async execute => {
+				try {
+					for (const operation of operations) {
+						throwIfCancelled(signal, 'Workspace edit was cancelled');
+						let resources: readonly URI[];
+						if (operation.kind === 'textDocument') {
+							const skipSave = options.skipSaveForResources?.some(resource => resource.toString() === operation.entry.resource.toString()) === true;
+							resources = await new BulkTextEdits(operation, this.models, undo, this.retainedFailedSaves, signal, options.reason, skipSave).apply();
+							if (operation.open && resources.length) editedOpenDocuments.add(operation.open);
+						} else {
+							resources = await new BulkFileEdits(operation, this.files, undo, (event, write) => execute(event, async () => {
+								throwIfCancelled(signal, 'Workspace edit was cancelled');
+								return write();
+							}), operation.entry.kind === 'rename' ? this.workingCopies.get(operation.entry.source) : []).apply();
+							for (const resource of resources) changedFiles.add(resource.toString());
+						}
+						for (const resource of resources) {
+							touched.set(resource.toString(), { resource, kind: operation.kind });
+						}
+						// Writes may commit despite cancellation; rollback must use their settled revision.
+						throwIfCancelled(signal, 'Workspace edit was cancelled');
+						progress?.report({ increment: 1 });
 					}
-					for (const resource of resources) {
-						touched.set(resource.toString(), { resource, kind: operation.kind });
-					}
-					// Writes may commit despite cancellation; rollback must use their settled revision.
-					throwIfCancelled(signal, 'Workspace edit was cancelled');
-					progress?.report({ increment: 1 });
+				} catch (error) {
+					const rollbackErrors = await rollback(undo);
+					if (rollbackErrors.length > 0) throw new AggregateError([error, ...rollbackErrors], 'Workspace edit failed and could not be fully rolled back');
+					throw error;
 				}
-			} catch (error) {
-				const rollbackErrors = await rollback(undo);
-				if (rollbackErrors.length > 0) throw new AggregateError([error, ...rollbackErrors], 'Workspace edit failed and could not be fully rolled back');
-				throw error;
-			}
+			});
+			if (completionErrors.length) await this.reportFileOperationParticipantErrors(completionErrors);
 			if (options.respectAutoSaveConfig && this.configuration.getValue<boolean>(autoSaveSetting) === true && touched.size > 1) {
 				try {
-					for (const { resource } of touched.values()) {
+					for (const { resource, kind } of touched.values()) {
+						// Moving or deleting a resource must never publish an existing editor draft.
+						if (kind !== 'textDocument' || changedFiles.has(resource.toString())) continue;
 						if (options.skipSaveForResources?.some(skipped => skipped.toString() === resource.toString())) continue;
 						for (const copy of this.workingCopies.get(resource)) {
 							if (copy.isDirty) {
@@ -308,8 +327,9 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 					await this.dialogs.error(localize('bulkEdit.autoSaveFailed', 'The changes were applied, but automatic saving failed: {0}', getErrorMessage(error)));
 				}
 			}
-			const finalStates = [...touched.values()].map(({ resource, kind }) => {
-				const textModel = kind === 'textDocument';
+			const openMutationKeys = new Set(operations.flatMap(operation => operation.kind === 'textDocument' && operation.open ? [operation.entry.resource.toString()] : []));
+			const finalStates: AppliedResourceState[] = [...touched.values()].filter(({ resource }) => !openMutationKeys.has(resource.toString()) || changedFiles.has(resource.toString())).map(({ resource, kind }) => {
+				const textModel = kind === 'textDocument' && !openMutationKeys.has(resource.toString());
 				return {
 					resource,
 					expected: { ...states.get(resource.toString())! },
@@ -320,14 +340,18 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 					} : {}),
 				};
 			});
+			for (const document of editedOpenDocuments) {
+				finalStates.push(await this.resolveAppliedOpenDocument(document, openStates.get(document.origin.toString())!));
+			}
 			let reverted = false;
 			return Object.freeze({
-				resources: Object.freeze(finalStates.map(state => state.resource)),
+				resources: Object.freeze([...touched.values()].map(({ resource }) => resource)),
 				states: finalStates,
 				undo: async (): Promise<void> => {
 					if (reverted) throw new Error('Workspace edit was already reverted');
 					await this.verifyAppliedState(finalStates);
-					const errors = await rollback(undo);
+					const { result: errors, completionErrors } = await this.workingCopyFiles.runFileOperations(execute => rollback(undo, execute));
+					if (completionErrors.length) await this.reportFileOperationParticipantErrors(completionErrors);
 					if (errors.length > 0) throw new AggregateError(errors, `Workspace edit could not be fully reverted: ${errors.map(String).join('; ')}`);
 					reverted = true;
 				},
@@ -338,6 +362,34 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 				model.reference.dispose();
 			}
 		}
+	}
+
+	private async reportFileOperationParticipantErrors(errors: readonly unknown[]): Promise<void> {
+		// Participant completion runs after commit. Keep the inverse available even if reporting fails.
+		try { await this.dialogs.error(errors.map(getErrorMessage).join('\n')); }
+		catch (error) { console.error(error); }
+	}
+
+	private async resolveAppliedOpenDocument(document: OpenDocument, expected: VirtualFile): Promise<AppliedResourceState> {
+		const model = document.model!;
+		const resource = document.destination;
+		// Bind the inverse only to the replacement that received the draft. A failed handoff leaves the original live.
+		if (document.origin.toString() !== resource.toString()
+			&& !this.workingCopies.get({ resource: document.origin, typeId: TEXT_FILE_WORKING_COPY_TYPE_ID })
+			&& this.workingCopies.get({ resource, typeId: TEXT_FILE_WORKING_COPY_TYPE_ID })?.backup() === expected.text) {
+			try {
+				using target = await this.models.acquire({ resource }, new AbortController().signal);
+				const version = target.model.getAlternativeVersionId();
+				if (target.model.getText() === expected.text) {
+					model.relocated = { resource, model: new WeakRef(target.model), version };
+					return { resource, expected: { ...expected }, textModel: true, alternativeVersionId: version };
+				}
+			} catch (error) {
+				// The editor can close during acquisition. Keep the disk inverse available.
+				console.error(error);
+			}
+		}
+		return { resource: document.origin, expected: { ...expected }, textModel: true, alternativeVersionId: model.reference.model.getAlternativeVersionId(), undoRedoSnapshot: model.undoRedoSnapshot };
 	}
 
 	private async verifyAppliedState(resources: readonly AppliedResourceState[]): Promise<void> {
@@ -369,12 +421,17 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		}
 	}
 
-	private async preflight(entry: LanguageWorkspaceEditEntry, states: Map<string, VirtualFile>, acquired: Map<string, AcquiredModel>, signal: AbortSignal, bytes?: Uint8Array): Promise<PreparedEdit> {
+	private async preflight(entry: LanguageWorkspaceEditEntry, states: Map<string, VirtualFile>, acquired: Map<string, BulkTextEditModel>, openDocuments: Map<string, OpenDocument | undefined>, openStates: Map<string, VirtualFile>, signal: AbortSignal, bytes?: Uint8Array): Promise<PreparedEdit> {
 		switch (entry.kind) {
 			case 'textDocument': {
-				const state = await this.textState(entry.resource, states, acquired, signal);
+				const disk = states.get(entry.resource.toString());
+				if (disk?.exists === false) throw new Error(`Workspace edit target '${entry.resource.toString()}' does not exist`);
+				const open = this.openDocument(entry.resource, openDocuments);
+				const origin = open?.origin ?? entry.resource;
+				const state = await this.textState(origin, open ? openStates : states, acquired, signal);
 				if (!state.exists || state.text === undefined) throw new Error(`Workspace edit target '${entry.resource.toString()}' does not exist`);
-				const model = acquired.get(entry.resource.toString())!;
+				const model = acquired.get(origin.toString())!;
+				if (open) open.model = model;
 				if (entry.version !== undefined && model.reference.model.version !== entry.version) throw new WorkspaceEditConflictError(`Workspace edit for '${entry.resource.toString()}' is stale`);
 				if (entry.expectedText !== undefined && normalizeTextLineEndings(entry.expectedText) !== normalizeTextLineEndings(state.text)) throw new WorkspaceEditConflictError(`Workspace edit content for '${entry.resource.toString()}' is stale`);
 				using snapshot = new TextModel(state.text);
@@ -385,7 +442,7 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 				const before = state.text;
 				const after = snapshot.getText();
 				state.text = after;
-				return { kind: 'textDocument', entry, model, before, after };
+				return { kind: 'textDocument', entry, model, open, before, after };
 			}
 			case 'create': {
 				this.requireClosed(entry.resource, 'create');
@@ -413,33 +470,50 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 				return { kind: entry.kind, entry, applies, targetBefore };
 			}
 			case 'rename': {
-				this.requireClosed(entry.source, 'rename');
-				this.requireClosed(entry.target, 'rename');
 				const source = await this.fileState(entry.source, states);
 				const target = await this.fileState(entry.target, states);
-				if (!source.exists || source.text === undefined) throw new Error(`Workspace rename source '${entry.source.toString()}' does not exist or is not a UTF-8 file`);
+				if (!source.exists || (source.text === undefined && source.bytes === undefined)) throw new Error(`Workspace rename source '${entry.source.toString()}' is not an existing regular file`);
 				if (target.exists && entry.existing === 'error') throw new Error(`Workspace rename target '${entry.target.toString()}' already exists`);
 				const applies = !target.exists || entry.existing === 'overwrite';
+				if (applies && target.exists && target.text === undefined && target.bytes === undefined) throw new Error('Workspace rename target is not a regular file: ' + entry.target.toString());
 				const targetBefore = target.exists ? target.text : undefined;
 				if (applies) {
 					states.set(entry.source.toString(), { exists: false, text: undefined, synthetic: true });
-					states.set(entry.target.toString(), { exists: true, text: source.text, synthetic: true });
+					states.set(entry.target.toString(), { exists: true, text: source.text, bytes: source.bytes, synthetic: true });
+					const open = this.openDocument(entry.source, openDocuments);
+					openDocuments.set(entry.source.toString(), undefined);
+					if (open) open.destination = entry.target;
+					// The former destination model no longer represents the document at this path.
+					openDocuments.set(entry.target.toString(), open);
 				}
-				return { kind: entry.kind, entry, applies, sourceBefore: source.text, targetBefore };
+				return { kind: entry.kind, entry, applies, sourceBefore: source.text, sourceBytes: source.bytes, targetBefore, targetBytes: target.bytes };
 			}
 			case 'delete': {
-				this.requireClosed(entry.resource, 'delete');
 				const source = await this.fileState(entry.resource, states);
 				if (!source.exists && entry.missing === 'error') throw new Error(`Workspace delete target '${entry.resource.toString()}' does not exist`);
 				const applies = source.exists;
-				if (applies && source.text === undefined) throw new Error(`Workspace delete target '${entry.resource.toString()}' is not a UTF-8 file`);
-				if (applies) states.set(entry.resource.toString(), { exists: false, text: undefined, synthetic: true });
-				return { kind: entry.kind, entry, applies, sourceBefore: source.text, sourceRevision: source.revision };
+				if (applies && source.text === undefined && source.bytes === undefined) throw new Error(`Workspace delete target '${entry.resource.toString()}' is not a regular file`);
+				if (applies) {
+					states.set(entry.resource.toString(), { exists: false, text: undefined, synthetic: true });
+					const open = this.openDocument(entry.resource, openDocuments);
+					if (open) open.destination = open.origin;
+					openDocuments.set(entry.resource.toString(), undefined);
+				}
+				return { kind: entry.kind, entry, applies, sourceBefore: source.text, sourceBytes: source.bytes, sourceRevision: source.revision };
 			}
 		}
 	}
 
-	private async textState(resource: URI, states: Map<string, VirtualFile>, acquired: Map<string, AcquiredModel>, signal: AbortSignal): Promise<VirtualFile> {
+	private openDocument(resource: URI, documents: Map<string, OpenDocument | undefined>): OpenDocument | undefined {
+		const key = resource.toString();
+		if (!documents.has(key)) {
+			const copy = this.workingCopies.get({ resource, typeId: TEXT_FILE_WORKING_COPY_TYPE_ID });
+			documents.set(key, copy ? { origin: copy.resource, destination: resource } : undefined);
+		}
+		return documents.get(key);
+	}
+
+	private async textState(resource: URI, states: Map<string, VirtualFile>, acquired: Map<string, BulkTextEditModel>, signal: AbortSignal): Promise<VirtualFile> {
 		const key = resource.toString();
 		const existing = states.get(key);
 		if (existing && (!existing.exists || existing.bytes)) return existing;
@@ -484,8 +558,11 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		try {
 			const stat = await this.files.stat(resource);
 			if (stat.kind !== FileKind.File) return { exists: true, text: undefined, synthetic: false };
-			const content = await this.files.readFile(resource);
-			const state = { exists: true, text: content.content, revision: content.revision, synthetic: false };
+			const content = await this.files.readFileBytes(resource);
+			let text: string | undefined;
+			try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content.bytes); }
+			catch { /* Binary contents still support move, delete, and exact file restoration. */ }
+			const state = { exists: true, text, ...(text === undefined ? { bytes: content.bytes } : {}), revision: content.revision, synthetic: false };
 			states.set(key, state);
 			return state;
 		} catch (error) {
@@ -553,10 +630,10 @@ function existing(options: ResourceFileEdit['options']): 'error' | 'overwrite' |
 	return options.ignoreIfExists ? 'ignore' : options.overwrite ? 'overwrite' : 'error';
 }
 
-async function rollback(operations: readonly UndoOperation[]): Promise<unknown[]> {
+async function rollback(operations: readonly UndoOperation[], execute?: WorkingCopyFileOperationRunner): Promise<unknown[]> {
 	const errors: unknown[] = [];
 	for (let index = operations.length - 1; index >= 0; index--) {
-		try { await operations[index]!(); } catch (error) { errors.push(error); }
+		try { await operations[index]!(execute); } catch (error) { errors.push(error); }
 	}
 	return errors;
 }

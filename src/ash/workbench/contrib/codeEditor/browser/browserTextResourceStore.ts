@@ -6,9 +6,11 @@ import { TextFileSaveConflictError } from '../../../services/textfile/common/tex
 /** Adapts the Workbench text-file service to the editor resource contract. */
 export class BrowserTextResourceStore implements ITextResourceStore {
 	readonly onDidChange: Event<TextResourceChangeEvent>;
+	readonly isPresent: ITextResourceStore['isPresent'];
 
 	constructor(private readonly textFiles: ITextFileService) {
 		validateTextFileService(textFiles);
+		this.isPresent = textFiles.isPresent?.bind(textFiles);
 		this.onDidChange = listener => textFiles.onDidChangeFiles(event => listener({ resources: event.resources }));
 	}
 

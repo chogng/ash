@@ -1,6 +1,6 @@
 import type { URI } from '../../../../../base/common/uri.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { associatedEditorId, type EditorAssociations } from '../../../../browser/parts/editor/editorConfiguration.js';
+import { associatedEditorId, type EditorAssociations } from '../../../../services/editor/common/editorConfiguration.js';
 import { ChatConfiguration } from '../../common/constants.js';
 
 /** Returns the preferred editor for a Chat file link, leaving unmatched files to Workbench. */

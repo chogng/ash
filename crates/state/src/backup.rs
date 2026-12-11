@@ -16,10 +16,13 @@ use std::time::UNIX_EPOCH;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "backups",
-    &[Migration::sql(
-        1,
-        include_str!("../migrations/backups/0001_backups.sql"),
-    )],
+    &[
+        Migration::sql(1, include_str!("../migrations/backups/0001_backups.sql")),
+        Migration::sql(
+            2,
+            include_str!("../migrations/backups/0002_backup_types.sql"),
+        ),
+    ],
 );
 
 /// Reopening information independent of a product's windows or editor objects.
@@ -36,6 +39,7 @@ pub struct BackupWorkspace {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BackupContent {
     pub resource: String,
+    pub type_id: Option<String>,
     pub format: String,
     pub content: String,
 }
@@ -51,6 +55,7 @@ pub struct BackupRecord {
 pub struct BackupPage {
     pub backups: Vec<BackupRecord>,
     pub next_resource: Option<String>,
+    pub next_type_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -112,7 +117,7 @@ impl SqliteBackupStore {
     ) -> Result<Vec<BackupRecord>, BackupError> {
         // Legacy callers cannot follow pages. Fail explicitly rather than truncating recovery
         // or producing a response that cannot fit after JSON escaping.
-        let page = self.list_page(client_id, workspace_id, None, 50 * 1024 * 1024)?;
+        let page = self.list_page(client_id, workspace_id, None, None, 50 * 1024 * 1024)?;
         if page.next_resource.is_some() {
             return Err(BackupError::Storage(
                 "backup list requires pagination".into(),
@@ -132,12 +137,27 @@ impl SqliteBackupStore {
         client_id: &str,
         workspace_id: &str,
         resource: &str,
+        type_id: Option<&str>,
     ) -> Result<Option<BackupRecord>, BackupError> {
         validate_id(client_id)?;
         validate_id(workspace_id)?;
         validate_id(resource)?;
         let connection = self.connection.lock().map_err(storage_error)?;
-        lookup_record(&connection, client_id, workspace_id, resource)
+        if let Some(type_id) = type_id {
+            return lookup_record(
+                &connection,
+                client_id,
+                workspace_id,
+                resource,
+                typed_key(Some(type_id).filter(|value| !value.is_empty()))?,
+            );
+        }
+        connection.query_row(
+            "SELECT resource, format, content, revision, updated_at, type_id FROM backup_contents
+             WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3
+             ORDER BY updated_at DESC, type_id LIMIT 1",
+            params![client_id, workspace_id, resource], read_record
+        ).optional().map_err(storage_error)
     }
 
     pub fn list_page(
@@ -145,6 +165,7 @@ impl SqliteBackupStore {
         client_id: &str,
         workspace_id: &str,
         after_resource: Option<&str>,
+        after_type_id: Option<&str>,
         maximum_bytes: usize,
     ) -> Result<BackupPage, BackupError> {
         validate_id(client_id)?;
@@ -152,20 +173,27 @@ impl SqliteBackupStore {
         if let Some(resource) = after_resource {
             validate_id(resource)?;
         }
+        if let Some(type_id) = after_type_id {
+            if after_resource.is_none() {
+                return Err(BackupError::Invalid);
+            }
+            typed_key(Some(type_id).filter(|value| !value.is_empty()))?;
+        }
         if maximum_bytes < 8 * 1024 * 1024 || maximum_bytes > 50 * 1024 * 1024 {
             return Err(BackupError::Invalid);
         }
         let connection = self.connection.lock().map_err(storage_error)?;
         let mut statement = connection
             .prepare(
-                "SELECT resource, format, content, revision, updated_at FROM backup_contents
-            WHERE client_id = ?1 AND workspace_id = ?2 AND (?3 IS NULL OR resource > ?3)
-            ORDER BY resource",
+                "SELECT resource, format, content, revision, updated_at, type_id FROM backup_contents
+            WHERE client_id = ?1 AND workspace_id = ?2
+            AND (?3 IS NULL OR resource > ?3 OR (resource = ?3 AND ?4 IS NOT NULL AND type_id > ?4))
+            ORDER BY resource, type_id",
             )
             .map_err(storage_error)?;
         let rows = statement
             .query_map(
-                params![client_id, workspace_id, after_resource],
+                params![client_id, workspace_id, after_resource, after_type_id],
                 read_record,
             )
             .map_err(storage_error)?;
@@ -175,6 +203,7 @@ impl SqliteBackupStore {
             let record = row.map_err(storage_error)?;
             let size = record.content.content.len()
                 + record.content.resource.len()
+                + record.content.type_id.as_ref().map_or(0, String::len)
                 + record.content.format.len()
                 + record.revision.len()
                 + 128;
@@ -183,6 +212,9 @@ impl SqliteBackupStore {
                     next_resource: backups
                         .last()
                         .map(|record: &BackupRecord| record.content.resource.clone()),
+                    next_type_id: backups
+                        .last()
+                        .map(|record| record.content.type_id.clone().unwrap_or_default()),
                     backups,
                 });
             }
@@ -192,6 +224,7 @@ impl SqliteBackupStore {
         Ok(BackupPage {
             backups,
             next_resource: None,
+            next_type_id: None,
         })
     }
 
@@ -207,6 +240,7 @@ impl SqliteBackupStore {
         validate_id(&workspace.id)?;
         validate_id(&content.resource)?;
         validate_id(&content.format)?;
+        let type_id = typed_key(content.type_id.as_deref())?;
         for value in workspace
             .folders
             .iter()
@@ -222,7 +256,13 @@ impl SqliteBackupStore {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
-        let current = lookup_record(&transaction, client_id, &workspace.id, &content.resource)?;
+        let current = lookup_record(
+            &transaction,
+            client_id,
+            &workspace.id,
+            &content.resource,
+            type_id,
+        )?;
         // A lost write response can be reconciled without overwriting different recovery content.
         if let Some(current) = &current
             && current.content == *content
@@ -254,10 +294,10 @@ impl SqliteBackupStore {
             )
             .map_err(storage_error)?;
         transaction.execute(
-            "INSERT INTO backup_contents VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            ON CONFLICT(client_id, workspace_id, resource) DO UPDATE SET
+            "INSERT INTO backup_contents VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            ON CONFLICT(client_id, workspace_id, resource, type_id) DO UPDATE SET
             format = excluded.format, content = excluded.content, revision = excluded.revision, updated_at = excluded.updated_at",
-            params![client_id, workspace.id, content.resource, content.format, content.content, revision, updated_at],
+            params![client_id, workspace.id, content.resource, type_id, content.format, content.content, revision, updated_at],
         ).map_err(storage_error)?;
         transaction.commit().map_err(storage_error)?;
         Ok(BackupRecord {
@@ -275,8 +315,8 @@ impl SqliteBackupStore {
         client_id: &str,
         source_workspace_id: &str,
         workspace: &BackupWorkspace,
-        expected: &[(String, String)],
-    ) -> Result<Vec<(String, String)>, BackupError> {
+        expected: &[(String, Option<String>, String)],
+    ) -> Result<Vec<(String, Option<String>, String)>, BackupError> {
         validate_id(client_id)?;
         validate_id(source_workspace_id)?;
         validate_id(&workspace.id)?;
@@ -292,10 +332,10 @@ impl SqliteBackupStore {
             validate_id(value)?;
         }
         let mut resources = std::collections::BTreeSet::new();
-        for (resource, revision) in expected {
+        for (resource, type_id, revision) in expected {
             validate_id(resource)?;
             validate_id(revision)?;
-            if !resources.insert(resource) {
+            if !resources.insert((resource, typed_key(type_id.as_deref())?)) {
                 return Err(BackupError::Invalid);
             }
         }
@@ -311,17 +351,18 @@ impl SqliteBackupStore {
             ).map_err(storage_error)?;
         }
         let mut moved = Vec::with_capacity(expected.len());
-        for (resource, revision) in expected {
+        for (resource, type_id, revision) in expected {
+            let key = type_id.as_deref().unwrap_or_default();
             let source = transaction.query_row(
-                "SELECT resource, format, content, revision, updated_at FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3",
-                params![client_id, source_workspace_id, resource], read_record,
+                "SELECT resource, format, content, revision, updated_at, type_id FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3 AND type_id = ?4",
+                params![client_id, source_workspace_id, resource, key], read_record,
             ).optional().map_err(storage_error)?.ok_or(BackupError::Conflict)?;
             if &source.revision != revision {
                 return Err(BackupError::Conflict);
             }
             let target = transaction.query_row(
-                "SELECT resource, format, content, revision, updated_at FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3",
-                params![client_id, workspace.id, resource], read_record,
+                "SELECT resource, format, content, revision, updated_at, type_id FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3 AND type_id = ?4",
+                params![client_id, workspace.id, resource, key], read_record,
             ).optional().map_err(storage_error)?;
             let target_revision = if let Some(target) = target {
                 if target.content != source.content {
@@ -331,11 +372,12 @@ impl SqliteBackupStore {
             } else {
                 transaction
                     .execute(
-                        "INSERT INTO backup_contents VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        "INSERT INTO backup_contents VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                         params![
                             client_id,
                             workspace.id,
                             source.content.resource,
+                            key,
                             source.content.format,
                             source.content.content,
                             source.revision,
@@ -346,10 +388,10 @@ impl SqliteBackupStore {
                 source.revision
             };
             transaction.execute(
-                "DELETE FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3",
-                params![client_id, source_workspace_id, resource],
+                "DELETE FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3 AND type_id = ?4",
+                params![client_id, source_workspace_id, resource, key],
             ).map_err(storage_error)?;
-            moved.push((resource.clone(), target_revision));
+            moved.push((resource.clone(), type_id.clone(), target_revision));
         }
         transaction.execute(
             "DELETE FROM backup_workspaces WHERE client_id = ?1 AND workspace_id = ?2 AND NOT EXISTS (SELECT 1 FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2)",
@@ -365,19 +407,21 @@ impl SqliteBackupStore {
         client_id: &str,
         workspace_id: &str,
         resource: &str,
+        type_id: Option<&str>,
         expected_revision: &str,
     ) -> Result<(), BackupError> {
         validate_id(client_id)?;
         validate_id(workspace_id)?;
         validate_id(resource)?;
         validate_id(expected_revision)?;
+        let type_id = typed_key(type_id)?;
         let mut connection = self.connection.lock().map_err(storage_error)?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
         let current: Option<String> = transaction.query_row(
-            "SELECT revision FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3",
-            params![client_id, workspace_id, resource], |row| row.get(0),
+            "SELECT revision FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3 AND type_id = ?4",
+            params![client_id, workspace_id, resource, type_id], |row| row.get(0),
         ).optional().map_err(storage_error)?;
         if let Some(current) = current
             && current != expected_revision
@@ -385,8 +429,8 @@ impl SqliteBackupStore {
             return Err(BackupError::Conflict);
         }
         transaction.execute(
-            "DELETE FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3",
-            params![client_id, workspace_id, resource],
+            "DELETE FROM backup_contents WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3 AND type_id = ?4",
+            params![client_id, workspace_id, resource, type_id],
         ).map_err(storage_error)?;
         transaction.execute(
             "DELETE FROM backup_workspaces WHERE client_id = ?1 AND workspace_id = ?2
@@ -404,17 +448,25 @@ fn validate_id(value: &str) -> Result<(), BackupError> {
     Ok(())
 }
 
+fn typed_key(type_id: Option<&str>) -> Result<&str, BackupError> {
+    if let Some(type_id) = type_id {
+        validate_id(type_id)?;
+    }
+    Ok(type_id.unwrap_or_default())
+}
+
 fn lookup_record(
     connection: &Connection,
     client_id: &str,
     workspace_id: &str,
     resource: &str,
+    type_id: &str,
 ) -> Result<Option<BackupRecord>, BackupError> {
     connection
         .query_row(
-            "SELECT resource, format, content, revision, updated_at FROM backup_contents
-            WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3",
-            params![client_id, workspace_id, resource],
+            "SELECT resource, format, content, revision, updated_at, type_id FROM backup_contents
+            WHERE client_id = ?1 AND workspace_id = ?2 AND resource = ?3 AND type_id = ?4",
+            params![client_id, workspace_id, resource, type_id],
             read_record,
         )
         .optional()
@@ -422,8 +474,10 @@ fn lookup_record(
 }
 
 fn read_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<BackupRecord> {
+    let type_id: String = row.get(5)?;
     Ok(BackupRecord {
         content: BackupContent {
+            type_id: (!type_id.is_empty()).then_some(type_id),
             resource: row.get(0)?,
             format: row.get(1)?,
             content: row.get(2)?,

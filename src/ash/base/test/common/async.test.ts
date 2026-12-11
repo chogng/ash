@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { getEventListeners } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import { createCancelablePromise, DeferredPromise, Delayer, disposableTimeout, first, promiseWithResolvers, raceCancellation, raceCancellationError, RunOnceScheduler, TaskQueue, TimeoutTimer, timeout } from '../../common/async.js';
+import { createCancelablePromise, DeferredPromise, Delayer, disposableTimeout, first, promiseWithResolvers, raceCancellation, raceCancellationError, RunOnceScheduler, SequencerByKey, TaskQueue, TimeoutTimer, timeout } from '../../common/async.js';
 import { isCancellationError } from '../../common/errors.js';
 import { CancellationToken, CancellationTokenSource } from '../../common/cancellation.js';
 import { Emitter } from '../../common/event.js';
@@ -510,6 +510,23 @@ test('Delayer coalesces triggers and TaskQueue serializes work', async () => {
 	});
 	assert.deepEqual(await Promise.all([firstTask, secondTask]), [1, 2]);
 	assert.deepEqual(order, ['first:start', 'first:end', 'second']);
+});
+
+test('SequencerByKey orders matching keys, releases failed tails and runs independent keys', async () => {
+	const queue = new SequencerByKey<string>();
+	const gate = new DeferredPromise<void>();
+	const failure = new Error('first write failed');
+	const first = queue.queue('draft', async () => { await gate.p; throw failure; });
+	const observedFailure = assert.rejects(first, error => error === failure);
+	const second = queue.queue('draft', async () => 'recovered');
+	assert.equal(queue.getPending('draft'), second);
+	assert.equal(await queue.queue('other', async () => 'independent'), 'independent');
+	assert.deepEqual(queue.getAllPending(), [second]);
+	await gate.complete(undefined);
+	await observedFailure;
+	assert.equal(await second, 'recovered');
+	assert.equal(queue.getPending('draft'), undefined);
+	assert.deepEqual(queue.getAllPending(), []);
 });
 
 test('TaskQueue clears pending work with cancellation or undefined', async () => {

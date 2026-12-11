@@ -60,7 +60,7 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
-import { parseEditorAssociations, type EditorAssociations } from '../../../browser/parts/editor/editorConfiguration.js';
+import { parseEditorAssociations, type EditorAssociations } from '../../../services/editor/common/editorConfiguration.js';
 import { registerEditorPane } from '../../../browser/editor.js';
 import type { ChatDebugEditor } from './chatDebug/chatDebugEditor.js';
 import { chatDebugEditorId } from './chatDebug/chatDebugEditorInput.js';

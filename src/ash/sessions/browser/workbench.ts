@@ -1,3 +1,4 @@
+import '../../workbench/services/editor/browser/editorResolverService.js';
 import { IsNewChatSessionContext } from '../../workbench/contrib/sessions/common/contextkeys.js';
 import { IArtifactAutoSaveService } from '../services/artifactAutoSave/common/artifactAutoSaveService.js';
 import { IBackupService } from '../../platform/backup/common/backup.js';
@@ -68,7 +69,7 @@ import { BaseSecretStorageService, ISecretStorageService, ISecretStorageStatusSe
 import { ICallService } from '../../platform/call/common/callService.js';
 import { IAgentVoiceService, IAgentConnection } from '../../platform/agentHost/common/agentService.js';
 import { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } from '../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-import { ILanguageFeatureDebounceService, LanguageFeatureDebounceService } from '../../editor/common/services/languageFeatureDebounce.js';
+import '../../editor/common/services/languageFeatureDebounce.js';
 import { IInlineCompletionsService, InlineCompletionsService } from '../../editor/browser/services/inlineCompletionsService.js';
 import { IMarkerDecorationsService } from '../../editor/common/services/markerDecorations.js';
 import { MarkerDecorationsService } from '../../editor/common/services/markerDecorationsService.js';
@@ -211,7 +212,7 @@ import { LanguageFeaturesService } from '../../editor/common/services/languageFe
 import { IModelService } from '../../editor/common/services/model.js';
 import { ModelService } from '../../editor/common/services/modelService.js';
 import { ITextResourcePropertiesService } from '../../editor/common/services/textResourceConfiguration.js';
-import { TextResourcePropertiesService } from '../../workbench/services/textresourceProperties/common/textResourcePropertiesService.js';
+import '../../workbench/services/textresourceProperties/common/textResourcePropertiesService.js';
 import { NativeChatPaneFactory } from '../contrib/chat/browser/nativeChatPaneFactory.js';
 import { ISessionsConversationService } from '../services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
@@ -267,6 +268,7 @@ import { DecorationsService } from '../../workbench/services/decorations/browser
 import { ITextFileService } from '../../workbench/services/textfile/common/textfiles.js';
 import { TextFileService } from '../../workbench/services/textfile/browser/textFileService.js';
 import { IWorkingCopyService } from '../../workbench/services/workingCopy/common/workingCopyService.js';
+import '../../workbench/services/workingCopy/common/workingCopyFileService.js';
 import { BrowserWorkingCopyService } from '../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
 import { IUntitledTextEditorService, UntitledTextEditorService } from '../../workbench/services/untitled/common/untitledTextEditorService.js';
 import { TextFileEditorTracker } from '../../workbench/contrib/files/browser/editors/textFileEditorTracker.js';
@@ -696,12 +698,10 @@ export abstract class Workbench extends Disposable {
 		const languageService = this._register(new LanguageService());
 		services.registerInstance(ILanguageService, languageService);
 		services.registerInstance(ILanguageFeaturesService, this._register(new LanguageFeaturesService()));
-		services.registerSingleton(ITextResourcePropertiesService, () => services.createInstance(TextResourcePropertiesService));
 		// Shared inspectors create transient models; this window owns their registry and shutdown.
 		services.registerSingleton(IModelService, () => new ModelService(configurationService, services.get(ITextResourcePropertiesService), languageService, services.get(ILanguageFeaturesService), services.get(ILanguageConfigurationService)));
 		services.registerInstance(ICodeEditorService, this._register(new StandaloneCodeEditorService()));
 		services.registerSingleton(IInlineCompletionsService, () => services.createInstance(InlineCompletionsService));
-		services.registerSingleton(ILanguageFeatureDebounceService, () => services.createInstance(LanguageFeatureDebounceService));
 		services.registerSingleton(IMarkerDecorationsService, () => services.createInstance(MarkerDecorationsService));
 		// Window errors must terminate at the host logger. The default handler rethrows,
 		// which sends the growing error message back through WorkbenchWindow indefinitely.

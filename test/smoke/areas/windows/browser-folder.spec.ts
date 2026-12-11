@@ -119,7 +119,7 @@ test('browser reload restores its folder, dirty editor and stable directory iden
 	await editor.waitForTypeInEditor('draft survives reload');
 	await expect.poll(() => page.evaluate(async () => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open('ash-working-copy-backups', 1);
+			const request = indexedDB.open('ash-working-copy-backups');
 			request.onsuccess = () => resolve(request.result);
 			request.onerror = () => reject(request.error);
 		});

@@ -1,6 +1,7 @@
 import type { Event } from '../../../base/common/event.js';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 import type { URI } from '../../../base/common/uri.js';
+import { extUri, type IExtUri } from '../../../base/common/resources.js';
 import { throwIfCancelled, type CancellationToken } from '../../../base/common/cancellation.js';
 import type { VSBufferReadableStream } from '../../../base/common/buffer.js';
 import type { ReadableStreamEvents } from '../../../base/common/stream.js';
@@ -199,10 +200,24 @@ export interface IFileChangeEvent {
 	readonly resources: readonly URI[] | undefined;
 }
 
-/** A successful rename through the file service, including directory moves. */
-export interface IFileRenameEvent {
-	readonly source: URI;
-	readonly target: URI;
+/** Matches invalidations using the provider's path identity for this batch. */
+export class FileChangesEvent implements IFileChangeEvent {
+	readonly #identity: Pick<IExtUri, 'isEqualOrParent'>;
+
+	constructor(readonly resources: readonly URI[] | undefined, identity: Pick<IExtUri, 'isEqualOrParent'> = extUri) {
+		this.#identity = identity;
+	}
+
+	/** A reported ancestor may invalidate the resource, such as after a directory move. */
+	contains(resource: URI): boolean {
+		return this.resources?.some(changed => this.#identity.isEqualOrParent(resource, changed)) ?? true;
+	}
+
+	/** A reported descendant also affects the contents of the resource. */
+	affects(resource: URI): boolean {
+		return this.resources?.some(changed =>
+			this.#identity.isEqualOrParent(resource, changed) || this.#identity.isEqualOrParent(changed, resource)) ?? true;
+	}
 }
 
 /** Provider-owned comparison facts, separate from the resource used for storage and display. */
@@ -299,7 +314,6 @@ export function hasCopyScopeCapability(provider: IFileSystemProvider): provider 
 
 /** Routes file operations through explicitly registered resource schemes. */
 export interface IFileService {
-	readonly onDidRenameFile: Event<IFileRenameEvent>;
 	retainPathIdentity(resource: URI): IDisposable;
 	/** Uniform providers need no asynchronous preparation. */
 	resolvePathIdentity(resource: URI, signal?: AbortSignal): Promise<void> | undefined;
@@ -308,7 +322,7 @@ export interface IFileService {
 	readonly onDidChangeFileSystemProviderCapabilities: Event<IFileSystemProviderCapabilitiesChangeEvent>;
 	/** Comparison facts changed without implying a change to stored file contents. */
 	readonly onDidChangeFileSystemProviderPathIdentity: Event<IFileSystemProviderPathIdentityChangeEvent>;
-	readonly onDidChangeFiles: Event<IFileChangeEvent>;
+	readonly onDidChangeFiles: Event<FileChangesEvent>;
 	/** Releases this caller's watch; equivalent requests may share storage resources. */
 	watch(resource: URI, options?: IWatchOptions): IDisposable;
 	stat(resource: URI): Promise<IFileStat>;

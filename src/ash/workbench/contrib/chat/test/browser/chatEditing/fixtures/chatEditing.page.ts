@@ -1,3 +1,4 @@
+import { IWorkingCopyFileService, WorkingCopyFileService } from '../../../../../../services/workingCopy/common/workingCopyFileService.js';
 import { addDisposableListener } from '../../../../../../../base/browser/dom.js';
 import { setARIAContainer } from '../../../../../../../base/browser/ui/aria/aria.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../../../base/common/lifecycle.js';
@@ -97,6 +98,7 @@ services.registerInstance(ITextModelResourceService, models);
 services.registerInstance(IWorkingCopyService, resources.add(services.createInstance(BrowserWorkingCopyService)));
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 services.registerInstance(IDialogService, resources.add(new DialogService()));
+services.registerInstance(IWorkingCopyFileService, resources.add(services.createInstance(WorkingCopyFileService)));
 services.registerInstance(IBulkEditService, resources.add(services.createInstance(BulkEditService)));
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'chat-editing', flushInterval: 0 })));
 services.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error() { } });
@@ -209,7 +211,7 @@ window.ashChatEditingIntegration = {
 	dirtyFile: async () => {
 		const reference = resources.add(await models.acquire({ resource: first }, new AbortController().signal));
 		resources.add(services.get(IWorkingCopyService).register({
-			...reference, backupKind: 'text',
+			...reference, typeId: 'textFile', backupKind: 'text',
 			get isDirty() { return reference.isDirty; },
 			onDidChangeContent: Event.map(reference.model.onDidChangeContent, () => undefined),
 			backup: () => reference.model.getText(),

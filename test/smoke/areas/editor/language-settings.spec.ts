@@ -26,7 +26,7 @@ process.stdin.on('data', chunk => {
     pending = pending.subarray(end + 4 + length);
     if (message.method === 'initialize') {
       record({ initialization: message.params.initializationOptions });
-      send({ id: message.id, result: { capabilities: { textDocumentSync: 1, hoverProvider: true } } });
+      send({ id: message.id, result: { capabilities: { textDocumentSync: 1, hoverProvider: true, renameProvider: { prepareProvider: true } } } });
     } else if (message.method === 'initialized') {
       send({ id: 'settings', method: 'workspace/configuration', params: { items: [{ section: 'rust-analyzer' }] } });
     } else if (message.id === 'settings') {
@@ -40,6 +40,17 @@ process.stdin.on('data', chunk => {
     } else if (message.method === 'textDocument/hover') {
       record({ hover: message.params.textDocument.uri });
       send({ id: message.id, result: { contents: { kind: 'plaintext', value: 'Fixture Rust hover' } } });
+    } else if (message.method === 'textDocument/prepareRename') {
+      send({ id: message.id, result: { range: { start: { line: 0, character: 3 }, end: { line: 0, character: 7 } }, placeholder: 'main' } });
+    } else if (message.method === 'textDocument/rename') {
+      const oldUri = message.params.textDocument.uri;
+      record({ rename: message.params });
+      const newUri = new URL(message.params.newName + '.rs', oldUri).href;
+      const removedUri = new URL('main.ts', oldUri).href;
+      send({ id: message.id, result: { documentChanges: [
+        { kind: 'rename', oldUri, newUri },
+        { kind: 'delete', uri: removedUri },
+      ] } });
     } else if (message.method === 'shutdown') {
       record({ shutdown: process.pid });
       send({ id: message.id, result: null });
@@ -63,6 +74,45 @@ const test = base.extend<{ reportLanguageServerMessages: boolean; }>({
 		await use(`[languageServers.servers.rust-analyzer]\nmode = "enabled"\nexecutable = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(executable)}]\nenvironment = { LSP_RECORD = ${JSON.stringify(join(testWorkspace.directory, 'lsp.jsonl'))}, LSP_REPORT_MESSAGES = "${reportLanguageServerMessages ? '1' : '0'}" }\n`);
 	},
 	electronUserSettings: async ({ }, use) => { await use({ 'rust-analyzer.cargo.allTargets': true, 'rust-analyzer.check.workspace': false }); },
+});
+
+test('language workspace edits move and delete open files with unsaved drafts', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
+	const source = join(testWorkspace.directory, 'main.rs');
+	const target = join(testWorkspace.directory, 'moved.rs');
+	const baseline = await readFile(source, 'utf8');
+	await workbench.openExplorer();
+	const explorer = workbench.page.locator('.ash-explorer');
+	const group = workbench.editors.groupAt(0);
+	const editor = group.editor;
+
+	await explorer.getByRole('treeitem', { name: 'main.ts', exact: true }).dblclick();
+	await editor.waitForEditorFocus();
+	await editor.input.press('End');
+	await editor.waitForTypeInEditor(' // keep deleted draft');
+	await explorer.getByRole('treeitem', { name: 'main.rs', exact: true }).dblclick();
+	await editor.waitForEditorFocus();
+	await editor.input.press('End');
+	await editor.waitForTypeInEditor(' // keep moved draft');
+	await editor.input.press('ControlOrMeta+Home');
+	for (let index = 0; index < 4; index++) await editor.input.press('ArrowRight');
+	await workbench.page.keyboard.press('F2');
+	const rename = workbench.page.getByRole('textbox', { name: 'New symbol name', exact: true });
+	await rename.fill('moved');
+	await rename.press('ControlOrMeta+Enter');
+
+	await expect.poll(() => readFile(join(testWorkspace.directory, 'lsp.jsonl'), 'utf8')).toContain('"newName":"moved"');
+	await workbench.page.locator('.ash-bulk-edit').getByRole('button', { name: 'Apply selected', exact: true }).click();
+	const moved = group.tabs.and(workbench.page.getByRole('tab', { name: 'moved.rs, unsaved changes' }));
+	const deleted = group.tabs.and(workbench.page.getByRole('tab', { name: 'main.ts, conflict with changes on disk' }));
+	await expect(moved).toBeVisible();
+	await expect(deleted).toBeVisible();
+	await expect(group.tabs.filter({ hasText: 'main.rs' })).toHaveCount(0);
+	await editor.waitForEditorContents(text => text.includes('keep moved draft'));
+	expect(await readFile(target, 'utf8')).toBe(baseline);
+	await expect(readFile(source, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+	await expect(readFile(testWorkspace.file, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+	await deleted.click();
+	await editor.waitForEditorContents(text => text.includes('keep deleted draft'));
 });
 
 test('Rust workspace settings reach initialize and configuration, reload on edit, and server messages remain accessible', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace }) => {

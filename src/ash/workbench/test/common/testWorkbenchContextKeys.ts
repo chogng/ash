@@ -1,3 +1,4 @@
+import type { IWorkingCopyIdentifier } from '../../services/workingCopy/common/workingCopy.js';
 import { Event } from '../../../base/common/event.js';
 import { noneDisposable } from '../../../base/common/lifecycle.js';
 import type { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -133,11 +134,15 @@ const emptyWorkingCopyService: IWorkingCopyService = Object.freeze({
 	onDidUnregister: Event.None,
 	onDidChangeDirty: Event.None,
 	onDidChangeAutoSave: Event.None,
+	onDidChangeContent: Event.None,
 	registerAutoSave: () => noneDisposable,
 	isAutoSaveManaged: () => false,
-	hasDirtyWorkingCopies: false,
+	hasDirty: false,
+	dirtyCount: 0,
+	dirtyWorkingCopies: [],
+	isDirty: () => false,
 	register: () => noneDisposable,
-	get: () => Object.freeze([]),
+	get: ((key: URI | IWorkingCopyIdentifier) => 'typeId' in key ? undefined : []) as IWorkingCopyService['get'],
 	getAll: () => Object.freeze([]),
 	dispose: () => { },
 	[Symbol.dispose]: () => { },

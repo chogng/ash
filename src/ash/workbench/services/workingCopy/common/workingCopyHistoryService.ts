@@ -1,3 +1,4 @@
+import { SequencerByKey } from '../../../../base/common/async.js';
 import { throwIfCancelled, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
@@ -26,7 +27,7 @@ export class WorkingCopyHistoryService extends Disposable implements IWorkingCop
 	private readonly added = this._register(new Emitter<{ readonly entry: IWorkingCopyHistoryEntry; }>());
 	public readonly onDidAddEntry = this.added.event;
 	// Consecutive saves must retain their order even while snapshot writes are pending.
-	private readonly writes = new Map<string, Promise<unknown>>();
+	private readonly writes = new SequencerByKey<string>();
 
 	constructor(
 		@IFileService private readonly files: IFileService,
@@ -38,14 +39,7 @@ export class WorkingCopyHistoryService extends Disposable implements IWorkingCop
 
 	public async addEntry(descriptor: IWorkingCopyHistoryEntryDescriptor, token: CancellationToken): Promise<IWorkingCopyHistoryEntry> {
 		const key = extUri.getComparisonKey(descriptor.resource);
-		const previous = this.writes.get(key);
-		const writing = (previous ? previous.then(() => undefined, () => undefined) : Promise.resolve()).then(() => this.writeEntry(descriptor, token));
-		this.writes.set(key, writing);
-		try {
-			return await writing;
-		} finally {
-			if (this.writes.get(key) === writing) this.writes.delete(key);
-		}
+		return this.writes.queue(key, () => this.writeEntry(descriptor, token));
 	}
 
 	private async writeEntry(descriptor: IWorkingCopyHistoryEntryDescriptor, token: CancellationToken): Promise<IWorkingCopyHistoryEntry> {
@@ -65,7 +59,7 @@ export class WorkingCopyHistoryService extends Disposable implements IWorkingCop
 	}
 
 	public async getEntries(resource: URI, token: CancellationToken): Promise<readonly IWorkingCopyHistoryEntry[]> {
-		await this.writes.get(extUri.getComparisonKey(resource));
+		await this.writes.getPending(extUri.getComparisonKey(resource));
 		return this.readEntries(resource, token);
 	}
 

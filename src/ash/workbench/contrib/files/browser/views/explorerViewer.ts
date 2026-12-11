@@ -20,6 +20,7 @@ import { ILabelService } from '../../../../../platform/label/common/label.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IProgressService } from '../../../../../platform/progress/common/progress.js';
 import { IDecorationsService } from '../../../../services/decorations/common/decorations.js';
+import { IWorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { DEFAULT_LABELS_CONTAINER, ResourceLabels, IResourceIconRenderer } from '../../../../browser/labels.js';
 import { ExplorerItem } from '../../common/explorerModel.js';
@@ -308,6 +309,7 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 		@IDialogService private readonly dialogs: IDialogService,
 		@IPathService private readonly paths: IPathService,
 		@IProgressService private readonly progress: IProgressService,
+		@IWorkingCopyFileService private readonly workingCopyFiles: IWorkingCopyFileService,
 	) { super(); }
 
 	protected disposeCore(): void { this.lifetime.dispose(true); }
@@ -393,7 +395,7 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 			if (!await this.paths.hasValidBasename(directory, item.name)) throw new Error(localize('files.invalidDropName', 'Invalid file name: {0}', item.name));
 			const target = await this.copyTarget(directory, item.name, copy);
 			if (this.isDisposed || workspaceId !== this.workspace.getWorkspace().id) return;
-			if (!copy) await this.files.rename(item.resource, target, 'error');
+			if (!copy) await this.workingCopyFiles.move(item.resource, target);
 			else if (item.kind !== FileKind.File) await this.files.copy(item.resource, target);
 			else if (!await copyFileWithProgress(this.files, this.progress, item.resource, target, transfer.token)) return;
 		}

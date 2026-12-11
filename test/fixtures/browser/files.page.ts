@@ -38,7 +38,7 @@ import { ICommandService } from '../../../src/ash/platform/commands/common/comma
 import { IAppServerApi } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import { IWorkspaceContextService } from '../../../src/ash/platform/workspace/common/workspace.js';
 import { TestWorkspaceService } from '../../../src/ash/workbench/services/configuration/test/common/testServices.js';
-import { BulkEditTestServices, MemoryFileService } from '../../../src/ash/workbench/contrib/bulkEdit/test/browser/bulkEditTestServices.js';
+import { BulkEditTestServices, createTestWorkingCopyFileService, MemoryFileService } from '../../../src/ash/workbench/contrib/bulkEdit/test/browser/bulkEditTestServices.js';
 import { BulkEditService } from '../../../src/ash/workbench/contrib/bulkEdit/browser/bulkEditService.js';
 import { BrowserTextModelService } from '../../../src/ash/workbench/services/textmodelResolver/browser/browserTextModelService.js';
 import { BrowserTextResourceStore } from '../../../src/ash/workbench/contrib/codeEditor/browser/browserTextResourceStore.js';
@@ -233,7 +233,8 @@ const integration = {
 			using service = createTestTextFileService(browserFiles);
 			using models = identity.createInstance(BrowserTextModelService, new BrowserTextResourceStore(service), {});
 			using fixture = new BulkEditTestServices([]);
-			using bulk = new BulkEditService(models, fixture.workingCopies, browserFiles, fixture.configuration, fixture.dialogs);
+			using workingCopyFiles = createTestWorkingCopyFileService(identity, fixture.workingCopies, browserFiles);
+			using bulk = new BulkEditService(models, fixture.workingCopies, browserFiles, fixture.configuration, fixture.dialogs, workingCopyFiles);
 			const controller = new AbortController();
 			let settled = false;
 			const replacing = bulk.apply({ entries: [{ kind: 'textDocument', resource: browserWatchRoot.joinPathSegment(name), edits: [{ range: new Range(1, 1, 1, 9), text: 'replacement' }] }] }, { token: controller.signal });

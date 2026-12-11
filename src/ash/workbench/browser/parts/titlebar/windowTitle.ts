@@ -96,7 +96,7 @@ export class WindowTitle extends Disposable {
 		const activeFolder = resource ? dirname(resource) : undefined;
 		const workspaceResource = workspace.configuration ?? (workspace.folders.length === 1 ? workspace.folders[0]!.uri : undefined);
 		// Working copies remain owned by editor domains; the title only reads their persistence state.
-		const dirty = resource && this.workingCopyService.get(resource).some(copy => copy.isDirty);
+		const dirty = resource && this.workingCopyService.isDirty(resource);
 		const customValues: Record<string, string> = {};
 		for (const [name, contextKey] of this.variables) {
 			const value = this.contextKeyService.getValue(contextKey);

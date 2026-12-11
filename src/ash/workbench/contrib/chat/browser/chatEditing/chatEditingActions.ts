@@ -7,7 +7,6 @@ import { VIEW_PANE_ID } from '../../../scm/common/scm.js';
 import { IAgentSessionActionsService } from '../agentSessions/agentSessionsService.js';
 import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { createSshRemoteWorkspaceUri, createProviderRemoteWorkspaceUri, withRemoteWorkspacePath } from '../../../../../platform/remote/common/remote.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -21,7 +20,7 @@ import { IChatService, ChatHistoryConflictError, createThreadChangeFileResource,
 import { raceCancellationError } from '../../../../../base/common/async.js';
 import { throwIfCancelled } from '../../../../../base/common/cancellation.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
-import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { ChatRequestActionContext, IChatWidgetService, type ChatRequestVersion } from '../chat.js';
 import { isRecord } from '../../../../../base/common/types.js';
@@ -197,7 +196,7 @@ export function registerChatHistoryActions(): void {
 				};
 				const chat = accessor.get(IChatService);
 				const notifications = accessor.get(INotificationService);
-				const workingCopies = accessor.get(IWorkingCopyService);
+				const workingCopyFiles = accessor.get(IWorkingCopyFileService);
 				try {
 					const [history, read] = await Promise.all([chat.readHistoryState(source.sessionId, source.threadId), chat.readThread(source.sessionId, source.threadId)]);
 					if (!viewingSource()) { return; }
@@ -208,7 +207,7 @@ export function registerChatHistoryActions(): void {
 					}
 					const directory = read.directory;
 					const root = directory ? (directory.type === 'local' ? URI.file(directory.root) : directory.type === 'ssh' ? createSshRemoteWorkspaceUri(directory.host, directory.root) : directory.type === 'remote' ? withRemoteWorkspacePath(URI.from({ scheme: 'ash-remote', authority: directory.authority }), directory.root) : createProviderRemoteWorkspaceUri(directory.providerId, directory.workspace, directory.root, directory.hostAuthority)) : undefined;
-					if (root && workingCopies.getAll().some(copy => copy.isDirty && extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, root))) {
+					if (root && workingCopyFiles.getDirty(root).length > 0) {
 						notifications.info(localize('chatEditing.history.dirty', 'Save or revert unsaved files in this chat directory before changing its history.'));
 						return;
 					}

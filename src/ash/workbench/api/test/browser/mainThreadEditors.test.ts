@@ -37,7 +37,7 @@ function bridge(
 	// Only client-owned services used by these boundary scenarios are supplied.
 	const services = [
 		editors, part, {}, { confirm, prompt }, folderPicker ?? {}, {}, {},
-		{ getAll: () => copies, get: (resource: URI) => copies.filter(copy => copy.resource.toString() === resource.toString()) },
+		{ getAll: () => copies, get dirtyWorkingCopies() { return copies.filter(copy => copy.isDirty); }, get: (resource: URI) => copies.filter(copy => copy.resource.toString() === resource.toString()) },
 		{ invokeFunction: (callback: (accessor: { get(): unknown; }) => unknown) => callback({ get: () => ({ read: () => markers }) }) },
 		{}, {}, codeEditors, {}, models, folderPicker ?? {}, { getEncodingSupport: () => ({ getEncoding: () => 'windows1252' }) },
 	] as unknown as ConstructorParameters<typeof MainThreadEditors>;
@@ -232,7 +232,7 @@ test('AI edit evidence distinguishes chat from completions and expires after a m
 test('active editor metadata does not serialize the working copy when contents are not requested', async () => {
 	let backups = 0;
 	const resource = URI.file('/file.ts');
-	const copy = { resource, isDirty: true, backupKind: 'text', backup: () => { backups++; return 'unsaved'; }, save: async () => { } };
+	const copy = { resource, isDirty: true, typeId: 'textFile', backupKind: 'text', backup: () => { backups++; return 'unsaved'; }, save: async () => { } };
 	const input = { resource };
 	const group = { id: 1, inputs: [input], activeInput: input };
 	using api = bridge([copy], async () => ({ confirmed: true }), [], { listCodeEditors: () => [] }, undefined, undefined, undefined, { groups: [group], activeGroup: group });

@@ -16,7 +16,7 @@ import type { IEditorGroup } from '../../../../services/editor/common/editorGrou
 import type { EditorInstanceState, EditorPartChangeEvent } from '../../../../services/editor/common/editorState.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { NumberBadge, type IActivityService } from '../../../../services/activity/common/activity.js';
-import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopy.js';
 import { BrowserWorkingCopyService } from '../../../../services/workingCopy/browser/browserWorkingCopyService.js';
 import { DirtyFilesIndicator } from '../../common/dirtyFilesIndicator.js';
 import { formatNlsMessage, setNlsResolver, resetNlsResolver } from '../../../../../nls.js';
@@ -124,7 +124,7 @@ test('Dirty file activity follows working copy registration and dirty state', ()
 	using indicator = new DirtyFilesIndicator(activity, workingCopies);
 	const first: IWorkingCopy = {
 		resource: URI.file('/project/main.ts'),
-		backupKind: 'text',
+		typeId: 'textFile', backupKind: 'text',
 		get isDirty() { return isDirty; },
 		hasExternalChange: false,
 		onDidChangeDirty: dirtyChanges.event,

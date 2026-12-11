@@ -7,7 +7,7 @@ import { type DocumentNode } from '../common/documentCodec.js';
 import type { DocumentTextModel } from '../common/documentCodec.js';
 import { TextFileSaveConflictError } from '../../textfile/common/textFileService.js';
 import type { ITextFileService } from '../../textfile/common/textfiles.js';
-import type { IWorkingCopy } from '../../workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../workingCopy/common/workingCopy.js';
 import type { IWorkingCopyService } from '../../workingCopy/common/workingCopyService.js';
 import { DocumentTypes } from '../common/documentTypes.js';
 import { localize } from '../../../../nls.js';
@@ -40,6 +40,7 @@ export class DocumentWorkingCopy extends Disposable implements IWorkingCopy {
 
 	readonly resource: URI;
 	readonly backupKind = 'structuredDocument' as const;
+	get typeId(): string { return 'document:' + this.options.codec.documentType; }
 	readonly backupContentType: string;
 	readonly onDidChangeDirty = this.dirtyEmitter.event;
 	readonly onDidChangeExternalChange = this.externalChangeEmitter.event;

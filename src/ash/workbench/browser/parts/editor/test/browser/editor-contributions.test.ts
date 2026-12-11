@@ -16,7 +16,7 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../../../bas
 import { URI } from '../../../../../../base/common/uri.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { BrowserWorkingCopyService } from '../../../../../services/workingCopy/browser/browserWorkingCopyService.js';
-import type { IWorkingCopy } from '../../../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../../services/workingCopy/common/workingCopy.js';
 import { IStatusbarService, StatusbarAlignment } from '../../../../../services/statusbar/browser/statusbar.js';
 import { EditorAutoSaveConfiguration, EditorAutoSaveDelayConfiguration } from '../../../../../services/editor/common/editorConfiguration.js';
 import { EditorPane } from '../../editorPane.js';
@@ -291,6 +291,7 @@ class TestWorkingCopy extends Disposable implements IWorkingCopy {
 	private readonly contentEmitter = this._register(new Emitter<void>());
 	private dirty = false;
 	private external = false;
+	readonly typeId: string = 'textFile';
 	readonly backupKind = 'text' as const;
 	readonly onDidChangeDirty = this.dirtyEmitter.event;
 	readonly onDidChangeExternalChange = this.externalEmitter.event;

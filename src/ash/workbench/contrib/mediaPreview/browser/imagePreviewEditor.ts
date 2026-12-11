@@ -46,6 +46,7 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 	private loadFailure: string | undefined;
 	private byteLength = 0;
 	private generation = 0;
+	private pendingInput: { invalidated: boolean; } | undefined;
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IFileService private readonly files: IFileService,
@@ -104,12 +105,8 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 		this._register(this.files.onDidChangeFiles(event => {
 			const input = this.input;
 			if (!input || event.resources && !event.resources.some(resource => extUri.isEqual(resource, input.resource))) { return; }
-			const reload = this.load(input, new AbortController().signal, false);
-			const generation = this.generation;
-			void reload.catch(error => {
-				if (error instanceof CancellationError || this.isDisposed || generation !== this.generation || this.input !== input) { return; }
-				this.failLoad(input, error, generation);
-			});
+			if (this.pendingInput) this.pendingInput.invalidated = true;
+			else this.reload(input);
 		}));
 		this.updateLabels();
 	}
@@ -119,6 +116,7 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 		const imageInput = input instanceof ImagePreviewEditorInput ? input : new ImagePreviewEditorInput(input);
 		this.input = imageInput;
 		const generation = this.generation + 1;
+		const pending = this.pendingInput = { invalidated: false };
 		try {
 			await this.load(imageInput, signal, true);
 		} catch (error) {
@@ -128,10 +126,27 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 			}
 			if (this.isDisposed || this.generation !== generation || this.input !== imageInput) { return; }
 			this.failLoad(imageInput, error, generation);
+		} finally {
+			if (this.pendingInput === pending) {
+				this.pendingInput = undefined;
+				if (pending.invalidated && !signal.aborted) queueMicrotask(() => {
+					if (!this.pendingInput && !this.isDisposed && this.input === imageInput && this.generation === generation) this.reload(imageInput);
+				});
+			}
 		}
 	}
 
+	private reload(input: ImagePreviewEditorInput): void {
+		const reload = this.load(input, new AbortController().signal, false);
+		const generation = this.generation;
+		void reload.catch(error => {
+			if (error instanceof CancellationError || this.isDisposed || generation !== this.generation || this.input !== input) return;
+			this.failLoad(input, error, generation);
+		});
+	}
+
 	public override clearInput(): void {
+		this.pendingInput = undefined;
 		this.storeViewState();
 		this.generation++;
 		this.loading.clear();

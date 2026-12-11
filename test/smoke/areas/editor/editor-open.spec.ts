@@ -1592,7 +1592,7 @@ async function hasWorkingCopyBackup(page: Page, content: string, application?: E
 	}
 	return page.evaluate(async expectedContent => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const opening = indexedDB.open('ash-working-copy-backups', 1);
+			const opening = indexedDB.open('ash-working-copy-backups');
 			opening.onsuccess = () => resolve(opening.result);
 			opening.onerror = () => reject(opening.error ?? new Error('Could not inspect working-copy backups'));
 		});

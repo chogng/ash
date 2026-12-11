@@ -36,6 +36,9 @@ import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } from '../../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyEditorService, WorkingCopyEditorService } from '../../../../../workbench/services/workingCopy/common/workingCopyEditorService.js';
+import { IWorkingCopyBackupRestorer, WorkingCopyBackupRestorer } from '../../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
+import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { ILifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -273,7 +276,7 @@ test('Docs imports a general DOCX directly into an Arkdown Markdown draft', asyn
 
 test('Docs recovery checks the refreshed account catalog and retains Code source presentation', async () => {
 	using lifetime = new DisposableStore();
-	const services = lifetime.add(new InstantiationService());
+	const services = lifetime.add(new TestUriIdentityServices());
 	const backups = lifetime.add(new InMemoryWorkingCopyBackupService('sessions-docs'));
 	const generatedResource = URI.file('/generated/previous-account.md');
 	const localResource = URI.file('/notes/local-docs.md');
@@ -286,6 +289,8 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 	const restored = new Map<string, string>();
 	services.registerInstance(IWorkingCopyBackupService, backups);
 	services.registerInstance(IWorkingCopyService, { get: () => [], getAll: () => [], onDidRegister: Event.None, onDidUnregister: Event.None } as unknown as IWorkingCopyService);
+	services.registerSingleton(IWorkingCopyEditorService, () => services.createInstance(WorkingCopyEditorService));
+	services.registerSingleton(IWorkingCopyBackupRestorer, () => services.createInstance(WorkingCopyBackupRestorer));
 	services.registerInstance(IFileTextModelService, { addSaveCompletionParticipant: () => Disposable.None, hasPendingSaveRecovery: () => false } as unknown as IFileTextModelService);
 	services.registerInstance(ILifecycleService, { onWillShutdown: Event.None, onDidShutdown: Event.None, onDidShutdownError: Event.None, onBeforeShutdownError: Event.None } as unknown as ILifecycleService);
 	services.registerInstance(ILogService, new NullLoggerService());
@@ -298,9 +303,10 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 	} as unknown as IArtifactCatalogService);
 	services.registerInstance(IEditorPart, {
 		domNode: browser.window.document.body, pageGroupId: 1, groups: [{ id: 0 }, { id: 1 }],
-		openEditor: async (input: IResourceEditorInput, _options: unknown, target: { groupId: number; }) => {
+		openEditor: async (input: IResourceEditorInput, options: unknown, target: { groupId: number; }) => {
+			assert.deepEqual(options, { pinned: true, inactive: true, preserveFocus: true });
 			opened.push({ input, groupId: target.groupId });
-			return { workingCopy: { isDirty: false, restoreBackup: (content: string) => restored.set(input.resource.toString(), content) } };
+			return { workingCopy: { typeId: 'textFile', backupKind: 'text', isDirty: false, restoreBackup: (content: string) => restored.set(input.resource.toString(), content) } };
 		},
 	} as unknown as IEditorPart);
 	const { createDocsBackupContribution } = await import('../../browser/docsBackupContribution.js');

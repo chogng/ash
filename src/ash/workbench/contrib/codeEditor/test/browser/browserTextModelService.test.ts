@@ -14,7 +14,7 @@ import { Position } from '../../../../../editor/common/core/position.js';
 import { EndOfLineSequence } from '../../../../../editor/common/model.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { TextModelConflictError, TextModelSaveCompletionError } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
-import { type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
+import { FileNotFoundError, type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
 import { TextFileContentSource, TextFileSaveConflictError, type TextFileSaveRequest } from '../../../../services/textfile/common/textFileService.js';
 import { type ITextFileService } from '../../../../services/textfile/common/textfiles.js';
 import { BrowserTextResourceStore } from '../../browser/browserTextResourceStore.js';
@@ -80,6 +80,46 @@ test('directory rescans refresh clean descendants while preserving dirty models 
 	assert.deepEqual(references.map(reference => reference.model.getText()), ['changed during disconnection', 'local saved', 'saved', 'saved']);
 	assert.deepEqual([dirty, adjacent, otherHost].map(resource => reads.get(resource.toString())), [1, 1, 1]);
 	assert.equal(references[1].isDirty, true);
+});
+
+test('stored models preserve their last baseline when a file disappears and reload when it returns', async () => {
+	using changes = new Emitter<TextResourceChangeEvent>();
+	const resource = URI.file('/workspace/orphan.txt');
+	let disk: string | undefined = 'saved';
+	let reads = 0;
+	using models = uriIdentityServices.createInstance(BrowserTextModelService, {
+		onDidChange: changes.event,
+		isPresent: async () => disk !== undefined,
+		resolve: async (request: TextResourceResolveRequest) => {
+			reads++;
+			if (disk === undefined) throw new FileNotFoundError(request.resource);
+			return { resource: request.resource, text: disk, revision: disk };
+		},
+		save: async () => ({ revision: 'unused' }),
+	}, {});
+	const signal = new AbortController().signal;
+	using first = await models.acquire({ resource }, signal);
+	using second = await models.acquire({ resource }, signal);
+	assert.equal(first.model, second.model);
+
+	first.model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'local ' }]);
+	disk = undefined;
+	changes.fire({ resources: [resource] });
+	await models.refresh(resource);
+	assert.equal(first.hasExternalChange, true);
+	assert.equal(first.model.getText(), 'local saved');
+	assert.equal(reads, 1, 'a dirty model only probes file presence');
+	await first.revert(signal);
+	assert.deepEqual([second.model.getText(), second.isDirty, second.hasExternalChange], ['saved', false, true]);
+	first.dispose();
+	assert.equal(models.getModel(resource), second.model);
+
+	disk = 'recreated';
+	changes.fire({ resources: [resource] });
+	await models.refresh(resource);
+	assert.deepEqual([second.model.getText(), second.isDirty, second.hasExternalChange], ['recreated', false, false]);
+	second.dispose();
+	assert.equal(models.getModel(resource), null);
 });
 
 test('Stanza text model service shares one model and preserves edits across panes', async () => {

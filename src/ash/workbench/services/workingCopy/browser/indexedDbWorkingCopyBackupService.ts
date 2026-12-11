@@ -1,6 +1,6 @@
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
-import { type IWorkingCopyBackupService, type WorkingCopyBackup } from '../common/workingCopyBackupService.js';
+import { workingCopyBackupKey, type IWorkingCopyBackupService, type WorkingCopyBackup } from '../common/workingCopyBackupService.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { type IBackupWorkspace, BackupError } from '../../../../platform/backup/common/backup.js';
 
@@ -9,6 +9,7 @@ interface StoredBackup {
 	readonly workspaceId: string;
 	readonly resource: string;
 	readonly kind: WorkingCopyBackup['kind'];
+	readonly typeId?: string;
 	readonly content: string;
 	readonly updatedAt: number;
 	readonly revision?: string;
@@ -18,7 +19,7 @@ interface StoredBackup {
 }
 
 const DATABASE_NAME = 'ash-working-copy-backups';
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORE_NAME = 'backups';
 
 /** IndexedDB-backed backups for browser and disconnected UI runtimes. */
@@ -26,6 +27,7 @@ export class IndexedDbWorkingCopyBackupService extends Disposable implements IWo
 	private readonly database: Promise<IDBDatabase | undefined>;
 	private readonly fallback = new Map<string, StoredBackup>();
 	private readonly observed = new Map<string, StoredBackup>();
+	private readonly legacyClaims = new Map<string, StoredBackup>();
 	private readonly snapshots = new WeakMap<WorkingCopyBackup, StoredBackup>();
 	private movedRecords: { readonly workspaceId: string; readonly records: readonly StoredBackup[]; } | undefined;
 
@@ -42,41 +44,58 @@ export class IndexedDbWorkingCopyBackupService extends Disposable implements IWo
 		const records = database
 			? await request<StoredBackup[]>(database.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).index('workspaceId').getAll(workspaceId))
 			: [...this.fallback.values()].filter(record => record.workspaceId === workspaceId);
-		const result = deserialize(records.filter(record => !exclude?.has(record.resource)));
-		const byResource = new Map(records.map(record => [record.resource, record]));
-		for (const backup of result) {
-			const record = byResource.get(backup.resource.toString())!;
+		const result: WorkingCopyBackup[] = [];
+		for (const record of records.sort((left, right) => left.updatedAt - right.updatedAt)) {
+			const backup = deserialize(record);
+			if (!backup || exclude?.has(workingCopyBackupKey(backup.resource, backup.typeId))) continue;
+			result.push(backup);
 			this.observed.set(record.key, record);
 			this.snapshots.set(backup, record);
 		}
-		return result;
+		return Object.freeze(result);
 	}
 
-	async resolve(resource: URI): Promise<WorkingCopyBackup | undefined> {
+	async resolve(resource: URI, typeId?: string): Promise<WorkingCopyBackup | undefined> {
 		const workspaceId = this.workspaceId;
-		const key = backupKey(workspaceId, resource);
 		const database = await this.database;
-		const record = database
-			? await request<StoredBackup | undefined>(database.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(key))
-			: this.fallback.get(key);
-		if (!record) {
-			return undefined;
+		const store = database?.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
+		let record: StoredBackup | undefined;
+		if (typeId === undefined) {
+			const records = store
+				? await request<StoredBackup[]>(store.index('workspaceResource').getAll([workspaceId, resource.toString()]))
+				: [...this.fallback.values()].filter(candidate => candidate.workspaceId === workspaceId && candidate.resource === resource.toString());
+			record = records.reduce<StoredBackup | undefined>((latest, candidate) => !latest || candidate.updatedAt > latest.updatedAt ? candidate : latest, undefined);
+		} else if (store) {
+			const read = request<StoredBackup | undefined>(store.get(backupKey(workspaceId, resource, typeId)));
+			const legacy = request<StoredBackup | undefined>(store.get(backupKey(workspaceId, resource)));
+			const [typed, untyped] = await Promise.all([read, legacy]);
+			record = typed ?? untyped;
+		} else {
+			record = this.fallback.get(backupKey(workspaceId, resource, typeId)) ?? this.fallback.get(backupKey(workspaceId, resource));
 		}
-		const [backup] = deserialize([record]);
+		if (!record) return undefined;
+		const backup = deserialize(record);
 		if (backup && workspaceId === this.workspaceId && !this.isDisposed) {
-			this.observed.set(key, record);
+			this.observed.set(record.key, record);
 			this.snapshots.set(backup, record);
 		}
 		return backup;
 	}
 
+	claimLegacyBackup(backup: WorkingCopyBackup, typeId: string): void {
+		const expected = this.snapshots.get(backup);
+		if (!expected?.typeId && expected?.workspaceId === this.workspaceId && this.observed.get(expected.key) === expected) {
+			this.legacyClaims.set(backupKey(expected.workspaceId, backup.resource, typeId), expected);
+		}
+	}
+
 	async store(backup: WorkingCopyBackup): Promise<void> {
 		validateBackup(backup);
 		const workspaceId = this.workspaceId;
-		const key = backupKey(workspaceId, backup.resource);
+		const key = backupKey(workspaceId, backup.resource, backup.typeId);
 		const expected = this.observed.get(key);
 		const database = await this.database;
-		const record = { key, workspaceId, resource: backup.resource.toString(), kind: backup.kind, content: backup.content, updatedAt: backup.updatedAt, revision: generateUuid(), ...(backup.languageId ? { languageId: backup.languageId } : {}), ...(backup.contentType ? { contentType: backup.contentType } : {}), ...(backup.label ? { label: backup.label } : {}) } satisfies StoredBackup;
+		const record = { key, workspaceId, resource: backup.resource.toString(), kind: backup.kind, content: backup.content, updatedAt: backup.updatedAt, revision: generateUuid(), ...(backup.typeId ? { typeId: backup.typeId } : {}), ...(backup.languageId ? { languageId: backup.languageId } : {}), ...(backup.contentType ? { contentType: backup.contentType } : {}), ...(backup.label ? { label: backup.label } : {}) } satisfies StoredBackup;
 		if (!database) {
 			if (!sameVersion(this.fallback.get(key), expected)) throw new BackupError('conflict');
 			this.fallback.set(key, record);
@@ -97,12 +116,22 @@ export class IndexedDbWorkingCopyBackupService extends Disposable implements IWo
 			catch (error) { if (conflict) throw new BackupError('conflict'); throw error; }
 		}
 		this.observed.set(key, record);
+		await this.retireLegacy(key);
 	}
 
-	async delete(resource: URI): Promise<void> {
-		const expected = this.observed.get(backupKey(this.workspaceId, resource));
+	async delete(resource: URI, typeId?: string): Promise<void> {
+		const key = backupKey(this.workspaceId, resource, typeId);
+		const expected = this.observed.get(key);
 		// An unopened recovery record is not evidence that this writer may discard it.
 		if (expected) await this.deleteRecordIfUnchanged(expected);
+		await this.retireLegacy(key);
+	}
+
+	private async retireLegacy(key: string): Promise<void> {
+		const legacy = this.legacyClaims.get(key);
+		if (!legacy) return;
+		await this.deleteRecordIfUnchanged(legacy);
+		if (this.legacyClaims.get(key) === legacy) this.legacyClaims.delete(key);
 	}
 
 
@@ -115,10 +144,11 @@ export class IndexedDbWorkingCopyBackupService extends Disposable implements IWo
 			for (const [key, expected] of this.observed) {
 				if (expected.workspaceId === sourceId && !sameVersion(current.get(key), expected)) throw new BackupError('conflict');
 			}
-			const existing = new Set(destination.map(record => record.resource));
+			const existing = new Set(destination.map(record => record.key));
 			return source.map(record => {
-				if (!sameVersion(record, this.observed.get(record.key)) || existing.has(record.resource)) throw new BackupError('conflict');
-				return { ...record, key: backupKey(target.id, URI.parse(record.resource)), workspaceId: target.id, revision: generateUuid() };
+				const key = backupKey(target.id, URI.parse(record.resource), record.typeId);
+				if (!sameVersion(record, this.observed.get(record.key)) || existing.has(key)) throw new BackupError('conflict');
+				return { ...record, key, workspaceId: target.id, revision: generateUuid() };
 			});
 		};
 		const database = await this.database;
@@ -156,6 +186,7 @@ export class IndexedDbWorkingCopyBackupService extends Disposable implements IWo
 
 	switchWorkspace(workspaceId: string): void {
 		if (!workspaceId.trim()) throw new TypeError('Working-copy backup service requires a workspace id');
+		this.legacyClaims.clear();
 		this.workspaceId = workspaceId;
 		this.observed.clear();
 		if (this.movedRecords?.workspaceId === workspaceId) for (const record of this.movedRecords.records) this.observed.set(record.key, record);
@@ -164,7 +195,7 @@ export class IndexedDbWorkingCopyBackupService extends Disposable implements IWo
 
 	/** Migration may remove only the source version acknowledged by the new storage owner. */
 	async deleteIfUnchanged(backup: WorkingCopyBackup): Promise<void> {
-		const expected = this.snapshots.get(backup) ?? { ...backup, key: backupKey(this.workspaceId, backup.resource), workspaceId: this.workspaceId, resource: backup.resource.toString() };
+		const expected = this.snapshots.get(backup) ?? { ...backup, key: backupKey(this.workspaceId, backup.resource, backup.typeId), workspaceId: this.workspaceId, resource: backup.resource.toString() };
 		await this.deleteRecordIfUnchanged(expected);
 	}
 
@@ -195,36 +226,55 @@ export class IndexedDbWorkingCopyBackupService extends Disposable implements IWo
 function sameVersion(record: StoredBackup | undefined, expected: StoredBackup | undefined): boolean {
 	if (!record || !expected) return record === expected;
 	return record.revision === expected.revision && record.kind === expected.kind && record.content === expected.content && record.updatedAt === expected.updatedAt
-		&& record.languageId === expected.languageId && record.contentType === expected.contentType && record.label === expected.label;
+		&& record.typeId === expected.typeId && record.languageId === expected.languageId && record.contentType === expected.contentType && record.label === expected.label;
 }
 
-function backupKey(workspaceId: string, resource: URI): string {
-	return `${workspaceId}\0${resource.toString()}`;
+function backupKey(workspaceId: string, resource: URI, typeId?: string): string {
+	const key = workspaceId + String.fromCharCode(0) + resource.toString();
+	return typeId ? key + String.fromCharCode(0) + typeId : key;
 }
 
 function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
 		const opening = factory.open(DATABASE_NAME, DATABASE_VERSION);
 		opening.onupgradeneeded = () => {
-			if (opening.result.objectStoreNames.contains(STORE_NAME)) return;
-			opening.result.createObjectStore(STORE_NAME, { keyPath: 'key' }).createIndex('workspaceId', 'workspaceId', { unique: false });
+			const store = opening.result.objectStoreNames.contains(STORE_NAME)
+				? opening.transaction!.objectStore(STORE_NAME)
+				: opening.result.createObjectStore(STORE_NAME, { keyPath: 'key' });
+			if (!store.indexNames.contains('workspaceId')) store.createIndex('workspaceId', 'workspaceId');
+			store.createIndex('workspaceResource', ['workspaceId', 'resource']);
+			const reading = store.openCursor();
+			reading.onsuccess = () => {
+				const cursor = reading.result;
+				if (!cursor) return;
+				const record: StoredBackup = cursor.value;
+				if (typeof record.typeId === 'string' && record.typeId) {
+					const key = record.key + String.fromCharCode(0) + record.typeId;
+					if (record.key === record.workspaceId + String.fromCharCode(0) + record.resource) {
+						cursor.delete();
+						store.add({ ...record, key });
+					}
+				}
+				cursor.continue();
+			};
 		};
-		opening.onsuccess = () => resolve(opening.result);
+		opening.onsuccess = () => {
+			const database = opening.result;
+			database.onversionchange = () => database.close();
+			resolve(database);
+		};
 		opening.onerror = () => reject(opening.error ?? new Error('Failed to open working-copy backup database'));
 		opening.onblocked = () => reject(new Error('Working-copy backup database upgrade is blocked'));
 	});
 }
 
-function deserialize(records: readonly StoredBackup[]): readonly WorkingCopyBackup[] {
-	const backups: WorkingCopyBackup[] = [];
-	for (const record of [...records].sort((left, right) => left.updatedAt - right.updatedAt)) {
-		try {
-			backups.push(Object.freeze({ resource: URI.parse(record.resource), kind: record.kind, content: record.content, updatedAt: record.updatedAt, ...(record.languageId ? { languageId: record.languageId } : {}), ...(record.contentType ? { contentType: record.contentType } : {}), ...(record.label ? { label: record.label } : {}) }));
-		} catch (error) {
-			console.error(`Ignoring invalid working-copy backup '${record.resource}'`, error);
-		}
+function deserialize(record: StoredBackup): WorkingCopyBackup | undefined {
+	try {
+		return Object.freeze({ resource: URI.parse(record.resource), kind: record.kind, content: record.content, updatedAt: record.updatedAt, ...(typeof record.typeId === 'string' && record.typeId ? { typeId: record.typeId } : {}), ...(record.languageId ? { languageId: record.languageId } : {}), ...(record.contentType ? { contentType: record.contentType } : {}), ...(record.label ? { label: record.label } : {}) });
+	} catch (error) {
+		console.error(`Ignoring invalid working-copy backup '${record.resource}'`, error);
+		return undefined;
 	}
-	return Object.freeze(backups);
 }
 
 function request<T>(value: IDBRequest<T>): Promise<T> {

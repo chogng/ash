@@ -1,5 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
+import type { IWorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
 import { FileDragAndDrop } from '../../browser/views/explorerViewer.js';
 import type { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IPathService } from '../../../../../platform/path/common/pathService.js';
@@ -163,7 +164,7 @@ test('Explorer drag policy moves a selection once, copies without overwrite, and
 			operations.push(`bytes ${target.path} ${bytes.join(',')}`);
 		},
 	} as unknown as IFileService;
-	using dnd = new FileDragAndDrop(error => errors.push(error), items => items, files, workspace, configuration, { confirm: async () => ({ confirmed }) } as unknown as IDialogService, { hasValidBasename: async (_uri, name) => name !== '..' } as IPathService, { withProgress: (_options, task) => task({ report() { } }) });
+	using dnd = new FileDragAndDrop(error => errors.push(error), items => items, files, workspace, configuration, { confirm: async () => ({ confirmed }) } as unknown as IDialogService, { hasValidBasename: async (_uri, name) => name !== '..' } as IPathService, { withProgress: (_options, task) => task({ report() { } }) }, { move: async (source, target) => { await files.rename(source, target, 'error'); return true; } } as IWorkingCopyFileService);
 	const folder = new ExplorerItem(root.joinPathSegment('folder'), 'folder', FileKind.Directory);
 	const child = new ExplorerItem(folder.resource.joinPathSegment('child.txt'), 'child.txt', FileKind.File);
 	const a = new ExplorerItem(root.joinPathSegment('a.txt'), 'a.txt', FileKind.File);

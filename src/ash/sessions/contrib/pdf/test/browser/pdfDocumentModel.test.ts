@@ -137,7 +137,7 @@ test('Discarding a closing PDF cancels queued rendering and deletes its durable 
 	model.discardChangesForClose();
 	registration.dispose();
 	model.dispose();
-	assert.equal(await tracker.resolveBackup(resource), undefined);
+	assert.equal(await tracker.resolveBackup(resource, model.typeId), undefined);
 	await Promise.all([running, queued]);
 	assert.deepEqual(changes, ['state']);
 	assert.deepEqual(requests, beforeClose);

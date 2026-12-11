@@ -12,7 +12,7 @@ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.
 import { FileRevisionConflictError, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
 import { IPdfService, type IPdfDocument, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterImage, type PdfRasterRegion, type PdfRegionRaster } from '../../../../platform/pdf/common/pdfService.js';
 import type { IResourceEditorInput, ISaveOptions } from '../../../../workbench/common/editor.js';
-import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { localize } from '../../../../nls.js';
 
 export interface IPdfEditorInput extends IResourceEditorInput {
@@ -49,6 +49,8 @@ const maxResidentOriginalBytes = 1024 * 1024;
 
 /** Owns the editor's draft, undo history and file revision; the native session is a derived snapshot. */
 export class PdfDocumentModel extends Disposable implements IWorkingCopy {
+	static readonly WORKING_COPY_TYPE_ID = 'pdf';
+	public readonly typeId = PdfDocumentModel.WORKING_COPY_TYPE_ID;
 	public readonly backupKind = 'structuredDocument';
 	public readonly backupContentType = 'application/pdf';
 	public get backupLabel(): string | undefined { return this.input.label; }

@@ -4,7 +4,7 @@ import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { IFileService, type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
+import { FileChangesEvent, IFileService } from '../../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IBrowserViewWorkbenchService, type IBrowserViewModel } from '../../common/browserView.js';
 import { BrowserAutoReloadWatcher } from '../../electron-browser/features/browserAutoReloadFeatures.js';
@@ -56,7 +56,7 @@ test('auto reload settings independently control file and localhost watchers', a
 test('file reloads debounce matching changes, cancel on navigation and release watches with the page', () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
-		using changes = new Emitter<IFileChangeEvent>();
+		using changes = new Emitter<FileChangesEvent>();
 		using state = new Emitter<never>();
 		using closing = new Emitter<void>();
 		let reloads = 0;
@@ -71,13 +71,13 @@ test('file reloads debounce matching changes, cancel on navigation and release w
 		using watcher = new BrowserAutoReloadWatcher(model, files, workspace);
 		watcher.update(true);
 		assert.equal(watches, 1);
-		changes.fire({ resources: [URI.file('/workspace/other.html')] });
+		changes.fire(new FileChangesEvent([URI.file('/workspace/other.html')]));
 		mock.timers.tick(250);
 		assert.equal(reloads, 0);
-		for (let i = 0; i < 3; i++) { changes.fire({ resources: [URI.file('/workspace/index.html')] }); }
+		for (let i = 0; i < 3; i++) { changes.fire(new FileChangesEvent([URI.file('/workspace/index.html')])); }
 		mock.timers.tick(250);
 		assert.equal(reloads, 1);
-		changes.fire({ resources: [URI.file('/workspace/index.html')] });
+		changes.fire(new FileChangesEvent([URI.file('/workspace/index.html')]));
 		Object.assign(model.state, { url: 'https://example.test/' });
 		state.fire(undefined as never);
 		mock.timers.tick(250);

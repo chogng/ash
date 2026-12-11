@@ -10,8 +10,11 @@ import type { IWorkbenchContribution } from '../../../../workbench/common/contri
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IFileTextModelService } from '../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import { WorkingCopyBackupTracker } from '../../../../workbench/services/workingCopy/browser/workingCopyBackupTracker.js';
-import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyBackupService, type WorkingCopyBackup } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
+import { IWorkingCopyEditorService } from '../../../../workbench/services/workingCopy/common/workingCopyEditorService.js';
+import { IWorkingCopyBackupRestorer } from '../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
+import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createArkdownDocsInput } from './docsEditorInput.js';
@@ -22,6 +25,8 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 	const instantiation = accessor.get(IInstantiationService);
 	const backups = accessor.get(IWorkingCopyBackupService);
 	const copies = accessor.get(IWorkingCopyService);
+	const workingCopyEditors = accessor.get(IWorkingCopyEditorService);
+	const restorer = accessor.get(IWorkingCopyBackupRestorer);
 	const models = accessor.get(IFileTextModelService);
 	const editors = accessor.get(IEditorPart) as EditorParts;
 	const lifecycle = accessor.get(ILifecycleService);
@@ -48,6 +53,16 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 	lifetime.add(lifecycle.onDidShutdownError(reason => { if (reason !== 'pageHide') tracker.cancelShutdown(); }));
 	lifetime.add(lifecycle.onBeforeShutdownError(event => { if (event.reason === 'pageHide') tracker.completeShutdown(); }));
 
+	const isDocsBackup = (backup: WorkingCopyBackup) =>
+		backup.kind === 'text' && (backup.contentType === 'text/markdown' || /\.md$/iu.test(backup.resource.path));
+	lifetime.add(workingCopyEditors.registerHandler({
+		handles: isDocsBackup,
+		createEditor: backup => {
+			const source = { resource: backup.resource, label: backup.label, initialText: backup.resource.scheme === 'untitled' ? backup.content : undefined };
+			return backup.contentType === 'text/markdown' ? createArkdownDocsInput(source) : { ...source, languageId: 'markdown' };
+		},
+	}));
+
 	return Object.assign(lifetime, {
 		async onWorkspaceRestored(): Promise<void> {
 			const pending = await backups.list();
@@ -62,22 +77,19 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 			for (const backup of pending) {
 				if (lifetime.isDisposed) return;
 				if (generatedResources.has(backup.resource.toString()) && (!generatedReady || !generated.files.some(file => file.resource.toString() === backup.resource.toString()))) continue;
-				if (backup.kind !== 'text' || backup.contentType !== 'text/markdown' && !/\.md$/iu.test(backup.resource.path)) continue;
+				if (!isDocsBackup(backup)) continue;
 				try {
-					const source = { resource: backup.resource, label: backup.label, initialText: backup.resource.scheme === 'untitled' ? backup.content : undefined };
-					const docs = backup.contentType === 'text/markdown';
-					const input = docs ? createArkdownDocsInput(source) : { ...source, languageId: 'markdown' };
-					if (lifetime.isDisposed) return;
-					const recovery = await backups.resolve(input.resource);
-					const copy = copies.get(input.resource).find(copy => copy.backupKind === 'text');
-					if (copy) {
-						if (!copy.isDirty && recovery?.kind === 'text') copy.restoreBackup(recovery.content);
-						continue;
+					const recovery = await backups.resolve(backup.resource, backup.typeId);
+					if (recovery && isDocsBackup(recovery)) {
+						await restorer.restoreBackup(recovery, {
+							canRestore: () => !lifetime.isDisposed,
+							openEditor: async input => {
+								// Restore Artifacts without replacing the selected conversation.
+								const groupId = recovery.contentType === 'text/markdown' ? editors.pageGroupId : editors.groups.find(group => group.id !== editors.pageGroupId)!.id;
+								return (await editors.openEditor(input, { pinned: true, inactive: true, preserveFocus: true }, { groupId })).workingCopy;
+							},
+						});
 					}
-					// Retain recovered Docs in Artifacts without replacing the restored conversation.
-					const groupId = docs ? editors.pageGroupId : editors.groups.find(group => group.id !== editors.pageGroupId)!.id;
-					const pane = await editors.openEditor(input, { pinned: true, inactive: true, preserveFocus: true }, { groupId });
-					if (recovery?.kind === 'text' && pane.workingCopy && !pane.workingCopy.isDirty) pane.workingCopy.restoreBackup(recovery.content);
 				} catch (error) {
 					log.error('Docs recovery failed', error);
 					notifications.error(error instanceof Error ? error : String(error));

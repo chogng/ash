@@ -1,7 +1,7 @@
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 
 /** Product save policy; registered working copies retain ownership of content and persistence. */
 export interface IArtifactAutoSaveService {

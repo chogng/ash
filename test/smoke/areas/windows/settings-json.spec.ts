@@ -918,7 +918,7 @@ test('Settings JSON rejects invalid values and preserves dirty edits during a co
 async function workingCopyBackupContents(page: Page): Promise<string[]> {
 	return page.evaluate(async () => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open('ash-working-copy-backups', 1);
+			const request = indexedDB.open('ash-working-copy-backups');
 			request.onsuccess = () => resolve(request.result);
 			request.onerror = () => reject(request.error);
 		});

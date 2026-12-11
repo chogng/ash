@@ -50,7 +50,7 @@ export class ConflictDetector extends Disposable {
 		}
 		this._register(files.onDidChangeFiles(event => {
 			for (const [key, resource] of this.resources) {
-				if (event.resources === undefined || event.resources.some(changed => extUriBiasedIgnorePathCase.isEqualOrParent(resource, changed))) {
+				if (event.contains(resource)) {
 					this.markConflict(key);
 				}
 			}

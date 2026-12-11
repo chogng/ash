@@ -9,7 +9,7 @@ import type { IEditorPart } from '../../../../browser/parts/editor/editorPart.js
 import { EditorAutoSave } from '../../../../browser/parts/editor/editorAutoSave.js';
 import { EditorAutoSaveConfiguration, EditorAutoSaveDelayConfiguration } from '../../../../services/editor/common/editorConfiguration.js';
 import { BrowserWorkingCopyService } from '../../../../services/workingCopy/browser/browserWorkingCopyService.js';
-import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopy.js';
 
 const uriIdentityServices = new TestUriIdentityServices();
 suiteTeardown(() => uriIdentityServices.dispose());
@@ -24,7 +24,7 @@ test('File auto save defers to a domain policy and resumes after its final lease
 	let saves = 0;
 	const copy: IWorkingCopy = {
 		resource: URI.file('/project/main.ts'),
-		backupKind: 'text',
+		typeId: 'textFile', backupKind: 'text',
 		get isDirty() { return dirty; },
 		hasExternalChange: false,
 		onDidChangeDirty: dirtyChanges.event,

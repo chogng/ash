@@ -4,7 +4,7 @@ import { type IFileSystemProvider, type IFileWriteOptions, type IFileWriteResult
 import { createTestFileService, createTestTextFileService } from '../../../../test/common/testEditorServices.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { TestDialogService } from '../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
+import { createTestWorkingCopyFileService, TestDialogService } from '../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
 import { BulkEditService } from '../../../../contrib/bulkEdit/browser/bulkEditService.js';
 import { IBulkEditService } from '../../../../../editor/browser/services/bulkEditService.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
@@ -30,7 +30,8 @@ import { BrowserTextModelService } from '../../../textmodelResolver/browser/brow
 import { ITextModelResourceService } from '../../../textmodelResolver/common/textModelResourceService.js';
 import { TextModelResolverService } from '../../../textmodelResolver/common/textModelResolverService.js';
 import { BrowserWorkingCopyService } from '../../../workingCopy/browser/browserWorkingCopyService.js';
-import { IWorkingCopyService, type IWorkingCopy } from '../../../workingCopy/common/workingCopyService.js';
+import { IWorkingCopyService } from '../../../workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../workingCopy/common/workingCopy.js';
 import { AppServerTextDocumentHost } from '../../browser/appServerTextDocumentHost.js';
 import { ChatEditingService } from '../../../../contrib/chat/browser/chatEditing/chatEditingServiceImpl.js';
 import { initializeTestLocalization } from '../../../localization/test/common/localizationTestUtils.js';
@@ -196,7 +197,8 @@ async function fixture(options: { contents?: ReadonlyMap<string, string>; backen
 	const configuration = lifetime.add(new InMemoryConfigurationService());
 	const dialogs = new TestDialogService();
 	const fileService = lifetime.add(createTestFileService(files));
-	const bulk = lifetime.add(new BulkEditService(models, workingCopies, fileService, configuration, dialogs));
+	const workingCopyFiles = lifetime.add(createTestWorkingCopyFileService(uriIdentityServices, workingCopies, fileService));
+	const bulk = lifetime.add(new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles));
 	const services = lifetime.add(new InstantiationService());
 	services.registerInstance(ITextModelResourceService, models);
 	services.registerInstance(IBulkEditService, bulk);
@@ -238,12 +240,12 @@ async function snapshot(transport: Transport, resource: URI): Promise<string> {
 }
 
 function workingCopy(reference: Awaited<ReturnType<BrowserTextModelService['acquire']>>): IWorkingCopy {
-	return { resource: reference.resource, backupKind: 'text', get isDirty() { return reference.isDirty; }, get hasExternalChange() { return reference.hasExternalChange; }, onDidChangeDirty: reference.onDidChangeDirty, onDidChangeExternalChange: reference.onDidChangeExternalChange, onDidChangeContent: listener => reference.model.onDidChangeContent(() => listener()), backup: () => reference.model.getText(), restoreBackup: content => reference.model.reset(content), save: signal => reference.save(signal), saveAs: async () => { }, revert: signal => reference.revert(signal), ...toDisposable(() => { }) };
+	return { resource: reference.resource, typeId: 'textFile', backupKind: 'text', get isDirty() { return reference.isDirty; }, get hasExternalChange() { return reference.hasExternalChange; }, onDidChangeDirty: reference.onDidChangeDirty, onDidChangeExternalChange: reference.onDidChangeExternalChange, onDidChangeContent: listener => reference.model.onDidChangeContent(() => listener()), backup: () => reference.model.getText(), restoreBackup: content => { reference.model.reset(content); }, save: signal => reference.save(signal), saveAs: async () => { }, revert: signal => reference.revert(signal), ...toDisposable(() => { }) };
 }
 
 test('Agent references use the live editor model and discard a stale provider result', async () => {
 	using host = await fixture();
-	const resource = URI.file('/workspace/references.txt');
+	const resource = URI.file('c:/workspace/references.txt');
 	host.files.contents.set(resource.toString(), 'diskName\n');
 	using reference = await host.models.acquire({ resource }, new AbortController().signal);
 	reference.model.applyOperations([{ range: new Range(1, 1, 1, 9), text: 'editorName' }]);
@@ -270,8 +272,8 @@ test('Agent symbol rename uses the localized Bulk Edit preview and confirms auth
 	initializeTestLocalization('zh-CN');
 	try {
 		using host = await fixture();
-		const source = URI.file('/workspace/source.txt');
-		const target = URI.file('/workspace/target.txt');
+		const source = URI.file('c:/workspace/source.txt');
+		const target = URI.file('c:/workspace/target.txt');
 		host.files.contents.set(source.toString(), 'oldName\n');
 		host.files.contents.set(target.toString(), 'oldName\n');
 		using sourceRef = await host.models.acquire({ resource: source }, new AbortController().signal);
@@ -853,7 +855,7 @@ test('document search snapshots exclude clean text and dirty structured document
 		host.files.contents.set(resource.toString(), 'disk');
 		const reference = lifetime.add(await host.models.acquire({ resource }, new AbortController().signal));
 		const copy = lifetime.add(workingCopy(reference));
-		lifetime.add(host.workingCopies.register({ ...copy, backupKind, get isDirty() { return reference.isDirty; } }));
+		lifetime.add(host.workingCopies.register({ ...copy, backupKind, typeId: backupKind === 'text' ? copy.typeId : 'test.document', get isDirty() { return reference.isDirty; } }));
 		if (dirty) { reference.model.applyOperations([{ range: reference.model.getFullModelRange(), text: 'unsaved' }]); }
 	}
 	assert.deepEqual(await host.transport.call('textDocument/list', { root: '/workspace' }), { kind: 'documents', documents: [] });

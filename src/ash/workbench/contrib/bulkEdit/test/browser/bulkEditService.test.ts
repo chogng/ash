@@ -1,4 +1,22 @@
-import { createTestFileService } from '../../../../test/common/testEditorServices.js';
+import { JSDOM } from 'jsdom';
+import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
+import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { BrowserTextModelService } from '../../../../services/textmodelResolver/browser/browserTextModelService.js';
+import { IFileTextModelService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
+import { BrowserTextResourceStore } from '../../../codeEditor/browser/browserTextResourceStore.js';
+import { BrowserWorkingCopyService } from '../../../../services/workingCopy/browser/browserWorkingCopyService.js';
+import { WorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
+import { EditorWorkingCopyFileOperations } from '../../../../browser/parts/editor/editorWorkingCopyFileOperations.js';
+import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
+import { EditorWorkingCopy } from '../../../../browser/parts/editor/textResourceEditor.js';
+import type { IEditorPane, IResourceEditorInput } from '../../../../common/editor.js';
+import { InMemoryWorkingCopyBackupService } from '../../../../services/workingCopy/common/workingCopyBackupService.js';
+import { WorkingCopyBackupTracker } from '../../../../services/workingCopy/browser/workingCopyBackupTracker.js';
+import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
+import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
+import { TestDialogService } from './bulkEditTestServices.js';
+import { createTestFileService, createTestTextFileService } from '../../../../test/common/testEditorServices.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
@@ -11,6 +29,7 @@ import type { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js
 import { IBulkEditService, ResourceEdit, ResourceFileEdit, ResourceTextEdit, WorkspaceEditConflictError } from '../../../../../editor/browser/services/bulkEditService.js';
 import type { LanguageWorkspaceEdit } from '../../../../../editor/common/languages.js';
 import { ITextModelResourceService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
+import { IWorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -19,8 +38,9 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
-import { toLanguageWorkspaceEdit } from '../../browser/bulkEditService.js';
-import { BulkEditTestServices } from './bulkEditTestServices.js';
+import { BulkEditService, toLanguageWorkspaceEdit } from '../../browser/bulkEditService.js';
+import { BulkFileOperations } from '../../browser/preview/bulkEditPreview.js';
+import { BulkEditTestServices, MemoryFileService } from './bulkEditTestServices.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { Event } from '../../../../../base/common/event.js';
 import { EditSources } from '../../../../../editor/common/textModelEditSource.js';
@@ -211,6 +231,74 @@ test('a save after delete preflight preserves the new file and rolls back preced
 	assert.equal(fixture.store.text(second), 'other');
 });
 
+test('workspace moves and deletes prepare before writing and complete after the whole edit commits', async () => {
+	using fixture = new BulkEditTestServices([[first, 'original'], [second, 'other']]);
+	const target = URI.file('/workspace/moved.ts');
+	const events: string[] = [];
+	using participant = fixture.workingCopyFiles.addFileOperationParticipant({
+		participate: async event => {
+			events.push('prepare ' + event.operation);
+			assert.equal(fixture.files.has(event.operation === 'move' ? event.source : event.resource), event.operation !== 'create');
+			return async committed => {
+				events.push('complete ' + event.operation);
+				if (event.operation === 'create') assert.deepEqual(committed.map(operation => operation.operation), ['create', 'move']);
+				else assert.equal(fixture.files.has(event.operation === 'move' ? event.source : event.resource), false);
+				if (event.operation === 'move' && event.source === first) assert.equal(fixture.files.has(second), false);
+			};
+		},
+	});
+	const result = await fixture.service.apply([
+		new ResourceFileEdit(first, target),
+		new ResourceFileEdit(second, undefined),
+	]);
+	assert.ok(result.isApplied);
+	assert.deepEqual(events, ['prepare move', 'prepare delete', 'complete move', 'complete delete']);
+	await result.undo();
+	assert.deepEqual(events.slice(4), ['prepare create', 'prepare move', 'complete create', 'complete move']);
+	assert.equal(fixture.files.text(first), 'original');
+	assert.equal(fixture.files.text(second), 'other');
+	assert.equal(fixture.files.has(target), false);
+});
+
+test('a failed workspace edit reports rollback after compensation without completing participants', async () => {
+	using fixture = new BulkEditTestServices([[first, 'original'], [second, 'other']]);
+	const target = URI.file('/workspace/moved.ts');
+	const failed: string[] = [];
+	let completed = 0;
+	using participant = fixture.workingCopyFiles.addFileOperationParticipant({
+		participate: async event => {
+			if (event.operation === 'delete') throw new Error('delete blocked by participant');
+			return async () => { completed++; };
+		},
+	});
+	using listener = fixture.workingCopyFiles.onDidFailWorkingCopyFileOperation(event => {
+		failed.push(event.operation);
+		assert.equal(fixture.files.text(first), 'original');
+		assert.equal(fixture.files.has(target), false);
+	});
+	await assert.rejects(fixture.service.apply([
+		new ResourceFileEdit(first, target),
+		new ResourceFileEdit(second, undefined),
+	]), /delete blocked by participant/u);
+	assert.deepEqual(failed, ['move', 'delete']);
+	assert.equal(completed, 0);
+	assert.equal(fixture.files.text(second), 'other');
+});
+
+test('workspace move undo leaves a concurrently recreated source intact', async () => {
+	using fixture = new BulkEditTestServices([[first, 'original']]);
+	const result = await fixture.service.apply([new ResourceFileEdit(first, second)]);
+	assert.ok(result.isApplied);
+	const rename = fixture.files.rename.bind(fixture.files);
+	fixture.files.rename = async (...args) => {
+		await fixture.files.writeFile(first, new TextEncoder().encode('recreated'), { create: true, overwrite: false });
+		return rename(...args);
+	};
+	await assert.rejects(result.undo(), AggregateError);
+	assert.equal(fixture.files.text(first), 'recreated');
+	assert.equal(fixture.files.text(second), 'original');
+});
+
 test('workspace delete undo restores exact bytes', async () => {
 	const original = '\uFEFFfirst\r\nsecond\n';
 	using fixture = new BulkEditTestServices([[first, original]]);
@@ -259,7 +347,7 @@ test('confirmation metadata requests preview even when ordinary preview is disab
 	assert.deepEqual({ previews, text: fixture.store.text(first) }, { previews: 1, text: 'one' });
 });
 
-test('registered bulk edits reject missing model and dialog dependencies before use', async () => {
+test('registered bulk edits reject missing required dependencies before use', async () => {
 	using fixture = new BulkEditTestServices([[first, '']]);
 	using services = new InstantiationService(new ServiceCollection(...getSingletonServiceDescriptors().filter(([id]) => id === IBulkEditService)));
 	assert.throws(() => services.get(IBulkEditService), /Unknown service: textModelResourceService/);
@@ -269,6 +357,8 @@ test('registered bulk edits reject missing model and dialog dependencies before 
 	services.registerInstance(IConfigurationService, fixture.configuration);
 	assert.throws(() => services.get(IBulkEditService), /Unknown service: dialogService/);
 	services.registerInstance(IDialogService, fixture.dialogs);
+	assert.throws(() => services.get(IBulkEditService), /Unknown service: workingCopyFileService/);
+	services.registerInstance(IWorkingCopyFileService, fixture.workingCopyFiles);
 	const service = services.get(IBulkEditService);
 	await service.apply(textEdit(first, 'one'));
 	assert.equal(fixture.store.text(first), 'one');
@@ -282,6 +372,7 @@ test('registered bulk edits share the window dialog queue regardless of registra
 	services.registerInstance(IWorkingCopyService, fixture.workingCopies);
 	services.registerSingleton(IFileService, () => createTestFileService(fixture.files));
 	services.registerInstance(IConfigurationService, fixture.configuration);
+	services.registerInstance(IWorkingCopyFileService, fixture.workingCopyFiles);
 	const service = services.get(IBulkEditService);
 	const dialogs = services.get(IDialogService);
 	assert.ok(dialogs instanceof DialogService);
@@ -380,7 +471,7 @@ for (const autoSave of [true, false, 'failure'] as const) {
 			}
 		});
 		const registrations = [references, secondReference].map(reference => fixture.workingCopies.register({
-			resource: reference.resource, backupKind: 'text',
+			resource: reference.resource, typeId: 'textFile', backupKind: 'text',
 			get isDirty() { return reference.isDirty; },
 			get hasExternalChange() { return reference.hasExternalChange; },
 			onDidChangeDirty: reference.onDidChangeDirty, onDidChangeExternalChange: reference.onDidChangeExternalChange,
@@ -414,4 +505,236 @@ test('bulk text mutations retain the originating edit reason', async () => {
 	using listener = reference.model.onDidChangeContent(event => reasons.push(...event.detailedReasons));
 	await fixture.service.apply(textEdit(first, 'newName'), { reason });
 	assert.ok(reasons.includes(reason));
+});
+
+class OpenFileEditFixture extends Disposable {
+	private readonly window = new JSDOM('').window;
+	readonly provider = new MemoryFileService([[first, 'disk'], [second, 'other']]);
+	readonly files = this._register(createTestFileService(this.provider));
+	private readonly services = this._register(new TestUriIdentityServices(this.files));
+	readonly configuration = this._register(new InMemoryConfigurationService());
+	readonly models = this._register(this.services.createInstance(BrowserTextModelService, new BrowserTextResourceStore(
+		this._register(createTestTextFileService(this.files, this.configuration)),
+	), {}));
+	readonly copies = this._register(this.services.createInstance(BrowserWorkingCopyService));
+	readonly backups = this._register(new InMemoryWorkingCopyBackupService('open-files'));
+	readonly tracker = this._register(new WorkingCopyBackupTracker(this.copies, this.backups, this.window as unknown as Window));
+	private readonly panes = new Map<IResourceEditorInput, EditorWorkingCopy>();
+	readonly operations: WorkingCopyFileService;
+	readonly service: BulkEditService;
+
+	constructor() {
+		super();
+		this._register(toDisposable(() => this.window.close()));
+		this.services.registerInstance(IWorkingCopyService, this.copies);
+		this.services.registerInstance(IFileTextModelService, this.models);
+		this.services.registerInstance(ITextModelResourceService, this.models);
+		this.services.registerInstance(IWorkspaceContextService, this._register(new TestWorkspaceService({ id: 'open-files' })));
+		const fixture = this;
+		const group = {
+			get inputs() { return [...fixture.panes.keys()]; },
+			getEditorPane: (input: IResourceEditorInput) => ({ workingCopy: this.panes.get(input), id: 'testEditor' }),
+			replaceEditor: async (input: IResourceEditorInput, replacement: IResourceEditorInput, beforeClose?: (pane: IEditorPane) => Promise<void>) => {
+				const target = await this.open(replacement.resource, replacement);
+				await beforeClose?.({ workingCopy: target } as unknown as IEditorPane);
+				await group.closeEditor(input);
+			},
+			closeEditor: async (input: IResourceEditorInput) => {
+				this.panes.get(input)?.dispose();
+				return this.panes.delete(input);
+			},
+		};
+		this.services.registerInstance(IEditorPartsService, { groups: [group] } as unknown as IEditorPartsService);
+		this.operations = this._register(this.services.createInstance(WorkingCopyFileService));
+		this.services.registerInstance(IWorkingCopyFileService, this.operations);
+		this._register(this.services.createInstance(EditorWorkingCopyFileOperations, this.tracker));
+		this.service = this._register(new BulkEditService(this.models, this.copies, this.files, this.configuration, new TestDialogService(), this.operations));
+	}
+
+	async open(resource: URI, input: IResourceEditorInput = { resource }): Promise<EditorWorkingCopy> {
+		const reference = await this.models.acquire({ resource }, new AbortController().signal);
+		const copy = this._register(new EditorWorkingCopy(reference, input, this.copies, undefined));
+		this.panes.set(input, copy);
+		return copy;
+	}
+
+	preview(edits: ResourceEdit[]): Promise<BulkFileOperations> {
+		return this.services.invokeFunction(BulkFileOperations.create, edits);
+	}
+
+	contents(resource: URI): string | undefined {
+		return this.copies.get(resource)[0]?.backup();
+	}
+}
+
+test('preview uses disk contents for file operations and follows open drafts for text edits', async () => {
+	using fixture = new OpenFileEditFixture();
+	const moved = URI.joinPath(first, '../moved.ts');
+	const source = await fixture.open(first);
+	const removed = await fixture.open(second);
+	source.restoreBackup('draft');
+	removed.restoreBackup('removed draft');
+	using preview = await fixture.preview([
+		new ResourceTextEdit(first, { range: new Range(1, 6, 1, 6), text: ' before' }),
+		new ResourceFileEdit(first, moved),
+		new ResourceTextEdit(moved, { range: new Range(1, 13, 1, 13), text: ' after' }),
+		new ResourceFileEdit(second, undefined),
+	]);
+	assert.equal(preview.canApply, true);
+	assert.deepEqual(preview.entries.map(({ before, after }) => [before, after]), [
+		['draft', 'draft before'], ['disk', 'disk'], ['draft before', 'draft before after'], ['other', ''],
+	]);
+	assert.equal(preview.hasSelectionDependencyError(), false);
+	preview.updateChecked(0, false, 0);
+	assert.equal(preview.hasSelectionDependencyError(), true);
+	assert.equal(source.backup(), 'draft');
+	assert.equal(removed.backup(), 'removed draft');
+});
+
+test('bulk move and undo hand off the latest open draft without saving it to disk', async () => {
+	using fixture = new OpenFileEditFixture();
+	const target = URI.file('/workspace/renamed.txt');
+	const source = await fixture.open(first);
+	source.restoreBackup('draft');
+	await fixture.configuration.updateValue('files.refactoring.autoSave', true);
+	const result = await fixture.service.apply([new ResourceFileEdit(first, target)], { respectAutoSaveConfig: true });
+	assert.ok(result.isApplied);
+	assert.equal(fixture.provider.text(target), 'disk');
+	assert.equal(fixture.contents(first), undefined);
+	assert.equal(fixture.contents(target), 'draft');
+	assert.equal((await fixture.backups.resolve(target, 'textFile'))?.content, 'draft');
+	assert.equal(await fixture.backups.resolve(first, 'textFile'), undefined);
+
+	await fixture.copies.get(target)[0]!.restoreBackup('later draft');
+	await result.undo();
+	assert.equal(fixture.provider.text(first), 'disk');
+	assert.equal(fixture.contents(first), 'later draft');
+	assert.equal((await fixture.backups.resolve(first, 'textFile'))?.content, 'later draft');
+	assert.equal(await fixture.backups.resolve(target, 'textFile'), undefined);
+});
+
+test('bulk delete keeps clean and dirty editors open, and undo restores disk without discarding drafts', async () => {
+	using fixture = new OpenFileEditFixture();
+	const dirty = await fixture.open(first);
+	const clean = await fixture.open(second);
+	dirty.restoreBackup('discard only from disk');
+	const result = await fixture.service.apply([new ResourceFileEdit(first, undefined), new ResourceFileEdit(second, undefined)]);
+	assert.ok(result.isApplied);
+	assert.equal(fixture.provider.has(first), false);
+	assert.equal(fixture.provider.has(second), false);
+	assert.equal(fixture.copies.get(first)[0], dirty);
+	assert.equal(fixture.copies.get(second)[0], clean);
+	assert.equal(dirty.hasExternalChange, true);
+	assert.equal(clean.hasExternalChange, true);
+	assert.equal((await fixture.backups.resolve(first, 'textFile'))?.content, 'discard only from disk');
+
+	await result.undo();
+	assert.equal(fixture.provider.text(first), 'disk');
+	assert.equal(fixture.provider.text(second), 'other');
+	assert.equal(dirty.backup(), 'discard only from disk');
+	assert.equal(dirty.hasExternalChange, false);
+	assert.equal(clean.hasExternalChange, false);
+	await dirty.save(new AbortController().signal);
+	assert.equal(fixture.provider.text(first), 'discard only from disk');
+});
+
+test('bulk text steps on either side of a move are undone against the handed-off live editor', async () => {
+	using fixture = new OpenFileEditFixture();
+	const source = await fixture.open(first);
+	source.restoreBackup('draft');
+	const target = URI.file('/workspace/renamed.txt');
+	const result = await fixture.service.apply([
+		new ResourceTextEdit(first, { range: new Range(1, 1, 1, 1), text: 'before ' }),
+		new ResourceFileEdit(first, target),
+		new ResourceTextEdit(target, { range: new Range(1, 1, 1, 1), text: 'after ' }),
+	]);
+	assert.ok(result.isApplied);
+	assert.equal(fixture.provider.text(target), 'disk');
+	assert.equal(fixture.contents(target), 'after before draft');
+
+	await result.undo();
+	assert.equal(fixture.provider.text(first), 'disk');
+	assert.equal(fixture.contents(first), 'draft');
+	assert.equal(fixture.contents(target), undefined);
+});
+
+test('undo of a move followed by deletion reconnects the original orphaned draft', async () => {
+	using fixture = new OpenFileEditFixture();
+	const source = await fixture.open(first);
+	source.restoreBackup('draft');
+	const target = URI.file('/workspace/moved-then-deleted.txt');
+	const result = await fixture.service.apply([new ResourceFileEdit(first, target), new ResourceFileEdit(target, undefined)]);
+	assert.ok(result.isApplied);
+	assert.equal(fixture.provider.has(first), false);
+	assert.equal(fixture.provider.has(target), false);
+	assert.equal(fixture.copies.get(first)[0], source);
+	assert.equal(source.hasExternalChange, true);
+
+	await result.undo();
+	assert.equal(fixture.provider.text(first), 'disk');
+	assert.equal(fixture.provider.has(target), false);
+	assert.equal(fixture.copies.get(first)[0], source);
+	assert.equal(source.backup(), 'draft');
+	assert.equal(source.hasExternalChange, false);
+});
+
+test('a later file failure rolls back disk and editor text without handing off the open draft', async () => {
+	using fixture = new OpenFileEditFixture();
+	const source = await fixture.open(first);
+	source.restoreBackup('draft');
+	const target = URI.file('/workspace/renamed.txt');
+	using failure = fixture.operations.addFileOperationParticipant({
+		participate: async event => { if (event.operation === 'delete') throw new Error('blocked delete'); },
+	});
+	await assert.rejects(fixture.service.apply([
+		new ResourceFileEdit(first, target),
+		new ResourceTextEdit(target, { range: new Range(1, 1, 1, 1), text: 'transaction ' }),
+		new ResourceFileEdit(second, undefined),
+	]), /blocked delete/u);
+	assert.equal(fixture.provider.text(first), 'disk');
+	assert.equal(fixture.provider.has(target), false);
+	assert.equal(fixture.copies.get(first)[0], source);
+	assert.equal(source.backup(), 'draft');
+	assert.equal(source.hasExternalChange, false);
+	await fixture.tracker.flush();
+	assert.equal((await fixture.backups.resolve(first, 'textFile'))?.content, 'draft');
+	assert.equal(await fixture.backups.resolve(target, 'textFile'), undefined);
+});
+
+test('moving a closed file over an open clean editor refreshes the destination baseline', async () => {
+	using fixture = new OpenFileEditFixture();
+	const target = await fixture.open(second);
+	const result = await fixture.service.apply([new ResourceFileEdit(first, second, { overwrite: true })]);
+	assert.ok(result.isApplied);
+	assert.equal(target.backup(), 'disk');
+	assert.equal(target.isDirty, false);
+	await result.undo();
+	assert.equal(fixture.provider.text(first), 'disk');
+	assert.equal(fixture.provider.text(second), 'other');
+});
+
+test('bulk move protects an independently dirty overwrite target', async () => {
+	using fixture = new OpenFileEditFixture();
+	const source = await fixture.open(first);
+	const target = await fixture.open(second);
+	source.restoreBackup('source draft');
+	target.restoreBackup('target draft');
+	await assert.rejects(fixture.service.apply([new ResourceFileEdit(first, second, { overwrite: true })]), /unsaved changes/u);
+	assert.equal(fixture.provider.text(first), 'disk');
+	assert.equal(fixture.provider.text(second), 'other');
+	assert.equal(source.backup(), 'source draft');
+	assert.equal(target.backup(), 'target draft');
+});
+
+test('binary files can be moved, deleted and restored byte-for-byte', async () => {
+	using fixture = new BulkEditTestServices([]);
+	const bytes = Uint8Array.of(255, 0, 195, 247);
+	await fixture.files.writeFile(first, bytes, { create: true, overwrite: false });
+	const result = await fixture.service.apply([new ResourceFileEdit(first, second), new ResourceFileEdit(second, undefined)]);
+	assert.ok(result.isApplied);
+	assert.equal(fixture.files.has(first), false);
+	assert.equal(fixture.files.has(second), false);
+	await result.undo();
+	assert.deepEqual((await fixture.files.readFile(first)).bytes, bytes);
+	assert.equal(fixture.files.has(second), false);
 });

@@ -33,7 +33,7 @@ pub struct BackupListParams {
     pub workspace_id: String,
 }
 
-/// Pages are ordered by resource URI; continue strictly after the last returned resource.
+/// Follow the last resource and type to continue within a URI shared by several records.
 /// Each page bounds raw content to 8 MiB (one maximum-size record always fits).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -41,6 +41,9 @@ pub struct BackupListPageParams {
     pub client_id: String,
     pub workspace_id: String,
     pub after_resource: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub after_type_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -48,6 +51,9 @@ pub struct BackupListPageParams {
 pub struct BackupListPageResult {
     pub backups: Vec<BackupRecordDto>,
     pub next_resource: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_type_id: Option<String>,
 }
 
 /// Opaque UTF-8 content is serialized and interpreted by its format owner.
@@ -55,6 +61,9 @@ pub struct BackupListPageResult {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BackupContentDto {
     pub resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub type_id: Option<String>,
     pub format: String,
     pub content: String,
 }
@@ -80,6 +89,9 @@ pub struct BackupReadParams {
     pub client_id: String,
     pub workspace_id: String,
     pub resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub type_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -105,6 +117,9 @@ pub struct BackupDiscardParams {
     pub client_id: String,
     pub workspace_id: String,
     pub resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub type_id: Option<String>,
     pub expected_revision: String,
 }
 
@@ -113,6 +128,9 @@ pub struct BackupDiscardParams {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BackupRevisionDto {
     pub resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub type_id: Option<String>,
     pub revision: String,
 }
 

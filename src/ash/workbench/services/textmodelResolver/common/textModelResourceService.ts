@@ -69,6 +69,7 @@ export interface TextModelReference extends IDisposable {
 
 /** TextModel reference that also participates in Workbench backup and Save As. */
 export interface TextModelWorkingCopyReference extends TextModelReference {
+	readonly typeId: string;
 	readonly model: DocumentTextModel;
 	readonly backupKind: 'structuredDocument';
 	readonly backupContentType?: string;
@@ -110,7 +111,8 @@ export interface IFileTextModelService extends ITextModelResourceService {
 	getModels(): readonly TextModel[];
 	getModelsRequestingLanguageFeatures(): readonly TextModel[];
 	/** Revalidates an open file after the host regains focus. */
-	refresh(resource: URI): Promise<void>;
+	/** A committed file operation can also revalidate the disk baseline of a dirty copy. */
+	refresh(resource: URI, reconcile?: boolean): Promise<void>;
 }
 
 export const IFileTextModelService: ServiceIdentifier<IFileTextModelService> = createServiceIdentifier<IFileTextModelService>('fileTextModelService');

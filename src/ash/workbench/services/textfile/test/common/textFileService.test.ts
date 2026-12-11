@@ -3,7 +3,7 @@ import { Disposable, type IDisposable } from '../../../../../base/common/lifecyc
 import { Event } from '../../../../../base/common/event.js';
 import { type IFileSystemProvider, type IFileWriteOptions, type IFileWriteResult, FileSystemProviderCapabilities } from '../../../../../platform/files/common/files.js';
 import { createTestFileService, createTestTextFileService } from '../../../../test/common/testEditorServices.js';
-import { BulkEditTestServices } from '../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
+import { BulkEditTestServices, createTestWorkingCopyFileService } from '../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
 import { BulkEditService } from '../../../../contrib/bulkEdit/browser/bulkEditService.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
@@ -150,7 +150,8 @@ test('cancelled replacement waits for an in-flight provider write before restori
 	using service = createTestTextFileService(files);
 	using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore(service), {});
 	using fixture = new BulkEditTestServices([]);
-	using bulk = new BulkEditService(models, fixture.workingCopies, files, fixture.configuration, fixture.dialogs);
+	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, fixture.workingCopies, files);
+	using bulk = new BulkEditService(models, fixture.workingCopies, files, fixture.configuration, fixture.dialogs, workingCopyFiles);
 	const controller = new AbortController();
 	const replacing = bulk.apply({ entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 1, 1, 10), text: 'replacement' }] }] }, { token: controller.signal });
 	const rejected = assert.rejects(replacing, isCancellationError);

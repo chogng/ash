@@ -1,3 +1,4 @@
+import { matchesWorkingCopyBackup } from '../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
 import './docsEditorPane.css';
 import { ArkdownEditorPane } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
 import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
@@ -135,7 +136,7 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 		const backup = this.models.getModel(input.resource) ? undefined : await this.backups.resolve(input.resource);
 		signal.throwIfAborted();
 		await this.editor.setInput(input, signal);
-		if (backup?.kind === 'text' && this.workingCopy && !this.workingCopy.isDirty) this.workingCopy.restoreBackup(backup.content);
+		if (backup && this.workingCopy && matchesWorkingCopyBackup(backup, this.workingCopy) && !this.workingCopy.isDirty) await this.workingCopy.restoreBackup(backup.content);
 		this.documentInput = input;
 		this.comments.setEditor(this.editor.getControl());
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);

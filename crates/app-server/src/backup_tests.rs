@@ -153,7 +153,8 @@ fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
                 "editor",
                 &workspace,
                 &ash_state::BackupContent {
-                    resource: format!("untitled:/note-{index}"),
+                    type_id: Some(format!("example.format-{index}")),
+                    resource: "untitled:/note".into(),
                     format: "text.v1".into(),
                     content: "\0".repeat(4 * 1024 * 1024),
                 },
@@ -169,27 +170,29 @@ fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
     assert_eq!(denied["error"]["data"]["kind"], "PermissionRequired");
     let mut trusted = server.product_host_connection();
     initialize_product(&server, &mut trusted);
-    let mut resources = Vec::new();
+    let mut types = Vec::new();
     loop {
         let response = call(&server, &mut trusted, request.clone());
         assert!(response.get("error").is_none(), "{response}");
         assert!(serde_json::to_vec(&response).unwrap().len() < 50 * 1024 * 1024);
         let backups = response["result"]["backups"].as_array().unwrap();
         assert_eq!(backups.len(), 1);
-        resources.push(backups[0]["content"]["resource"].clone());
+        assert_eq!(backups[0]["content"]["resource"], "untitled:/note");
+        types.push(backups[0]["content"]["typeId"].clone());
         let cursor = response["result"]["nextResource"].clone();
         if cursor.is_null() {
             break;
         }
         request["params"]["afterResource"] = cursor;
+        request["params"]["afterTypeId"] = response["result"]["nextTypeId"].clone();
         request["id"] = json!(request["id"].as_u64().unwrap() + 1);
     }
     assert_eq!(
-        resources,
+        types,
         vec![
-            json!("untitled:/note-0"),
-            json!("untitled:/note-1"),
-            json!("untitled:/note-2")
+            json!("example.format-0"),
+            json!("example.format-1"),
+            json!("example.format-2")
         ]
     );
     server.close_connection(trusted);

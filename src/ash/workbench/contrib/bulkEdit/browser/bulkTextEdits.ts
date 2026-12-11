@@ -4,11 +4,19 @@ import { WorkspaceEditConflictError } from '../../../../editor/browser/services/
 import type { ITextModelResourceService, TextModelReference } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import type { TextModelEditSource } from '../../../../editor/common/textModelEditSource.js';
 import type { DisposableMap } from '../../../../base/common/lifecycle.js';
-import type { TextModelUndoRedoSnapshot } from '../../../../editor/common/model/textModel.js';
+import type { TextModel, TextModelUndoRedoSnapshot } from '../../../../editor/common/model/textModel.js';
+
+export interface BulkTextEditModel {
+	readonly reference: TextModelReference;
+	readonly wasOpen: boolean;
+	version: number;
+	undoRedoSnapshot?: TextModelUndoRedoSnapshot;
+	relocated?: { readonly resource: URI; readonly model: WeakRef<TextModel>; version: number; };
+}
 
 interface TextOperation {
 	readonly entry: LanguageTextDocumentEdit;
-	readonly model: { readonly reference: TextModelReference; readonly wasOpen: boolean; version: number; undoRedoSnapshot?: TextModelUndoRedoSnapshot; };
+	readonly model: BulkTextEditModel;
 	readonly before: string;
 	readonly after: string;
 }
@@ -59,7 +67,17 @@ export class BulkTextEdits {
 
 	private async undoText(appliedVersion: number, snapshot: TextModelUndoRedoSnapshot | undefined): Promise<void> {
 		const { entry, before, after, model } = this.operation;
-		using reference = await this.models.acquire({ resource: entry.resource }, new AbortController().signal);
+		const relocated = model.relocated;
+		using reference = await this.models.acquire({ resource: relocated?.resource ?? model.reference.resource }, new AbortController().signal);
+		if (relocated) {
+			// The replacement editor owns a fresh undo stack. Reverse this step only against the exact handed-off draft.
+			if (reference.model !== relocated.model.deref() || reference.model.getAlternativeVersionId() !== relocated.version || reference.model.getText() !== after) {
+				throw new WorkspaceEditConflictError(`Workspace edit target '${relocated.resource.toString()}' changed before replacement`);
+			}
+			reference.model.applyOperations([{ range: reference.model.getFullModelRange(), text: before }], { editSource: this.reason });
+			relocated.version = reference.model.getAlternativeVersionId();
+			return;
+		}
 		// The resolver's bounded cache may evict this step between validation and rollback.
 		// Restore only a fresh model; live edits must still fail the version check below.
 		if (snapshot && reference.model.version === 1 && !reference.model.canUndo() && !reference.model.canRedo()) {

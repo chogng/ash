@@ -1,3 +1,4 @@
+import { InstantiationType, registerSingleton } from '../../../platform/instantiation/common/extensions.js';
 import { clamp } from '../../../base/common/numbers.js';
 import { createDecorator } from '../../../platform/instantiation/common/instantiation.js';
 import type { LanguageFeatureRegistry } from '../languageFeatureRegistry.js';
@@ -91,3 +92,5 @@ class FeatureDebounceInformation implements IFeatureDebounceInformation {
 		return timing;
 	}
 }
+
+registerSingleton(ILanguageFeatureDebounceService, LanguageFeatureDebounceService, InstantiationType.Delayed);

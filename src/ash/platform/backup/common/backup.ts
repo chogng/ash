@@ -11,6 +11,7 @@ export interface IBackupWorkspace {
 
 export interface IBackupContent {
 	readonly resource: URI;
+	readonly typeId?: string;
 	readonly format: string;
 	readonly content: string;
 }
@@ -23,6 +24,7 @@ export interface IBackupRecord {
 
 export interface IBackupRevision {
 	readonly resource: URI;
+	readonly typeId?: string;
 	readonly revision: string;
 }
 
@@ -39,10 +41,11 @@ export interface IBackupService {
 	/** Atomically moves observed records; either scope conflicting aborts the whole transaction. */
 	move(sourceWorkspaceId: string, target: IBackupWorkspace, backups: readonly IBackupRevision[]): Promise<readonly IBackupRevision[]>;
 	list(workspaceId: string): Promise<readonly IBackupRecord[]>;
-	read(workspaceId: string, resource: URI): Promise<IBackupRecord | undefined>;
+	/** The omitted type selects the newest record. An empty string selects the legacy untyped record. */
+	read(workspaceId: string, resource: URI, typeId?: string): Promise<IBackupRecord | undefined>;
 	/** Resolves after durable commit. Undefined creates a record; updates require the last observed revision. */
 	store(workspace: IBackupWorkspace, content: IBackupContent, expectedRevision?: string): Promise<IBackupRecord>;
-	discard(workspaceId: string, resource: URI, expectedRevision: string): Promise<void>;
+	discard(workspaceId: string, resource: URI, expectedRevision: string, typeId?: string): Promise<void>;
 }
 
 export const IBackupService = createServiceIdentifier<IBackupService>('backupService');

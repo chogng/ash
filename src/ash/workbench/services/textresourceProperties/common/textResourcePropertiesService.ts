@@ -2,6 +2,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import { isLinux, isMacintosh } from '../../../../base/common/platform.js';
 import { ITextResourcePropertiesService } from '../../../../editor/common/services/textResourceConfiguration.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 
 export class TextResourcePropertiesService implements ITextResourcePropertiesService {
 	declare public readonly _serviceBrand: undefined;
@@ -16,3 +17,5 @@ export class TextResourcePropertiesService implements ITextResourcePropertiesSer
 		return value;
 	}
 }
+
+registerSingleton(ITextResourcePropertiesService, TextResourcePropertiesService, InstantiationType.Delayed);

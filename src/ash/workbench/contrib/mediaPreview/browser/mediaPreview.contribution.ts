@@ -22,48 +22,11 @@ import { MediaPreview } from './mediaPreview.js';
 import { ImagePreviewEditorInput } from './imagePreviewEditorInput.js';
 import { MediaPlayerEditorInput, isMediaPlayerKind } from './mediaPlayerEditorInput.js';
 import { EditorInputSerializers, requireRecord, requireSerializedEditorInput } from '../../../services/editor/common/editorInputSerializer.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
-import { extUri } from '../../../../base/common/resources.js';
-import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { IFileService, type IFileRenameEvent } from '../../../../platform/files/common/files.js';
-import { IEditorPartsService } from '../../../browser/parts/editor/editorParts.js';
-import { URI } from '../../../../base/common/uri.js';
-
-/** Media panes own decoding; this contribution follows successful filesystem resource moves. */
-class MediaPreviewResourceTracker extends Disposable {
-	private updating: Promise<void> = Promise.resolve();
-	constructor(
-		@IFileService files: IFileService,
-		@IEditorPartsService private readonly editors: IEditorPartsService,
-	) {
-		super();
-		this._register(files.onDidRenameFile(event => {
-			this.updating = this.updating.then(() => this.followRename(event)).catch(onUnexpectedError);
-		}));
-	}
-
-	private async followRename(event: IFileRenameEvent): Promise<void> {
-		if (this.isDisposed) { return; }
-		for (const group of this.editors.groups) {
-			for (const editor of group.editors) {
-				if (this.isDisposed) { return; }
-				const input = editor.input;
-				if (!(input instanceof ImagePreviewEditorInput) && !(input instanceof MediaPlayerEditorInput)) { continue; }
-				if (!extUri.isEqualOrParent(input.resource, event.source) || !group.inputs.includes(input)) { continue; }
-				const relative = input.resource.path.slice(event.source.path.length).replace(/^\//, '');
-				const resource = relative ? URI.joinPath(event.target, relative) : event.target;
-				await group.replaceEditor(input, input.rename(resource));
-			}
-		}
-	}
-}
 
 registerAction2(CopyImageAction);
 registerAction2(SelectImageZoomLevelAction);
 registerWorkbenchContribution('workbench.contrib.mediaPreviewStatusBar', WorkbenchPhase.AfterRestored,
 	accessor => accessor.get(IInstantiationService).createInstance(MediaPreviewStatusBarContribution));
-registerWorkbenchContribution('workbench.contrib.mediaPreviewResources', WorkbenchPhase.AfterRestored,
-	accessor => accessor.get(IInstantiationService).createInstance(MediaPreviewResourceTracker));
 
 EditorInputSerializers.registerStatic({
 	typeId: ImagePreviewEditorInput.ID,

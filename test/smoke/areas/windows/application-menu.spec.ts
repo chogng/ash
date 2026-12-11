@@ -336,7 +336,7 @@ test('Browser workspace save resumes backups and text saves after a failed backu
 	const editor = workbench.editors.groupAt(0).editor;
 	const readBackup = async () => page.evaluate(async () => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
-			const opening = indexedDB.open('ash-working-copy-backups', 1);
+			const opening = indexedDB.open('ash-working-copy-backups');
 			opening.onsuccess = () => resolve(opening.result);
 			opening.onerror = () => reject(opening.error);
 		});
@@ -438,7 +438,7 @@ test('Browser workspace files persist multiple authorized handles across save, c
 	await expect(roots).toHaveCount(2);
 	await chooseDirectory('client');
 	const recovery = await page.evaluate(async targetWorkspaceId => {
-		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups', 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
 		try {
 			return await new Promise<{ key: string; source: Record<string, unknown>; }>((resolve, reject) => {
 				const transaction = database.transaction('backups', 'readwrite');
@@ -469,7 +469,7 @@ test('Browser workspace files persist multiple authorized handles across save, c
 	await page.getByRole('region', { name: 'Notifications', exact: true }).getByRole('button', { name: 'Remove notification', exact: true }).click();
 	await expect(page).toHaveURL(/workspace=ash-userdata/);
 	await page.evaluate(async conflictKey => {
-		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups', 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
 		try {
 			await new Promise<void>((resolve, reject) => {
 				const transaction = database.transaction('backups', 'readwrite');
@@ -512,7 +512,7 @@ test('Browser workspace files persist multiple authorized handles across save, c
 	// Simulate a crash backup belonging to the saved workspace while a different
 	// workspace is active. Opening must recover it without a subsequent reload.
 	await page.evaluate(async ({ source, workspaceId }) => {
-		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups', 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+		const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('ash-working-copy-backups'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
 		try {
 			await new Promise<void>((resolve, reject) => {
 				const transaction = database.transaction('backups', 'readwrite');

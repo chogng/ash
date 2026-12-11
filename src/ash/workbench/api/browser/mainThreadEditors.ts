@@ -229,7 +229,7 @@ export class MainThreadEditors extends Disposable {
 				const paths = request.paths.map(value => URI.parse(text(value)));
 				if (paths.some(path => !extUriBiasedIgnorePathCase.isEqualOrParent(path, root))) throw new TypeError('Path exceeds repository');
 				const selected = (resource: URI) => request.saveMode === 'always' ? extUriBiasedIgnorePathCase.isEqualOrParent(resource, root) : paths.some(path => extUriBiasedIgnorePathCase.isEqual(path, resource));
-				const dirty = request.saveMode === 'never' ? [] : this.workingCopies.getAll().filter(copy => copy.isDirty && selected(copy.resource));
+				const dirty = request.saveMode === 'never' ? [] : this.workingCopies.dirtyWorkingCopies.filter(copy => selected(copy.resource));
 				if (dirty.length) {
 					const confirmation = await this.dialogs.confirm({ message: localize({ bundle: 'ash', key: 'extension.editor.saveBeforeOperation' }, 'Save {0} changed files before continuing?', dirty.length), primaryButton: localize({ bundle: 'ash', key: 'extension.editor.saveFiles' }, 'Save Files') });
 					if (!confirmation.confirmed) return false;

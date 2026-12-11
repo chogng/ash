@@ -1,5 +1,4 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { match as globMatch } from '../../../../base/common/glob.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize } from '../../../../nls.js';
@@ -51,20 +50,6 @@ export const DefaultBinaryEditorConfiguration = configurationRegistry.registerCo
 	},
 });
 
-export type EditorAssociations = Readonly<Record<string, string>>;
-
-export const EditorAssociationsConfiguration = configurationRegistry.registerConfiguration<EditorAssociations>({
-	key: 'workbench.editorAssociations',
-	defaultValue: {},
-	parse: parseEditorAssociations,
-});
-
-export const DiffEditorAssociationsConfiguration = configurationRegistry.registerConfiguration<EditorAssociations>({
-	key: 'workbench.diffEditorAssociations',
-	defaultValue: {},
-	parse: parseEditorAssociations,
-});
-
 export type AutoLockGroups = Readonly<Record<string, boolean>>;
 
 export const AutoLockGroupsConfiguration = configurationRegistry.registerConfiguration<AutoLockGroups>({
@@ -98,16 +83,6 @@ export const EditorLargeFileConfirmationConfiguration = configurationRegistry.re
 	},
 });
 
-export function parseEditorAssociations(value: unknown): EditorAssociations {
-	if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError('Editor associations must map file patterns to editor IDs');
-	const result: Record<string, string> = {};
-	for (const [pattern, editorId] of Object.entries(value)) {
-		if (!pattern || typeof editorId !== 'string' || !editorId) throw new TypeError('Editor associations require non-empty patterns and editor IDs');
-		result[pattern] = editorId;
-	}
-	return result;
-}
-
 /** Keeps the binary-editor setting in sync with available pane registrations. */
 export class DynamicEditorConfigurations extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.dynamicEditorConfigurations';
@@ -124,20 +99,4 @@ export class DynamicEditorConfigurations extends Disposable implements IWorkbenc
 			label: descriptor.name,
 		})));
 	}
-}
-
-/** Workbench associations use the last match. Chat can prefer the longest matching pattern. */
-export function associatedEditorId(path: string, associations: EditorAssociations, preferSpecificMatch = false): string | undefined {
-	let matched: string | undefined;
-	let matchLength = 0;
-	const normalized = path.replaceAll('\\', '/');
-	const name = normalized.slice(normalized.lastIndexOf('/') + 1);
-	for (const [pattern, editorId] of Object.entries(associations)) {
-		if (preferSpecificMatch && pattern.length <= matchLength) continue;
-		if (globMatch(pattern.toLowerCase(), (pattern.includes('/') ? normalized : name).toLowerCase())) {
-			matched = editorId;
-			matchLength = pattern.length;
-		}
-	}
-	return matched;
 }

@@ -57,7 +57,8 @@ import { EditorTabDragAndDropController, type EditorTabDropEvent } from './edito
 import { editorGroupEvent, GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
-import type { IWorkingCopy, IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 
 import { EditorPanes, type IEditorPaneDescriptor, type IEditorPaneRegistry } from '../../editor.js';
 import type { IBulkEditService } from '../../../../editor/browser/services/bulkEditService.js';
@@ -319,7 +320,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		));
 		this.modalEditor = this._register(instantiationService.createInstance(ModalEditorPart, {
 			container: options.modalContainer ?? container,
-			registry: this.groupOptions.registry,
+			resolveEditor: (input, options, prepared) => this._activeGroup.resolveEditor(input, options, prepared),
 			resolveOpenError: this.groupOptions.resolveOpenError,
 			onWillOpenEditor: this.groupOptions.onWillOpenEditor,
 			onOpenError: this.groupOptions.onOpenError,
@@ -593,28 +594,24 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			throw error;
 		}
 		this.assertNotDisposed();
-		const requestedInput = input;
-		try {
-			const resolution = this._activeGroup.resolveEditorInput(input, options);
-			input = resolution instanceof Promise ? await resolution : resolution;
-		}
-		catch { /* The group presents resolution failures in its normal error pane. */ }
-		if (input.editorId !== requestedInput.editorId) options = { ...options, preferredEditorId: input.editorId };
+		const resolution = this._activeGroup.resolveEditor(input, options);
+		const prepared = resolution instanceof Promise ? await resolution : resolution;
+		const routedInput = prepared.input;
 		if (controller.signal.aborted) throw new EditorOpenSupersededError(input);
 		if (target === 'modalGroup') {
 			const modalInput = this.modalEditor.activeInput;
-			if (modalInput && !this.isSameEditor(modalInput, input) && !await this.closeEditor(modalInput)) {
+			if (modalInput && !this.isSameEditor(modalInput, routedInput) && !await this.closeEditor(modalInput)) {
 				throw new CancellationError('Opening the modal editor was cancelled');
 			}
-			const pane = await this.modalEditor.openEditor(input, options);
+			const pane = await this.modalEditor.openEditor(input, options, prepared);
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'modalEditorChanged', visible: true }));
 			return pane;
 		}
 		if (!await this.closeActiveModalEditor()) throw new CancellationError('Opening the editor was cancelled');
-		if ((target === undefined && options.revealIfOpened) || ((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
-			const group = [this._activeGroup, ...this._groups.map(({ group }) => group)].find(group => group.inputs.some(candidate => this.isSameEditor(candidate, input)));
+		if ((target === undefined && options.revealIfOpened) || ((routedInput.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
+			const group = [this._activeGroup, ...this._groups.map(({ group }) => group)].find(group => group.inputs.some(candidate => this.isSameEditor(candidate, routedInput)));
 			if (group) {
-				const pane = await group.openEditor(input, options);
+				const pane = await group.openEditor(input, options, undefined, prepared);
 				if (!options.preserveFocus) {
 					this.setActiveGroup(group);
 				}
@@ -624,15 +621,15 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		if (typeof target === 'object') {
 			const group = this.groupHosts.get(target.groupId)?.group;
 			if (!group) throw new RangeError(`Editor group is not open: ${target.groupId}`);
-			const pane = await group.openEditor(input, options);
+			const pane = await group.openEditor(input, options, undefined, prepared);
 			if (!options.preserveFocus) this.setActiveGroup(group);
 			return pane;
 		}
-		if (target === undefined && this._groups.length > 1 && this._activeGroup.isLocked && !this._activeGroup.inputs.some(candidate => this.isSameEditor(candidate, input))) {
+		if (target === undefined && this._groups.length > 1 && this._activeGroup.isLocked && !this._activeGroup.inputs.some(candidate => this.isSameEditor(candidate, routedInput))) {
 			const unlocked = this._groups.find(({ group }) => !group.isLocked);
 			const host = unlocked ?? this.insertGroup(this._activeGroup, Direction.Right);
 			try {
-				const pane = await host.group.openEditor(input, options);
+				const pane = await host.group.openEditor(input, options, undefined, prepared);
 				if (!options.preserveFocus) this.setActiveGroup(host.group);
 				return pane;
 			} catch (error) {
@@ -640,11 +637,11 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				throw error;
 			}
 		}
-		if (target === undefined || target === 'activeGroup') return await this._activeGroup.openEditor(input, options);
+		if (target === undefined || target === 'activeGroup') return await this._activeGroup.openEditor(input, options, undefined, prepared);
 		const source = this._activeGroup;
 		const { host, created } = this.resolveSideGroup(source);
 		try {
-			const pane = await host.group.openEditor(input, options);
+			const pane = await host.group.openEditor(input, options, undefined, prepared);
 			if (!options.preserveFocus) {
 				this.setActiveGroup(host.group);
 			}
@@ -667,7 +664,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		let displayError = error;
 		if (error instanceof TextFileBinaryError) {
 			const editorId = this.groupOptions.configurationService?.getValue<string>(DefaultBinaryEditorConfiguration) || 'ash.editor.binary';
-			const binaryEditor = this.groupOptions.registry.getEditorPanesForInput(input, { includeExplicit: true }).find(candidate => candidate.id === editorId);
+			const binaryEditor = this._activeGroup.getEditorChoices(input, { includeExplicit: true }).find(candidate => candidate.id === editorId);
 			const actions: IAction[] = binaryEditor ? [{
 				id: 'workbench.editor.openAsBinary',
 				label: localize('workbench.editorOpenAsBinary', 'Open as Binary'),
@@ -943,7 +940,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	getEditorPaneChoices(input: IResourceEditorInput | undefined = this.activeInput, options?: { readonly includeExplicit?: boolean; }): readonly IEditorPaneDescriptor[] {
-		return input ? this.groupOptions.registry.getEditorPanesForInput(input, options) : [];
+		return input ? this._activeGroup.getEditorChoices(input, options) : [];
 	}
 
 	async reopenActiveEditorWith(preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined> {
@@ -1286,7 +1283,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}
 		// Reject transfers the receiving host does not own or cannot render before moving the source input.
 		const inputs = source && event.wholeGroup ? [...source.inputs] : event.inputs ?? [event.input];
-		if (!inputs.every(input => this.canDropEditor?.(input) !== false && this.groupOptions.registry.getEditorPanesForInput(input).length)) return;
+		if (!inputs.every(input => this.canDropEditor?.(input) !== false && this._activeGroup.getEditorChoices(input).length)) return;
 		if (this.groupOptions.editorLimit === 1 && inputs.length > 1) return;
 		if (source && event.splitDirection !== undefined) {
 			if (!event.copy && this.groupOptions.editorLimit === 1 && this.groupHosts.get(source.id)?.group === source) {
@@ -1400,10 +1397,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const resolveEditors = async (group: EditorGroupWorkingSet) => (await Promise.all(group.editors.map(async (editor, index) => {
 			try {
 				const source = this.inputSerializers.deserialize(editor.input);
-				let input = source;
-				try { input = await this._activeGroup.resolveEditorInput(source, { preferredEditorId: editor.paneId }); }
-				catch { /* Opening retains the legacy identity and presents the migration error. */ }
-				return [{ editor, index, input }];
+				const resolution = await this._activeGroup.resolveEditor(source, { preferredEditorId: editor.paneId });
+				return [{ editor, index, input: resolution.input, resolution }];
 			}
 			catch (error) {
 				if (error instanceof UnknownEditorInputSerializerError) { return []; }
@@ -1465,7 +1460,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}
 		for (const { state, group } of destinations) {
 			const entries = state.resolved ?? await resolveEditors(state);
-			for (const [index, { editor, input }] of entries.entries()) {
+			for (const [index, { editor, input, resolution }] of entries.entries()) {
 				for (; ;) {
 					if (startup) {
 						await startup.waitForOpen();
@@ -1485,7 +1480,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 							preserveFocus: true,
 							inactive: true,
 							restoring: true,
-						});
+						}, undefined, resolution);
 					} catch (error) {
 						if (startup && error instanceof EditorOpenSupersededError) continue;
 						throw error;

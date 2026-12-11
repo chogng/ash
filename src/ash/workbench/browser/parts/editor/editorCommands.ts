@@ -141,13 +141,12 @@ CommandsRegistry.register(API_OPEN_WITH_EDITOR_COMMAND_ID, async (accessor, reso
 	const preferredEditorId = id === 'default' ? CODE_EDITOR_ID : id;
 	const descriptor = part.getEditorPaneChoices(input, { includeExplicit: true }).find(choice => choice.id === preferredEditorId);
 	if (!descriptor) throw new RangeError(`No matching editor '${preferredEditorId}'`);
-	const opened = descriptor.createInput ? descriptor.createInput(input) : input;
 	if (column === -2) {
 		source.focus();
-		await part.openEditor(opened, { preferredEditorId, pinned: true }, 'sideGroup');
+		await part.openEditor(input, { preferredEditorId, pinned: true }, 'sideGroup');
 	} else {
 		const target = typeof column === 'number' && column > 0 ? part.groups[column - 1] : source;
-		await target?.openEditor(opened, { preferredEditorId, pinned: true });
+		await target?.openEditor(input, { preferredEditorId, pinned: true });
 	}
 });
 

@@ -47,6 +47,7 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 	private failure: string | undefined;
 	private generation = 0;
 	private pendingViewState: MediaViewState | undefined;
+	private pendingInput: { invalidated: boolean; } | undefined;
 
 	constructor(
 		private readonly kind: 'audio' | 'video',
@@ -131,11 +132,9 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 		this._register(this.files.onDidChangeFiles(event => {
 			const input = this.input;
 			if (!input || event.resources && !event.resources.some(resource => extUri.isEqual(resource, input.resource))) { return; }
-			void this.setInput(input, new AbortController().signal).catch(error => {
-				if (this.isDisposed || error instanceof CancellationError || this.input !== input) { return; }
-				this.failure = localize('media.playback.loadFailed', 'Could not load media: {0}', mediaPreviewReadErrorMessage(error, PLAYBACK_PREVIEW_MAX_BYTES) ?? String(error));
-				this.updateLabels();
-			});
+			// A watcher event from the rename can arrive during the pane's first read.
+			if (this.pendingInput) this.pendingInput.invalidated = true;
+			else this.reload(input);
 		}));
 		this.updateLabels();
 	}
@@ -151,6 +150,7 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 		const cancellation = new AbortController();
 		this.loading.value = toDisposable(() => cancellation.abort());
 		const combined = AbortSignal.any([signal, cancellation.signal]);
+		const pending = this.pendingInput = { invalidated: false };
 		try {
 			const bytes = await readMediaPreviewBytes(input, this.files, PLAYBACK_PREVIEW_MAX_BYTES, combined);
 			combined.throwIfAborted();
@@ -177,10 +177,26 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 			}
 			if (!this.isCurrentInput(mediaInput, generation)) { return; }
 			this.showLoadFailure(mediaInput, error, generation);
+		} finally {
+			if (this.pendingInput === pending) {
+				this.pendingInput = undefined;
+				if (pending.invalidated && !combined.aborted) queueMicrotask(() => {
+					if (!this.pendingInput && this.isCurrentInput(mediaInput, generation)) this.reload(mediaInput);
+				});
+			}
 		}
 	}
 
+	private reload(input: MediaPlayerEditorInput): void {
+		void this.setInput(input, new AbortController().signal).catch(error => {
+			if (this.isDisposed || error instanceof CancellationError || this.input !== input) return;
+			this.failure = localize('media.playback.loadFailed', 'Could not load media: {0}', mediaPreviewReadErrorMessage(error, PLAYBACK_PREVIEW_MAX_BYTES) ?? String(error));
+			this.updateLabels();
+		});
+	}
+
 	public override clearInput(): void {
+		this.pendingInput = undefined;
 		this.generation++;
 		this.loading.clear();
 		this.playerListeners.clear();

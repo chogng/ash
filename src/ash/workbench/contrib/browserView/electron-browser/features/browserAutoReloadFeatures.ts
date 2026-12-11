@@ -1,6 +1,5 @@
 import { Disposable, DisposableMap, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
-import { extUri } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
@@ -57,8 +56,7 @@ export class BrowserAutoReloadWatcher extends Disposable {
 		try {
 			for (const resource of resources) { this.watches.add(this.files.watch(resource, { recursive: url.protocol !== 'file:', excludes: [] })); }
 			this.watches.add(this.files.onDidChangeFiles(event => {
-				if (!event.resources || event.resources.some(changed => resources.some(resource =>
-					url.protocol === 'file:' ? extUri.isEqual(changed, resource) : extUri.isEqualOrParent(changed, resource)))) {
+				if (resources.some(resource => url.protocol === 'file:' ? event.contains(resource) : event.affects(resource))) {
 					this.reload.schedule();
 				}
 			}));

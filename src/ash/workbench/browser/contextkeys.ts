@@ -74,8 +74,8 @@ export class WorkbenchContextKeysHandler extends Disposable {
 
 	private bindWorkingCopyKeys(contextKeyService: IContextKeyService, workingCopyService: IWorkingCopyService): void {
 		const dirtyWorkingCopies = DirtyWorkingCopiesContext.bindTo(contextKeyService);
-		dirtyWorkingCopies.set(workingCopyService.hasDirtyWorkingCopies);
-		this._register(workingCopyService.onDidChangeDirty(() => dirtyWorkingCopies.set(workingCopyService.hasDirtyWorkingCopies)));
+		dirtyWorkingCopies.set(workingCopyService.hasDirty);
+		this._register(workingCopyService.onDidChangeDirty(() => dirtyWorkingCopies.set(workingCopyService.hasDirty)));
 		this._register(toDisposable(() => dirtyWorkingCopies.reset()));
 	}
 

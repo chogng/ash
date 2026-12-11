@@ -13,6 +13,7 @@ import { IProgressService } from '../../../../platform/progress/common/progress.
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IWorkspaceContextService, type IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
+import { IWorkingCopyFileService } from '../../../services/workingCopy/common/workingCopyFileService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IFilesConfigurationService } from '../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { IExplorerService } from './files.js';
@@ -94,6 +95,7 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 	const nativeFiles = resources.length === 0 && fileList && fileList.length > 0 ? [...fileList] : [];
 	const localClipboard = explorer.getToCopy();
 	const cut = nativeFiles.length === 0 && (operation === 'move' || move);
+	const workingCopyFiles = cut ? accessor.get(IWorkingCopyFileService) : undefined;
 	const files = accessor.get(IFileService);
 	const filesConfiguration = accessor.get(IFilesConfigurationService);
 	const paths = accessor.get(IPathService);
@@ -134,25 +136,23 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 				throw new Error(localize('files.moveReadonly', 'Cannot move {0} because it is configured as read-only.', name));
 			}
 		};
-		if (cut) {
+		const copy = async (): Promise<boolean> => {
+			if (kind === FileKind.File) return copyFileWithProgress(files, progress, resource, target, transfer.token);
+			await files.copy(resource, target);
+			return !transfer.token.isCancellationRequested;
+		};
+		if (workingCopyFiles) {
 			assertWritable();
-		}
-		const sourceFolder = workspaceContext.getWorkspaceFolder(resource);
-		if (cut && sourceFolder && sourceFolder.id === workspaceContext.getWorkspaceFolder(target)?.id) {
-			await files.rename(resource, target, 'error');
-		} else {
-			if (kind === FileKind.File) {
-				if (!await copyFileWithProgress(files, progress, resource, target, transfer.token)) return;
-			} else {
-				await files.copy(resource, target);
-				if (transfer.token.isCancellationRequested) return;
-			}
-			if (cut) {
+			const sourceFolder = workspaceContext.getWorkspaceFolder(resource);
+			const rename = sourceFolder && sourceFolder.id === workspaceContext.getWorkspaceFolder(target)?.id;
+			if (!await workingCopyFiles.move(resource, target, rename ? undefined : async () => {
+				if (!await copy()) return false;
 				// Copying can outlive a policy change; recheck before removing the source.
 				assertWritable();
 				await files.delete(resource, 'error', 'recursive');
-			}
-		}
+				return true;
+			})) return;
+		} else if (!await copy()) return;
 	}
 	if (cut) {
 		await accessor.get(IClipboardService).writeResources([], 'copy');
@@ -200,7 +200,7 @@ export async function renameExplorerItem(accessor: ServicesAccessor): Promise<vo
 	if (name === undefined || name === item.name) return;
 	if (!await paths.hasValidBasename(item.resource, name)) throw new Error(localize({ bundle: 'ash', key: 'workbench.newFileInvalidName' }, 'Enter a valid file name for the target file system.'));
 	assertWritable();
-	await accessor.get(IFileService).rename(item.resource, dirname(item.resource).joinPathSegment(name), 'error');
+	await accessor.get(IWorkingCopyFileService).move(item.resource, dirname(item.resource).joinPathSegment(name));
 }
 
 /** Handles {@link DELETE_FILE_COMMAND_ID} with confirmation before permanent deletion. */
@@ -210,17 +210,23 @@ export async function deleteExplorerItem(accessor: ServicesAccessor): Promise<vo
 	if (!items.length) return;
 	const filesConfiguration = accessor.get(IFilesConfigurationService);
 	const includesReadonly = items.some(item => filesConfiguration.isReadonly(item.resource));
+	const files = accessor.get(IWorkingCopyFileService);
+	const discard = new Map(items.flatMap(item => files.getDirty(item.resource).map(copy => [copy, copy.backup()] as const)));
+	const detail = [
+		discard.size ? localize('files.deleteDirtyDetail', 'Selected files have unsaved changes. Deleting the files will discard those changes.') : undefined,
+		includesReadonly ? localize('files.deleteReadonlyDetail', 'Selected files or folders are configured as read-only. Deleting them will override their read-only protection.') : undefined,
+	].filter(Boolean).join('\n');
 	const dialog = accessor.get(IDialogService);
 	const result = await dialog.confirm({
 		message: items.length === 1
 			? localize({ bundle: 'ash', key: 'files.deleteConfirm' }, 'Permanently delete {0}?', items[0]!.name)
 			: localize('files.deleteManyConfirm', 'Permanently delete {0} selected items?', items.length),
-		detail: includesReadonly ? localize('files.deleteReadonlyDetail', 'Selected files or folders are configured as read-only. Deleting them will override their read-only protection.') : undefined,
+		detail: detail || undefined,
+		destructive: true,
 		primaryButton: localize({ bundle: 'ash', key: 'files.deletePermanently' }, 'Delete Permanently'),
 	});
 	if (!result.confirmed) return;
-	const files = accessor.get(IFileService);
-	for (const item of items) await files.delete(item.resource, 'error', 'recursive');
+	for (const item of items) await files.delete(item.resource, discard);
 }
 
 /** Explicit resource menus must not borrow a different Explorer selection. */

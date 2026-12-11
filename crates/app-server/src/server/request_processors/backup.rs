@@ -101,12 +101,14 @@ impl BackupRequestProcessor {
                 &params.client_id,
                 &params.workspace_id,
                 params.after_resource.as_deref(),
+                params.after_type_id.as_deref(),
                 8 * 1024 * 1024,
             )
             .map_err(backup_error)?;
         result(&BackupListPageResult {
             backups: page.backups.into_iter().map(record).collect(),
             next_resource: page.next_resource,
+            next_type_id: page.next_type_id,
         })
     }
 
@@ -120,7 +122,12 @@ impl BackupRequestProcessor {
         url::Url::parse(&params.resource)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
         let backup = store
-            .read(&params.client_id, &params.workspace_id, &params.resource)
+            .read(
+                &params.client_id,
+                &params.workspace_id,
+                &params.resource,
+                params.type_id.as_deref(),
+            )
             .map_err(backup_error)?;
         result(&BackupReadResult {
             backup: backup.map(record),
@@ -152,6 +159,7 @@ impl BackupRequestProcessor {
         };
         let content = BackupContent {
             resource: params.content.resource,
+            type_id: params.content.type_id,
             format: params.content.format,
             content: params.content.content,
         };
@@ -198,14 +206,18 @@ impl BackupRequestProcessor {
                 &params
                     .backups
                     .into_iter()
-                    .map(|backup| (backup.resource, backup.revision))
+                    .map(|backup| (backup.resource, backup.type_id, backup.revision))
                     .collect::<Vec<_>>(),
             )
             .map_err(backup_error)?;
         result(&BackupMoveResult {
             backups: backups
                 .into_iter()
-                .map(|(resource, revision)| BackupRevisionDto { resource, revision })
+                .map(|(resource, type_id, revision)| BackupRevisionDto {
+                    resource,
+                    type_id,
+                    revision,
+                })
                 .collect(),
         })
     }
@@ -221,6 +233,7 @@ impl BackupRequestProcessor {
                 &params.client_id,
                 &params.workspace_id,
                 &params.resource,
+                params.type_id.as_deref(),
                 &params.expected_revision,
             )
             .map_err(backup_error)?;
@@ -232,6 +245,7 @@ fn record(record: BackupRecord) -> BackupRecordDto {
     BackupRecordDto {
         content: BackupContentDto {
             resource: record.content.resource,
+            type_id: record.content.type_id,
             format: record.content.format,
             content: record.content.content,
         },

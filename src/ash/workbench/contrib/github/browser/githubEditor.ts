@@ -15,7 +15,6 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { WorkerBasedDiffProviderFactoryService } from '../../../../editor/browser/widget/diffEditor/diffProviderFactoryService.js';
 import { DiffEditorWidget } from '../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
@@ -33,7 +32,7 @@ import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { IGitHubConnectionService } from '../../../services/accounts/common/gitHubConnectionService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { readLocalRepositories } from '../../../services/github/common/localRepository.js';
-import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyFileService } from '../../../services/workingCopy/common/workingCopyFileService.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
 import { ITextModelResourceService } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import type { ICommentThreadEditorWidgetOptions } from '../../comments/browser/commentThreadEditorWidget.js';
@@ -124,7 +123,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 		@IGitHubReviewModel private readonly model: IGitHubReviewModel,
 		@IGitHubService private readonly github: IGitHubService,
 		@ICommandService private readonly commands: ICommandService,
-		@IWorkingCopyService private readonly workingCopies: IWorkingCopyService,
+		@IWorkingCopyFileService private readonly workingCopyFiles: IWorkingCopyFileService,
 		@IGitHubConnectionService private readonly connection: IGitHubConnectionService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextMenuService private readonly contextMenu: IContextMenuService,
@@ -805,7 +804,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			const result = await this.dialogs.input({ message: localize('github.editor.checkout', 'Check out pull request'), detail: localize('github.editor.checkoutDetail', 'Create a local branch at the reviewed commit {0}. Commit or stash local changes first.', pr.headCommit), inputs: [{ placeholder: localize('github.editor.localBranch', 'Local branch name'), value: `pr/${pr.number}` }], primaryButton: localize('github.editor.checkout', 'Check out pull request') });
 			if (!result.confirmed || !result.values?.[0]?.trim()) { return; }
 			selection();
-			if (this.workingCopies.getAll().some(copy => copy.isDirty && extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, local.root))) { await this.dialogs.info(localize('github.editor.saveFiles', 'Save or close unsaved files in this repository before checking out the pull request.')); return; }
+			if (this.workingCopyFiles.getDirty(local.root).length > 0) { await this.dialogs.info(localize('github.editor.saveFiles', 'Save or close unsaved files in this repository before checking out the pull request.')); return; }
 			await this.model.runLocalOperation(async () => { await this.commands.executeCommand('git.executeRepositoryCommand', local.id, { kind: 'fetchAndCheckout', remote, remoteIdentity: identity, reference: `refs/pull/${pr.number}/head`, objectId: pr.headCommit, name: result.values![0]!.trim() }); });
 		} else {
 			const status = (await readLocalRepositories(this.commands)).find(repository => repository.id === local.id)!; selection();
