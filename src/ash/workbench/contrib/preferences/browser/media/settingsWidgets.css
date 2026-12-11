@@ -154,6 +154,54 @@
 	justify-self: end;
 }
 
+.ash-setting-percentage {
+	inline-size: min(200px, 100%);
+	justify-self: end;
+}
+
+.ash-setting-percentage-controls {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-setting-percentage-controls input {
+	flex: 1;
+	min-inline-size: 0;
+	margin: 0;
+}
+
+.ash-setting-percentage-controls output {
+	min-inline-size: 5ch;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-setting-percentage-preview {
+	margin-block-start: var(--ash-spacing-size80);
+	border: var(--ash-strokeThickness) solid var(--ash-border);
+	border-radius: var(--ash-cornerRadius-small);
+	padding-block: var(--ash-spacing-size80);
+}
+
+.ash-setting-percentage-column {
+	display: grid;
+	gap: var(--ash-spacing-size40);
+	margin-inline: auto;
+}
+
+.ash-setting-percentage-column span {
+	block-size: var(--ash-spacing-size40);
+	background: currentColor;
+	border-radius: var(--ash-cornerRadius-small);
+}
+
+.ash-setting-percentage-column span:last-child {
+	block-size: var(--ash-spacing-size80);
+	background: transparent;
+	border: var(--ash-strokeThickness) solid currentColor;
+}
+
 .ash-configuration-setting > .ash-select-box {
 	justify-self: end;
 }

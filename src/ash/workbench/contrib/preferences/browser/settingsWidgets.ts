@@ -417,6 +417,8 @@ class BooleanSettingWidget extends AbstractSettingWidget<IBooleanSetting, boolea
 
 class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> {
 	private readonly input: HTMLInputElement;
+	private readonly percentage: HTMLOutputElement | undefined;
+	private readonly previewColumn: HTMLElement | undefined;
 	private readonly inputBox: InputBox | undefined;
 	private readonly fontSize: SettingValueBinding<number> | undefined;
 	private renderedValue = '';
@@ -431,7 +433,17 @@ class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> 
 			? configurationSettingBinding(configurationService, Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(CodeEditorConfiguration.fontSize) as IRegisteredConfiguration<number>, options.configurationOverrides, options.configurationTarget)
 			: undefined;
 		this.domNode.append(this.copyDomNode);
-		if (this.presentation === 'editor') {
+		if (descriptor.control === 'percentageSlider') {
+			this.inputBox = undefined;
+			const document = this.domNode.ownerDocument;
+			this.input = h(document, 'input', { attributes: { type: 'range', step: 'any' } });
+			this.percentage = h(document, 'output', { attributes: { 'aria-hidden': 'true' } });
+			this.previewColumn = h(document, 'div', { className: 'ash-setting-percentage-column' }, h(document, 'span'), h(document, 'span'));
+			const preview = h(document, 'div', { className: 'ash-setting-percentage-preview', attributes: { 'aria-hidden': 'true' } }, this.previewColumn);
+			this.domNode.append(h(document, 'div', { className: 'ash-setting-percentage' },
+				h(document, 'div', { className: 'ash-setting-percentage-controls' }, this.input, this.percentage), preview));
+			this._register(addDisposableListener(this.input, 'input', () => this.renderPercentage()));
+		} else if (this.presentation === 'editor') {
 			this.inputBox = this._register(new InputBox(this.domNode, {
 				inputBoxStyles: defaultInputBoxStyles,
 				type: 'number',
@@ -475,6 +487,15 @@ class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> 
 			? createBareFontInfoFromRawSettings({ fontSize: this.fontSize.getValue(), lineHeight: value }, 1, true).lineHeight
 			: value);
 		this.input.value = this.renderedValue;
+		this.renderPercentage();
+	}
+
+	private renderPercentage(): void {
+		if (!this.percentage || !this.previewColumn) return;
+		const percentage = `${Math.round(this.input.valueAsNumber * 100) / 100}%`;
+		this.percentage.value = percentage;
+		this.input.setAttribute('aria-valuetext', percentage);
+		this.previewColumn.style.inlineSize = percentage;
 	}
 
 	private acceptValue(): void {

@@ -11,11 +11,8 @@
 /* One composer is retained while navigation changes the surrounding Parts. */
 .ash-native-chat
 	> .ash-chat-input-part.ash-sessions-native-chat-input.native-chat-composer {
-	width: 100%;
-	max-width: 728px;
-	align-self: center;
 	margin-block: auto;
-	padding: 0 var(--ash-spacing-size240) var(--ash-spacing-size240);
+	padding: 0 var(--ash-chat-content-inset) var(--ash-spacing-size240);
 }
 
 .ash-native-chat

@@ -213,6 +213,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		this.element = h(ownerDocument, 'div');
 		this.element.id = panelId;
 		this.element.className = viewOptions?.classPrefix ?? 'ash-chat';
+		this.element.classList.add('ash-chat-content-layout');
 		this.element.setAttribute('role', 'tabpanel');
 		this.element.hidden = true;
 		container.append(this.element);

@@ -12,6 +12,16 @@
 	background: var(--ash-sessions-conversation-background);
 }
 
+.ash-sessions-chat-slot {
+	/* The preference sizes the visible column. The shared maximum includes both insets. */
+	--ash-chat-content-max-width: calc(
+		var(--ash-sessions-conversation-width) + 2 *
+			var(--ash-chat-content-padding)
+	);
+	--ash-chat-content-padding: var(--ash-spacing-size240);
+	--ash-chat-content-min-padding: var(--ash-spacing-size400);
+}
+
 .ash-workbench-sessions > .ash-workbench-part-content {
 	gap: 0;
 }

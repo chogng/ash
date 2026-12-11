@@ -5,6 +5,7 @@ import { Lxicon } from '../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import type { IView } from '../../../base/browser/ui/grid/grid.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../base/common/lifecycle.js';
+import { autorun, type IObservable } from '../../../base/common/observable.js';
 import { localize } from '../../../nls.js';
 import type { ISessionChatView } from '../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import type { IActiveSessionThread, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
@@ -20,6 +21,7 @@ export interface ISessionsConversationPane extends ISessionChatView {
 interface ISessionViewOptions<TSelection, TChat extends ISessionChatView> {
 	readonly selection: TSelection;
 	readonly kind: SessionsConversationKind;
+	readonly chatWidth: IObservable<number>;
 	readonly createPane: (kind: SessionsConversationKind, container: HTMLElement, panelId: string, selection: TSelection) => TChat;
 	readonly bindPane?: (pane: TChat, selection: TSelection) => void;
 	readonly shouldRecreatePane?: (previous: TSelection, next: TSelection) => boolean;
@@ -49,6 +51,9 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		this.element = h(container.ownerDocument, 'article');
 		this.element.className = 'ash-sessions-chat-slot';
 		this._register(toDisposable(() => this.element.remove()));
+		this._register(autorun(reader => {
+			this.element.style.setProperty('--ash-sessions-conversation-width', `${options.chatWidth.read(reader)}vw`);
+		}));
 		try {
 			this.attachPane(this.getOrCreatePane(this.kind));
 		} catch (error) {

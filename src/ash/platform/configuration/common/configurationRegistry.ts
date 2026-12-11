@@ -44,6 +44,7 @@ export interface IBooleanConfigurationSettingSchema extends IConfigurationSettin
 
 export interface INumberConfigurationSettingSchema extends IConfigurationSettingSchemaBase {
 	readonly valueType: 'number';
+	readonly control?: 'percentageSlider';
 	readonly minimum: number;
 	readonly maximum: number;
 }

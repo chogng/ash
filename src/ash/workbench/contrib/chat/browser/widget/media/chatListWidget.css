@@ -1,4 +1,5 @@
 .ash-chat-transcript-content {
+	padding: 6px var(--ash-chat-content-inset, var(--ash-spacing-size120)) 16px;
 	user-select: text;
 	-webkit-user-select: text;
 }
@@ -90,10 +91,6 @@
 	> .ash-scrollbar-viewport
 	> .ash-chat-transcript-content {
 	padding-block-start: max(6px, var(--ash-chat-transcript-overlap, 0px));
-}
-
-.ash-chat-transcript {
-	padding: 6px var(--ash-chat-content-inset, var(--ash-spacing-size120)) 16px;
 }
 
 @media (forced-colors: none) {

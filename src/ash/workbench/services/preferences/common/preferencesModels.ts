@@ -251,7 +251,7 @@ function registeredSetting(configuration: IRegisteredConfiguration, schema: ICon
 		case 'boolean':
 			return { ...base, valueType: 'boolean', configuration: configuration as IRegisteredConfiguration<boolean> };
 		case 'number':
-			return { ...base, valueType: 'number', configuration: configuration as IRegisteredConfiguration<number>, minimum: schema.minimum, maximum: schema.maximum };
+			return { ...base, valueType: 'number', configuration: configuration as IRegisteredConfiguration<number>, minimum: schema.minimum, maximum: schema.maximum, control: schema.control };
 		case 'select':
 			return {
 				...base,

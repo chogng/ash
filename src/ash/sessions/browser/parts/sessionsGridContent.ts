@@ -36,6 +36,8 @@ import { INotificationService } from '../../../platform/notification/common/noti
 import type { IOpenAgentsWindowOptions } from '../../../platform/native/common/nativeHost.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
+import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
+import { observeSessionsChatWidth } from '../../common/configuration.js';
 import type {
 	ISessionsConversationService,
 	SessionsConversationKind,
@@ -88,6 +90,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	private get agentViewsVisible(): boolean { return this.visible && !this.desktopChatView; }
 	private switching = Promise.resolve();
 	private readonly detachedViews = new WeakMap<AgentSessionView, { readonly placeholder: IView; readonly mount: IChatWindowMount; }>();
+	private readonly chatWidth: IObservable<number>;
 
 	isDraftMounted(draftId: string): boolean { return this.entries.has(`untitled:${draftId}`); }
 
@@ -101,8 +104,10 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IChatViewFactory private readonly chatViewsFactory: IChatViewFactory,
+		@IConfigurationService configurationService: IConfigurationService,
 	) {
 		super();
+		this.chatWidth = observeSessionsChatWidth(configurationService);
 		this.infoAvailable = sessionInfoAvailable.bindTo(contextKeys);
 		this.infoVisible = sessionInfoVisible.bindTo(contextKeys);
 		this._register(toDisposable(() => contextKeys.bufferChangeEvents(() => {
@@ -226,6 +231,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			const view = new SessionView(this.content, {
 				selection: sourceId,
 				kind: 'chat',
+				chatWidth: this.chatWidth,
 				createPane: (_kind, container, _panelId, source) => this.chatViewsFactory.createChatView(source, container),
 			});
 			view.element.classList.add('last-slot');
@@ -563,6 +569,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const view = new SessionView(this.content, {
 			selection,
 			kind: this.kind,
+			chatWidth: this.chatWidth,
 			createPane: (kind, container, panelId, selected) => this.createPane(kind, container, panelId, selected),
 			bindPane: bindAgentSession,
 			shouldRecreatePane: (previous, next) => previous.kind === 'untitled' && next.kind === 'untitled'

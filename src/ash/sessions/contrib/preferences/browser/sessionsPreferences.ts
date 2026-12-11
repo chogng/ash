@@ -824,7 +824,7 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.appearance.chat', 'Chat'),
 			description: '',
 			settings: [
-				SessionsConfiguration.chatInputLayout, ChatConfiguration.AutoFollowReplies,
+				SessionsConfiguration.chatWidth, SessionsConfiguration.chatInputLayout, ChatConfiguration.AutoFollowReplies,
 				ChatConfiguration.ShowAgentReplyTimestamps, PROMPT_TIMELINE_DISPLAY_SETTING,
 			].map(id => defaults.get(id)),
 		}, {

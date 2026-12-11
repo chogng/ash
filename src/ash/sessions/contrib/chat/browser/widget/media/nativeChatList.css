@@ -3,9 +3,6 @@
 	flex: 1 1 auto;
 }
 
-.ash-native-chat-transcript {
-	padding: 6px 12px 16px;
-}
 .ash-native-chat-empty {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label1);

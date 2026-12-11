@@ -14,10 +14,15 @@ export type SessionsDetailsPosition = (typeof detailsPositions)[number];
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 const defaultChatInputLayout = 'stacked';
+const chatWidth = { defaultValue: 50, minimum: 25, maximum: 100 };
 
 export function observeSessionsChatInputExpanded(configuration: IConfigurationService) {
 	const layout = observableConfigValue<'compact' | 'stacked'>(SessionsConfiguration.chatInputLayout, defaultChatInputLayout, configuration);
 	return derived(reader => layout.read(reader) === 'stacked');
+}
+
+export function observeSessionsChatWidth(configuration: IConfigurationService) {
+	return observableConfigValue(SessionsConfiguration.chatWidth, chatWidth.defaultValue, configuration);
 }
 
 /** Built-in Git owns the setting. Worktree creation also works without the Git extension's configuration registered. */
@@ -65,6 +70,25 @@ export const SessionsConfiguration = Object.freeze({
 			const position = detailsPositions.find(position => position === value);
 			if (position) return position;
 			throw new TypeError(`Unknown Sessions details position: ${String(value)}`);
+		},
+	}),
+	chatWidth: configurationRegistry.registerConfiguration<number>({
+		key: 'sessions.chat.width',
+		defaultValue: chatWidth.defaultValue,
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'number', minimum: chatWidth.minimum, maximum: chatWidth.maximum },
+		parse(value: unknown) {
+			if (typeof value === 'number' && value >= chatWidth.minimum && value <= chatWidth.maximum) return value;
+			throw new TypeError(localize('sessions.chat.width.invalid', 'Enter a percentage between {0} and {1}.', chatWidth.minimum, chatWidth.maximum));
+		},
+		setting: {
+			included: false,
+			valueType: 'number',
+			control: 'percentageSlider',
+			minimum: chatWidth.minimum,
+			maximum: chatWidth.maximum,
+			get title() { return localize('sessions.chat.width.title', 'Conversation width (%)'); },
+			get description() { return localize('sessions.chat.width.description', 'Set the width of messages and the input box in Chat and Code as a percentage of the Agents window. The conversation shrinks to fit the available space.'); },
 		},
 	}),
 	chatInputLayout: configurationRegistry.registerConfiguration<'compact' | 'stacked'>({
