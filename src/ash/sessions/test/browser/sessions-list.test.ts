@@ -249,7 +249,7 @@ test('Sidebar project load failures offer retry only in notifications', async ()
 	assert.ok(list.domNode.querySelector('[data-project-id="release"]'));
 });
 
-test('Code sidebar groups sessions from project summaries without reading project details', async () => {
+test('Code sidebar groups and counts project conversations without reading project details', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'project-summary', flushInterval: 0 });
@@ -258,7 +258,10 @@ test('Code sidebar groups sessions from project summaries without reading projec
 		sessionId: 'member', kind: 'code', title: 'Member', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
 	};
-	const management = { pendingArchives: noPendingArchives, sessions: [session], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	using sessionsChanged = new Emitter<void>();
+	let currentSession = session;
+	const pendingArchives = observableValue<ReadonlySet<string>>('pending archives', new Set());
+	const management = { pendingArchives, get sessions() { return [currentSession]; }, untitledSessions: [], state: 'ready', onDidChange: sessionsChanged.event } as unknown as ISessionsManagementService;
 	const view = { onDidChange: Event.None, activeSelection: undefined } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	const listScopes: (string | undefined)[] = [];
@@ -271,11 +274,50 @@ test('Code sidebar groups sessions from project summaries without reading projec
 		},
 		read: async () => { detailReads++; throw new Error('Unexpected project details request'); },
 	} satisfies IProjectService;
+	let projectHover: HoverContent | undefined;
+	const hoverService = {
+		setupHover({ anchor, content }: HoverSetupOptions) {
+			const update = (next: HoverContent) => {
+				if (anchor?.dataset.section === 'project:release') projectHover = next;
+			};
+			update(content);
+			return Object.assign(toDisposable(() => { }), { update, hide() { } });
+		},
+	} as unknown as IHoverService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, emptyGroups, storage, projects,
 		listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage),
-		new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
+		new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(list.domNode.querySelector('[data-row-order-id="member"]')?.getAttribute('data-parent-project-id'), 'release');
+	const projectButton = list.domNode.querySelector<HTMLButtonElement>('[data-project-id="release"] .ash-sessions-list-section-toggle')!;
+	const emptyRow = () => list.domNode.querySelector('.ash-sessions-list-project-empty');
+	const assertProjectConversations = (count: number, label: string) => {
+		assert.equal(list.domNode.querySelectorAll('[data-parent-project-id="release"][data-row-order-id]').length, count);
+		assert.ok(typeof projectHover === 'function');
+		const hover = projectHover(CancellationToken.None);
+		assert.ok(hover && typeof hover !== 'string');
+		assert.equal(hover.querySelector('.ash-sessions-list-preview-count')?.textContent, label);
+	};
+	assertProjectConversations(1, '1 chat');
+	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
+	assert.equal(emptyRow(), null);
+	pendingArchives.set(new Set(['member']), undefined);
+	assertProjectConversations(0, '0 chats');
+	currentSession = { ...session, status: 'archived' };
+	sessionsChanged.fire();
+	pendingArchives.set(new Set(), undefined);
+	assertProjectConversations(0, '0 chats');
+	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
+	assert.equal(emptyRow()?.textContent, 'No conversations in this project');
+	assert.equal(emptyRow()?.closest('[role="treeitem"]')?.getAttribute('aria-disabled'), 'true');
+	projectButton.click();
+	assert.equal(projectButton.getAttribute('aria-expanded'), 'false');
+	assert.equal(emptyRow(), null);
+	projectButton.click();
+	assert.equal(emptyRow()?.textContent, 'No conversations in this project');
+	currentSession = session;
+	sessionsChanged.fire();
+	assertProjectConversations(1, '1 chat');
+	assert.equal(emptyRow(), null);
 	assert.deepEqual(listScopes, ['code']);
 	assert.equal(detailReads, 0);
 });
@@ -327,7 +369,7 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 		open: threadId => { opened.push([session.sessionId, threadId]); },
 	});
 	const chatRow = catalogRow(chat, 'Chat conversation');
-	const projects = ['one', 'two'].map(key => ({ key, title: key, rows: [chatRow], loading: false }));
+	const projects = ['one', 'two'].map(key => ({ key, title: key, rows: [chatRow], loading: false, historyComplete: true }));
 	let menu: IContextMenuDelegate | undefined;
 	const contextMenu = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
@@ -412,12 +454,12 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 		createdAt: createdAt.getTime(), updatedAt: updatedAt.getTime(), pinned: true,
 		organization: () => undefined, getActions: () => [], open() { },
 	};
-	const catalog = (conversation: SessionsCatalogRow, projectTitle: string, projectUpdatedAt?: number): SessionsCatalogSnapshot => ({
+	const catalog = (conversation: SessionsCatalogRow, projectTitle: string, projectUpdatedAt?: number, projectRows = [conversation]): SessionsCatalogSnapshot => ({
 		sections: [
 			{ key: 'pinned', rows: [conversation], projects: [] },
 			{
 				key: 'projects', rows: [], projects: [{
-					key: 'research', title: projectTitle, rows: [conversation], loading: false,
+					key: 'research', title: projectTitle, rows: projectRows, loading: false, historyComplete: true,
 					preview: { description: 'Project notes', conversationCount: 8, updatedAt: projectUpdatedAt },
 				}]
 			},
@@ -464,7 +506,7 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	assert.deepEqual([...initial.children].map(child => child.localName), ['div', 'div']);
 	const project = list.domNode.querySelector<HTMLButtonElement>('[data-project-id="research"] .ash-sessions-list-section-toggle')!;
 	assert.equal(project.hasAttribute('title'), false);
-	assert.deepEqual([...preview(project).children].map(child => child.textContent), ['Research', 'Project notes', '8 chats']);
+	assert.deepEqual([...preview(project).children].map(child => child.textContent), ['Research', 'Project notes', '1 chat']);
 
 	snapshot.set(catalog({ ...row, title: 'Updated conversation', updatedAt: undefined }, 'New project name', updatedAt.getTime()), undefined);
 	assert.equal(list.domNode.querySelector('[data-item="chat-preview"] .ash-sessions-list-item'), button);
@@ -475,7 +517,12 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	const updatedProject = preview(project);
 	assert.equal(updatedProject.querySelector('.ash-sessions-list-preview-heading > strong')?.textContent, 'New project name');
 	assert.equal(updatedProject.querySelector<HTMLTimeElement>('.ash-sessions-list-preview-heading > time')?.dateTime, updatedAt.toISOString());
-	assert.deepEqual([...updatedProject.children].slice(1).map(child => child.textContent), ['Project notes', '8 chats']);
+	assert.deepEqual([...updatedProject.children].slice(1).map(child => child.textContent), ['Project notes', '1 chat']);
+	project.click();
+	snapshot.set(catalog(row, 'New project name', updatedAt.getTime(), []), undefined);
+	assert.equal(project.getAttribute('aria-expanded'), 'true');
+	assert.equal(list.domNode.querySelector('.ash-sessions-list-project-empty')?.textContent, 'No conversations in this project');
+	assert.deepEqual([...preview(project).children].slice(1).map(child => child.textContent), ['Project notes', '0 chats']);
 });
 
 test('Session preview requests Code branch metadata on open and preserves project detail order', async () => {

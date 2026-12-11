@@ -363,7 +363,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 	private projectHistory(projectId: string, state: ChatGPTState, hasConversations: boolean): ChatListProject['history'] {
 		const page = state.projectHistory.get(projectId);
 		const online = state.connected && state.networkAvailable;
-		// The project page can refresh a known-empty history without making the sidebar row expandable.
+		// The project page refreshes known-empty history independently of sidebar expansion.
 		if (online && (!page || page.status === 'ready' && (page.cursor || hasConversations) && !isFreshProjectSnapshot(page.checkedAt))) {
 			return { state: 'idle', load: () => this.chat.loadProjectConversations(projectId) };
 		}

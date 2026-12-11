@@ -709,6 +709,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			title: project.title,
 			rows,
 			loading,
+			historyComplete: (!needsMembership || current?.failed === false) && (!history || history.state === 'complete'),
 			preview,
 			localProject,
 			startChat: project.project?.startChat,

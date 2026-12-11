@@ -1336,7 +1336,18 @@ export class SessionsList extends DomWidget {
 			return item;
 		};
 		const sectionFor = (key: string, title: string, children: readonly HTMLElement[], kind: SessionListSectionKind = 'section',
-			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: ISessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly startChat?: SessionsCatalogProject['startChat']; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
+			options?: {
+				readonly open?: () => void;
+				readonly select?: () => void;
+				readonly group?: ISessionGroup;
+				readonly project?: ProjectSummary;
+				readonly projectAppearance?: CatalogProjectAppearance;
+				readonly projectOperations?: SessionsCatalogProjectOperations;
+				readonly catalogProjectId?: string;
+				readonly startChat?: SessionsCatalogProject['startChat'];
+				readonly preview?: SessionListPreviewContent;
+				readonly showEmptyProject?: boolean;
+			}): HTMLElement => {
 			activeSections.add(key);
 			const { open, group, project, projectAppearance, projectOperations, catalogProjectId } = options ?? {};
 			const projectId = project?.id ?? catalogProjectId;
@@ -1347,7 +1358,7 @@ export class SessionsList extends DomWidget {
 					unpin: (restoreFocus: () => void) => this.setProjectPinned(projectId, false, restoreFocus),
 				} : undefined));
 			collapseRenderers.set(section.domNode, section);
-			const sorted = sortRows(children);
+			const sorted = options?.showEmptyProject && !children.length ? [section.emptyProjectRow] : sortRows(children);
 			childrenByRow.set(section.domNode, key === attentionSection ? sorted
 				: reorderChildren(sorted, ids => this.listModel.getSessionOrder(this.mode, key, ids), 'rowOrderId'));
 			const appearance = project ?? projectAppearance ?? group;
@@ -1492,6 +1503,10 @@ export class SessionsList extends DomWidget {
 					continue;
 				}
 				const children = catalogRowsFor(project.rows, section.key, project);
+				const historyComplete = project.historyComplete && !external?.loading;
+				const preview = project.preview && historyComplete
+					? { ...project.preview, conversationCount: children.length }
+					: project.preview;
 				const key = `catalog-project:${project.key}`;
 				const chatAnchor = children.at(-1);
 				if (project.onExpand) this.catalogProjects.set(key, { load: project.onExpand });
@@ -1520,7 +1535,8 @@ export class SessionsList extends DomWidget {
 					} : undefined,
 					project: project.localProject, catalogProjectId: project.key, projectAppearance: project.appearance,
 					startChat: project.startChat,
-					preview: { kind: 'project', title: project.title, details: project.preview },
+					showEmptyProject: historyComplete,
+					preview: { kind: 'project', title: project.title, details: preview },
 					projectOperations: project.operations && {
 						...project.operations,
 						archive: project.operations.archive && (() => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.key, 'catalog')),
@@ -1606,6 +1622,7 @@ export class SessionsList extends DomWidget {
 		}
 		const projects = projectRows;
 		let hasProjectConversations = projectRows.length > 0;
+		const sessionsState = this.sessionService.state;
 		const chatGroups: HTMLElement[] = [];
 		for (const project of flat ? [] : this.projects) {
 			const members = this.mode === 'code' ? project.sessionIds.flatMap(id => {
@@ -1618,8 +1635,11 @@ export class SessionsList extends DomWidget {
 			const key = `project:${project.id}`;
 			const destination = this.projectPreferences.isPinned(project.id) ? pinned : projects;
 			if (this.mode === 'code') {
-				const node = sectionFor(key, project.name, members, 'project', { project });
-				this.sections.get(key)!.updateCodeProjectPreview(this.hoverService, project);
+				const node = sectionFor(key, project.name, members, 'project', {
+					project,
+					showEmptyProject: sessionsState !== 'loading' && sessionsState !== 'error',
+				});
+				this.sections.get(key)!.updateCodeProjectPreview(this.hoverService, project, members.length);
 				node.dataset.projectId = project.id;
 				destination.push(node);
 			} else {
@@ -1688,7 +1708,7 @@ export class SessionsList extends DomWidget {
 			}
 		}
 		const showEmpty = orderedRecent.length === 0 && pinned.length === 0 && attentionRows.length === 0 && chatGroups.length === 0 && !hasProjectConversations;
-		const loading = this.sessionService.state === 'loading' || external?.loading;
+		const loading = sessionsState === 'loading' || external?.loading;
 		const busy = String(loading || this.projectsLoading);
 		if (this.tree.element.getAttribute('aria-busy') !== busy) this.tree.element.setAttribute('aria-busy', busy);
 		const emptyStatus = loading ? localize('sessions.list.loading', 'Loading sessions…') : this.sessionService.error;
@@ -1726,7 +1746,8 @@ export class SessionsList extends DomWidget {
 			const rowChildren = childrenByRow.get(element) ?? [];
 			const projectSection = key === 'projects' || (flat && key === 'recent') || element.dataset.projectId !== undefined;
 			const fork = this.catalogForks.get(element);
-			const collapsible = !!fork || key !== undefined && (!projectSection || rowChildren.length > 0 || this.catalogProjects.has(key));
+			const codeProject = this.mode === 'code' && element.dataset.projectId !== undefined;
+			const collapsible = !!fork || key !== undefined && (!projectSection || codeProject || rowChildren.length > 0 || this.catalogProjects.has(key));
 			let collapsed: ObjectTreeElementCollapseState | undefined;
 			if (fork) {
 				const id = SessionsListTree.id(element);
@@ -2145,6 +2166,7 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 			},
 			accessibilityProvider: {
 				getAriaLabel: SessionsListTree.getRowLabel,
+				isDisabled: element => element.classList.contains('ash-sessions-list-project-empty') || undefined,
 			},
 			scrolling: options.scrolling,
 			dnd,

@@ -53,6 +53,8 @@ export interface SessionsCatalogProject {
 	readonly title: string;
 	readonly rows: readonly SessionsCatalogRow[];
 	readonly loading: boolean;
+	/** The catalog has resolved the project's membership and available history. */
+	readonly historyComplete: boolean;
 	readonly preview?: SessionProjectPreview;
 	readonly localProject?: ProjectSummary;
 	readonly startChat?: (signal: AbortSignal) => Promise<void>;

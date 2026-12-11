@@ -72,12 +72,31 @@
 
 .ash-sessions-list-tree
 	.ash-tree-row:has(
+		.ash-sessions-list-project-empty,
 		.ash-sessions-list-row[data-parent-project-id]:not(
 				.ash-sessions-list-project-row,
 				.ash-chat-navigation-row
 			)
 	) {
-	--ash-list-row-padding-start: var(--ash-spacing-size240);
+	/* Match the project heading's icon slot and gap. */
+	--ash-list-row-padding-start: calc(
+		var(--ash-toolbar-actionSize) + var(--ash-spacing-size60)
+	);
+}
+
+.ash-sessions-list-tree .ash-tree-row:has(.ash-sessions-list-project-empty) {
+	--ash-list-style-list-hover-background: transparent;
+}
+
+.ash-sessions-list-project-empty {
+	display: flex;
+	align-items: center;
+	min-height: var(--ash-sessions-sidebar-row-height);
+	margin: 0;
+	padding: var(--ash-sessions-sidebar-item-inset);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+	overflow-wrap: anywhere;
 }
 
 .ash-sessions-list[data-mode="chat"]:not(.ash-chat-navigation)

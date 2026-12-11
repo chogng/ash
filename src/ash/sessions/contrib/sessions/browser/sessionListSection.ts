@@ -50,6 +50,7 @@ export class SessionListSection extends Disposable {
 	private contextMenu: ((anchor: ContextMenuAnchor) => void) | undefined;
 	private select: (() => void) | undefined;
 	private projectIcon: Icon | undefined;
+	private projectPlaceholder: HTMLParagraphElement | undefined;
 	private collapsed = true;
 
 	private get subgroup(): boolean { return this.kind !== 'section'; }
@@ -130,11 +131,11 @@ export class SessionListSection extends Disposable {
 		}));
 	}
 
-	updateCodeProjectPreview(hoverService: IHoverService | undefined, project: ProjectSummary): void {
+	updateCodeProjectPreview(hoverService: IHoverService | undefined, project: ProjectSummary, conversationCount: number): void {
 		this.preview?.update(hoverService, {
 			kind: 'project',
 			title: project.name,
-			details: { conversationCount: project.sessionCount, updatedAt: project.updatedAtMs },
+			details: { conversationCount, updatedAt: project.updatedAtMs },
 			paths: {
 				folders: projectFolders(project),
 				formatPath: folder => ({
@@ -143,6 +144,13 @@ export class SessionListSection extends Disposable {
 				}),
 			},
 		});
+	}
+
+	get emptyProjectRow(): HTMLParagraphElement {
+		return this.projectPlaceholder ??= h(this.domNode.ownerDocument, 'p', {
+			className: 'ash-sessions-list-project-empty',
+			attributes: { 'data-item': `empty:${this.domNode.dataset.section}` },
+		}, localize('sessions.list.emptyProject', 'No conversations in this project'));
 	}
 
 	setContextMenu(menu: ((anchor: ContextMenuAnchor) => void) | undefined): void {

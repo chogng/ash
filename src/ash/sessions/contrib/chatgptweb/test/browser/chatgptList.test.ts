@@ -1771,9 +1771,11 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await writing.press('Enter');
 			await expect.poll(() => emptyReads).toBe(1);
 			await expect(writing).toHaveAttribute('aria-busy', 'true');
+			const emptyProject = tree.getByText(zh ? '此项目没有对话' : 'No conversations in this project', { exact: true });
+			await expect(emptyProject).toHaveCount(0);
 			releaseEmptyPage();
-			await expect(writing).not.toHaveAttribute('aria-expanded');
-			await expect(writing.locator('.ash-sessions-list-project-chevron')).toHaveCount(0);
+			await expect(writing).toHaveAttribute('aria-expanded', 'true');
+			await expect(emptyProject).toBeVisible();
 			await expect(projects.locator('.ash-projects-composer')).toBeVisible();
 			await sources.click();
 			await expect(context.getByText(zh ? '添加 PDF、文档或其他文件，供此项目参考。' : 'Add PDFs, documents, or other files to reference in this project.', { exact: true })).toBeVisible();
