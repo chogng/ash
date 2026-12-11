@@ -42,7 +42,7 @@ export class EditorPart extends WorkbenchEditorPart {
 	) {
 		super(container, options, instantiation, themeService, storageService, uriIdentity);
 		// The retained page group participates in the same window-local ID allocator.
-		const pages = this.insertGroup(this.activeGroup, Direction.Right).group;
+		const pages = this.insertGroup(this.activeGroup, Direction.Right, { lockIndicator: 'hidden' }).group;
 		this.pageGroupId = pages.id;
 		pages.setLocked(true);
 		this.setGroupVisible(pages.id, false);

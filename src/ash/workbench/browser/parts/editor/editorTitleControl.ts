@@ -50,7 +50,7 @@ export class EditorTitleControl extends Disposable {
 	private readonly headerLabel?: HTMLSpanElement;
 	private readonly sizeEmitter = this._register(new Emitter<void>());
 	readonly onDidChangeSize: Event<void> = this.sizeEmitter.event;
-	private readonly lockIndicator: HTMLSpanElement;
+	private readonly lockIndicator?: HTMLSpanElement;
 	private readonly delegate: EditorTabsDelegate;
 	private readonly tabsSlot = this._register(new MutableDisposable<EditorTabsControl>());
 	private readonly rowsListener = this._register(new MutableDisposable());
@@ -113,10 +113,11 @@ export class EditorTitleControl extends Disposable {
 			this.tabStrip,
 		));
 		if (this.header.addTabElement) this.registerAddTabDropTarget(this.header.addTabElement);
-		this.lockIndicator = h(ownerDocument, 'span');
-		this.lockIndicator.className = 'ash-editor-group-lock-indicator';
-		this.lockIndicator.hidden = true;
-		this.headerElement.append(this.lockIndicator);
+		if (viewOptions.lockIndicator !== 'hidden') {
+			this.lockIndicator = h(ownerDocument, 'span', { className: 'ash-editor-group-lock-indicator' });
+			this.lockIndicator.hidden = true;
+			this.headerElement.append(this.lockIndicator);
+		}
 		this._register(this.header.onDidChangeHeight(() => this.sizeEmitter.fire()));
 		if (viewOptions.headerRowHeight) {
 			this._register(autorun(reader => {
@@ -231,6 +232,7 @@ export class EditorTitleControl extends Disposable {
 	}
 
 	setLocked(locked: boolean): void {
+		if (!this.lockIndicator) return;
 		this.lockIndicator.hidden = !locked;
 		this.lockIndicator.textContent = locked ? localize('workbench.editorGroupLocked', 'Locked') : '';
 	}

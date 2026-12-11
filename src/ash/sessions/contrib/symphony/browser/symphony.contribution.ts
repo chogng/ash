@@ -41,6 +41,7 @@ async function openSymphony(accessor: ServicesAccessor, source?: 'restore'): Pro
 	await symphony.refresh();
 	await accessor.get(IAgentWindowService).openEntry({
 		id: 'symphony', agentWindowMode: 'current', activityContext: 'sessions.activity.symphonySelected', content: 'editor',
+		showEditorTabs: false,
 		sidebarContainerId: SymphonyNavigationId, restoreCommand: 'sessions.open.symphony', focus: 'editor',
 		editorInput: { resource: SymphonyMonitorResource, label: 'Symphony', readOnly: true, showBreadcrumbs: false },
 	}, undefined, source ? { source } : undefined);

@@ -1138,11 +1138,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}
 	}
 
-	private createGroup(id?: EditorGroupId): EditorGroupHost {
+	private createGroup(id?: EditorGroupId, viewOptions?: IEditorGroupViewOptions): EditorGroupHost {
 		let group: EditorGroupView;
 		group = this.instantiationService.createInstance(EditorGroupView, this.contentDomNode, {
 			...this.groupOptions,
 			...this.getGroupViewOptions(),
+			...viewOptions,
 			...(id !== undefined ? { id } : {}),
 			onDidActivate: () => {
 				this.setActiveGroup(group);
@@ -1199,11 +1200,11 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return { host: this.insertGroup(source, direction), created: true };
 	}
 
-	protected insertGroup(source: IEditorGroupView, direction: Direction, id?: EditorGroupId): EditorGroupHost {
+	protected insertGroup(source: IEditorGroupView, direction: Direction, viewOptions?: IEditorGroupViewOptions): EditorGroupHost {
 		this.restoreMaximizedGroup();
 		const sourceIndex = this.groupIndex(source);
 		const sourceHost = this._groups[sourceIndex]!;
-		const created = this.createGroup(id);
+		const created = this.createGroup(undefined, viewOptions);
 		const targetIndex = sourceIndex + 1;
 		this.changeGrid(() => {
 			// Grid insertion can synchronously resize its parent. Publish the group only

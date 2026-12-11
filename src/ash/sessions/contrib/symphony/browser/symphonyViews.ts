@@ -201,6 +201,7 @@ function builtinWorkflowName(): string { return localize('symphony.builtinWorkfl
 
 export class SymphonyMonitorEditor extends EditorPane {
 	public readonly id = 'sessions.editor.symphony';
+	public readonly showEditorTab = false;
 	private domNode!: HTMLElement;
 	private readonly watching = this._register(new MutableDisposable());
 	private readonly pullRequestWatch = this._register(new MutableDisposable());
@@ -223,7 +224,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 	) { super('sessions.editor.symphony', theme, storage); }
 	public override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
-		this.domNode = h(document, 'section', { className: 'ash-symphony-monitor', attributes: { 'aria-label': 'Symphony' }, properties: { tabIndex: 0 } });
+		this.domNode = h(document, 'section', { className: 'ash-symphony-monitor', attributes: { 'aria-label': localize('symphony.title', 'Symphony') }, properties: { tabIndex: 0 } });
 		parent.append(this.domNode); super.create(this.domNode);
 		this._register(this.contextKeys.createScoped(this.domNode)).createKey('sessionsSymphonyFocused', true);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
@@ -231,11 +232,9 @@ export class SymphonyMonitorEditor extends EditorPane {
 				status(localize('symphony.helpHint', 'Press Alt+F1 for Symphony keyboard help.'));
 			}
 		}));
-		const toolbar = h(document, 'div', { className: 'ash-symphony-board-toolbar' }, h(document, 'h1', {}, localize('symphony.title', 'Symphony')));
+		const toolbar = h(document, 'div', { className: 'ash-symphony-board-toolbar' });
 		this.domNode.append(toolbar);
-		const toolbarActions = h(document, 'div', { className: 'ash-symphony-board-actions' });
-		toolbar.append(toolbarActions);
-		const filter = this._register(new InputBox(toolbarActions, {
+		const filter = this._register(new InputBox(toolbar, {
 			inputBoxStyles: defaultInputBoxStyles, placeholder: localize('symphony.filterIssues', 'Filter issues'),
 			ariaLabel: localize('symphony.filterIssues', 'Filter issues'), type: 'search', presentation: 'search', leadingIcon: Lxicon.search,
 		}));
@@ -263,7 +262,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			}
 		};
 		const newIssueLabel = localize('symphony.newIssue', 'New issue');
-		const newIssue = this._register(new Button(toolbarActions, { ...defaultButtonStyles, label: newIssueLabel, presentation: 'primary', icon: Lxicon.add, onClick: createIssue }));
+		const newIssue = this._register(new Button(toolbar, { ...defaultButtonStyles, label: newIssueLabel, presentation: 'primary', icon: Lxicon.add, onClick: createIssue }));
 		const empty = h(document, 'section', { className: 'ash-symphony-empty', attributes: { 'aria-label': localize('symphony.boardStatus', 'Board status') } });
 		const emptyHeading = h(document, 'h2', { attributes: { 'aria-live': 'polite' } });
 		empty.append(emptyHeading);
@@ -369,7 +368,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			const noMatches = hasIssues && !filtered.length;
 			board.update(filtered, state.selected, workflows, requestsFor);
 			board.setVisible(filtered.length > 0);
-			filter.element.hidden = !hasIssues;
+			toolbar.hidden = !hasIssues;
 			newIssue.hidden = !canCreate || !hasIssues;
 			newIssue.enabled = emptyCreate.enabled = canCreate && !state.loading;
 			empty.hidden = !!filtered.length;

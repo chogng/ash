@@ -45,6 +45,8 @@ export interface IEditorGroupViewOptions {
 	readonly hostLayoutActionsWithTabs?: boolean;
 	/** Host the active editor's dedicated toolbar alongside the group actions. */
 	readonly showEditorToolbar?: boolean;
+	/** Presentation of the lock indicator when the group is locked. */
+	readonly lockIndicator?: 'visible' | 'hidden';
 	/** Label for a visible group header with no editor and no tabs. */
 	readonly emptyHeaderLabel?: string;
 	readonly headerRowHeight?: IObservable<number | undefined>;

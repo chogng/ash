@@ -136,23 +136,11 @@
 	line-height: 1.5;
 }
 
-.ash-symphony-monitor h1 {
-	font-size: var(--ash-fontSize-heading2);
-	font-weight: var(--ash-fontWeight-semiBold);
-}
-
 .ash-symphony-board-toolbar {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	justify-content: space-between;
-	gap: var(--ash-spacing-size120);
-}
-
-.ash-symphony-board-actions {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: var(--ash-spacing-size80);
 }
 

@@ -179,6 +179,8 @@ suite('Desktop tool EditorParts', () => {
 		await editor.openEditor(input, { pinned: true }, { groupId });
 		assert.equal(editor.activeGroup, pages);
 		assert.equal(pages.activeInput, input);
+		assert.equal(pages.isLocked, true);
+		assert.equal(pages.domNode.querySelector('.ash-editor-group-lock-indicator'), null);
 	});
 
 	test('lays out a product page flush and restores the Files card when switching back', async () => {

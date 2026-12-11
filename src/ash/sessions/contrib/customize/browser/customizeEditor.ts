@@ -101,6 +101,7 @@ interface CatalogMenuAction extends IAction {
 /** A Sessions catalog projection. The existing domain services and detail editors own all mutations. */
 export class CustomizeEditorPane extends EditorPane {
 	public readonly id = 'sessions.editor.customize';
+	public readonly showEditorTab = false;
 	private root!: HTMLElement;
 	private catalog!: HTMLElement;
 	private catalogHeader!: HTMLElement;

@@ -33,6 +33,7 @@ const botUserName = localize('sessions.bots.you', 'You');
 export class BotsEditor extends EditorPane {
 	static readonly ID = 'sessions.editor.bots';
 	readonly id = BotsEditor.ID;
+	readonly showEditorTab = false;
 	private readonly activation = this._register(new MutableDisposable<DisposableStore>());
 	private readonly chat = this._register(new MutableDisposable<NewChatView>());
 	private readonly pendingAction = this._register(new MutableDisposable());

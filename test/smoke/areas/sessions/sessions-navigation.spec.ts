@@ -92,6 +92,33 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 
 const sidebarActivityBarTest = test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } });
 
+test('Symphony, Customize and Bots stay out of editor tabs when switching pages', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	const quick = new QuickAccess(page);
+	const tabs = page.locator('.ash-editor-tab-strip');
+	const monitor = page.locator('[data-part="editor"]').getByRole('region', { name: 'Symphony', exact: true });
+	const expectNoProductTabs = async (): Promise<void> => {
+		await expect(tabs.getByRole('tab', { name: /^(Symphony|Customize|Bots)$/u, includeHidden: true })).toHaveCount(0);
+	};
+
+	await quick.runCommand('sessions.open.customize');
+	await expect(page.locator('.ash-customize')).toBeVisible();
+	await quick.runCommand('sessions.open.bots');
+	await expect(page.locator('.ash-bots-page')).toBeVisible();
+	await quick.runCommand('sessions.open.symphony');
+	await expect(monitor).toBeVisible();
+	await expectNoProductTabs();
+
+	await quick.runCommand('sessions.open.trace');
+	const traceTab = tabs.getByRole('tab', { name: 'Agent Debug Logs', exact: true });
+	await expect(traceTab).toBeVisible();
+	await expectNoProductTabs();
+
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
+	await expect(monitor).toBeVisible();
+	await expect(traceTab).toBeHidden();
+});
+
 sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const modeControl = page.locator('.ash-window-mode-control');
