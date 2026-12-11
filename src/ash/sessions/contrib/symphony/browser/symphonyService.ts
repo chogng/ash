@@ -1,16 +1,21 @@
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Emitter, type Event } from '../../../../base/common/event.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { ISymphonyBackendService, type ISymphonyBackend } from '../../../../platform/symphony/common/symphonyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { SymphonyControl, SymphonyMessage, SymphonySnapshot } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyControl, SymphonyMessage, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget } from '../../../../platform/symphony/common/symphonyService.js';
 
 export const SymphonyNavigationId = 'sessions.navigation.symphony';
 export const SymphonyMonitorResource = URI.from({ scheme: 'ash-symphony', path: '/monitor' });
+const workflowSelectionKey = 'sessions.symphony.workflowId';
 export interface SymphonyViewState extends SymphonySnapshot {
+	readonly workflowId: string | undefined;
+	readonly loaded: boolean;
 	readonly selected: string | undefined;
+	readonly description: string;
 	readonly messages: readonly SymphonyMessage[];
 	readonly loading: boolean;
 	readonly error: string | undefined;
@@ -18,20 +23,26 @@ export interface SymphonyViewState extends SymphonySnapshot {
 export interface ISymphonyService {
 	readonly state: IObservable<SymphonyViewState>;
 	readonly available: boolean;
+	readonly onDidRevealIssue: Event<string>;
 	watch(): IDisposable;
 	refresh(): Promise<void>;
+	selectWorkflow(id: string | undefined): void;
 	select(id: string): void;
-	configure(path: string): Promise<void>;
-	submit(workflowId: string, title: string, prompt: string): Promise<void>;
+	revealIssue(id: string): void;
+	configure(path: string): Promise<boolean>;
+	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<boolean>;
 	control(id: string, control: SymphonyControl): Promise<void>;
 	enable(workflowId: string, enabled: boolean): Promise<void>;
+	pull(workflowId: string): Promise<void>;
 }
 export const ISymphonyService = createServiceIdentifier<ISymphonyService>('symphonyService');
 
 /** Window-local presentation cache. Core owns messages/usage and Symphony owns scheduling. */
 export class SymphonyService extends Disposable implements ISymphonyService {
-	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], selected: undefined, messages: [], loading: false, error: undefined });
+	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], workflowId: undefined, loaded: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
 	public readonly state = this.view;
+	private readonly issueRevealed = this._register(new Emitter<string>());
+	public readonly onDidRevealIssue = this.issueRevealed.event;
 	public readonly available: boolean;
 	private watchers = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,11 +51,13 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	private selectionGeneration = 0;
 	private pollingGeneration = 0;
 	private selected: string | undefined;
+	private selectedWorkflow: string | undefined;
 
 	constructor(@ISymphonyBackendService private readonly backend: ISymphonyBackend | undefined, @IStorageService private readonly storage: IStorageService) {
 		super();
 		this.available = !!backend;
 		this.selected = storage.get('sessions.symphony.selected', StorageScope.WORKSPACE);
+		this.selectedWorkflow = storage.get(workflowSelectionKey, StorageScope.WORKSPACE);
 		if (backend) { this._register(backend.onDidChange(() => { if (this.watchers) { void this.refresh(); } })); }
 		this._register(toDisposable(() => clearTimeout(this.timer)));
 	}
@@ -71,32 +84,64 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			if (this.isDisposed || generation !== this.selectionGeneration) { return; }
 			const selected = snapshot.conversations.some(item => item.id === this.selected) ? this.selected : snapshot.conversations[0]?.id;
 			this.selected = selected;
-			this.view.set({ ...this.view.get(), ...snapshot, selected, error: this.commandError });
+			const previous = this.view.get();
+			const workflowId = snapshot.workflows.some(workflow => workflow.id === this.selectedWorkflow) ? this.selectedWorkflow : undefined;
+			this.view.set({ ...previous, ...snapshot, loaded: true, workflowId, selected, ...(previous.selected !== selected ? { description: '', messages: [] } : {}), error: this.commandError });
 			const feed = selected ? await backend.messages(selected) : undefined;
 			if (this.isDisposed || generation !== this.selectionGeneration || selected !== this.selected) { return; }
 			const conversations = feed ? snapshot.conversations.map(item => item.id === selected ? feed.conversation : item) : snapshot.conversations;
-			this.view.set({ ...this.view.get(), conversations, messages: feed?.messages ?? [], error: this.commandError });
+			this.view.set({ ...this.view.get(), conversations, description: feed?.description ?? '', messages: feed?.messages ?? [], error: this.commandError });
 		} catch (error) { if (!this.isDisposed && generation === this.selectionGeneration) { this.view.set({ ...this.view.get(), error: String(error) }); } }
+	}
+	public selectWorkflow(id: string | undefined): void {
+		const state = this.view.get();
+		if (id !== undefined && !state.workflows.some(workflow => workflow.id === id)) return;
+		this.selectedWorkflow = id;
+		this.storage.store(workflowSelectionKey, id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.view.set({ ...state, workflowId: id });
 	}
 	public select(id: string): void {
 		if (this.selected === id) { return; }
 		this.selected = id;
 		this.selectionGeneration++;
 		this.storage.store('sessions.symphony.selected', id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		this.view.set({ ...this.view.get(), selected: id, messages: [] });
+		this.view.set({ ...this.view.get(), selected: id, description: '', messages: [] });
 		void (this.refreshing ?? Promise.resolve()).then(() => this.refresh());
 	}
-	private async mutate(action: () => Promise<unknown>): Promise<void> {
+	public revealIssue(id: string): void {
+		this.select(id);
+		this.issueRevealed.fire(id);
+	}
+	private async mutate(action: () => Promise<unknown>): Promise<boolean> {
+		if (this.view.get().loading || this.isDisposed || !this.available) return false;
 		this.commandError = undefined;
 		this.view.set({ ...this.view.get(), loading: true, error: undefined });
-		try { await action(); await (this.refreshing ?? Promise.resolve()); await this.refresh(); }
-		catch (error) { if (!this.isDisposed) { this.commandError = String(error); this.view.set({ ...this.view.get(), error: this.commandError }); } }
+		try { await action(); await (this.refreshing ?? Promise.resolve()); await this.refresh(); return true; }
+		catch (error) { if (!this.isDisposed) { this.commandError = String(error); this.view.set({ ...this.view.get(), error: this.commandError }); } return false; }
 		finally { if (!this.isDisposed) { this.view.set({ ...this.view.get(), loading: false }); } }
 	}
-	public configure(path: string): Promise<void> { return this.mutate(() => this.backend!.configure(path)); }
-	public submit(workflowId: string, title: string, prompt: string): Promise<void> {
-		return this.mutate(async () => { const conversation = await this.backend!.submit(workflowId, title, prompt); this.select(conversation.id); });
+	public async configure(path: string): Promise<boolean> {
+		const existing = new Set(this.view.get().workflows.map(workflow => workflow.id));
+		let imported: string | undefined;
+		const configured = await this.mutate(async () => {
+			const snapshot = await this.backend!.configure(path);
+			const added = snapshot.workflows.filter(workflow => !existing.has(workflow.id));
+			if (added.length === 1) imported = added[0]?.id;
+		});
+		if (configured && imported) this.selectWorkflow(imported);
+		return configured;
 	}
-	public control(id: string, control: SymphonyControl): Promise<void> { return this.mutate(() => this.backend!.control(id, control)); }
-	public enable(workflowId: string, enabled: boolean): Promise<void> { return this.mutate(() => this.backend!.enable(workflowId, enabled)); }
+	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<boolean> {
+		let createdWorkflow: string | undefined;
+		const submitted = await this.mutate(async () => {
+			const conversation = await this.backend!.submit(target, title, prompt, mode);
+			createdWorkflow = conversation.workflowId;
+			this.select(conversation.id);
+		});
+		if (submitted && 'directory' in target && createdWorkflow) this.selectWorkflow(createdWorkflow);
+		return submitted;
+	}
+	public async control(id: string, control: SymphonyControl): Promise<void> { await this.mutate(() => this.backend!.control(id, control)); }
+	public async enable(workflowId: string, enabled: boolean): Promise<void> { await this.mutate(() => this.backend!.enable(workflowId, enabled)); }
+	public async pull(workflowId: string): Promise<void> { await this.mutate(() => this.backend!.pull(workflowId)); }
 }

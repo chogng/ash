@@ -57,13 +57,7 @@ impl Issue {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Tracker {
     Local,
-    Github {
-        repo: String,
-    },
-    Linear {
-        project_slug: String,
-        token_env: String,
-    },
+    Github { repo: String },
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -80,9 +74,15 @@ pub struct Workflow {
     pub id: String,
     pub path: String,
     pub directory: String,
+    #[serde(default)]
+    pub(crate) builtin: bool,
     pub tracker: Tracker,
+    #[serde(default)]
+    pub(crate) auto_dispatch: bool,
     pub active_states: Vec<String>,
     pub terminal_states: Vec<String>,
+    #[serde(default = "default_review_states")]
+    pub review_states: Vec<String>,
     pub required_labels: Vec<String>,
     pub poll_interval_ms: u64,
     pub max_concurrent_agents: u32,
@@ -99,12 +99,6 @@ pub struct Workflow {
     pub workspace_root: Option<String>,
     #[serde(default)]
     pub codex: Codex,
-    #[serde(default)]
-    pub tracker_endpoint: Option<String>,
-    #[serde(default)]
-    pub tracker_assignee: Option<String>,
-    #[serde(default)]
-    pub provider_options: BTreeMap<String, serde_json::Value>,
 }
 
 /// Upstream execution settings retained at the workflow boundary; the host maps execution to Ash.
@@ -189,13 +183,11 @@ struct Workspace {
 #[serde(default)]
 struct TrackerOptions {
     kind: String,
+    auto_dispatch: bool,
     provider: Provider,
-    project_slug: String,
-    api_key: String,
-    endpoint: Option<String>,
-    assignee: Option<String>,
     active_states: Vec<String>,
     terminal_states: Vec<String>,
+    review_states: Option<Vec<String>>,
     required_labels: Vec<String>,
 }
 
@@ -203,12 +195,6 @@ struct TrackerOptions {
 #[serde(default)]
 struct Provider {
     repo: String,
-    project_slug: String,
-    api_key: String,
-    endpoint: Option<String>,
-    assignee: Option<String>,
-    #[serde(flatten)]
-    extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -260,6 +246,26 @@ impl Workflow {
             .canonicalize()
             .map_err(|_| Error::Invalid("workflow file is unavailable".into()))?;
         let source = read_source(&path)?;
+        let directory = path
+            .parent()
+            .ok_or_else(|| Error::Invalid("workflow file has no parent directory".into()))?;
+        Self::parse(&source, &path, directory, false)
+    }
+
+    pub(crate) fn builtin_local(directory: &Path) -> Result<Self, Error> {
+        if !directory.is_absolute() {
+            return Err(Error::Invalid("select an absolute task directory".into()));
+        }
+        let directory = directory
+            .canonicalize()
+            .map_err(|_| Error::Invalid("task directory is unavailable".into()))?;
+        if !directory.is_dir() {
+            return Err(Error::Invalid("task directory is not a directory".into()));
+        }
+        Self::parse("", &directory, &directory, true)
+    }
+
+    fn parse(source: &str, path: &Path, directory: &Path, builtin: bool) -> Result<Self, Error> {
         let normalized = source.replace("\r\n", "\n");
         let (yaml, prompt) = frontmatter(&normalized);
         let definition: Definition = if yaml.trim().is_empty() {
@@ -289,43 +295,9 @@ impl Workflow {
                     repo: options.provider.repo,
                 }
             }
-            "linear" => {
-                let project_slug = if options.provider.project_slug.is_empty() {
-                    options.project_slug
-                } else {
-                    options.provider.project_slug
-                };
-                if project_slug.trim().is_empty() {
-                    return Err(Error::Invalid("Linear project_slug is required".into()));
-                }
-                let api_key = if options.provider.api_key.is_empty() {
-                    options.api_key
-                } else {
-                    options.provider.api_key
-                };
-                let token_env = if api_key.is_empty() {
-                    "LINEAR_API_KEY".into()
-                } else if let Some(name) = api_key.strip_prefix('$') {
-                    if name.is_empty()
-                        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                    {
-                        return Err(Error::Invalid(
-                            "Linear credential reference is invalid".into(),
-                        ));
-                    }
-                    name.into()
-                } else {
-                    // A literal credential stays in its user-owned source file, never in SQLite.
-                    String::new()
-                };
-                Tracker::Linear {
-                    project_slug,
-                    token_env,
-                }
-            }
             _ => {
                 return Err(Error::Invalid(
-                    "supported trackers are local, github and linear".into(),
+                    "supported trackers are local and github".into(),
                 ));
             }
         };
@@ -363,14 +335,16 @@ impl Workflow {
         let path = path.to_string_lossy().into_owned();
         let github = matches!(tracker, Tracker::Github { .. });
         Ok(Self {
-            id: identity(&path),
-            directory: Path::new(&path)
-                .parent()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
-            path: path.clone(),
+            id: if builtin {
+                identity(&format!("builtin-local:{path}"))
+            } else {
+                identity(&path)
+            },
+            directory: directory.to_string_lossy().into_owned(),
+            path,
+            builtin,
             tracker,
+            auto_dispatch: options.auto_dispatch,
             active_states: if options.active_states.is_empty() {
                 if github {
                     vec!["open".into()]
@@ -391,6 +365,7 @@ impl Workflow {
             } else {
                 options.terminal_states
             },
+            review_states: options.review_states.unwrap_or_else(default_review_states),
             required_labels: options.required_labels,
             poll_interval_ms: definition.polling.interval_ms,
             max_concurrent_agents: agent.max_concurrent_agents,
@@ -405,49 +380,14 @@ impl Workflow {
             approval_mode: agent.approval_mode,
             hooks: definition.hooks,
             prompt,
-            digest: identity(&source),
+            digest: identity(source),
             workspace_root: definition
                 .workspace
                 .root
-                .map(|root| resolve_root(&root, Path::new(&path).parent().unwrap()))
+                .map(|root| resolve_root(&root, directory))
                 .transpose()?,
             codex: definition.codex,
-            tracker_endpoint: options.provider.endpoint.or(options.endpoint),
-            tracker_assignee: options.provider.assignee.or(options.assignee),
-            provider_options: options.provider.extra,
         })
-    }
-
-    /// Resolve credentials from the same source version that supplied the endpoint.
-    pub(crate) fn linear_credential(&self) -> Result<String, Error> {
-        let Tracker::Linear { token_env, .. } = &self.tracker else {
-            return Err(Error::Invalid("workflow does not use Linear".into()));
-        };
-        // Check the raw bytes before normalizing line endings, as in `load`.
-        let source = read_source(Path::new(&self.path))?;
-        if identity(&source) != self.digest {
-            return Err(Error::StaleWorkflow);
-        }
-        let token = if token_env.is_empty() {
-            let source = source.replace("\r\n", "\n");
-            let (yaml, _) = frontmatter(&source);
-            let definition: Definition = serde_saphyr::from_str(yaml)
-                .map_err(|_| Error::Invalid("workflow YAML is invalid".into()))?;
-            if definition.tracker.provider.api_key.is_empty() {
-                definition.tracker.api_key
-            } else {
-                definition.tracker.provider.api_key
-            }
-        } else {
-            std::env::var(token_env).unwrap_or_default()
-        };
-        if token.trim().is_empty() || token.starts_with('$') {
-            return Err(Error::Invalid(
-                "Linear credential is unavailable; reload the workflow if its reference changed"
-                    .into(),
-            ));
-        }
-        Ok(token)
     }
 
     pub fn active(&self, issue: &Issue) -> bool {
@@ -474,6 +414,10 @@ impl Workflow {
         !issue.local && contains(&self.terminal_states, &issue.state)
     }
 
+    pub(crate) fn in_review(&self, issue: &Issue) -> bool {
+        !issue.local && contains(&self.review_states, &issue.state)
+    }
+
     pub fn render(&self, issue: &Issue, attempt: Option<u32>) -> Result<String, Error> {
         let template = liquid::ParserBuilder::with_stdlib()
             .build()
@@ -498,27 +442,35 @@ impl Workflow {
 }
 
 fn resolve_root(value: &str, directory: &Path) -> Result<String, Error> {
-    let expanded = if let Some(name) = value.strip_prefix('$') {
-        std::env::var(name).map_err(|_| {
-            Error::Invalid("workspace root environment variable is unavailable".into())
-        })?
+    let path = if let Some(name) = value.strip_prefix('$') {
+        std::env::var_os(name)
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| {
+                Error::Invalid("workspace root environment variable is unavailable".into())
+            })?
     } else if let Some(rest) = value.strip_prefix("~/") {
-        format!(
-            "{}/{}",
-            std::env::var("HOME")
-                .map_err(|_| Error::Invalid("home directory is unavailable".into()))?,
-            rest
-        )
+        let home = std::env::var_os("HOME")
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(std::env::home_dir)
+            .ok_or_else(|| Error::Invalid("home directory is unavailable".into()))?;
+        home.join(rest)
     } else {
-        value.into()
+        std::path::PathBuf::from(value)
     };
-    let path = std::path::PathBuf::from(expanded);
     let path = if path.is_absolute() {
         path
     } else {
         directory.join(path)
     };
     Ok(path.to_string_lossy().into_owned())
+}
+
+fn default_review_states() -> Vec<String> {
+    ["In Review", "Human Review", "Ready for Review"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 fn contains(values: &[String], value: &str) -> bool {

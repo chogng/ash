@@ -251,6 +251,10 @@ impl AppServer {
         }
         self.bind_session_runtime(&snapshot.session_id)
             .map_err(|error| error.to_string())?;
+        if job.session_id.as_ref() != Some(&snapshot.session_id) {
+            // The scheduler creates Sessions outside the foreground Session RPC.
+            self.updates.publish_session_changed(&snapshot.session_id);
+        }
         let accepted = self
             .agent_runtime()
             .accepted_turn(&snapshot.thread_id, &turn_command)

@@ -66,7 +66,14 @@ impl Runtime {
                             }
                         };
                         if let Err(error) = saved {
-                            executor.report_error(&error.to_string());
+                            let message = error.to_string();
+                            let _ = store.poll_error(
+                                &workflow.id,
+                                &workflow.digest,
+                                message.clone(),
+                                current,
+                            );
+                            executor.report_error(&message);
                         }
                     }
                     while let Ok((job, result)) = observations.try_recv() {
@@ -95,7 +102,7 @@ impl Runtime {
                     match store.plans() {
                         Ok(plans) => {
                             for mut plan in plans {
-                                if reloading {
+                                if reloading && !plan.workflow.builtin {
                                     plan = match store.reload(
                                         &plan.workflow,
                                         Workflow::load(Path::new(&plan.workflow.path)),
@@ -107,16 +114,17 @@ impl Runtime {
                                         }
                                     };
                                 }
-                                if (plan.enabled
+                                let scheduled = (plan.enabled
                                     || before.as_ref().is_some_and(|jobs| {
                                         jobs.iter().any(|job| {
                                             job.workflow_id == plan.workflow.id
                                                 && active(job.status)
                                         })
                                     }))
-                                    && !matches!(plan.workflow.tracker, crate::Tracker::Local)
                                     && current.saturating_sub(plan.polled_at)
-                                        >= plan.workflow.poll_interval_ms
+                                        >= plan.workflow.poll_interval_ms;
+                                if (plan.pull_requested || scheduled)
+                                    && !matches!(plan.workflow.tracker, crate::Tracker::Local)
                                     && polls.len() < 4
                                     && !polls.contains_key(&plan.workflow.id)
                                 {

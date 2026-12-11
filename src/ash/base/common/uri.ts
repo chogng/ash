@@ -126,7 +126,12 @@ export class URI {
 			throw new TypeError('File path must not be empty');
 		}
 
-		const normalized = isWindows ? path.replaceAll('\\', '/') : path;
+		// Native canonicalization can return a Windows verbatim drive or UNC path.
+		// A file URL uses the same drive or share identity without the namespace prefix.
+		const normalized = isWindows ? path.replaceAll('\\', '/')
+			.replace(/^\/\/\?\/UNC\//i, '//')
+			.replace(/^\/\/\?\/(?=[A-Za-z]:\/)/, '') : path;
+		const drivePath = WINDOWS_DRIVE_PATH.test(normalized);
 		if (normalized.startsWith('//')) {
 			const withoutPrefix = normalized.replace(/^\/+/, '');
 			const separator = withoutPrefix.indexOf('/');
@@ -142,11 +147,11 @@ export class URI {
 			return new URI(url);
 		}
 
-		if (!normalized.startsWith('/') && !WINDOWS_DRIVE_PATH.test(path)) {
+		if (!normalized.startsWith('/') && !drivePath) {
 			throw new TypeError(`File path must be absolute: ${path}`);
 		}
 
-		const resourcePath = WINDOWS_DRIVE_PATH.test(path)
+		const resourcePath = drivePath
 			? `/${normalized}`
 			: normalized;
 		const url = new URL('file:///');

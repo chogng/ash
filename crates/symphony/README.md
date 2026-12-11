@@ -10,11 +10,17 @@ Core remains the owner of Sessions, Threads, Turns, messages, usage and timing.
 The App Server supplies authenticated tracker IO and Core execution. Each renderer
 uses its existing connection and keeps only a disposable presentation cache.
 
-## Task inputs
+## Issue inputs
 
 Load an absolute `WORKFLOW.md` path from Symphony in the Agents Window. The
-file's parent directory is the source project. Create tasks manually for any
-imported workflow, or enable a GitHub/Linear tracker to import issues automatically.
+file's parent directory is the source project. New issue uses the built-in local
+workflow by default. It can also use an imported workflow. GitHub workflows
+periodically pull matching issues. Pull issues refreshes the selected
+tracker immediately, including while its dispatch is paused.
+
+Newly pulled issues wait for dispatch by default. Set `tracker.auto_dispatch: true`
+to enqueue eligible issues automatically. Pausing a workflow prevents its queued
+issues from starting. An individually paused issue stays paused after a pull.
 The managed profile host remains alive while enabled trackers or runnable tasks
 need it. Closing the monitor does not stop execution. Explicit host shutdown
 cancels tracker and hook IO and joins scheduler workers.
@@ -42,18 +48,14 @@ Work on {{ issue.identifier }}: {{ issue.title }}
 
 GitHub uses `tracker.kind: github` and `tracker.provider.repo: owner/repository`.
 Authentication comes from the profile's GitHub account. States default to `open`;
-`required_labels` restricts dispatch. Linear uses `tracker.kind: linear` and
-`tracker.provider.project_slug`; its key is referenced with
-`tracker.provider.api_key: $LINEAR_API_KEY` (also the default). The host must have
-that environment variable. Literal keys are resolved from the source file at IO time and never stored in
-workflow records. `tracker.endpoint` and `tracker.assignee` (including `me`) are
-also supported, either directly or inside `provider`; additional provider options
-are retained. Linear defaults to `Todo` and `In Progress`, respects labels,
-priority and unresolved Todo blockers. Tracker reads are paginated and bounded
-at 2000 issues; partial reads and GraphQL errors cannot reconcile removals.
-Successful full snapshots stop tasks that leave the selected project/state/labels.
-Configure a Linear MCP integration in Ash when an agent needs to update Linear;
-the scheduler itself polls and does not expose a `linear_graphql` agent tool.
+`required_labels` restricts dispatch. GitHub issue reads are paginated and bounded
+at 2000 issues. A failed page leaves the previous snapshot intact. Successful
+full snapshots stop jobs outside the workflow's selected states or labels.
+The board shows a tracked issue in review when it leaves dispatch in a configured
+`tracker.review_states` state. The defaults are `In Review`, `Human Review`, and
+`Ready for Review`. Terminal states come from `tracker.terminal_states`. Missing
+issues and other states outside the dispatch, review, and terminal sets go to
+Needs attention.
 
 ## Scheduling and recovery
 
@@ -86,9 +88,8 @@ deletes a conversation or its working directory.
 ## Upstream behavior and the Ash host
 
 The reference is the checked-out upstream commit
-`be10a1b79df723d6d7612b5651c8522704dafb2e`. Its complete, unchanged workflow is a
-[test fixture](testdata/upstream-workflow.md); tests parse it and render its first
-and retry prompts without executing its project scripts or contacting its tracker.
+`be10a1b79df723d6d7612b5651c8522704dafb2e`. Local and GitHub fixtures exercise
+workflow settings and first-attempt and retry prompts.
 Strict Liquid rendering supports upstream filters, interpolation and control flow.
 The first attempt receives `attempt: null`; retry batches receive the retry count.
 Later Turns in a batch use the upstream continuation guidance.
@@ -125,29 +126,26 @@ select an existing Ash model connection; ambiguous or unavailable model selectio
 fails visibly. Scalar approval policies map to Ash automatic/manual approval.
 No external Codex process is launched. External executable arguments beyond model
 and effort, Codex thread/turn sandbox objects, structured approval policies,
-RPC read timeouts, SSH workers and the injected `linear_graphql` tool are not
-implemented by this port. Use the existing Ash permission configuration and Linear
-MCP integration. These host differences mean this is **not a claim of complete
-upstream conformance**; loading the workflow alone does not establish that its
-external access and project prerequisites are satisfied.
+RPC read timeouts and SSH workers remain host-specific. Workflows use Ash's
+permission configuration and GitHub account.
 
 ## Verification coverage
 
 The scheduler tests cover durable reservations, controls winning over stale IO,
 workflow reload failure, state/concurrency limits, blockers, normalized ordering,
-strict Liquid errors, original workflow rendering, continuation prompts, retry
-counters, slot retention, credential storage and cancellation. Worktree tests cover
+strict Liquid errors, workflow rendering, continuation prompts, retry counters,
+slot retention and cancellation. Worktree tests cover
 empty creation, reuse, ownership, recovery, cleanup, escape and symlink rejection.
-App Server tests cover shared profile access, durable Turn replay and paginated
-Linear normalization, per-ID filters, routing and partial-read failures. Web and
+App Server tests cover shared profile access, durable Turn replay and GitHub
+issue polling and refresh. Web and
 Electron smoke scenarios exercise the actual Core execution, hooks, pause/resume,
 cumulative tokens, retained conversation history and terminal directory removal.
 
-The monitor reads cumulative token totals and active plus completed Turn duration
-from Core. Paused time is excluded; incomplete provider usage is shown as a lower
-bound. Its feed contains only user and assistant messages, currently the latest
-300 messages. It does not surface code changes, commits, workspace status or
-external editor actions.
+The board reads cumulative token totals and active plus completed Turn duration
+from Core. Paused time is excluded and incomplete provider usage is shown as a
+lower bound. The task detail feed shows the latest 300 user and assistant
+messages. Local tasks can wait in the backlog before their first run. A finished
+local run enters review until its result is accepted with Complete.
 
 Workflows without `agent.approval_mode` or an upstream scalar
 `codex.approval_policy` inherit the profile's `[agent.execution].approvalMode`.

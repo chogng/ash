@@ -14,6 +14,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -48,9 +49,10 @@ async function openSymphony(accessor: ServicesAccessor, source?: 'restore'): Pro
 registerAction2(class OpenSymphony extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.open.symphony', title: localize2('symphony.title', 'Symphony'), f1: true, icon: Lxicon.bot,
+			id: 'sessions.open.symphony', title: localize2('symphony.title', 'Symphony'), f1: true, icon: Lxicon.kanban,
 			precondition: AgentWindowModeContext.isEqualTo('code'),
-			toggled: ContextKeyExpr.has('sessions.activity.symphonySelected'), menu: { id: Menus.ActivityBar, group: 'more', order: 40, when: AgentWindowModeContext.isEqualTo('code') }
+			toggled: { condition: ContextKeyExpr.has('sessions.activity.symphonySelected'), icon: Lxicon.kanbanFilled },
+			menu: { id: Menus.ActivityBar, group: 'more', order: 40, when: AgentWindowModeContext.isEqualTo('code') }
 		});
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
@@ -63,8 +65,10 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 	AccessibleViewRegistry.register({
 		type, priority: 100, name: `sessionsSymphony${type}`, when: ContextKeyExpr.has('sessionsSymphonyFocused'), getProvider: accessor => {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
+			const symphony = accessor.get(ISymphonyService);
+			const github = accessor.get(IGitHubService);
 			return new AccessibleContentProvider(AccessibleViewProviderId.Symphony, { type },
-				() => type === AccessibleViewType.Help ? localize('symphony.help', 'Symphony schedules tasks inside Ash. Load an absolute WORKFLOW.md path, select a workflow and create a task. GitHub and Linear workflows also poll issues automatically. Tab moves between controls; Up, Down, Home and End select conversations in the list. The monitor shows messages, status, cumulative tokens and runtime. Pause stops the current Turn; Resume keeps the same conversation. Pause dispatch only prevents new work. Complete stops a task. Closing this page leaves scheduling running. Totals include all runs and retries; runtime excludes paused time. <keybinding:editor.action.accessibleView> reads the monitor as text.') : symphonyAccessibleContent(accessor.get(ISymphonyService)),
+				() => type === AccessibleViewType.Help ? localize('symphony.help', 'Symphony dispatches issues inside Ash. New issue uses the built-in local workflow by default. Choose an execution folder if no project is open. Press Enter in the issue title to add it to the backlog, or choose Create and dispatch. Select a GitHub workflow to pull issues. In manual dispatch mode, pulled issues stay in To do. Filter the sidebar list by source and press Enter to reveal an issue on the board. Use the arrow keys to move between cards and Enter to inspect issue details, the Agent conversation and linked pull requests. A finished local run moves to In review. Complete accepts the result. Pause stops the current Turn. Resume keeps the same conversation. Pausing dispatch prevents new executions. Closing the page leaves scheduling active. <keybinding:editor.action.accessibleView> reads the board and issue details as text.') : symphonyAccessibleContent(symphony, github),
 				() => focused?.focus(), AccessibilityVerbositySettingId.Symphony);
 		}
 	});

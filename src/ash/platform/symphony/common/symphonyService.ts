@@ -1,13 +1,20 @@
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import type { Event } from '../../../base/common/event.js';
+import type { URI } from '../../../base/common/uri.js';
 
 export type SymphonyStatus = 'pending' | 'starting' | 'running' | 'blocked' | 'retrying' | 'stopping' | 'paused' | 'completed';
 export type SymphonyControl = 'run' | 'pause' | 'complete';
+export type SymphonyBoardStage = 'todo' | 'inProgress' | 'attention' | 'inReview' | 'done';
+export type SymphonySubmitMode = 'queue' | 'backlog';
+export type SymphonyTaskTarget = { readonly workflowId: string; } | { readonly directory: string; };
 export interface SymphonyWorkflow {
 	readonly id: string;
 	readonly path: string;
-	readonly tracker: string;
+	readonly builtin: boolean;
+	readonly tracker: 'local' | 'github';
 	readonly enabled: boolean;
+	readonly autoDispatch: boolean;
+	readonly pullRequested: boolean;
 	readonly error: string | undefined;
 }
 export interface SymphonyConversation {
@@ -16,6 +23,13 @@ export interface SymphonyConversation {
 	readonly identifier: string;
 	readonly title: string;
 	readonly status: SymphonyStatus;
+	readonly stage: SymphonyBoardStage;
+	readonly issueUrl: URI | undefined;
+	readonly issueState: string | undefined;
+	readonly labels: readonly string[];
+	readonly priority: number | undefined;
+	readonly sessionId: string | undefined;
+	readonly threadId: string | undefined;
 	readonly tokens: number;
 	readonly tokensComplete: boolean;
 	readonly durationMs: number;
@@ -29,10 +43,11 @@ export interface ISymphonyBackend {
 	readonly onDidChange: Event<void>;
 	read(): Promise<SymphonySnapshot>;
 	configure(path: string): Promise<SymphonySnapshot>;
-	submit(workflowId: string, title: string, prompt: string): Promise<SymphonyConversation>;
+	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<SymphonyConversation>;
 	control(id: string, control: SymphonyControl): Promise<void>;
 	enable(workflowId: string, enabled: boolean): Promise<void>;
-	messages(id: string): Promise<{ readonly conversation: SymphonyConversation; readonly messages: readonly SymphonyMessage[]; }>;
+	pull(workflowId: string): Promise<void>;
+	messages(id: string): Promise<{ readonly conversation: SymphonyConversation; readonly description: string; readonly messages: readonly SymphonyMessage[]; }>;
 }
 
 export const ISymphonyBackendService = createServiceIdentifier<ISymphonyBackend | undefined>('symphonyBackendService');

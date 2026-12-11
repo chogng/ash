@@ -86,6 +86,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../../../../platform/accessibility/browser/accessibilityService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
+import { BrowserLayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { ITimelineService, type TimelineChangeEvent } from '../../../../contrib/timeline/common/timeline.js';
@@ -144,19 +145,18 @@ const changedFilesServices = resources.add(createTestEditorServices(configuratio
 const changesViewState = resources.add(changesServices.createInstance(ChangesViewService));
 changesServices.registerInstance(IChangesViewService, changesViewState);
 const commands: string[] = [];
-const submissions: { title: string; prompt: string; }[] = [];
 let watchers = 0;
 // Model and controls remain production-owned; this boundary cannot open a live trace or submit a real task.
 const symphony: ISymphonyService = {
 	state: observableValue<SymphonyViewState>('layout fixture', {
-		workflows: [{ id: 'fixture', path: '/fixture/WORKFLOW.md', tracker: 'fixture', enabled: true, error: undefined }],
-		conversations: [], selected: undefined, messages: [], loading: false, error: undefined,
+		workflows: [{ id: 'fixture', path: '/fixture/WORKFLOW.md', builtin: false, tracker: 'local', enabled: true, autoDispatch: false, pullRequested: false, error: undefined }],
+		conversations: [], workflowId: 'fixture', loaded: true, selected: undefined, description: '', messages: [], loading: false, error: undefined,
 	}),
 	available: true,
+	onDidRevealIssue: Event.None,
 	watch: () => { watchers++; return toDisposable(() => { watchers--; }); },
-	refresh: async () => { }, select: () => { }, configure: async () => { },
-	submit: async (_id, title, prompt) => { submissions.push({ title, prompt }); },
-	control: async () => { }, enable: async () => { },
+	refresh: async () => { }, selectWorkflow: () => { }, select: () => { }, revealIssue: () => { }, configure: async () => false, submit: async () => false,
+	control: async () => { }, enable: async () => { }, pull: async () => { },
 };
 const editors: IEditorService = {
 	activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [], onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None,
@@ -309,7 +309,8 @@ const pane = resources.add(view === 'timeline' ? createTimelinePane() : view ===
 						: view === 'console'
 							? replScope.createInstance(Repl, root, { id: 'fixture.console', title: 'Console' })
 							: new SymphonyTasksView(root, { id: 'fixture.symphony', title: 'Symphony' }, symphony, configuration, contextKeys,
-								{ showOpenDialog: async () => { throw new Error('File picking is outside this fixture'); } } as unknown as IFileDialogService));
+								{ showOpenDialog: async () => { throw new Error('File picking is outside this fixture'); } } as unknown as IFileDialogService,
+								contextMenus, resources.add(new BrowserLayoutService({ root })), clipboard));
 const panes = resources.add(new PaneView(root));
 panes.addPane(pane, 180);
 if (view !== 'symphony') {
@@ -319,7 +320,7 @@ panes.layout(180, 280);
 pane.setVisible(true);
 timelineService?.setUri(URI.file('/fixture/file.txt'));
 window.viewpaneLayoutIntegration = {
-	commands, submissions, copiedProblems, watchers: () => watchers, dispose: () => resources.dispose(),
+	commands, copiedProblems, watchers: () => watchers, dispose: () => resources.dispose(),
 	timeline: {
 		requests: timelineRequests,
 		secondSourceRequests: () => secondTimelineRequests,
@@ -338,7 +339,6 @@ declare global {
 		viewpaneLayoutIntegration: {
 			readonly commands: readonly string[];
 			readonly copiedProblems: readonly string[];
-			readonly submissions: readonly { title: string; prompt: string; }[];
 			watchers(): number;
 			dispose(): void;
 			readonly timeline: {

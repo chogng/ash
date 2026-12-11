@@ -1,6 +1,7 @@
 .ash-symphony-tasks {
 	display: flex;
 	flex-direction: column;
+	align-items: flex-start;
 	gap: var(--ash-spacing-size120);
 	padding: var(--ash-spacing-size160);
 	font-size: var(--ash-fontSize-body1);
@@ -11,9 +12,11 @@
 
 .ash-symphony-tasks p,
 .ash-symphony-tasks h2,
+.ash-symphony-form p,
 .ash-symphony-monitor h1,
+.ash-symphony-monitor h2,
 .ash-symphony-monitor p,
-.ash-symphony-message h2 {
+.ash-symphony-monitor ul {
 	margin: 0;
 	overflow-wrap: anywhere;
 }
@@ -40,40 +43,80 @@
 	white-space: pre-wrap;
 }
 
-.ash-symphony-list {
+.ash-symphony-workflow-summary,
+.ash-symphony-field,
+.ash-symphony-form {
+	display: flex;
+	flex-direction: column;
 	min-width: 0;
 }
 
-.ash-symphony-row {
+.ash-symphony-workflow-summary,
+.ash-symphony-field {
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-symphony-issue-list-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	align-self: stretch;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-symphony-issue-list {
+	flex: 1;
+	align-self: stretch;
+	min-height: 0;
+}
+
+.ash-symphony-issue-list .ash-list {
+	height: 100%;
+}
+
+.ash-symphony-issue-row {
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
-	gap: var(--ash-spacing-size40);
-	min-height: 64px;
-	padding: var(--ash-spacing-size80);
-	box-sizing: border-box;
-	border-radius: var(--ash-cornerRadius-large);
-	cursor: pointer;
+	height: 100%;
+	padding-inline: var(--ash-spacing-size80);
 }
 
-.ash-symphony-row-title {
+.ash-symphony-issue-row span {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
 
-.ash-symphony-row:hover {
-	background: var(--ash-list-hoverBackground);
+.ash-symphony-issue-row-title {
+	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-symphony-row.selected {
-	background: var(--ash-sessions-selectionBackground);
-	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
-	outline-offset: -1px;
+.ash-symphony-form {
+	gap: var(--ash-spacing-size120);
 }
 
-.ash-symphony-list:focus-visible,
+.ash-symphony-form > .ash-button {
+	align-self: flex-start;
+}
+
+.ash-symphony-form textarea {
+	min-height: 5rem;
+}
+
+.ash-symphony-form .ash-symphony-error:empty {
+	position: absolute;
+}
+
+.ash-symphony-tasks [hidden],
+.ash-symphony-monitor [hidden] {
+	display: none;
+}
+
 .ash-symphony-monitor:focus-visible,
+.ash-symphony-board:focus-visible,
+.ash-symphony-card:focus-visible,
 .ash-symphony-messages:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
@@ -98,9 +141,151 @@
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-symphony-monitor > .ash-scrollable-element {
+.ash-symphony-board-toolbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-symphony-board-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-symphony-empty {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size160);
+	text-align: center;
+}
+
+.ash-symphony-empty h2 {
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-symphony-empty .ash-symphony-actions {
+	justify-content: center;
+}
+
+.ash-symphony-board {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(11rem, 1fr));
+	align-items: stretch;
+	gap: var(--ash-spacing-size120);
+	overflow: auto;
+	flex: 1;
+	min-height: 8rem;
+}
+
+.ash-symphony-column {
+	min-width: 0;
+	padding: var(--ash-spacing-size80);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-sideBar-background);
+}
+
+.ash-symphony-column-heading {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size40)
+		var(--ash-spacing-size80);
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-symphony-column-list,
+.ash-symphony-pull-requests {
+	list-style: none;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-symphony-card {
+	display: flex;
+	align-items: flex-start;
+	flex-direction: column;
+	gap: var(--ash-spacing-size40);
+	width: 100%;
+	padding: var(--ash-spacing-size120);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-editor-background);
+	color: var(--ash-foreground);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.ash-symphony-card:hover {
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-symphony-card[aria-pressed="true"] {
+	background: var(--ash-sessions-selectionBackground);
+}
+
+.ash-symphony-card-title {
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-symphony-card-status {
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-symphony-card-pr {
+	width: 100%;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.ash-symphony-details {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--ash-spacing-size80);
+	min-height: 0;
+	padding-top: var(--ash-spacing-size120);
+	border-top: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+}
+
+.ash-symphony-details h2 {
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-symphony-details > .ash-scrollable-element {
 	flex: 1;
 	min-height: 0;
+}
+
+.ash-symphony-description {
+	white-space: pre-wrap;
+	padding-bottom: var(--ash-spacing-size120);
+}
+
+.ash-symphony-pull-requests {
+	align-items: flex-start;
+	padding-bottom: var(--ash-spacing-size80);
 }
 
 .ash-symphony-messages {

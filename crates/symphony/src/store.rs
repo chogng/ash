@@ -3,7 +3,9 @@ use crate::Issue;
 use crate::Workflow;
 use crate::workflow::identity;
 use ash_protocol::SessionId;
+use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyControl;
+use ash_protocol::SymphonySubmitMode;
 use ash_protocol::SymphonyTaskStatus;
 use ash_protocol::SymphonyWorkflow;
 use ash_protocol::ThreadId;
@@ -17,7 +19,10 @@ use std::path::Path;
 use std::sync::Mutex;
 
 // The singleton row tracks both the schema and its serialized workflow state.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_workflow_state.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_workflow_state.sql"),
+    include_str!("../migrations/0002_supported_trackers.sql"),
+];
 const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -56,6 +61,10 @@ pub struct Job {
     pub workspace_root: Option<String>,
     #[serde(default)]
     pub tracker_retired: bool,
+    #[serde(default)]
+    pub tracker_missing: bool,
+    #[serde(default)]
+    awaiting_dispatch: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -82,6 +91,8 @@ pub(crate) struct Plan {
     #[serde(default)]
     pub reload_error: Option<String>,
     pub polled_at: u64,
+    #[serde(default)]
+    pub pull_requested: bool,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -123,12 +134,15 @@ impl Store {
                 [target],
             )?;
         }
+        let body: String =
+            transaction.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
+                row.get(0)
+            })?;
+        serde_json::from_str::<State>(&body)?;
         transaction.commit()?;
-        let store = Self {
+        Ok(Self {
             connection: Mutex::new(connection),
-        };
-        store.read(|_| ())?;
-        Ok(store)
+        })
     }
 
     fn read<T>(&self, read: impl FnOnce(&State) -> T) -> Result<T, Error> {
@@ -174,19 +188,7 @@ impl Store {
                 return Ok(id);
             }
             let id = workflow.id.clone();
-            if state.workflows.len() >= 100 && !state.workflows.contains_key(&id) {
-                return Err(Error::Invalid("too many workflows".into()));
-            }
-            state.workflows.insert(
-                id.clone(),
-                Plan {
-                    workflow,
-                    enabled: true,
-                    error: None,
-                    reload_error: None,
-                    polled_at: 0,
-                },
-            );
+            save_workflow(state, workflow)?;
             state
                 .commands
                 .insert(command.into(), (fingerprint, id.clone()));
@@ -208,16 +210,71 @@ impl Store {
         })
     }
 
+    /// Coalesce refresh requests with the tracker poll already running for this workflow.
+    pub fn request_pull(&self, workflow_id: &str) -> Result<(), Error> {
+        self.mutate(|state| {
+            let plan = state
+                .workflows
+                .get_mut(workflow_id)
+                .ok_or(Error::NotFound)?;
+            if !matches!(plan.workflow.tracker, crate::Tracker::Github { .. }) {
+                return Err(Error::Invalid(
+                    "a GitHub workflow is required to pull issues".into(),
+                ));
+            }
+            plan.pull_requested = true;
+            Ok(())
+        })
+    }
+
     pub fn submit(
         &self,
         command: &str,
         workflow_id: &str,
         title: &str,
         description: &str,
+        mode: SymphonySubmitMode,
+    ) -> Result<String, Error> {
+        self.submit_task(command, workflow_id, None, title, description, mode)
+    }
+
+    pub fn submit_builtin(
+        &self,
+        command: &str,
+        directory: &Path,
+        title: &str,
+        description: &str,
+        mode: SymphonySubmitMode,
+    ) -> Result<String, Error> {
+        let workflow = Workflow::builtin_local(directory)?;
+        let workflow_id = workflow.id.clone();
+        self.submit_task(
+            command,
+            &workflow_id,
+            Some(workflow),
+            title,
+            description,
+            mode,
+        )
+    }
+
+    fn submit_task(
+        &self,
+        command: &str,
+        workflow_id: &str,
+        builtin: Option<Workflow>,
+        title: &str,
+        description: &str,
+        mode: SymphonySubmitMode,
     ) -> Result<String, Error> {
         self.mutate(|state| {
+            // Keep the tuple for queued tasks stable for receipts written by older hosts.
+            let kind = match mode {
+                SymphonySubmitMode::Queue => "submit",
+                SymphonySubmitMode::Backlog => "submit-backlog",
+            };
             let fingerprint = identity(&serde_json::to_string(&(
-                "submit",
+                kind,
                 workflow_id,
                 title,
                 description,
@@ -226,7 +283,7 @@ impl Store {
                 return Ok(id);
             }
             if !state.workflows.contains_key(workflow_id) {
-                return Err(Error::NotFound);
+                save_workflow(state, builtin.ok_or(Error::NotFound)?)?;
             }
             let id = identity(&format!("local:{command}"));
             let issue = Issue {
@@ -247,8 +304,12 @@ impl Store {
                 dispatchable: true,
             };
             issue.validate()?;
-            insert_job(state, workflow_id, issue)?;
-            let job_id = identity(&format!("{workflow_id}:{id}"));
+            let job = insert_job(state, workflow_id, issue)?;
+            if mode == SymphonySubmitMode::Backlog {
+                job.desired = SymphonyControl::Pause;
+                job.status = SymphonyTaskStatus::Paused;
+            }
+            let job_id = job.id.clone();
             state
                 .commands
                 .insert(command.into(), (fingerprint, job_id.clone()));
@@ -265,6 +326,7 @@ impl Store {
             let job = state.jobs.get_mut(id).ok_or(Error::NotFound)?;
             job.desired = control;
             job.tracker_retired = false;
+            job.awaiting_dispatch = false;
             if control == SymphonyControl::Complete {
                 job.cleanup_pending = job.workspace_root.is_some();
             }
@@ -292,41 +354,41 @@ impl Store {
     pub fn jobs(&self) -> Result<Vec<Job>, Error> {
         self.read(|state| state.jobs.values().cloned().collect())
     }
+
     pub fn job(&self, id: &str) -> Result<Job, Error> {
         self.read(|state| state.jobs.get(id).cloned())?
             .ok_or(Error::NotFound)
     }
+
+    pub fn monitor_jobs(&self) -> Result<Vec<(Job, SymphonyBoardStage)>, Error> {
+        self.read(|state| {
+            state
+                .jobs
+                .values()
+                .map(|job| (job.clone(), board_stage(state, job)))
+                .collect()
+        })
+    }
+
+    pub fn monitor_job(&self, id: &str) -> Result<(Job, SymphonyBoardStage), Error> {
+        self.read(|state| {
+            state
+                .jobs
+                .get(id)
+                .map(|job| (job.clone(), board_stage(state, job)))
+        })?
+        .ok_or(Error::NotFound)
+    }
+
     pub fn workflow(&self, id: &str) -> Result<Workflow, Error> {
         self.read(|state| state.workflows.get(id).map(|plan| plan.workflow.clone()))?
             .ok_or(Error::NotFound)
     }
 
-    /// Resolve the endpoint and credential together before each Linear request. The source can
-    /// change before the scheduler reloads it, and an explicit import can supersede the poll.
-    pub fn linear_connection<'a>(
-        &self,
-        workflow: &'a Workflow,
-    ) -> Result<(&'a str, String), Error> {
-        let credential = workflow.linear_credential()?;
-        let current = self.read(|state| {
-            state
-                .workflows
-                .get(&workflow.id)
-                .is_some_and(|plan| plan.workflow.digest == workflow.digest)
-        })?;
-        if !current {
-            return Err(Error::StaleWorkflow);
-        }
-        let endpoint = workflow
-            .tracker_endpoint
-            .as_deref()
-            .unwrap_or("https://api.linear.app/graphql");
-        Ok((endpoint, credential))
-    }
-
     pub(crate) fn plans(&self) -> Result<Vec<Plan>, Error> {
         self.read(|state| state.workflows.values().cloned().collect())
     }
+
     pub fn workflows(&self) -> Result<Vec<SymphonyWorkflow>, Error> {
         self.read(|state| {
             state
@@ -336,13 +398,15 @@ impl Store {
                     id: plan.workflow.id.clone(),
                     path: plan.workflow.path.clone(),
                     directory: plan.workflow.directory.clone(),
+                    builtin: plan.workflow.builtin,
                     tracker: match plan.workflow.tracker {
                         crate::Tracker::Local => "local",
                         crate::Tracker::Github { .. } => "github",
-                        crate::Tracker::Linear { .. } => "linear",
                     }
                     .into(),
                     enabled: plan.enabled,
+                    auto_dispatch: plan.workflow.auto_dispatch,
+                    pull_requested: plan.pull_requested,
                     max_concurrent_agents: plan.workflow.max_concurrent_agents,
                     error: plan.reload_error.clone().or(plan.error.clone()),
                 })
@@ -399,7 +463,7 @@ impl Store {
             if plan.workflow.digest != workflow.digest {
                 return Ok(());
             }
-            let enabled = plan.enabled;
+            let auto_dispatch = plan.enabled && workflow.auto_dispatch;
             let present: std::collections::BTreeSet<_> =
                 issues.iter().map(|issue| issue.id.clone()).collect();
             for job in state.jobs.values_mut().filter(|job| {
@@ -409,6 +473,7 @@ impl Store {
             }) {
                 job.desired = SymphonyControl::Complete;
                 job.tracker_retired = true;
+                job.tracker_missing = true;
                 job.status = if active(job.status) {
                     SymphonyTaskStatus::Stopping
                 } else {
@@ -418,6 +483,7 @@ impl Store {
             for issue in issues {
                 let id = identity(&format!("{}:{}", workflow.id, issue.id));
                 if let Some(job) = state.jobs.get_mut(&id) {
+                    job.tracker_missing = false;
                     if !workflow.active(&issue) {
                         job.tracker_retired = true;
                         job.cleanup_pending = workflow.terminal(&issue);
@@ -427,18 +493,27 @@ impl Store {
                         } else {
                             SymphonyTaskStatus::Completed
                         };
-                    } else if job.status == SymphonyTaskStatus::Completed && job.tracker_retired {
-                        job.tracker_retired = false;
-                        job.desired = SymphonyControl::Run;
-                        job.status = SymphonyTaskStatus::Pending;
+                    } else {
+                        if job.status == SymphonyTaskStatus::Completed && job.tracker_retired {
+                            job.tracker_retired = false;
+                            hold_for_dispatch(job);
+                        }
+                        if auto_dispatch && job.awaiting_dispatch && workflow.dispatchable(&issue) {
+                            queue_issue(job);
+                        }
                     }
                     job.issue = issue;
-                } else if enabled && workflow.dispatchable(&issue) {
-                    insert_job(state, &workflow.id, issue)?;
+                } else if workflow.active(&issue) {
+                    let queue = auto_dispatch && workflow.dispatchable(&issue);
+                    let job = insert_job(state, &workflow.id, issue)?;
+                    if !queue {
+                        hold_for_dispatch(job);
+                    }
                 }
             }
             let plan = state.workflows.get_mut(&workflow.id).unwrap();
             plan.polled_at = now;
+            plan.pull_requested = false;
             plan.error = None;
             Ok(())
         })
@@ -456,6 +531,7 @@ impl Store {
             if plan.workflow.digest == digest {
                 plan.error = Some(message);
                 plan.polled_at = now;
+                plan.pull_requested = false;
             }
             Ok(())
         })
@@ -477,6 +553,7 @@ impl Store {
             }
             if let Some(issue) = issue {
                 issue.validate()?;
+                job.tracker_missing = false;
                 if !workflow.dispatchable(&issue) {
                     job.desired = SymphonyControl::Complete;
                     job.tracker_retired = true;
@@ -486,6 +563,7 @@ impl Store {
             } else {
                 job.desired = SymphonyControl::Complete;
                 job.tracker_retired = true;
+                job.tracker_missing = true;
             }
             if let Some(invocation) = &mut job.invocation
                 && !invocation.prepared
@@ -813,21 +891,20 @@ impl Store {
 
     pub fn needs_host(&self) -> Result<bool, Error> {
         self.read(|state| {
-            state
-                .workflows
-                .values()
-                .any(|plan| plan.enabled && !matches!(plan.workflow.tracker, crate::Tracker::Local))
-                || state.jobs.values().any(|job| {
-                    active(job.status)
-                        || job.cleanup_pending
-                        || (matches!(
-                            job.status,
-                            SymphonyTaskStatus::Pending | SymphonyTaskStatus::Retrying
-                        ) && state
-                            .workflows
-                            .get(&job.workflow_id)
-                            .is_some_and(|plan| plan.enabled))
-                })
+            state.workflows.values().any(|plan| {
+                matches!(plan.workflow.tracker, crate::Tracker::Github { .. })
+                    && (plan.pull_requested || plan.enabled)
+            }) || state.jobs.values().any(|job| {
+                active(job.status)
+                    || job.cleanup_pending
+                    || (matches!(
+                        job.status,
+                        SymphonyTaskStatus::Pending | SymphonyTaskStatus::Retrying
+                    ) && state
+                        .workflows
+                        .get(&job.workflow_id)
+                        .is_some_and(|plan| plan.enabled))
+            })
         })
     }
 }
@@ -842,14 +919,84 @@ pub(crate) fn active(status: SymphonyTaskStatus) -> bool {
     )
 }
 
-fn insert_job(state: &mut State, workflow_id: &str, issue: Issue) -> Result<(), Error> {
+fn board_stage(state: &State, job: &Job) -> SymphonyBoardStage {
+    match job.status {
+        SymphonyTaskStatus::Pending if job.thread_id.is_none() => SymphonyBoardStage::Todo,
+        SymphonyTaskStatus::Paused if job.attempt == 0 => SymphonyBoardStage::Todo,
+        SymphonyTaskStatus::Pending
+        | SymphonyTaskStatus::Starting
+        | SymphonyTaskStatus::Running
+        | SymphonyTaskStatus::Stopping => SymphonyBoardStage::InProgress,
+        SymphonyTaskStatus::Blocked | SymphonyTaskStatus::Paused | SymphonyTaskStatus::Retrying => {
+            SymphonyBoardStage::Attention
+        }
+        SymphonyTaskStatus::Completed if !job.issue.local => {
+            // Tracker retirement can also mean a changed assignee, filter or project.
+            if job.tracker_missing {
+                return SymphonyBoardStage::Attention;
+            }
+            let workflow = state
+                .workflows
+                .get(&job.workflow_id)
+                .map(|plan| &plan.workflow);
+            if workflow.is_some_and(|workflow| workflow.terminal(&job.issue)) {
+                SymphonyBoardStage::Done
+            } else if workflow.is_some_and(|workflow| workflow.in_review(&job.issue)) {
+                SymphonyBoardStage::InReview
+            } else {
+                SymphonyBoardStage::Attention
+            }
+        }
+        SymphonyTaskStatus::Completed if job.desired == SymphonyControl::Run => {
+            SymphonyBoardStage::InReview
+        }
+        SymphonyTaskStatus::Completed => SymphonyBoardStage::Done,
+    }
+}
+
+fn save_workflow(state: &mut State, workflow: Workflow) -> Result<(), Error> {
+    if state.workflows.len() >= 100 && !state.workflows.contains_key(&workflow.id) {
+        return Err(Error::Invalid("too many workflows".into()));
+    }
+    state.workflows.insert(
+        workflow.id.clone(),
+        Plan {
+            workflow,
+            enabled: true,
+            error: None,
+            reload_error: None,
+            polled_at: 0,
+            pull_requested: false,
+        },
+    );
+    Ok(())
+}
+
+fn hold_for_dispatch(job: &mut Job) {
+    job.desired = SymphonyControl::Pause;
+    job.status = SymphonyTaskStatus::Paused;
+    job.awaiting_dispatch = true;
+}
+
+fn queue_issue(job: &mut Job) {
+    job.desired = SymphonyControl::Run;
+    job.status = SymphonyTaskStatus::Pending;
+    job.awaiting_dispatch = false;
+}
+
+fn insert_job<'a>(
+    state: &'a mut State,
+    workflow_id: &str,
+    issue: Issue,
+) -> Result<&'a mut Job, Error> {
     if state.jobs.len() >= 2000 {
         return Err(Error::Invalid("workflow conversation limit reached".into()));
     }
     let id = identity(&format!("{workflow_id}:{}", issue.id));
-    state.jobs.insert(
-        id.clone(),
-        Job {
+    Ok(state
+        .jobs
+        .entry(id.clone())
+        .insert_entry(Job {
             id,
             workflow_id: workflow_id.into(),
             issue,
@@ -873,9 +1020,10 @@ fn insert_job(state: &mut State, workflow_id: &str, issue: Issue) -> Result<(), 
             worker_prepared: false,
             workspace_root: None,
             tracker_retired: false,
-        },
-    );
-    Ok(())
+            tracker_missing: false,
+            awaiting_dispatch: false,
+        })
+        .into_mut())
 }
 
 fn receipt(state: &State, command: &str, fingerprint: &str) -> Result<Option<String>, Error> {

@@ -283,20 +283,30 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
         .with_github_http(repository_credentials(), http.clone())
         .unwrap();
     assert!(server.issue_processor.is_none());
-    http.reply(200, serde_json::json!([]));
-    http.reply(200, serde_json::json!([]));
-    let cancellation = ash_async_utils::CancellationSource::new();
-    assert!(
-        server
-            .symphony_tracker_processor()
-            .poll_symphony(&workflow, &cancellation.token())
-            .unwrap()
-            .is_empty()
-    );
-    http.reply(200, serde_json::json!({
+    let open = serde_json::json!({
         "number":7, "title":"Issue", "body":"Body", "html_url":"https://github.com/team/repo/issues/7",
         "updated_at":"now", "state":"open", "labels":[], "assignees":[],
-    }));
+    });
+    let pull = serde_json::json!({
+        "number":8, "title":"Pull request", "html_url":"https://github.com/team/repo/pull/8",
+        "updated_at":"now", "state":"open", "labels":[], "assignees":[], "pull_request":{},
+    });
+    let closed = serde_json::json!({
+        "number":9, "title":"Closed issue", "html_url":"https://github.com/team/repo/issues/9",
+        "updated_at":"now", "state":"closed", "labels":[], "assignees":[],
+    });
+    http.reply(200, serde_json::json!([open.clone(), pull]));
+    http.reply(200, serde_json::json!([closed]));
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let issues = server
+        .symphony_tracker_processor()
+        .poll_symphony(&workflow, &cancellation.token())
+        .unwrap();
+    assert_eq!(issues.len(), 2);
+    assert_eq!(issues[0].identifier, "team/repo#7");
+    assert_eq!(issues[1].state, "closed");
+
+    http.reply(200, open);
     http.reply(200, serde_json::json!([]));
     let issue = server
         .symphony_tracker_processor()

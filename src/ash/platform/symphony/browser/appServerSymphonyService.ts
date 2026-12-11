@@ -1,11 +1,12 @@
 import { APP_SERVER_METHODS, type SymphonyConversation as ConversationDto, type SymphonySnapshot as SnapshotDto } from '../../../../../.build/protocol/typescript/index.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
+import { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
-import type { ISymphonyBackend, SymphonyConversation, SymphonyControl, SymphonySnapshot } from '../common/symphonyService.js';
+import type { ISymphonyBackend, SymphonyConversation, SymphonyControl, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
 	private readonly changed = this._register(new Emitter<void>());
@@ -17,24 +18,67 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
 	public async configure(path: string): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/configure'], { path, commandId: generateUuid() }).catch(explain)); }
-	public async submit(workflowId: string, title: string, prompt: string): Promise<SymphonyConversation> { return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { workflowId, title, prompt, commandId: generateUuid() }).catch(explain)); }
+	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<SymphonyConversation> {
+		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { ...target, title, prompt, commandId: generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => {
+			if ('directory' in target && error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
+				throw new Error(localize('symphony.invalidLocalIssue', 'Check the issue title and the absolute folder path on the App Server host.'));
+			}
+			return explain(error);
+		}));
+	}
 	public async control(id: string, control: SymphonyControl): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, commandId: generateUuid() }).catch(explain); }
 	public async enable(workflowId: string, enabled: boolean): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/enable'], { workflowId, enabled, commandId: generateUuid() }).catch(explain); }
+	public async pull(workflowId: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/pull'], { workflowId }).catch(explain); }
 	public async messages(id: string) {
 		const result = await this.client.request(APP_SERVER_METHODS['symphony/messages'], { id }).catch(explain);
-		return { conversation: conversation(result.conversation), messages: result.messages };
+		return { conversation: conversation(result.conversation), description: result.description ?? '', messages: result.messages };
 	}
 }
 
 function snapshot(value: SnapshotDto): SymphonySnapshot {
-	return { workflows: value.workflows.map(workflow => ({ ...workflow, error: workflow.error ?? undefined })), conversations: value.conversations.map(conversation) };
+	const workflows: SymphonyWorkflow[] = [];
+	for (const workflow of value.workflows) {
+		const tracker = workflow.tracker;
+		if (tracker !== 'local' && tracker !== 'github') continue;
+		workflows.push({
+			...workflow, tracker, builtin: workflow.builtin ?? false, autoDispatch: workflow.autoDispatch ?? false,
+			pullRequested: workflow.pullRequested ?? false, error: workflow.error ?? undefined,
+		});
+	}
+	const workflowIds = new Set(workflows.map(workflow => workflow.id));
+	return {
+		workflows,
+		conversations: value.conversations.filter(item => workflowIds.has(item.workflowId)).map(conversation),
+	};
 }
 function conversation(value: ConversationDto): SymphonyConversation {
 	return {
 		id: value.id, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
+		stage: value.stage ?? legacyStage(value.status), issueUrl: issueUrl(value.issueUrl), issueState: value.issueState ?? undefined,
+		labels: value.labels ?? [], priority: value.priority ?? undefined, sessionId: value.sessionId ?? undefined, threadId: value.threadId ?? undefined,
 		tokens: value.usage.inputTokens.reported + value.usage.outputTokens.reported, tokensComplete: value.usage.inputTokens.complete && value.usage.outputTokens.complete,
 		durationMs: value.durationMs, error: value.error ?? undefined
 	};
+}
+
+function legacyStage(status: SymphonyConversation['status']): SymphonyConversation['stage'] {
+	switch (status) {
+		case 'pending': return 'todo';
+		case 'starting': case 'running': case 'stopping': return 'inProgress';
+		case 'paused': case 'blocked': case 'retrying': return 'attention';
+		case 'completed': return 'done';
+	}
+}
+
+function issueUrl(value: string | null | undefined): URI | undefined {
+	if (!value) return undefined;
+	try {
+		const url = new URL(value);
+		if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) {
+			return URI.parse(url.href);
+		}
+	} catch { /* A tracker link is optional; keep the rest of the task available. */ }
+	return undefined;
 }
 function explain(error: unknown): never {
 	if (error instanceof AppServerRemoteError) {

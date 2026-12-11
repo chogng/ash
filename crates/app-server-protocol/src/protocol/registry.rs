@@ -285,6 +285,8 @@ use crate::protocol::symphony::SymphonyEnableParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyMessagesParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyPullParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonySubmitParams;
 use crate::protocol::text_document::TextDocumentApplyParams;
 use crate::protocol::text_document::TextDocumentApplyRenameParams;
@@ -4038,6 +4040,7 @@ client_methods! {
     SymphonySubmit => "symphony/submit" { params: SymphonySubmitParams, response: SymphonyConversation, serialization: None, },
     SymphonyControl => "symphony/control" { params: SymphonyControlParams, response: (), serialization: None, },
     SymphonyEnable => "symphony/enable" { params: SymphonyEnableParams, response: (), serialization: None, },
+    SymphonyPull => "symphony/pull" { params: SymphonyPullParams, response: (), serialization: None, },
     SymphonyMessages => "symphony/messages" { params: SymphonyMessagesParams, response: SymphonyMessages, serialization: None, },
     MessageHistoryAppend => "messageHistory/append" {
         params: MessageHistoryAppendParams, response: MessageHistoryEntry, serialization: GlobalExclusive,
@@ -7981,10 +7984,13 @@ typescript_bindings! {
     SymphonySubmitParams,
     SymphonyControlParams,
     SymphonyEnableParams,
+    SymphonyPullParams,
     SymphonyMessagesParams,
     SymphonySnapshot,
     SymphonyWorkflow,
     SymphonyConversation,
+    ash_protocol::SymphonyBoardStage,
+    ash_protocol::SymphonySubmitMode,
     SymphonyTaskStatus,
     SymphonyControl,
     SymphonyMessage,

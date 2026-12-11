@@ -6,7 +6,9 @@ use ash_app_server_protocol::protocol::symphony::SymphonyConfigureParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyControlParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyEnableParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyMessagesParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyPullParams;
 use ash_app_server_protocol::protocol::symphony::SymphonySubmitParams;
+use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyConversation;
 use ash_protocol::SymphonyMessage;
 use ash_protocol::SymphonyMessageRole;
@@ -47,10 +49,10 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
     pub(super) fn symphony_read(&self) -> Result<Value, RpcError> {
         let store = self.symphony_store()?;
         let conversations = store
-            .jobs()
+            .monitor_jobs()
             .map_err(error)?
-            .iter()
-            .map(|job| self.symphony_conversation(job))
+            .into_iter()
+            .map(|(job, stage)| self.symphony_conversation(&job, stage))
             .collect();
         result(&SymphonySnapshot {
             workflows: store.workflows().map_err(error)?,
@@ -71,16 +73,30 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
     pub(super) fn symphony_submit(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SymphonySubmitParams = decode(params)?;
         let store = self.symphony_store()?;
-        let id = store
-            .submit(
+        let mode = params.mode.unwrap_or_default();
+        let id = match (&params.workflow_id, &params.directory) {
+            (Some(workflow_id), None) => store.submit(
                 &params.command_id,
-                &params.workflow_id,
+                workflow_id,
                 &params.title,
                 &params.prompt,
-            )
-            .map_err(error)?;
+                mode,
+            ),
+            (None, Some(directory)) => store.submit_builtin(
+                &params.command_id,
+                Path::new(directory),
+                &params.title,
+                &params.prompt,
+                mode,
+            ),
+            _ => Err(ash_symphony::Error::Invalid(
+                "select a workflow or a task directory".into(),
+            )),
+        }
+        .map_err(error)?;
         self.updates.publish_symphony_changed();
-        result(&self.symphony_conversation(&store.job(&id).map_err(error)?))
+        let (job, stage) = store.monitor_job(&id).map_err(error)?;
+        result(&self.symphony_conversation(&job, stage))
     }
 
     pub(super) fn symphony_control(&self, params: &Value) -> Result<Value, RpcError> {
@@ -101,9 +117,21 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         Ok(Value::Null)
     }
 
+    pub(super) fn symphony_pull(&self, params: &Value) -> Result<Value, RpcError> {
+        let params: SymphonyPullParams = decode(params)?;
+        self.symphony_store()?
+            .request_pull(&params.workflow_id)
+            .map_err(error)?;
+        self.updates.publish_symphony_changed();
+        Ok(Value::Null)
+    }
+
     pub(super) fn symphony_messages(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SymphonyMessagesParams = decode(params)?;
-        let job = self.symphony_store()?.job(&params.id).map_err(error)?;
+        let (job, stage) = self
+            .symphony_store()?
+            .monitor_job(&params.id)
+            .map_err(error)?;
         let mut messages = Vec::new();
         if let Some(id) = &job.thread_id {
             let thread = self
@@ -134,18 +162,29 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             }
         }
         result(&SymphonyMessages {
-            conversation: self.symphony_conversation(&job),
+            conversation: self.symphony_conversation(&job, stage),
+            description: job.issue.description,
             messages,
         })
     }
 
-    fn symphony_conversation(&self, job: &ash_symphony::Job) -> SymphonyConversation {
+    fn symphony_conversation(
+        &self,
+        job: &ash_symphony::Job,
+        stage: SymphonyBoardStage,
+    ) -> SymphonyConversation {
         let mut conversation = SymphonyConversation {
             id: job.id.clone(),
             workflow_id: job.workflow_id.clone(),
             identifier: job.issue.identifier.clone(),
             title: job.issue.title.clone(),
+            issue_url: job.issue.url.clone(),
+            issue_state: (!job.issue.local).then(|| job.issue.state.clone()),
+            labels: job.issue.labels.clone(),
+            priority: job.issue.priority,
             status: job.status,
+            stage,
+            session_id: job.session_id.clone(),
             thread_id: job.thread_id.clone(),
             attempt: job.attempt,
             usage: Default::default(),
@@ -180,7 +219,7 @@ fn error(error: ash_symphony::Error) -> RpcError {
         ash_symphony::Error::NotFound => {
             RpcError::new(-32201, AppServerErrorName::SymphonyNotFound)
         }
-        ash_symphony::Error::Conflict | ash_symphony::Error::StaleWorkflow => {
+        ash_symphony::Error::Conflict => {
             RpcError::new(-32202, AppServerErrorName::SymphonyConflict)
         }
         ash_symphony::Error::Invalid(detail) => {

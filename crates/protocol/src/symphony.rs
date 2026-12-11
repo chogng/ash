@@ -1,6 +1,7 @@
 //! Shared monitoring and control contracts for the built-in workflow scheduler.
 
 use crate::ModelUsageSummary;
+use crate::SessionId;
 use crate::ThreadId;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -28,14 +29,38 @@ pub enum SymphonyControl {
     Complete,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum SymphonyBoardStage {
+    Todo,
+    InProgress,
+    Attention,
+    InReview,
+    Done,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum SymphonySubmitMode {
+    #[default]
+    Queue,
+    Backlog,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SymphonyWorkflow {
     pub id: String,
     pub path: String,
     pub directory: String,
+    #[serde(default)]
+    pub builtin: bool,
     pub tracker: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub auto_dispatch: bool,
+    #[serde(default)]
+    pub pull_requested: bool,
     pub max_concurrent_agents: u32,
     pub error: Option<String>,
 }
@@ -47,7 +72,14 @@ pub struct SymphonyConversation {
     pub workflow_id: String,
     pub identifier: String,
     pub title: String,
+    pub issue_url: Option<String>,
+    pub issue_state: Option<String>,
+    pub labels: Vec<String>,
+    #[ts(type = "number | null")]
+    pub priority: Option<i64>,
     pub status: SymphonyTaskStatus,
+    pub stage: SymphonyBoardStage,
+    pub session_id: Option<SessionId>,
     pub thread_id: Option<ThreadId>,
     #[ts(type = "number")]
     pub attempt: u32,
@@ -83,5 +115,6 @@ pub enum SymphonyMessageRole {
 #[serde(rename_all = "camelCase")]
 pub struct SymphonyMessages {
     pub conversation: SymphonyConversation,
+    pub description: String,
     pub messages: Vec<SymphonyMessage>,
 }

@@ -59,6 +59,8 @@ test('URI.file supports Windows drive paths and UNC paths', () => {
 		'file://server/share/An%20item.txt',
 	);
 	assert.equal(unc.fsPath, isWindows ? '\\\\server\\share\\An item.txt' : '//server/share/An item.txt');
+	assert.equal(URI.file('\\\\?\\C:\\Users\\Ash\\An item.txt').toString(), drive.toString());
+	assert.equal(URI.file('\\\\?\\UNC\\server\\share\\An item.txt').toString(), unc.toString());
 });
 
 test('URI.file preserves percent signs and Unicode in file paths', () => {

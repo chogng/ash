@@ -2345,7 +2345,7 @@ pub fn open_app_server_with_codebase_providers(
         server = server.with_message_history_store(profile.message_history.clone());
         server.session_runtimes = Some(profile.session_runtimes.clone());
         server = server.with_automation_store(profile.automation_store());
-        server = server.with_symphony_store(profile.symphony_store(), application_http.clone());
+        server = server.with_symphony_store(profile.symphony_store());
     } else {
         server = server.with_message_history_store(Arc::new(
             ash_state::SqliteMessageHistory::open(

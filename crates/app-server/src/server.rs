@@ -457,7 +457,6 @@ pub struct AppServer {
     automation_processor: automation_operations::AutomationRequestProcessor,
     message_history_processor: message_history_processor::MessageHistoryRequestProcessor,
     symphony: Option<Arc<ash_symphony::Store>>,
-    symphony_http: Option<Arc<dyn ash_http_client::HttpClient>>,
     pub(crate) updates: Arc<UpdateBroker>,
 }
 
@@ -1057,11 +1056,7 @@ impl AppServer {
     fn symphony_tracker_processor(
         &self,
     ) -> symphony_tracker::SymphonyTrackerRequestProcessor<'_, Self> {
-        symphony_tracker::SymphonyTrackerRequestProcessor::new(
-            self,
-            self.symphony.as_deref(),
-            &self.symphony_http,
-        )
+        symphony_tracker::SymphonyTrackerRequestProcessor::new(self)
     }
     fn terminal_processor(&self) -> terminal_operations::TerminalRequestProcessor<'_, Self> {
         terminal_operations::TerminalRequestProcessor::new(self)
@@ -1609,7 +1604,6 @@ impl AppServer {
             message_history_processor:
                 message_history_processor::MessageHistoryRequestProcessor::default(),
             symphony: None,
-            symphony_http: None,
             updates,
         }
     }
@@ -4120,6 +4114,9 @@ impl AppServer {
             Some(ClientMethod::SymphonyEnable) => {
                 self.symphony_processor().symphony_enable(&request.params)
             }
+            Some(ClientMethod::SymphonyPull) => {
+                self.symphony_processor().symphony_pull(&request.params)
+            }
             Some(ClientMethod::SymphonyMessages) => {
                 self.symphony_processor().symphony_messages(&request.params)
             }
@@ -5799,10 +5796,8 @@ impl AppServer {
     pub(crate) fn with_symphony_store(
         mut self,
         store: std::sync::Arc<ash_symphony::Store>,
-        http: std::sync::Arc<dyn ash_http_client::HttpClient>,
     ) -> Self {
         self.symphony = Some(store);
-        self.symphony_http = Some(http);
         self
     }
 }

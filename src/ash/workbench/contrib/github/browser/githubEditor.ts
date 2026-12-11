@@ -33,7 +33,7 @@ import { IGitHubConnectionService } from '../../../services/accounts/common/gitH
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { readLocalRepositories } from '../../../services/github/common/localRepository.js';
 import { IWorkingCopyFileService } from '../../../services/workingCopy/common/workingCopyFileService.js';
-import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
+import { createEditorOpenError, type IResourceEditorInput, type IEditorPane } from '../../../common/editor.js';
 import { ITextModelResourceService } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import type { ICommentThreadEditorWidgetOptions } from '../../comments/browser/commentThreadEditorWidget.js';
 import { DiffCommentThreadWidget } from '../../comments/browser/diffCommentThreadWidget.js';
@@ -231,7 +231,10 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 				const id = new URLSearchParams(input.resource.query).get('account');
 				const account = this.model.accounts.find(account => account.host === input.resource.authority && account.status === 'ready' && (id ? account.id === id : account.id === this.model.selectedAccount?.id))
 					?? this.model.accounts.find(account => account.host === input.resource.authority && account.status === 'ready' && (!id || account.id === id));
-				if (!account) { throw new GitHubError(GitHubErrorCode.AuthenticationRequired); }
+				if (!account) {
+					const error = new GitHubError(GitHubErrorCode.AuthenticationRequired);
+					throw createEditorOpenError(githubErrorMessage(error), []);
+				}
 				this.model.selectAccount(account.id);
 			}
 			const repo = this.model.repository;

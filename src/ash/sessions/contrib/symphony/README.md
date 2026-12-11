@@ -1,14 +1,25 @@
-# Symphony monitor
+# Symphony board
 
 This Sessions page monitors the built-in Rust scheduler in
 [`crates/symphony`](../../../../../crates/symphony/README.md). The Activity Bar
-entry opens a stable `ash-symphony:/monitor` editor alongside its task sidebar.
+entry opens the board and task details in the stable `ash-symphony:/monitor` editor.
 
-The sidebar imports `WORKFLOW.md` files, selects workflows, creates manual tasks,
-pauses future dispatch and selects conversations. The editor shows the selected
-conversation's status, cumulative token usage, execution duration and user/agent
-messages. Pause, resume and complete operate on the persisted scheduling intent.
-No deployment manifest, external Dashboard or extra App Server is involved.
+New issue uses the built-in local workflow. Ash fills the project folder when the
+window has one local root and otherwise asks for an execution folder. The first
+local issue saves the workflow to the profile without writing a `WORKFLOW.md` file.
+Import and switch custom workflows from the sidebar's Manage workflows menu.
+Pull issues refreshes the selected GitHub repository. Pulled issues stay in
+To do until dispatched, with an automatic mode available through `tracker.auto_dispatch`.
+The sidebar lists issues by source and reveals the selected issue on the board.
+Select a card to see the source, instructions,
+execution history, and linked GitHub pull requests. Pull-request associations
+and checks come from the same Sessions service used by Code conversations.
+Selecting a pull request opens the shared GitHub review editor.
+
+Successful local execution moves the card to review. Complete records acceptance.
+For tracked work, Symphony follows the issue's state. A merged PR updates the
+PR status on the card. If the tracker also closes the issue, the next tracker
+poll moves the card to Done.
 
 `platform/symphony` adapts the existing renderer protocol client. `SymphonyService`
 keeps window-local selection and a disposable observable cache; it owns no

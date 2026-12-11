@@ -6,7 +6,7 @@ import { useBrowserTests } from '../../../../../../test/unit/browser/context.js'
 suite('viewpaneLayout browser component', () => {
 	const browserTests = useBrowserTests();
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Symphony form scrolls and submits from the keyboard in a short pane (${locale})`, async function () {
+		test(`Symphony workflow actions remain accessible in a short pane (${locale})`, async function () {
 			const { page } = browserTests;
 			const testInfo = browserTests.info;
 
@@ -15,27 +15,19 @@ suite('viewpaneLayout browser component', () => {
 			await page.goto(`/viewpaneLayout.html?view=symphony&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const body = page.locator('.ash-symphony-tasks');
-			await body.hover();
-			await page.mouse.wheel(0, 1000);
-			await expect.poll(() => body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-			const inputs = body.getByRole('textbox');
-			await inputs.nth(1).fill('Layout fixture');
-			await inputs.nth(2).fill('Retain keyboard access');
-			const create = body.getByRole('button').last();
-			await inputs.nth(2).focus();
-			for (let step = 0; step < 3 && !(await create.evaluate(element => element === element.ownerDocument.activeElement)); step++) {
-				await page.keyboard.press('Tab');
-			}
-			await expect(create).toBeFocused();
-			await expect(create).toBeInViewport({ ratio: 1 });
-			await create.press('Enter');
-			await expect.poll(() => page.evaluate(() => window.viewpaneLayoutIntegration.submissions)).toEqual([{ title: 'Layout fixture', prompt: 'Retain keyboard access' }]);
+			const manage = body.getByRole('button', { name: locale === 'zh-CN' ? '管理工作流' : 'Manage workflows' });
+			await expect(manage).toBeInViewport({ ratio: 1 });
+			await manage.press('Enter');
+			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '暂停派发' : 'Pause dispatch' })).toBeVisible();
+			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '复制工作流路径' : 'Copy workflow path' })).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(manage).toBeFocused();
 			const header = page.locator('.ash-pane-view-header-button');
 			await header.press('ArrowLeft');
 			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(0);
 			await header.press('ArrowRight');
 			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(1);
-			await create.focus();
+			await manage.focus();
 			await testInfo.attach('short-symphony-pane', { body: await page.locator('#root').screenshot(), contentType: 'image/png' });
 			await page.evaluate(() => window.viewpaneLayoutIntegration.dispose());
 			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(0);
