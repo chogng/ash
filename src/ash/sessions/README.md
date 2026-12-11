@@ -169,12 +169,21 @@ release their presentation without acknowledging it; Got it records acknowledgem
 Workbench `AgentSessionsWelcomePage` and Quick Chat borrow independent retained
 conversations through `IChatViewPane.createEmbeddedChat`. `SessionChatViewPane`
 retains each model, draft and widget while its host owns placement and visibility.
+The shared `ChatWidget` renders the same welcome and composer in the IDE sidebar
+and the Welcome editor. Embedded widgets stay outside the sidebar's tab strip
+until the host returns them.
+The IDE new-chat composer shows `Agent` by default. Its picker offers Plan, Debug,
+Multitask, Ask, available workspace roles, and Configure Custom Agents. A task
+mode applies the existing task command to the first message. A typed task command
+takes precedence, and a workspace handoff keeps the selected mode with the draft.
 Releasing a host removes its workspace delegate and submission route before the
 same widget returns to Chat. Welcome in an empty window owns the trusted recent
 workspace selection; its `IWorkspacePickerDelegate` passes through `ChatWidget`
 and `ChatInputPart` to the Workbench `WorkspacePickerActionItem`. A target submission
 opens a new workspace window with a validated, expiring draft handoff addressed to
-that workspace. The target prefills text, mode and captured context without sending.
+that workspace. The startup page runner selects Agent Welcome for a pending
+handoff. The visible composer restores text, mode and captured context before the
+handoff is cleared, without sending.
 A failed open restores the source draft and cannot fall through to local execution.
 
 Quick Chat borrows a distinct retained conversation from `SessionChatViewPane`.
@@ -370,9 +379,10 @@ owns its model preferences, welcome layout and picker placement. The compact Ash
 editor and Session pane read the same `sessions.chat.defaultModel` setting and
 remembered model. The native model and Workbench draft binding handle conversation
 state and persistence.
-The shared Workbench model picker owns both model and configuration triggers,
-menus, keyboard focus and disposal. Effort and context size use the same
-configuration menu; Sessions retains its composer styling.
+The desktop Chat and Code composers use the shared Workbench slider popup for
+model selection, reasoning effort and provider presets. Code adds search and
+catalog management to the expandable model list. Each composer supplies its
+catalog, supported options and selection operations.
 
 `ISessionsService` owns one active selection, visible arrangement and Back/Forward
 history. `SessionsPart` hosts `SessionsGridContent`, which retains one `SessionView`

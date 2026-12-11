@@ -3,6 +3,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { basename } from '../../../../base/common/resources.js';
+import { createUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -25,7 +26,7 @@ import { IHostService } from '../../../services/host/browser/host.js';
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
-import { takeTransferredChatDraft } from '../../chat/browser/actions/chatTransfer.js';
+import { restoreTransferredChatDraft } from '../../chat/browser/actions/chatTransfer.js';
 import type { IWorkspacePickerDelegate, IWorkspacePickerItem, IQuickChatSession, IChatViewPane } from '../../chat/browser/chat.js';
 import { CHAT_VIEW_ID } from '../../chat/common/chat.js';
 import { AgentSessionsWelcomeInput } from './agentSessionsWelcomeInput.js';
@@ -71,19 +72,16 @@ export class AgentSessionsWelcomePage extends EditorPane {
 	}
 
 	public override create(parent: HTMLElement): void {
-		this.root = h(parent.ownerDocument, 'section', { className: 'ash-agent-sessions-welcome' });
+		this.root = h(parent.ownerDocument, 'section', {
+			className: 'ash-agent-sessions-welcome', attributes: { id: `ash-agent-sessions-welcome-${createUuid()}` },
+		});
 		this.root.tabIndex = -1;
 		this.root.setAttribute('aria-label', localize('agentSessionsWelcome.title', 'Agent Sessions Welcome'));
 		parent.append(this.root);
 		super.create(this.root);
 		this._register(toDisposable(() => this.root.remove()));
-		const content = h(parent.ownerDocument, 'div', { className: 'ash-agent-sessions-welcome-content' });
-		const title = h(parent.ownerDocument, 'h1');
-		title.id = 'ash-agent-sessions-welcome-title';
-		title.textContent = localize('agentSessionsWelcome.heading', 'What would you like to work on?');
 		this.chatHost = h(parent.ownerDocument, 'div', { className: 'ash-agent-sessions-welcome-chat' });
-		content.append(title, this.chatHost);
-		this.root.append(content);
+		this.root.append(this.chatHost);
 		this._register(AccessibleViewRegistry.register({
 			name: 'agentSessionsWelcome', priority: 115, type: AccessibleViewType.Help,
 			getProvider: () => this.shown && this.root.contains(this.root.ownerDocument.activeElement)
@@ -105,11 +103,14 @@ export class AgentSessionsWelcomePage extends EditorPane {
 		signal.throwIfAborted();
 		if (this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) { throw canceled(); }
 		if (!this.mount.value) {
-			const wasVisible = this.views.isViewVisible(CHAT_VIEW_ID) || this.isChatViewPendingRestore();
-			const view = await this.views.openView<IChatViewPane>(CHAT_VIEW_ID);
-			signal.throwIfAborted();
-			if (this.isDisposed) { throw canceled(); }
-			if (!wasVisible) { this.views.closeView(CHAT_VIEW_ID); }
+			let view = this.views.getViewWithId<IChatViewPane>(CHAT_VIEW_ID);
+			if (!view) {
+				const wasVisible = this.views.isViewVisible(CHAT_VIEW_ID) || this.isChatViewPendingRestore();
+				view = await this.views.openView<IChatViewPane>(CHAT_VIEW_ID, false);
+				signal.throwIfAborted();
+				if (this.isDisposed) { throw canceled(); }
+				if (!wasVisible && view) this.views.closeView(CHAT_VIEW_ID);
+			}
 			if (!view || typeof view.createEmbeddedChat !== 'function') { throw new Error(localize('agentSessionsWelcome.unavailable', 'Chat is unavailable in this window.')); }
 			const delegate: IWorkspacePickerDelegate | undefined = this.workspace.getWorkbenchState() === WorkbenchState.EMPTY ? {
 				getWorkspaces: () => this.workspaces,
@@ -119,16 +120,15 @@ export class AgentSessionsWelcomePage extends EditorPane {
 				onDidChangeWorkspaces: this.workspacesChanged.event,
 				openFolderCommand: 'workbench.action.files.openFolder',
 			} : undefined;
-			this.mount.value = view.createEmbeddedChat(this.chatHost, 'ash-agent-sessions-welcome-title', {
-				agentPicker: 'hidden',
+			this.mount.value = view.createEmbeddedChat(this.chatHost, this.root.id, {
 				workspacePickerDelegate: delegate,
-				submitHandler: async (query, contexts, submissionSignal) => {
+				submitHandler: async (query, contexts, submissionSignal, taskCommand) => {
 					const target = this.selectedWorkspace;
 					if (!target || !(await this.trust.getUriTrustInfo(target.uri)).trusted) { return false; }
 					const draft = await captureChatDraft(query, contexts);
 					if (this.isDisposed || submissionSignal?.aborted || this.selectedWorkspace !== target) { throw canceled(); }
 					const key = `chat.welcomeViewPrefill:${target.uri.toString()}`;
-					const value = JSON.stringify({ timestamp: Date.now(), payload: { draft } });
+					const value = JSON.stringify({ timestamp: Date.now(), payload: { draft, taskCommand } });
 					this.storage.store(key, value, StorageScope.APPLICATION, StorageTarget.MACHINE);
 					try {
 						await this.storage.flush();
@@ -141,14 +141,11 @@ export class AgentSessionsWelcomePage extends EditorPane {
 					}
 				},
 			});
+			this.updateVisibility();
 			if (this.lifecycle.phase >= LifecyclePhase.Restored) {
 				await this.applyPrefill();
 			} else {
-				// Inactive editors can be restored before the startup handoff chooses its foreground tab.
-				// Leave the payload visible to that contribution until restoration has finished.
-				void this.lifecycle.when(LifecyclePhase.Restored).then(() => this.applyPrefill()).catch(error => {
-					if (!this.isDisposed) { this.notifications.error(error instanceof Error ? error : String(error)); }
-				});
+				this.restorePrefillWhenReady();
 			}
 		}
 		await this.refreshWorkspaces();
@@ -158,7 +155,13 @@ export class AgentSessionsWelcomePage extends EditorPane {
 
 	public override clearInput(): void { this.mount.value?.setVisible(false); }
 	public override layout(_dimension: IDimension): void { }
-	public override setVisible(visible: boolean): void { super.setVisible(visible); this.shown = visible; this.updateVisibility(); }
+	public override setVisible(visible: boolean): void {
+		const revealed = visible && !this.shown;
+		super.setVisible(visible);
+		this.shown = visible;
+		this.updateVisibility();
+		if (revealed && this.mount.value) { this.restorePrefillWhenReady(); }
+	}
 	public override focus(): void { this.mount.value?.widget.focusInput(); }
 
 	private isChatViewPendingRestore(): boolean {
@@ -199,10 +202,21 @@ export class AgentSessionsWelcomePage extends EditorPane {
 		} catch (error) { if (isCurrent()) { this.notifications.error(error instanceof Error ? error : String(error)); } }
 	}
 
+	private restorePrefillWhenReady(): void {
+		void this.lifecycle.when(LifecyclePhase.Restored).then(() => this.applyPrefill()).catch(error => {
+			if (!this.isDisposed) { this.notifications.error(error instanceof Error ? error : String(error)); }
+		});
+	}
+
 	private async applyPrefill(): Promise<void> {
-		if (this.isDisposed) { return; }
-		const draft = await takeTransferredChatDraft(this.workspace.getWorkspace(), this.storage, this.trust);
-		if (draft && !this.isDisposed) { this.mount.value?.widget.restoreDraft(draft); }
+		const mount = this.mount.value;
+		if (this.isDisposed || !this.shown || !mount) { return; }
+		const workspace = this.workspace.getWorkspace();
+		await restoreTransferredChatDraft(workspace, this.storage, this.trust, (draft, taskCommand) => {
+			if (this.isDisposed || !this.shown || this.mount.value !== mount || this.workspace.getWorkspace() !== workspace) { return false; }
+			mount.widget.restoreDraft(draft, taskCommand);
+			return true;
+		});
 	}
 }
 

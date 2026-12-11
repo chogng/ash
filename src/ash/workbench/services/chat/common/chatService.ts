@@ -111,7 +111,9 @@ export interface SlashCommandDefinition {
 /** Shared product metadata; execution bindings remain with each client. */
 export const ProductSlashCommands: Readonly<Record<keyof typeof PRODUCT_SLASH_COMMANDS, SlashCommandDefinition & { readonly aliases?: readonly string[]; }>> = PRODUCT_SLASH_COMMANDS;
 
-export function isTaskSlashCommandName(name: string): boolean {
+export type TaskSlashCommandName = typeof TASK_SLASH_COMMAND_NAMES[number];
+
+export function isTaskSlashCommandName(name: unknown): name is TaskSlashCommandName {
 	return TASK_SLASH_COMMAND_NAMES.some(command => command === name);
 }
 
@@ -122,7 +124,7 @@ export function isTaskSlashCommand(text: string): boolean {
 }
 
 /** Applies the host's default command to plain input and keeps attachment spans aligned. */
-export function applyDefaultTaskCommand(text: string, command: 'ask' | undefined, contexts: readonly ResolvedChatContext[] = []): { text: string; contexts: readonly ResolvedChatContext[]; } {
+export function applyDefaultTaskCommand(text: string, command: TaskSlashCommandName | undefined, contexts: readonly ResolvedChatContext[] = []): { text: string; contexts: readonly ResolvedChatContext[]; } {
 	if (command === undefined || isTaskSlashCommand(text)) return { text, contexts };
 	const prefix = `/${command} `;
 	return {

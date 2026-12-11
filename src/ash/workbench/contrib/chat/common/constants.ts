@@ -29,6 +29,7 @@ export enum ChatNotificationMode {
 }
 
 export const OPEN_AGENTS_WINDOW_COMMAND_ID = 'workbench.action.openAgentsWindow';
+export const CONFIGURE_CUSTOM_AGENTS_COMMAND_ID = 'workbench.action.chat.configure.customagents';
 /** The illustration preference is interpreted by the TypeScript Welcome page. */
 export enum AgentsWindowGraphicVariant {
 	None = 'none',

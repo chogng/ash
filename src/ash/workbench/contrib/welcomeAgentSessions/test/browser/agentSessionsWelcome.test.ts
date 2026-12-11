@@ -34,7 +34,7 @@ import { getAgentSessionsWelcomePrefillKey, restoreTransferredChatConversation }
 import { AgentSessionsWelcomePage, AgentSessionsWelcomeInputSerializer } from '../../browser/agentSessionsWelcome.js';
 import { AgentSessionsWelcomeInput } from '../../browser/agentSessionsWelcomeInput.js';
 
-function fixture(workspace: IWorkspace = { id: 'empty', folders: [] }, lifecycle: Pick<ILifecycleService, 'phase' | 'when'> = { phase: LifecyclePhase.Restored, when: async () => { } }, workspaceTrusted = true) {
+function fixture(workspace: IWorkspace = { id: 'empty', folders: [] }, lifecycle: Pick<ILifecycleService, 'phase' | 'when'> = { phase: LifecyclePhase.Restored, when: async () => { } }, workspaceTrusted = true, trustReady = Promise.resolve()) {
 	const resources = new DisposableStore();
 	const dom = new JSDOM('<!doctype html><body></body>');
 	resources.add(toDisposable(() => dom.window.close()));
@@ -56,7 +56,7 @@ function fixture(workspace: IWorkspace = { id: 'empty', folders: [] }, lifecycle
 	} as unknown as IWorkspacesService);
 	services.registerInstance(IWorkspaceTrustManagementService, {
 		onDidChangeTrustedFolders: trustChanged.event,
-		workspaceTrustInitialized: Promise.resolve(),
+		workspaceTrustInitialized: trustReady,
 		isWorkspaceTrusted: () => workspaceTrusted,
 		getUriTrustInfo: async (uri: URI) => {
 			trustReads.push(uri.path);
@@ -73,15 +73,19 @@ function fixture(workspace: IWorkspace = { id: 'empty', folders: [] }, lifecycle
 	services.registerInstance(INotificationService, { error(error: unknown) { throw error; } } as unknown as INotificationService);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => '' } as unknown as IAccessibleViewService);
 	let options: IChatWidgetViewOptions | undefined;
+	let mountTitleId: string | undefined;
 	let restored: unknown;
 	const prefilled = new DeferredPromise<void>();
 	let released = 0;
 	let chatPartVisible = false;
 	let chatCloseCount = 0;
+	let chatOpenCount = 0;
+	let hasMountedChat = false;
 	const draft = { text: '/plan Review the selected project', contexts: [{ id: 'context', kind: 'file', name: 'notes.txt', content: 'Captured notes', reference: undefined }] };
 	const view = Object.create(ChatViewPane.prototype) as ChatViewPane;
-	view.createEmbeddedChat = (container, _title, value) => {
+	view.createEmbeddedChat = (container, titleId, value) => {
 		options = value;
+		mountTitleId = titleId;
 		const root = dom.window.document.createElement('div');
 		container.append(root);
 		return {
@@ -89,7 +93,12 @@ function fixture(workspace: IWorkspace = { id: 'empty', folders: [] }, lifecycle
 			onDidDispose: Event.None, setVisible() { }, reveal() { }, dispose() { released++; root.remove(); }, [Symbol.dispose]() { released++; root.remove(); },
 		} as unknown as IQuickChatSession;
 	};
-	services.registerInstance(IViewsService, { openView: async () => view, isViewVisible: () => false, closeView() { chatCloseCount++; } } as unknown as IViewsService);
+	services.registerInstance(IViewsService, {
+		getViewWithId: () => hasMountedChat ? view : null,
+		openView: async () => { chatOpenCount++; return view; },
+		isViewVisible: () => false,
+		closeView() { chatCloseCount++; },
+	} as unknown as IViewsService);
 	services.registerInstance(IViewDescriptorService, { getViewContainerForView: () => ({ id: 'chat-container', location: ViewContainerLocation.AuxiliaryBar }) } as unknown as IViewDescriptorService);
 	services.registerInstance(IPaneCompositePartService, { getPartId: () => 'auxiliarybar', getActivePaneComposite: () => undefined, getLastActivePaneCompositeId: () => 'chat-container' } as unknown as IPaneCompositePartService);
 	services.registerInstance(IWorkbenchLayoutService, { isPartVisible: () => chatPartVisible } as unknown as IWorkbenchLayoutService);
@@ -106,7 +115,10 @@ function fixture(workspace: IWorkspace = { id: 'empty', folders: [] }, lifecycle
 			trustChanged.fire();
 		},
 		showChatPart() { chatPartVisible = true; },
+		mountChatPart() { hasMountedChat = true; },
+		get chatOpenCount() { return chatOpenCount; },
 		get chatCloseCount() { return chatCloseCount; },
+		get mountTitleId() { return mountTitleId; },
 		async open() { await page.setInput(new AgentSessionsWelcomeInput(), new AbortController().signal); },
 		[Symbol.dispose]() { resources.dispose(); },
 	};
@@ -119,6 +131,16 @@ test('Restoring Welcome preserves the saved Chat side bar visibility before its 
 		await f.open();
 		assert.equal(f.chatCloseCount, visible ? 0 : 1);
 	}
+});
+
+test('Welcome borrows the composer from an existing Chat view without showing or hiding the sidebar', async () => {
+	using f = fixture();
+	f.mountChatPart();
+	await f.open();
+	assert.equal(f.chatOpenCount, 0);
+	assert.equal(f.chatCloseCount, 0);
+	assert.equal(f.options.showWelcome, undefined);
+	assert.equal(f.mountTitleId, f.page.getContainer()!.id);
 });
 
 test('Welcome exposes only trusted targets and opens a chosen workspace with its captured draft', async () => {
@@ -207,6 +229,43 @@ test('Destination Welcome validates, consumes and prefills its own handoff witho
 	assert.equal(f.storage.get(key, StorageScope.APPLICATION), undefined);
 });
 
+test('Destination Welcome keeps the handoff until workspace trust has initialized', async () => {
+	const trustReady = new DeferredPromise<void>();
+	const workspace = { id: 'target', folders: [{ id: 'root', name: 'trusted', index: 0, uri: URI.file('/trusted') }] };
+	using f = fixture(workspace, undefined, true, trustReady.p);
+	const key = getAgentSessionsWelcomePrefillKey(workspace)!;
+	const serialized = JSON.stringify({ timestamp: Date.now(), payload: { draft: f.draft } });
+	f.storage.store(key, serialized, StorageScope.APPLICATION, StorageTarget.MACHINE);
+	const opening = f.open();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.storage.get(key, StorageScope.APPLICATION), serialized);
+	assert.equal(f.restored, undefined);
+	await trustReady.complete();
+	await opening;
+	assert.deepEqual(f.restored, JSON.parse(JSON.stringify(f.draft)));
+	assert.equal(f.storage.get(key, StorageScope.APPLICATION), undefined);
+});
+
+test('Destination Welcome leaves the handoff available if it is hidden before accepting the draft', async () => {
+	const trustReady = new DeferredPromise<void>();
+	const workspace = { id: 'target', folders: [{ id: 'root', name: 'trusted', index: 0, uri: URI.file('/trusted') }] };
+	using f = fixture(workspace, undefined, true, trustReady.p);
+	const key = getAgentSessionsWelcomePrefillKey(workspace)!;
+	const serialized = JSON.stringify({ timestamp: Date.now(), payload: { draft: f.draft } });
+	f.storage.store(key, serialized, StorageScope.APPLICATION, StorageTarget.MACHINE);
+	const opening = f.open();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	f.page.setVisible(false);
+	await trustReady.complete();
+	await opening;
+	assert.equal(f.storage.get(key, StorageScope.APPLICATION), serialized);
+	assert.equal(f.restored, undefined);
+	f.page.setVisible(true);
+	await f.whenPrefilled;
+	assert.deepEqual(f.restored, JSON.parse(JSON.stringify(f.draft)));
+	assert.equal(f.storage.get(key, StorageScope.APPLICATION), undefined);
+});
+
 test('Welcome editor identity round trips without serializing another copy of the draft', () => {
 	const serializer = new AgentSessionsWelcomeInputSerializer();
 	using input = new AgentSessionsWelcomeInput();
@@ -217,13 +276,14 @@ test('Welcome editor identity round trips without serializing another copy of th
 });
 
 
-test('Chinese Welcome uses the translated heading, region label and editor name', async () => {
+test('Chinese Welcome labels its editor host and lets the Chat widget render the welcome content', async () => {
 	setNlsMessages('zh-CN', chineseCatalog.bundles);
 	try {
 		using f = fixture();
 		await f.open();
 		const content = f.page.getContainer()!;
-		assert.equal(content.querySelector('h1')?.textContent, '你想处理什么工作？');
+		assert.equal(content.querySelector('h1'), null);
+		assert.equal(f.options.showWelcome, undefined);
 		assert.equal(content.getAttribute('aria-label'), 'Agent 会话欢迎页');
 		using input = new AgentSessionsWelcomeInput();
 		assert.equal(input.getName(), 'Agent 会话欢迎页');

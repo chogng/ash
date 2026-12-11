@@ -2,7 +2,7 @@ import type { SessionExecutionTarget, SessionWorkspaceSelection } from './worksp
 import type { SessionKind } from '../../../../platform/agentHost/common/agent.js';
 import type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 export type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
-import type { ApprovalMode, ChatAgent, ModelRef, SessionId, ThreadId } from '../../chat/common/chatService.js';
+import type { ApprovalMode, ChatAgent, ModelRef, SessionId, TaskSlashCommandName, ThreadId } from '../../chat/common/chatService.js';
 import type { TurnChangeFile, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { extUri } from '../../../../base/common/resources.js';
@@ -281,6 +281,8 @@ export interface IUntitledChatSession {
 	/** A manual choice for this draft; null clears the captured effort. */
 	readonly reasoningEffortSelection?: ModelReasoningEffort | null;
 	readonly agent: ChatAgent | undefined;
+	/** Applies the selected built-in task to the first message of this draft. */
+	readonly taskCommand?: TaskSlashCommandName;
 	readonly workspace: SessionWorkspaceSelection;
 	/** Selected Project to link when this draft acquires a durable Session. */
 	readonly projectId?: string;

@@ -32,7 +32,7 @@ import {
 import { type SessionExecutionTarget, type SessionWorkspaceSelection, selectionFromResource } from '../../../services/sessions/common/workspaceSelection.js';
 import type { ISessionsManagementService, IThreadRequestHandler, SessionsManagementState } from '../common/sessionsManagement.js';
 import type { ISessionCreateOptions, ISessionsProvider } from '../common/sessionsProvider.js';
-import type { ChatAgent, Thread } from '../../../services/chat/common/chatService.js';
+import type { ChatAgent, TaskSlashCommandName, Thread } from '../../../services/chat/common/chatService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvider.js';
 import type { UntitledSessionWorkspace } from '../common/sessionsManagement.js';
 import { localize } from '../../../../nls.js';
@@ -241,8 +241,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return signal ? raceCancellationError(ready, signal) : ready;
 	}
 
-	listAgents(): Promise<readonly ChatAgent[]> {
-		return this.creationProvider().listAgents();
+	listAgents(providerId?: string): Promise<readonly ChatAgent[]> {
+		return this.creationProvider(undefined, providerId).listAgents();
 	}
 
 	async listAgentBots(target: { readonly projectId?: string; readonly sessionId?: string; readonly providerId?: string; }): Promise<readonly AgentBot[]> {
@@ -516,14 +516,14 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined): void {
+	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void {
 		const current = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
 		if (!current) throw new Error(`Untitled Chat Session is not available: ${untitledSessionId}`);
 		// The fork always inherits the source conversation's Agent.
 		if (current.forkSource) return;
-		if (current.agent?.name === agent?.name && current.agent?.sourceId === agent?.sourceId
+		if (current.taskCommand === taskCommand && current.agent?.name === agent?.name && current.agent?.sourceId === agent?.sourceId
 			&& current.agent?.builtIn === agent?.builtIn && current.agent?.userDefined === agent?.userDefined) return;
-		this._untitledSessions = this._untitledSessions.map(session => session.untitledSessionId === untitledSessionId ? { ...session, agent } : session);
+		this._untitledSessions = this._untitledSessions.map(session => session === current ? { ...session, agent, taskCommand } : session);
 		this._onDidChange.fire();
 	}
 

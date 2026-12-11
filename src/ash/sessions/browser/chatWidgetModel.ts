@@ -3,6 +3,7 @@ import { ICommandService } from '../../platform/commands/common/commands.js';
 import { SessionsRunCodeReviewCommandId } from '../common/configuration.js';
 import { SessionModelSelection } from '../../workbench/contrib/sessions/browser/chat/sessionModelSelection.js';
 import { findLastIdx } from '../../base/common/arraysFind.js';
+import { equals } from '../../base/common/arrays.js';
 import { ChatHistoryAnchorError, ChatRequestQueueKind, isTaskSlashCommand } from '../../workbench/services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../workbench/contrib/chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../workbench/services/chat/common/advisor.js';
@@ -17,7 +18,7 @@ import { ILanguageModelsService } from '../../workbench/contrib/chat/common/lang
 import { Emitter, Event } from '../../base/common/event.js';
 import { canceled, isCancellationError } from '../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
-import type { AgentInteractionDecision, ChatAgent, ChatSubmissionOptions, IChatService, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, Thread, ThreadGoal, ThreadTranscriptEntry, ThreadTranscriptUpdateEnvelope, ThreadUpdateEnvelope, Turn, TurnInteraction } from '../../workbench/services/chat/common/chatService.js';
+import type { AgentInteractionDecision, ChatAgent, ChatSubmissionOptions, IChatService, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TaskSlashCommandName, Thread, ThreadGoal, ThreadTranscriptEntry, ThreadTranscriptUpdateEnvelope, ThreadUpdateEnvelope, Turn, TurnInteraction } from '../../workbench/services/chat/common/chatService.js';
 import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } from '../../platform/agentHost/common/agentTurnChanges.js';
 import { localize } from '../../nls.js';
 import type { SkillReference } from '../../platform/agentHost/common/appServerApi.js';
@@ -50,7 +51,7 @@ import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
 import { getChatCreationContext } from '../common/chatCreation.js';
-import { readPendingCreationKind, writePendingCreationKind } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { agentHostResponseArtifactId } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { IsSessionsWindowContext } from '../../workbench/common/contextkeys.js';
@@ -89,6 +90,7 @@ export interface IChatWidgetRequestHandler {
 interface IChatWidgetModelOptions {
 	readonly selection: ChatWidgetSelection;
 	readonly requestHandler?: IChatWidgetRequestHandler;
+	readonly discoverAgentChoices?: boolean;
 }
 
 /**
@@ -163,6 +165,8 @@ export class ChatWidgetModel extends Disposable {
 	private _slashCommands: readonly SlashCommandDefinition[] = [];
 	private slashCatalogRequest = 0;
 	private _skillSelectors: readonly SkillSelectorDefinition[] = [];
+	private agentChoices: readonly ChatAgent[] | undefined;
+	private agentChoicesRequest = 0;
 	private skillCatalogGeneration = 0;
 	private readonly skillSelectorsLoading = observableValue(this, false);
 	private _changeSets: readonly TurnChangeSetSummary[] = [];
@@ -201,13 +205,14 @@ export class ChatWidgetModel extends Disposable {
 		return composer?.generation === this.composerGeneration && composer.threadId === this.threadId ? composer.untitledSessionId : undefined;
 	}
 
-	constructor(chatService: IChatService, { selection, requestHandler }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
+	constructor(chatService: IChatService, { selection, requestHandler, discoverAgentChoices }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
 		super();
 		this.chatService = chatService;
 		this.historyRedo = this._register(new ChatHistoryRedoModel(chatService, () => this._onDidChange.fire()));
 		this.sessionService = sessionService;
 		this.selection = selection;
 		this.requests = requestHandler;
+		this.agentChoices = discoverAgentChoices ? [] : undefined;
 		this.observeSessionArtifacts();
 		if (contextKeys) {
 			const keys = new Set([AgentWindowModeContext.key]);
@@ -309,7 +314,10 @@ export class ChatWidgetModel extends Disposable {
 			selectedModelEntry: this.selectedModelEntry,
 			selectedReasoningEffort: this.selectedReasoningEffort,
 			isAutomaticModel: this.isAutomaticModel,
+			agentChoices: this.agentChoices,
 			selectedAgent: this.selection.kind === 'untitled' && !forkSource ? this.selection.session.agent : undefined,
+			selectedTaskCommand: this.selection.kind === 'untitled' ? this.selection.session.taskCommand
+				: active && !this._thread?.turns.length ? readPendingTaskCommand(this.storage, active) : undefined,
 			agentName: agentTree && agentThreadId ? findAgentNode(agentTree, agentThreadId)?.role?.name : undefined,
 			canSelectAgent: this.selection.kind === 'untitled' && !forkSource,
 			interaction: this.interaction,
@@ -704,6 +712,10 @@ export class ChatWidgetModel extends Disposable {
 		}
 		const sameProvider = this.selection.session.providerId === session.providerId;
 		this.selection = { kind: 'untitled', session };
+		if (!sameProvider && this.agentChoices) {
+			this.agentChoices = [];
+			void this.refreshAgentChoices();
+		}
 		this.observeSessionArtifacts();
 		if (sameProvider) this.applyDefaultNewChatModel();
 		this._onDidChange.fire();
@@ -813,7 +825,17 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	async listAgents(): Promise<readonly ChatAgent[]> {
-		return this.sessionService.listAgents();
+		return this.sessionService.listAgents(this.selection.kind === 'untitled' ? this.selection.session.providerId : undefined);
+	}
+
+	async refreshAgentChoices(): Promise<void> {
+		if (!this.agentChoices || this.selection.kind !== 'untitled' || this.selection.session.forkSource) return;
+		const request = ++this.agentChoicesRequest;
+		const agents = await this.listAgents().catch(() => []);
+		if (this.isDisposed || this.selection.kind !== 'untitled' || this.agentChoicesRequest !== request) return;
+		if (equals(this.agentChoices, agents, (a, b) => a.name === b.name && a.sourceId === b.sourceId && a.description === b.description)) return;
+		this.agentChoices = agents;
+		this._onDidChange.fire();
 	}
 
 	async listAgentBots(): Promise<readonly AgentBot[]> {
@@ -824,13 +846,13 @@ export class ChatWidgetModel extends Disposable {
 		return this.sessionService.listAgentBots?.(target) ?? [];
 	}
 
-	selectAgent(agent: ChatAgent | undefined): void {
+	selectAgent(agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void {
 		if (this.selection.kind !== 'untitled') throw new Error('Start a new Chat to select an Agent');
 		const current = this.selection.session.agent;
-		if (current?.name === agent?.name && current?.sourceId === agent?.sourceId
+		if (this.selection.session.taskCommand === taskCommand && current?.name === agent?.name && current?.sourceId === agent?.sourceId
 			&& current?.builtIn === agent?.builtIn && current?.userDefined === agent?.userDefined) return;
 		const untitledSessionId = this.selection.session.untitledSessionId;
-		this.sessionService.setUntitledSessionAgent(untitledSessionId, agent);
+		this.sessionService.setUntitledSessionAgent(untitledSessionId, agent, taskCommand);
 		const session = this.sessionService.untitledSessions.find(candidate => candidate.untitledSessionId === untitledSessionId)!;
 		this.selection = { kind: 'untitled', session };
 		this.observeSessionArtifacts();
@@ -996,6 +1018,9 @@ export class ChatWidgetModel extends Disposable {
 				// Acceptance consumes the promoted choice even if the composer has since moved.
 				if (thread.turns.length === 0 && readPendingCreationKind(this.storage, active)) {
 					writePendingCreationKind(this.storage, active, undefined);
+				}
+				if (thread.turns.length === 0 && readPendingTaskCommand(this.storage, active)) {
+					writePendingTaskCommand(this.storage, active, undefined);
 				}
 			}
 			if (!this.isCurrentOperation(operation)) { this.recoverCancelledSubmission(operation, stateRequest); return; }
@@ -1259,6 +1284,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private async loadCatalogs(): Promise<void> {
+		void this.refreshAgentChoices();
 		// Initialization waits for all sources, but each publishes its own result as it settles.
 		await Promise.allSettled([
 			this.loadModels(),
@@ -1836,6 +1862,7 @@ export class ChatWidgetModel extends Disposable {
 			const turns = [...prefix, ...result.thread.turns];
 			if (turns.length && !this._thread?.turns.length && this.selection.kind === 'session') {
 				writePendingCreationKind(this.storage, this.selection.active, undefined);
+				writePendingTaskCommand(this.storage, this.selection.active, undefined);
 			}
 			this._thread = { ...result.thread, turns };
 			this.refreshModelAvailability();
@@ -1993,6 +2020,7 @@ export class ChatWidgetModel extends Disposable {
 	private adoptUntitledSession(untitledSession: IUntitledChatSession, created: IActiveSessionThread): void {
 		const currentDraft = this.sessionService.untitledSessions.find(draft => draft.untitledSessionId === untitledSession.untitledSessionId) ?? untitledSession;
 		const draftModel = this.readDraftModel(currentDraft);
+		if (currentDraft.taskCommand) writePendingTaskCommand(this.storage, created, currentDraft.taskCommand);
 		this.selection = { kind: 'session', active: created };
 		this.observeSessionArtifacts();
 		// The durable Session may authorize directory Skills absent from the untitled catalog.

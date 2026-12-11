@@ -1,3 +1,4 @@
+import { expandChatModelList } from './chatModelPicker.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { waitForElectronWindowState } from '../../../automation/electronDriver.js';
@@ -2321,19 +2322,15 @@ test(
 		await expect(visibility).toHaveAttribute('aria-checked', 'false');
 		await page.keyboard.press('Escape');
 		await modelButton.click();
-		const auto = page
-			.locator(':is(.ash-chat-model-picker,.ash-native-chat-model-picker)')
-			.getByRole('switch', { name: 'Auto' });
+		const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
+		await expandChatModelList(picker);
+		const auto = picker.getByRole('switch', { name: 'Auto', exact: true });
 		if (await auto.isChecked()) {
 			await auto.press('Space');
 			await expect(auto).not.toHaveAttribute('aria-busy', 'true');
 		}
-		await expect(
-			page.locator(':is(.ash-chat-model-picker,.ash-native-chat-model-picker)').getByRole('combobox'),
-		).toBeVisible();
-		await expect(
-			page.locator(':is(.ash-chat-model-picker,.ash-native-chat-model-picker)').getByText(modelName, { exact: true }),
-		).toHaveCount(0);
+		await expect(picker.getByRole('searchbox')).toBeVisible();
+		await expect(picker.getByRole('menuitemradio', { name: modelName, exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await accounts.click();
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
@@ -2347,9 +2344,8 @@ test(
 		await expect(restoredVisibility).toHaveAttribute('aria-checked', 'true');
 		await page.keyboard.press('Escape');
 		await modelButton.click();
-		await expect(
-			page.locator(':is(.ash-chat-model-picker,.ash-native-chat-model-picker)').getByText(modelName, { exact: true }),
-		).toBeVisible();
+		await expandChatModelList(picker);
+		await expect(picker.getByRole('menuitemradio', { name: modelName, exact: true })).toBeVisible();
 	},
 );
 

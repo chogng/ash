@@ -18,6 +18,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
+import { CONFIGURE_CUSTOM_AGENTS_COMMAND_ID } from '../../common/constants.js';
 
 /** Opens the existing role catalog controls in the current product's Settings host. */
 export function registerAgentActions(): DisposableStore {
@@ -25,7 +26,7 @@ export function registerAgentActions(): DisposableStore {
 	registrations.add(registerAction2(class extends Action2 {
 		constructor() {
 			super({
-				id: 'workbench.action.chat.configure.customagents',
+				id: CONFIGURE_CUSTOM_AGENTS_COMMAND_ID,
 				title: localize2('prompt.configure.agents', 'Chat: Configure Custom Agents…'),
 				f1: true,
 				precondition: ChatContextKeys.enabled.isEqualTo(true),

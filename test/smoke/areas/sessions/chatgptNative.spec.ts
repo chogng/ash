@@ -1,3 +1,4 @@
+import { expandChatModelList } from './chatModelPicker.js';
 import { createServer } from 'node:http';
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -2116,7 +2117,10 @@ test.describe('Unified Chat sidebar', () => {
 		await codeComposer.waitForEditorFocus();
 		await codeComposer.waitForTypeInEditor('Keep this Code draft');
 		await code.locator('.ash-chat-input-model-action').press('ArrowDown');
-		const codeAuto = page.getByRole('switch', { name: '自动', exact: true });
+		const codePicker = page.getByRole('dialog', { name: '选择聊天模型', exact: true });
+		await expect(codePicker.locator('.ash-chat-model-slider-widget')).toBeVisible();
+		await expandChatModelList(codePicker);
+		const codeAuto = codePicker.getByRole('switch', { name: '自动', exact: true });
 		await expect(codeAuto).toBeVisible();
 		if (!await codeAuto.isChecked()) await codeAuto.press('Space');
 		await expect(codeAuto).toBeChecked();

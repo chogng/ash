@@ -1,3 +1,4 @@
+import { expandChatModelList } from './chatModelPicker.js';
 import { createServer, type ServerResponse } from 'node:http';
 import { writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
@@ -84,9 +85,10 @@ test.describe('Saved conversations shared with the IDE', () => {
 		const send = async (page: Page, chat: ReturnType<Page['locator']>, prompt: string, reply: string): Promise<void> => {
 			await chat.locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: '选择聊天模型', exact: true });
+			await expandChatModelList(picker);
 			const auto = picker.getByRole('switch', { name: '自动', exact: true });
 			if (await auto.isChecked()) await auto.press('Space');
-			const search = picker.getByRole('combobox');
+			const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
 			await search.fill(model.model);
 			await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
 			await search.press('Enter');
@@ -270,9 +272,10 @@ for (const locale of ['en', 'zh-CN']) {
 			const draftId = await active().getAttribute('data-untitled-session-id');
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: copy.picker, exact: true });
+			await expandChatModelList(picker);
 			const auto = picker.getByRole('switch', { name: locale === 'zh-CN' ? '自动' : 'Auto', exact: true });
 			if (await auto.isChecked()) await auto.press('Space');
-			const search = picker.getByRole('combobox');
+			const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
 			await search.fill(model.model); await expect(picker.getByRole('menuitemradio')).toHaveCount(1); await search.press('Enter');
 			// Keep row order stable while status changes update the last activity time.
 			await page.locator('.ash-tree-row[data-tree-id="section:projects"]').hover();

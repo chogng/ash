@@ -1,3 +1,4 @@
+import { expandChatModelList } from './chatModelPicker.js';
 import { connectProfile } from './sessionProfileFixture.js';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
@@ -107,12 +108,14 @@ function observeModels(): void {
 async function selectModel(page: Page, composer: ReturnType<Page['locator']>, name: string): Promise<void> {
 	await composer.locator('.ash-chat-input-model-action').press('ArrowDown');
 	const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
+	await expandChatModelList(picker);
 	const auto = picker.getByRole('switch', { name: 'Auto', exact: true });
 	if (await auto.isChecked()) await auto.press('Space');
-	const search = picker.getByRole('combobox');
+	const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
 	await search.fill(name);
 	await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
 	await search.press('Enter');
+	if (await picker.locator('.ash-chat-slider-model-button[aria-expanded="false"]').isVisible()) await page.keyboard.press('Escape');
 	await expect(composer.locator('.ash-chat-input-model-action')).toHaveText(name);
 }
 
@@ -328,6 +331,7 @@ for (const scenario of [
 			await page.locator('.ash-sessions-list-item').filter({ hasText: 'No persisted model' }).click();
 			await expect(active()).toHaveAttribute('data-thread-id', emptyThread.threadId);
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
+			await expandChatModelList(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }));
 			await expect(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }).getByRole('switch', { name: 'Auto', exact: true })).not.toBeChecked();
 			await page.keyboard.press('Escape');
 			await page.locator('.ash-sessions-list-item').filter({ hasText: 'Persisted model choices' }).click();
@@ -342,12 +346,14 @@ for (const scenario of [
 			await expect.poll(catalogCount).toBeGreaterThan(beforeRefresh);
 			await expect(active().locator('.ash-chat-input-model-action')).toHaveText(childModel.model);
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
+			await expandChatModelList(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }));
 			await page.getByRole('dialog', { name: 'Choose a chat model', exact: true }).getByRole('switch', { name: 'Auto', exact: true }).press('Space');
 			await page.keyboard.press('Escape');
 			beforeRefresh = await catalogCount();
 			await start(fork.value.threadId, childModel, 'models-auto-refresh');
 			await expect.poll(catalogCount).toBeGreaterThan(beforeRefresh);
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
+			await expandChatModelList(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }));
 			await expect(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }).getByRole('switch', { name: 'Auto', exact: true })).toBeChecked();
 			await page.keyboard.press('Escape');
 			await expect(sourceChat.locator('.ash-chat-input-model-action')).toHaveText(rootModel.model);
@@ -369,6 +375,7 @@ for (const scenario of [
 			await openCollab();
 			await expect(active()).toHaveAttribute('data-thread-id', emptyThread.threadId);
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
+			await expandChatModelList(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }));
 			await expect(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }).getByRole('switch', { name: 'Auto', exact: true })).not.toBeChecked();
 			await page.keyboard.press('Escape');
 			await selectCodeConversation('Persisted model choices');
@@ -603,7 +610,9 @@ async function verifySubscriptionUpdates(
 	// choice in Agents Code while both manually selected pickers remain open.
 	await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await collabChat.locator('.ash-chat-input-model-action').press('ArrowDown');
-	const codeAuto = collab.getByRole('dialog', { name: 'Choose a chat model', exact: true }).getByRole('switch', { name: 'Auto', exact: true });
+	const codePicker = collab.getByRole('dialog', { name: 'Choose a chat model', exact: true });
+	await expandChatModelList(codePicker);
+	const codeAuto = codePicker.getByRole('switch', { name: 'Auto', exact: true });
 	if (!(await codeAuto.isChecked())) await codeAuto.press('Space');
 	await expect(codeAuto).toBeChecked();
 	await collab.keyboard.press('Escape');
@@ -629,6 +638,7 @@ async function verifySubscriptionUpdates(
 		await collab.keyboard.press('Escape');
 		await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await collabChat.locator('.ash-chat-input-model-action').press('ArrowDown');
+		await expandChatModelList(codePicker);
 		await expect(codeAuto).toBeChecked();
 		await collab.keyboard.press('Escape');
 		await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
@@ -849,14 +859,12 @@ defaultsTest('Effective effort reaches direct and queued model requests', { tag:
 		const modelButton = composer.locator('.ash-chat-input-model-action');
 		await modelButton.press('ArrowDown');
 		const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
-		await picker.getByRole('combobox').fill(model.model);
+		await expandChatModelList(picker);
+		await picker.getByRole('searchbox').fill(model.model);
 		await picker.getByRole('menuitemradio', { name: 'Sol 6.1', exact: true }).click();
+		await expect(picker.getByRole('slider', { name: 'Effort', exact: true })).toHaveAttribute('aria-valuetext', 'High');
+		await page.keyboard.press('Escape');
 		await expect(modelButton).toHaveAccessibleName('Sol 6.1 High');
-		await modelButton.press('ArrowDown');
-		await picker.getByRole('menuitem', { name: 'Effort', exact: true }).press('ArrowRight');
-		await expect(page.getByRole('menu', { name: 'Effort', exact: true }).getByRole('menuitemradio', { name: 'High', exact: true })).toBeChecked();
-		await page.keyboard.press('Escape');
-		await page.keyboard.press('Escape');
 
 		const input = composer.locator('.stanza-editor-input');
 		await input.focus();
@@ -959,13 +967,16 @@ for (const locale of ['en', 'zh-CN']) {
 				const modelButton = () => composer().locator('.ash-chat-input-model-action');
 				await modelButton().press('ArrowDown');
 				const picker = page.getByRole('dialog', { name: copy.picker, exact: true });
+				await expandChatModelList(picker);
 				const auto = picker.getByRole('switch', { name: copy.auto, exact: true });
 				if (await auto.isChecked()) {
 					await auto.press('Space');
 					await expect(auto).not.toBeChecked();
 				}
-				await picker.getByRole('combobox').fill(primary.model.model);
-				await picker.getByRole('combobox').press('Enter');
+				await picker.getByRole('searchbox').fill(primary.model.model);
+				await picker.getByRole('searchbox').press('Enter');
+				await expect(picker.getByRole('slider')).toBeVisible();
+				await page.keyboard.press('Escape');
 				await expect(modelButton()).toHaveAccessibleName(`${primary.display_name} ${copy.medium}`);
 				const defaults = await client.request(APP_SERVER_METHODS['config/read'], {});
 				await client.request(APP_SERVER_METHODS['config/update'], {

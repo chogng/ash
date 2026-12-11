@@ -363,6 +363,20 @@
 	background: transparent;
 }
 
+.ash-chat-slider-catalog {
+	padding: 0 var(--ash-spacing-size80);
+}
+
+.ash-chat-slider-catalog > :is(.ash-switch, .ash-button) {
+	box-sizing: border-box;
+	width: 100%;
+}
+
+.ash-chat-slider-catalog-status {
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+	color: var(--ash-description-foreground);
+}
+
 .ash-chat-slider-model-button:focus-visible,
 .ash-chat-slider-track:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);

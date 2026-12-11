@@ -1,6 +1,7 @@
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { isRecord } from '../../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2 } from '../../../../../platform/actions/common/actions.js';
 import { buildOpenSessionLinkUri, parseOpenSessionLinkUri } from '../../../../../platform/agentHost/common/openSessionLink.js';
@@ -12,6 +13,7 @@ import { IOpenerService } from '../../../../../platform/opener/common/opener.js'
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IWorkspacesService, recentWorkspaceUri } from '../../../../../platform/workspaces/common/workspaces.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
+import { isTaskSlashCommandName, type TaskSlashCommandName } from '../../../../services/chat/common/chatService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { validateOpenAgentsWindow, type IOpenAgentsWindowOptions } from '../../../../../platform/native/common/nativeHost.js';
@@ -29,24 +31,36 @@ export function getAgentSessionsWelcomePrefillKey(workspace: IWorkspace): string
 	return resource ? `chat.welcomeViewPrefill:${resource.toString()}` : undefined;
 }
 
-export async function takeTransferredChatDraft(
+export async function restoreTransferredChatDraft(
 	workspace: IWorkspace,
 	storage: IStorageService,
 	trust: IWorkspaceTrustManagementService,
-): Promise<IOpenAgentsWindowOptions['draft']> {
+	restore: (draft: NonNullable<IOpenAgentsWindowOptions['draft']>, taskCommand?: TaskSlashCommandName) => boolean,
+): Promise<void> {
 	const key = getAgentSessionsWelcomePrefillKey(workspace);
 	if (!key) { return; }
 	const serialized = storage.get(key, StorageScope.APPLICATION);
 	if (!serialized) { return; }
+	// Startup can restore Welcome before this window has resolved workspace trust.
+	await trust.workspaceTrustInitialized;
+	if (storage.get(key, StorageScope.APPLICATION) !== serialized) { return; }
+
+	const handoff = trust.isWorkspaceTrusted() ? readTransferredChatDraft(serialized) : undefined;
+	if (handoff && !restore(handoff.draft, handoff.taskCommand)) { return; }
+	// Keep a valid handoff available until a live destination composer accepts it.
 	storage.remove(key, StorageScope.APPLICATION);
 	await storage.flush();
-	if (!trust.isWorkspaceTrusted()) { return; }
+}
 
+function readTransferredChatDraft(serialized: string): { draft: NonNullable<IOpenAgentsWindowOptions['draft']>; taskCommand?: TaskSlashCommandName; } | undefined {
 	try {
 		const value: unknown = JSON.parse(serialized);
-		if (!value || typeof value !== 'object' || !('timestamp' in value) || typeof value.timestamp !== 'number'
-			|| !Number.isFinite(value.timestamp) || value.timestamp > Date.now() || Date.now() - value.timestamp > 60_000 || !('payload' in value)) { return; }
-		return validateOpenAgentsWindow(value.payload)?.draft;
+		if (!isRecord(value) || typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)
+			|| value.timestamp > Date.now() || Date.now() - value.timestamp > 60_000 || !isRecord(value.payload)) { return; }
+		const { draft: rawDraft, taskCommand } = value.payload;
+		if (taskCommand !== undefined && !isTaskSlashCommandName(taskCommand)) { return; }
+		const draft = validateOpenAgentsWindow({ draft: rawDraft })?.draft;
+		if (draft) return { draft, taskCommand };
 	} catch {
 		// Persisted handoffs may outlive the process or contain invalid data.
 		return undefined;

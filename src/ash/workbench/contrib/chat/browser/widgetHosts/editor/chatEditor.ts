@@ -45,7 +45,8 @@ export class ChatEditor extends EditorPane {
 		const load = this.inputLoad = new AbortController();
 		const lifetime = AbortSignal.any([signal, load.signal]);
 		try {
-			const view = await this.views.openView<ChatViewPane>(CHAT_VIEW_ID);
+			const view = this.views.getViewWithId<ChatViewPane>(CHAT_VIEW_ID)
+				?? await this.views.openView<ChatViewPane>(CHAT_VIEW_ID, false);
 			lifetime.throwIfAborted();
 			if (!view || typeof view.attachEditor !== 'function') throw new Error('Chat editor requires its window conversation owner');
 			if (input.paneId !== undefined) {

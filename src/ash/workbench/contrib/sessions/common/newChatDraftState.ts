@@ -3,6 +3,7 @@ import { generateUuid, isUuid } from '../../../../base/common/uuid.js';
 import { validateOpenAgentsWindow, type IOpenAgentsWindowOptions } from '../../../../platform/native/common/nativeHost.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isChatCreationKind, type ChatCreationKind, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
+import { isTaskSlashCommandName, type TaskSlashCommandName } from '../../../services/chat/common/chatService.js';
 import { deserializeUntitledInputAttachments, deserializeUntitledInputState, serializeUntitledInputAttachments, serializeUntitledInputState } from './chatInputStatePersistence.js';
 
 type ChatDraft = NonNullable<IOpenAgentsWindowOptions['draft']>;
@@ -81,4 +82,18 @@ export function readPendingCreationKind(storage: IStorageService, active: IActiv
 
 export function writePendingCreationKind(storage: IStorageService, active: IActiveSessionThread, kind: ChatCreationKind | undefined): void {
 	storage.store(pendingCreationKindKey(active), kind, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+}
+
+function pendingTaskCommandKey(active: IActiveSessionThread): string {
+	return `sessions.chat.pendingTaskCommand.${JSON.stringify([active.session.sessionId, active.threadId])}`;
+}
+
+/** Keeps a selected first-message mode available if submission fails after materialization. */
+export function readPendingTaskCommand(storage: IStorageService, active: IActiveSessionThread): TaskSlashCommandName | undefined {
+	const command = storage.get(pendingTaskCommandKey(active), StorageScope.WORKSPACE);
+	return isTaskSlashCommandName(command) ? command : undefined;
+}
+
+export function writePendingTaskCommand(storage: IStorageService, active: IActiveSessionThread, command: TaskSlashCommandName | undefined): void {
+	storage.store(pendingTaskCommandKey(active), command, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }

@@ -268,7 +268,7 @@ function createInputServices(
 	return services;
 }
 type SessionChatViewPaneTestArguments = ConstructorParameters<typeof SessionChatViewPane> extends [
-	...infer Head, IChatWindowService, IContextKeyService, IEditorGroupsService, IOpenerService | undefined, IEditorService | undefined, ISessionProviderScopeService, ISessionsListModelService, IViewsService,
+	...infer Head, IChatWindowService, IContextKeyService, IEditorGroupsService, IOpenerService | undefined, IEditorService | undefined, ISessionProviderScopeService, ISessionsListModelService, IViewsService, IWorkspaceContextService,
 ]
 	? [...Head, IAuxiliaryWindowService, IContextKeyService, IEditorGroupsService, opener?: IOpenerService, editor?: IEditorService]
 	: never;
@@ -339,6 +339,7 @@ function createChatListWidget(container: HTMLElement, options: ConstructorParame
 const browserEnvironment = new JSDOM('<!doctype html><body></body>');
 setARIAContainer(browserEnvironment.window.document.body);
 const unavailableFileService = {
+	onDidChangeFiles: Event.None,
 	readFile: async (resource: URI) => { throw new FileNotFoundError(resource); },
 	readFileBytes: async () => { throw new Error('File read is unavailable in this test'); },
 } as unknown as IFileService;
@@ -487,6 +488,7 @@ test('Chat loads an Ash remote workspace image through the file service', async 
 	const fake = fakeApi({ sessions: [session('session-1', 'thread-1')], thread: () => thread(`![pixel](${resource})`) });
 	const requests: URI[] = [];
 	const fileService = {
+		onDidChangeFiles: Event.None,
 		readFile: async (resource: URI) => { throw new FileNotFoundError(resource); },
 		readFileBytes: async (requested: URI) => {
 			requests.push(requested);
@@ -629,6 +631,7 @@ for (const [query, submission] of [
 	assert.equal(sessions.navigationRevision, revision);
 	assert.equal(sessions.active?.session.sessionId, 'existing');
 	assert.equal(mainInput.value, 'Keep the main draft');
+	assert.equal(pane.element.querySelectorAll('[role="tab"]').length, 1);
 	assert.equal(original.querySelector('.ash-chat-input-agent-menu'), null);
 	const helpImplementation = AccessibleViewRegistry.getImplementations().find(provider => provider.name === 'quickChat' && provider.type === AccessibleViewType.Help)!;
 	using help = helpImplementation.getProvider(services)!;
@@ -1079,98 +1082,41 @@ test('Chat title and history switching retain conversations and drafts', async (
 	const firstChatPane = chatPanes[0]!;
 	const modelButton = firstChatPane.querySelector<HTMLElement>('.ash-chat-input-model-action');
 	modelButton?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-	const modelPicker = dom.window.document.querySelector<HTMLElement>('.ash-chat-model-picker[role="dialog"]');
-	assert.equal(modelPicker?.getAttribute('aria-label'), 'Choose a chat model');
-	assert.equal(modelPicker?.closest('.ash-context-view')?.parentElement, contextViewService.container);
+	const modelPicker = dom.window.document.querySelector<HTMLElement>('.ash-chat-model-slider-dialog[role="dialog"]')!;
+	assert.equal(modelPicker.getAttribute('aria-label'), 'Choose a chat model');
+	assert.equal(modelPicker.closest('.ash-context-view')?.parentElement, contextViewService.container);
 	assert.equal(modelButton?.getAttribute('aria-expanded'), 'true');
-	assert.equal(modelPicker?.querySelector<HTMLInputElement>('input[role="combobox"]')?.placeholder, 'Search models');
-	assert.equal(modelPicker?.querySelector('.ash-switch input')?.getAttribute('aria-label'), 'Auto');
-	assert.ok(modelPicker?.textContent?.includes(subscriptionModel.displayName));
-	assert.match(modelPicker?.querySelector('[role=menuitemradio]')?.getAttribute('aria-description') ?? '', /128,000 context tokens/);
-	assert.match(modelPicker?.querySelector('[role=menuitemradio]')?.getAttribute('aria-description') ?? '', /Thinking: Low, Medium, High/);
-	assert.equal(modelPicker?.classList.contains('ash-action-widget'), true);
-	const modelSearch = modelPicker?.querySelector<HTMLInputElement>('input[role="combobox"]');
-	assert.ok(modelSearch);
+	const summary = modelPicker.querySelector<HTMLButtonElement>('.ash-chat-slider-model-button')!;
+	assert.equal(summary.textContent, subscriptionModel.displayName);
+	assert.equal(summary.getAttribute('aria-expanded'), 'false');
+	assert.equal(dom.window.document.activeElement, summary);
+	summary.click();
+	const modelSearch = modelPicker.querySelector<HTMLInputElement>('input[type="search"]')!;
+	assert.equal(dom.window.document.activeElement, modelSearch);
+	assert.equal(modelSearch.placeholder, 'Search models');
+	assert.ok(modelPicker.querySelector('input[role="switch"][aria-label="Auto"]'));
+	assert.ok([...modelPicker.querySelectorAll('button')].some(button => button.textContent === 'More Models'));
+	const modelRow = () => modelPicker.querySelector<HTMLElement>('[role="menuitemradio"]');
+	assert.match(modelRow()?.getAttribute('aria-description') ?? '', /128,000 context tokens/);
+	assert.match(modelRow()?.getAttribute('aria-description') ?? '', /Thinking: Low, Medium, High/);
 	modelSearch.value = 'no-such-model';
 	modelSearch.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	assert.equal(modelPicker?.querySelectorAll('[role=menuitemradio]').length, 0);
+	assert.equal(modelRow(), null);
 	modelSearch.value = subscriptionModel.displayName;
 	modelSearch.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 	modelSearch.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-	assert.equal(dom.window.document.activeElement, modelPicker?.querySelector('[role=menuitemradio]'));
-	modelSearch.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-	assert.equal(firstChatPane.querySelector<HTMLElement>('.ash-chat-input-model-action')?.getAttribute('aria-expanded'), 'false');
-	const reopenPicker = (): HTMLElement => {
-		modelButton!.focus();
-		modelButton!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-		return dom.window.document.querySelector<HTMLElement>('.ash-chat-model-picker')!;
-	};
-	let reopenedPicker = reopenPicker();
-	assert.deepEqual(
-		[...reopenedPicker.querySelectorAll('.ash-chat-model-picker-section button')].map(button => button.getAttribute('aria-label')),
-		['Effort', 'More Models'],
-	);
-	const effortButton = () => reopenedPicker.querySelector<HTMLButtonElement>('[aria-label="Effort"]')!;
-	assert.ok(effortButton().querySelector('.ash-icon-brain'));
-	const openEffort = (): HTMLElement => {
-		const effort = effortButton();
-		effort.focus();
-		effort.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-		return dom.window.document.querySelector<HTMLElement>('[role="menu"][aria-label="Effort"]')!;
-	};
-	let effortMenu = openEffort();
-	assert.deepEqual([...effortMenu.querySelectorAll('[role="menuitemradio"]')].map(item => item.getAttribute('aria-label')), ['Low', 'Medium', 'High']);
-	assert.equal(effortMenu.querySelector('[aria-checked="true"]')?.getAttribute('aria-label'), 'High');
-	effortMenu.querySelector<HTMLButtonElement>('[aria-label="Low"]')!.click();
-	await waitFor(() => !reopenedPicker.isConnected);
-	assert.equal(effortMenu.isConnected, false);
-	assert.equal(modelButton?.querySelector('.ash-chat-input-model-effort')?.textContent, 'Low');
-	reopenedPicker = reopenPicker();
-	effortMenu = openEffort();
-	assert.equal(effortMenu.querySelector('[aria-checked="true"]')?.getAttribute('aria-label'), 'Low');
-	effortMenu.querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click();
-	await waitFor(() => !reopenedPicker.isConnected);
-	assert.equal(modelButton?.querySelector('.ash-chat-input-model-effort')?.textContent, 'Medium');
+	assert.equal(dom.window.document.activeElement, modelRow());
+
+	const effort = modelPicker.querySelector<HTMLElement>('[role="slider"]')!;
+	assert.equal(effort.getAttribute('aria-valuetext'), 'High');
+	effort.focus();
+	effort.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+	await waitFor(() => effort.getAttribute('aria-valuetext') === 'Medium');
 	assert.equal((await api.model.readDefaults()).reasoningEffort, null);
-	reopenedPicker = reopenPicker();
-	await nextTask();
-	const effort = effortButton();
-	effortMenu = openEffort();
-	assert.ok(effortMenu.contains(dom.window.document.activeElement), dom.window.document.activeElement?.outerHTML.slice(0, 500));
-	const tab = new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-	dom.window.document.activeElement!.dispatchEvent(tab);
-	assert.equal(tab.defaultPrevented, false);
-	assert.equal(dom.window.document.activeElement, effort);
-	assert.equal(effort.getAttribute('aria-expanded'), 'false');
-
-	openEffort();
-	const sidePanel = effortMenu.closest<HTMLElement>('.ash-context-view')!;
-	const modelRow = reopenedPicker.querySelector('.ash-tabbed-action-list-panel [role="menuitemradio"]')!;
-	const move = (target: Element, x: number, y: number): void => {
-		target.dispatchEvent(new dom.window.MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
-	};
-	sidePanel.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 100, 100);
-	move(effort, 160, 90);
-	move(modelRow, 140, 70);
-	await nextTask();
-	assert.equal(effort.getAttribute('aria-expanded'), 'true');
-	sidePanel.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
-	await nextTask();
-	assert.equal(sidePanel.firstElementChild, effortMenu);
-
-	move(effort, 160, 90);
-	move(modelRow, 170, 70);
-	await waitFor(() => !!sidePanel.querySelector('.ash-action-widget-side-preview'));
-	assert.equal(effort.getAttribute('aria-expanded'), 'false');
-	assert.equal(effortMenu.isConnected, false);
-	openEffort();
-	assert.equal(sidePanel.firstElementChild, effortMenu);
-	assert.equal(sidePanel.querySelector('.ash-action-widget-side-preview'), null);
-	assert.equal(effort.getAttribute('aria-expanded'), 'true');
-	effortMenu.querySelector('[role="menuitemradio"]')!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-	assert.equal(dom.window.document.activeElement, effort);
-	reopenedPicker.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-	assert.equal(dom.window.document.querySelector('.ash-chat-model-picker'), null);
+	effort.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+	assert.equal(modelPicker.isConnected, false);
+	assert.equal(modelButton?.getAttribute('aria-expanded'), 'false');
+	assert.equal(modelButton?.querySelector('.ash-chat-input-model-effort')?.textContent, 'Medium');
 	assert.equal(firstChatPane.querySelector(".ash-chat-input-agent-menu"), null);
 	assert.deepEqual([...chatPanes].map((chatPane) => chatPane.hidden), [false, true]);
 	const composerInputs = [...chatPanes].map((chatPane) => {
@@ -6023,7 +5969,10 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	mount(pane);
 	resources.add(pane);
 	resources.add(auxiliaryWindows);
-	inputServices.registerInstance(IViewsService, { openView: async () => pane } as unknown as IViewsService);
+	inputServices.registerInstance(IViewsService, {
+		getViewWithId: () => pane,
+		openView: async () => { throw new Error('Attaching to an existing Chat must not reveal the sidebar'); },
+	} as unknown as IViewsService);
 	commandServices.registerInstance(IViewsService, { openView: async () => pane, getViewWithId: () => pane } as unknown as IViewsService);
 	dom.window.document.body.append(pane.element);
 	if (!initialization) await sessions.initialize();
@@ -6293,6 +6242,7 @@ for (const retire of ['clear', 'dispose', 'supersede', 'abort'] as const) test(`
 	let opens = 0;
 	using editorServices = inputServices.createChild();
 	editorServices.registerInstance(IViewsService, {
+		getViewWithId: () => null,
 		openView: () => ++opens === 1 ? pendingView.p : Promise.resolve(pane),
 	} as unknown as IViewsService);
 	const editor = resources.add(editorServices.createInstance(ChatEditor));
@@ -7935,6 +7885,33 @@ for (const close of ['discard', 'dispose'] as const) test(`IDE auxiliary window 
 	assert.equal(f.fake.turnStartRequests.length, 0);
 });
 
+
+for (const [message, expected] of [
+	['Review this change', '/plan Review this change'],
+	['/ask Why does this fail?', '/ask Why does this fail?'],
+] as const) test(`IDE Plan mode sends the first message as ${expected}`, async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using environment = toDisposable(() => dom.window.close());
+	dom.window.HTMLElement.prototype.scrollTo = () => { };
+	using contextView = new BrowserContextViewService(dom.window.document.body);
+	const fake = fakeApi({ sessions: [], createSession: session('session-1', 'thread-1'), thread: () => thread() });
+	using sessions = new SessionsManagementService(fake.api);
+	await sessions.initialize();
+	using chat = createChatService(fake.api);
+	const draft = sessions.createUntitledSession();
+	using model = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
+	await model.initialize();
+	using services = createInputServices(contextView, chat);
+	using widget = services.createInstance(ChatWidget, dom.window.document.body, 'ide-task-mode', model, () => { },
+		services.get(IContextMenuService), contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications,
+		undefined, undefined, undefined, undefined, undefined);
+	widget.setVisible(true);
+	model.selectAgent(undefined, 'plan');
+	widget.appendToDraft(message);
+	assert.equal((await widget.captureDraft())?.draft.text, message);
+	await widget.acceptInput();
+	assert.deepEqual(fake.turnStartRequests[0]?.input, [{ type: 'text', text: expected }]);
+});
 
 test('Welcome routes the accepted snapshot before model send and restores a rejected handoff', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');

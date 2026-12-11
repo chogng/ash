@@ -91,7 +91,7 @@ export function getChatPickerAccessibilityHelp(agentPicker: 'visible' | 'hidden'
 	if (agentPicker === 'hidden') {
 		return pickerHelp;
 	}
-	return pickerHelp + '\n' + localize('chat.pickers.agentHelp', 'Use Chat: Open Agent Picker in the Command Palette or press {0} to choose an Agent where available.', '<keybinding:workbench.action.chat.openAgentPicker>');
+	return pickerHelp + '\n' + localize('chat.pickers.agentHelp', 'Use Chat: Open Agent Picker in the Command Palette or press {0}. In the IDE, pick a task mode for the first message or choose a custom Agent. The picker shows the current selection. Configure Custom Agents opens the workspace role settings.', '<keybinding:workbench.action.chat.openAgentPicker>');
 }
 
 /** Shared input operations; product composers append their own layout and session help. */
@@ -113,6 +113,7 @@ export function getChatInputAccessibilityHelp(screenshotHelp: string, secondaryT
 		getChatRequestAccessibilityHelp(),
 		canEditCode && localize('chat.request.codeVersionsHelp', 'In Code, right-click an eligible message or press Shift+F10 on its row to open Run another version.'),
 		localize('chat.modelPicker.sliderHelp', 'In the Chat model picker, press Enter or Space on the model name to expand or collapse the model list. The current thinking level appears below the model name. Use the arrow keys on the slider to change the level.'),
+		localize('chat.modelPicker.catalogHelp', 'When model search is available, type to filter the expanded model list. Press Down Arrow to move to the first result, or Enter to choose it. Tab to More Models to open Language Models management.'),
 		localize('chat.modelPicker.ultraSliderHelp', 'In the Chat model picker, Ultra can move the effort slider to the level used for requests. Selecting a different level while this override is active turns off Ultra and applies your choice. Turning Ultra off with its button restores your previous choice. On models that accept your chosen effort during Ultra, the slider applies your selection with Ultra still on.'),
 		canEditCode ? localize('chat.code.applyHelp', 'Use Apply to editor on a completed reply to ask its model to merge a code block into the open text file. This creates a side chat and keeps the source conversation and draft. Changes appear in the existing file review controls, where you can accept or reject them. Cancel from the progress notification to stop receiving edits; changes already received remain reviewable. Editing or closing the target file stops further edits.') : getChatCodeBlockCopyAccessibilityHelp(),
 		localize('chat.status.help', 'Run Focus Status Bar in the Command Palette, then use the arrow keys to reach AI status. Enter or Space opens account status and links to account management, model connections and chat usage. Use Up and Down to choose, Enter to open, and Escape to return. Subscription account status does not determine API model availability. Subscription quota rows show remaining percentages and reset times when reported. Use Refresh Account Status and Limits to retry failed queries. Unknown limits are not treated as unlimited. Chat usage shows conversation tokens, independently of subscription quota.'),

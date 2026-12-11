@@ -1,3 +1,4 @@
+import { expandChatModelList } from './chatModelPicker.js';
 import { createServer } from 'node:http';
 import type { Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
@@ -161,9 +162,10 @@ for (const locale of ['en', 'zh-CN']) {
 			const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: copy.picker, exact: true });
+			await expandChatModelList(picker);
 			const automatic = picker.getByRole('switch', { name: copy.auto, exact: true });
 			if (await automatic.isChecked()) await automatic.press('Space');
-			const search = picker.getByRole('combobox');
+			const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
 			await search.fill(model.model);
 			await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
 			await search.press('Enter');

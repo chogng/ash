@@ -3,6 +3,7 @@ import { isRecord } from '../../../../base/common/types.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
 import { type IUntitledChatSession, type SessionEnvironmentSelection, isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { isTaskSlashCommandName } from '../../../../workbench/services/chat/common/chatService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { visibilityKey, type SessionsViewReference } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { agentWindowStateKey, type AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
@@ -165,6 +166,7 @@ export function isUntitledSession(value: unknown): value is IUntitledChatSession
 		&& (value.providerId === undefined || nonEmptyString(value.providerId))
 		&& (value.projectId === undefined || nonEmptyString(value.projectId))
 		&& (value.modelSelectionKind === undefined || value.modelSelectionKind === 'manual')
+		&& (value.taskCommand === undefined || value.agent === undefined && isTaskSlashCommandName(value.taskCommand))
 		&& (value.reasoningEffortSelection === undefined || value.reasoningEffortSelection === null || isModelReasoningEffort(value.reasoningEffortSelection))
 		&& (value.automaticTitle === undefined || value.automaticTitle === true)
 		&& (value.modelDefaults === undefined || isRecord(value.modelDefaults)

@@ -59,6 +59,8 @@ export interface IChatViewPaneEntry<TModel extends IChatWidgetModel> {
 	readonly getActions?: () => readonly IAction[];
 	/** Borrowed mount and accessible title of a product-owned auxiliary window. */
 	readonly detached?: { readonly placeholder: HTMLElement; readonly titleId: string; readonly visible?: boolean; };
+	/** An editor or Quick Chat hosts this widget outside the sidebar's tab strip. */
+	readonly embedded?: { readonly titleId: string; readonly visible: boolean; };
 }
 
 /**
@@ -298,7 +300,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	/** Moves one tab without moving the shared Chat frame or changing the conversation lifetime. */
 	public async moveSessionToEditor(id: string): Promise<void> {
 		const entry = this.renderedPanes.find(entry => entry.id === id);
-		if (this.editorMount || !entry || entry.detached) return;
+		if (this.editorMount || !entry || entry.detached || entry.embedded) return;
 		await this.editorService!.openEditor(new ChatEditorInput(entry.id, entry.label), { pinned: true });
 	}
 
@@ -342,7 +344,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		signal.throwIfAborted();
 		if (this.isDisposed) throw new Error('Chat view is disposed');
 		const entry = this.renderedPanes.find(entry => entry.id === input.paneId);
-		if (!entry || entry.detached) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
+		if (!entry || entry.detached || entry.embedded) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
 		const pane = entry.pane;
 		const previous = this.sessionEditors.get(pane);
 		if (previous && previous.input !== input) throw new Error('Conversation already has an editor host');
@@ -644,7 +646,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		const projection = this.updateSessions(openPaneId);
 		const entries = [...projection.entries].sort((a, b) => this.openedPaneIds.indexOf(a.id) - this.openedPaneIds.indexOf(b.id));
 		this.renderedPanes = entries;
-		const sidebarEntries = entries.filter(entry => !this.sessionEditors.has(entry.pane));
+		const sidebarEntries = entries.filter(entry => this.isSidebarEntry(entry));
 		const selectedEntry = entries.find(entry => entry.id === projection.activePaneId);
 		const activeEntry = selectedEntry && (sidebarEntries.find(entry => entry === selectedEntry)
 			?? sidebarEntries.find(entry => entry.pane === this.sidebarPane) ?? sidebarEntries[0]);
@@ -658,11 +660,17 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 				this.paneHost.insertBefore(node, this.paneHost.children[index] ?? null);
 			}
 		}
-		this.activePane = selectedEntry?.pane;
+		this.activePane = selectedEntry?.embedded ? activePane : selectedEntry?.pane;
 		for (const entry of entries) {
 			const mount = this.sessionEditors.get(entry.pane);
 			if (mount) mount.input.updateSession(entry.id, entry.label);
-			entry.pane.setVisible(mount ? mount.visible : entry.detached ? entry.detached.visible !== false : entry.pane === activePane && (!this.editorMount || this.editorVisible));
+			const visible = mount?.visible ?? entry.embedded?.visible
+				?? (entry.detached ? entry.detached.visible !== false : entry.pane === activePane && (!this.editorMount || this.editorVisible));
+			entry.pane.setVisible(visible);
+			if (entry.embedded) {
+				entry.pane.element.setAttribute('role', 'region');
+				entry.pane.setTabId(entry.embedded.titleId);
+			}
 			if (entry.detached) {
 				entry.detached.placeholder.hidden = entry.pane !== activePane;
 			}
@@ -679,6 +687,10 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		if (restoreFocus && activePane?.element.contains(focusedElement)) {
 			focusedElement.focus();
 		}
+	}
+
+	private isSidebarEntry(entry: IChatViewPaneEntry<TModel>): boolean {
+		return !entry.embedded && !this.sessionEditors.has(entry.pane);
 	}
 
 	private updateSessionTabs(entries: readonly IChatViewPaneEntry<TModel>[]): void {
@@ -717,7 +729,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	private getTabActions(id: string): readonly IAction[] {
 		const entry = this.renderedPanes.find(entry => entry.id === id);
 		if (!entry) return [];
-		const ids = this.renderedPanes.filter(entry => !this.sessionEditors.has(entry.pane)).map(entry => entry.id);
+		const ids = this.renderedPanes.filter(entry => this.isSidebarEntry(entry)).map(entry => entry.id);
 		const others = ids.filter(candidate => candidate !== id);
 		const right = ids.slice(ids.indexOf(id) + 1);
 		const close = async (targets: readonly string[]): Promise<void> => {

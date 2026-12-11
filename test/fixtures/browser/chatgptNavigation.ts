@@ -116,6 +116,9 @@ import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { ISessionsSearchService } from '../../../src/ash/sessions/contrib/search/browser/searchService.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsService.js';
+import { ICustomViewService } from '../../../src/ash/workbench/contrib/sessions/browser/customView.js';
+import { CustomViewService } from '../../../src/ash/sessions/services/customView/browser/customViewService.js';
+import { NullLoggerService } from '../../../src/ash/platform/log/common/log.js';
 import type { SessionsSelection } from '../../../src/ash/workbench/services/sessions/browser/visibleSessions.js';
 import { ISessionSectionOrderService } from '../../../src/ash/workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { IGitHubService } from '../../../src/ash/workbench/contrib/sessions/browser/github/githubService.js';
@@ -255,6 +258,7 @@ const services = resources.add(new InstantiationService(new ServiceCollection(
 		async cancel(id) { const pending = requests.get(id); requests.delete(id); pending?.controller.abort(); await pending?.reader?.cancel().catch(() => { }); },
 	} satisfies IChatGPTTransport],
 	[IStorageService, storage],
+	[ICustomViewService, resources.add(new CustomViewService(undefined, new NullLoggerService(), storage))],
 	[IExtensionHostApi, {
 		...createDisconnectedExtensionHostApi(async () => { throw new Error('No host'); }),
 		list: async () => {

@@ -35,7 +35,11 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`Chat main canvas (
 		await expect(chat).toHaveAttribute('id', original!);
 		await workbench.quickaccess.open('main.ts');
 		await workbench.quickaccess.select('main.ts');
-		const document = new Editor(page.locator('[data-part="editor"] .ash-editor-group-content:visible'));
+		const fileGroup = page.locator('[data-part="editor"] .ash-editor-group').filter({
+			has: page.getByRole('tab', { name: /^main\.ts(?:,|$)/u, selected: true }),
+		});
+		const document = new Editor(fileGroup.locator('.ash-editor-group-content:visible'));
+		await document.waitForEditorContents(text => text.includes('const value = 1'));
 		await document.waitForEditorFocus();
 		await document.waitForTypeInEditor('Retained unsaved document');
 		await workbench.quickaccess.runCommand('workbench.action.splitEditorRight');
@@ -48,7 +52,7 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`Chat main canvas (
 		await expect(chat).toBeVisible();
 		await expect(chat.locator('.ash-chat-item')).toHaveCount(0);
 		await testInfo.attach('chat-editor-side-by-side', { body: await page.screenshot(), contentType: 'image/png' });
-		await page.locator('.ash-editor-group').last().locator('.stanza-editor-input').focus();
+		await document.waitForEditorFocus();
 		await workbench.quickaccess.runCommand('workbench.action.files.save');
 		await expect.poll(() => readFile(join(testWorkspace.directory, 'main.ts'), 'utf8')).toContain('Retained unsaved document');
 		({ workbench } = await reloadWorkbench());

@@ -3658,7 +3658,9 @@ suite('chatInput browser component', () => {
 				await details.screenshot({ path: browserTests.info.outputPath('context-usage.png') });
 				await breakdown.press('Enter');
 				await expect(details).toBeHidden();
-				await expect(page.getByLabel('Opened sources')).toContainText('"section":"chat-usage"');
+				await expect(page.getByLabel('Opened sources')).toHaveText(JSON.stringify([
+					{ command: 'workbench.action.openManagement', resource: 'chat-usage' },
+				]));
 				await expect(ring).toBeFocused();
 				await ring.press('Enter');
 				await expect(details).toBeVisible();

@@ -93,6 +93,7 @@ suite('Chat execution commands', () => {
 		const replyOnly = ChatContextKeys.replyOnlyInput.bindTo(context);
 		const inInput = ChatContextKeys.inChatInput.bindTo(context);
 		const inSessionsWindow = IsSessionsWindowContext.bindTo(context);
+		ChatContextKeys.agentPickerHidden.bindTo(context).set(false);
 		for (const id of [OpenModelPickerAction.ID, OpenAgentPickerAction.ID]) {
 			replyOnly.set(false);
 			const rule = KeybindingsRegistry.getKeybindings().find(rule => rule.kind === KeybindingRuleKind.Command && rule.command === id)!;

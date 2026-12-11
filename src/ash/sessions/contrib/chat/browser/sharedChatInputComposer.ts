@@ -103,7 +103,7 @@ export class SharedChatInputComposer extends Disposable {
 				return editor;
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {
-			layout, modelPickerPosition: 'trailing', configureModelInMenu: true, renderSecondaryToolbar: false, draftStorage: 'host',
+			layout, modelPickerPosition: 'trailing', configureModelInMenu: true, chatModelSlider: true, renderSecondaryToolbar: false, draftStorage: 'host',
 			stageImages: true,
 			contextUsageInFooter: hasFooter,
 			agentPicker: 'hidden',

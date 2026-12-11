@@ -7,13 +7,16 @@ import { toErrorMessage } from '../../../../../../../base/common/errorMessage.js
 import { addDisposableListener, getWindow, h, stopEvent } from '../../../../../../../base/browser/dom.js';
 import { GlobalPointerMoveMonitor } from '../../../../../../../base/browser/globalPointerMoveMonitor.js';
 import { ActionBar } from '../../../../../../../base/browser/ui/actionbar/actionbar.js';
+import { Button } from '../../../../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../../../../base/browser/ui/inputbox/inputbox.js';
 import { Menu } from '../../../../../../../base/browser/ui/menu/menu.js';
+import { Switch } from '../../../../../../../base/browser/ui/toggle/toggle.js';
 import type { Icon } from '../../../../../../../base/common/icon.js';
 import { localize } from '../../../../../../../nls.js';
 import { TabbedActionListWidget } from '../../../../../../../platform/actionWidget/browser/tabbedActionListWidget.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../../../platform/notification/common/notification.js';
-import { defaultButtonStyles, defaultMenuStyles } from '../../../../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultInputBoxStyles, defaultMenuStyles, defaultToggleStyles } from '../../../../../../../platform/theme/browser/defaultStyles.js';
 import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { ILanguageModelsService } from '../../../../common/languageModels.js';
 import type { IModelPickerDelegate } from './modelPickerActionItem.js';
@@ -23,12 +26,13 @@ import { getFastModelVariant, modelPickerAccelerationOptions, renderModelSpeedMe
 import { applyModelReasoningEffort } from '../chatModelConfigurationLogic.js';
 import { getModelProviderIcon } from './modelProviderIcons.js';
 import { getModelPickerLabel } from './modelPickerPresentation.js';
+import { createModelItem } from './modelPickerItemPrimitives.js';
 import type { ModelPreferencesUpdate } from '../../../../../../../platform/models/common/agentModels.js';
 import { autorun } from '../../../../../../../base/common/observable.js';
 import type { ChatInputModelSelectionController } from '../chatInputModelSelectionController.js';
 import { findModelForChatInput, sameModel } from '../chatInputModelUtils.js';
 
-/** Presents model selection above the trigger next to the effort control in Chat. */
+/** Presents the Agent Window's model list and the selected model's effort or presets. */
 export class ChatModelSliderWidget extends Disposable {
 	private readonly panel: TabbedActionListWidget;
 
@@ -91,7 +95,8 @@ export class ChatModelSliderWidget extends Disposable {
 
 	private focusModelPicker(container: HTMLElement): void {
 		const drawer = container.querySelector('.ash-chat-slider-model-drawer:not([hidden])');
-		const target = drawer?.querySelector<HTMLElement>('[aria-checked="true"]')
+		const target = drawer?.querySelector<HTMLInputElement>('input[type="search"]')
+			?? drawer?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])')
 			?? drawer?.querySelector<HTMLElement>('[role="menuitemradio"]')
 			?? container.querySelector<HTMLButtonElement>('.ash-chat-slider-model-button');
 		target?.focus();
@@ -106,9 +111,18 @@ export class ChatModelSliderWidget extends Disposable {
 		return entry;
 	}
 
+	private get showCatalogControls(): boolean {
+		return this.delegate.configureInMenu === true && this.delegate.useWorkbenchModelManagement !== false;
+	}
+
+	private getPreferenceModel(): ModelCatalogEntry | undefined {
+		return this.delegate.isAutomaticModel() ? undefined
+			: this.showCatalogControls ? this.delegate.getSelectedModelEntry() : this.getSelectedBuiltInModel();
+	}
+
 	private async updateModelPreference(inputLifetime: AbortSignal | undefined, change: (model: ModelCatalogEntry) => ModelPreferencesUpdate | undefined): Promise<boolean> {
 		if (this.delegate.canSelectModel?.() === false) return false;
-		const model = this.getSelectedBuiltInModel();
+		const model = this.getPreferenceModel();
 		const update = model && change(model);
 		if (!model || !update) { return false; }
 		try {
@@ -132,7 +146,7 @@ export class ChatModelSliderWidget extends Disposable {
 			bar.domNode.hidden = true;
 			let checked: boolean | undefined;
 			const refresh = () => {
-				const model = this.getSelectedBuiltInModel();
+				const model = this.getPreferenceModel();
 				const value = model && readChecked(model);
 				if (value === checked) { return; }
 				checked = value;
@@ -161,7 +175,7 @@ export class ChatModelSliderWidget extends Disposable {
 		let speedKey: string | undefined;
 		let actions: readonly Action[] = [];
 		const refreshSpeeds = (selecting: boolean): void => {
-			const model = this.getSelectedBuiltInModel();
+			const model = this.getPreferenceModel();
 			const options = model && !getFastModelVariant(model) ? modelPickerAccelerationOptions(model) : [];
 			const key = JSON.stringify([model?.model, options.map(option => [option.value, option.label])]);
 			if (key !== speedKey) {
@@ -183,7 +197,11 @@ export class ChatModelSliderWidget extends Disposable {
 		rendered.add(this.delegate.onDidChangePresentation(() => refreshSpeeds(this.selection.isSelecting.get())));
 		row.append(summary);
 		addToggle('chat.modelPicker.ultraMode', localize('chat.modelPicker.ultraMode', 'Ultra Mode'), Lxicon.brain, Lxicon.brain,
-			model => model.ultra, () => this.updateModelPreference(inputLifetime, model => model.ultra === undefined ? undefined : { ultra: !model.ultra }));
+			() => this.getSelectedBuiltInModel()?.ultra,
+			() => this.updateModelPreference(inputLifetime, () => {
+				const ultra = this.getSelectedBuiltInModel()?.ultra;
+				return ultra === undefined ? undefined : { ultra: !ultra };
+			}));
 	}
 
 	private renderContent(container: HTMLElement, layout: () => void): IDisposable {
@@ -204,10 +222,12 @@ export class ChatModelSliderWidget extends Disposable {
 		let displayedModels = models;
 		const currentModel = findModelForChatInput(models, this.delegate.getSelectedModel());
 		const hasMultiplePresets = !this.delegate.isAutomaticModel() && this.effortChoices(currentModel).length > 1;
+		const catalogControls = this.showCatalogControls;
+		let filterText = '';
 
 		// Expand drawer by default only if there are no effort presets to adjust
 		let isDrawerExpanded = !hasMultiplePresets;
-		const render = (focus?: 'models' | 'menu' | 'model' | 'effort') => {
+		const render = (focus?: 'models' | 'menu' | 'model' | 'effort' | 'auto') => {
 			if (lifetime.isDisposed) {
 				return;
 			}
@@ -219,8 +239,7 @@ export class ChatModelSliderWidget extends Disposable {
 			const activeSelectedRef = this.delegate.getSelectedModel();
 			const automatic = this.delegate.isAutomaticModel();
 			const activeModel = automatic ? undefined : this.delegate.getSelectedModelEntry();
-			const builtInModel = this.getSelectedBuiltInModel();
-			let effortOverride = builtInModel?.reasoningEffortOverride;
+			let effortOverride = this.getPreferenceModel()?.reasoningEffortOverride;
 			const presets = this.effortChoices(activeModel, effortOverride);
 			let activeIndex = Math.max(0, presets.findIndex(p => p.selected));
 
@@ -230,45 +249,139 @@ export class ChatModelSliderWidget extends Disposable {
 			});
 			drawer.hidden = !isDrawerExpanded;
 
-			const entries = this.delegate.useWorkbenchModelManagement !== false && this.delegate.selectAutomaticModel ? [undefined, ...currentModels] : currentModels;
-			const actions: IAction[] = entries.map(entry => ({
+			const canSelectAutomatic = this.delegate.useWorkbenchModelManagement !== false && this.delegate.selectAutomaticModel !== undefined;
+			const entries = canSelectAutomatic && !catalogControls ? [undefined, ...currentModels] : currentModels;
+			const select = async (entry: ModelCatalogEntry | undefined): Promise<void> => {
+				if (lifetime.isDisposed) return;
+				try {
+					const applied = await this.selection.run(inputLifetime, async () => {
+						if (entry) await this.delegate.selectModel(entry.model);
+						else await this.delegate.selectAutomaticModel?.();
+					});
+					if (!applied || lifetime.isDisposed) return;
+				} catch (error) {
+					if (!lifetime.isDisposed) this.notifications.error(toErrorMessage(error));
+					return;
+				}
+				if (this.effortChoices(entry).length <= 1) {
+					this.hide();
+				} else {
+					isDrawerExpanded = false;
+					filterText = '';
+					render('model');
+				}
+			};
+			const actions = entries.map((entry): IAction => ({
 				id: entry ? modelRefIdentity(entry.model) : 'chat.modelPicker.auto',
 				label: entry?.displayName ?? localize('chat.modelPicker.auto', 'Auto'),
 				icon: entry && getModelProviderIcon(entry),
 				tooltip: '',
 				checked: entry ? !automatic && sameModel(entry.model, activeSelectedRef) : automatic,
 				enabled: true,
-				run: async () => {
-					if (lifetime.isDisposed) return;
+				run: () => select(entry),
+			}));
+			const modelDetails = new Map(currentModels.map(entry => [modelRefIdentity(entry.model), createModelItem(entry, activeSelectedRef).detail]));
+			if (catalogControls && !automatic && activeSelectedRef && !findModelForChatInput(currentModels, activeSelectedRef)) {
+				const id = modelRefIdentity(activeSelectedRef);
+				modelDetails.set(id, localize('chat.modelPicker.current', 'Current'));
+				actions.unshift({
+					id, label: getModelPickerLabel(false, activeModel, activeSelectedRef), icon: activeModel && getModelProviderIcon(activeModel),
+					tooltip: '', checked: true, enabled: false, run: () => undefined,
+				});
+			}
+			const catalog = catalogControls ? h(document, 'div', { className: 'ash-chat-slider-catalog' }) : undefined;
+			if (catalog) drawer.append(catalog);
+			const searchLabel = localize('chat.modelPicker.search', 'Search models');
+			const search = catalog && rendered.add(new InputBox(catalog, {
+				type: 'search', presentation: 'filter', inputBoxStyles: defaultInputBoxStyles,
+				ariaLabel: searchLabel, placeholder: searchLabel,
+			}));
+			let auto: Switch | undefined;
+			if (catalog && canSelectAutomatic) {
+				const label = localize('chat.modelPicker.auto', 'Auto');
+				const toggle = auto = rendered.add(new Switch(catalog, {
+					...defaultToggleStyles, label, ariaLabel: label,
+					contentPlacement: 'before-control', checked: automatic,
+				}));
+				rendered.add(autorun(reader => { toggle.busy = this.selection.isSelecting.read(reader); }));
+				rendered.add(toggle.onDidChange(async value => {
 					try {
-						const applied = await this.selection.run(inputLifetime, async () => {
-							if (entry) await this.delegate.selectModel(entry.model);
-							else await this.delegate.selectAutomaticModel?.();
+						await this.selection.run(inputLifetime, async () => {
+							if (value) { await this.delegate.selectAutomaticModel?.(); }
+							else {
+								const model = this.delegate.getSelectedModel() ?? this.delegate.getModels()[0]?.model;
+								if (model) await this.delegate.selectModel(model);
+							}
 						});
-						if (!applied) return;
 					} catch (error) {
 						if (!lifetime.isDisposed) this.notifications.error(toErrorMessage(error));
-						return;
 					}
-					if (lifetime.isDisposed) {
-						return;
-					}
-					if (this.effortChoices(entry).length <= 1) {
-						this.hide();
-					} else {
-						isDrawerExpanded = false;
-						render('model');
-					}
-				},
-			}));
-			if (actions.length) { actions.push(new Separator()); }
-			const menu = rendered.add(new Menu(drawer, actions, {
+					if (!lifetime.isDisposed) render('auto');
+				}));
+			}
+			const withSeparator = (rows: readonly IAction[]) => rows.length ? [...rows, new Separator()] : [];
+			const menu = rendered.add(new Menu(drawer, withSeparator(actions), {
 				ariaLabel: localize('chat.modelPicker.models', 'Models'),
 				buttonStyles: defaultButtonStyles,
 				className: 'ash-chat-slider-model-menu',
 				iconPlacement: 'leading-with-trailing-check',
 				getCheckedActionsRepresentation: () => 'radio',
+				tabLeavesSubmenu: catalogControls,
+				getAriaDescription: catalogControls ? action => modelDetails.get(action.id) : undefined,
 			}, defaultMenuStyles));
+			if (search) {
+				const status = h(document, 'div', { className: 'ash-chat-slider-catalog-status', attributes: { role: 'status' } });
+				drawer.append(status);
+				let visible = actions;
+				const filter = (query: string): void => {
+					filterText = query;
+					const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
+					visible = actions.filter(action => {
+						const text = `${action.label} ${modelDetails.get(action.id) ?? ''}`.toLocaleLowerCase();
+						return terms.every(term => text.includes(term));
+					});
+					menu.setActions(withSeparator(visible));
+					menu.getContainer().hidden = !visible.length;
+					status.hidden = visible.length > 0;
+					status.textContent = visible.length ? '' : terms.length
+						? localize('chat.modelPicker.noMatches', 'No matching models')
+						: localize('chat.modelPicker.noModels', 'No models available');
+					if (container.isConnected) layout();
+				};
+				search.value = filterText;
+				filter(filterText);
+				rendered.add(search.onDidChange(filter));
+				rendered.add(search.onKeyDown(event => {
+					if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+					const first = visible.findIndex(action => action.enabled);
+					if (first < 0) return;
+					if (event.key === 'ArrowDown' || event.key === 'Enter') {
+						stopEvent(event);
+						if (event.key === 'ArrowDown') menu.focus(first);
+						else menu.trigger(first);
+					}
+				}));
+				const settings = h(document, 'div', { className: 'ash-chat-slider-catalog' });
+				drawer.append(settings);
+				if (activeModel && activeModel.longContext !== null) {
+					const context = rendered.add(new Switch(settings, {
+						...defaultToggleStyles, label: localize('chat.modelPicker.longContext', 'Long Context'),
+						contentPlacement: 'before-control', checked: activeModel.longContext,
+					}));
+					const refresh = () => { context.checked = this.getPreferenceModel()?.longContext === true; };
+					rendered.add(this.delegate.onDidChangePresentation(refresh));
+					rendered.add(autorun(reader => { context.busy = this.selection.isSelecting.read(reader); }));
+					rendered.add(context.onDidChange(async longContext => {
+						await this.updateModelPreference(inputLifetime, current => sameModel(current.model, activeModel.model) ? { longContext } : undefined);
+						refresh();
+					}));
+				}
+				rendered.add(new Button(settings, {
+					...defaultButtonStyles, presentation: 'quiet',
+					label: localize('chat.modelPicker.moreModels', 'More Models'),
+					onClick: () => { this.hide(); void this.delegate.openSettings(); },
+				}));
+			}
 			root.append(drawer);
 
 			const modelTitle = getModelPickerLabel(automatic, activeModel, activeSelectedRef);
@@ -364,7 +477,7 @@ export class ChatModelSliderWidget extends Disposable {
 				const refreshEffort = () => {
 					const model = this.delegate.getSelectedModelEntry();
 					if (!model || !activeModel || model.model.provider !== activeModel.model.provider || model.model.model !== activeModel.model.model) { return; }
-					const override = this.getSelectedBuiltInModel()?.reasoningEffortOverride;
+					const override = this.getPreferenceModel()?.reasoningEffortOverride;
 					const selected = this.effortChoices(model, override).find(preset => preset.selected);
 					const index = Math.max(0, presets.findIndex(preset => preset.id === selected?.id));
 					if (index !== activeIndex) {
@@ -379,7 +492,7 @@ export class ChatModelSliderWidget extends Disposable {
 
 				const selectEffort = async (index: number) => {
 					if (lifetime.isDisposed || drag.isMonitoring() || this.delegate.canSelectModel?.() === false) return;
-					const model = this.getSelectedBuiltInModel();
+					const model = this.getPreferenceModel();
 					try {
 						const applied = await this.selection.run(inputLifetime, () => applyModelReasoningEffort(
 							model?.reasoningEffortOverride, presets[index].id,
@@ -523,9 +636,10 @@ export class ChatModelSliderWidget extends Disposable {
 			if (focus === 'models') {
 				this.focusModelPicker(root);
 			} else if (focus === 'menu') {
-				menu.focus(false);
+				if (search) search.focus();
+				else menu.focus(false);
 			} else if (focus) {
-				const targets = { model: modelButton, effort: track };
+				const targets = { model: modelButton, effort: track, auto: auto?.input };
 				(targets[focus] ?? modelButton).focus({ preventScroll: true });
 			}
 		};

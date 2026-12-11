@@ -142,7 +142,7 @@ export class ModelPickerWidget extends Disposable {
 		this.nameButton!.setAttribute('aria-label', buttonLabel);
 		this.nameHover.clear();
 		this.nameHover.value = getHoverDelegate().setupHover({ target: this.nameButton!, content: buttonLabel, groupId: this.hoverGroupId });
-		renderModelConfigurationButton(this.configurationButton!, model, selectedEffort, this.delegate.configureInMenu === true || automatic,
+		renderModelConfigurationButton(this.configurationButton!, model, selectedEffort, this.delegate.configureInMenu === true || this.delegate.chatModelSlider === true || automatic,
 			this.accessibleViewService.getOpenAriaHint(AccessibilityVerbositySettingId.ChatModelConfiguration));
 		this.configurationHover.clear();
 		this.configurationHover.value = getHoverDelegate().setupHover({

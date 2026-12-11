@@ -7,6 +7,7 @@ import type { ChatChangesStatistics } from '../../workbench/contrib/chat/browser
 import { ChatViewPane, type IChatViewPaneEntry } from '../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js';
 import { DisposableMap, DisposableStore } from '../../base/common/lifecycle.js';
 import { Emitter } from '../../base/common/event.js';
+import { RunOnceScheduler } from '../../base/common/async.js';
 import { constObservable } from '../../base/common/observable.js';
 import type { IQuickChatSession, IChatWidgetViewOptions } from '../../workbench/contrib/chat/browser/chat.js';
 import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
@@ -31,6 +32,7 @@ import { h } from '../../base/browser/dom.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IEditorService } from '../../workbench/services/editor/common/editorService.js';
 import { IFileService } from '../../platform/files/common/files.js';
+import { IWorkspaceContextService } from '../../platform/workspace/common/workspace.js';
 import { URI } from '../../base/common/uri.js';
 import { IContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
@@ -74,7 +76,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 	private restoringViewState = true;
 	private failedSelectionRevision: number | undefined;
 	private readonly detachedPanes = new Map<ChatWidget<ChatWidgetModel>, { readonly mount: IChatWindowMount; readonly placeholder: HTMLElement; readonly titleId: string; readonly visible: boolean; }>();
-	private readonly embeddedChats = new Map<ChatWidget<ChatWidgetModel>, { readonly session: IQuickChatSession; readonly placeholder: HTMLElement; readonly titleId: string; visible: boolean; }>();
+	private readonly embeddedChats = new Map<ChatWidget<ChatWidgetModel>, { readonly session: IQuickChatSession; readonly titleId: string; visible: boolean; }>();
 	private readonly embeddedOptions = new Map<string, IChatWidgetViewOptions>();
 	private readonly sessionsReady: Promise<void>;
 
@@ -103,11 +105,21 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		@ISessionProviderScopeService private readonly providerScopes: ISessionProviderScopeService,
 		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
 		@IViewsService viewsService: IViewsService,
+		@IWorkspaceContextService workspace: IWorkspaceContextService,
 	) {
 		super(container, options, commandService, layoutService, instantiationService, configuration, notifications, lifecycleService, contextKeyService, editorGroups, viewsService, editorService);
 		this.chatService = chatService;
 		this.sessionService = sessionService;
 		this.contextMenuService = contextMenuService;
+		const refreshAgentChoices = this._register(new RunOnceScheduler(() => {
+			for (const pane of this.panes.values()) void pane.model.refreshAgentChoices();
+		}, 100));
+		this._register(workspace.onDidChangeWorkspace(() => refreshAgentChoices.schedule()));
+		this._register(this.fileService.onDidChangeFiles(event => {
+			if (workspace.getWorkspace().folders.some(folder => event.affects(URI.joinPath(folder.uri, '.ash', 'agents')))) {
+				refreshAgentChoices.schedule();
+			}
+		}));
 		this._register(this.chatWindows.registerProvider(new SessionsChatWindowProvider(
 			this.panes, pane => pane.model.selectedSession, pane => this.getChatWindowContent(pane),
 			async resource => {
@@ -282,7 +294,11 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			const threadId = this.panes.get(id)?.threadId ?? this.restoredThreadIds.get(id);
 			return threadId ? [[id, threadId]] : [];
 		}));
-		this.storage.store('chat.viewState', JSON.stringify({ version: 2, drafts: this.sessionService.untitledSessions, opened: this.openedPaneIds, threads, active, sessionsSidebarWidth: this.sessionsSidebarWidth }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		const opened = this.openedPaneIds.filter(id => {
+			const pane = this.panes.get(id);
+			return !pane || !this.embeddedChats.has(pane);
+		});
+		this.storage.store('chat.viewState', JSON.stringify({ version: 2, drafts: this.sessionService.untitledSessions, opened, threads, active, sessionsSidebarWidth: this.sessionsSidebarWidth }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	override focusInput(): void {
@@ -367,11 +383,11 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		let disposed = false;
 		const draft = this.sessionService.createUntitledSession(undefined, undefined, undefined, false);
 		this.embeddedOptions.set(draft.untitledSessionId, {
-			showWelcome: false,
-			defaultTaskCommand: options.defaultTaskCommand,
+			get showWelcome() { return disposed ? undefined : options.showWelcome; },
 			get agentPicker() { return disposed ? undefined : options.agentPicker; },
+			defaultTaskCommand: options.defaultTaskCommand,
 			get workspacePickerDelegate() { return disposed ? undefined : options.workspacePickerDelegate; },
-			submitHandler: (query, contexts, signal) => disposed || !options.submitHandler ? Promise.resolve(false) : options.submitHandler(query, contexts, signal),
+			submitHandler: (query, contexts, signal, taskCommand) => disposed || !options.submitHandler ? Promise.resolve(false) : options.submitHandler(query, contexts, signal, taskCommand),
 		});
 		const id = untitledSessionPaneId(draft);
 		this.syncSessions(id);
@@ -380,14 +396,6 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		const resources = new DisposableStore();
 		const retired = resources.add(new Emitter<void>());
 		setDisposableOwner(resources, this);
-		const placeholder = h(parent.ownerDocument, 'div', { className: 'ash-sessions-detached-chat' });
-		placeholder.id = `${pane.element.id}-quick`;
-		resources.add(new Button(placeholder, {
-			...defaultButtonStyles,
-			presentation: 'quiet',
-			label: localize('chat.embedded.focus', 'Chat is open in another view'),
-			onClick: () => { pane.focusInput(); },
-		}));
 		const session: IQuickChatSession = {
 			[Symbol.dispose]: () => session.dispose(),
 			widget: pane,
@@ -411,15 +419,15 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				this.embeddedChats.delete(pane);
 				pane.input.render(pane.model.inputState);
 				this.paneHost.append(pane.element);
-				placeholder.remove();
 				retired.fire();
 				resources.dispose();
 				queueMicrotask(() => { if (!this.viewDisposed) this.syncSessions(); });
 			},
 		};
-		this.embeddedChats.set(pane, { session, placeholder, titleId, visible: true });
-		this.syncSessions();
+		this.embeddedChats.set(pane, { session, titleId, visible: true });
 		parent.append(pane.element);
+		this.syncSessions();
+		this.saveViewState();
 		return session;
 	}
 
@@ -432,7 +440,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		let model: ChatWidgetModel | undefined;
 		let pane: ChatWidget<ChatWidgetModel> | undefined;
 		try {
-			model = services.createInstance(ChatWidgetModel, this.chatService, { selection }, this.sessionService);
+			model = services.createInstance(ChatWidgetModel, this.chatService, { selection, discoverAgentChoices: true }, this.sessionService);
 			const conversation = model;
 			const log = services.getOptional(ILogService);
 			if (log) resources.add(logSessionHistoryBinding(log, model.onDidFinishHistoryBinding));
@@ -455,7 +463,8 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				this.editorService,
 				(resource: URI) => readMarkdownImageResource(this.fileService, resource),
 				undefined, {
-				...options, virtualizeHistoryFrom: options?.virtualizeHistoryFrom ?? chatHistoryVirtualizeFrom, configureModelInMenu: true, openTurnChanges,
+				...options, virtualizeHistoryFrom: options?.virtualizeHistoryFrom ?? chatHistoryVirtualizeFrom, configureModelInMenu: true, chatModelSlider: true, openTurnChanges,
+				get showWelcome() { return options?.showWelcome; },
 				get agentPicker() { return options?.agentPicker; },
 				changes: {
 					refreshConversation: () => conversation.refreshChanges(),
@@ -554,7 +563,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			entries: entries.map(entry => {
 				const embedded = this.embeddedChats.get(entry.pane);
 				if (embedded) {
-					return { ...entry, detached: { placeholder: embedded.placeholder, titleId: embedded.titleId, visible: embedded.visible } };
+					return { ...entry, embedded: { titleId: embedded.titleId, visible: embedded.visible } };
 				}
 				const popup = this.detachedPanes.get(entry.pane);
 				if (!popup) {
@@ -612,7 +621,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 	}
 
 	protected override ensureConversationForVisibleChat(): void {
-		if (!this.isBodyVisible() || this.panes.size > 0) return;
+		if (!this.isBodyVisible() || [...this.panes.values()].some(pane => !this.embeddedChats.has(pane))) return;
 		const session = this.sessionService.createUntitledSession();
 		if (this.sessionService.state === 'loading' && this.initialUntitledSessionId === undefined) {
 			this.initialUntitledSessionId = session.untitledSessionId;

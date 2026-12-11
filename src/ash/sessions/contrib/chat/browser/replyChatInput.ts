@@ -70,7 +70,6 @@ export class ReplyChatInputFactory {
 			replyOnly: true,
 			stageImages: !delegate.draft,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
-			configureModelInMenu: true,
 			chatModelSlider: true,
 			renderLeadingFooter: createDraftPicker && (footer => draftPicker = createDraftPicker(footer)),
 			attachMenuHost: { getProjectActions: () => draftPicker?.getAttachMenuProjectActions?.() },

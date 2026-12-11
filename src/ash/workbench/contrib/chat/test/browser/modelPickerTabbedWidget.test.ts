@@ -5,6 +5,42 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('model picker browser component', () => {
 	const browserTests = useBrowserTests();
 
+	test('the shared Chat slider gives Code searchable model choices and management', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?chatModelSlider&modelMenuConfiguration&locale=zh-CN&theme=hcDark');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		const trigger = page.locator('.ash-chat-input-model-action');
+		await trigger.press('ArrowDown');
+		const picker = page.getByRole('dialog', { name: '选择聊天模型' });
+		const summary = picker.locator('.ash-chat-slider-model-button');
+		const search = picker.getByRole('searchbox', { name: '搜索模型' });
+		const effort = picker.getByRole('slider', { name: '推理强度' });
+		await expect(summary).toBeFocused();
+		await expect(effort).toHaveAttribute('aria-valuetext', '低');
+		await summary.press('Enter');
+		await expect(search).toBeFocused();
+		await search.fill('no-match');
+		await expect(picker.getByRole('status')).toHaveText('没有匹配的模型');
+		await search.fill('anthropic claude-fixture');
+		await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
+		await search.press('ArrowDown');
+		const model = picker.getByRole('menuitemradio', { name: 'Claude Opus 5.5', exact: true });
+		await expect(model).toBeFocused();
+		await model.press('Enter');
+		await expect(summary).toHaveText('Claude Opus 5.5');
+		await expect(search).toBeHidden();
+		await effort.press('ArrowRight');
+		await expect(effort).toHaveAttribute('aria-valuetext', '高');
+		await effort.press('Escape');
+		await expect(trigger).toHaveAccessibleName('Claude Opus 5.5 高');
+		await expect(trigger).toBeFocused();
+		await trigger.press('Enter');
+		await summary.press('Enter');
+		await picker.getByRole('button', { name: '更多模型' }).press('Enter');
+		await expect(picker).toBeHidden();
+		await expect(page.getByLabel('Opened sources')).toHaveText(JSON.stringify([{ settings: 'models' }]));
+	});
+
 	test('the Code model menu identifies a hidden current model and lets the user switch', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?modelMenuConfiguration&modelSet=multiple&hideSelectedModel&locale=zh-CN');

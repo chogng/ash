@@ -64,7 +64,7 @@ import { DictationInput } from '../../speechToText/dictationInputController.js';
 import { notifyDictationSubmitted } from '../../speechToText/dictationSession.js';
 import { addDisposableListener, h, stopEvent } from '../../../../../../base/browser/dom.js';
 import { ActionViewItem, ButtonActionViewItem } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { Action, type IAction } from '../../../../../../base/common/actions.js';
+import { Action, Separator, type IAction } from '../../../../../../base/common/actions.js';
 import type { Icon } from '../../../../../../base/common/icon.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
@@ -112,7 +112,7 @@ import { ChatPlanReviewPart, type PlanReviewDraft } from '../chatContentParts/ch
 import { ChatFollowups } from './chatFollowups.js';
 import { renderChatMarkdownPlaintext } from '../chatMarkdownRichContent.js';
 import type { ChatQuestionAnswerDraft } from '../chatContentParts/chatQuestionAnswerEditor.js';
-import type { ChatInputDelegate, ChatInputState, IChatInputDraft } from './chatInput.js';
+import { hasChatAgentPicker, type ChatInputDelegate, type ChatInputState, type IChatInputDraft } from './chatInput.js';
 import { ChatInputEditors, type IChatInputEditor, type IChatInputEditorProvider } from './chatInputEditorRegistry.js';
 import { ChatInputPickerResponsiveLayout, type IChatInputPickerResponsiveLayoutItem } from './chatInputPickerResponsiveLayout.js';
 import {
@@ -143,7 +143,7 @@ import type { IMenu } from '../../../../../../platform/actions/common/actions.js
 import { SubmenuItemAction } from '../../../../../../platform/actions/common/actions.js';
 import { ChatSubmitAction, type IChatExecuteActionContext } from '../../actions/chatExecuteActions.js';
 import { ChatQueueMessageAction, ChatSteerWithMessageAction } from '../../actions/chatQueueActions.js';
-import { ChatConfiguration } from '../../../common/constants.js';
+import { ChatConfiguration, CONFIGURE_CUSTOM_AGENTS_COMMAND_ID } from '../../../common/constants.js';
 import { ChatRequestQueueKind, isTaskSlashCommand, ProductSlashCommands } from '../../../../../services/chat/common/chatService.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
@@ -166,6 +166,7 @@ interface ChatInputToolbarState {
 	readonly selectedPreset?: string;
 	readonly isAutomaticModel: boolean;
 	readonly selectedAgent?: ChatAgent;
+	readonly selectedTaskCommand?: ChatInputState['selectedTaskCommand'];
 	readonly agentName?: string;
 	readonly canSelectAgent: boolean;
 }
@@ -175,6 +176,15 @@ const approvalModeIcons: Record<ChatInputState['approvalMode'], Icon> = {
 	manual: Lxicon.hand,
 	bypassPermissions: Lxicon.unlimited,
 };
+
+function agentTaskModes(): readonly { command: NonNullable<ChatInputState['selectedTaskCommand']>; label: string; description: string; icon: Icon; }[] {
+	return [
+		{ command: 'plan', label: localize('chat.agentPicker.plan', 'Plan'), description: localize('chat.agentPicker.planDescription', 'Propose an implementation plan'), icon: Lxicon.plan },
+		{ command: 'debug', label: localize('chat.agentPicker.debug', 'Debug'), description: localize('chat.agentPicker.debugDescription', 'Find the root cause'), icon: Lxicon.bug },
+		{ command: 'swarm', label: localize('chat.agentPicker.swarm', 'Multitask'), description: localize('chat.agentPicker.swarmDescription', 'Coordinate work across multiple agents'), icon: Lxicon.swarm },
+		{ command: 'ask', label: localize('chat.agentPicker.ask', 'Ask'), description: localize('chat.agentPicker.askDescription', 'Answer questions without editing'), icon: Lxicon.question },
+	];
+}
 
 /** Picker composition is selected by the host; input state and operations keep one owner. */
 export interface ChatInputPartOptions {
@@ -463,7 +473,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.element.append(this.voiceOnboardingContainer);
 		const context = this._register(contextKeys.createScoped(this.element));
 		this.agentPickerHidden = ChatContextKeys.agentPickerHidden.bindTo(context);
-		this.agentPickerHidden.set(options.agentPicker === 'hidden');
 		ChatContextKeys.replyOnlyInput.bindTo(context).set(this.replyOnly);
 		ChatContextKeys.replySideChatInput.bindTo(context).set(this.replyOnly && options.replySideChat === true);
 		this.executeContext = context;
@@ -1472,7 +1481,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	openAgentPicker(): void {
-		if (this.isDisposed || !this.visible || this.state.aiDisabled || this.options.agentPicker === 'hidden' || this.toolbarState.inputKind === 'command') return;
+		if (this.isDisposed || !this.visible || this.agentPickerHidden.get()) return;
 		this.agentPickerActionItem?.focus();
 		this.agentPickerActionItem?.show();
 	}
@@ -1558,7 +1567,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 					{
 						changes: this.delegate.readWorkspaceChanges ? 'workspace' : this.delegate.openChanges ? 'conversation' : undefined,
 						canEditCode: this.executeContext.getValue(ChatContextKeys.messageActionSurface.key) !== 'chat',
-						agentPicker: this.options.agentPicker,
+						agentPicker: this.agentPickerHidden.get() ? 'hidden' : 'visible',
 					}),
 			taskCommands.length > 0 && localize('chat.input.taskSlashCommandsHelp', 'Type / to find available task commands ({0}).', taskCommands.join(', ')),
 			taskCommands.includes('/plan') && localize('chat.input.planCommandHelp', 'Use /plan to investigate and propose a plan. Send a separate request to implement it.'),
@@ -1908,10 +1917,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			selectedPreset: this.state.selectedPreset,
 			isAutomaticModel: this.state.isAutomaticModel,
 			selectedAgent: this.state.selectedAgent,
+			selectedTaskCommand: this.state.selectedTaskCommand,
 			agentName: this.state.agentName,
 			canSelectAgent: this.state.canSelectAgent,
 		};
-		const agentPickerHidden = this.options.agentPicker === 'hidden';
+		const agentPickerHidden = state.inputKind === 'command' || !hasChatAgentPicker(this.state, this.options.agentPicker);
 		if (
 			agentPickerHidden === this.agentPickerHidden.get() &&
 			state.voiceAvailable === this.toolbarState.voiceAvailable &&
@@ -1932,6 +1942,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			state.isAutomaticModel === this.toolbarState.isAutomaticModel &&
 			state.selectedAgent?.name === this.toolbarState.selectedAgent?.name &&
 			state.selectedAgent?.sourceId === this.toolbarState.selectedAgent?.sourceId &&
+			state.selectedTaskCommand === this.toolbarState.selectedTaskCommand &&
 			state.agentName === this.toolbarState.agentName &&
 			state.canSelectAgent === this.toolbarState.canSelectAgent
 		) return;
@@ -1968,33 +1979,48 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	private renderToolbarActions(): void {
+		const hasWorkspaceAgentCatalog = this.state.agentChoices !== undefined;
+		const defaultAgentLabel = hasWorkspaceAgentCatalog ? localize('chat.agentPicker.agent', 'Agent') : localize('chat.agentPicker.default', 'Default Agent');
+		const taskModes = hasWorkspaceAgentCatalog ? agentTaskModes() : [];
+		const selectedTask = taskModes.find(mode => mode.command === this.state.selectedTaskCommand);
 		const agentName = this.state.selectedAgent?.name ?? this.state.agentName;
-		const agentLabel = agentName ?? localize('chat.agentPicker.select', 'Select Agent');
-		const agentAction = this.options.agentPicker === 'hidden' || (!this.state.canSelectAgent && !agentName) || this.toolbarState.inputKind === 'command'
+		const selectAgentLabel = localize('chat.agentPicker.select', 'Select Agent');
+		const agentLabel = selectedTask?.label ?? agentName ?? (hasWorkspaceAgentCatalog ? defaultAgentLabel : selectAgentLabel);
+		const agentAction = this.agentPickerHidden.get()
 			? undefined
 			: new SelectorAction(
 				'ash.chat.input.agent',
 				agentLabel,
-				agentName ? localize('chat.agentPicker.selected', 'Agent: {0}', agentName) : agentLabel,
-				Lxicon.unlimited,
+				selectedTask || agentName ? localize('chat.agentPicker.selected', 'Agent: {0}', agentLabel) : selectAgentLabel,
+				selectedTask?.icon ?? Lxicon.unlimited,
 				'mode',
 				async () => {
 					let agents: readonly ChatAgent[] = [];
 					if (this.state.canSelectAgent) {
 						try {
-							agents = await this.delegate.listAgents();
+							agents = this.state.agentChoices ?? await this.delegate.listAgents();
 						} catch {
 							// The default Agent remains available if custom Agents cannot be listed.
 						}
 					}
 					const agentOptions: IAction[] = [];
 					if (this.state.canSelectAgent) {
-						const label = localize('chat.agentPicker.default', 'Default Agent');
-						agentOptions.push(new ChatInputAction('ash.chat.input.agent.default', label, label, Lxicon.unlimited, true, 'mode', () => this.delegate.selectAgent(undefined), !this.state.selectedAgent));
+						agentOptions.push(new ChatInputAction('ash.chat.input.agent.default', defaultAgentLabel, defaultAgentLabel, Lxicon.unlimited, true, 'mode', () => {
+							this.delegate.selectAgent(undefined);
+							if (hasWorkspaceAgentCatalog) this.focus();
+						}, !this.state.selectedAgent && !this.state.selectedTaskCommand));
+						agentOptions.push(...taskModes.map(mode => new ChatInputAction(
+							`ash.chat.input.agent.${mode.command}`, mode.label, mode.description, mode.icon, true, 'mode',
+							() => {
+								this.delegate.selectAgent(undefined, mode.command);
+								this.focus();
+							},
+							this.state.selectedTaskCommand === mode.command,
+						)));
 					} else if (agentName) {
 						agentOptions.push(new ChatInputAction('ash.chat.input.agent.current', agentName, agentName, Lxicon.unlimited, false, 'mode', () => { }, true));
 					}
-					agentOptions.push(...agents.map(agent => new ChatInputAction(
+					const customAgentOptions = agents.map(agent => new ChatInputAction(
 						`ash.chat.input.agent.${agent.sourceId}.${agent.name}`,
 						agent.name,
 						agent.description,
@@ -2003,8 +2029,15 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 						'mode',
 						() => this.delegate.selectAgent(agent),
 						this.state.selectedAgent?.name === agent.name && this.state.selectedAgent.sourceId === agent.sourceId,
-					)));
-					return agentOptions;
+					));
+					if (!hasWorkspaceAgentCatalog) return [...agentOptions, ...customAgentOptions];
+					return Separator.join(agentOptions, customAgentOptions, [{
+						id: CONFIGURE_CUSTOM_AGENTS_COMMAND_ID,
+						label: localize('chat.agentPicker.configure', 'Configure Custom Agents…'),
+						tooltip: '',
+						enabled: true,
+						run: () => this.runSecondaryAction(() => this.delegate.executeCommand({ commandId: CONFIGURE_CUSTOM_AGENTS_COMMAND_ID, argumentsText: '' }, this.inputLifecycle.signal)),
+					}]);
 				},
 			);
 		const micAction = this.dictationSession.action;

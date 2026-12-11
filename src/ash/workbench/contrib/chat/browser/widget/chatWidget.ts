@@ -9,7 +9,8 @@ import { ServiceCollection } from '../../../../../platform/instantiation/common/
 import type { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
-import { applyDefaultTaskCommand, type ChatSubmissionOptions, type ChatRequestQueueKind, type QueuedMessage } from '../../../../services/chat/common/chatService.js';
+import { applyDefaultTaskCommand, type ChatSubmissionOptions, type ChatRequestQueueKind, type QueuedMessage, type TaskSlashCommandName } from '../../../../services/chat/common/chatService.js';
+import { isCodeWorkflowSlashCommand } from '../../common/slashCommands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { applyAgentHostCompletionAction } from '../agentHostCompletionAction.js';
 import { OPEN_SESSION_LINK_SCHEME } from '../../../../../platform/agentHost/common/openSessionLink.js';
@@ -30,7 +31,7 @@ import type { IContextMenuService } from '../../../../../platform/contextview/br
 import type { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { ITerminalProcessService, type IBackgroundShellSource } from '../../../../../platform/terminal/common/terminal.js';
 import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelRef, SessionId, ThreadGoal, ThreadId } from '../../../../services/chat/common/chatService.js';
-import type { ChatInputDelegate } from './input/chatInput.js';
+import { hasChatAgentPicker, type ChatInputDelegate } from './input/chatInput.js';
 import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { ChatInputPart, type IChatInputPart, type IChatDraftStorage } from './input/chatInputPart.js';
 import type { ChatStreamingResponseUpdate, ChatTurnErrorAction } from '../../common/model/chatViewModel.js';
@@ -126,7 +127,7 @@ export interface IChatWidgetModel extends IDisposable {
 	selectReasoningEffort?(effort: ModelReasoningEffort | undefined): Promise<void>;
 	selectAutomaticModel?(): Promise<void>;
 	listAgents?(): Promise<readonly ChatAgent[]>;
-	selectAgent?(agent: ChatAgent | undefined): void;
+	selectAgent?(agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void;
 	selectApprovalMode?(mode: ApprovalMode): void;
 	resolveInteraction?(response: AgentInteractionDecision, expectedRequestId?: string): Promise<void>;
 	retryFailedTurn?(turnId: string): Promise<void>;
@@ -134,6 +135,7 @@ export interface IChatWidgetModel extends IDisposable {
 
 /** Owns the content and interaction state for one local or durable Chat tab. */
 export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> extends Disposable implements IChatWidget {
+	private readonly agentPickerHidden: IContextKey<boolean> | undefined;
 	readonly element: HTMLElement;
 	protected readonly scopedContextKeys: IScopedContextKeyService;
 	private readonly scopedInstantiation: IInstantiationService;
@@ -213,6 +215,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		container.append(this.element);
 		const context = this.scopedContextKeys = this._register(contextKeys.createScoped(this.element));
 		ChatContextKeys.inChatSession.bindTo(context).set(true);
+		if (!createInputPart) this.agentPickerHidden = ChatContextKeys.agentPickerHidden.bindTo(context);
 		ChatContextKeys.messageActionSurface.bindTo(context).set(viewOptions?.messageActionSurface);
 		const activeRequest = ChatContextKeys.hasActiveRequest.bindTo(context);
 		activeRequest.set(model.inputState.canInterrupt);
@@ -437,7 +440,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			selectReasoningEffort: effort => model.selectReasoningEffort?.(effort) ?? Promise.resolve(),
 			selectAutomaticModel: model.selectAutomaticModel?.bind(model),
 			listAgents: () => model.listAgents?.() ?? Promise.resolve([]),
-			selectAgent: agent => model.selectAgent?.(agent),
+			selectAgent: (agent, taskCommand) => model.selectAgent?.(agent, taskCommand),
 			selectApprovalMode: model.selectApprovalMode && (async mode => {
 				const generation = this.model.composerGeneration;
 				const identity = this.model.threadId ?? this.model.untitledSessionId;
@@ -457,6 +460,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 				get agentPicker() { return viewOptions?.agentPicker ?? 'visible'; },
 				modelPickerPosition: 'leading',
 				configureModelInMenu: viewOptions?.configureModelInMenu,
+				chatModelSlider: viewOptions?.chatModelSlider,
 				get workspacePickerDelegate() { return viewOptions?.workspacePickerDelegate; },
 			}));
 		ChatContextKeys.replyOnlyInput.bindTo(context).set(this.input.replyOnly === true);
@@ -521,7 +525,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	get defaultTaskCommand(): IChatWidgetViewOptions['defaultTaskCommand'] {
-		return this.viewOptions?.defaultTaskCommand;
+		return this.model.inputState.selectedTaskCommand ?? this.viewOptions?.defaultTaskCommand;
 	}
 
 	get untitledSessionId(): string | undefined {
@@ -598,7 +602,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		if (!visible && voiceClient?.isActive) void this.runVoice(() => voiceClient.disconnect());
 		this.syncRecapPresence(visible);
 		this.input.setVisible(visible && !this.readOnlyBanner.visible);
-		if (visible) this.listWidget.setVisible(true);
+		if (visible) {
+			this.listWidget.setVisible(true);
+			if (!wasVisible) this.updateConversationState();
+		}
 	}
 
 	public getViewState(): IChatWidgetViewState {
@@ -643,8 +650,9 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		return this.input.captureDraft();
 	}
 
-	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void {
+	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>, taskCommand?: TaskSlashCommandName): void {
 		this.input.restoreDraft(draft);
+		if (taskCommand) this.model.selectAgent?.(undefined, taskCommand);
 	}
 
 	appendToDraft(text: string): void {
@@ -693,7 +701,8 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		const model = this.model;
 		const generation = model.composerGeneration;
 		if (this.isDisposed || submissionSignal?.aborted) throw canceled();
-		if (this.viewOptions?.submitHandler && await this.viewOptions.submitHandler(text, contexts, submissionSignal)) {
+		const taskCommand = this.defaultTaskCommand;
+		if (this.viewOptions?.submitHandler && await this.viewOptions.submitHandler(text, contexts, submissionSignal, taskCommand)) {
 			return;
 		}
 		if (this.isDisposed || submissionSignal?.aborted || generation !== model.composerGeneration) { throw canceled(); }
@@ -705,7 +714,8 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			if (this.isDisposed || submissionSignal?.aborted || generation !== model.composerGeneration) throw canceled();
 			if (appSource) this.appContextId(appSource);
 			const options = appSource ? { source: { sessionId: appSource.sessionId, threadId: appSource.threadId }, signal: submissionSignal } : submissionSignal ? { signal: submissionSignal } : undefined;
-			const input = applyDefaultTaskCommand(text, this.defaultTaskCommand, resolvedContexts);
+			const explicitWorkflow = model.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
+			const input = applyDefaultTaskCommand(text, explicitWorkflow ? undefined : taskCommand, resolvedContexts);
 			await model.send(input.text, skills, input.contexts, queue ? { ...options, queue } : options);
 		} catch (error) {
 			if (!this.isDisposed && !submissionSignal?.aborted && generation === model.composerGeneration && model.items.length === 0) {
@@ -814,6 +824,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		}
 		this.listWidget.render(items, working);
 		const inputState = this.model.inputState;
+		this.agentPickerHidden?.set(!hasChatAgentPicker(inputState, this.viewOptions?.agentPicker ?? 'visible'));
 		this.input.render({
 			...inputState,
 			changesScope: this.viewOptions?.changes?.readWorkspace && this.model.untitledSessionId ? 'workspace' : inputState.changesScope,

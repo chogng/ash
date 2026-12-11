@@ -4,8 +4,7 @@
 	height: 100%;
 	min-width: 0;
 	min-height: 0;
-	overflow: auto;
-	justify-content: center;
+	overflow: hidden;
 	color: var(--ash-foreground);
 	background: var(--ash-editor-background);
 }
@@ -14,44 +13,9 @@
 	display: none;
 }
 
-.ash-agent-sessions-welcome-content {
-	display: flex;
-	flex-direction: column;
-	width: min(720px, 100%);
-	min-width: 0;
-	min-height: 0;
-	padding: var(--ash-spacing-size240);
-	box-sizing: border-box;
-}
-
-.ash-agent-sessions-welcome-content > h1 {
-	font-size: var(--ash-fontSize-heading2);
-	font-weight: var(--ash-fontWeight-semiBold);
-}
-
 .ash-agent-sessions-welcome-chat {
 	display: flex;
 	flex: 1;
 	min-width: 0;
-	min-height: 240px;
-}
-
-/* Keep the draft composer with the heading. A conversation still needs the full chat area. */
-.ash-agent-sessions-welcome-content:has(
-	> .ash-agent-sessions-welcome-chat > .ash-chat.empty
-) {
-	justify-content: safe center;
-
-	> h1 {
-		text-align: center;
-	}
-
-	> .ash-agent-sessions-welcome-chat {
-		flex: 0 0 auto;
-		min-height: 0;
-	}
-}
-
-.ash-agent-sessions-welcome-chat > .ash-chat.empty {
-	height: auto;
+	min-height: 0;
 }

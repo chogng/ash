@@ -1,5 +1,5 @@
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
-import type { ChatRequestQueueKind, ChatContextUsage } from '../../../../../services/chat/common/chatService.js';
+import type { ChatRequestQueueKind, ChatContextUsage, TaskSlashCommandName } from '../../../../../services/chat/common/chatService.js';
 import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TurnInteraction } from '../../../../../services/chat/common/chatService.js';
 import type { TurnChangeSetSummary } from '../../../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
@@ -77,7 +77,10 @@ export interface ChatInputState {
 	readonly selectedReasoningEffort?: ModelReasoningEffort;
 	readonly selectedPreset?: string;
 	readonly isAutomaticModel: boolean;
+	/** Workspace roles offered by the IDE chooser. The default role is always available on a new chat. */
+	readonly agentChoices?: readonly ChatAgent[];
 	readonly selectedAgent?: ChatAgent;
+	readonly selectedTaskCommand?: TaskSlashCommandName;
 	readonly agentName?: string;
 	readonly canSelectAgent: boolean;
 	readonly interaction?: TurnInteraction;
@@ -85,6 +88,14 @@ export interface ChatInputState {
 	readonly pendingUserInputRequestId?: string;
 	readonly toolInvocation?: IChatToolInvocation;
 	readonly toolInvocations?: readonly IChatToolInvocation[];
+}
+
+export function hasChatAgentPicker(state: ChatInputState, policy: 'visible' | 'hidden'): boolean {
+	if (policy === 'hidden' || state.aiDisabled) return false;
+	if (state.agentChoices !== undefined) {
+		return state.canSelectAgent;
+	}
+	return state.canSelectAgent || !!(state.selectedAgent?.name ?? state.agentName);
 }
 
 /** Operations that the input area may request from its owning Chat pane. */
@@ -117,7 +128,7 @@ export interface ChatInputDelegate {
 	selectReasoningEffort(effort: ModelReasoningEffort | undefined): Promise<void>;
 	selectAutomaticModel?(): Promise<void>;
 	listAgents(): Promise<readonly ChatAgent[]>;
-	selectAgent(agent: ChatAgent | undefined): void;
+	selectAgent(agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void;
 	selectApprovalMode?(mode: ApprovalMode): Promise<void>;
 	openModelSettings(category?: 'models' | 'dictation'): Promise<void>;
 	resolveInteraction(response: AgentInteractionDecision, expectedRequestId?: string): Promise<void>;

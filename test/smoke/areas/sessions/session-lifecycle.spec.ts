@@ -1,3 +1,4 @@
+import { expandChatModelList } from './chatModelPicker.js';
 import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -229,10 +230,11 @@ for (const locale of ['en', 'zh-CN']) {
 			await editor.waitForTypeInEditor('Return the isolated lifecycle answer without using tools.');
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: copy.picker, exact: true });
+			await expandChatModelList(picker);
 			const automatic = picker.getByRole('switch', { name: copy.auto, exact: true });
 			if (await automatic.isChecked()) await automatic.press('Space');
 			await expect(automatic).not.toBeChecked();
-			const search = picker.getByRole('combobox');
+			const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
 			await search.fill(model.model);
 			await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
 			await search.press('Enter');

@@ -7,7 +7,7 @@ import { isWeb } from '../../../../base/common/platform.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
-import type { ChatAgent, StartTurnOptions, Thread } from '../../../services/chat/common/chatService.js';
+import type { ChatAgent, StartTurnOptions, TaskSlashCommandName, Thread } from '../../../services/chat/common/chatService.js';
 import type { ISessionCreateOptions, ISessionsProvider } from './sessionsProvider.js';
 import type { AgentBot } from './agentBot.js';
 
@@ -47,7 +47,7 @@ export interface ISessionsManagementService {
 	readCatalog(sessionId: SessionId): Promise<ISession | undefined>;
 	/** Hydrates the requested catalog directories, or all if omitted, without navigating. */
 	whenDirectoriesReady(signal?: AbortSignal, sessionIds?: readonly SessionId[]): Promise<void>;
-	listAgents(): Promise<readonly ChatAgent[]>;
+	listAgents(providerId?: string): Promise<readonly ChatAgent[]>;
 	listAgentBots?(target: { readonly projectId?: string; readonly sessionId?: string; readonly providerId?: string; }): Promise<readonly AgentBot[]>;
 	registerThreadRequestHandler(handler: IThreadRequestHandler): IDisposable;
 	getThreadRequestHandler?(thread: Thread): IThreadRequestHandler | undefined;
@@ -67,7 +67,7 @@ export interface ISessionsManagementService {
 	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined): void;
 	setUntitledSessionDefaultModel(untitledSessionId: string, model: ModelRef | undefined, defaults: NonNullable<IUntitledChatSession['modelDefaults']>, unavailableModel?: ModelRef): void;
 	setUntitledSessionReasoningEffort(untitledSessionId: string, effort: NonNullable<IUntitledChatSession['reasoningEffortSelection']> | null): void;
-	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined): void;
+	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void;
 	/** Resolves the draft's previous selection for an environment against its current provider. */
 	resolveUntitledSessionWorkspace(untitledSessionId: string, provider: ISessionsProvider, environmentId?: string): Promise<UntitledSessionWorkspace | undefined>;
 	setUntitledSessionWorkspace(untitledSessionId: string, workspace: SessionWorkspaceSelection | undefined, options?: { readonly devContainer?: boolean; readonly branchName?: string; readonly providerId?: string; readonly environment?: SessionEnvironmentSelection; readonly clearEnvironment?: boolean; readonly projectId?: string; }): void;

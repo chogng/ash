@@ -8,12 +8,16 @@ import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../../
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
+import { StorageScope, type IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import type { EditorOpenOptions, IEditorService } from '../../../../services/editor/common/editorService.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
+import { AgentSessionsWelcomeInput } from '../../../welcomeAgentSessions/browser/agentSessionsWelcomeInput.js';
 import { isGettingStartedInput } from '../../browser/gettingStartedInput.js';
 import { StartupEditorConfigurationKey, StartupPageRunnerContribution } from '../../browser/startupPage.js';
 import '../../browser/gettingStarted.contribution.js';
+
+const emptyStorage = { get: () => undefined } as unknown as IStorageService;
 
 test('Startup editor setting opens Welcome only when the selected workspace permits it', async () => {
 	using configuration = new InMemoryConfigurationService();
@@ -43,7 +47,7 @@ test('Startup editor setting opens Welcome only when the selected workspace perm
 		focusActiveEditor() { },
 	} satisfies IEditorService;
 	using workspace = new TestWorkspaceService({ id: 'empty', folders: [] });
-	using runner = new StartupPageRunnerContribution(configuration, editor, workspace);
+	using runner = new StartupPageRunnerContribution(configuration, editor, workspace, emptyStorage);
 	await runner.onWorkspaceRestored();
 	assert.equal(opened.length, 1);
 	assert.equal(isGettingStartedInput(opened[0]!), true);
@@ -92,8 +96,38 @@ test('Welcome waits for restored editors and accepts only implemented startup mo
 		focusActiveEditor() { },
 	} satisfies IEditorService;
 	using workspace = new TestWorkspaceService({ id: 'folder', folders: [{ id: 'folder', uri: URI.file('/folder'), name: 'folder', index: 0 }] });
-	using runner = new StartupPageRunnerContribution(configuration, editor, workspace);
+	using runner = new StartupPageRunnerContribution(configuration, editor, workspace, emptyStorage);
 	await runner.onWorkspaceRestored();
 	assert.equal(opened.length, 1);
 	assert.equal(isGettingStartedInput(opened[0]!), false);
+});
+
+test('A workspace draft handoff opens Agent Welcome once even when the normal startup page is disabled', async () => {
+	using configuration = new InMemoryConfigurationService();
+	await configuration.updateValue(StartupEditorConfigurationKey, 'none');
+	const folder = URI.file('/target');
+	using workspace = new TestWorkspaceService({ id: 'folder', folders: [{ id: 'folder', uri: folder, name: 'target', index: 0 }] });
+	const opened: IResourceEditorInput[] = [{ resource: URI.file('/restored.txt') }];
+	const editor: IEditorService = {
+		...emptyEditorServiceState,
+		onDidActiveEditorChange: Event.None,
+		onDidVisibleEditorsChange: Event.None,
+		get activeEditor() { return opened.at(-1); },
+		get visibleEditors() { return opened; },
+		async openEditor(input, options) {
+			assert.equal(options?.onlyWhenEmpty, undefined);
+			opened.push(input);
+		},
+		focusActiveEditor() { },
+	};
+	const storage = {
+		get(key: string, scope: StorageScope) {
+			assert.equal(scope, StorageScope.APPLICATION);
+			return key === `chat.welcomeViewPrefill:${folder.toString()}` ? 'pending handoff' : undefined;
+		},
+	} as unknown as IStorageService;
+	using runner = new StartupPageRunnerContribution(configuration, editor, workspace, storage);
+	await runner.onWorkspaceRestored();
+	assert.equal(opened.length, 2);
+	assert.ok(opened.at(-1) instanceof AgentSessionsWelcomeInput);
 });

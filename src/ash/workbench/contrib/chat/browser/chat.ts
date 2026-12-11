@@ -1,7 +1,7 @@
 import type { ChatResponseFileChangesPresentation } from './chatResponseFileChangesService.js';
 import type { ChatInputPartOptions, IChatInputPart } from './widget/input/chatInputPart.js';
 import type { ChatInputDelegate } from './widget/input/chatInput.js';
-import type { ChatRequestQueueKind, QueuedMessage } from '../../../services/chat/common/chatService.js';
+import type { ChatRequestQueueKind, QueuedMessage, TaskSlashCommandName } from '../../../services/chat/common/chatService.js';
 import type { IView } from '../../../common/views.js';
 import type { AgentSessionsViewerOrientation } from './agentSessions/agentSessions.js';
 import type { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
@@ -180,6 +180,7 @@ export interface IChatWidgetViewOptions {
 	/** Use the default title for undefined, or hide the welcome for null. */
 	readonly welcomeTitle?: import('../../../../base/common/observable.js').IObservable<string | null | undefined>;
 	readonly configureModelInMenu?: boolean;
+	readonly chatModelSlider?: boolean;
 	readonly showPromptTimeline?: boolean;
 	/** Minimum number of loaded rows for virtualization. Undefined keeps the full transcript mounted. */
 	readonly virtualizeHistoryFrom?: import('../../../../base/common/observable.js').IObservable<number | undefined>;
@@ -201,8 +202,8 @@ export interface IChatWidgetViewOptions {
 	readonly agentPicker?: ChatInputPartOptions['agentPicker'];
 	readonly workspacePickerDelegate?: IWorkspacePickerDelegate;
 	/** Embedded chat can set a default slash command for plain input. */
-	readonly defaultTaskCommand?: 'ask';
-	readonly submitHandler?: (query: string, attachedContext: readonly ChatContextAttachment[], signal?: AbortSignal) => Promise<boolean>;
+	readonly defaultTaskCommand?: TaskSlashCommandName;
+	readonly submitHandler?: (query: string, attachedContext: readonly ChatContextAttachment[], signal?: AbortSignal, taskCommand?: TaskSlashCommandName) => Promise<boolean>;
 }
 
 export interface ChatMessagePresentation {
@@ -338,7 +339,7 @@ export interface IChatViewPane extends IView {
 	createNewChatEditorInput(source?: ChatEditorInput): ChatEditorInput;
 	/** Borrowed root used only to measure the host's content frame. */
 	readonly element: HTMLElement;
-	/** Borrows an independent retained composer; releasing the mount preserves its model and draft. */
+	/** Borrows a retained composer outside the sidebar tabs. Releasing it preserves its model and draft. */
 	createEmbeddedChat(parent: HTMLElement, titleId: string, options?: IChatWidgetViewOptions): IQuickChatSession;
 	getOptimalWidth(): number;
 	getSessionsViewerOrientation(): AgentSessionsViewerOrientation;
