@@ -1,0 +1,16 @@
+tools:
+  shell-session:
+    input_schema: shell_session
+    description: |-
+      Starts or controls one long-running command session.
+
+      - start creates the command once and may return while it is still running.
+      - timeout_ms bounds command lifetime (default 30 seconds, maximum 12 hours); choose it
+        explicitly for a long build or monitor. wait_ms only bounds this call's observation.
+      - read uses independent stdout/stderr cursors and never terminates on wait expiry.
+      - wait observes completion, suppressing intermediate output and model polling. wait_ms defaults
+        to 12 hours for wait; expiry only ends the wait. Use read when progress is needed.
+      - For CI, start an authorized monitoring command once, then wait on that same session.
+      - write sends input to the same process; close_input sends EOF.
+      - interrupt requests a foreground interrupt; terminate kills the process tree.
+      - A session belongs to the current Session, Thread, and Environment.

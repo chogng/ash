@@ -1,0 +1,10 @@
+tool_set: agent.control
+tools:
+  advisor:
+    input_schema: advisor
+    description: >-
+      Consult the configured advisor for strategic guidance on complex task planning, consequential decisions,
+      changes of approach, recurring unexplained failures, or unresolved completion risks. Ask a concrete question.
+      Ash supplies conversation evidence. The advisor only advises; verify its claims and continue the task
+      yourself. Consult when guidance can improve the outcome; each consultation has a separate model cost and a
+      per-Turn limit.

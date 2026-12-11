@@ -1,0 +1,9 @@
+tool_set: agent.control
+tools:
+  sleep:
+    input_schema: sleep
+    description: >-
+      Delay this execution for duration_ms, up to 12 hours, without model polling. Turn cancellation ends the wait.
+      For a running command use shell-session action wait; for child Agents use wait_agent. Those tools return when
+      their condition is met. This delay does not survive process restart; future scheduled runs belong to
+      automation.

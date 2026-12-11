@@ -23,6 +23,7 @@ use ash_mcp_extension::McpOAuthStartRequest;
 use ash_mcp_extension::McpOAuthTarget;
 use ash_mcp_extension::McpServerRuntimeIntent;
 use ash_secrets::SecretValue;
+use core_api::AgentRuntime;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -186,7 +187,6 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         params: &Value,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<Value, RpcError> {
-        use core_api::AgentRuntime;
         let params: ash_app_server_protocol::protocol::mcp::ToolAppCallParams = decode(params)?;
         if params.operation_id.is_empty()
             || params.operation_id.len() > 256
@@ -764,7 +764,7 @@ impl super::AppServer {
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
         if self
-            .threads
+            .agent_runtime()
             .read_session_catalog(session)
             .map_err(super::core_error)?
             .is_none()

@@ -91,3 +91,16 @@ pub type DiffRequestHandler =
     ) -> Result<serde_json::Value, ash_app_server_protocol::protocol::error::AppServerError>;
 
 mod session_environment;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}
+
+#[deny(dead_code)]
+mod computer_use_tool_descriptions {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/computer_use_tool_descriptions.rs"
+    ));
+}

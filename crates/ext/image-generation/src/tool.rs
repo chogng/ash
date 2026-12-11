@@ -126,7 +126,7 @@ impl ToolExecutor for ImageTool {
     }
 
     fn definition(&self) -> ToolDefinition {
-        ToolDefinition::function(ToolName::new("imagegen").unwrap(),"Generate an image from a prompt, or edit up to five attached or previously generated images in this Thread. reference_images accepts attachment IDs from the input image catalog or saved_path values returned by this tool; use an empty array for a new image.",ToolInputSchema::parse(json!({"type":"object","properties":{"prompt":{"type":"string","maxLength":32000},"reference_images":{"type":"array","maxItems":5,"items":{"type":"string"}}},"required":["prompt","reference_images"],"additionalProperties":false})).unwrap(),ToolOutputSchema::Unspecified,ToolSchemaMode::Strict,ToolLoading::Eager).expect("valid image tool definition")
+        image_tool_definition()
     }
     fn concurrency(&self) -> ToolConcurrency {
         ToolConcurrency::ParallelSafe
@@ -143,4 +143,9 @@ impl ToolExecutor for ImageTool {
             }
         })
     }
+}
+
+/// Returns the native image tool definition without opening a provider.
+pub fn image_tool_definition() -> ToolDefinition {
+    ToolDefinition::function(ToolName::new("imagegen").unwrap(),crate::tool_descriptions::IMAGEGEN,ToolInputSchema::parse(json!({"type":"object","properties":{"prompt":{"type":"string","maxLength":32000},"reference_images":{"type":"array","maxItems":5,"items":{"type":"string"}}},"required":["prompt","reference_images"],"additionalProperties":false})).unwrap(),ToolOutputSchema::Unspecified,ToolSchemaMode::Strict,ToolLoading::Eager).expect("valid image tool definition")
 }

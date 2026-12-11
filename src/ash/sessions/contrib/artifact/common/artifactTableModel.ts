@@ -24,6 +24,12 @@ export class ArtifactTableModel {
 	public get rows(): readonly (readonly string[])[] { return this.cells; }
 	public get columnCount(): number { return this.cells[0].length; }
 
+	public replaceRows(rows: readonly (readonly string[])[]): void {
+		this.cells.length = 0;
+		for (const row of rows) this.cells.push([...row]);
+		this.changed();
+	}
+
 	public rename(title: string): void {
 		this.titleValue.set(title, undefined);
 		this.changed();
@@ -37,12 +43,7 @@ export class ArtifactTableModel {
 
 	/** Applies a rectangular clipboard block as one model change and save request. */
 	public setCells(row: number, column: number, values: readonly (readonly string[])[]): void {
-		const width = Math.max(this.columnCount, column + values.reduce((width, line) => Math.max(width, line.length), 0));
-		while (this.cells.length < row + values.length) this.cells.push(Array<string>(this.columnCount).fill(''));
-		for (const line of this.cells) while (line.length < width) line.push('');
-		for (const [offset, line] of values.entries()) {
-			for (const [cell, value] of line.entries()) this.cells[row + offset][column + cell] = value;
-		}
+		setArtifactTableCells(this.cells, row, column, values);
 		this.changed();
 	}
 
@@ -71,5 +72,14 @@ export class ArtifactTableModel {
 	public addColumn(): void {
 		for (const row of this.cells) { row.push(''); }
 		this.changed();
+	}
+}
+
+export function setArtifactTableCells(cells: string[][], row: number, column: number, values: readonly (readonly string[])[]): void {
+	const width = Math.max(cells[0].length, column + values.reduce((width, line) => Math.max(width, line.length), 0));
+	while (cells.length < row + values.length) cells.push(Array<string>(cells[0].length).fill(''));
+	for (const line of cells) while (line.length < width) line.push('');
+	for (const [offset, line] of values.entries()) {
+		for (const [cell, value] of line.entries()) cells[row + offset][column + cell] = value;
 	}
 }

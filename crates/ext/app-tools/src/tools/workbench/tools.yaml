@@ -1,0 +1,7 @@
+tool_set: app.workbench
+tools:
+  open_in_ash:
+    input_schema: open_target
+    description: >-
+      Show a file, browser, terminal or diff in the calling Ash window. Files must be absolute paths. This only
+      opens the interface; inspect or edit through the appropriate tools.

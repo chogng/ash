@@ -208,7 +208,7 @@ fn definition(name: &str, description: &str, parameters: Value) -> ToolDefinitio
 fn get_definition() -> ToolDefinition {
     definition(
         GET_GOAL_TOOL_NAME,
-        "Returns the current Thread Goal, its lifecycle status, and remaining token budget. Use only when the user explicitly asked to work toward a Goal or when continuing an existing Goal.",
+        crate::tool_descriptions::GET_GOAL,
         json!({
             "type": "object",
             "properties": {},
@@ -221,7 +221,7 @@ fn get_definition() -> ToolDefinition {
 fn create_definition() -> ToolDefinition {
     definition(
         CREATE_GOAL_TOOL_NAME,
-        "Creates one durable Goal for the current Thread. Use only when the user explicitly requests a persistent multi-turn objective. Do not create a duplicate while an unfinished Goal exists.",
+        crate::tool_descriptions::CREATE_GOAL,
         json!({
             "type": "object",
             "properties": {
@@ -245,7 +245,7 @@ fn create_definition() -> ToolDefinition {
 fn update_definition() -> ToolDefinition {
     definition(
         UPDATE_GOAL_TOOL_NAME,
-        "Marks the current Goal complete or blocked. Only use complete when the objective is fully achieved, or blocked when progress cannot continue without outside action.",
+        crate::tool_descriptions::UPDATE_GOAL,
         json!({
             "type": "object",
             "properties": {

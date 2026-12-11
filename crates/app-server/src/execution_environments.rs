@@ -311,6 +311,21 @@ fn validate_path(path: &str) -> Result<(), CoreError> {
         .map_err(|_| CoreError::Policy("execution path must be relative to its environment".into()))
 }
 
+pub(crate) fn environment_definition(environments: Vec<&str>) -> ToolDefinition {
+    ToolDefinition {
+        name: ToolName::new("environment").expect("static tool name"),
+        description: crate::tool_descriptions::ENVIRONMENT.into(),
+        parameters: json!({"type":"object","additionalProperties":false,"properties":{
+                "environment":{"type":"string","enum":environments},
+                "operation":{"anyOf":[
+                    {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["command"]},"program":{"type":"string"},"arguments":{"type":"array","items":{"type":"string"}},"cwd":{"type":"string"},"timeout_millis":{"type":"integer","minimum":1,"maximum":43200000}},"required":["type","program","arguments","cwd","timeout_millis"]},
+                    {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["read"]},"path":{"type":"string"}},"required":["type","path"]},
+                    {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["write"]},"path":{"type":"string"},"content":{"type":"string"},"expected_revision":{"type":["string","null"]}},"required":["type","path","content","expected_revision"]}
+                ]}},"required":["environment","operation"]}),
+        strict: true,
+    }
+}
+
 impl ToolService for EnvironmentTools {
     fn tool_set(&self, _: &ash_protocol::ToolName) -> Option<&'static str> {
         Some("core.execution")
@@ -321,18 +336,9 @@ impl ToolService for EnvironmentTools {
     }
 
     fn definitions(&self) -> Vec<ToolDefinition> {
-        vec![ToolDefinition {
-            name: ToolName::new("environment").expect("static tool name"),
-            description: "Execute a command or read/write a file in an explicitly selected execution environment. Paths are relative to that environment's root. Read before overwriting and supply its revision; null revision only permits a new/empty file. Commands are never retried after connection loss.".into(),
-            parameters: json!({"type":"object","additionalProperties":false,"properties":{
-                "environment":{"type":"string","enum":self.environments.keys().collect::<Vec<_>>()},
-                "operation":{"anyOf":[
-                    {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["command"]},"program":{"type":"string"},"arguments":{"type":"array","items":{"type":"string"}},"cwd":{"type":"string"},"timeout_millis":{"type":"integer","minimum":1,"maximum":43200000}},"required":["type","program","arguments","cwd","timeout_millis"]},
-                    {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["read"]},"path":{"type":"string"}},"required":["type","path"]},
-                    {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["write"]},"path":{"type":"string"},"content":{"type":"string"},"expected_revision":{"type":["string","null"]}},"required":["type","path","content","expected_revision"]}
-                ]}},"required":["environment","operation"]}),
-            strict: true,
-        }]
+        vec![environment_definition(
+            self.environments.keys().map(String::as_str).collect(),
+        )]
     }
 
     fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {

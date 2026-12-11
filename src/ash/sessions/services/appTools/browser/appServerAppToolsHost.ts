@@ -30,6 +30,11 @@ export class AppServerAppToolsHost extends Disposable {
 
 	private async execute({ operation, ...caller }: AppHostRequestParams, signal: AbortSignal): Promise<unknown> {
 		switch (operation.type) {
+			case 'readBoundArtifact':
+			case 'editBoundDocument':
+			case 'editBoundTable':
+			case 'editBoundCanvas':
+				return this.host.artifacts.execute(caller, operation, signal);
 			case 'getComparisonModels':
 			case 'createModelComparison':
 			case 'listModelComparisons':

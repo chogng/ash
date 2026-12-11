@@ -1,0 +1,27 @@
+tools:
+  remote_task_targets:
+    input_schema: remote_task_targets
+    description: >-
+      List saved SSH task destinations and whether their runtime is configured.
+  remote_task_list:
+    input_schema: remote_task_list
+    description: >-
+      List the latest 50 outgoing task links owned by this source Thread. Use this after reconnecting or after a
+      response was lost to recover the saved delivery_id for querying or an identical retry. Does not contact the
+      remote machine.
+  remote_task_send:
+    input_schema: remote_task_send
+    description: >-
+      Deliver an independent task to a saved SSH machine. Requires the user's instruction to delegate to that
+      machine. Include source acceptance evidence and all context needed by the recipient. Transfers this execution
+      directory's exact Git HEAD and disk tree, including nonignored untracked files; unsaved editor buffers are not
+      included. Destination uses its own model, credentials and permissions and continues after this connection
+      closes. Returns a linked Session receipt. After an uncertain result retry with the returned delivery_id and
+      the identical arguments; never make a new delivery merely because the response was lost. Git pack is limited
+      to 64 MiB; submodules and embedded repositories are rejected.
+  remote_task_read:
+    input_schema: remote_task_read
+    description: >-
+      Read an outgoing task's current remote queue/Turn status and latest agent report using its delivery_id. The
+      source Thread must own the saved delivery. Running status is not acceptance evidence. Follow up with the
+      destination Session directly when user input or approval is needed.

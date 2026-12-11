@@ -32,6 +32,8 @@ export interface IAgentWindowEntry {
 	readonly browserContext?: IObservable<{ readonly id: string; readonly draftId?: string; }>;
 	/** Selects the document's conversation or a separate draft when the user reveals Chat beside it. */
 	readonly openDocumentConversation?: (resource: URI, signal: AbortSignal) => Promise<void>;
+	/** Restores the Session owned by this editor entry, including during navigation replay. */
+	readonly prepareSession?: () => Promise<boolean>;
 	/** Places the ordinary Chat view beside this editor and sets its initial visibility. */
 	readonly conversation?: 'visible' | 'optional';
 	/** Overrides workspace navigation; omission uses the workspace sidebar or its registered default. */

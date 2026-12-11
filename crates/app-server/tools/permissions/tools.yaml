@@ -1,0 +1,6 @@
+tools:
+  request_permissions:
+    input_schema: request_permissions
+    description: >-
+      Request temporary directory capabilities or exact network hosts from the user. The user may approve a subset
+      for this turn or this session. Policy ceilings remain enforced; grants expire and are not persisted.

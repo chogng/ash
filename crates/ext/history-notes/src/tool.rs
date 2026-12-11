@@ -225,6 +225,16 @@ impl ToolExecutor for HistoryTool {
     }
 
     fn definition(&self) -> ToolDefinition {
+        let description = match self.name {
+            "history_list" => crate::tool_descriptions::HISTORY_LIST,
+            "history_read" => crate::tool_descriptions::HISTORY_READ,
+            "history_search" => crate::tool_descriptions::HISTORY_SEARCH,
+            "notes_list" => crate::tool_descriptions::NOTES_LIST,
+            "notes_read" => crate::tool_descriptions::NOTES_READ,
+            "notes_search" => crate::tool_descriptions::NOTES_SEARCH,
+            "notes_write" => crate::tool_descriptions::NOTES_WRITE,
+            _ => unreachable!("registered history and note tool"),
+        };
         let properties = match self.name {
             "history_list" => json!({"offset":{"type":"integer","minimum":0}}),
             "history_read" => {
@@ -247,7 +257,7 @@ impl ToolExecutor for HistoryTool {
             .keys()
             .cloned()
             .collect::<Vec<_>>();
-        ToolDefinition::function(ToolName::new(self.name).unwrap(),"Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read before updating; expected_revision 0 creates a note. Record task progress and verified findings, never credentials.",ToolInputSchema::parse(json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})).unwrap(),ToolOutputSchema::Unspecified,ToolSchemaMode::Strict,ToolLoading::Eager).expect("valid history tool definition")
+        ToolDefinition::function(ToolName::new(self.name).unwrap(),description,ToolInputSchema::parse(json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})).unwrap(),ToolOutputSchema::Unspecified,ToolSchemaMode::Strict,ToolLoading::Eager).expect("valid history tool definition")
     }
     fn concurrency(&self) -> ToolConcurrency {
         ToolConcurrency::ParallelSafe

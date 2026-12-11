@@ -1,7 +1,7 @@
-use super::catalog::control_definitions;
 use super::catalog::parse_exec_source;
 use super::catalog::projected_tools;
 use super::*;
+use crate::code_mode_tool_catalog::control_definitions;
 use ash_protocol::ToolDefinition;
 use ash_protocol::ToolName;
 

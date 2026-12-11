@@ -1,0 +1,11 @@
+tools:
+  update_plan:
+    input_schema: update_plan
+    description: |-
+      Records or updates your durable plan for a multi-step task.
+
+      - Use for tasks that need 3 or more distinct steps; skip it for trivial work.
+      - Keep at most one step in_progress at a time. Mark a step completed as soon
+        as it is done; update the plan when scope changes rather than following a
+        stale plan.
+      - Steps are short imperative phrases ("Fix parser offset bug"), not essays.

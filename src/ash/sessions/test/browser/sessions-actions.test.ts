@@ -15,7 +15,11 @@ import '../../browser/actions/sessionsChatActions.js';
 import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
-import { OPEN_CHAT_CREATION_COMMAND_ID } from '../../common/sessionCommands.js';
+import { createArtifactSession } from '../../contrib/artifact/browser/newArtifactAction.js';
+import { IArtifactTableService } from '../../contrib/artifact/common/artifactTableService.js';
+import { readArtifactSessionBindings } from '../../common/artifactSessionBinding.js';
+import { IStorageService } from '../../../platform/storage/common/storage.js';
+import { URI } from '../../../base/common/uri.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../common/chatWorkspace.js';
 import '../../contrib/chat/browser/chat.contribution.js';
 import { registerNewChatActions } from '../../../workbench/contrib/chat/browser/actions/chatNewActions.js';
@@ -32,7 +36,6 @@ import { formatNlsMessage, localize, setNlsResolver, resetNlsResolver } from '..
 import { approvalModeDefinitions, type ApprovalMode } from '../../../platform/agentHost/common/approvalModes.js';
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
@@ -138,23 +141,39 @@ test('navigation New uses the active entry owner before the default ChatGPT entr
 	assert.deepEqual(calls, ['native', 'chatgpt']);
 });
 
-test('artifact creation from Code opens Chat before choosing a draft type', async () => {
+test('artifact creation saves its blank table before binding and opening a native Chat', async () => {
 	using services = new InstantiationService();
+	const values = new Map<string, string>();
+	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
 	const calls: string[] = [];
-	let mode = 'code';
+	let mode = 'chat';
+	const resource = URI.file('/artifacts/table.json');
 	services.registerInstance(IContextKeyService, { getValue: () => mode } as unknown as IContextKeyService);
-	services.registerInstance(IAgentWindowService, { newSessionCommand: 'test.entry.newChat' } as IAgentWindowService);
-	services.registerInstance(IChatWidgetService, { get lastFocusedWidget() { assert.equal(mode, 'chat'); return undefined; } } as IChatWidgetService);
-	using openChat = CommandsRegistry.register('sessions.open.chat', () => { calls.push('chat'); mode = 'chat'; });
-	using newChat = CommandsRegistry.register('test.entry.newChat', () => { calls.push('new'); });
+	services.registerInstance(IStorageService, storage);
+	services.registerInstance(IArtifactTableService, {
+		async create(kind: string) { calls.push(kind); return {}; },
+		resource: () => resource,
+	} as unknown as IArtifactTableService);
+	services.registerInstance(ISessionsManagementService, {
+		async startNewSession(_title: string, options: { providerId: string; creation: { kind: string; }; }) {
+			assert.equal(options.providerId, 'local-agent-host');
+			assert.equal(options.creation.kind, 'chat');
+			assert.deepEqual(calls, ['sheet']);
+			calls.push('chat');
+			return { session: { sessionId: 'session' }, threadId: 'thread' };
+		},
+	} as unknown as ISessionsManagementService);
+	using open = CommandsRegistry.register('sessions.artifacts.openTable', (_accessor, target) => {
+		assert.equal(target, resource.toString());
+		assert.deepEqual(readArtifactSessionBindings(storage), [{ resource, sessionId: 'session', threadId: 'thread', kind: 'sheet' }]);
+		calls.push('editor');
+	});
 	using commands = new CommandService(services);
 	services.registerInstance(ICommandService, commands);
-	await commands.executeCommand(OPEN_CHAT_CREATION_COMMAND_ID, 'docs');
-	assert.deepEqual(calls, ['chat', 'new']);
+	await services.invokeFunction(createArtifactSession, 'sheet');
 	mode = 'code';
-	using desktopChat = CommandsRegistry.register('sessions.open.new', () => { calls.push('desktop Chat'); mode = 'chat'; });
-	await commands.executeCommand(OPEN_CHAT_CREATION_COMMAND_ID, 'slides');
-	assert.deepEqual(calls, ['chat', 'new', 'desktop Chat']);
+	await services.invokeFunction(createArtifactSession, 'data');
+	assert.deepEqual(calls, ['sheet', 'chat', 'editor']);
 });
 
 test('Code navigation New creates a Session and opens its workspace without the shared Chat view', async () => {

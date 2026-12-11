@@ -144,7 +144,7 @@ impl ToolService for AdvisorToolService {
         vec![ToolDefinition {
             strict: true,
             name: protocol::ToolName::new(TOOL_NAME).expect("valid advisor tool name"),
-            description: "Consult the configured advisor for strategic guidance on complex task planning, consequential decisions, changes of approach, recurring unexplained failures, or unresolved completion risks. Ask a concrete question. Ash supplies conversation evidence. The advisor only advises; verify its claims and continue the task yourself. Consult when guidance can improve the outcome; each consultation has a separate model cost and a per-Turn limit.".into(),
+            description: crate::tool_descriptions::ADVISOR.into(),
             parameters: json!({"type": "object", "properties": {"question": {"type": "string", "minLength": 1, "maxLength": 8000}}, "required": ["question"], "additionalProperties": false}),
         }]
     }
@@ -265,3 +265,8 @@ fn arguments(call: &ToolCall) -> Result<Arguments, CoreError> {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

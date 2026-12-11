@@ -25,5 +25,8 @@ pollster = { workspace = true }
 state = { package = "ash-state", path = "../../state" }
 tempfile = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

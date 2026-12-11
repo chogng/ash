@@ -513,7 +513,7 @@ fn shell_command_definition_with_guidance(
 ) -> Result<ToolDefinition, ShellCommandToolError> {
     ToolDefinition::function(
         ToolName::new("shell-command").map_err(definition_error)?,
-        format!("Run one approved command in a dir directory. Pass the program and each argument separately; no shell is started implicitly.{guidance}"),
+        format!("{}{guidance}", crate::tool_descriptions::SHELL_COMMAND),
         ToolInputSchema::parse(json!({
             "type": "object",
             "properties": {
@@ -598,3 +598,8 @@ fn command_error_message(error: ExecutionError) -> String {
 #[cfg(test)]
 #[path = "shell_command_tests.rs"]
 mod tests;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

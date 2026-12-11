@@ -1,0 +1,6 @@
+tools:
+  search_code:
+    input_schema: search_code
+    description: >-
+      Search the indexed codebase for code relevant to a natural-language query. Returns bounded, current source
+      excerpts and reports whether semantic retrieval degraded to local lexical search.

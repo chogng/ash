@@ -22,5 +22,8 @@ extension-api = { package = "ash-extension-api", path = "../extension-api" }
 [dev-dependencies]
 tempfile = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

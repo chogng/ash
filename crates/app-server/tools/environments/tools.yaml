@@ -1,0 +1,7 @@
+tools:
+  environment:
+    input_schema: environment
+    description: >-
+      Execute a command or read/write a file in an explicitly selected execution environment. Paths are relative to
+      that environment's root. Read before overwriting and supply its revision; null revision only permits a
+      new/empty file. Commands are never retried after connection loss.

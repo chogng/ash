@@ -1,3 +1,4 @@
+use super::catalog::definitions;
 use super::*;
 
 struct Host;
@@ -266,4 +267,70 @@ fn application_tools_declare_capability_categories_and_workflow_sets() {
             .unwrap()
             .contains(&ToolName::new("list_projects").unwrap())
     );
+}
+
+#[test]
+fn artifact_edit_tools_require_a_revision_and_structured_operations() {
+    let revision = "a".repeat(64);
+    let canvas = json!({
+        "revision": revision, "edits": [{
+            "type": "add", "id": "object-id", "parent": null,
+            "shape": {"kind": "rectangle", "bounds": {"x": 1, "y": 2, "width": 20, "height": 30}, "fill": "#336699"}
+        }]
+    });
+    assert!(AppToolService::operation(&call("edit_bound_canvas", canvas.clone())).is_ok());
+    let mut invalid_shape = canvas;
+    invalid_shape["edits"][0]["shape"]["kind"] = json!("shape");
+    assert!(AppToolService::operation(&call("edit_bound_canvas", invalid_shape)).is_err());
+    for arguments in [
+        json!({"revision": revision, "content": "full Markdown body"}),
+        json!({"revision": revision, "edits": []}),
+        json!({"revision": "wrong", "edits": [{"type":"append","text":"text"}]}),
+        json!({"revision": revision, "artifactId": "other", "edits": [{"type":"append","text":"text"}]}),
+    ] {
+        assert!(AppToolService::operation(&call("edit_bound_document", arguments)).is_err());
+    }
+
+    let name = ToolName::new("edit_bound_canvas").unwrap();
+    let tools = AppToolService::new(Arc::new(Host));
+    assert_eq!(tools.tool_set(&name), Some("app.artifacts"));
+    let definition = tools
+        .definitions()
+        .into_iter()
+        .find(|definition| definition.name == name)
+        .unwrap();
+    assert!(definition.strict);
+    assert!(definition.parameters["properties"]["edits"]["items"]["anyOf"].is_array());
+}
+
+#[test]
+fn app_tool_catalog_exports_every_registered_definition_once() {
+    let service = AppToolService::new(Arc::new(Host));
+    let registered: std::collections::BTreeMap<_, _> = service
+        .definitions()
+        .into_iter()
+        .map(|definition| (definition.name.to_string(), definition))
+        .collect();
+
+    let yaml = serde_saphyr::to_string(&app_tool_catalog(None).unwrap()).unwrap();
+    let exported: Value = serde_saphyr::from_str(&yaml).unwrap();
+    let mut seen = HashSet::new();
+    for group in exported["domains"].as_object().unwrap().values() {
+        for definition in group["tools"].as_array().unwrap() {
+            let name = definition["name"].as_str().unwrap();
+            assert!(seen.insert(name), "duplicated export for {name}");
+            let registered = &registered[name];
+            assert_eq!(*definition, json!(registered));
+            assert_eq!(
+                group["tool_set"].as_str(),
+                service.tool_set(&registered.name)
+            );
+        }
+    }
+    assert_eq!(seen.len(), registered.len());
+    assert_eq!(
+        serde_json::to_value(app_tool_catalog(Some("artifacts")).unwrap()).unwrap(),
+        exported["domains"]["artifacts"]
+    );
+    assert!(app_tool_catalog(Some("missing")).is_none());
 }

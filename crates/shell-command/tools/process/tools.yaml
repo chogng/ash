@@ -1,0 +1,7 @@
+tool_set: core.execution
+tools:
+  shell-command:
+    input_schema: shell_command
+    description: >-
+      Run one approved command in a dir directory. Pass the program and each argument separately; no shell is
+      started implicitly.

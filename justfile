@@ -183,6 +183,17 @@ generate-config-schema:
 generate-model-catalog-schema *args:
     {{ python }} -B scripts/cargo.py run -p ash-model-provider-info --bin generate-model-catalog-schema -- {{ args }}
 
+# Print registered App Tools as YAML, optionally selecting one catalog domain.
+export-app-tools *args:
+    @{{ python }} -B scripts/cargo.py run --profile ci-test --quiet -p ash-app-tools --example export-app-tools -- {{ recipe_args }}
+
+# Print only the registered Artifacts domain.
+export-artifact-tools: (export-app-tools "artifacts")
+
+# Export resolved native definitions, including optional built-in providers.
+export-built-in-tools:
+    @{{ python }} -B scripts/cargo.py run --profile dev-small --quiet -p ash-app-server-runtime --example export-built-in-tools
+
 # Prepare the cached App Server schema, metadata and TypeScript client.
 generate-protocol:
     {{ python }} -B build/protocol/generate.py

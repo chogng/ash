@@ -19,5 +19,8 @@ extension-items = { workspace = true }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 pollster = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

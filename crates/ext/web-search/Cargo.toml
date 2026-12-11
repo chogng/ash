@@ -25,5 +25,8 @@ ash-tools = { workspace = true }
 pollster = { workspace = true }
 ash-protocol = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

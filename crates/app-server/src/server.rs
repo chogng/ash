@@ -118,6 +118,7 @@ mod collaboration_operations;
 mod collaboration_runtime;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod computer_use;
+mod computer_use_catalog;
 #[path = "server/request_processors/configuration.rs"]
 mod config_operations;
 pub(crate) mod config_runtime;
@@ -174,6 +175,7 @@ mod git_turn_changes_observer;
 #[path = "server/request_processors/git_turn_changes.rs"]
 mod git_turn_changes_operations;
 mod git_turn_changes_runtime;
+mod tool_catalog_export;
 pub(crate) use git_turn_changes_runtime::ProfileTurnChanges;
 #[cfg(test)]
 #[path = "github_issue_tests.rs"]

@@ -175,21 +175,21 @@ impl ToolExecutor for TaskTool {
     fn definition(&self) -> ToolDefinition {
         let (description, schema) = match self.access {
             Access::Targets => (
-                "List saved SSH task destinations and whether their runtime is configured.",
+                crate::tool_descriptions::REMOTE_TASK_TARGETS,
                 json!({"type":"object","additionalProperties":false,"properties":{}}),
             ),
             Access::List => (
-                "List the latest 50 outgoing task links owned by this source Thread. Use this after reconnecting or after a response was lost to recover the saved delivery_id for querying or an identical retry. Does not contact the remote machine.",
+                crate::tool_descriptions::REMOTE_TASK_LIST,
                 json!({"type":"object","additionalProperties":false,"properties":{}}),
             ),
             Access::Send => (
-                "Deliver an independent task to a saved SSH machine. Requires the user's instruction to delegate to that machine. Include source acceptance evidence and all context needed by the recipient. Transfers this execution directory's exact Git HEAD and disk tree, including nonignored untracked files; unsaved editor buffers are not included. Destination uses its own model, credentials and permissions and continues after this connection closes. Returns a linked Session receipt. After an uncertain result retry with the returned delivery_id and the identical arguments; never make a new delivery merely because the response was lost. Git pack is limited to 64 MiB; submodules and embedded repositories are rejected.",
+                crate::tool_descriptions::REMOTE_TASK_SEND,
                 json!({"type":"object","additionalProperties":false,"required":["target","title","instructions","context"],
                     "properties":{"target":{"type":"string"},"title":{"type":"string","maxLength":256},
                         "instructions":{"type":"string"},"context":{"type":"string"},"delivery_id":{"type":"string"}}}),
             ),
             Access::Read => (
-                "Read an outgoing task's current remote queue/Turn status and latest agent report using its delivery_id. The source Thread must own the saved delivery. Running status is not acceptance evidence. Follow up with the destination Session directly when user input or approval is needed.",
+                crate::tool_descriptions::REMOTE_TASK_READ,
                 json!({"type":"object","additionalProperties":false,"required":["delivery_id"],
                     "properties":{"delivery_id":{"type":"string"}}}),
             ),

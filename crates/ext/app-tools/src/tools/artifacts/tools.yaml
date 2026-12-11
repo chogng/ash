@@ -1,0 +1,25 @@
+tool_set: app.artifacts
+tools:
+  read_bound_artifact:
+    input_schema: empty
+    description: >-
+      Read the revision, content and editing instructions of the editable artifact open in this Session.
+      Read before creating content, making changes, or answering questions about the artifact.
+  edit_bound_document:
+    input_schema: document_edit
+    description: >-
+      Apply local Markdown edits to the open document at the revision returned by read_bound_artifact.
+      Append to a blank document or replace a unique exact passage. To delete a passage, use an empty replacement.
+      Edits address the same read snapshot. Re-read if the revision changed.
+  edit_bound_table:
+    input_schema: table_edit
+    description: >-
+      Edit one or more regions of the open Sheet or Data table at the revision returned by read_bound_artifact.
+      Use one-based row and column numbers, string cell values, and rectangular blocks.
+      Cells outside the submitted regions retain their values. Re-read if the revision changed.
+  edit_bound_canvas:
+    input_schema: canvas_edit
+    description: >-
+      Edit objects in the open Slides, Design, Whiteboard or Motion artifact at the revision returned by read_bound_artifact.
+      Add shapes with fresh UUIDs and reference their parents or existing objects by ID. A slide is a root frame.
+      Update only the requested fields or motion. Re-read if the revision changed.

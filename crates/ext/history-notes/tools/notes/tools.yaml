@@ -1,0 +1,30 @@
+tool_set: core.memory
+tools:
+  notes_list:
+    input_schema: notes_list
+    description: >-
+      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
+      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
+      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
+      credentials.
+  notes_read:
+    input_schema: notes_read
+    description: >-
+      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
+      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
+      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
+      credentials.
+  notes_search:
+    input_schema: notes_search
+    description: >-
+      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
+      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
+      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
+      credentials.
+  notes_write:
+    input_schema: notes_write
+    description: >-
+      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
+      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
+      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
+      credentials.

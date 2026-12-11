@@ -240,14 +240,7 @@ impl From<UpdatePlanStatusArguments> for PlanStepStatus {
 fn definition() -> ToolDefinition {
     ToolDefinition {
         name: ToolName::new(UPDATE_PLAN_TOOL_NAME).expect("static tool name is valid"),
-        description: r#"Records or updates your durable plan for a multi-step task.
-
-- Use for tasks that need 3 or more distinct steps; skip it for trivial work.
-- Keep at most one step in_progress at a time. Mark a step completed as soon
-  as it is done; update the plan when scope changes rather than following a
-  stale plan.
-- Steps are short imperative phrases ("Fix parser offset bug"), not essays."#
-            .into(),
+        description: crate::tool_descriptions::UPDATE_PLAN.into(),
         parameters: json!({
             "type": "object",
             "properties": {

@@ -3072,3 +3072,87 @@ test('Table artifact commands open resource inputs and restore the same file wit
 	assert.equal(await commands.executeCommand('sessions.artifacts.openTable', URI.file('/unrelated.json').toString()), false);
 	assert.equal(entries.length, 0);
 });
+
+test('Bound artifact tools update the same table and reject stale and unrelated calls', async () => {
+	using fixture = new AutoSaveFixture();
+	const { ArtifactTableService } = await import('../../contrib/artifact/browser/artifactTableService.js');
+	const { IArtifactTableService } = await import('../../contrib/artifact/common/artifactTableService.js');
+	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
+	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { ArtifactTools } = await import('../../contrib/artifact/browser/artifactTools.js');
+	using tables = fixture.child.createInstance(ArtifactTableService);
+	using canvases = fixture.child.createInstance(ArtifactCanvasEditorService);
+	fixture.child.registerInstance(IArtifactTableService, tables);
+	fixture.child.registerInstance(IArtifactCanvasEditorService, canvases);
+	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
+	const draft = await tables.create('sheet');
+	const resource = tables.resource(draft);
+	const caller = { sessionId: 'session', threadId: 'thread' };
+	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource, kind: 'sheet' });
+	const tools = fixture.child.createInstance(ArtifactTools);
+	const signal = new AbortController().signal;
+	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; content: string; };
+	const first = await read();
+	assert.equal(first.content, '[[""]]');
+	await tools.execute(caller, { type: 'editBoundTable', revision: first.revision, edits: [{ type: 'cells', row: 1, column: 1, rows: [['Generated']] }] }, signal);
+	assert.deepEqual(draft.rows, [['Generated']]);
+	const second = await read();
+	draft.setCell(0, 0, 'Manual edit');
+	await assert.rejects(tools.execute(caller, { type: 'editBoundTable', revision: second.revision, edits: [{ type: 'cells', row: 1, column: 1, rows: [['Stale']] }] }, signal), /changed/u);
+	await assert.rejects(tools.execute({ ...caller, threadId: 'unrelated' }, { type: 'readBoundArtifact' }, signal), /no bound artifact/u);
+	const third = await read();
+	await assert.rejects(tools.execute(caller, {
+		type: 'editBoundTable', revision: third.revision, edits: [
+			{ type: 'cells', row: 1, column: 1, rows: [['Uncommitted']] },
+			{ type: 'deleteRows', row: 1, count: 1 },
+		],
+	}, signal), /rectangular cell range/u);
+	assert.deepEqual(draft.rows, [['Manual edit']]);
+	await assert.rejects(tools.execute(caller, {
+		type: 'editBoundDocument', revision: third.revision, edits: [{ type: 'append', text: 'Wrong artifact type' }],
+	}, signal), /does not match/u);
+	await tools.execute(caller, { type: 'editBoundTable', revision: third.revision, edits: [{ type: 'cells', row: 2, column: 1, rows: [['Follow-up']] }] }, signal);
+	assert.deepEqual(JSON.parse((await fixture.files.readFile(resource)).content).rows, [['Manual edit'], ['Follow-up']]);
+});
+
+test('Bound artifact tools preserve the canvas identity across all creation types', async () => {
+	using fixture = new AutoSaveFixture();
+	const { IArtifactTableService } = await import('../../contrib/artifact/common/artifactTableService.js');
+	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
+	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { ArtifactTools } = await import('../../contrib/artifact/browser/artifactTools.js');
+	using canvases = fixture.child.createInstance(ArtifactCanvasEditorService);
+	fixture.child.registerInstance(IArtifactCanvasEditorService, canvases);
+	fixture.child.registerInstance(IArtifactTableService, { create: unexpected } as unknown as import('../../contrib/artifact/common/artifactTableService.js').IArtifactTableService);
+	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
+	const tools = fixture.child.createInstance(ArtifactTools);
+	const signal = new AbortController().signal;
+	for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) {
+		const document = canvases.createArtifactDocument(kind, []);
+		assert.equal(await document.flushAutoSave(), true);
+		const identity = document.model.value;
+		const caller = { sessionId: `session-${kind}`, threadId: `thread-${kind}` };
+		await saveArtifactSessionBinding(fixture.storage, { ...caller, resource: document.resource, kind });
+		const read = await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { content: string; revision: string; };
+		assert.equal(parseArtifactCanvasDocument(read.content).shapes.length, 0);
+		const id = generateUuid();
+		const sibling = generateUuid();
+		const bounds = { x: 0, y: 0, width: 100, height: 100 };
+		await tools.execute(caller, {
+			type: 'editBoundCanvas', revision: read.revision, edits: [
+				{ type: 'add', id, shape: { kind: 'rectangle', bounds, fill: '#336699' } },
+				{ type: 'add', id: sibling, shape: { kind: 'text', bounds, fill: '#000000', text: 'Keep me', font: 20 } },
+			],
+		}, signal);
+		const generated = await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; };
+		const unchanged = document.model.value.shapes[1];
+		await tools.execute(caller, {
+			type: 'editBoundCanvas', revision: generated.revision, edits: [{ type: 'update', id, fields: { x: 25 } }],
+		}, signal);
+		assert.equal(document.model.value.documentId, identity.documentId);
+		assert.equal(document.model.value.artifactId, identity.artifactId);
+		assert.equal(document.model.value.shapes[0]?.id, id);
+		assert.equal(document.model.value.shapes[0]?.x, 25);
+		assert.deepEqual(document.model.value.shapes[1], unchanged);
+	}
+});

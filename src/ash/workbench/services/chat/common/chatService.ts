@@ -184,6 +184,10 @@ export interface ChatSubmissionOptions {
 }
 
 export interface StartTurnOptions extends ChatSubmissionOptions {
+	/** The owning surface may narrow the frozen Turn catalog without replacing the user's disabled tools. */
+	readonly toolScope?: { readonly allowed?: readonly string[]; readonly disabled?: readonly string[]; };
+	/** The owning surface may require ordinary model tool calls for this Turn. */
+	readonly toolMode?: 'direct';
 	/** Literal messages bypass product slash-command interpretation, including queued delivery. */
 	readonly commandInterpretation?: CommandInterpretation;
 	/** Supplied by the owning composer from its loaded Thread. */

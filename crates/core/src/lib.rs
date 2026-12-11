@@ -28,9 +28,11 @@ mod tool_model;
 pub use tool_model::ToolModel;
 pub use tool_model::ToolModelRequest;
 pub use tool_model::ToolModelResponse;
+mod code_mode_tool_catalog;
 mod tool_profile;
 mod tool_repetition;
 mod turn;
+pub use code_mode_tool_catalog::control_definitions as code_mode_tool_definitions;
 mod turn_execution_observer;
 
 pub use approval_request::durable_approval_request;
@@ -219,3 +221,8 @@ pub(crate) use core_api::SteerTurnRequest;
 pub use turn_policy::ApprovalReviewerFactory;
 
 mod model_usage;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

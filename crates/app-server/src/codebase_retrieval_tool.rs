@@ -67,7 +67,7 @@ impl CodebaseRetrievalTool {
             definition: ToolDefinition {
                 name: ToolName::new(CODE_RETRIEVAL_TOOL_NAME)
                     .expect("static codebase-retrieval tool name is valid"),
-                description: "Search the indexed codebase for code relevant to a natural-language query. Returns bounded, current source excerpts and reports whether semantic retrieval degraded to local lexical search.".into(),
+                description: crate::tool_descriptions::SEARCH_CODE.into(),
                 parameters: json!({
                     "type": "object",
                     "properties": {

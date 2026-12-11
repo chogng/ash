@@ -37,6 +37,7 @@ import { WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_S
 import { createTestInitializeResult } from '../../../../../../platform/agentHost/test/common/testAppServerProtocol.js';
 import type { AppHostOperation } from '../../../../../../../../.build/protocol/typescript/index.js';
 import { AppToolsHost } from '../../../browser/appToolsHost.js';
+import { IArtifactTools } from '../../../../../services/appTools/common/artifactTools.js';
 import { IModelEvaluationTools } from '../../../../../services/appTools/browser/appTools.js';
 import { AppServerAppToolsHost } from '../../../../../services/appTools/browser/appServerAppToolsHost.js';
 import { ISessionGroupsService, SessionGroupsService } from '../../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
@@ -265,6 +266,7 @@ services.registerInstance(IViewsService, { openView: async (id: string, focus: b
 services.registerInstance(IChatSessionNavigationService, { openConversation: async (sessionId: string, threadId: string) => { opened.push({ sessionId, threadId }); } } as unknown as IChatSessionNavigationService);
 services.registerInstance(ISessionGroupsService, groups);
 services.registerInstance(IModelEvaluationTools, { execute: async (caller, operation) => ({ caller, operation }) });
+services.registerInstance(IArtifactTools, { execute: async (caller, operation) => ({ caller, operation }) });
 
 let taskSource = JSON.stringify({ version: '2.0.0', tasks: [{ label: 'Check', command: 'compiler', presentation: { reveal: new URL(location.href).searchParams.has('revealTask') ? 'always' : 'never' } }, { label: 'Interactive', command: '${input:value}' }] });
 services.registerInstance(IFileService, {

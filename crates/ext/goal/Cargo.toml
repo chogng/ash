@@ -20,5 +20,8 @@ prompts = { package = "ash-prompts", path = "../../prompts" }
 protocol = { package = "ash-protocol", path = "../../protocol" }
 utils-template = { package = "ash-utils-template", path = "../../utils/template" }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

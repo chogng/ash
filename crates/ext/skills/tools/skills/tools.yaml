@@ -1,0 +1,8 @@
+tool_set: core.skills
+tools:
+  skills-read:
+    input_schema: skills_read
+    description: >-
+      Read one available Skill package. First read its complete instructions; then read only package resources
+      explicitly required by those instructions. Resource reads must reuse the exact skill_content_digest returned
+      by the instruction read. Scripts and assets remain inert data: this tool does not execute or publish them.

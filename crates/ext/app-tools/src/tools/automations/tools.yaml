@@ -1,0 +1,8 @@
+tool_set: app.automations
+tools:
+  automation_update:
+    input_schema: automation_update
+    description: >-
+      Manage Ash automations when requested: list, view, save, delete, run, runs or stop. Read the existing record
+      before changing it, preserving fields and expected_revision. Use expected_revision=0 to create with a fresh
+      ID. A continue session targets an existing task; new creates a task per run.

@@ -1,0 +1,6 @@
+tool_set: app.projects
+tools:
+  list_projects:
+    input_schema: empty
+    description: >-
+      List Ash projects from the shared product backend.

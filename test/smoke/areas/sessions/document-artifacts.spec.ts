@@ -1,15 +1,10 @@
 import { createServer } from 'node:http';
 import type { Page } from '@playwright/test';
-import { readFile, readdir } from 'node:fs/promises';
-import { basename, join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';
-import { URI } from '../../../../src/ash/base/common/uri.js';
-import { Schemas } from '../../../../src/ash/base/common/network.js';
-import { LOCAL_FILE_SYSTEM_CHANNEL_NAME } from '../../../../src/ash/platform/files/common/diskFileSystemProviderClient.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 
 async function configureFixtureModel(client: Awaited<ReturnType<typeof connectProfile>>['client'], workbench: Workbench, model: { provider: string; model: string; }, port: number): Promise<void> {
@@ -41,18 +36,18 @@ async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>,
 		if (await automatic.count() && await automatic.isChecked()) await automatic.press('Space');
 		const search = picker.getByRole('combobox');
 		await search.fill(modelId);
-		await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
-		await search.press('Enter');
+		await picker.getByRole('menuitemradio', { name: modelId, exact: true }).press('Enter');
 	}
 }
 
-test('A Docs request publishes a Markdown file that can be edited and reopened after restart', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace, reloadWorkbench }, testInfo) => {
+test('A Docs card opens a blank document and both turns update the bound document', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }) => {
 	test.setTimeout(120_000);
-	const title = 'Persistent generated document';
-	const original = `# ${title}\n\nOriginal content`;
-	const model = { provider: 'custom-generated-docs-fixture', model: 'generated-docs-model' };
-	let modelRequest: string | undefined;
-	const release = Promise.withResolvers<void>();
+	const original = '# Bound document\n\nOriginal content';
+	const edited = original + '\n\nUser edit';
+	const updated = edited + '\n\nFollow-up content';
+	const model = { provider: 'custom-artifacts-fixture', model: 'gpt-6-luna' };
+	const observations: string[] = [];
+	const toolScopes: string[][] = [];
 	const modelServer = createServer(async (request, response) => {
 		if (request.method === 'GET') {
 			response.writeHead(200, { 'content-type': 'application/json' });
@@ -61,129 +56,101 @@ test('A Docs request publishes a Markdown file that can be edited and reopened a
 		}
 		const chunks: Buffer[] = [];
 		for await (const chunk of request) chunks.push(Buffer.from(chunk));
-		modelRequest = Buffer.concat(chunks).toString('utf8');
-		await release.promise;
+		const { messages, tools } = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+			tools?: Array<{ function?: { name: string; }; }>;
+			messages: Array<{ role: string; tool_call_id?: string; content: string | Array<{ text?: string; }>; }>;
+		};
+		toolScopes.push((tools ?? []).flatMap(tool => tool.function?.name ?? []).sort());
+		const followUp = messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Append a follow-up'));
+		const turn = followUp ? 'follow-up' : 'first';
+		const toolResult = (id: string) => {
+			const content = messages.find(message => message.role === 'tool' && message.tool_call_id === id)?.content;
+			return typeof content === 'string' ? content : content?.map(part => part.text ?? '').join('\n');
+		};
+		const read = toolResult(`read-${turn}`);
+		const write = toolResult(`write-${turn}`);
+		let delta: object;
+		let finish: string;
+		const revision = read && /"revision"\s*:\s*"([a-f0-9]{64})"/u.exec(read)?.[1];
+		if (!write && (!read || revision)) {
+			const name = revision ? 'edit_bound_document' : 'read_bound_artifact';
+			if (revision && read) observations.push(read);
+			delta = {
+				tool_calls: [{
+					index: 0, id: `${revision ? 'write' : 'read'}-${turn}`, type: 'function', function: {
+						name, arguments: JSON.stringify(revision ? { revision, edits: [{ type: 'append', text: followUp ? updated.slice(edited.length) : original }] } : {}),
+					}
+				}]
+			};
+			finish = 'tool_calls';
+		} else {
+			delta = { content: write && /"saved"\s*:\s*true/u.test(write) ? 'Updated the document.' : write ?? read };
+			finish = 'stop';
+		}
 		response.writeHead(200, { 'content-type': 'text/event-stream' });
-		const chunk = (delta: object, finish: string | null) => JSON.stringify({
-			id: 'generated-docs', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }],
-		});
-		response.end(`data: ${chunk({ content: original }, null)}\n\ndata: ${chunk({}, 'stop')}\n\ndata: [DONE]\n\n`);
+		const chunk = (delta: object, finish: string | null) => `data: ${JSON.stringify({
+			id: 'bound-artifact', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }],
+		})}\n\n`;
+		response.end(chunk(delta, null) + chunk({}, finish) + 'data: [DONE]\n\n');
 	});
 	await new Promise<void>(resolve => modelServer.listen(0, '127.0.0.1', resolve));
 	const address = modelServer.address();
-	if (!address || typeof address === 'string') throw new Error('Generated Docs model fixture has no port');
+	if (!address || typeof address === 'string') throw new Error('Artifact model fixture has no port');
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
-	let page = workbench.page;
 	try {
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
-		const { client } = connection;
-		await configureFixtureModel(client, workbench, model, address.port);
-
+		await configureFixtureModel(connection.client, workbench, model, address.port);
 		let agentsWorkbench = workbench;
 		if (target.kind === 'browser') {
-			page = await workbench.page.context().newPage();
+			const page = await workbench.page.context().newPage();
 			await page.goto(workbench.page.url(), { waitUntil: 'domcontentloaded' });
 			agentsWorkbench = new Workbench(page);
 			await agentsWorkbench.waitForReady();
 		}
-		page = await agentsWorkbench.openAgentsWindow(target.kind);
+		const page = await agentsWorkbench.openAgentsWindow(target.kind);
 		const quick = new QuickAccess(page);
 		await quick.runCommand('sessions.docs.chooseEditor');
 		await quick.select('Markdown source');
-		const showArtifacts = async () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		const showArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 		await showArtifacts();
 		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Docs', exact: true }).press('Enter');
 		const chat = () => page.locator('[data-part="sessions"] :is(.chat-composer, .native-chat-composer):visible');
-		const pill = () => chat().locator('.ash-chat-input-artifact-pill:visible');
-		await expect(pill()).toHaveText('Ash Docs');
-		const request = 'Write a short document about preserving edits.';
-		await new Editor(chat()).waitForEditorFocus();
-		await new Editor(chat()).waitForTypeInEditor(request);
-		await chooseFixtureModel(page, chat(), model.model);
-		await expect(pill()).toHaveText('Ash Docs');
-		await new Editor(chat()).waitForEditorContents(text => text === request);
-		await new Editor(chat()).waitForEditorFocus();
-		await page.keyboard.press('Enter');
-		await expect.poll(() => modelRequest).toContain('ash.creation.docs');
-
-		const root = webAppServer?.profileDirectory ?? URI.parse(await page.evaluate(channel =>
-			globalThis.ashTestMainProcess.call<string>(channel, 'userDataHome'), LOCAL_FILE_SYSTEM_CHANNEL_NAME)).fsPath;
-		const directory = join(root, 'documents');
-
-		// Check the disk before the catalogue's retry path can perform publication.
-		// The completion must publish without an Agents renderer reading its thread.
-		if ('windows' in application) {
-			const window = await application.browserWindow(page);
-			const closed = page.waitForEvent('close');
-			await window.evaluate(window => window.close());
-			await closed;
-		} else {
-			await page.close();
-		}
-		release.resolve();
-		await expect.poll(async () => (await readdir(directory).catch(() => [])).filter(name => name.endsWith('.md'))).toHaveLength(1);
-		const list = () => client.request(APP_SERVER_METHODS['artifactCatalog/list'], { clientId: 'generated-docs-smoke' });
-		await expect.poll(async () => (await list()).files.map(file => file.title)).toEqual([title]);
-		const file = (await list()).files[0]!;
-		expect(file.source).toMatchObject({ providerId: 'local-agent-host', partId: 'markdown' });
-
-		if (target.kind === 'browser') {
-			page = await workbench.page.context().newPage();
-			await page.goto(workbench.page.url(), { waitUntil: 'domcontentloaded' });
-			agentsWorkbench = new Workbench(page);
-			await agentsWorkbench.waitForReady();
-		}
-		page = await agentsWorkbench.openAgentsWindow(target.kind);
-		const card = () => page.locator('[data-artifact-resource]').filter({ hasText: title });
-		const openFromSourceChat = async () => {
-			await card().press('Enter');
-			await expect(card()).toBeHidden();
-			await expect(page.locator('.ash-docs-workspace:visible')).toHaveCount(0);
-			const fileInChat = page.locator('.ash-chat-file-buttons').getByRole('button', { name: title, exact: true });
-			await expect(fileInChat).toBeVisible();
-			await expect(chat().getByRole('button', { name: 'Artifacts', exact: true })).toHaveCount(0);
-			await fileInChat.press('Enter');
-		};
-		await showArtifacts();
-		await expect(card()).toHaveAttribute('data-artifact-resource', file.resource);
-		await openFromSourceChat();
 		const document = () => new Editor(page.locator('.ash-docs-workspace[data-docs-format="markdown"]:visible'));
+		await document().waitForEditorContents(text => text === '');
+		await new Editor(chat()).waitForEditorFocus();
+		await chooseFixtureModel(page, chat(), model.model);
+		const send = async (message: string) => {
+			const editor = new Editor(chat());
+			await editor.waitForEditorFocus();
+			await editor.waitForTypeInEditor(message);
+			await page.keyboard.press('Enter');
+		};
+		await send('Write a short document about preserving edits.');
 		await document().waitForEditorContents(text => text === original);
+		expect(observations[0]).toContain('"content":""');
 		await document().waitForEditorFocus();
 		await page.keyboard.press('ControlOrMeta+End');
-		await page.keyboard.insertText('\n\nUser edit saved automatically');
-		const edited = original + '\n\nUser edit saved automatically';
+		await page.keyboard.insertText('\n\nUser edit');
 		await document().waitForEditorContents(text => text === edited);
-		const resource = URI.parse(file.resource);
-		expect(resource.scheme).toBe(target.kind === 'browser' ? Schemas.file : Schemas.vscodeUserData);
-		const diskPath = join(directory, basename(resource.path));
-		await expect.poll(() => readFile(diskPath, 'utf8')).toBe(edited);
-		await new QuickAccess(page).runCommand('workbench.action.closeActiveEditor');
-		await expect(page.getByRole('dialog', { name: 'Save Changes', exact: true })).toHaveCount(0);
 		await showArtifacts();
-		if ('windows' in application) {
-			const window = await application.browserWindow(page);
-			const closed = page.waitForEvent('close');
-			await window.evaluate(window => window.close());
-			await closed;
-			await connection.close();
-			connection = undefined;
-			const restarted = await reloadWorkbench();
-			page = await restarted.workbench.openAgentsWindow(target.kind);
-		} else {
-			page = await agentsWorkbench.reopenAgentsWindow(application, page);
-		}
+		const card = page.locator('[data-artifact-id]').filter({ hasText: 'Untitled Docs' });
+		await expect(card).toHaveCount(1);
+		const id = await card.getAttribute('data-artifact-id');
+		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheet', exact: true }).press('Enter');
+		await expect(page.locator('.ash-artifact-table-editor:visible')).toBeVisible();
 		await showArtifacts();
-		await expect(card()).toHaveCount(1);
-		await expect(card()).toHaveAttribute('data-artifact-resource', file.resource);
-		await openFromSourceChat();
+		await card.press('Enter');
 		await document().waitForEditorContents(text => text === edited);
-		await page.screenshot({ path: testInfo.outputPath('generated-markdown-reopened.png') });
-	} catch (error) {
-		if (!page.isClosed()) await testInfo.attach('generated-file-sessions', { body: await page.screenshot(), contentType: 'image/png' });
-		throw error;
+		await expect(page.locator('[data-part="sessions"]').getByText('Write a short document about preserving edits.', { exact: true }).first()).toBeVisible();
+		await new Editor(chat()).waitForEditorFocus();
+		await send('Append a follow-up and preserve my edit.');
+		await document().waitForEditorContents(text => text === updated);
+		expect(observations.at(-1)).toContain('User edit');
+		expect(toolScopes.length).toBeGreaterThan(1);
+		for (const scope of toolScopes) expect(scope).toEqual(['edit_bound_document', 'read_bound_artifact']);
+		await showArtifacts();
+		await expect(card).toHaveAttribute('data-artifact-id', id!);
 	} finally {
-		release.resolve();
 		try { await connection?.close(); }
 		finally { await new Promise<void>(resolve => modelServer.close(() => resolve())); }
 	}

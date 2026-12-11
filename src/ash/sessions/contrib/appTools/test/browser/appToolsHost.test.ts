@@ -101,6 +101,15 @@ suite('appTools browser component', () => {
 		expect(result).toEqual({ caller: { sessionId: 'session-1', threadId: 'thread-1', turnId: 'turn-1' }, operation });
 	});
 
+	test('forwards an artifact update with the exact calling Thread', async () => {
+		const { page } = browserTests;
+		await page.goto('/appTools.html');
+		await expect.poll(() => page.evaluate(() => !!window.ashAppToolsIntegration)).toBe(true);
+		const operation = { type: 'editBoundDocument' as const, revision: 'observed-revision', edits: [{ type: 'append' as const, text: '# Updated' }] };
+		const result = await page.evaluate(operation => window.ashAppToolsIntegration.call(operation), operation);
+		expect(result).toEqual({ caller: { sessionId: 'session-1', threadId: 'thread-1', turnId: 'turn-1' }, operation });
+	});
+
 	test('application tools update the visible sidebar, preserve focus, persist and return explicit failures', async function () {
 		const { page } = browserTests;
 

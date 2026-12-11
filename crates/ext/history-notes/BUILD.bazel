@@ -1,5 +1,8 @@
-load("//:defs.bzl", "ash_rust_crate")
+load("//:defs.bzl", "ash_rust_crate", "ash_tool_catalog_build_script")
+ash_tool_catalog_build_script()
+
 ash_rust_crate(
+    extra_deps = [":build_script"],
     name = "history-notes",
     crate_name = "ash_history_notes",
     data = glob(["migrations/*.sql"]),

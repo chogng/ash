@@ -98,6 +98,7 @@ pub(crate) use suite::CommandTerminalAction;
 pub(crate) use suite::CommandTerminalService;
 pub(crate) use suite::CommandTerminalTarget;
 pub(crate) use suite::LocalToolSuite;
+pub(crate) use suite::pdf_tool_definitions;
 
 const LOCAL_GRANT_SNAPSHOT_REVISION: &str = "local-static-grants-v1";
 const LOCAL_REVIEWER_POLICY_REVISION: &str = "local-execution-review-v7";

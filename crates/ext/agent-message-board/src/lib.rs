@@ -47,3 +47,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod store_tests;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

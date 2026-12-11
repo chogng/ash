@@ -30,5 +30,8 @@ protocol = { package = "ash-protocol", path = "../../protocol" }
 [dev-dependencies]
 tempfile = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

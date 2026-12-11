@@ -28,5 +28,8 @@ mxc-sandbox = { workspace = true }
 ash-install-context = { workspace = true }
 ash-protocol = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

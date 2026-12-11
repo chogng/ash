@@ -21,5 +21,8 @@ ash-tools = { workspace = true }
 ash-async-utils = { workspace = true }
 ash-protocol = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

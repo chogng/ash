@@ -536,7 +536,7 @@ pub(super) fn meta_definitions() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition {
             name: ToolName::new(MCP_SEARCH_TOOLS_NAME).expect("static tool name is valid"),
-            description: "Search the frozen MCP catalog by capability. Returns at most five exact definitions and bindings.".into(),
+            description: crate::tool_descriptions::SEARCH_TOOLS.into(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -552,7 +552,7 @@ pub(super) fn meta_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: ToolName::new(MCP_CALL_TOOL_NAME).expect("static tool name is valid"),
-            description: "Call one MCP definition returned by search_tools using its exact frozen binding.".into(),
+            description: crate::tool_descriptions::CALL_MCP_TOOL.into(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {

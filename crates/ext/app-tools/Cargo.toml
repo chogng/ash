@@ -12,11 +12,18 @@ doctest = false
 core-api.workspace = true
 ash-core.workspace = true
 ash-action-policy.workspace = true
+ash-app-server-protocol = { workspace = true, features = ["json-schema"] }
 ash-async-utils.workspace = true
 ash-protocol.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
+[dev-dependencies]
+serde-saphyr = { workspace = true, features = ["serialize"] }
 
 [lints]
 workspace = true

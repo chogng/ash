@@ -11,6 +11,12 @@
 五个已有产品工具缺少集合元数据，另五个发现、转调与 Code Mode 入口尚未统一归组。
 命名、成员、旧输入和运行时目录的迁移见[当前实现与迁移边界](tools.md#67-当前实现与迁移边界)。本次只改文档。
 
+## 内置工具说明维护
+
+模型说明和 `input_schema` 引用在所属 Rust crate 的 `tools/<领域>/tools.yaml` 维护。[App Tools](../../crates/ext/app-tools/src/tools/) 的目录位于 `src/tools/`。参数 schema、实际注册条件和权限继续由 Rust 管理。Cargo 和 Bazel 共用[目录校验器](../../crates/tool-catalog/src/lib.rs)核对工具 ID、领域和 schema 引用。
+
+`just export-built-in-tools` 从隔离的 App Server 导出全部内置工具定义，包含条件启用的浏览器、MCP 转调、Code Mode 和 Windows Computer Use 等定义。环境工具的动态枚举使用示例环境 ID。`just export-app-tools` 导出 App Tools，可附加领域名称，例如 `just export-app-tools sessions`。`just export-artifact-tools` 导出作品领域。
+
 ## ToolSet 总表
 
 | ToolSet          | 数量 | 完整工具成员                                                                                                                                                                                                                                                                                |
@@ -36,12 +42,13 @@
 | `projects`       |    1 | `list_projects`                                                                                                                                                                                                                                                                             |
 | `automations`    |    1 | `automation_update`                                                                                                                                                                                                                                                                         |
 | `workbench`      |    1 | `open_in_ash`                                                                                                                                                                                                                                                                               |
+| `artifacts`      |    4 | `read_bound_artifact`、`edit_bound_document`、`edit_bound_table`、`edit_bound_canvas`                                                                                                                                                                                                       |
 | `application`    |    2 | `check_app_update`、`fire_confetti`                                                                                                                                                                                                                                                         |
 | `remote_tasks`   |    4 | `remote_task_targets`、`remote_task_list`、`remote_task_send`、`remote_task_read`                                                                                                                                                                                                           |
 | `tool_discovery` |    3 | `tool_search`、`search_tools`、`call_mcp_tool`                                                                                                                                                                                                                                              |
 | `code_mode`      |    2 | `exec`、`wait`                                                                                                                                                                                                                                                                              |
 
-总计 25 个集合、85 个不同固定工具。集合数随真实能力发展，不作为封闭分类或必须满足的数量。
+总计 26 个集合、89 个不同固定工具。集合数随真实能力发展，不作为封闭分类或必须满足的数量。
 默认／可选组合、启用条件与范围约束统一维护在[工具系统](tools.md#默认启用与可选组合)。
 下文保留每个工具的用途、定义入口、执行归属和关键条件；完整参数 schema 以链接的定义为准。
 注册、选择或加载某个集合不代表具体操作已经获批，最终暴露方式和嵌套资格仍需单独检查。
@@ -328,9 +335,13 @@ ToolSet：`workbench`（目标）。
 定义：[App Tools](../../crates/ext/app-tools/src/tool.rs)；执行分发：[共享服务与窗口路由](../../crates/app-server/src/server/request_processors/app_tools.rs)。
 展示操作绑定本轮选定 IDE 或发起窗口，不取得被展示资源的读取或执行权限。
 
-| 工具          | 用途／主要操作                         | ToolSet（目标） | 执行归属与条件                                                  |
-| ------------- | -------------------------------------- | --------------- | --------------------------------------------------------------- |
-| `open_in_ash` | 打开 file、browser、terminal 或 review | `workbench`     | file／review 优先使用本轮选定 IDE；其余使用发起窗口；只打开界面 |
+| 工具                  | 用途／主要操作                         | ToolSet（目标） | 执行归属与条件                                                  |
+| --------------------- | -------------------------------------- | --------------- | --------------------------------------------------------------- |
+| `open_in_ash`         | 打开 file、browser、terminal 或 review | `workbench`     | file／review 优先使用本轮选定 IDE；其余使用发起窗口；只打开界面 |
+| `read_bound_artifact` | 读取关联作品的内容与版本               | `artifacts`     | 使用发起 Turn 的 Session 与 Thread                              |
+| `edit_bound_document` | 追加 Markdown 或替换唯一匹配的文本     | `artifacts`     | 批量检查定位和版本，借用文档工作副本保存                        |
+| `edit_bound_table`    | 按单元格区块更新，或删除行、列         | `artifacts`     | 带版本提交到关联的 Sheet 或 Data                                |
+| `edit_bound_canvas`   | 添加、修改或删除对象，调整动效         | `artifacts`     | 按对象 ID 编辑关联画布，带版本校验                              |
 
 ### 22. 应用操作（2）
 

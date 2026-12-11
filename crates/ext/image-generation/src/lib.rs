@@ -14,6 +14,7 @@ use extension_api::ExtensionRegistryBuilder;
 use extension_api::ExtensionToolAuthority;
 use std::path::Path;
 use std::sync::Arc;
+pub use tool::image_tool_definition;
 
 struct ImageExtension {
     backend: Arc<dyn ImageGenerationBackend>,
@@ -121,4 +122,9 @@ impl extension_api::TurnInputContributor for ImageExtension {
             ),
         )])
     }
+}
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
 }

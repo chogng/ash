@@ -1,0 +1,8 @@
+tool_set: core.images
+tools:
+  imagegen:
+    input_schema: imagegen
+    description: >-
+      Generate an image from a prompt, or edit up to five attached or previously generated images in this Thread.
+      reference_images accepts attachment IDs from the input image catalog or saved_path values returned by this
+      tool; use an empty array for a new image.

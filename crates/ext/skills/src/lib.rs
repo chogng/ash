@@ -28,3 +28,8 @@ pub use watcher::SkillWatcher;
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 mod tests;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

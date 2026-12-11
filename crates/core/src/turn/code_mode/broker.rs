@@ -1,6 +1,5 @@
 use super::super::tool_execution::ToolExecutionContext;
 use super::catalog::control_definition;
-use super::catalog::control_definitions;
 use super::catalog::is_control_name;
 use super::catalog::optional_u64;
 use super::catalog::parse_exec_source;
@@ -18,6 +17,9 @@ use crate::ThreadController;
 use crate::ThreadUpdateSink;
 use crate::ToolExecutionOutput;
 use crate::ToolService;
+use crate::code_mode_tool_catalog::EXEC_TOOL_NAME;
+use crate::code_mode_tool_catalog::WAIT_TOOL_NAME;
+use crate::code_mode_tool_catalog::control_definitions;
 use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationToken;
@@ -45,11 +47,6 @@ use ash_protocol::TurnId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
-
-/// Reserved model-facing Code Mode control tool name.
-pub const EXEC_TOOL_NAME: &str = "exec";
-/// Reserved model-facing Code Mode control tool name.
-pub const WAIT_TOOL_NAME: &str = "wait";
 
 /// Core-owned broker that connects Code Mode cells to the ordinary durable Tool scheduler.
 #[derive(Clone)]

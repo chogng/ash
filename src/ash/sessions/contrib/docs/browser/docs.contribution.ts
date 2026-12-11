@@ -33,6 +33,7 @@ import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
 import { DOCS_DEFAULT_MODE_SETTING, DOCS_ARKDOWN_EDITOR_ID, type DocsEditorMode } from '../common/docs.js';
 import { createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
+import { readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
 import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifact, importDocumentArtifact, openWritingDraft } from './docsImportExport.js';
 import { createArkdownDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
@@ -141,6 +142,8 @@ registerAction2(class ChooseDocsMode extends Action2 {
 });
 
 CommandsRegistry.register('sessions.docs.openDocument', (accessor, value) => {
+	const bound = readArtifactSessionBindings(accessor.get(IStorageService)).find(binding => binding.kind === 'docs' && binding.resource.toString() === value);
+	if (bound) return createDocsOpener(accessor)(bound.resource, { label: localize('sessions.artifacts.untitledDocument', 'Untitled document') });
 	// Card targets must still belong to a retained document editor.
 	const generated = accessor.get(IArtifactCatalogService);
 	const input = accessor.get(IEditorPart).groups.flatMap(group => group.editors.map(editor => editor.input)).find(input =>

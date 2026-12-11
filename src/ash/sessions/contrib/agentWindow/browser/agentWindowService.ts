@@ -688,11 +688,15 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				// Initializers read the active pane. Select its group now and focus the composed entry later.
 				if (entry.editorInput) { this.editor.activateGroup(this.pageGroupId); }
 				entry = initialize ? initialize() : entry;
+				if (entry.prepareSession && !await entry.prepareSession()) {
+					entry = { ...entry, conversation: 'optional', focus: 'editor' };
+				}
+				if (this.isDisposed || isCurrent?.() === false) return;
 				// Keep the editor's entry independent of the Chat source selected when it was opened.
 				const editorEntry = entry;
 				let chatActivityContext = entry.chatActivityContext;
 				if (entry.content === 'editor' && entry.conversation && entry.agentWindowMode !== 'code' && (!inheritsWindowMode || retainedMode !== 'code')) {
-					const chat = previousEntry?.chatSource ? previousEntry
+					const chat = entry.chatSource || entry.conversationKind ? entry : previousEntry?.chatSource ? previousEntry
 						: await this.commands.executeCommand<IAgentWindowEntry>(this.chatEntryCommand, CHAT_WORKSPACE_ENTRY_REQUEST);
 					if (this.isDisposed) return;
 					entry = { ...entry, agentWindowMode: 'chat', sidebarContainerId: entry.sidebarContainerId ?? chat.sidebarContainerId, chatSource: chat.chatSource };

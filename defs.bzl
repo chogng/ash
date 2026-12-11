@@ -3,6 +3,18 @@
 load("@crates//:data.bzl", "DEP_DATA")
 load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
+
+def ash_tool_catalog_build_script(data = None, sources = []):
+    """Compiles an owner-maintained tool catalog for the Rust library's OUT_DIR."""
+    cargo_build_script(
+        name = "build_script",
+        srcs = ["build.rs"] + sources,
+        crate_root = "build.rs",
+        data = native.glob(["tools/*/tools.yaml"]) if data == None else data,
+        deps = all_crate_deps(build = True),
+        edition = "2024",
+    )
 
 def _crate_aliases(include_dev = False):
     # rules_rust aliases are dependency labels. Passing every Cargo alias also

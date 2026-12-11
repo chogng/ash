@@ -7,6 +7,7 @@ import { localize } from '../../../../nls.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { IModelEvaluationTools, type IAppToolsHost } from '../../../services/appTools/browser/appTools.js';
+import { IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { ITerminalService } from '../../../../workbench/contrib/terminal/browser/terminal.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
@@ -45,6 +46,7 @@ export class AppToolsHost extends Disposable implements IAppToolsHost {
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 		@ICommandService private readonly commands: ICommandService,
 		@IModelEvaluationTools readonly modelEvaluation: IModelEvaluationTools,
+		@IArtifactTools readonly artifacts: IArtifactTools,
 	) {
 		super();
 		this.sessionsList = instantiation.createInstance(SessionsListTools);

@@ -5,56 +5,14 @@ use ash_protocol::ToolDefinition;
 use ash_protocol::ToolName;
 use std::collections::BTreeSet;
 
-use super::broker::EXEC_TOOL_NAME;
-use super::broker::WAIT_TOOL_NAME;
-
-pub fn control_definitions() -> Vec<ToolDefinition> {
-    // Strict providers require every object property. Nullable values retain optional
-    // controls and the source/code alias without forcing callers to choose defaults.
-    vec![
-        ToolDefinition {
-            name: tool_name(EXEC_TOOL_NAME),
-            description: "Execute JavaScript in a fresh isolated cell with top-level await, without filesystem, network, process, console or Node APIs. Discover tools by filtering ALL_TOOLS by name or description; entries contain name, toolName, description and inputSchema. For example: text(ALL_TOOLS.filter(t => t.description.includes('search'))). Call await tools[entry.name](args) using its inputSchema. Tools return text as a string or structured content as {text, content, isError}; text that looks like JSON remains a string. Only text(value) and image(value) output is returned to the model; filter large results in JavaScript first. store(key, value) and load(key) share JSON values across cells; store(key, undefined) deletes a key. notify(value) sends a live UI notification. await yield_control() returns output and pauses until wait resumes the cell. exit() ends the cell successfully. Await all tool promises: cell completion, failure or termination cancels outstanding calls. If still running, call wait with cellId. maxOutputTokens bounds each returned observation using a conservative UTF-8 byte estimate (default 10000), independently of runtime resource limits.".into(),
-            parameters: serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "source": { "type": ["string", "null"], "description": "JavaScript source. Supply source or its code alias." },
-                    "code": { "type": ["string", "null"], "description": "Alias for source; use null when supplying source." },
-                    "yieldTimeMs": { "type": ["integer", "null"], "minimum": 0 },
-                    "maxOutputTokens": { "type": ["integer", "null"], "minimum": 1 }
-                },
-                "required": ["source", "code", "yieldTimeMs", "maxOutputTokens"],
-                "additionalProperties": false
-            }),
-            strict: true,
-        },
-        ToolDefinition {
-            name: tool_name(WAIT_TOOL_NAME),
-            description: "Wait for new output from a running or yielded Code Mode cell. maxOutputTokens bounds this observation (default 10000); previously returned output is not repeated. A terminal observation closes the cell. Set terminate to true to stop it and cancel outstanding nested calls.".into(),
-            parameters: serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "cellId": { "type": "string" },
-                    "yieldTimeMs": { "type": ["integer", "null"], "minimum": 0 },
-                    "maxOutputTokens": { "type": ["integer", "null"], "minimum": 1 },
-                    "terminate": { "type": ["boolean", "null"] }
-                },
-                "required": ["cellId", "yieldTimeMs", "maxOutputTokens", "terminate"],
-                "additionalProperties": false
-            }),
-            strict: true,
-        },
-    ]
-}
+use crate::code_mode_tool_catalog::EXEC_TOOL_NAME;
+use crate::code_mode_tool_catalog::WAIT_TOOL_NAME;
+use crate::code_mode_tool_catalog::control_definitions;
 
 pub fn control_definition(name: &ToolName) -> Option<ToolDefinition> {
     control_definitions()
         .into_iter()
         .find(|definition| &definition.name == name)
-}
-
-fn tool_name(value: &str) -> ToolName {
-    ToolName::new(value).expect("Code Mode control tool names are valid")
 }
 
 pub fn is_control_name(name: &ToolName) -> bool {

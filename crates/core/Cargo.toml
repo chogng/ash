@@ -50,5 +50,8 @@ tempfile = { workspace = true }
 image = { workspace = true, features = ["png"] }
 ash-execpolicy = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

@@ -23,6 +23,8 @@ IDE Chat 和 Agent Window Code 在输入框上方使用共享的 [`SessionArtifa
 
 `EditorPart` 管布局和切换，编辑器及其模型管内容、交互、保存和导出。`ArtifactCanvasView` 是画布类作品的正文组件。会话 Canvases 是另一条打开路径，由 [`CanvasEditor`](../../../workbench/contrib/canvases/electron-browser/canvasEditor.ts) 通过 Electron `WebContentsView` 呈现交互网页。
 
+创建卡片先保存对应类型的空白文件，再创建 Ash Chat Thread。工作区保存文件与 Thread 的关联，重新打开作品时恢复该 Thread。绑定的 Turn 只提供作品读取工具及一种编辑工具，范围由 Session 和 Thread 确定。文档按文本片段编辑，表格按单元格区块和行列编辑，画布按对象 ID 编辑。各模型验证当前版本和整批操作后，通过原有工作副本保存。
+
 在命令面板运行 Choose default Docs view，可以新建空白文档，或选择文档与 Markdown 源码作为默认视图。Docs 统一使用 Arkdown 和 `.md`，新建草稿直接持久化到 UI profile 的 `creator/<workspace-id>/docs/<document-id>/`。Docs 与生成文件共用 `IArtifactAutoSaveService`，通过现有工作副本保存，关闭前等待最新修改落盘。旧 `.ash-doc` 单向迁移并保留原文件。默认视图由 UI profile 的 `sessions.docs.editor` 设置持有。[Docs](../docs/README.md) 持有文档产品能力，复用 Workbench 的工作副本、保存和备份。ChatGPT Web 已登记的写作块打开原有 Markdown；编辑副本会打开独立草稿。Sheet 和 Data 的草稿自动保存在当前工作区，重开后可从 Artifacts 继续编辑。导出 CSV 会生成独立文件。
 
 ## 画布工作区

@@ -52,6 +52,8 @@ import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
 import { getChatCreationContext } from '../common/chatCreation.js';
+import { getArtifactSessionBinding } from '../common/artifactSessionBinding.js';
+import { artifactToolScope } from '../services/appTools/common/artifactTools.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { agentHostResponseArtifactId } from '../../platform/agentHost/common/sessionArtifacts.js';
@@ -1024,6 +1026,12 @@ export class ChatWidgetModel extends Disposable {
 				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
 			}
 			const turn = activeTurn(thread);
+			const nativeChat = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
+			const boundArtifact = nativeChat ? getArtifactSessionBinding(this.storage, active.session.sessionId, active.threadId) : undefined;
+			const artifactContext = boundArtifact ? {
+				name: 'ash.boundArtifact',
+				content: `This Session is bound to an editable Ash ${boundArtifact.kind} artifact. For creation or revision requests, read the open artifact, then apply edits to it with the provided tools and the returned revision. Preserve existing content outside the requested changes. Read the artifact again if the revision changed. Only report a change after the editor confirms it was saved. For questions, read the artifact and answer without editing.`,
+			} : thread.turns.length === 0 ? creationContext : undefined;
 			const taskCommand = isTaskSlashCommand(text);
 			const startsSeparateTurn = taskCommand || this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
 			const request = {
@@ -1038,7 +1046,9 @@ export class ChatWidgetModel extends Disposable {
 				model,
 				...(automatic && { modelRouting: 'auto' as const }),
 				reasoningEffort,
-				contexts: thread.turns.length === 0 && creationContext ? [...(contexts ?? []), creationContext] : contexts,
+				contexts: artifactContext ? [...(contexts ?? []), artifactContext] : contexts,
+				toolScope: nativeChat ? artifactToolScope(boundArtifact?.kind) : undefined,
+				...(boundArtifact && { toolMode: 'direct' as const }),
 				signal: operation.signal,
 				commandId: options?.commandId,
 				source: options?.source,

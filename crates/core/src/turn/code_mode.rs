@@ -9,12 +9,12 @@ mod nested;
 #[cfg(feature = "code-mode")]
 mod response;
 
+#[cfg(all(test, feature = "code-mode"))]
+pub(super) use crate::code_mode_tool_catalog::EXEC_TOOL_NAME;
+#[cfg(all(test, feature = "code-mode"))]
+pub(super) use crate::code_mode_tool_catalog::WAIT_TOOL_NAME;
 #[cfg(feature = "code-mode")]
 pub(super) use broker::CodeModeBroker;
-#[cfg(all(test, feature = "code-mode"))]
-pub(super) use broker::EXEC_TOOL_NAME;
-#[cfg(all(test, feature = "code-mode"))]
-pub(super) use broker::WAIT_TOOL_NAME;
 
 #[cfg(all(test, feature = "code-mode"))]
 #[path = "code_mode_tests.rs"]

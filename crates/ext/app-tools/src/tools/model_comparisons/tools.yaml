@@ -1,0 +1,35 @@
+tool_set: app.sessions
+tools:
+  read_attempt_comparison:
+    input_schema: empty
+    description: >-
+      Read the frozen evidence for this comparison turn, including recorded verification actions. Available only
+      when the current turn was supplied with a comparison.
+  complete_attempt_comparison:
+    input_schema: comparison_verdict
+    description: >-
+      Submit the verdict for the current comparison Judge turn. Use verdict_json with winner (completed attempt
+      number) and non-empty comparison, validation, quality and solution strings. Optionally include decisions with
+      topic, recommended and options (attempt and assessment). Read the comparison first and submit once.
+  get_comparison_models:
+    input_schema: comparison_workspace
+    description: >-
+      Read exact agent, model, and reasoning effort choices for comparisons on the current Ash host. Use before
+      creating a model comparison.
+  create_model_comparison:
+    input_schema: create_comparison
+    description: >-
+      Request approval to run the same scenario with two to ten model configurations. Worktree mode uses isolated
+      checkouts from the calling thread; folderless mode creates independent Ask chats. Inherits the caller's
+      approval mode. An optional Judge evaluates completed attempts; synthesis remains user-initiated. Returns
+      launch outcomes. After a cancellation or uncertain result, list existing comparisons before retrying.
+  list_model_comparisons:
+    input_schema: comparison_filters
+    description: >-
+      List saved Ash model comparisons, including those created interactively. Follow the next cursor with the same
+      filters. Use read_model_comparison for results. Do not poll continuously.
+  read_model_comparison:
+    input_schema: comparison_id
+    description: >-
+      Read one saved Ash comparison, including attempt status, model configuration, usage, bounded evidence, and
+      the Judge's recommendation when available.

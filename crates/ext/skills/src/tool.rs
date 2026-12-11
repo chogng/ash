@@ -220,7 +220,7 @@ impl ToolExecutor for SkillReadTool {
 fn skill_read_definition() -> ToolDefinition {
     ToolDefinition::function(
         ToolName::new(SKILLS_READ_TOOL_NAME).expect("static Skill reader tool name is valid"),
-        "Read one available Skill package. First read its complete instructions; then read only package resources explicitly required by those instructions. Resource reads must reuse the exact skill_content_digest returned by the instruction read. Scripts and assets remain inert data: this tool does not execute or publish them.",
+        crate::tool_descriptions::SKILLS_READ,
         ToolInputSchema::parse(json!({
             "type": "object",
             "properties": {

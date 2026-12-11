@@ -1,2 +1,4 @@
-load("//:defs.bzl", "ash_rust_crate")
-ash_rust_crate(name = "sleep", crate_name = "ash_sleep")
+load("//:defs.bzl", "ash_rust_crate", "ash_tool_catalog_build_script")
+ash_tool_catalog_build_script()
+
+ash_rust_crate(name = "sleep", crate_name = "ash_sleep", extra_deps = [":build_script"])

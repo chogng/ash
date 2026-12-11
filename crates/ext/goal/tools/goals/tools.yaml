@@ -1,0 +1,17 @@
+tool_set: agent.planning
+tools:
+  get_goal:
+    input_schema: get_goal
+    description: >-
+      Returns the current Thread Goal, its lifecycle status, and remaining token budget. Use only when the user
+      explicitly asked to work toward a Goal or when continuing an existing Goal.
+  create_goal:
+    input_schema: create_goal
+    description: >-
+      Creates one durable Goal for the current Thread. Use only when the user explicitly requests a persistent
+      multi-turn objective. Do not create a duplicate while an unfinished Goal exists.
+  update_goal:
+    input_schema: update_goal
+    description: >-
+      Marks the current Goal complete or blocked. Only use complete when the objective is fully achieved, or blocked
+      when progress cannot continue without outside action.

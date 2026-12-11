@@ -1,0 +1,14 @@
+tools:
+  tool_search:
+    input_schema: tool_search
+    description: >-
+      Search the current authorized tool catalog for capabilities needed by the task. Matching tools are loaded for
+      the next model step.
+  search_tools:
+    input_schema: search_tools
+    description: >-
+      Search the frozen MCP catalog by capability. Returns at most five exact definitions and bindings.
+  call_mcp_tool:
+    input_schema: call_mcp_tool
+    description: >-
+      Call one MCP definition returned by search_tools using its exact frozen binding.

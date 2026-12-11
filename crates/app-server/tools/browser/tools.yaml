@@ -1,0 +1,107 @@
+tool_set: core.browser
+tools:
+  canvas_list:
+    input_schema: list_schema
+    description: >-
+      List registered Canvas types available to this conversation. A null canvases result means the extension
+      registry is reconnecting. Types requiring input must be opened through their extension's own tools.
+  canvas_open:
+    input_schema: canvas_open_schema
+    description: >-
+      Open a registered Canvas type returned by canvas_list beside this conversation. Reuse instance_id to update
+      and reveal the same instance. Returns a browser target ID for browser_observe and browser_close. Its page
+      still uses this task's network permissions.
+  browser_cdp:
+    input_schema: cdp_schema
+    description: >-
+      Send a Chrome DevTools Protocol command. Requires the user's advanced CDP setting. Access is limited to this
+      task's isolated Agent pages and contexts; Ash workbench targets and user pages are excluded. Page domains
+      select target_id automatically; use session_id for child targets. Events are buffered for browser_cdp_events.
+      New targets also return browserViewId for the semantic browser tools. Network requests retain the task's
+      network policy. File uploads read each path through the task's file permissions; direct host filesystem
+      methods are restricted.
+  browser_cdp_events:
+    input_schema: target_schema
+    description: >-
+      Drain buffered CDP events for this task, including a dropped-event count. Enable the relevant CDP domain with
+      browser_cdp first.
+  browser_cdp_close:
+    input_schema: target_schema
+    description: >-
+      Release this task's CDP subscriptions and contexts without closing its ordinary browser pages.
+  browser_list_pages:
+    input_schema: list_schema
+    description: >-
+      List browser pages owned by or explicitly shared with this task.
+  browser_hover:
+    input_schema: element_schema
+    description: >-
+      Hover an observed backend DOM node in one browser target.
+  browser_drag:
+    input_schema: drag_schema
+    description: >-
+      Drag between two observed backend DOM nodes in one browser target.
+  browser_handle_dialog:
+    input_schema: dialog_schema
+    description: >-
+      Accept or dismiss the current JavaScript dialog, optionally supplying prompt text.
+  browser_run_playwright:
+    input_schema: script_schema
+    description: >-
+      Run concise JavaScript against the provided page facade in the page's isolated Chromium world. Supports page
+      title/url/content/evaluate and Playwright locators, click/hover/fill/press, keyboard/mouse actions and text
+      queries. No Node APIs, other pages, files, browser contexts or raw CDP. Execution is bounded to five seconds;
+      return a JSON-serializable result.
+  browser_open:
+    input_schema: open_schema
+    description: >-
+      Open an isolated embedded browser target and return its stable target ID. Supply canvas to show an interactive
+      page beside this conversation; use null for an ordinary browser tab. Reuse a canvas instance_id to update and
+      reopen it. Closing its tab hides the Canvas; browser_close ends it.
+  browser_observe:
+    input_schema: observe_schema
+    description: >-
+      Read the current page state, accessibility tree, and optional DOM or screenshot resources.
+  browser_navigate:
+    input_schema: navigate_schema
+    description: >-
+      Navigate an existing browser target to an allowed URL.
+  browser_request_user_control:
+    input_schema: target_schema
+    description: >-
+      When an isolated browser tab needs human verification or sign-in, present that tab and pause browser
+      automation while the user acts. Use the same target ID and observe it again after a continued result. If
+      cancelled, stop waiting.
+  browser_download:
+    input_schema: element_schema
+    description: >-
+      Click an observed download element and wait for the browser's download result. Returns the actual saved path
+      after completion. Provide the backend DOM node ID from the latest observation.
+  browser_click:
+    input_schema: element_schema
+    description: >-
+      Click an element by backend DOM node ID from the latest observation.
+  browser_type:
+    input_schema: type_schema
+    description: >-
+      Focus an optional backend DOM node and insert text.
+  browser_scroll:
+    input_schema: scroll_schema
+    description: >-
+      Scroll the page by CSS-pixel deltas.
+  browser_back:
+    input_schema: target_schema
+    description: >-
+      Navigate one browser target backward when history authorizations.
+  browser_reload:
+    input_schema: target_schema
+    description: >-
+      Reload one browser target.
+  browser_screenshot:
+    input_schema: target_schema
+    description: >-
+      Capture the browser target as a PNG App Server resource.
+  browser_close:
+    input_schema: target_schema
+    description: >-
+      Close exactly one browser target and release its host ownership.

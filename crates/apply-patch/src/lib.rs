@@ -383,7 +383,7 @@ struct ApplyPatchInput {
 fn apply_patch_definition() -> Result<ToolDefinition, ApplyPatchError> {
     ToolDefinition::function(
         ToolName::new("apply_patch").map_err(definition_error)?,
-        "Apply a validated dir patch. Use *** Begin Patch and *** End Patch, with *** Update File:, *** Add File:, or *** Delete File: operations. Update hunks start with @@ or @@ followed by a context line; their lines start with a space (context), - (remove), or + (add). An update may use *** Move to: to move to an absent destination. *** End of File anchors a hunk at EOF; a hunk containing only additions appends to the file. Paths are relative to the selected directory; missing parent directories are created. Prefer this tool for general multi-hunk or multi-file code changes; use edit for one exact local replacement.",
+        crate::tool_descriptions::APPLY_PATCH,
         ToolInputSchema::parse(json!({
             "type": "object",
             "properties": {
@@ -464,3 +464,8 @@ fn not_started(message: impl Into<String>) -> ToolExecutionOutcome {
 #[cfg(test)]
 #[path = "apply_patch_tests.rs"]
 mod tests;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

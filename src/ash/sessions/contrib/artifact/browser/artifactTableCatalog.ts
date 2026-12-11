@@ -13,6 +13,7 @@ import { artifactDetailEntry, openArtifactCommands } from '../common/artifactWor
 import { ArtifactTableEditor } from './artifactTableEditor.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import type { ArtifactTableModel, ArtifactTableKind } from '../common/artifactTableModel.js';
+import { boundArtifactSessionEntry } from './artifactSessionEntry.js';
 
 const openTableCommand = openArtifactCommands.table;
 
@@ -37,11 +38,13 @@ const activeTableKey = 'sessions.artifacts.activeTable';
 function openTableArtifact(accessor: ServicesAccessor, source: ArtifactTableModel, origin?: 'restore'): Promise<void> {
 	const resource = accessor.get(IArtifactTableService).resource(source);
 	const storage = accessor.get(IStorageService);
+	const agentWindow = accessor.get(IAgentWindowService);
+	const sessionEntry = boundArtifactSessionEntry(accessor, resource);
 	const entry = {
-		...artifactDetailEntry, id: 'artifacts.table', restoreCommand: 'sessions.restore.artifactsTable',
+		...artifactDetailEntry, ...sessionEntry, id: 'artifacts.table', restoreCommand: 'sessions.restore.artifactsTable',
 		editorInput: { resource, editorId: ArtifactTableEditor.ID, label: source.title.get() ?? getTableTitle(source.kind), showBreadcrumbs: false },
 	};
-	return accessor.get(IAgentWindowService).openEntry(entry, () => {
+	return agentWindow.openEntry(entry, () => {
 		storage.store(activeTableKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		return entry;
 	}, { source: origin });

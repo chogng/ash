@@ -918,7 +918,7 @@ fn spawn_definition() -> ToolDefinition {
     );
     definition(
         SPAWN_AGENT_TOOL_NAME,
-        "Creates an independent child Agent Thread for one bounded task and returns immediately. The child has isolated history and receives only its frozen role, delegated task, active Skills, and allowed tool names. When the user addresses an agent with a leading @mention, use the matching agentMention attachment as target data for this task. Use its exact agent or project_id and member_id. Collect the result with wait_agent and answer in the current conversation.",
+        crate::tool_descriptions::SPAWN_AGENT,
         json!({
             "type": "object",
             "properties": {
@@ -1002,7 +1002,7 @@ fn spawn_definition() -> ToolDefinition {
 fn send_definition() -> ToolDefinition {
     definition(
         SEND_AGENT_MESSAGE_TOOL_NAME,
-        "Durably sends additional instructions to a child Agent using exact-once cross-Thread delivery.",
+        crate::tool_descriptions::SEND_AGENT_MESSAGE,
         json!({
             "type": "object",
             "properties": {
@@ -1024,7 +1024,7 @@ fn send_definition() -> ToolDefinition {
 fn team_post_definition() -> ToolDefinition {
     definition(
         TEAM_POST_MESSAGE_TOOL_NAME,
-        "Posts a durable message to the Team discussion for the current Team task. The message does not start or notify an idle Agent.",
+        crate::tool_descriptions::TEAM_POST_MESSAGE,
         json!({
             "type": "object",
             "properties": {
@@ -1041,7 +1041,7 @@ fn team_post_definition() -> ToolDefinition {
 fn team_read_definition() -> ToolDefinition {
     definition(
         TEAM_READ_MESSAGES_TOOL_NAME,
-        "Reads the durable Team discussion across tasks after checking current task membership.",
+        crate::tool_descriptions::TEAM_READ_MESSAGES,
         json!({
             "type": "object",
             "properties": {"run_id": {"type": "string", "description": "The Team task's run ID."}},
@@ -1054,7 +1054,7 @@ fn team_read_definition() -> ToolDefinition {
 fn wait_definition() -> ToolDefinition {
     definition(
         WAIT_AGENT_TOOL_NAME,
-        "Waits for an All/Any/Quorum condition over a frozen set of child Agents. Runtime events wake this call; no model polling is needed. Defaults to a 12-hour deadline. Expiry returns the durable waiting join and does not cancel children. Returns early with needs_input when a child needs approval or user input; surface that request instead of repeatedly waiting. Use a shorter timeout only when the task needs it.",
+        crate::tool_descriptions::WAIT_AGENT,
         json!({
             "type": "object",
             "properties": {

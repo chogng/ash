@@ -197,7 +197,7 @@ impl ash_core::ToolService for InstructionToolService {
     fn definitions(&self) -> Vec<ash_protocol::ToolDefinition> {
         vec![ash_protocol::ToolDefinition {
             name: ash_protocol::ToolName::new("read_instruction").expect("valid tool name"),
-            description: "Read the complete body of an instruction file from the current authorized instruction catalog. Use the exact path from available-instructions or instruction preflight feedback. Cannot read arbitrary files.".into(),
+            description: crate::tool_descriptions::READ_INSTRUCTION.into(),
             parameters: serde_json::json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}),
             strict: true,
         }]

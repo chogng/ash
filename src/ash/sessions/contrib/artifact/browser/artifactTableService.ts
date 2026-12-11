@@ -1,5 +1,5 @@
 import { getArtifactDraftHome } from './artifactStorage.js';
-import { ArtifactTableModel } from '../common/artifactTableModel.js';
+import { ArtifactTableModel, type ArtifactTableKind } from '../common/artifactTableModel.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
@@ -8,7 +8,7 @@ import { observableValue, type IObservable } from '../../../../base/common/obser
 import { isRecord } from '../../../../base/common/types.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { URI } from '../../../../base/common/uri.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { generateUuid, isUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -94,6 +94,24 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 
 	public resource(draft: ArtifactTableModel): URI { return this.home.joinPathSegment(`${draft.id}.json`); }
 
+	public async create(kind: ArtifactTableKind): Promise<ArtifactTableModel> {
+		await this.ready;
+		const draft = new ArtifactTableModel(generateUuid(), kind, [['']], undefined, this.queueSave, undefined, Date.now());
+		await this.files.createDirectory(this.home);
+		draft.revision = (await this.files.writeFile({ resource: this.resource(draft), content: this.serialize(draft) }, { create: true, overwrite: false })).revision;
+		this.catalog.set(new Map(this.catalog.get()).set(draft.id, draft), undefined);
+		return draft;
+	}
+
+	public save(draft: ArtifactTableModel): Promise<void> {
+		if (this.catalog.get().get(draft.id) !== draft || this.deleting.has(draft)) throw new Error('The bound table is unavailable.');
+		return this.flush();
+	}
+
+	private serialize(draft: ArtifactTableModel): string {
+		return JSON.stringify({ kind: draft.kind, rows: draft.rows, title: draft.title.get(), createdAt: draft.createdAt });
+	}
+
 	public async rename(draft: ArtifactTableModel, title: string): Promise<void> {
 		if (this.catalog.get().get(draft.id) !== draft || this.deleting.has(draft)) return;
 		draft.rename(title);
@@ -134,7 +152,7 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 			this.pending.clear();
 			const results = await Promise.allSettled(batch.map(async draft => {
 				const resource = this.home.joinPathSegment(`${draft.id}.json`);
-				const content = JSON.stringify({ kind: draft.kind, rows: draft.rows, title: draft.title.get(), createdAt: draft.createdAt });
+				const content = this.serialize(draft);
 				try {
 					const result = await this.files.writeFile({ resource, content, expectedRevision: draft.revision });
 					draft.revision = result.revision;
@@ -149,7 +167,7 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 	}
 }
 
-function isTableRows(value: unknown): value is string[][] {
+export function isTableRows(value: unknown): value is string[][] {
 	if (!Array.isArray(value) || !Array.isArray(value[0]) || value[0].length === 0) { return false; }
 	const width = value[0].length;
 	return value.every(row => Array.isArray(row) && row.length === width && row.every(cell => typeof cell === 'string'));

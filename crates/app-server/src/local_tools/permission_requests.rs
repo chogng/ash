@@ -228,12 +228,15 @@ impl PermissionRequests {
     }
 
     pub(super) fn definition() -> ToolDefinition {
-        ToolDefinition { name: ash_protocol::ToolName::new("request_permissions").expect("static name"),
-            description: "Request temporary directory capabilities or exact network hosts from the user. The user may approve a subset for this turn or this session. Policy ceilings remain enforced; grants expire and are not persisted.".into(),
-            strict: true, parameters: json!({"type":"object","additionalProperties":false,"properties":{
+        ToolDefinition {
+            name: ash_protocol::ToolName::new("request_permissions").expect("static name"),
+            description: crate::tool_descriptions::REQUEST_PERMISSIONS.into(),
+            strict: true,
+            parameters: json!({"type":"object","additionalProperties":false,"properties":{
                 "duration":{"type":"string","enum":["turn","session"]},"reason":{"type":"string"},
                 "directories":{"type":"array","maxItems":16,"items":{"type":"object","additionalProperties":false,"properties":{"path":{"type":"string"},"permissions":{"type":"array","items":{"enum":ash_protocol::DirectoryCapability::ALL.into_iter().filter(|permission| matches!(permission,
                     DirPermission::ReadFiles | DirPermission::WriteFiles | DirPermission::ExecuteCommands | DirPermission::BrowseFiles | DirPermission::SearchFiles)).collect::<Vec<_>>()}}},"required":["path","permissions"]}},
-                "network_hosts":{"type":"array","maxItems":64,"items":{"type":"string"}}},"required":["duration","reason","directories","network_hosts"]}) }
+                "network_hosts":{"type":"array","maxItems":64,"items":{"type":"string"}}},"required":["duration","reason","directories","network_hosts"]}),
+        }
     }
 }

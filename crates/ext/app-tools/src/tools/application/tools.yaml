@@ -1,0 +1,11 @@
+tool_set: app.application
+tools:
+  check_app_update:
+    input_schema: empty
+    description: >-
+      Check the installed Ash desktop app for an update when the user asks. Does not download, install or restart.
+  fire_confetti:
+    input_schema: empty
+    description: >-
+      Celebrate in the calling Ash window only when the user requests or invites celebration. Respects reduced
+      motion.

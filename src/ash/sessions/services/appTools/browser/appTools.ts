@@ -1,5 +1,6 @@
 import type { ITaskDescription, ITaskOutput, TaskRunStatus } from '../../../../workbench/contrib/tasks/common/tasks.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
+import type { IArtifactTools } from '../common/artifactTools.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { UpdateCheckResult } from '../../../../platform/update/common/updateService.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -89,6 +90,7 @@ export const IModelEvaluationTools = createServiceIdentifier<IModelEvaluationToo
 
 /** Window-owned capabilities used by application tools; transport details stay in the adapter. */
 export interface IAppToolsHost extends IDisposable {
+	readonly artifacts: IArtifactTools;
 	readonly taskRunner: IAppToolsTaskRunner;
 	readonly modelEvaluation: IModelEvaluationTools;
 	openFile(resource: URI, line?: number): Promise<void>;

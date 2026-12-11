@@ -2616,7 +2616,7 @@ fn tool_search_source_digest(binding: &ToolBinding) -> ContentDigest {
     ContentDigest::sha256(&bytes)
 }
 
-fn discovery_tool_definitions() -> Vec<ProtocolToolDefinition> {
+pub(crate) fn discovery_tool_definitions() -> Vec<ProtocolToolDefinition> {
     let mut definitions = mcp_exposure::meta_definitions();
     definitions.push(tool_search_definition());
     definitions
@@ -2625,7 +2625,7 @@ fn discovery_tool_definitions() -> Vec<ProtocolToolDefinition> {
 fn tool_search_definition() -> ProtocolToolDefinition {
     ProtocolToolDefinition {
         name: ToolName::new(TOOL_SEARCH_TOOL_NAME).expect("static tool search name is valid"),
-        description: "Search the current authorized tool catalog for capabilities needed by the task. Matching tools are loaded for the next model step.".into(),
+        description: crate::tool_descriptions::TOOL_SEARCH.into(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {

@@ -5,20 +5,30 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { appendArtifactIcon, getArtifactTitle } from './artifactKindPresentation.js';
-import { OPEN_CHAT_CREATION_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import './newArtifactWidget.css';
 
 /** Artifact creation shortcuts that start a chat with the selected artifact context. */
 export class NewArtifactWidget extends Disposable {
 	readonly domNode: HTMLElement;
 
-	constructor(ownerDocument: Document, @ICommandService commands: ICommandService) {
+	constructor(ownerDocument: Document, @ICommandService commands: ICommandService, @INotificationService notifications: INotificationService) {
 		super();
 		this.domNode = h(ownerDocument, 'div', { className: 'ash-new-artifact' });
+		let creating = false;
 		for (const kind of chatCreationKinds) {
 			const button = this._register(new Button(this.domNode, {
 				...defaultButtonStyles, label: getArtifactTitle(kind),
-				onClick: () => { void commands.executeCommand(OPEN_CHAT_CREATION_COMMAND_ID, kind); },
+				onClick: () => {
+					if (creating) return;
+					creating = true;
+					this.domNode.setAttribute('aria-busy', 'true');
+					void commands.executeCommand(CREATE_ARTIFACT_SESSION_COMMAND_ID, kind).catch(error => notifications.error(error)).finally(() => {
+						creating = false;
+						this.domNode.removeAttribute('aria-busy');
+					});
+				},
 			}));
 			button.element.classList.add('ash-new-artifact-button');
 			button.element.dataset.creationKind = kind;

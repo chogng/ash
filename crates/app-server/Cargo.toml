@@ -164,6 +164,7 @@ ash-web-search-extension = { workspace = true }
 worktree = { workspace = true }
 
 [dev-dependencies]
+serde-saphyr = { workspace = true, features = ["serialize"] }
 pulldown-cmark = { workspace = true }
 arg0 = { workspace = true }
 ash-app-server-diff = { workspace = true }
@@ -178,6 +179,9 @@ ash-uds = { workspace = true }
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dev-dependencies]
 cc = { workspace = true }
+
+[build-dependencies]
+ash-tool-catalog.workspace = true
 
 [lints]
 workspace = true

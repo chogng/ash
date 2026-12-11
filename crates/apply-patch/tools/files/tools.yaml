@@ -1,0 +1,11 @@
+tool_set: core.files
+tools:
+  apply_patch:
+    input_schema: apply_patch
+    description: >-
+      Apply a validated dir patch. Use *** Begin Patch and *** End Patch, with *** Update File:, *** Add File:, or
+      *** Delete File: operations. Update hunks start with @@ or @@ followed by a context line; their lines start
+      with a space (context), - (remove), or + (add). An update may use *** Move to: to move to an absent
+      destination. *** End of File anchors a hunk at EOF; a hunk containing only additions appends to the file.
+      Paths are relative to the selected directory; missing parent directories are created. Prefer this tool for
+      general multi-hunk or multi-file code changes; use edit for one exact local replacement.

@@ -1,2 +1,12 @@
-load("//:defs.bzl", "ash_rust_crate")
-ash_rust_crate(name = "app-tools", crate_name = "ash_app_tools")
+load("//:defs.bzl", "ash_rust_crate", "ash_tool_catalog_build_script")
+
+ash_tool_catalog_build_script(
+    data = glob(["src/tools/*/tools.yaml"]),
+    sources = ["src/tools/catalog_contract.rs"],
+)
+
+ash_rust_crate(
+    name = "app-tools",
+    crate_name = "ash_app_tools",
+    extra_deps = [":build_script"],
+)

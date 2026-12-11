@@ -1,0 +1,30 @@
+tools:
+  grep:
+    input_schema: grep
+    description: |-
+      Searches file contents with a regular expression.
+
+      - Full regex support, e.g. "fn\\s+resolve" or "TODO|FIXME".
+      - Results are file:line:content, capped at 100 matches; narrow with `glob`
+        or `path` if truncated.
+      - Literal braces or dots must be escaped: use "foo\\.bar" to match "foo.bar".
+      - Always use this tool instead of invoking grep or rg through shell.
+  glob:
+    input_schema: glob
+    description: |-
+      Finds files by glob pattern, sorted by most recently modified.
+
+      - Supports patterns like "**/*.rs" or "src/**/*.test.ts".
+      - Returns at most 100 paths; narrow the pattern if truncated.
+      - Use grep to search file contents; use glob to find files by name.
+  find_symbol_references:
+    input_schema: find_symbol_references
+    description: >-
+      Find references to the symbol at a file position using the initiating editor's language provider, including
+      unsaved text. Supply a 1-based line and UTF-16 column.
+  rename_symbol:
+    input_schema: rename_symbol
+    description: >-
+      Rename a code symbol using the initiating editor's language provider. Give the current symbol, its exact
+      1-based line and UTF-16 column, and the new name. Text edits require approval in the editor's Bulk Edit
+      preview.

@@ -26,5 +26,8 @@ tools = { package = "ash-tools", path = "../../tools" }
 [dev-dependencies]
 tempfile = { workspace = true }
 
+[build-dependencies]
+ash-tool-catalog.workspace = true
+
 [lints]
 workspace = true

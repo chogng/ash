@@ -1,0 +1,6 @@
+tools:
+  read_instruction:
+    input_schema: read_instruction
+    description: >-
+      Read the complete body of an instruction file from the current authorized instruction catalog. Use the exact
+      path from available-instructions or instruction preflight feedback. Cannot read arbitrary files.

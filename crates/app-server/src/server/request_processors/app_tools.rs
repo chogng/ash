@@ -158,6 +158,10 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             AppToolOperation::AutomationUpdate { operation } => self.execute_app_automation(operation, &command_id, context)?,
             other => {
                 let operation = match other {
+                    AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},
+                    AppToolOperation::EditBoundDocument { revision, edits } => AppHostOperation::EditBoundDocument { revision, edits },
+                    AppToolOperation::EditBoundTable { revision, edits } => AppHostOperation::EditBoundTable { revision, edits },
+                    AppToolOperation::EditBoundCanvas { revision, edits } => AppHostOperation::EditBoundCanvas { revision, edits },
                     AppToolOperation::GetComparisonModels { workspace_mode } => AppHostOperation::GetComparisonModels {
                         workspace_mode: comparison_workspace(workspace_mode),
                     },

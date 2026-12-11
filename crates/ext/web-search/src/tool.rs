@@ -36,7 +36,7 @@ impl WebSearchTool {
         Self {
             backend,
             items,
-            definition: definition(),
+            definition: web_search_definition(),
         }
     }
 }
@@ -142,10 +142,11 @@ impl ToolExecutor for WebSearchTool {
     }
 }
 
-fn definition() -> ToolDefinition {
+/// Returns the native Web Search definition without opening a provider.
+pub fn web_search_definition() -> ToolDefinition {
     ToolDefinition::function(
         ToolName::new(WEB_SEARCH_TOOL_NAME).expect("Web Search tool name is valid"),
-        "Search the public web through the host-configured provider. Supports up to four exact queries with optional domain and recency filters.",
+        crate::tool_descriptions::WEB_SEARCH,
         ToolInputSchema::parse(json!({
             "type": "object",
             "properties": {

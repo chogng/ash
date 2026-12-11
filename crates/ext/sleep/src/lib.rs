@@ -49,7 +49,7 @@ impl ToolExecutor for Sleep {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::function(
             ToolName::new("sleep").unwrap(),
-            "Delay this execution for duration_ms, up to 12 hours, without model polling. Turn cancellation ends the wait. For a running command use shell-session action wait; for child Agents use wait_agent. Those tools return when their condition is met. This delay does not survive process restart; future scheduled runs belong to automation.",
+            crate::tool_descriptions::SLEEP,
             ToolInputSchema::parse(json!({
                 "type": "object",
                 "properties": {"duration_ms": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT_MS}},
@@ -132,3 +132,8 @@ impl Sleep {
 #[cfg(test)]
 #[path = "wait_tests.rs"]
 mod tests;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

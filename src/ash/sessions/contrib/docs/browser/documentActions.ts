@@ -14,6 +14,7 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { artifactDetailEntry } from '../../artifact/common/artifactWorkspace.js';
 import { createArkdownDocsInput } from './docsEditorInput.js';
+import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 
 export async function createDocsDocument(accessor: ServicesAccessor, title = localize('document.untitled', 'Untitled')): Promise<void> {
 	await createDocsOpener(accessor)(newDocsResource(title));
@@ -33,6 +34,17 @@ export function newDocsResource(name: string): URI {
 	return URI.from({ scheme: 'untitled', path: `/${generateUuid()}/${name}.md` });
 }
 
+export async function createDocsDraftFile(accessor: ServicesAccessor, filename: string, content = ''): Promise<URI> {
+	const files = accessor.get(IFileService);
+	const profiles = accessor.get(IUserDataProfileService);
+	const workspace = accessor.get(IWorkspaceContextService);
+	const home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location, workspace.getWorkspace().id), 'docs', generateUuid());
+	await files.createDirectory(home);
+	const resource = URI.joinPath(home, filename);
+	await files.writeFile({ resource, content }, { create: true, overwrite: false });
+	return resource;
+}
+
 export function createDocsOpener(accessor: ServicesAccessor) {
 	const storage = accessor.get(IStorageService);
 	const agentWindow = accessor.get(IAgentWindowService);
@@ -43,23 +55,18 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 		const draftSource = resource.scheme === Schemas.untitled ? resource : undefined;
 		// Chat drafts have an internal file identity before editing; export chooses a separate destination.
 		if (resource.scheme === Schemas.untitled) {
-			const { files, profiles, workspace, backups } = instantiation.invokeFunction(accessor => ({
-				files: accessor.get(IFileService), profiles: accessor.get(IUserDataProfileService),
-				workspace: accessor.get(IWorkspaceContextService), backups: accessor.get(IWorkingCopyBackupService),
-			}));
+			const backups = instantiation.invokeFunction(accessor => accessor.get(IWorkingCopyBackupService));
 			const backup = await backups.resolve(resource);
 			const content = options.initialText ?? backup?.content ?? '';
-			const home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location, workspace.getWorkspace().id), 'docs', generateUuid());
-			await files.createDirectory(home);
-			const target = URI.joinPath(home, basename(resource));
-			await files.writeFile({ resource: target, content });
+			const target = await instantiation.invokeFunction(createDocsDraftFile, basename(resource), content);
 			options = { ...options, label: options.label ?? basename(resource), initialText: undefined };
 			resource = target;
 		}
 		const source = { resource, label: options.label, initialText: options.initialText };
 		const input = createArkdownDocsInput(source);
+		const sessionEntry = instantiation.invokeFunction(boundArtifactSessionEntry, resource);
 		const entry = {
-			...artifactDetailEntry, id: 'docs',
+			...artifactDetailEntry, ...sessionEntry, id: 'docs',
 			restoreCommand: 'sessions.restore.docs',
 			editorInput: input,
 			onEditorInputReplaced: (previous: IResourceEditorInput, replacement: IResourceEditorInput) => {

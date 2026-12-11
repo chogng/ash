@@ -63,118 +63,7 @@ impl BrowserToolService {
     pub(crate) fn new(browser: Arc<crate::browser_host::BrowserHost>) -> Self {
         Self {
             browser,
-            definitions: vec![
-                definition(
-                    "canvas_list",
-                    "List registered Canvas types available to this conversation. A null canvases result means the extension registry is reconnecting. Types requiring input must be opened through their extension's own tools.",
-                    LIST_SCHEMA,
-                ),
-                definition(
-                    "canvas_open",
-                    "Open a registered Canvas type returned by canvas_list beside this conversation. Reuse instance_id to update and reveal the same instance. Returns a browser target ID for browser_observe and browser_close. Its page still uses this task's network permissions.",
-                    CANVAS_OPEN_SCHEMA,
-                ),
-                definition(
-                    "browser_cdp",
-                    "Send a Chrome DevTools Protocol command. Requires the user's advanced CDP setting. Access is limited to this task's isolated Agent pages and contexts; Ash workbench targets and user pages are excluded. Page domains select target_id automatically; use session_id for child targets. Events are buffered for browser_cdp_events. New targets also return browserViewId for the semantic browser tools. Network requests retain the task's network policy. File uploads read each path through the task's file permissions; direct host filesystem methods are restricted.",
-                    CDP_SCHEMA,
-                ),
-                definition(
-                    "browser_cdp_events",
-                    "Drain buffered CDP events for this task, including a dropped-event count. Enable the relevant CDP domain with browser_cdp first.",
-                    TARGET_SCHEMA,
-                ),
-                definition(
-                    "browser_cdp_close",
-                    "Release this task's CDP subscriptions and contexts without closing its ordinary browser pages.",
-                    TARGET_SCHEMA,
-                ),
-                definition(
-                    "browser_list_pages",
-                    "List browser pages owned by or explicitly shared with this task.",
-                    LIST_SCHEMA,
-                ),
-                definition(
-                    "browser_hover",
-                    "Hover an observed backend DOM node in one browser target.",
-                    ELEMENT_SCHEMA,
-                ),
-                definition(
-                    "browser_drag",
-                    "Drag between two observed backend DOM nodes in one browser target.",
-                    DRAG_SCHEMA,
-                ),
-                definition(
-                    "browser_handle_dialog",
-                    "Accept or dismiss the current JavaScript dialog, optionally supplying prompt text.",
-                    DIALOG_SCHEMA,
-                ),
-                definition(
-                    "browser_run_playwright",
-                    "Run concise JavaScript against the provided page facade in the page's isolated Chromium world. Supports page title/url/content/evaluate and Playwright locators, click/hover/fill/press, keyboard/mouse actions and text queries. No Node APIs, other pages, files, browser contexts or raw CDP. Execution is bounded to five seconds; return a JSON-serializable result.",
-                    SCRIPT_SCHEMA,
-                ),
-                definition(
-                    "browser_open",
-                    "Open an isolated embedded browser target and return its stable target ID. Supply canvas to show an interactive page beside this conversation; use null for an ordinary browser tab. Reuse a canvas instance_id to update and reopen it. Closing its tab hides the Canvas; browser_close ends it.",
-                    OPEN_SCHEMA,
-                ),
-                definition(
-                    "browser_observe",
-                    "Read the current page state, accessibility tree, and optional DOM or screenshot resources.",
-                    OBSERVE_SCHEMA,
-                ),
-                definition(
-                    "browser_navigate",
-                    "Navigate an existing browser target to an allowed URL.",
-                    NAVIGATE_SCHEMA,
-                ),
-                definition(
-                    "browser_request_user_control",
-                    "When an isolated browser tab needs human verification or sign-in, present that tab and pause browser automation while the user acts. Use the same target ID and observe it again after a continued result. If cancelled, stop waiting.",
-                    TARGET_SCHEMA,
-                ),
-                definition(
-                    "browser_download",
-                    "Click an observed download element and wait for the browser's download result. Returns the actual saved path after completion. Provide the backend DOM node ID from the latest observation.",
-                    ELEMENT_SCHEMA,
-                ),
-                definition(
-                    "browser_click",
-                    "Click an element by backend DOM node ID from the latest observation.",
-                    ELEMENT_SCHEMA,
-                ),
-                definition(
-                    "browser_type",
-                    "Focus an optional backend DOM node and insert text.",
-                    TYPE_SCHEMA,
-                ),
-                definition(
-                    "browser_scroll",
-                    "Scroll the page by CSS-pixel deltas.",
-                    SCROLL_SCHEMA,
-                ),
-                definition(
-                    "browser_back",
-                    "Navigate one browser target backward when history authorizations.",
-                    TARGET_SCHEMA,
-                ),
-                definition(
-                    "browser_reload",
-                    "Reload one browser target.",
-                    TARGET_SCHEMA,
-                ),
-                definition(
-                    "browser_screenshot",
-                    "Capture the browser target as a PNG App Server resource.",
-                    TARGET_SCHEMA,
-                ),
-                definition(
-                    "browser_close",
-                    "Close exactly one browser target and release its host ownership.",
-                    TARGET_SCHEMA,
-                ),
-            ],
+            definitions: browser_tool_definitions(),
         }
     }
 
@@ -986,6 +875,121 @@ struct CdpArguments {
     method: String,
     params_json: String,
     session_id: Option<String>,
+}
+
+pub(crate) fn browser_tool_definitions() -> Vec<ToolDefinition> {
+    vec![
+        definition(
+            "canvas_list",
+            crate::tool_descriptions::CANVAS_LIST,
+            LIST_SCHEMA,
+        ),
+        definition(
+            "canvas_open",
+            crate::tool_descriptions::CANVAS_OPEN,
+            CANVAS_OPEN_SCHEMA,
+        ),
+        definition(
+            "browser_cdp",
+            crate::tool_descriptions::BROWSER_CDP,
+            CDP_SCHEMA,
+        ),
+        definition(
+            "browser_cdp_events",
+            crate::tool_descriptions::BROWSER_CDP_EVENTS,
+            TARGET_SCHEMA,
+        ),
+        definition(
+            "browser_cdp_close",
+            crate::tool_descriptions::BROWSER_CDP_CLOSE,
+            TARGET_SCHEMA,
+        ),
+        definition(
+            "browser_list_pages",
+            crate::tool_descriptions::BROWSER_LIST_PAGES,
+            LIST_SCHEMA,
+        ),
+        definition(
+            "browser_hover",
+            crate::tool_descriptions::BROWSER_HOVER,
+            ELEMENT_SCHEMA,
+        ),
+        definition(
+            "browser_drag",
+            crate::tool_descriptions::BROWSER_DRAG,
+            DRAG_SCHEMA,
+        ),
+        definition(
+            "browser_handle_dialog",
+            crate::tool_descriptions::BROWSER_HANDLE_DIALOG,
+            DIALOG_SCHEMA,
+        ),
+        definition(
+            "browser_run_playwright",
+            crate::tool_descriptions::BROWSER_RUN_PLAYWRIGHT,
+            SCRIPT_SCHEMA,
+        ),
+        definition(
+            "browser_open",
+            crate::tool_descriptions::BROWSER_OPEN,
+            OPEN_SCHEMA,
+        ),
+        definition(
+            "browser_observe",
+            crate::tool_descriptions::BROWSER_OBSERVE,
+            OBSERVE_SCHEMA,
+        ),
+        definition(
+            "browser_navigate",
+            crate::tool_descriptions::BROWSER_NAVIGATE,
+            NAVIGATE_SCHEMA,
+        ),
+        definition(
+            "browser_request_user_control",
+            crate::tool_descriptions::BROWSER_REQUEST_USER_CONTROL,
+            TARGET_SCHEMA,
+        ),
+        definition(
+            "browser_download",
+            crate::tool_descriptions::BROWSER_DOWNLOAD,
+            ELEMENT_SCHEMA,
+        ),
+        definition(
+            "browser_click",
+            crate::tool_descriptions::BROWSER_CLICK,
+            ELEMENT_SCHEMA,
+        ),
+        definition(
+            "browser_type",
+            crate::tool_descriptions::BROWSER_TYPE,
+            TYPE_SCHEMA,
+        ),
+        definition(
+            "browser_scroll",
+            crate::tool_descriptions::BROWSER_SCROLL,
+            SCROLL_SCHEMA,
+        ),
+        definition(
+            "browser_back",
+            crate::tool_descriptions::BROWSER_BACK,
+            TARGET_SCHEMA,
+        ),
+        definition(
+            "browser_reload",
+            crate::tool_descriptions::BROWSER_RELOAD,
+            TARGET_SCHEMA,
+        ),
+        definition(
+            "browser_screenshot",
+            crate::tool_descriptions::BROWSER_SCREENSHOT,
+            TARGET_SCHEMA,
+        ),
+        definition(
+            "browser_close",
+            crate::tool_descriptions::BROWSER_CLOSE,
+            TARGET_SCHEMA,
+        ),
+    ]
 }
 
 fn definition(name: &str, description: &str, parameters: &str) -> ToolDefinition {

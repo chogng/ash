@@ -1,0 +1,22 @@
+tools:
+  exec:
+    input_schema: exec
+    description: >-
+      Execute JavaScript in a fresh isolated cell with top-level await, without filesystem, network, process,
+      console or Node APIs. Discover tools by filtering ALL_TOOLS by name or description; entries contain name,
+      toolName, description and inputSchema. For example: text(ALL_TOOLS.filter(t =>
+      t.description.includes('search'))). Call await tools[entry.name](args) using its inputSchema. Tools return
+      text as a string or structured content as {text, content, isError}; text that looks like JSON remains a
+      string. Only text(value) and image(value) output is returned to the model; filter large results in JavaScript
+      first. store(key, value) and load(key) share JSON values across cells; store(key, undefined) deletes a key.
+      notify(value) sends a live UI notification. await yield_control() returns output and pauses until wait resumes
+      the cell. exit() ends the cell successfully. Await all tool promises: cell completion, failure or termination
+      cancels outstanding calls. If still running, call wait with cellId. maxOutputTokens bounds each returned
+      observation using a conservative UTF-8 byte estimate (default 10000), independently of runtime resource
+      limits.
+  wait:
+    input_schema: wait
+    description: >-
+      Wait for new output from a running or yielded Code Mode cell. maxOutputTokens bounds this observation (default
+      10000); previously returned output is not repeated. A terminal observation closes the cell. Set terminate to
+      true to stop it and cancel outstanding nested calls.

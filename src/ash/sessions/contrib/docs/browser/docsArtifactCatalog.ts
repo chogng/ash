@@ -1,5 +1,7 @@
 import { IDocsService } from '../common/docsService.js';
 import { Event } from '../../../../base/common/event.js';
+import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
+import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
 import { localize } from '../../../../nls.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { OPEN_ARTIFACT_CONVERSATION_COMMAND_ID } from '../../../common/sessionCommands.js';
@@ -20,10 +22,14 @@ registerArtifactCatalogSource(accessor => {
 	const editors = accessor.get(IEditorPart);
 	const generated = accessor.get(IArtifactCatalogService);
 	const docs = accessor.get(IDocsService);
+	const storage = accessor.get(IStorageService);
+	const bindingsChanged: Event<void> = listener => storage.onDidChangeValue(event => {
+		if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) listener();
+	});
 	return {
 		isRestoring: observableFromEvent(generated, generated.onDidChange, () => generated.loading),
 		error: observableFromEvent(docs, Event.any(generated.onDidChange, docs.onDidChange), () => generated.error ?? docs.error),
-		cards: observableFromEvent(editors, Event.any(editors.onDidChangeEditors, generated.onDidChange, docs.onDidChange), () => {
+		cards: observableFromEvent(editors, Event.any(editors.onDidChangeEditors, generated.onDidChange, docs.onDidChange, bindingsChanged), () => {
 			const cards: ArtifactCard[] = generated.files.filter(file => file.contentType === 'text/markdown').map(file => ({
 				title: file.title, owner: 'you', resource: file.resource, createdAt: file.createdAt,
 				kind: 'docs',
@@ -32,6 +38,16 @@ registerArtifactCatalogSource(accessor => {
 				command: { id: OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, args: [file.id] },
 			}));
 			const documents = new Set<string>();
+			for (const binding of readArtifactSessionBindings(storage)) {
+				if (binding.kind !== 'docs' || generated.hasResource(binding.resource)) continue;
+				const identity = binding.resource.toString();
+				documents.add(identity);
+				cards.push({
+					title: localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle('docs')),
+					kind: 'docs', owner: 'you', resource: binding.resource, detail: getArtifactTitle('docs'),
+					command: { id: 'sessions.docs.openDocument', args: [identity] },
+				});
+			}
 			for (const input of editors.groups.flatMap(group => group.editors.map(editor => editor.input))) {
 				if (!isRetainedDocsInput(input, generated, docs)) continue;
 				// Code and Artifacts can display the same working copy in separate editor groups.

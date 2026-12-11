@@ -260,7 +260,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 			await this.sessionService.prepareThread(sessionId, threadId);
 			preparedAt = performance.now();
 			if (this.isDisposed) throw canceled();
-			if (revision !== this._navigationRevision || !this.resolve({ kind: 'session', sessionId, threadId })) return;
+			if (revision !== this._navigationRevision
+				|| !this.resolve({ kind: 'session', sessionId, threadId }, options?.reveal === 'code' || this.agentWindowMode === 'code')) return;
 			const sideThread = sideBySide && this.slots.find(reference =>
 				reference.kind === 'session' && reference.sessionId === sessionId && reference.threadId !== threadId);
 			this.activate({ kind: 'session', sessionId, threadId, ...(sideThread ? { sideThread: true } : {}) }, sideBySide ? 'add' : 'open');
@@ -503,6 +504,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	private async openReference(reference: SessionsViewReference, options: IOpenSessionOptions | undefined): Promise<void> {
+		if (options?.reveal === 'code' && !this.resolve(reference, true)) return;
 		if (!this.isDisposed && this.activate(reference) && options?.reveal === 'code') {
 			await this.commands.executeCommand('sessions.open.code', 'conversation');
 		}
@@ -524,7 +526,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		else this.sessionService.selectUntitledSession(reference.untitledSessionId);
 	}
 
-	private resolve(reference: SessionsViewReference | undefined): SessionsViewSelection | undefined {
+	private resolve(reference: SessionsViewReference | undefined, requireCode = this.agentWindowMode === 'code'): SessionsViewSelection | undefined {
 		if (!reference) return undefined;
 		if (reference.kind === 'untitled') {
 			const session = this.sessionService.untitledSessions.find(candidate => candidate.untitledSessionId === reference.untitledSessionId);
@@ -532,7 +534,10 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId && candidate.status === 'active');
 		const thread = session?.chats.find(candidate => candidate.threadId === reference.threadId);
-		return session && thread && canOpenThreadInCode(session, thread) ? { kind: 'session', active: { session, threadId: thread.threadId }, ...(reference.sideThread ? { sideThread: true } : {}) } : undefined;
+		if (!session || !thread || thread.status !== 'active') return undefined;
+		// The Browser Agents window renders native Chat in the grid, including folderless Sessions.
+		if (requireCode && !canOpenThreadInCode(session, thread)) return undefined;
+		return { kind: 'session', active: { session, threadId: thread.threadId }, ...(reference.sideThread ? { sideThread: true } : {}) };
 	}
 }
 

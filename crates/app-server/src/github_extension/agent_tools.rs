@@ -56,28 +56,24 @@ struct GitHubTools {
 
 impl CapabilityToolContributor for GitHubTools {
     fn contribute(&self) -> Result<Vec<CapabilityToolContribution>, ExtensionError> {
-        Ok([
-            Operation::PullRequest,
-            Operation::Checks,
-            Operation::CheckDetails,
-        ]
-        .into_iter()
-        .map(|operation| {
-            CapabilityToolContribution::new(
-                Arc::new(GitHubTool {
-                    operation,
-                    definition: operation.definition(),
-                    credentials: self.credentials.clone(),
-                    provider: self.provider.clone(),
-                }),
-                ExtensionToolAuthority::ExternalRead {
-                    service: HOST.to_owned(),
-                    network_scopes: vec!["https://api.github.com".to_owned()],
-                    credential_reference: Some("github".to_owned()),
-                },
-            )
-        })
-        .collect())
+        Ok(Operation::ALL
+            .into_iter()
+            .map(|operation| {
+                CapabilityToolContribution::new(
+                    Arc::new(GitHubTool {
+                        operation,
+                        definition: operation.definition(),
+                        credentials: self.credentials.clone(),
+                        provider: self.provider.clone(),
+                    }),
+                    ExtensionToolAuthority::ExternalRead {
+                        service: HOST.to_owned(),
+                        network_scopes: vec!["https://api.github.com".to_owned()],
+                        credential_reference: Some("github".to_owned()),
+                    },
+                )
+            })
+            .collect())
     }
 }
 
@@ -86,6 +82,14 @@ enum Operation {
     PullRequest,
     Checks,
     CheckDetails,
+}
+
+impl Operation {
+    const ALL: [Self; 3] = [Self::PullRequest, Self::Checks, Self::CheckDetails];
+}
+
+pub(crate) fn definitions() -> impl Iterator<Item = ToolDefinition> {
+    Operation::ALL.into_iter().map(Operation::definition)
 }
 
 struct GitHubTool {
@@ -302,17 +306,17 @@ impl Operation {
         let (name, description, fields) = match self {
             Self::PullRequest => (
                 "github_pr_read",
-                "Read a github.com pull request by repository and PR number. Returns its account_id and exact head_sha for subsequent GitHub CI queries.",
+                crate::tool_descriptions::GITHUB_PR_READ,
                 &["number"][..],
             ),
             Self::Checks => (
                 "github_pr_checks",
-                "List GitHub CI check runs and commit statuses for the head_sha and account_id returned by github_pr_read. Start at page 1 and use nextPage if needed.",
+                crate::tool_descriptions::GITHUB_PR_CHECKS,
                 &["head_sha", "page"][..],
             ),
             Self::CheckDetails => (
                 "github_pr_check_details",
-                "Read a CI check failure summary, output text and paged annotations using the check_id from github_pr_checks. Start at page 1. The check must belong to the current PR head.",
+                crate::tool_descriptions::GITHUB_PR_CHECK_DETAILS,
                 &["number", "head_sha", "check_id", "page"][..],
             ),
         };

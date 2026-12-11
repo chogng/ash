@@ -71,3 +71,8 @@ impl CapabilityToolContributor for HistoryNotes {
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+#[deny(dead_code)]
+mod tool_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/tool_descriptions.rs"));
+}

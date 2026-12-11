@@ -8,7 +8,7 @@ import { artifactDetailEntry, artifactNavigationContainerId } from '../common/ar
 import { ArtifactEditorPane, type ArtifactEditorView } from './artifactEditor.js';
 import type { ArtifactWorkspaceRequest } from './artifactWorkspaceRegistry.js';
 
-export async function openArtifacts(accessor: ServicesAccessor, select?: (page: ArtifactEditorView) => void, options: { source?: 'restore'; restoreCommand?: string; reveal?: boolean; } = {}): Promise<void> {
+export async function openArtifacts(accessor: ServicesAccessor, select?: (page: ArtifactEditorView) => void, options: { source?: 'restore'; restoreCommand?: string; reveal?: boolean; sessionEntry?: Partial<IAgentWindowEntry>; } = {}): Promise<void> {
 	const editor = accessor.get(IEditorPart);
 	const entry: IAgentWindowEntry = {
 		id: 'artifacts.home', agentWindowMode: 'chat', activityContext: 'sessions.activity.artifactsSelected', content: 'editor',
@@ -39,6 +39,7 @@ export async function openArtifacts(accessor: ServicesAccessor, select?: (page: 
 		return {
 			...entry,
 			...artifactDetailEntry,
+			...options.sessionEntry,
 			id: `artifacts.workspace.${workspaceId}`,
 			detailsContainerId: page.detailsContainerId,
 		};
@@ -47,8 +48,4 @@ export async function openArtifacts(accessor: ServicesAccessor, select?: (page: 
 		// Wait for the entry's editor geometry before framing the content.
 		page?.revealInitialContent();
 	}
-}
-
-export function openArtifactWorkspace(accessor: ServicesAccessor, request: ArtifactWorkspaceRequest): Promise<void> {
-	return openArtifacts(accessor, page => page.openWorkspace(request), { reveal: true });
 }

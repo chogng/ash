@@ -1312,7 +1312,6 @@ impl EnvironmentToolPorts {
         self.reloadable.restrict_mcp_servers(profile, disabled);
     }
 
-    #[cfg(test)]
     pub(crate) fn definitions(&self) -> Vec<ash_protocol::ToolDefinition> {
         self.reloadable.tools().definitions()
     }

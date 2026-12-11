@@ -8,6 +8,16 @@ use ash_protocol::TurnId;
 use serde::Deserialize;
 use serde::Serialize;
 
+mod artifact_edits;
+
+pub use artifact_edits::ArtifactCanvasBounds;
+pub use artifact_edits::ArtifactCanvasEdit;
+pub use artifact_edits::ArtifactCanvasFields;
+pub use artifact_edits::ArtifactCanvasKeyframe;
+pub use artifact_edits::ArtifactCanvasShape;
+pub use artifact_edits::ArtifactDocumentEdit;
+pub use artifact_edits::ArtifactTableEdit;
+
 /// The originating connection can execute the application operations for this window.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -17,7 +27,7 @@ pub struct AppToolsCapability {
     pub desktop: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppHostRequestParams {
     pub session_id: SessionId,
@@ -42,7 +52,7 @@ pub struct ModelComparisonSelection {
     pub reasoning_effort: Option<ReasoningEffort>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -50,6 +60,19 @@ pub struct ModelComparisonSelection {
     deny_unknown_fields
 )]
 pub enum AppHostOperation {
+    ReadBoundArtifact {},
+    EditBoundDocument {
+        revision: String,
+        edits: Vec<ArtifactDocumentEdit>,
+    },
+    EditBoundTable {
+        revision: String,
+        edits: Vec<ArtifactTableEdit>,
+    },
+    EditBoundCanvas {
+        revision: String,
+        edits: Vec<ArtifactCanvasEdit>,
+    },
     GetComparisonModels {
         workspace_mode: ModelComparisonWorkspaceMode,
     },

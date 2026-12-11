@@ -1,0 +1,42 @@
+tools:
+  read_file:
+    input_schema: read_file
+    description: |-
+      Reads a file from an authorized directory and returns its content with line numbers.
+
+      Usage notes:
+      - Returns at most 2000 lines starting from `offset` (1-based). The last line
+        of a truncated read says how many lines remain; call again with a larger
+        offset to continue.
+      - Lines longer than 2000 characters are truncated with a marker.
+      - Binary files, including images, are rejected; use a dedicated viewer for images.
+      - You must read a file before editing or overwriting it.
+      - Prefer reading whole files (omit offset/limit) unless the file is too large.
+  write_file:
+    input_schema: write_file
+    description: |-
+      Creates or overwrites a file with the given content.
+
+      Usage notes:
+      - Overwriting an existing file you have not read in this conversation fails;
+        read it first.
+      - Prefer apply_patch for modifying existing files, or edit for one small exact
+        replacement; use write_file for new files or full rewrites you have read.
+      - Parent directories are created automatically.
+      - Never proactively create documentation files unless explicitly requested.
+  edit:
+    input_schema: edit
+    description: |-
+      Performs an exact string replacement in a file.
+
+      Usage notes:
+      - You must read the file first; the edit fails otherwise.
+      - Use edit for one small, exact replacement, or as a fallback when a narrow
+        apply_patch context cannot match. Prefer apply_patch for coordinated changes
+        across multiple locations or files.
+      - old_string must match the file content exactly, including whitespace and
+        indentation, and must identify a unique location. If it matches more than
+        one location, extend it with surrounding lines until unique, or set
+        replace_all to true to change every occurrence.
+      - Do not include line-number prefixes from read_file output in old_string.
+      - For moves or renames use shell with git mv; for full rewrites use write_file.

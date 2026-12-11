@@ -1,0 +1,7 @@
+tool_set: core.web
+tools:
+  web_search:
+    input_schema: web_search
+    description: >-
+      Search the public web through the host-configured provider. Supports up to four exact queries with optional
+      domain and recency filters.
