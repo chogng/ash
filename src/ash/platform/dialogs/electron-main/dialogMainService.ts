@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron';
 import type { MessageBoxOptions, MessageBoxReturnValue, OpenDialogOptions, OpenDialogReturnValue, SaveDialogOptions, SaveDialogReturnValue } from '../../../base/parts/sandbox/common/electronTypes.js';
 import { access } from 'node:fs/promises';
+import { SequencerByKey } from '../../../base/common/async.js';
 import { hash } from '../../../base/common/hash.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { normalizeNFC } from '../../../base/common/normalization.js';
@@ -27,7 +28,7 @@ export interface ISystemDialogApi {
 
 /** Owns system dialog ordering and cancellation across Electron windows. */
 export class DialogMainService extends Disposable implements IDialogMainService {
-	private readonly queues = new Map<number, Promise<unknown>>();
+	private readonly queues = new SequencerByKey<number>();
 	private readonly fileDialogLocks = new Map<number, Set<number>>();
 	private readonly active = new Map<number, Map<number, AbortController>>();
 	private readonly closedWindows = new WeakSet<BrowserWindow>();
@@ -111,15 +112,7 @@ export class DialogMainService extends Disposable implements IDialogMainService 
 
 	private enqueue<T>(window: BrowserWindow | undefined, task: () => Promise<T>): Promise<T> {
 		this.assertNotDisposed();
-		const id = window?.id ?? 0;
-		const previous = this.queues.get(id) ?? Promise.resolve();
-		const result = previous.catch(() => undefined).then(task);
-		this.queues.set(id, result);
-		void result.then(
-			() => { if (this.queues.get(id) === result) this.queues.delete(id); },
-			() => { if (this.queues.get(id) === result) this.queues.delete(id); },
-		);
-		return result;
+		return this.queues.queue(window?.id ?? 0, task);
 	}
 
 	private lockFileDialog(options: OpenDialogOptions | SaveDialogOptions, window: BrowserWindow | undefined): (() => void) | undefined {
