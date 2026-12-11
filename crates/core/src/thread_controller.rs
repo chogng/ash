@@ -902,8 +902,9 @@ impl ThreadController {
         }
         let thread_id = command_thread_id("side-chat", &request.command_id)?;
         if let Some(binding) = self.store.read_thread_binding(&thread_id)? {
-            if matches!(&binding.origin, ThreadOrigin::SideChat { parent_thread_id, source_turn_id, selection, .. }
-                if parent_thread_id == &request.source_thread_id && source_turn_id == &request.source_turn_id && selection == &request.selection)
+            if matches!(&binding.origin, ThreadOrigin::SideChat { parent_thread_id, source_turn_id, selection, presentation, .. }
+                if parent_thread_id == &request.source_thread_id && source_turn_id == &request.source_turn_id
+                    && selection == &request.selection && presentation == &request.presentation)
             {
                 let snapshot = self.read_thread(&thread_id)?;
                 if snapshot.title == request.title {
@@ -946,6 +947,7 @@ impl ThreadController {
             source_turn_id: request.source_turn_id,
             context_thread_id: reference.source_thread_id.clone(),
             context_sequence: reference.source_sequence,
+            presentation: request.presentation,
             selection: request.selection,
         };
         binder.provision(&ThreadWorktreeBindingRequest {
@@ -4517,6 +4519,13 @@ fn thread_catalog_record(snapshot: &ThreadSnapshot) -> ThreadCatalogRecord {
         kind: snapshot.kind,
         preview: crate::thread_title::preview(snapshot),
         thread: SessionThread {
+            origin: match &snapshot.origin {
+                origin @ ThreadOrigin::SideChat {
+                    presentation: Some(ash_protocol::SideChatPresentation::Inline),
+                    ..
+                } => Some(origin.clone()),
+                _ => None,
+            },
             recap: snapshot.recap.as_ref().map(|recap| recap.text.clone()),
             manager: None,
             thread_id: snapshot.thread_id.clone(),

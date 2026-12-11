@@ -530,6 +530,16 @@ impl AppDriver {
         command: sessions::Command,
         origin: RequestOrigin,
     ) {
+        if let sessions::Command::SideChat {
+            source_thread_id, ..
+        } = &command
+            && self
+                .conversation
+                .as_ref()
+                .is_none_or(|current| current.conversation.thread_id() != source_thread_id)
+        {
+            return;
+        }
         if let Some(command_line) = command.command_line() {
             self.app.update(ThreadEvent::CommandStarted(command_line));
         }

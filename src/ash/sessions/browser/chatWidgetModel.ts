@@ -29,7 +29,8 @@ import {
 	type IActiveSessionThread, type ISession, type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId,
 } from '../../workbench/services/sessions/common/session.js';
 import { type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, type ChatStreamingResponseUpdate, type IChatListItem } from '../../workbench/contrib/chat/common/model/chatViewModel.js';
+import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, inlineFollowUpItemId, type ChatStreamingResponseUpdate, type IChatListItem } from '../../workbench/contrib/chat/common/model/chatViewModel.js';
+import { isInlineFollowUp } from '../../workbench/services/sessions/common/session.js';
 import { withSessionSubagentActivities } from './sessionSubagentActivity.js';
 import { ChatHistoryRedoModel } from '../../workbench/contrib/chat/common/model/chatHistoryRedoModel.js';
 import type { ChatInputState } from '../../workbench/contrib/chat/browser/widget/input/chatInput.js';
@@ -162,6 +163,8 @@ export class ChatWidgetModel extends Disposable {
 	// A New Chat's key is replaced with its Thread ID when the first message materializes it.
 	private readonly selectedReasoningEfforts = new Map<string, { effort: ModelReasoningEffort | undefined; }>();
 	private readonly recapViews = new Map<string, { sessionId: SessionId; threadId: ThreadId; focused: boolean; }>();
+	private inlineFollowUpCatalog: readonly string[] = [];
+	readonly supportsInlineFollowUps = true;
 	private _slashCommands: readonly SlashCommandDefinition[] = [];
 	private slashCatalogRequest = 0;
 	private _skillSelectors: readonly SkillSelectorDefinition[] = [];
@@ -224,6 +227,11 @@ export class ChatWidgetModel extends Disposable {
 		}
 		this._register(sessionService.onDidChange(() => {
 			if (this.isCodeConversation) this.refreshRequestVersions.schedule();
+			const catalog = this.readInlineFollowUps().map(chat => JSON.stringify([chat.threadId, chat.title, chat.status]));
+			if (catalog.length !== this.inlineFollowUpCatalog.length || catalog.some((entry, index) => entry !== this.inlineFollowUpCatalog[index])) {
+				this.inlineFollowUpCatalog = catalog;
+				this._onDidChange.fire();
+			}
 		}));
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatAIDisabledSettingId)) this._onDidChange.fire();
@@ -575,9 +583,43 @@ export class ChatWidgetModel extends Disposable {
 				return item;
 			});
 		}
+		if (thread) transcript = this.withInlineFollowUps(transcript, thread);
 		const redo = this.historyRedo.item(thread);
 		const queued = this.queue.length && thread?.status === 'active' ? chatQueuedMessageListItems(this.queue) : [];
 		return redo || queued.length ? [...transcript, ...(redo ? [redo] : []), ...queued] : transcript;
+	}
+
+	private readInlineFollowUps() {
+		const active = this.activeSession;
+		if (!active) return [];
+		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === active.session.sessionId) ?? active.session;
+		return session.chats.filter(chat => isInlineFollowUp(chat.origin) && chat.origin.parentThreadId === active.threadId);
+	}
+
+	private withInlineFollowUps(items: readonly IChatListItem[], thread: Thread): readonly IChatListItem[] {
+		const followUps = this.readInlineFollowUps();
+		if (!followUps.length) return items;
+		const anchors = new Map<string, IChatListItem>();
+		for (const item of items) {
+			const turnId = item.feedbackSource?.turnId ?? item.sideChatTurnId ?? item.requestSource?.turnId;
+			if (turnId) anchors.set(turnId, item);
+		}
+		const byAnchor = new Map<IChatListItem, IChatListItem[]>();
+		for (const { origin, threadId, title, status } of followUps) {
+			if (!isInlineFollowUp(origin)) continue;
+			const anchor = anchors.get(origin.sourceTurnId);
+			if (!anchor) continue;
+			const rows = byAnchor.get(anchor) ?? [];
+			rows.push({
+				id: inlineFollowUpItemId(threadId), type: 'inlineFollowUp', text: title ?? '', transient: false,
+				inlineFollowUp: {
+					sessionId: thread.sessionId, threadId, parentThreadId: thread.threadId, sourceTurnId: origin.sourceTurnId,
+					readOnly: thread.status === 'archived' || status === 'archived' || this.configuration.getValue<boolean>(ChatAIDisabledSettingId) === true,
+				},
+			});
+			byAnchor.set(anchor, rows);
+		}
+		return items.flatMap(item => [item, ...(byAnchor.get(item) ?? [])]);
 	}
 
 	protected get isCodeConversation(): boolean {
@@ -1094,6 +1136,16 @@ export class ChatWidgetModel extends Disposable {
 			this.requireCurrentOperation(operation);
 			return recap;
 		}
+		if (this.commandInterpretation !== 'literal' && !this.activeSession) {
+			if (name === 'compact') throw new Error(localize('chat.compact.needsHistory', 'Send a message in this conversation before compacting context.'));
+			if (name === 'team' || name === 'develop') {
+				const verb = argumentsText.trim().split(/\s/u, 1)[0];
+				// These actions address work or history in an existing conversation.
+				if (!verb || ['status', 'resume', 'cancel', 'accept', 'revise'].includes(verb)) {
+					throw new Error(localize('chat.workflow.needsConversation', 'Open a conversation with an existing task before running this workflow command.'));
+				}
+			}
+		}
 		if (this.commandInterpretation === 'literal' || (name !== 'compact' && name !== 'advisor')) {
 			const text = `/${name}${argumentsText ? ` ${argumentsText}` : ''}`;
 			await this.send(text, undefined, undefined, { signal: submissionSignal });
@@ -1157,6 +1209,9 @@ export class ChatWidgetModel extends Disposable {
 			}
 			if (activeTurn(thread)) {
 				throw new Error(localize('chat.compact.waitForTurn', 'Wait for the active turn to finish before compacting context.'));
+			}
+			if (!thread.turns.length) {
+				throw new Error(localize('chat.compact.needsHistory', 'Send a message in this conversation before compacting context.'));
 			}
 			await this.chatService.compactContext({
 				sessionId: active.session.sessionId,

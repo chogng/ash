@@ -28,7 +28,6 @@ pub(crate) use completion::prepare_command;
 pub(crate) use completion::start_turn_and_read;
 pub(crate) use presentation::ActiveTurnUpdate;
 pub(crate) use presentation::TurnActivity;
-#[cfg(test)]
 pub(crate) use presentation::present_turn_error;
 pub(crate) use presentation_store::ThreadPresentationStore;
 pub(crate) use request::LatestThreadSnapshot;
@@ -38,6 +37,7 @@ pub(crate) use request::ThreadRequestKind;
 pub(crate) use request::ThreadRequestResponse;
 pub(crate) use request::ThreadRequestScope;
 pub(crate) use request::interrupt_turn;
+pub(crate) use request::materialize_submission;
 pub(crate) use request::read_older_thread_history;
 #[cfg(test)]
 #[cfg(all(test, feature = "in-process-tests"))]
@@ -78,6 +78,10 @@ pub(crate) enum Event {
     QueryRequested(interaction::query::Query),
     RewindPickerOpened(rewind::RewindChoices),
     RequestResolved(ThreadRequestIdentity),
+    RequestWithdrawn {
+        turn_id: ash_protocol::TurnId,
+        request_id: ash_protocol::RequestId,
+    },
     RequestSubmissionFailed {
         request: ThreadRequestIdentity,
         error: String,
@@ -116,6 +120,7 @@ pub(crate) enum Event {
     TranscriptUpdateReceived(
         Box<ash_app_server_protocol::protocol::transcript::ThreadTranscriptUpdateEnvelope>,
     ),
+    InlineFollowUpsReceived(Vec<crate::sessions::inline_follow_up::InlineFollowUpTurn>),
     TranscriptCleared,
     TurnActivityChanged(TurnActivity),
     TurnPlanChanged(Option<ash_protocol::PlanUpdate>),

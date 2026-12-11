@@ -249,6 +249,63 @@ impl ClientHost {
             .any(|binding| binding.connection_id == connection_id))
     }
 
+    /// Transfers a terminal's bindings without changing the Turn's frozen IDE or filesystem mode.
+    /// Keep admission and tool host lookup serialized until the interaction broker commits.
+    pub(crate) fn handoff_terminal_turns(
+        &self,
+        source: u64,
+        thread_id: &ash_protocol::ThreadId,
+        active_turns: &std::collections::BTreeSet<ash_protocol::TurnId>,
+        commit: impl FnOnce(
+            &std::collections::BTreeSet<ash_protocol::TurnId>,
+            &dyn Fn(u64) -> bool,
+        ) -> Option<u64>,
+    ) -> bool {
+        let Ok(mut turns) = self.turns.lock() else {
+            return false;
+        };
+        {
+            let Ok(state) = self.state.lock() else {
+                return false;
+            };
+            if !state
+                .owners
+                .get(&source)
+                .is_some_and(|owner| !owner.text_documents && owner.app_tools.is_none())
+                || state
+                    .pending
+                    .values()
+                    .any(|request| request.connection_id == source)
+            {
+                return false;
+            }
+        }
+        let active_turns = active_turns
+            .iter()
+            .filter(|turn| {
+                turns
+                    .get(&(thread_id.clone(), (*turn).clone()))
+                    .and_then(Option::as_ref)
+                    .is_none_or(|binding| binding.connection_id == source)
+            })
+            .cloned()
+            .collect();
+        let Some(target) = commit(&active_turns, &|connection| self.is_connected(connection))
+        else {
+            return false;
+        };
+        for ((thread, turn), binding) in turns.iter_mut() {
+            if thread == thread_id
+                && active_turns.contains(turn)
+                && let Some(binding) = binding
+                && binding.connection_id == source
+            {
+                binding.connection_id = target;
+            }
+        }
+        true
+    }
+
     fn ide_attachment(&self, connection_id: u64) -> Result<Arc<IdeAttachment>, ClientHostError> {
         self.state
             .lock()

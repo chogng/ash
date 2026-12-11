@@ -9,6 +9,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { AppServerProtocolClient } from '../../../../platform/agentHost/browser/appServerProtocolClient.js';
+import { EnvironmentVariableMutatorType, type IEnvironmentVariableCollection } from '../../../../platform/terminal/common/environmentVariable.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { INativeHostService } from '../../../common/services.js';
 import type { INativeHostApi } from '../../../../platform/native/common/nativeHost.js';
@@ -49,8 +50,10 @@ export class AppServerIdeHost extends Disposable {
 			switch (params.type) {
 				case 'openConversation':
 					// The window service waits for Sessions to load the exact durable identity.
-					// It carries no prompt, draft or permission changes into the receiving window.
-					await this.windowHost.openAgentsWindow({ mode: 'code', conversation: { sessionId: params.sessionId, threadId: params.threadId } });
+					await this.windowHost.openAgentsWindow({
+						mode: 'code',
+						conversation: { sessionId: params.sessionId, threadId: params.threadId, ...(params.handoffId && { handoffId: params.handoffId }) },
+					});
 					break;
 				case 'context': return { type: 'context', context: this.capture(params.roots) };
 				case 'openFile': {
@@ -80,6 +83,14 @@ export class AppServerIdeHost extends Disposable {
 		return this.registered && !this.lifetime.signal.aborted ? this.windowKey : undefined;
 	}
 
+	async readTerminalEnvironment(): Promise<IEnvironmentVariableCollection & { readonly persistent: false; }> {
+		const key = await this.readTerminalWindowKey();
+		return {
+			persistent: false,
+			map: key ? new Map([['ASH_IDE_WINDOW', { variable: 'ASH_IDE_WINDOW', type: EnvironmentVariableMutatorType.Replace, value: key }]]) : new Map(),
+		};
+	}
+
 	private publish(): void {
 		const generation = this.client.generation;
 		void this.registration.schedule(async () => {
@@ -101,7 +112,10 @@ export class AppServerIdeHost extends Disposable {
 				if (isHighSurrogate(title.charCodeAt(end - 1)) && isLowSurrogate(title.charCodeAt(end))) {
 					end--;
 				}
-				await this.client.request(APP_SERVER_METHODS['ide/request'], { type: 'register', title: title.slice(0, end), roots, windowKey: this.windowKey });
+				await this.client.request(APP_SERVER_METHODS['ide/request'], {
+					type: 'register', title: title.slice(0, end), roots, windowKey: this.windowKey,
+					...(this.client.capabilities?.contracts.conversationHandoff?.version === 1 && { conversationHandoff: true }),
+				});
 				this.registered = true;
 			}
 		}).catch(error => { if (!this.lifetime.signal.aborted && this.client.state === 'ready') onUnexpectedError(error); });
@@ -138,4 +152,13 @@ export class AppServerIdeHost extends Disposable {
 		const dirtyFiles = [...new Set(this.workingCopies.getAll().filter(copy => copy.isDirty && allowed(copy.resource)).map(copy => copy.resource.fsPath))].slice(0, 100);
 		return { activeFile, openTabs, dirtyFiles };
 	}
+}
+
+
+/** Reports a mounted Code conversation on the same connection that subscribed to it. */
+export async function confirmConversationHandoff(client: AppServerProtocolClient, sessionId: string, threadId: string, handoffId: string): Promise<void> {
+	const response = await client.request(APP_SERVER_METHODS['session/request'], {
+		sessionId, commandId: handoffId, request: { type: 'readyConversationHandoff', threadId, handoffId },
+	});
+	if (response.type !== 'conversationHandoffReady') throw new TypeError('Invalid conversation handoff response');
 }

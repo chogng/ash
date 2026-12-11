@@ -625,6 +625,25 @@ impl App {
         if !self.viewed_thread_accepts_input() {
             return None;
         }
+        if self.chat_panel.request_active()
+            && key.kind == crossterm::event::KeyEventKind::Press
+            && key.code == crossterm::event::KeyCode::F(8)
+            && key.modifiers.is_empty()
+            && !self
+                .query_view()
+                .and_then(|view| view.custom_answer)
+                .is_some_and(|answer| !answer.is_empty())
+        {
+            return Some(Some(
+                ThreadCommand::ExecuteProductCommand(SlashCommandInvocation {
+                    command: TuiSlashCommandAction::Desktop.definition(),
+                    origin: ash_slash_commands::SlashCommandOrigin::Local,
+                    display_arguments: String::new(),
+                    arguments: Vec::new(),
+                })
+                .into(),
+            ));
+        }
         // Escape first leaves a free-form answer editor; the request itself stays
         // attached to the turn and can then be interrupted through the app keymap.
         if self.chat_panel.request_active()
@@ -3062,6 +3081,10 @@ impl App {
 
     fn apply_thread_event(&mut self, event: ThreadEvent) {
         match event {
+            ThreadEvent::InlineFollowUpsReceived(turns) => {
+                self.thread
+                    .update(ThreadPresentationEvent::InlineFollowUpsReceived(turns));
+            }
             ThreadEvent::CommandFailed { command, error } => {
                 self.thread
                     .update(ThreadPresentationEvent::CommandFailed { command, error });
@@ -3106,6 +3129,12 @@ impl App {
             ThreadEvent::QueryRequested(query) => self.chat_panel.show_query(query),
             ThreadEvent::RewindPickerOpened(view) => self.show_rewind_picker(view),
             ThreadEvent::RequestResolved(request) => self.close_thread_request(&request),
+            ThreadEvent::RequestWithdrawn {
+                turn_id,
+                request_id,
+            } => {
+                self.chat_panel.withdraw_request(&turn_id, &request_id);
+            }
             ThreadEvent::RequestSubmissionFailed { request, error } => {
                 self.fail_thread_request(&request, error);
             }
@@ -3812,6 +3841,7 @@ impl App {
                 action,
                 TuiSlashCommandAction::Quit
                     | TuiSlashCommandAction::Side
+                    | TuiSlashCommandAction::Btw
                     | TuiSlashCommandAction::Permission
                     | TuiSlashCommandAction::Effort
             )
@@ -3917,6 +3947,7 @@ impl App {
                 local,
                 Some(
                     TuiSlashCommandAction::Side
+                        | TuiSlashCommandAction::Btw
                         | TuiSlashCommandAction::Export
                         | TuiSlashCommandAction::Voice
                 )
@@ -3929,11 +3960,25 @@ impl App {
             return None;
         }
         match (invocation.origin, local) {
-            (SlashCommandOrigin::Local, Some(TuiSlashCommandAction::Side)) => {
+            (
+                SlashCommandOrigin::Local,
+                Some(action @ (TuiSlashCommandAction::Side | TuiSlashCommandAction::Btw)),
+            ) => {
+                let presentation = match action {
+                    TuiSlashCommandAction::Btw => ash_protocol::SideChatPresentation::Inline,
+                    _ => ash_protocol::SideChatPresentation::SideBySide,
+                };
                 let error = if invocation.display_arguments.trim().is_empty() {
-                    Some("Enter a question after /side.")
+                    Some(match presentation {
+                        ash_protocol::SideChatPresentation::Inline => {
+                            "Enter a question after /btw."
+                        }
+                        ash_protocol::SideChatPresentation::SideBySide => {
+                            "Enter a question after /side."
+                        }
+                    })
                 } else if self.starts_new_session() {
-                    Some("Send a message in this conversation before starting a side chat.")
+                    Some("Send a message in this conversation first.")
                 } else {
                     None
                 };
@@ -3944,7 +3989,9 @@ impl App {
                 }
                 Some(
                     SessionCommand::SideChat {
+                        source_thread_id: self.screen_thread_id().clone(),
                         source_turn_id: self.active_turn().cloned(),
+                        presentation,
                         submission: crate::thread::composer::ChatSubmission {
                             command_id: crate::client::new_command_id("side-question"),
                             display_text: invocation.display_arguments,

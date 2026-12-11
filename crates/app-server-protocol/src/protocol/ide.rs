@@ -29,6 +29,10 @@ pub enum IdeRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional = nullable)]
         window_key: Option<String>,
+        /// This renderer can deliver a running-conversation handoff to the Code window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        conversation_handoff: Option<bool>,
     },
     Attach {
         window_key: String,
@@ -39,10 +43,13 @@ pub enum IdeRequest {
         window_id: String,
     },
     Disconnect {},
-    /// Open the same durable conversation in the desktop, without transferring an active Turn.
+    /// Open the same durable conversation in Desktop, keeping any live execution attached.
     OpenConversation {
         session_id: SessionId,
         thread_id: ThreadId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        transfer_running: Option<bool>,
     },
     Context {
         session_id: SessionId,
@@ -59,6 +66,8 @@ pub enum IdeRequest {
 )]
 pub enum IdeResult {
     ConversationOpened {},
+    /// Desktop opened the conversation, but the source must keep serving its active work.
+    ConversationOpenedKeepSource {},
     ConversationBusy {},
     ConversationUnavailable {},
     Registered {
@@ -131,6 +140,9 @@ pub enum IdeHostRequest {
     OpenConversation {
         session_id: SessionId,
         thread_id: ThreadId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        handoff_id: Option<String>,
     },
     Context {
         roots: Vec<String>,

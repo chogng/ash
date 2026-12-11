@@ -2,7 +2,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { IChatWindowContent, IChatWindowProvider } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { sessionResource } from '../../../browser/chatHistoryModel.js';
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { canOpenThreadInCode } from '../../../../workbench/services/sessions/common/session.js';
+import { canOpenThreadInCode, isInlineFollowUp } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 /** Resolves resources against the host's retained views as drafts become durable chats. */
@@ -33,7 +33,7 @@ export function getSessionChatWindowChoices(sessions: ISessionsManagementService
 		title: session.title,
 	}));
 	const chats = sessions.sessions.filter(session => session.status === 'active').flatMap(session => {
-		const active = session.chats.filter(chat => allThreads ? chat.status === 'active' : canOpenThreadInCode(session, chat));
+		const active = session.chats.filter(chat => !isInlineFollowUp(chat.origin) && (allThreads ? chat.status === 'active' : canOpenThreadInCode(session, chat)));
 		const available = allThreads ? active : [active.find(chat => chat.origin.type === 'root') ?? active[0]].filter(chat => chat !== undefined);
 		return available.map(chat => ({
 			resource: getSessionChatResource({ kind: 'session', active: { session, threadId: chat.threadId } }),

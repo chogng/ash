@@ -69,6 +69,11 @@ interface SessionOperations {
 		readonly toolMode?: 'direct' | 'codeMode' | 'codeModeOnly' | null;
 		readonly input: AgentInput[];
 	};
+	readonly askInline: Pick<SessionOperations['startTurn'], 'threadId' | 'approvalMode' | 'model' | 'modelRouting' | 'reasoningEffort' | 'input'> & {
+		readonly sourceTurnId: string;
+		readonly followUpThreadId?: string;
+		readonly selection?: string;
+	};
 	readonly startReview: {
 		readonly threadId: string;
 		readonly expectedSequence: number;
@@ -162,6 +167,7 @@ export interface AgentSession {
 		readonly createdAtUnixMs?: number;
 		readonly lastActivityAtUnixMs?: number;
 		readonly recap?: string | null;
+		readonly origin?: ThreadOrigin | null;
 		readonly parentThreadId?: string | null;
 		readonly forkedFromId?: string | null;
 		readonly status: 'active' | 'archived';
@@ -633,6 +639,7 @@ export type ThreadOrigin =
 	| {
 		readonly type: 'sideChat'; readonly parentThreadId: ThreadId; readonly parentSequence: number;
 		readonly sourceTurnId: string; readonly contextThreadId: ThreadId; readonly contextSequence: number;
+		readonly presentation?: 'sideBySide' | 'inline' | null;
 		readonly selection?: string | null;
 	}
 	| {

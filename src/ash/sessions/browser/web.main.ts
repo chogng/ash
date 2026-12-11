@@ -14,6 +14,7 @@ import { AppServerProtocolClient } from '../../platform/agentHost/browser/appSer
 import { AppServerTextDocumentHost } from '../../workbench/services/textfile/browser/appServerTextDocumentHost.js';
 import { IChatEditingService } from '../../workbench/contrib/chat/common/editing/chatEditingService.js';
 import { BtwSlashCommandContribution } from '../../workbench/contrib/chat/browser/btwSlashCommand.js';
+import { SideChatSlashCommandContribution } from '../../workbench/contrib/chat/browser/sideChatSlashCommand.js';
 import { HTMLFileSystemProvider } from '../../platform/files/browser/htmlFileSystemProvider.js';
 import { IFileService } from '../../platform/files/common/files.js';
 import { IDE_EXTENSIONS_FRAGMENT } from '../../platform/extensionManagement/common/extensionManagementService.js';
@@ -94,6 +95,7 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.pdfPreview.backup',
 					'sessions.chat.copyActionRendering',
 					'chat.queuePickerRendering',
+					SideChatSlashCommandContribution.ID,
 					BtwSlashCommandContribution.ID,
 					'workbench.contrib.chatSideChat',
 					'workbench.contrib.chatInputSessionLinks',

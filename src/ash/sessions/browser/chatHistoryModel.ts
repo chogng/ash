@@ -8,6 +8,7 @@ import { getInProgressSessionDescription } from '../../workbench/contrib/chat/br
 import { ChatEditorInput } from '../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { ISessionGroupsService } from '../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { isInlineFollowUp } from '../../workbench/services/sessions/common/session.js';
 import { sessionManagementLabel } from './sessionManagementLabels.js';
 
 /** Opaque catalog identity; opening always returns to the host's captured Session/Thread target. */
@@ -57,7 +58,7 @@ export class ChatHistoryModel implements IAgentSessionsService, IAgentSessionsMo
 		}));
 		for (const session of this.owner.sessions) {
 			const archived = session.status === 'archived';
-			const chats = session.chats.filter(chat => chat.status === 'active');
+			const chats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
 			const selected = this.owner.active?.session.sessionId === session.sessionId ? this.owner.active.threadId : undefined;
 			const chat = chats.find(chat => chat.threadId === selected) ?? chats.find(chat => chat.origin.type === 'root') ?? chats[0];
 			if (!archived && !chat) continue;

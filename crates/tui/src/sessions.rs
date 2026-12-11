@@ -5,6 +5,7 @@ mod color;
 mod completion;
 mod details;
 mod grouping;
+pub(crate) mod inline_follow_up;
 mod manager;
 mod navigation;
 mod picker;
@@ -66,8 +67,10 @@ pub(crate) enum Event {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Command {
     SideChat {
+        source_thread_id: ash_protocol::ThreadId,
         source_turn_id: Option<ash_protocol::TurnId>,
         submission: crate::thread::composer::ChatSubmission,
+        presentation: ash_protocol::SideChatPresentation,
     },
     Fork {
         prompt: String,

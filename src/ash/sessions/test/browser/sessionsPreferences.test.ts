@@ -848,7 +848,6 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		field.value = value;
 		field.dispatchEvent(new window.Event('change', { bubbles: true }));
 	};
-	assert.ok(window.document.querySelector('[data-settings-item-id="sessions.codeReview.delivery"]'));
 	assert.equal(settingsPage(), unifiedPage);
 	const savedCommit = 'Start with a verb.\nExplain the reason.';
 	const savedPullRequest = 'Include the test results.\nKeep the title short.';

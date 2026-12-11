@@ -85,7 +85,6 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(projectFiles).toHaveCount(1);
 		await expect(projectFiles.getByRole('button', { name: '更改', exact: true })).toBeVisible();
 		await navigation.getByRole('button', { name: 'Git', exact: true }).click();
-		await expect(settings.getByRole('combobox', { name: '审查结果呈现方式', exact: true })).toBeVisible();
 		await expect(settings.getByRole('textbox', { name: '提交指令', exact: true })).toBeVisible();
 		await expect(settings.getByRole('textbox', { name: 'Pull Request 指令', exact: true })).toBeVisible();
 		await expect(navigation.getByRole('button', { name: '钩子', exact: true })).toBeVisible();

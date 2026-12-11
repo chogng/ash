@@ -5892,7 +5892,7 @@ test('Confirmation focus toggles through the owning input without answering or c
 
 test('/btw composer captures the untrimmed question and shifts frozen reference offsets while preserving a failed draft', async () => {
 	let sends = 0;
-	using part = inputPart(sharedNotifications, undefined, { send: async () => { sends++; } });
+	using part = inputPart(sharedNotifications, undefined, { supportsInlineFollowUps: true, send: async () => { sends++; } });
 	part.render({ queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: true, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false });
 	edit(part, '/btw Question');
 	part.addContext({ id: 'note', kind: 'file', name: 'note.txt', resolve: async () => ({ name: 'note.txt', content: 'Captured context' }) });

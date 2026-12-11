@@ -1601,6 +1601,7 @@ function sessionHost(initial: SessionDto[], tree?: AgentTreeNodeProjection, work
 		cancelQueued: async () => { throw new Error('Not used'); },
 		async consultAdvisor() { throw new Error('Not used'); },
 		async start() { throw new Error('Not used'); },
+		askInline: async () => { throw new Error('Unexpected inline question in this fixture'); },
 		async startReview() { throw new Error('Not used'); },
 		async compact() { throw new Error('Not used'); },
 		async steer() { throw new Error('Not used'); },

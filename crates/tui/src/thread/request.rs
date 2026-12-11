@@ -302,7 +302,7 @@ where
     }
 }
 
-pub(super) fn materialize_submission<T>(
+pub(crate) fn materialize_submission<T>(
     client: &mut AppServerClient<T>,
     submission: ChatSubmission,
 ) -> Result<Vec<InputItem>, ClientError>

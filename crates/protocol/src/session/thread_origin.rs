@@ -8,6 +8,14 @@ use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
+/// Placement of a side question in clients that render its source conversation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum SideChatPresentation {
+    SideBySide,
+    Inline,
+}
+
 /// How a Thread entered a product Session.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(
@@ -52,6 +60,9 @@ pub enum ThreadOrigin {
         context_sequence: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional = nullable)]
+        presentation: Option<SideChatPresentation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
         selection: Option<String>,
     },
     Rewind {
@@ -75,6 +86,19 @@ pub enum ThreadOrigin {
 }
 
 impl ThreadOrigin {
+    /// Source of a follow-up displayed in the parent transcript.
+    pub fn inline_follow_up_source(&self) -> Option<(&ThreadId, &TurnId)> {
+        match self {
+            Self::SideChat {
+                parent_thread_id,
+                source_turn_id,
+                presentation: Some(SideChatPresentation::Inline),
+                ..
+            } => Some((parent_thread_id, source_turn_id)),
+            _ => None,
+        }
+    }
+
     pub fn is_root(&self) -> bool {
         matches!(self, Self::Root)
     }

@@ -296,16 +296,18 @@ fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowl
     let request = IdeRequest::OpenConversation {
         session_id: session_id.clone(),
         thread_id: thread_id.clone(),
+        transfer_running: None,
     };
     let mut client = AppServerClient::new(ScriptedTransport(
         [
             (request.clone(), IdeResult::ConversationBusy {}),
             (request.clone(), IdeResult::ConversationUnavailable {}),
+            (request.clone(), IdeResult::ConversationOpenedKeepSource {}),
             (request, IdeResult::ConversationOpened {}),
         ]
         .into(),
     ));
-    let DesktopHandoff::Stay(mut busy) =
+    let Event::Notice(mut busy) =
         open_conversation(&mut client, session_id.clone(), thread_id.clone()).unwrap()
     else {
         panic!("busy must stay in terminal")
@@ -317,12 +319,27 @@ fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowl
     );
     assert!(matches!(
         open_conversation(&mut client, session_id.clone(), thread_id.clone()).unwrap(),
-        DesktopHandoff::Stay(_)
+        Event::Notice(_)
     ));
-    assert!(matches!(
-        open_conversation(&mut client, session_id, thread_id).unwrap(),
-        DesktopHandoff::Opened
-    ));
+    let Event::Notice(mut running) =
+        open_conversation(&mut client, session_id.clone(), thread_id.clone()).unwrap()
+    else {
+        panic!("a running source stays in the terminal")
+    };
+    running.localize(Language::Chinese);
+    assert_eq!(
+        running.to_string(),
+        "已在 Ash 桌面打开会话。任务运行期间请保留此终端。"
+    );
+    let Event::Notice(mut opened) = open_conversation(&mut client, session_id, thread_id).unwrap()
+    else {
+        panic!("expected a successful handoff notice")
+    };
+    opened.localize(Language::Chinese);
+    assert_eq!(
+        opened.to_string(),
+        "已在 Ash 桌面打开会话。输出会同步显示在两端。"
+    );
 }
 
 #[test]

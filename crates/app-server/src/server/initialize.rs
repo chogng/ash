@@ -237,6 +237,9 @@ impl AppServer {
             }
             for contract in [
                 "sideChats",
+                "inlineSideChats",
+                "inlineQuestions",
+                "conversationHandoff",
                 "moveThreadToSession",
                 "changeSessionDirectory",
                 "bindSessionDirectory",

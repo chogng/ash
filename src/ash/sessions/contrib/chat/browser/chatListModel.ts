@@ -5,7 +5,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { createConversationCopyMenu, createSessionWorkspaceActions, sessionCopyOperations, type ConversationCopyOperations } from '../../../browser/agentSessionsModel.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { canOpenThreadInCode, type IChat, type ISession, type SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
+import { canOpenThreadInCode, isInlineFollowUp, type IChat, type ISession, type SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
@@ -365,7 +365,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 			const roots = new Map<string, IChat>();
 			const threads = new Map<string, { readonly session: ISession; readonly thread: IChat; readonly id: string; }>();
 			for (const session of sessions) {
-				const chats = session.chats.filter(chat => chat.status === 'active');
+				const chats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
 				const root = chats.find(chat => chat.threadId === session.sessionId) ?? chats.find(chat => chat.origin.type === 'root') ?? chats[0];
 				if (!root) continue;
 				roots.set(session.sessionId, root);

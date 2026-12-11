@@ -9,7 +9,7 @@ export function createSessionThreadService(scope: ISessionProviderScope): IAgent
 	const params = <T extends { readonly sessionId: string; readonly threadId?: string; }>(value: T): T => ({ ...value, sessionId: scope.backendIdentity(value.sessionId), ...('threadId' in value && value.threadId !== undefined ? { threadId: scope.backendIdentity(value.threadId) } : {}) });
 	const run = async <T>(operation: () => Promise<T>): Promise<T> => { scope.assertCurrent(); const result = await operation(); scope.assertCurrent(); return result; };
 	return {
-		canCreateSideChat: sessionId => { scope.assertCurrent(); return backend.canCreateSideChat(scope.backendIdentity(sessionId)); },
+		canCreateSideChat: (sessionId, presentation) => { scope.assertCurrent(); return backend.canCreateSideChat(scope.backendIdentity(sessionId), presentation); },
 		onDidChangeConnection: backend.onDidChangeConnection,
 		onDidOfferInteraction: Event.map(backend.onDidOfferInteraction, identity),
 		onDidUpdateThread: Event.map(backend.onDidUpdateThread, identity),

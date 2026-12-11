@@ -45,6 +45,10 @@ pub(super) enum Completion {
     },
     ConfigRefreshed(Result<(ConfigReadResult, ModelListResult), String>),
     Sessions(SessionCompletion),
+    InlineFollowUps {
+        scope: ThreadRequestScope,
+        result: Result<Vec<crate::sessions::inline_follow_up::InlineFollowUpTurn>, String>,
+    },
     ProductCommand {
         command: String,
         result: Result<ProductCommandCompletion, String>,
@@ -60,28 +64,13 @@ pub(super) enum Completion {
 }
 
 impl Completion {
-    /// Only an acknowledged handoff of the still-selected conversation can close this TUI.
-    pub(super) fn desktop_handoff_ready(&self, active: Option<&Conversation>) -> bool {
-        match self {
-            Self::ProductCommand {
-                result: Ok(completion),
-                ..
-            } if completion.output.desktop_handoff => completion
-                .output
-                .conversation
-                .as_ref()
-                .zip(active)
-                .is_some_and(|(opened, current)| {
-                    opened.session_id() == current.conversation.session_id()
-                        && opened.thread_id() == current.conversation.thread_id()
-                }),
-            _ => false,
-        }
-    }
-
     fn thread_scope(&self) -> Option<&ThreadRequestScope> {
         match self {
             Self::Thread(completion) => Some(completion.scope()),
+            Self::InlineFollowUps { scope, .. }
+            | Self::Sessions(SessionCompletion::InlineQuestionSubmitted { scope, .. }) => {
+                Some(scope)
+            }
             _ => None,
         }
     }
@@ -207,6 +196,24 @@ pub(super) fn apply_request_completion(
                     )],
                 ),
             );
+        }
+        Completion::InlineFollowUps {
+            result: Ok(turns), ..
+        } => {
+            app.update(ThreadEvent::InlineFollowUpsReceived(turns));
+        }
+        Completion::InlineFollowUps {
+            result: Err(error), ..
+        } => {
+            app.update(crate::host::Event::TopTipNoticeShown(error));
+        }
+        Completion::Sessions(SessionCompletion::InlineQuestionSubmitted { result, .. }) => {
+            if let Err(error) = result {
+                app.update(ThreadEvent::CommandFailed {
+                    command: "/btw".into(),
+                    error,
+                });
+            }
         }
         Completion::Sessions(SessionCompletion::ManagerCreated(Ok(ManagerSessionCompletion {
             conversation:

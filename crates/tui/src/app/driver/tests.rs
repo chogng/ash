@@ -1082,7 +1082,7 @@ fn english_punctuation_driver_uses_local_profile_and_applies_external_changes() 
 
 #[test]
 #[cfg(feature = "in-process-tests")]
-fn ide_desktop_handoff_exits_only_after_acknowledgement_and_preserves_new_terminal_work() {
+fn ide_desktop_handoff_keeps_the_terminal_subscribed_and_preserves_its_draft() {
     let _guard = crate::test_support::in_process_test_guard();
     let root = tempfile::tempdir().unwrap();
     let session = AppServerSession::start_embedded(crate::test_support::in_process_options(
@@ -1095,9 +1095,6 @@ fn ide_desktop_handoff_exits_only_after_acknowledgement_and_preserves_new_termin
     .unwrap();
     let mut client = session.client();
     let active = crate::sessions::ActiveConversation::start(&mut client, "Handoff".into()).unwrap();
-    let other =
-        crate::sessions::ActiveConversation::start(&mut client, "Other conversation".into())
-            .unwrap();
     let (subscription, _, _) = crate::thread::ThreadSubscription::start(
         &mut client,
         active.session_id(),
@@ -1134,16 +1131,7 @@ fn ide_desktop_handoff_exits_only_after_acknowledgement_and_preserves_new_termin
     )
     .unwrap();
     driver.queued_commands.clear();
-    // The external navigation reply enters the same completion pipeline as /desktop.
-    // Keep it gated so no wall-clock guess can masquerade as an acknowledgement.
-    for (acknowledged, draft, has_queued_command, still_selected) in [
-        (false, "", false, true),
-        (true, "new terminal draft", false, true),
-        (true, "   ", false, true),
-        (true, "", true, true),
-        (true, "", false, false),
-        (true, "", false, true),
-    ] {
+    for draft in ["", "new terminal draft"] {
         driver
             .app_mut()
             .input_state_mut()
@@ -1152,47 +1140,28 @@ fn ide_desktop_handoff_exits_only_after_acknowledgement_and_preserves_new_termin
         if !draft.is_empty() {
             driver.app_mut().handle_paste(draft.into());
         }
-        if has_queued_command {
-            driver
-                .queued_commands
-                .push_back(scheduled(AppCommand::Suspend));
-        }
+        let notice = crate::ide::Event::Notice(
+            "Conversation opened in Ash desktop. Output appears in both views.".into(),
+        );
         let output = super::super::dispatch::ProductCommandOutput {
-            conversation: Some(if still_selected {
-                active.clone()
-            } else {
-                other.clone()
-            }),
+            conversation: Some(active.clone()),
             command: "/desktop".into(),
-            events: vec![],
+            events: vec![notice.into()],
             conversation_change: None,
-            desktop_handoff: acknowledged,
         };
         let result =
             super::super::completion::finish_product_command_request(&mut client, None, output)
                 .unwrap();
-        let (send, receive) = std::sync::mpsc::sync_channel(0);
         driver.requests.spawn(
             Some(RequestKey::Thread),
             "ash-desktop-handoff-ack",
-            move || {
-                receive.recv().unwrap();
-                Completion::ProductCommand {
-                    command: "/desktop".into(),
-                    result: Ok(result),
-                }
+            move || Completion::ProductCommand {
+                command: "/desktop".into(),
+                result: Ok(result),
             },
             &mut driver.app,
             origin(),
         );
-        driver.poll_request_completions();
-        assert!(
-            !driver
-                .queued_commands
-                .iter()
-                .any(|command| matches!(command.command, AppCommand::Quit))
-        );
-        send.send(()).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !driver.requests.is_idle(Some(RequestKey::Thread)) {
             assert!(
@@ -1202,22 +1171,10 @@ fn ide_desktop_handoff_exits_only_after_acknowledgement_and_preserves_new_termin
             driver.poll_request_completions();
             std::thread::yield_now();
         }
-        assert_eq!(
-            driver
-                .queued_commands
-                .iter()
-                .any(|command| matches!(command.command, AppCommand::Quit)),
-            acknowledged && draft.is_empty() && !has_queued_command && still_selected
-        );
-        if !draft.is_empty() {
-            assert_eq!(driver.app().input(), draft);
-        }
-        if has_queued_command {
-            assert!(matches!(
-                driver.queued_commands.front().unwrap().command,
-                AppCommand::Suspend
-            ));
-        }
+        assert!(driver.queued_commands.is_empty());
+        let current = driver.conversation.as_ref().unwrap();
+        assert_eq!(current.conversation.thread_id(), active.thread_id());
+        assert_eq!(driver.app().input(), draft);
     }
 }
 

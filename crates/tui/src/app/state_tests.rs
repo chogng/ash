@@ -173,8 +173,11 @@ fn enter_test_session(app: &mut App) {
 }
 
 #[test]
-fn side_and_btw_dispatch_to_a_separate_chat_while_the_source_turn_runs() {
-    for name in ["side", "btw"] {
+fn side_and_btw_select_distinct_presentations_while_the_source_turn_runs() {
+    for (name, expected) in [
+        ("side", ash_protocol::SideChatPresentation::SideBySide),
+        ("btw", ash_protocol::SideChatPresentation::Inline),
+    ] {
         let mut app = App::new();
         enter_test_session(&mut app);
         let source_turn_id = ash_protocol::TurnId::new("source-turn").unwrap();
@@ -183,13 +186,17 @@ fn side_and_btw_dispatch_to_a_separate_chat_while_the_source_turn_runs() {
         app.insert_text(&format!("/{name} Why is this value cached?"));
         let command = app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         let Some(AppCommand::Sessions(SessionCommand::SideChat {
+            source_thread_id,
             source_turn_id: Some(source),
             submission,
+            presentation,
         })) = command
         else {
             panic!("expected side chat command for /{name}");
         };
         assert_eq!(source, source_turn_id);
+        assert_eq!(&source_thread_id, app.screen_thread_id());
+        assert_eq!(presentation, expected);
         assert_eq!(submission.display_text, "Why is this value cached?");
         assert_eq!(
             submission.input,
@@ -202,6 +209,103 @@ fn side_and_btw_dispatch_to_a_separate_chat_while_the_source_turn_runs() {
                 .iter()
                 .all(|message| !message.text().contains("Why is this value cached?"))
         );
+    }
+}
+
+#[test]
+fn inline_follow_up_stays_anchored_in_the_transcript() {
+    use ash_app_server_protocol::protocol::transcript::ThreadTranscriptEntry;
+    use ash_app_server_protocol::protocol::transcript::ThreadTranscriptSnapshot;
+    use ash_protocol::TurnId;
+    use ash_protocol::TurnStatus;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    let source_turn = TurnId::new("explanation").unwrap();
+    let later_turn = TurnId::new("next-task").unwrap();
+    let parent_snapshot = ThreadTranscriptSnapshot {
+        session_id: SessionId::new("test-session").unwrap(),
+        thread_id: ThreadId::new("test-thread").unwrap(),
+        revision: 1,
+        durable_sequence: 2,
+        entries: [
+            (&source_turn, "The cache avoids a second fetch."),
+            (&later_turn, "The tests passed."),
+        ]
+        .into_iter()
+        .map(|(turn_id, text)| ThreadTranscriptEntry::Item {
+            entry_id: turn_id.to_string(),
+            turn_id: turn_id.clone(),
+            transient: false,
+            timestamp: None,
+            item: ash_protocol::ThreadItem::AgentMessage {
+                item_id: ash_protocol::ItemId::new(turn_id.to_string()).unwrap(),
+                turn_id: turn_id.clone(),
+                text: text.into(),
+                phase: None,
+                citations: None,
+            },
+        })
+        .collect(),
+    };
+    for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
+        let mut app = App::new();
+        let mut settings = TerminalSettings::default();
+        settings.set_screen_mode(mode);
+        app.set_terminal_settings(settings);
+        enter_test_session(&mut app);
+        app.update(ThreadEvent::TranscriptSnapshotReceived(
+            parent_snapshot.clone(),
+        ));
+        app.update(ThreadEvent::InlineFollowUpsReceived(vec![
+            crate::sessions::inline_follow_up::InlineFollowUpTurn {
+                thread_id: ThreadId::new("follow-up").unwrap(),
+                source_turn_id: source_turn.clone(),
+                turn_id: TurnId::new("expiry").unwrap(),
+                question: "When does it expire?".into(),
+                reply: Some("After one hour.".into()),
+                status: TurnStatus::Completed,
+            },
+        ]));
+        // A refresh of the source transcript must keep the independent reply anchored once.
+        app.update(ThreadEvent::TranscriptSnapshotReceived(
+            parent_snapshot.clone(),
+        ));
+        assert_eq!(app.latest_agent_response(), Some("The tests passed."));
+        let views = app.transcript_views();
+        assert_eq!(
+            views
+                .iter()
+                .map(|cell| cell.text().into_owned())
+                .collect::<Vec<_>>(),
+            [
+                "The cache avoids a second fetch.",
+                "/btw When does it expire?",
+                "The tests passed."
+            ]
+        );
+        if mode == ScreenMode::Inline {
+            app.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
+        }
+        let mut terminal = Terminal::new(TestBackend::new(72, 20)).unwrap();
+        let links = Default::default();
+        terminal
+            .draw(|frame| match mode {
+                ScreenMode::Fullscreen => crate::app::fullscreen::draw(frame, &app, &links),
+                ScreenMode::Inline => crate::app::inline::draw(frame, &app, &links),
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let text = (0..20)
+            .map(|row| {
+                (0..72)
+                    .map(|col| buffer[(col, row)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("After one hour."), "{text}");
+        crate::tui_assert_snapshot!(app = &app; "inline_follow_up_anchored", text);
     }
 }
 use ash_slash_commands::{
@@ -283,6 +387,29 @@ fn approval_preserves_the_hidden_draft_and_stays_open_after_submission_failure()
         app.approval_view().and_then(|view| view.error),
         Some("offline")
     );
+}
+
+#[test]
+fn desktop_handoff_can_start_while_approval_is_open() {
+    let mut app = App::new();
+    enter_test_session(&mut app);
+    let approval = Approval::new(ApprovalSpec {
+        title: "Approval required".into(),
+        reason: "Run tests".into(),
+        details: Vec::new(),
+    });
+    app.update(ThreadEvent::ApprovalRequested(approval));
+
+    let Some(AppCommand::Thread(ThreadCommand::ExecuteProductCommand(invocation))) =
+        app.handle_key(KeyEvent::new(KeyCode::F(8), KeyModifiers::NONE))
+    else {
+        panic!("expected the desktop handoff command");
+    };
+    assert_eq!(
+        invocation.command,
+        crate::thread::composer::TuiSlashCommandAction::Desktop.definition()
+    );
+    assert!(app.approval_view().is_some());
 }
 
 #[test]
@@ -3100,6 +3227,7 @@ fn at_composer_groups_and_attaches_conversations_with_workspace_context() {
     let mut app = App::for_dir(std::path::Path::new("/workspace"));
     let mut source = manager_state_session("earlier-design");
     source.threads.push(ash_protocol::SessionThread {
+        origin: None,
         thread_id: ThreadId::new("earlier-design").unwrap(),
         title: "Earlier design".into(),
         recap: None,

@@ -59,6 +59,7 @@ pub struct CreateSideChatRequest {
     pub source_thread_id: ThreadId,
     pub source_turn_id: TurnId,
     pub title: String,
+    pub presentation: Option<ash_protocol::SideChatPresentation>,
     pub selection: Option<String>,
 }
 

@@ -69,7 +69,8 @@ export interface IChatListItem {
 	readonly canRunAnotherVersion?: boolean;
 	readonly canCompareResults?: boolean;
 	readonly id: string;
-	readonly type: ThreadItem['type'] | 'turnError' | 'advisor' | 'hook' | 'skillLoad' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo';
+	readonly type: ThreadItem['type'] | 'turnError' | 'advisor' | 'hook' | 'skillLoad' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo' | 'inlineFollowUp';
+	readonly inlineFollowUp?: { readonly sessionId: string; readonly threadId: string; readonly parentThreadId: string; readonly sourceTurnId: string; readonly readOnly: boolean; };
 	readonly content?: readonly ChatContentPart[];
 	/** Published files opened through the host's resource opener. */
 	readonly files?: readonly { readonly resource: string; readonly label: string; }[];
@@ -107,6 +108,10 @@ export interface IChatListItem {
 export interface ChatStreamingResponseUpdate {
 	readonly previousText: string;
 	readonly item: IChatListItem;
+}
+
+export function inlineFollowUpItemId(threadId: string): string {
+	return `inline-follow-up:${threadId}`;
 }
 
 /** Footer commands receive an untyped row argument from the command service. */

@@ -97,7 +97,9 @@ impl CellView<'static> {
     pub(crate) fn with_detail(mut self, detail: impl Into<String>) -> Self {
         match &mut self.cell.to_mut().body {
             TranscriptCellBody::Content(cell) => cell.text = detail.into(),
-            TranscriptCellBody::LocalCommand(cell) => cell.result = Some(detail.into()),
+            TranscriptCellBody::LocalCommand(cell) | TranscriptCellBody::InlineFollowUp(cell) => {
+                cell.result = Some(detail.into());
+            }
             TranscriptCellBody::Exec(_) => {
                 panic!("execution fixtures use ToolOutput/ToolResult events")
             }
@@ -111,7 +113,9 @@ impl CellView<'static> {
 impl CellView<'_> {
     pub(crate) fn command_status(&self) -> Option<CommandStatus> {
         match &self.cell.body {
-            TranscriptCellBody::LocalCommand(cell) => Some(cell.status),
+            TranscriptCellBody::LocalCommand(cell) | TranscriptCellBody::InlineFollowUp(cell) => {
+                Some(cell.status)
+            }
             TranscriptCellBody::Exec(cell) => Some(cell.status()),
             _ => None,
         }

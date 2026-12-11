@@ -28,29 +28,6 @@ export function worktreeBranchPrefix(configuration: IConfigurationService, resou
 
 export const SessionsRunCodeReviewCommandId = 'sessions.codeReview.run';
 
-export const sessionsCodeReviewDelivery = configurationRegistry.registerConfiguration<'inline' | 'separate'>({
-	key: 'sessions.codeReview.delivery',
-	defaultValue: 'separate',
-	scope: ConfigurationScope.APPLICATION,
-	schema: { type: 'string', enum: ['inline', 'separate'] },
-	parse(value) {
-		if (value === 'inline' || value === 'separate') return value;
-		throw new TypeError(localize('sessions.git.reviewDelivery.invalid', 'Choose Current conversation or Separate conversation.'));
-	},
-	setting: {
-		included: false,
-		valueType: 'select',
-		get title() { return localize('sessions.git.reviewDelivery', 'Review results'); },
-		get description() { return localize('sessions.git.reviewDelivery.description', 'Start /review in the current conversation or in a separate review conversation.'); },
-		get options() {
-			return [
-				{ value: 'inline', label: localize('sessions.git.reviewDelivery.inline', 'Current conversation') },
-				{ value: 'separate', label: localize('sessions.git.reviewDelivery.separate', 'Separate conversation') },
-			] as const;
-		},
-	},
-});
-
 export const sessionsPullRequestInstructions = configurationRegistry.registerConfiguration<string>({
 	key: 'sessions.git.pullRequestInstructions',
 	defaultValue: '',

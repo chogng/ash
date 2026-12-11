@@ -34,6 +34,7 @@ pub(super) enum RequestKey {
     Directories,
     Projects,
     Sessions,
+    InlineFollowUps,
     Preview,
     SessionDetails,
     Extensions,
@@ -239,6 +240,10 @@ pub(super) fn request_key(command: &AppCommand) -> Option<RequestKey> {
         AppCommand::Git(_) => Some(RequestKey::Git),
         AppCommand::Diff(_) => Some(RequestKey::Diff),
         AppCommand::Sessions(SessionCommand::Preview { .. }) => Some(RequestKey::Preview),
+        AppCommand::Sessions(SessionCommand::SideChat {
+            presentation: ash_protocol::SideChatPresentation::Inline,
+            ..
+        }) => Some(RequestKey::InlineFollowUps),
         AppCommand::Sessions(
             SessionCommand::Restore { .. }
             | SessionCommand::RestoreAndOpen { .. }

@@ -57,6 +57,7 @@ export const enum AccessibleViewProviderId {
 	ScreenCaptureSetup = 'screenCaptureSetup',
 	PanelChat = 'panelChat',
 	SessionsChat = 'sessionsChat',
+	ChatInlineFollowUp = 'chatInlineFollowUp',
 	QuickChat = 'quickChat',
 	SessionsSettings = 'sessionsSettings',
 	SessionsKeyboardShortcuts = 'sessionsKeyboardShortcuts',

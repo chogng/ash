@@ -97,10 +97,11 @@ pub enum ProductSlashCommand {
     Permission,
     Guardian,
     Side,
+    Btw,
 }
 
 impl ProductSlashCommand {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Extensions,
         Self::Plugins,
         Self::Skills,
@@ -108,19 +109,8 @@ impl ProductSlashCommand {
         Self::Permission,
         Self::Guardian,
         Self::Side,
+        Self::Btw,
     ];
-
-    pub const fn aliases(self) -> &'static [&'static str] {
-        match self {
-            Self::Side => &["btw"],
-            Self::Extensions
-            | Self::Plugins
-            | Self::Skills
-            | Self::Lsp
-            | Self::Permission
-            | Self::Guardian => &[],
-        }
-    }
 
     pub fn definition(self) -> SlashCommandDefinition {
         let (name, description, argument_hint) = match self {
@@ -155,14 +145,22 @@ impl ProductSlashCommand {
                 "Open a side conversation without adding to the current chat",
                 Some("<question>"),
             ),
+            Self::Btw => (
+                "btw",
+                "Ask a follow-up inline with its own context",
+                Some("<question>"),
+            ),
         };
         SlashCommandDefinition {
             name: name.into(),
             description: description.into(),
             argument_mode: match self {
-                Self::Extensions | Self::Lsp | Self::Permission | Self::Guardian | Self::Side => {
-                    SlashCommandArgumentMode::Optional
-                }
+                Self::Extensions
+                | Self::Lsp
+                | Self::Permission
+                | Self::Guardian
+                | Self::Side
+                | Self::Btw => SlashCommandArgumentMode::Optional,
                 Self::Plugins | Self::Skills => SlashCommandArgumentMode::None,
             },
             argument_hint: argument_hint.map(Into::into),

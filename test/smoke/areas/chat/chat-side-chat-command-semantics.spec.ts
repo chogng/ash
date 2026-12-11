@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { expect, test } from '../../../automation/test.js';
+import { Workbench } from '../../../automation/workbench.js';
 import { APP_SERVER_METHODS as methods } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 
@@ -45,35 +46,61 @@ for (const surface of ['Code', 'native Chat'] as const) {
 			await client.request(methods['provider/apiKey/set'], { connection: model.provider, apiKey: 'synthetic-side-chat-key' });
 			const configured = await client.request(methods['config/read'], {});
 			await client.request(methods['config/update'], { commandId: 'side-chat-semantics-model', expectedRevision: configured.revision, model });
-			// Deliberately keep a Code Session: the visible input surface owns interpretation.
-			const { session } = await client.request(methods['session/create'], {
-				commandId: 'side-chat-semantics-session', kind: 'code', title: 'Side Chat command semantics', agent: { type: 'default' },
-				executionTarget: { type: 'local', root: testWorkspace.directory },
-			});
-			const { sessionId, threads: [{ threadId }] } = session;
-			const readSource = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
-			await client.request(methods['session/request'], { sessionId, commandId: 'side-chat-source-turn', request: { type: 'startTurn', threadId, expectedSequence: (await readSource()).sequence, input: [{ type: 'text', text: 'Synthetic source conversation' }], model } });
-			await expect.poll(async () => (await readSource()).turns.at(-1)?.status).toBe('running');
-			const source = await readSource();
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-			await page.locator('.ash-sessions-list-item').filter({ hasText: session.title }).click();
-			if (surface === 'native Chat') {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-				await page.locator('[data-action-id="sessions.activity.more"] button').click();
-				await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
-			}
+			const agents = new Workbench(page);
+			await agents.switchAgentWindowMode(surface === 'Code' ? 'code' : 'chat');
 			const chat = page.locator(`.ash-sessions-chat-slot.active:visible ${surface === 'Code' ? '.ash-chat' : '.ash-native-chat'}`);
 			const composer = chat.locator('.ash-chat-input-part');
 			const draft = composer.locator('.stanza-editor-input');
-			await expect(chat).toHaveAttribute('data-thread-id', threadId);
+			if (surface === 'native Chat') {
+				await page.locator('[data-action-id="sessions.activity.more"] button').click();
+				await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
+				await draft.focus();
+				await page.keyboard.insertText('Synthetic source conversation');
+				await draft.press('Enter');
+			} else {
+				const { session } = await client.request(methods['session/create'], {
+					commandId: 'side-chat-semantics-session', kind: 'code', title: 'Side Chat command semantics', agent: { type: 'default' },
+					executionTarget: { type: 'local', root: testWorkspace.directory },
+				});
+				const { sessionId, threads: [{ threadId }] } = session;
+				const { thread } = await client.request(methods['session/thread/read'], { sessionId, threadId });
+				await client.request(methods['session/request'], { sessionId, commandId: 'side-chat-source-turn', request: { type: 'startTurn', threadId, expectedSequence: thread.sequence, input: [{ type: 'text', text: 'Synthetic source conversation' }], model } });
+				await page.locator('.ash-sessions-list-item').filter({ hasText: session.title }).click();
+			}
+			await expect(chat).toHaveAttribute('data-thread-id', /.+/u);
+			const sessionId = (await chat.getAttribute('data-session-id'))!;
+			const threadId = (await chat.getAttribute('data-thread-id'))!;
+			const readSource = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
+			await expect.poll(async () => (await readSource()).turns.at(-1)?.status).toBe('running');
+			const source = await readSource();
 			await expect(chat.locator('.ash-chat-list-widget, .ash-native-chat-list-widget')).toContainText('Synthetic source task remains active.');
 			const outcomes = [];
 			const expectedThreads = [threadId];
+			if (surface === 'Code') {
+				await draft.focus();
+				await page.keyboard.insertText('/btw Explain the synthetic source.');
+				await page.keyboard.press('Escape');
+				await draft.press('Enter');
+				const inline = chat.locator('.ash-chat-inline-follow-up');
+				await expect(inline).toContainText('Synthetic side question received.');
+				const followUp = inline.getByRole('textbox', { name: 'Ask another follow-up' });
+				await followUp.fill('Continue this explanation.');
+				await inline.getByRole('button', { name: 'Send follow-up' }).click();
+				await expect(inline).toContainText('Continue this explanation.');
+				await expect(chat).toHaveAttribute('data-thread-id', threadId);
+				const catalog = (await client.request(methods['session/read'], { sessionId })).session;
+				const children = catalog.threads.filter(value => value.threadId !== threadId);
+				expect(children).toHaveLength(1);
+				expect(children[0].origin).toMatchObject({ type: 'sideChat', presentation: 'inline', parentThreadId: threadId, sourceTurnId: source.turns[0].turnId });
+				const { thread: isolated } = await client.request(methods['session/thread/read'], { sessionId, threadId: children[0].threadId });
+				expect(isolated.turns.filter(turn => turn.instructions?.taskCommand === 'ask')).toHaveLength(2);
+				expectedThreads.push(isolated.threadId);
+			}
 			const entries = surface === 'Code' ? ['slash'] as const : ['slash', 'menu'] as const;
 			for (const entry of entries) for (const query of ['/init', '/ask /develop synthetic task', ...(surface === 'native Chat' ? ['/develop synthetic task'] : [])]) {
 				await expect(chat).toHaveAttribute('data-thread-id', threadId);
 				await draft.focus();
-				await page.keyboard.insertText(`${entry === 'slash' ? '/btw ' : ''}${query}`);
+				await page.keyboard.insertText(`${entry === 'slash' ? '/side ' : ''}${query}`);
 				await page.keyboard.press('Escape');
 				// Keep the command first: a prepended file label would itself bypass command selection.
 				expect(await draft.evaluate(element => {
@@ -105,8 +132,8 @@ for (const surface of ['Code', 'native Chat'] as const) {
 				const currentSession = (await client.request(methods['session/read'], { sessionId })).session;
 				expect(currentSession.threads.map(value => value.threadId).sort()).toEqual([...expectedThreads].sort());
 				expect(side.agentId).toBe(source.agentId);
-				expect(directory?.type).toBe('local');
-				expect(turn.directory).toEqual(directory);
+				expect(directory?.type).toBe(source.turns[0].directory?.type);
+				expect(turn.directory ?? null).toEqual(directory ?? null);
 				expect(side.origin).toMatchObject({ type: 'sideChat', parentThreadId: threadId, sourceTurnId: source.turns[0].turnId });
 				expect(turn.items.filter(item => item.type === 'userMessage').map(item => item.text)).toEqual([`${query} `]);
 				expect(turn.items.filter(item => item.type === 'userContext').map(item => ({ name: item.name, content: item.content }))).toContainEqual({ name: 'side-context.txt', content: 'Frozen side question context' });

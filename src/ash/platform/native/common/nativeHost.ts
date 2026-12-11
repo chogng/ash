@@ -152,7 +152,7 @@ export function isAgentWindowMode(value: unknown): value is AgentWindowMode {
 
 export interface IOpenAgentsWindowOptions {
 	readonly mode?: AgentWindowMode;
-	readonly conversation?: { readonly sessionId: string; readonly threadId: string; };
+	readonly conversation?: { readonly sessionId: string; readonly threadId: string; readonly handoffId?: string; };
 	readonly draft?: {
 		readonly text: string;
 		/** Optional resource is the original source URI; content is a snapshot or an instruction catalog path. */
@@ -302,7 +302,8 @@ export function validateOpenAgentsWindow(value: unknown): IOpenAgentsWindowOptio
 		const conversation = options.conversation;
 		if (!conversation || typeof conversation !== 'object' || Array.isArray(conversation)) throw new TypeError('Invalid Agents Window conversation');
 		const fields = conversation as Record<string, unknown>;
-		if (Object.keys(fields).sort().join(',') !== 'sessionId,threadId' || typeof fields.sessionId !== 'string' || !fields.sessionId || typeof fields.threadId !== 'string' || !fields.threadId) throw new TypeError('Invalid Agents Window conversation');
+		if (Object.keys(fields).some(key => !['sessionId', 'threadId', 'handoffId'].includes(key)) || typeof fields.sessionId !== 'string' || !fields.sessionId || typeof fields.threadId !== 'string' || !fields.threadId
+			|| fields.handoffId !== undefined && (options.mode !== 'code' || typeof fields.handoffId !== 'string' || !/^[a-f0-9]{32}$/u.test(fields.handoffId))) throw new TypeError('Invalid Agents Window conversation');
 	}
 	if (options.draft !== undefined) {
 		if (options.mode === 'chat') throw new TypeError('Only Code accepts a draft handoff');

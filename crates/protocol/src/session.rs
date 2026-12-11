@@ -23,7 +23,7 @@ pub use status::SessionStatus;
 pub use summary::SessionManagerActivity;
 pub use summary::SessionManagerInfo;
 pub use summary::SessionManagerStatus;
-pub use thread_origin::ThreadOrigin;
+pub use thread_origin::{SideChatPresentation, ThreadOrigin};
 
 /// A read-only view of Threads grouped by their shared `session_id`.
 ///
@@ -118,6 +118,10 @@ pub enum SessionExecutionTarget {
 pub struct SessionThread {
     pub thread_id: ThreadId,
     pub title: String,
+    /// Origin details required to place an inline follow-up in its source transcript.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub origin: Option<ThreadOrigin>,
     /// Latest saved conversation recap on this branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]

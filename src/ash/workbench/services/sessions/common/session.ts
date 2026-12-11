@@ -85,11 +85,15 @@ export type { ApprovalMode, ModelRef, SessionId, ThreadId } from '../../chat/com
 
 export type ThreadOrigin =
 	| { readonly type: 'root'; }
-	| { readonly type: 'sideChat'; readonly parentThreadId: ThreadId; readonly parentSequence: number; readonly sourceTurnId: string; readonly contextThreadId: ThreadId; readonly contextSequence: number; readonly selection?: string | null; }
+	| { readonly type: 'sideChat'; readonly parentThreadId: ThreadId; readonly parentSequence: number; readonly sourceTurnId: string; readonly contextThreadId: ThreadId; readonly contextSequence: number; readonly presentation?: 'sideBySide' | 'inline' | null; readonly selection?: string | null; }
 	| { readonly type: 'fork'; readonly parentThreadId: ThreadId; readonly parentSequence: number; }
 	| { readonly type: 'rewind'; readonly parentThreadId: ThreadId; readonly parentSequence: number; readonly beforeTurnId: string; }
 	| { readonly type: 'agentSpawn'; readonly parentThreadId: ThreadId; readonly parentSequence: number; readonly delegationId: string; };
 export type ChatStatus = 'active' | 'archived';
+
+export function isInlineFollowUp(origin: ThreadOrigin): origin is Extract<ThreadOrigin, { type: 'sideChat'; }> {
+	return origin.type === 'sideChat' && origin.presentation === 'inline';
+}
 export type AgentThreadExecutionStatus = 'idle' | 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
 export type AgentWaitingReason = 'approval' | 'userInput' | 'capability';
 

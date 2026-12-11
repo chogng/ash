@@ -1012,16 +1012,22 @@ const UI_TRANSLATIONS: &[Translation] = &[
         "Terminez ou arrêtez la tâche et traitez les messages en attente, puis saisissez /desktop.",
     ),
     translation(
+        "Conversation opened in Ash desktop. Keep this terminal open while work is active.",
+        "Ash デスクトップで会話を開きました。処理中はこのターミナルを開いたままにしてください。",
+        "已在 Ash 桌面打开会话。任务运行期间请保留此终端。",
+        "La conversation est ouverte dans Ash. Laissez ce terminal ouvert pendant l’exécution.",
+    ),
+    translation(
         "Open this project in Ash IDE and connect with /ide, then run /desktop. Desktop handoff requires a local active conversation.",
         "このプロジェクトを Ash IDE で開き、/ide で接続してから /desktop を実行します。引き継ぎにはローカルの有効な会話が必要です。",
         "在 Ash IDE 打开当前项目并用 /ide 连接，再输入 /desktop。桌面接续需要本机未归档的会话。",
         "Ouvrez ce projet dans Ash IDE et connectez-le avec /ide, puis saisissez /desktop. Le transfert nécessite une conversation locale active.", // codespell:ignore transfert
     ),
     translation(
-        "Conversation opened in Ash desktop. The terminal remains open to preserve your new input.",
-        "会話を Ash デスクトップで開きました。新しい入力を保持するため、このターミナルは開いたままです。",
-        "会话已在 Ash 桌面打开。终端保持打开，以保留你新输入的内容。",
-        "Conversation ouverte dans Ash Desktop. Le terminal reste ouvert pour conserver votre nouvelle saisie.",
+        "Conversation opened in Ash desktop. Output appears in both views.",
+        "会話を Ash デスクトップで開きました。出力は両方の画面に表示されます。",
+        "已在 Ash 桌面打开会话。输出会同步显示在两端。",
+        "La conversation est ouverte dans Ash Desktop. Les réponses s’affichent dans les deux vues.",
     ),
     translation(
         "This terminal's Ash IDE window is unavailable. Reconnect the IDE, then run /ide.",
@@ -1197,6 +1203,42 @@ const UI_TRANSLATIONS: &[Translation] = &[
         "Ouvrir une conversation parallèle sans rien ajouter à la conversation actuelle",
     ),
     translation("<question>", "<質問>", "<问题>", "<question à poser>"),
+    translation(
+        "Ask a follow-up inline with its own context",
+        "独立したコンテキストで会話内に追加の質問をする",
+        "在当前对话中顺问，使用独立上下文",
+        "Poser une question dans la conversation avec son propre contexte",
+    ),
+    translation(
+        "Enter a question after /btw.",
+        "/btw の後に質問を入力してください。",
+        "请在 /btw 后输入问题。",
+        "Saisissez une question après /btw.",
+    ),
+    translation(
+        "Send a message in this conversation first.",
+        "先にこの会話でメッセージを送信してください。",
+        "请先在当前对话发送一条消息。",
+        "Envoyez d’abord un message dans cette conversation.",
+    ),
+    translation(
+        "The follow-up history cursor did not advance.",
+        "追加の質問の履歴カーソルが進みませんでした。",
+        "无法继续读取顺问历史。",
+        "Le curseur de l’historique des questions n’a pas avancé.",
+    ),
+    translation(
+        "The follow-up catalog returned a different session.",
+        "追加の質問の一覧から別のセッションが返されました。",
+        "顺问列表返回了其他对话。",
+        "Le catalogue des questions a renvoyé une autre conversation.",
+    ),
+    translation(
+        "The follow-up has changed. Reopen the source conversation and try again.",
+        "追加の質問が変更されました。元の会話を開き直して再試行してください。",
+        "顺问已变更。请重新打开原对话后重试。",
+        "La question a changé. Rouvrez la conversation d’origine et réessayez.",
+    ),
     translation(
         "Enter a question after /side.",
         "/side の後に質問を入力してください。",

@@ -86,7 +86,241 @@ fn switch_request_preserves_the_selected_thread() {
 
 #[test]
 #[cfg(feature = "in-process-tests")]
-fn btw_starts_a_turn_on_a_side_chat_in_the_same_session() {
+fn inline_follow_up_reuses_the_branch_without_adding_context_to_the_source() {
+    use ash_app_server_client::AppServerSession;
+    use ash_app_server_client::ProviderApiKeySetRequest;
+    use ash_app_server_protocol::protocol::common::ClientCapabilities;
+    use ash_app_server_protocol::protocol::common::ClientInfo;
+    use ash_app_server_protocol::protocol::config::ProviderConfigDto;
+    use ash_app_server_protocol::protocol::config::ProviderConfigureParams;
+    use ash_app_server_protocol::protocol::session::SessionReadParams;
+    use ash_app_server_protocol::protocol::session::SessionThreadReadParams;
+    use ash_protocol::SideChatPresentation;
+    use ash_protocol::TurnStatus;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    let _guard = crate::test_support::in_process_test_guard();
+    let root = tempfile::tempdir().unwrap();
+    let model = Arc::new(FollowUpModel::default());
+    let mut session = AppServerSession::start_embedded(
+        crate::test_support::in_process_options(
+            root.path(),
+            ClientInfo {
+                name: "inline-follow-up-test".into(),
+                version: "1".into(),
+            },
+        )
+        .with_capabilities(ClientCapabilities {
+            notifications: Some(true),
+            ..ClientCapabilities::default()
+        })
+        .with_model_operation_client(model.clone())
+        .without_built_in_skills(),
+    )
+    .unwrap();
+    let events = session.take_events().unwrap();
+    let mut client = session.client();
+    let expected_revision = client.read_config().unwrap().revision;
+    client
+        .configure_provider(ProviderConfigureParams {
+            command_id: crate::client::new_command_id("inline-test-provider"),
+            expected_revision,
+            config: ProviderConfigDto {
+                model_acceleration: Default::default(),
+                ultra_models: Default::default(),
+                disabled_acceleration_options: Default::default(),
+                connection: "openai".into(),
+                custom: None,
+                provider: "openai".into(),
+                base_url: None,
+                max_output_tokens: None,
+                model_context: Default::default(),
+            },
+        })
+        .unwrap();
+    client
+        .set_provider_api_key(ProviderApiKeySetRequest::new(
+            "openai".into(),
+            "test-api-key".into(),
+        ))
+        .unwrap();
+    let catalog = client.list_models().unwrap();
+    crate::models::set_model(&mut client, "openai/gpt-5.6", &catalog).unwrap();
+    let source = super::ActiveConversation::start(&mut client, "source".into()).unwrap();
+    let session_id = source.session_id().clone();
+    let source_id = source.thread_id().clone();
+    let (subscription, _, _) =
+        super::ThreadSubscription::start(&mut client, &session_id, &source_id).unwrap();
+    let scope = super::ThreadRequestScope::new(&session_id, &source_id, source.thread_sequence());
+    let prompt = |text: &str| ChatSubmission {
+        command_id: crate::client::new_command_id("inline-test"),
+        display_text: text.into(),
+        input: vec![ChatInputItem::Text(text.into())],
+    };
+    let wait = |client: &mut ash_app_server_client::AppServerRequestHandle,
+                thread_id: &ThreadId,
+                count: usize| {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            let thread = client
+                .read_session_thread(SessionThreadReadParams {
+                    session_id: session_id.clone(),
+                    thread_id: thread_id.clone(),
+                    history: None,
+                })
+                .unwrap()
+                .thread;
+            if thread.turns.len() == count
+                && thread
+                    .turns
+                    .last()
+                    .is_some_and(|turn| turn.status == TurnStatus::Completed)
+            {
+                break thread;
+            }
+            events
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap();
+        }
+    };
+    let root_turn = crate::thread::submit_prompt(
+        &mut client,
+        scope.clone(),
+        prompt("Origin marker"),
+        ApprovalMode::Manual,
+    )
+    .unwrap();
+    wait(&mut client, &source_id, 1);
+    let current = super::Conversation {
+        conversation: source,
+        subscription,
+    };
+    let mut child_id = None;
+    for (index, question) in ["Isolated question marker", "Continue the isolated question"]
+        .into_iter()
+        .enumerate()
+    {
+        let submission = prompt(question);
+        let command = Command::SideChat {
+            source_thread_id: source_id.clone(),
+            source_turn_id: Some(root_turn.turn_id.clone()),
+            submission: submission.clone(),
+            presentation: SideChatPresentation::Inline,
+        };
+        let super::SessionCompletion::InlineQuestionSubmitted {
+            scope: returned_scope,
+            result,
+        } = prepare_command(ApprovalMode::Manual, command).execute(
+            client.clone(),
+            Some(current.clone()),
+            root.path(),
+        )
+        else {
+            panic!("inline follow-up must not switch conversations");
+        };
+        result.unwrap();
+        assert_eq!(returned_scope, scope);
+        let catalog = client
+            .read_session(SessionReadParams {
+                session_id: session_id.clone(),
+            })
+            .unwrap()
+            .session;
+        assert_eq!(catalog.threads.len(), 2);
+        let child = catalog
+            .threads
+            .iter()
+            .find(|thread| thread.thread_id != source_id)
+            .unwrap();
+        assert_eq!(
+            child
+                .origin
+                .as_ref()
+                .and_then(|origin| origin.inline_follow_up_source()),
+            Some((&source_id, &root_turn.turn_id))
+        );
+        assert_eq!(
+            child_id.get_or_insert_with(|| child.thread_id.clone()),
+            &child.thread_id
+        );
+        let snapshot = wait(&mut client, &child.thread_id, index + 2);
+        assert_eq!(
+            snapshot
+                .turns
+                .last()
+                .unwrap()
+                .instructions
+                .as_ref()
+                .unwrap()
+                .task_command(),
+            Some(ash_protocol::TaskExecution::Ask)
+        );
+        crate::sessions::inline_follow_up::submit(
+            &mut client,
+            &current.conversation,
+            Some(root_turn.turn_id.clone()),
+            submission,
+            ApprovalMode::Manual,
+        )
+        .unwrap();
+    }
+    let projected = crate::sessions::inline_follow_up::read(&mut client, &scope).unwrap();
+    assert_eq!(
+        projected
+            .into_iter()
+            .map(|turn| turn.question)
+            .collect::<Vec<_>>(),
+        ["Isolated question marker", "Continue the isolated question"]
+    );
+    let root = wait(&mut client, &source_id, 1);
+    crate::thread::submit_prompt(
+        &mut client,
+        super::ThreadRequestScope::new(&session_id, &source_id, root.sequence),
+        prompt("Continue the main work"),
+        ApprovalMode::Manual,
+    )
+    .unwrap();
+    wait(&mut client, &source_id, 2);
+    let requests = model.requests.lock().unwrap();
+    assert!(requests[1].contains("Origin marker"));
+    assert!(requests[2].contains("Isolated question marker"));
+    assert!(!requests[3].contains("Isolated question marker"));
+}
+
+#[cfg(feature = "in-process-tests")]
+#[derive(Default)]
+struct FollowUpModel {
+    requests: std::sync::Mutex<Vec<String>>,
+}
+
+#[cfg(feature = "in-process-tests")]
+impl ash_client::OperationClient for FollowUpModel {
+    fn execute(
+        &self,
+        _: &ash_client::ClientRequest,
+    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
+        panic!("fixture expects streaming requests");
+    }
+
+    fn execute_streaming(
+        &self,
+        request: &ash_client::ClientRequest,
+        sink: &mut dyn ash_client::OperationStreamSink,
+    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
+        self.requests
+            .lock()
+            .unwrap()
+            .push(String::from_utf8_lossy(request.body()).into_owned());
+        sink.emit(b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Fixture answer.\"}]}]}}\n\n")?;
+        Ok(ash_client::ClientResponse::new(200, Vec::new(), Vec::new()))
+    }
+}
+
+#[test]
+#[cfg(feature = "in-process-tests")]
+fn side_starts_a_turn_on_a_side_chat_in_the_same_session() {
     use ash_app_server_client::AppServerSession;
     use ash_app_server_protocol::protocol::common::ClientInfo;
     use ash_app_server_protocol::protocol::session::SessionThreadReadParams;
@@ -125,8 +359,10 @@ fn btw_starts_a_turn_on_a_side_chat_in_the_same_session() {
     let (subscription, _, _) =
         super::ThreadSubscription::start(&mut client, &session_id, &source_id).unwrap();
     let command = Command::SideChat {
+        source_thread_id: source_id.clone(),
         source_turn_id: Some(source_turn.turn_id.clone()),
         submission: prompt("/ask Why is this value cached?"),
+        presentation: ash_protocol::SideChatPresentation::SideBySide,
     };
     let result = prepare_command(ApprovalMode::Manual, command).execute(
         client.clone(),
@@ -142,6 +378,22 @@ fn btw_starts_a_turn_on_a_side_chat_in_the_same_session() {
     let next = result.unwrap();
     assert_eq!(next.conversation.session_id(), &session_id);
     assert_ne!(next.conversation.thread_id(), &source_id);
+    let recovered = super::ActiveConversation::recover(
+        &mut client,
+        crate::TuiRecoveryState::new(session_id.clone(), next.conversation.thread_id().clone()),
+    )
+    .unwrap();
+    assert_eq!(recovered.thread_id(), next.conversation.thread_id());
+    assert!(
+        super::ActiveConversation::recover(
+            &mut client,
+            crate::TuiRecoveryState::new(
+                session_id.clone(),
+                ash_protocol::ThreadId::new("missing-side-chat").unwrap(),
+            ),
+        )
+        .is_err()
+    );
     let mut read = |thread_id| {
         client
             .read_session_thread(SessionThreadReadParams {

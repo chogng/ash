@@ -218,7 +218,7 @@ export function matchedCharacterIndices(text: string, query: string): readonly n
 	return best?.indices ?? [];
 }
 
-const productActions: Record<Exclude<keyof typeof ProductSlashCommands, 'side'>, string> = {
+const productActions: Record<Exclude<keyof typeof ProductSlashCommands, 'side' | 'btw'>, string> = {
 	extensions: OPEN_EXTENSIONS_COMMAND_ID,
 	plugins: OPEN_INSTALLED_EXTENSIONS_COMMAND_ID,
 	skills: 'workbench.action.chat.configure.skills',

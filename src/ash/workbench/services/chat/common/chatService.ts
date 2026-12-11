@@ -109,7 +109,7 @@ export interface SlashCommandDefinition {
 }
 
 /** Shared product metadata; execution bindings remain with each client. */
-export const ProductSlashCommands: Readonly<Record<keyof typeof PRODUCT_SLASH_COMMANDS, SlashCommandDefinition & { readonly aliases?: readonly string[]; }>> = PRODUCT_SLASH_COMMANDS;
+export const ProductSlashCommands: Readonly<Record<keyof typeof PRODUCT_SLASH_COMMANDS, SlashCommandDefinition>> = PRODUCT_SLASH_COMMANDS;
 
 export type TaskSlashCommandName = typeof TASK_SLASH_COMMAND_NAMES[number];
 
@@ -199,6 +199,12 @@ export interface StartTurnOptions extends ChatSubmissionOptions {
 	readonly reasoningEffort?: ModelReasoningEffort;
 	readonly contexts?: readonly ResolvedChatContext[];
 	readonly skills?: readonly SkillReference[];
+}
+
+export interface AskInlineOptions extends Omit<StartTurnOptions, 'expectedSequence' | 'commandInterpretation' | 'isNewSession' | 'queue'> {
+	readonly sourceTurnId: string;
+	readonly followUpThreadId?: string;
+	readonly selection?: string;
 }
 
 export interface StartReviewOptions {
@@ -314,6 +320,7 @@ export interface IChatService {
 	subscribeThread(sessionId: SessionId, threadId: ThreadId, afterSequence: number, owner: object, history?: ThreadSnapshotHistory): Promise<ThreadSubscription>;
 	unsubscribeThread(sessionId: SessionId, threadId: ThreadId, owner: object): Promise<void>;
 	startTurn(options: StartTurnOptions): Promise<void>;
+	askInline(options: AskInlineOptions): Promise<{ readonly sessionId: string; readonly threadId: string; }>;
 	startReview(options: StartReviewOptions): Promise<void>;
 	queueTurn(options: StartTurnOptions): Promise<void>;
 	/** Pending, paused, delivering and rejected messages in the backend's queue order. */

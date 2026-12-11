@@ -6656,17 +6656,37 @@ impl ash_core::TurnExecutionBackend for CountingResumeBackend {
 
 #[test]
 fn live_tool_interaction_resolution_wakes_execution_without_duplicate_backend_resume() {
-    live_tool_interaction_finishes(false);
+    live_tool_interaction_finishes(LiveInteractionDelivery::Response);
 }
 
 #[test]
 fn live_tool_question_can_be_cancelled_without_interrupting_the_turn() {
-    live_tool_interaction_finishes(true);
+    live_tool_interaction_finishes(LiveInteractionDelivery::Cancel);
 }
 
-fn live_tool_interaction_finishes(cancel: bool) {
+#[test]
+fn ide_desktop_handoff_moves_live_input_and_finishes_the_same_turn() {
+    live_tool_interaction_finishes(LiveInteractionDelivery::Desktop);
+}
+
+enum LiveInteractionDelivery {
+    Response,
+    Cancel,
+    Desktop,
+}
+
+fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
     let model = Arc::new(AppServerInteractiveModel::default());
-    let server = server_with_model(model.clone()).with_tool_service(
+    let handoff = matches!(delivery, LiveInteractionDelivery::Desktop);
+    let cancel = matches!(delivery, LiveInteractionDelivery::Cancel);
+    let directory = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let server = if handoff {
+        directory_test_server_with_model(profile.path(), directory.path(), model.clone())
+    } else {
+        server_with_model(model.clone())
+    };
+    let server = server.with_tool_service(
         Arc::new(AppServerInteractiveTool),
         Arc::new(ShellTestPolicy),
     );
@@ -6676,31 +6696,59 @@ fn live_tool_interaction_finishes(cancel: bool) {
         resumes: resumes.clone(),
     });
     let server = server.with_turn_backend(backend);
-    let mut connection = server.connection();
-    initialize_with_capabilities(
+    let mut connection = if handoff {
+        server.product_host_connection()
+    } else {
+        server.connection()
+    };
+    initialize_test_connection(
         &server,
         &mut connection,
         serde_json::json!({
             "agentInteractions":{"version":1,"kinds":["userInput"]}
         }),
     );
-    let session = create_session(&server, &mut connection, 2, "interactive-session");
-    let session_id = session["result"]["session"]["sessionId"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let thread = create_thread(
-        &server,
-        &mut connection,
-        3,
-        "interactive-thread",
-        &session_id,
-        1,
-    );
-    let thread_id = thread["result"]["value"]["threadId"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let (session_id, thread_id) = if handoff {
+        let response = call(
+            &server,
+            &mut connection,
+            serde_json::json!({
+                "jsonrpc":"2.0","id":2,"method":"session/create",
+                "params":{"commandId":"handoff-session","title":"Live input handoff","kind":"code",
+                    "executionTarget":{"type":"local","root":directory.path()}}
+            }),
+        );
+        let session = &response["result"]["session"];
+        assert!(session.is_object(), "{response}");
+        (
+            session["sessionId"].as_str().unwrap().to_owned(),
+            session["threads"][0]["threadId"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        )
+    } else {
+        let session = create_session(&server, &mut connection, 2, "interactive-session");
+        let session_id = session["result"]["session"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let thread = create_thread(
+            &server,
+            &mut connection,
+            3,
+            "interactive-thread",
+            &session_id,
+            1,
+        );
+        (
+            session_id,
+            thread["result"]["value"]["threadId"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        )
+    };
     call(
         &server,
         &mut connection,
@@ -6711,6 +6759,12 @@ fn live_tool_interaction_finishes(cancel: bool) {
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":1}
         }),
     );
+    let protocol_thread_id = ash_protocol::ThreadId::new(&thread_id).unwrap();
+    let sequence = server
+        .threads()
+        .read_thread(&protocol_thread_id)
+        .unwrap()
+        .sequence;
     let started = call(
         &server,
         &mut connection,
@@ -6721,15 +6775,15 @@ fn live_tool_interaction_finishes(cancel: bool) {
             "params":{
                 "commandId":"interactive-turn",
                 "sessionId":session_id,
-                "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"ask"}]}
+                "request":{"type":"startTurn","expectedSequence":sequence,"threadId":thread_id,"input":[{"type":"text","text":"ask"}]}
             }
         }),
     );
+    assert!(started["result"].is_object(), "{started}");
     let turn_id = started["result"]["value"]["turnId"]
         .as_str()
         .unwrap()
         .to_string();
-    let protocol_thread_id = ash_protocol::ThreadId::new(&thread_id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut notifications = Vec::new();
     let (sequence, request_id) = loop {
@@ -6793,6 +6847,123 @@ fn live_tool_interaction_finishes(cancel: bool) {
             "response":{"type":"userInput","response":{"answers":{"city":{"value":"Paris"}}}}
         })
     };
+    if handoff {
+        let mut editor = server.product_host_connection();
+        initialize_test_connection(
+            &server,
+            &mut editor,
+            serde_json::json!({
+                "agentInteractions": {"version":1,"requiresThreadSubscription":true,
+                    "kinds":["approval","permissions","userInput","toolResultReview"]}
+            }),
+        );
+        let opened = call(
+            &server,
+            &mut editor,
+            serde_json::json!({
+                "jsonrpc":"2.0","id":2,"method":"ide/request",
+                "params":{"type":"register","title":"Desktop","roots":[directory.path()],"conversationHandoff":true}
+            }),
+        );
+        let selected = call(
+            &server,
+            &mut connection,
+            serde_json::json!({
+                "jsonrpc":"2.0","id":11,"method":"ide/request",
+                "params":{"type":"connect","windowId":opened["result"]["window"]["id"]}
+            }),
+        );
+        assert!(selected.get("result").is_some(), "{selected}");
+        let notifications = server.connection_notifications(&editor);
+        let response = thread::scope(|scope| {
+            let source = &mut connection;
+            let open = scope.spawn(|| {
+                call(&server, source, serde_json::json!({
+                    "jsonrpc":"2.0","id":12,"method":"ide/request",
+                    "params":{"type":"openConversation","sessionId":session_id,"threadId":thread_id,"transferRunning":true}
+                }))
+            });
+            let deadline = Instant::now() + Duration::from_secs(2);
+            'host: loop {
+                for frame in notifications.drain_values() {
+                    if frame["method"] != "ide/hostRequest" {
+                        continue;
+                    }
+                    let ready_request = |id| {
+                        serde_json::json!({
+                            "jsonrpc":"2.0","id":id,"method":"session/request",
+                            "params":{"sessionId":session_id,"commandId":"desktop-ready","request":{
+                                "type":"readyConversationHandoff","threadId":thread_id,"handoffId":frame["params"]["handoffId"]
+                            }}
+                        })
+                    };
+                    let premature = call(&server, &mut editor, ready_request(3));
+                    assert!(premature.get("error").is_some(), "{premature}");
+                    let subscribed = call(
+                        &server,
+                        &mut editor,
+                        serde_json::json!({
+                            "jsonrpc":"2.0","id":4,"method":"session/thread/subscribe",
+                            "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
+                        }),
+                    );
+                    assert!(subscribed.get("result").is_some(), "{subscribed}");
+                    let ready = call(&server, &mut editor, ready_request(5));
+                    assert_eq!(
+                        ready["result"]["type"], "conversationHandoffReady",
+                        "{ready}"
+                    );
+                    server
+                        .handle_product_host_response(
+                            &editor,
+                            serde_json::json!({
+                                "jsonrpc":"2.0","id":frame["id"],"result":{"type":"opened"}
+                            }),
+                        )
+                        .unwrap();
+                    break 'host;
+                }
+                if open.is_finished() {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "IDE open request did not arrive");
+                thread::sleep(Duration::from_millis(2));
+            }
+            open.join().unwrap()
+        });
+        assert_eq!(
+            response["result"]["type"], "conversationOpened",
+            "{response}"
+        );
+        assert!(notifications.drain_values().iter().any(|event| {
+            event["method"] == "agent/request"
+                && event["params"]["interaction"]["requestId"] == request_id
+                && event["params"]["turnId"] == turn_id
+        }));
+        let stale = call(
+            &server,
+            &mut connection,
+            serde_json::json!({
+                "jsonrpc":"2.0","id":13,"method":"session/request",
+                "params":{"commandId":"stale-source-response","sessionId":session_id,"request":request}
+            }),
+        );
+        assert_eq!(stale["error"]["message"], "AgentInteractionNotOwner");
+        assert_eq!(
+            server
+                .client_host
+                .binding(
+                    &protocol_thread_id,
+                    &ash_protocol::TurnId::new(&turn_id).unwrap()
+                )
+                .unwrap()
+                .unwrap()
+                .connection_id,
+            editor.connection_id
+        );
+        server.close_connection(connection);
+        connection = editor;
+    }
     let resolved = call(
         &server,
         &mut connection,

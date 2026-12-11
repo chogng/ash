@@ -8,7 +8,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { ChatConfiguration, ChatNotificationMode } from '../../../../workbench/contrib/chat/common/constants.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import type { IChat, ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 type NotificationKind = 'needsInput' | 'completed' | 'failed';
@@ -61,7 +61,7 @@ export class SessionsWindowNotifier extends Disposable {
 		for (const session of this.catalog.sessions) {
 			// Automation runs already have their own notification producer and result destination.
 			if (session.status !== 'active' || session.source === 'automation') continue;
-			const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn');
+			const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn' && !isInlineFollowUp(chat.origin));
 			for (const chat of chats) {
 				const key = JSON.stringify([session.sessionId, chat.threadId]);
 				const occurrence = getOccurrence(session, chat, chats.length === 1);

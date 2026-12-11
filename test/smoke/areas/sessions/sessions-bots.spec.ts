@@ -67,9 +67,19 @@ const test = base.extend<{ reviewModelUrl: string; }>({
 			const { messages } = JSON.parse(body) as { messages: FixtureMessage[]; };
 			// The provider can append other user-role messages after the fixture prompt.
 			const hasPrompt = (phrase: string): boolean => messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(phrase));
+			const followUpPrompt = messages.findLast(message => message.role === 'user' && typeof message.content !== 'undefined'
+				&& /Verify isolated main|Use the referenced reply|Continue the inline topic|Explain the inline marker|Explore a separate topic/u.test(JSON.stringify(message.content)));
+			const followUp = JSON.stringify(followUpPrompt?.content ?? '');
+			const followUpAnswer = followUp.includes('Verify isolated main')
+				? hasPrompt('Explain the inline marker') ? 'The inline question leaked.' : 'The main context is isolated.'
+				: followUp.includes('Use the referenced reply')
+					? body.includes('Inline follow-up retained its question.') ? 'The main context received the explicit reference.' : 'The reference was missing.'
+					: followUp.includes('Continue the inline topic')
+						? hasPrompt('Explain the inline marker') ? 'Inline follow-up retained its question.' : 'The previous question was missing.'
+						: followUp.includes('Explain the inline marker') ? 'The inline marker is local.' : followUp.includes('Explore a separate topic') ? 'A separate reply.' : undefined;
 			const applyPatch = !applied && hasPrompt('Source-only prompt');
 			const review = messages.some(message => message.role === 'system' && JSON.stringify(message.content).includes('You are an independent code reviewer.'));
-			const answer = hasPrompt('Check concurrent edits') || review ? JSON.stringify({
+			const answer = followUpAnswer ?? (hasPrompt('Check concurrent edits') || review ? JSON.stringify({
 				findings: [], overall_correctness: 'patch is correct',
 				overall_explanation: 'Independent review completed.', overall_confidence_score: 1,
 			}) : hasPrompt('Use the personal role instructions') && body.includes('Revised helper fixture instructions')
@@ -81,7 +91,7 @@ const test = base.extend<{ reviewModelUrl: string; }>({
 							: hasPrompt('Prove project default') && body.includes('Project fixture role instructions') ? 'Project default received the task.'
 								: hasPrompt('Prove workspace routing') && body.includes('Fixture role instructions') ? 'Workspace role received the task.'
 									: hasPrompt('Explain the next step') ? 'Follow-up from Code Review'
-										: hasPrompt('Check the order') ? 'Review reply from Code Review' : 'Source-only answer';
+										: hasPrompt('Check the order') ? 'Review reply from Code Review' : 'Source-only answer');
 			const delegated = delegationReply(messages);
 			const delta = delegated ?? (applyPatch ? {
 				tool_calls: [{
@@ -883,6 +893,148 @@ test.describe('Localized Bots', () => {
 	});
 });
 
+test.describe('Localized inline follow-ups', () => {
+	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	test('/btw keeps a multi-turn follow-up inline and /side opens a separate conversation', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+		const { directory } = testWorkspace;
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
+		const { client, close } = await connectProfile(application, undefined, directory, page);
+		try {
+			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'custom-bots-fixture', apiKey: 'isolated-bots-fixture-key' });
+			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: 'inline-follow-up-session', kind: 'code', title: 'Inline follow-up source', agent: { type: 'default' },
+				executionTarget: { type: 'local', root: directory },
+			});
+			const threadId = session.threads[0]!.threadId;
+			const source = { sessionId: session.sessionId, threadId };
+			const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], source)).thread;
+			await client.request(APP_SERVER_METHODS['session/request'], {
+				sessionId: source.sessionId, commandId: 'inline-follow-up-original-turn',
+				request: {
+					type: 'startTurn', threadId, expectedSequence: (await read()).sequence,
+					input: [{ type: 'text', text: 'Establish a main topic' }],
+					model: { provider: 'custom-bots-fixture', model: 'gpt-6.1-sol' }, approvalMode: 'bypassPermissions',
+				},
+			});
+			await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
+			const main = () => page.locator(`.ash-chat[data-thread-id="${threadId}"]:visible`);
+			const submit = async (text: string) => {
+				const composer = new Editor(main().locator('.ash-chat-input-part'));
+				await composer.waitForEditorFocus();
+				await composer.waitForTypeInEditor(text);
+				await composer.input.press('Enter');
+			};
+			await page.locator('.ash-sessions-list-item').getByText('Inline follow-up source', { exact: true }).click();
+			await expect(main().getByRole('log')).toContainText('Source-only answer');
+			await submit('/btw Explain the inline marker');
+			await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId: source.sessionId }))
+				.session?.threads.find(thread => thread.threadId !== threadId)?.origin).toMatchObject({ type: 'sideChat', presentation: 'inline', parentThreadId: threadId });
+			const followUps = () => main().locator('.ash-chat-inline-follow-up');
+			const followUp = () => followUps().first();
+			await expect(followUp().locator('summary')).toHaveText('顺问 · Explain the inline marker');
+			await expect(followUp()).toContainText('The inline marker is local.');
+			await expect(page.locator('.ash-sessions-chat-slot:visible .ash-chat[data-thread-id]')).toHaveCount(1);
+			await expect(page.locator('.ash-sessions-list-item:visible')).toHaveCount(1);
+			const input = followUp().getByRole('textbox', { name: '继续顺问' });
+			await input.fill('Continue the inline topic');
+			await followUp().getByRole('button', { name: '发送顺问', exact: true }).click();
+			await expect(followUp()).toContainText('Inline follow-up retained its question.');
+			expect((await read()).turns).toHaveLength(1);
+			await submit('Verify isolated main');
+			await expect(main().getByRole('log')).toContainText('The main context is isolated.');
+			await expect(main().getByRole('log')).toHaveAttribute('aria-busy', 'false');
+			await followUp().getByRole('button', { name: '引用到主对话', exact: true }).last().click();
+			await submit('Use the referenced reply');
+			await expect(main().getByRole('log')).toContainText('The main context received the explicit reference.');
+			await expect(main().getByRole('log')).toHaveAttribute('aria-busy', 'false');
+			await submit('/btw Explain the inline marker again');
+			await expect(followUps()).toHaveCount(2);
+			await expect(followUps().last()).toContainText('The inline marker is local.');
+			await followUps().last().locator('summary').press('Enter');
+			await expect(followUps().last()).not.toHaveAttribute('open', '');
+
+			page = await workbench.reopenAgentsWindow(application, page);
+			await expect(followUps()).toHaveCount(2);
+			await expect(followUp().locator('summary')).toBeVisible();
+			if (!await followUp().evaluate(node => (node as HTMLDetailsElement).open)) await followUp().locator('summary').press('Enter');
+			await expect(followUp()).toContainText('Inline follow-up retained its question.');
+			await expect(page.locator('.ash-sessions-list-item:visible')).toHaveCount(1);
+			await submit('/side Explore a separate topic');
+			const side = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+			await expect(side.getByRole('log')).toContainText('A separate reply.');
+			await expect(side).not.toHaveAttribute('data-thread-id', threadId);
+			await expect(main()).toBeVisible();
+			await expect(main().getByRole('log')).not.toContainText('A separate reply.');
+		} finally { await close(); }
+	});
+});
+
+test.describe('Code slash commands with a saved review preference', () => {
+	test.use({ electronUserSettings: { 'sessions.codeReview.delivery': 'separate' } });
+
+	test('Code slash commands preserve the draft and run reviews in its conversation', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+		const { directory } = testWorkspace;
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		const { client, close } = await connectProfile(application, undefined, directory, page);
+		try {
+			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'custom-bots-fixture', apiKey: 'isolated-bots-fixture-key' });
+			const project = 'Slash review fixture';
+			await client.request(APP_SERVER_METHODS['project/create'], {
+				commandId: 'slash-review-project', projectId: 'slash-review-project',
+				name: project, scope: 'code', description: '',
+				materials: [{ kind: 'folder', name: project, path: pathToFileURL(directory).href }],
+			});
+			await page.locator('[data-action-id="sessions.newSession"] button').click();
+			const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+			await expect(chat).toHaveAttribute('data-untitled-session-id', /.+/u);
+			await chat.locator('.ash-sessions-workspace-picker').click();
+			await page.getByRole('menuitemradio', { name: project, exact: true }).click();
+			const composer = new Editor(chat.locator('.ash-chat-input-part'));
+			const draftId = (await chat.getAttribute('data-untitled-session-id'))!;
+			const errors = page.locator('.ash-notification-host');
+			for (const [command, error] of [
+				['/compact keep the decision', 'Send a message in this conversation before compacting context.'],
+				['/team status', 'Open a conversation with an existing task before running this workflow command.'],
+			]) {
+				await composer.waitForEditorFocus();
+				await composer.waitForTypeInEditor(command);
+				await composer.input.press('Enter');
+				await expect(errors.getByText(error, { exact: true })).toBeVisible();
+				await expect(chat).toHaveAttribute('data-untitled-session-id', draftId);
+				await expect(chat).not.toHaveAttribute('data-thread-id', /.+/u);
+				await composer.input.press('ControlOrMeta+A');
+				await composer.input.press('Backspace');
+			}
+			const submitReview = async (focus: string) => {
+				await composer.waitForEditorFocus();
+				await composer.waitForTypeInEditor(`/review ${focus}`);
+				await composer.input.press('Enter');
+			};
+			await submitReview('Check the first review');
+			await expect(chat.getByRole('log')).toContainText('Independent review completed.');
+			const sessionId = (await chat.getAttribute('data-session-id'))!;
+			const threadId = (await chat.getAttribute('data-thread-id'))!;
+			const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
+			await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed']]);
+			await expect(chat.getByRole('log')).toHaveAttribute('aria-busy', 'false');
+			await submitReview('Check the second review');
+			await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed'], ['review', 'completed']]);
+			await expect(chat).toHaveAttribute('data-thread-id', threadId);
+			const catalog = await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId });
+			expect(catalog.session?.threads.map(thread => thread.threadId)).toEqual([threadId]);
+			await expect(page.locator('.ash-sessions-list-item:visible')).toHaveCount(1);
+			await expect(chat.getByRole('log')).toHaveAttribute('aria-busy', 'false');
+			await composer.waitForEditorFocus();
+			await composer.waitForTypeInEditor('/new');
+			await composer.input.press('Escape');
+			await composer.input.press('Enter');
+			await expect(chat).toHaveAttribute('data-untitled-session-id', /.+/u);
+			await expect(chat).not.toHaveAttribute('data-thread-id', /.+/u);
+		} finally { await close(); }
+	});
+});
+
 test('Code Review opens its saved comparison and continues dedicated reviews in Code', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const setup = await connectProfile(application, webAppServer, testWorkspace.directory, page, { directoryGrantsHost: !!webAppServer });
@@ -949,6 +1101,7 @@ test('Code Review opens its saved comparison and continues dedicated reviews in 
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 		const transcript = chat.getByRole('log');
 		await expect(transcript).toContainText('Review reply from Code Review');
+		await expect(transcript).toHaveAttribute('aria-busy', 'false');
 		const review = (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session!.threads.find(thread => thread.title === 'Review review.ts')!;
 		expect(review.threadId).not.toBe(threadId);
 		const composer = new Editor(chat.locator('.ash-chat-input-part'));
@@ -963,7 +1116,7 @@ test('Code Review opens its saved comparison and continues dedicated reviews in 
 		await testInfo.attach('saved-code-review', { body: await comparisonEditor.screenshot(), contentType: 'image/png' });
 		expect((await read()).thread.turns).toHaveLength(1);
 		await page.locator('.ash-sessions-list-item').getByText('Code Review source', { exact: true }).click();
-		await new QuickAccess(page).runCommand('sessions.codeReview.run');
+		await new QuickAccess(page).runCommand('sessions.codeReview.runInNewConversation');
 		const dedicated = async () => (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session?.threads.find(thread => thread.title === 'Review saved changes');
 		await expect.poll(async () => (await dedicated())?.threadId).toBeTruthy();
 		const reviewId = (await dedicated())!.threadId;

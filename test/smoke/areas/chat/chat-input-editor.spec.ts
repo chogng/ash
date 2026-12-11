@@ -308,7 +308,7 @@ test('Desktop Code composers share the same slash command catalog', { tag: ['@el
 		return commands;
 	};
 	const ideCommands = await readCommands(page.locator('.ash-chat-view-pane:visible .ash-chat-input-part').first(), '/develop');
-	expect(ideCommands).toEqual(expect.arrayContaining(['/ask', '/btw', '/debug', '/plan', '/swarm', '/config', '/permission', '/init', '/team', '/develop']));
+	expect(ideCommands).toEqual(expect.arrayContaining(['/ask', '/btw', '/side', '/debug', '/plan', '/swarm', '/config', '/permission', '/init', '/team', '/develop']));
 	expect(ideCommands).not.toContain('/history');
 
 	await workbench.quickaccess.runCommand('workbench.action.openQuickChat');
@@ -318,7 +318,8 @@ test('Desktop Code composers share the same slash command catalog', { tag: ['@el
 	await expect(quickChat).toBeHidden();
 
 	const agents = await workbench.openAgentsWindow(target.kind, 'code');
-	expect(await readCommands(agents.locator('.ash-sessions-chat-slot.active:visible .ash-chat-input-part').first(), '/develop')).toEqual(ideCommands);
+	const agentsCommands = await readCommands(agents.locator('.ash-sessions-chat-slot.active:visible .ash-chat-input-part').first(), '/review');
+	expect(agentsCommands.filter(command => command !== '/review')).toEqual(ideCommands);
 });
 
 test('Chat completes catalog commands from the keyboard and restores the empty input', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {

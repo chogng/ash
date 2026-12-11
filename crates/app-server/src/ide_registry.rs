@@ -23,6 +23,7 @@ pub(crate) struct IdeTarget {
     host: Weak<ClientHost>,
     connection_id: u64,
     window_key: Option<String>,
+    pub(crate) conversation_handoff: bool,
     active: Arc<AtomicBool>,
 }
 
@@ -73,6 +74,7 @@ impl IdeRegistry {
         title: String,
         roots: Vec<String>,
         window_key: Option<String>,
+        conversation_handoff: bool,
     ) -> Result<IdeWindow, ClientHostError> {
         let mut windows = self
             .windows
@@ -100,6 +102,7 @@ impl IdeRegistry {
                     .get_mut(&id)
                     .expect("existing IDE window is still locked");
                 target.window.title = title;
+                target.conversation_handoff = conversation_handoff;
                 return Ok(target.window.clone());
             }
             target.active.store(false, Ordering::Release);
@@ -129,6 +132,7 @@ impl IdeRegistry {
                 host: Arc::downgrade(host),
                 connection_id,
                 window_key,
+                conversation_handoff,
                 active: Arc::new(AtomicBool::new(true)),
             },
         );

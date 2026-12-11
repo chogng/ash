@@ -1304,6 +1304,7 @@ fn agent_thread_switcher_starts_at_the_empty_input_cursor_column() {
         manager: Default::default(),
         threads: vec![
             SessionThread {
+                origin: None,
                 recap: None,
                 manager: None,
                 thread_id: root_id.clone(),
@@ -1318,6 +1319,7 @@ fn agent_thread_switcher_starts_at_the_empty_input_cursor_column() {
                 status: ThreadStatus::Active,
             },
             SessionThread {
+                origin: None,
                 recap: None,
                 manager: None,
                 thread_id: ThreadId::new("child").unwrap(),
@@ -2251,6 +2253,7 @@ fn manager_session(
             summary: None,
         },
         threads: vec![SessionThread {
+            origin: None,
             recap: None,
             manager: None,
             thread_id: ThreadId::new(id).unwrap(),

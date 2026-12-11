@@ -81,31 +81,26 @@ impl ActiveConversation {
     where
         T: JsonRpcTransport,
     {
-        let (session_id, preferred_thread_id) = recovery.into_parts();
+        let (session_id, thread_id) = recovery.into_parts();
         let session = client
-            .read_session(SessionReadParams { session_id })?
+            .read_session(SessionReadParams {
+                session_id: session_id.clone(),
+            })?
             .session;
-        let thread_id = session
-            .threads
-            .iter()
-            .find(|thread| {
-                thread.thread_id == preferred_thread_id
+        if session.session_id != session_id
+            || !session.threads.iter().any(|thread| {
+                thread.thread_id == thread_id
                     && thread.status == ThreadStatus::Active
-                    && is_conversation_thread(thread)
+                    && !thread
+                        .origin
+                        .as_ref()
+                        .is_some_and(|origin| origin.inline_follow_up_source().is_some())
             })
-            .or_else(|| current_conversation_thread(&session))
-            .or_else(|| {
-                session.threads.iter().rev().find(|thread| {
-                    thread.status == ThreadStatus::Active && is_conversation_thread(thread)
-                })
-            })
-            .map(|thread| thread.thread_id.clone())
-            .ok_or_else(|| {
-                ClientError::Protocol(format!(
-                    "session {} has no active Thread to recover",
-                    session.session_id
-                ))
-            })?;
+        {
+            return Err(ClientError::Protocol(format!(
+                "The requested conversation {session_id}/{thread_id} is unavailable."
+            )));
+        }
         let snapshot = client
             .read_session_thread(SessionThreadReadParams {
                 session_id: session.session_id.clone(),
@@ -113,6 +108,11 @@ impl ActiveConversation {
                 history: None,
             })?
             .thread;
+        if snapshot.session_id != session_id || snapshot.thread_id != thread_id {
+            return Err(ClientError::Protocol(
+                "The server returned a different conversation.".into(),
+            ));
+        }
         Ok(Self {
             session,
             thread_id,
@@ -273,39 +273,43 @@ impl ActiveConversation {
         })
     }
 
-    pub(super) fn create_side_chat<T>(
+    pub(super) fn side_chat_source_turn<T>(
         &self,
         client: &mut AppServerClient<T>,
         source_turn_id: Option<TurnId>,
+    ) -> Result<TurnId, SessionsError>
+    where
+        T: JsonRpcTransport,
+    {
+        match source_turn_id {
+            Some(turn_id) => Ok(turn_id),
+            None => client
+                .read_session_thread(SessionThreadReadParams {
+                    session_id: self.session_id().clone(),
+                    thread_id: self.thread_id().clone(),
+                    history: Some(ThreadSnapshotHistory::Latest {
+                        preview_tool_results: None,
+                        turn_limit: 1,
+                    }),
+                })?
+                .thread
+                .turns
+                .pop()
+                .ok_or_else(|| SessionsError("Send a message in this conversation first.".into()))
+                .map(|turn| turn.turn_id),
+        }
+    }
+
+    pub(super) fn create_side_chat<T>(
+        &self,
+        client: &mut AppServerClient<T>,
+        source_turn_id: TurnId,
         title: String,
+        presentation: ash_protocol::SideChatPresentation,
     ) -> Result<Self, SessionsError>
     where
         T: JsonRpcTransport,
     {
-        let source_turn_id = match source_turn_id {
-            Some(turn_id) => turn_id,
-            None => {
-                client
-                    .read_session_thread(SessionThreadReadParams {
-                        session_id: self.session_id().clone(),
-                        thread_id: self.thread_id().clone(),
-                        history: Some(ThreadSnapshotHistory::Latest {
-                            preview_tool_results: None,
-                            turn_limit: 1,
-                        }),
-                    })?
-                    .thread
-                    .turns
-                    .pop()
-                    .ok_or_else(|| {
-                        SessionsError(
-                            "Send a message in this conversation before starting a side chat."
-                                .into(),
-                        )
-                    })?
-                    .turn_id
-            }
-        };
         let result = client
             .request_session(SessionRequestParams {
                 command_id: new_command_id("side-chat"),
@@ -314,6 +318,8 @@ impl ActiveConversation {
                     parent_thread_id: self.thread_id().clone(),
                     source_turn_id,
                     title,
+                    presentation: (presentation == ash_protocol::SideChatPresentation::Inline)
+                        .then_some(presentation),
                     selection: None,
                 },
             })
@@ -442,7 +448,11 @@ impl ActiveConversation {
                 session.threads.iter().find(|thread| {
                     &thread.thread_id == preferred
                         && thread.status == ThreadStatus::Active
-                        && is_conversation_thread(thread)
+                        && (is_conversation_thread(thread) || matches!(
+                            &thread.origin,
+                            Some(ash_protocol::ThreadOrigin::SideChat { presentation, .. })
+                                if *presentation != Some(ash_protocol::SideChatPresentation::Inline)
+                        ))
                 })
             })
             .or_else(|| current_conversation_thread(&session))

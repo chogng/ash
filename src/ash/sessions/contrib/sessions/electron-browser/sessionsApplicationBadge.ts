@@ -10,6 +10,7 @@ import { badgeBackground, badgeForeground } from '../../../../platform/theme/com
 import { IThemeService, type IColorTheme } from '../../../../platform/theme/common/themeService.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { isInlineFollowUp } from '../../../../workbench/services/sessions/common/session.js';
 
 export const SESSIONS_APPLICATION_BADGE_SETTING = 'sessions.showApplicationBadge';
 export const SESSIONS_APPLICATION_BADGE_DEFAULT = true;
@@ -46,7 +47,7 @@ export class SessionsApplicationBadge extends Disposable {
 				if (options.ciFailing) checksChanged.read(reader);
 				for (const session of sessions.sessions) {
 					if (session.status !== 'active') continue;
-					const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn');
+					const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn' && !isInlineFollowUp(chat.origin));
 					const needsInput = options.inputNeeded && (session.management?.status === 'needsInput' || chats.some(chat => chat.management?.status === 'needsInput'));
 					const working = session.management?.status === 'working' || chats.some(chat => chat.executionStatus === 'running' || chat.executionStatus === 'queued' || chat.management?.status === 'working');
 					if (needsInput || (options.ciFailing && !working && github.getSessionPullRequests(session.sessionId).some(request => request.state === 'open' && request.status.hasFailingChecks))) count++;

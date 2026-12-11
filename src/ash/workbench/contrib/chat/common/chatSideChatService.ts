@@ -19,11 +19,12 @@ export interface IChatSideChatRequestOptions {
 	readonly attachedContext?: readonly ChatContextAttachment[];
 	readonly token?: CancellationToken;
 	readonly sourceTurnId?: string;
+	readonly presentation?: 'inline';
 	readonly signal?: AbortSignal;
 }
 
 export interface IChatSideChatProvider {
-	canAskInSideChat(sessionResource: URI): boolean;
+	canAskInSideChat(sessionResource: URI, presentation?: 'inline'): boolean;
 	/** Opens a branch from the selected turn and puts the selection in its unsent draft. */
 	openSideChatWithSelection(sessionResource: URI, sourceTurnId: string, selection: IChatSideChatSelection): Promise<void>;
 	askInSideChat(sessionResource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void>;
@@ -48,18 +49,18 @@ export class ChatSideChatService extends Disposable implements IChatSideChatServ
 		return toDisposable(() => this.providers.set(this.providers.get().filter(candidate => candidate !== provider)));
 	}
 
-	canAskInSideChat(resource: URI): boolean { return this.providers.get().some(provider => provider.canAskInSideChat(resource)); }
+	canAskInSideChat(resource: URI, presentation?: 'inline'): boolean { return this.providers.get().some(provider => provider.canAskInSideChat(resource, presentation)); }
 
 	async openSideChatWithSelection(resource: URI, sourceTurnId: string, selection: IChatSideChatSelection): Promise<void> {
 		await this.getProvider(resource).openSideChatWithSelection(resource, sourceTurnId, selection);
 	}
 
 	async askInSideChat(resource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void> {
-		await this.getProvider(resource).askInSideChat(resource, query, selection, options);
+		await this.getProvider(resource, options?.presentation).askInSideChat(resource, query, selection, options);
 	}
 
-	private getProvider(resource: URI): IChatSideChatProvider {
-		const provider = this.providers.get().find(provider => provider.canAskInSideChat(resource));
+	private getProvider(resource: URI, presentation?: 'inline'): IChatSideChatProvider {
+		const provider = this.providers.get().find(provider => provider.canAskInSideChat(resource, presentation));
 		if (!provider) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
 		return provider;
 	}

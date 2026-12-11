@@ -771,7 +771,7 @@ suite('changes browser component', () => {
 	test('Session information enables the selected auto-merge method only for the captured local head', async function () {
 		const { page } = browserTests;
 
-		await page.goto('/changes.html');
+		await page.goto('/changes.html?readyForReview');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
 		const rail = page.getByRole('complementary', { name: 'Session information' });
@@ -806,12 +806,10 @@ suite('session Code Review', () => {
 		expect(code.comparisonRegistered).toBe(false);
 		expect(code.requests).toHaveLength(1);
 		expect(code.requests[0]).toMatchObject({
-			sessionId: 'session', threadId: 'review-thread', expectedSequence: 7, target: { type: 'uncommittedChanges' },
+			sessionId: 'session', threadId: 'thread', expectedSequence: 7, target: { type: 'uncommittedChanges' }, isNewSession: false,
 		});
-		expect(await page.evaluate(() => window.ashChangesIntegration.reviewForks())).toMatchObject([
-			{ sessionId: 'session', threadId: 'thread', target: 'thread' },
-		]);
-		expect(code.opened).toEqual({ sessionId: 'session', threadId: 'review-thread' });
+		expect(await page.evaluate(() => window.ashChangesIntegration.reviewForks())).toEqual([]);
+		expect(code.opened).toBeUndefined();
 	});
 
 	test('shows localized symbol changes for the focused comparison and clears them when it switches', async function () {

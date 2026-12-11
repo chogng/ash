@@ -1,10 +1,12 @@
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
+import { CancellationError, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
+import { Event } from '../../../../base/common/event.js';
+import { isNative } from '../../../../base/common/platform.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize2 } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
@@ -17,6 +19,9 @@ import type { IEditorPart } from '../../../../workbench/browser/parts/editor/edi
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import { ActiveEditorContext, AppServerAvailableContext, EditorGroupEditorsCountContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { ITerminalConfigurationService, ITerminalEditorService, ITerminalGroupService, ITerminalService, type ITerminalInstance } from '../../../../workbench/contrib/terminal/browser/terminal.js';
+import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
+import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { CodeConversationPageContext } from '../../../common/contextkeys.js';
 import { TerminalEditor } from '../../../../workbench/contrib/terminal/browser/terminalEditor.js';
 import { TerminalEditorCanSplitContext } from '../../../../workbench/contrib/terminal/common/terminalContextKey.js';
 import { TERMINAL_CONFIG_SECTION, TerminalCommandId } from '../../../../workbench/contrib/terminal/common/terminal.js';
@@ -242,6 +247,50 @@ export function registerSessionsTerminalContribution(
 			}
 		},
 	));
+	if (isNative) {
+		const canContinue = ContextKeyExpr.and(codeVisible, CodeConversationPageContext.isEqualTo(true), AppServerAvailableContext.isEqualTo(true), ChatContextKeys.enabled.isEqualTo(true))!;
+		disposables.add(registerAction2(class ContinueConversationInTerminalAction extends Action2 {
+			constructor() {
+				super({
+					id: 'sessions.continueInTerminal',
+					title: localize2('sessions.chat.continueInTerminal', 'Continue in Terminal'),
+					precondition: canContinue,
+					f1: true,
+				});
+			}
+			override async run(accessor: ServicesAccessor): Promise<void> {
+				if (!contextKeys.contextMatchesRules(canContinue)) return;
+				const navigation = accessor.get(IChatSessionNavigationService);
+				const terminals = accessor.get(ITerminalService);
+				const selected = navigation.getActiveConversation();
+				if (!selected || !navigation.prepareConversation) return;
+				const revision = navigation.revision;
+				const { link, directory } = await navigation.prepareConversation(selected.sessionId, selected.threadId);
+				if (disposables.isDisposed || revision !== navigation.revision || !contextKeys.contextMatchesRules(canContinue)) return;
+				if (link.connectionAuthority !== 'local' || directory?.type !== 'local') {
+					throw new Error(localize('sessions.chat.continueInTerminalLocal', 'Continue in Terminal requires a conversation in a local folder.'));
+				}
+				// The user invokes the independently installed CLI. Pass IDs as process
+				// arguments so opaque conversation identities never become shell input.
+				const instance = await terminals.createTerminal({
+					location: TerminalLocation.Editor,
+					cwd: directory.root,
+					env: { ASH_WORKSPACE_ROOT: directory.root },
+					execution: { type: 'process', program: 'ash', args: ['resume', link.sessionId, link.threadId] },
+					skipContributedProfileCheck: true,
+				});
+				if (disposables.isDisposed) return;
+				const lifetime = disposables.add(new DisposableStore());
+				lifetime.add(terminals.onDidDisposeInstance(terminal => {
+					if (terminal === instance) disposables.delete(lifetime);
+				}));
+				lifetime.add(Event.once(instance.onDidExit)(code => {
+					disposables.delete(lifetime);
+					if (code === 0) void terminals.closeTerminal(instance).catch(onUnexpectedError);
+				}));
+			}
+		}));
+	}
 	return Object.assign(disposables, { startRestoringTabs });
 }
 

@@ -1,0 +1,24 @@
+---
+source: crates/tui/src/app/state_tests.rs
+expression: text
+---
+● The cache avoids a second fetch.                                      
+                                                                        
+> /btw When does it expire?                                             
+ └─ After one hour.                                                     
+                                                                        
+● The tests passed.                                                     
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+  ────────────────────────────────────────────────────────────────────  
+  >                                                                     
+  ─────────────────────────────────────────────────── Automatic model   
+  . ⏸ Manual                                               [Dashboard]  
+  ← Dashboard · ? for shortcuts

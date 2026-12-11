@@ -139,6 +139,7 @@ export function createDisconnectedAgentTurnService(unavailable: UnavailableOpera
 		editQueued: () => unavailable('queue.edit'),
 		cancelQueued: () => unavailable('queue.cancel'),
 		start: () => unavailable('turn.start'),
+		askInline: () => unavailable('turn.askInline'),
 		startReview: () => unavailable('turn.startReview'),
 		compact: () => unavailable('turn.compact'),
 		consultAdvisor: () => unavailable('turn.consultAdvisor'),
@@ -403,7 +404,8 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 			if (result.type !== 'recap') throw new TypeError('Expected a conversation recap');
 			return result.value;
 		},
-		canCreateSideChat: () => connection.capabilities?.contracts.sideChats?.version === 1,
+		canCreateSideChat: (_sessionId, presentation) => connection.capabilities?.contracts.sideChats?.version === 1
+			&& (presentation !== 'inline' || connection.capabilities.contracts.inlineQuestions?.version === 1),
 		canMoveThreadToSession: () => connection.capabilities?.contracts.moveThreadToSession?.version === 1,
 		moveThreadToSession: async params => {
 			const result = sessionThreadResult(await appServerRequest(connection, 'session/request', sessionRequest(params, {
@@ -417,6 +419,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 			const result = sessionThreadResult(await appServerRequest(connection, 'session/request', sessionRequest(params, {
 				type: 'createSideChat', parentThreadId: params.threadId, sourceTurnId: params.sourceTurnId,
 				title: params.title, ...(params.selection ? { selection: params.selection } : {}),
+				...(params.presentation && { presentation: params.presentation }),
 			})));
 			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
 			return { sessionId: result.session.sessionId, threadId: result.threadId };
@@ -680,6 +683,16 @@ export function createAppServerAgentTurnService(connection: AppServerProtocolCli
 					input
 				})
 			), signal).then(turnStartResult),
+		askInline: (params, signal) =>
+			withHostResourceInput(connection, snapshots, params.input, async input => {
+				const result = sessionThreadResult(await appServerRequest(connection, 'session/request', sessionRequest(params, {
+					type: 'askInline', parentThreadId: params.threadId, sourceTurnId: params.sourceTurnId, followUpThreadId: params.followUpThreadId,
+					selection: params.selection, approvalMode: params.approvalMode ?? undefined, model: params.model ?? undefined,
+					modelRouting: params.modelRouting, reasoningEffort: params.reasoningEffort ?? undefined, input,
+				})));
+				if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+				return { sessionId: result.session.sessionId, threadId: result.threadId };
+			}, signal),
 		startReview: (params) => {
 			// The protocol's custom target supports an index-only review without
 			// misrepresenting it as a review of the entire working tree.
@@ -1170,6 +1183,7 @@ function toAgentSession(session: SessionDto, remoteHost?: string | { readonly au
 			createdAtUnixMs: thread.createdAtUnixMs,
 			lastActivityAtUnixMs: thread.lastActivityAtUnixMs ?? undefined,
 			...(thread.recap != null ? { recap: thread.recap } : {}),
+			...(thread.origin?.type === 'sideChat' ? { origin: { ...thread.origin } } : {}),
 			status: thread.status,
 			parentThreadId: thread.parentThreadId,
 			forkedFromId: thread.forkedFromId,

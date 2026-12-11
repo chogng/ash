@@ -34,7 +34,7 @@ import { IGitHubService } from '../../../../../workbench/contrib/sessions/browse
 import { getPullRequestLabel } from '../../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { getHighestPriorityPullRequestIcon } from '../../../../../workbench/common/chatPullRequest.js';
 import { sessionManagementLabel } from '../../../../browser/sessionManagementLabels.js';
-import { sessionExecutionWorkspace, type IChat, type ISession, type SessionManagementInfo, sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, sessionExecutionWorkspace, type IChat, type ISession, type SessionManagementInfo, sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
@@ -1580,7 +1580,7 @@ export class SessionsList extends DomWidget {
 			const isPinned = this.listModel.isSessionPinned(session);
 			const alert = isPinned ? undefined : alerts.get(session.sessionId);
 			const current = activeSelection?.kind === 'session' && activeSelection.active.session.sessionId === session.sessionId ? activeSelection.active : undefined;
-			const activeChats = session.chats.filter(chat => chat.status === 'active');
+			const activeChats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
 			const thread = activeChats.find(chat => chat.threadId === session.sessionId)
 				?? activeChats.find(chat => chat.origin.type === 'root') ?? activeChats[0];
 			if (!thread) continue;

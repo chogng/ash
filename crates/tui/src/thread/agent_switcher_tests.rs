@@ -245,6 +245,7 @@ fn session() -> Session {
 
 fn root() -> SessionThread {
     SessionThread {
+        origin: None,
         recap: None,
         manager: None,
         thread_id: thread_id("root"),
@@ -262,6 +263,7 @@ fn root() -> SessionThread {
 
 fn child(value: &str) -> SessionThread {
     SessionThread {
+        origin: None,
         recap: None,
         manager: None,
         thread_id: thread_id(value),

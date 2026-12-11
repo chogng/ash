@@ -262,6 +262,7 @@ pub use session::SessionRuntimeResult;
 pub use session::SessionSource;
 pub use session::SessionStatus;
 pub use session::SessionThread;
+pub use session::SideChatPresentation;
 pub use session::ThreadOrigin;
 pub use skill::ContentDigest;
 pub use skill::FrozenSkillActivation;

@@ -2,9 +2,10 @@ use ash_app_server_client::AppServerEvent;
 use ash_app_server_client::ConnectionCloseReason;
 use ash_app_server_client::ServerNotification;
 use ash_app_server_protocol::protocol::git::GitStatusResult;
+use ash_app_server_protocol::protocol::session::AgentRequestWithdrawn;
+use ash_app_server_protocol::protocol::session::SessionChanged;
 use ash_app_server_protocol::protocol::transcript::ThreadTranscriptUpdateEnvelope;
 use ash_protocol::AgentRequestEnvelope;
-use ash_protocol::SessionId;
 use ash_protocol::ThreadUpdateEnvelope;
 
 /// A connection-layer fact understood by the TUI event loop.
@@ -15,6 +16,7 @@ pub(crate) enum ClientEvent {
     DictationModelProgress(ash_app_server_protocol::protocol::dictation::DictationModelProgress),
     Subscription(crate::config::SubscriptionEvent),
     AgentRequest(Box<AgentRequestEnvelope>),
+    AgentRequestWithdrawn(AgentRequestWithdrawn),
     ConfigChanged,
     QueueChanged,
     ConnectionClosed(ConnectionCloseReason),
@@ -23,7 +25,7 @@ pub(crate) enum ClientEvent {
     PackageSourcesChanged,
     SkillsChanged,
     MemoriesChanged(ash_app_server_protocol::protocol::memory::MemoryChanged),
-    SessionChanged(SessionId),
+    SessionChanged(SessionChanged),
     ThreadUpdated(Box<ThreadUpdateEnvelope>),
     ThreadTranscriptUpdated(Box<ThreadTranscriptUpdateEnvelope>),
 }
@@ -56,6 +58,9 @@ fn project_notification(notification: ServerNotification) -> Option<ClientEvent>
         ServerNotification::AgentRequest(request) => {
             Some(ClientEvent::AgentRequest(Box::new(request)))
         }
+        ServerNotification::AgentRequestWithdrawn(request) => {
+            Some(ClientEvent::AgentRequestWithdrawn(request))
+        }
         ServerNotification::ConnectorsChanged(_) => Some(ClientEvent::ConnectorsChanged),
         ServerNotification::QueueChanged(_) => Some(ClientEvent::QueueChanged),
         ServerNotification::ConfigChanged(_) => Some(ClientEvent::ConfigChanged),
@@ -68,9 +73,7 @@ fn project_notification(notification: ServerNotification) -> Option<ClientEvent>
             Some(ClientEvent::GitStatusChanged(changed.status))
         }
         ServerNotification::SessionThreadUpdate(update) => Some(ClientEvent::ThreadUpdated(update)),
-        ServerNotification::SessionChanged(changed) => {
-            Some(ClientEvent::SessionChanged(changed.session_id))
-        }
+        ServerNotification::SessionChanged(changed) => Some(ClientEvent::SessionChanged(changed)),
         ServerNotification::SessionThreadTranscriptUpdate(update) => {
             Some(ClientEvent::ThreadTranscriptUpdated(Box::new(update)))
         }

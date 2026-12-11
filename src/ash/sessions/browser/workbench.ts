@@ -34,7 +34,7 @@ import { SessionsAgentThreadService } from './agentHost/sessionsAgentThreadServi
 import { SessionsSearchService } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionsSearchService.js';
 import { SessionFileSystemContribution } from '../contrib/providers/agentHost/browser/sessionFileSystemContribution.js';
 import { hasDevelopmentPermissions } from '../../platform/workspace/common/workspaceTrust.js';
-import { canOpenThreadInCode, sessionIdentity, sessionWorkspaceUri, type IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
+import { canOpenThreadInCode, isInlineFollowUp, sessionIdentity, sessionWorkspaceUri, type IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionFolderAuthorizationService } from '../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionProviderScopeService, ISessionPrimaryProviderServices, SessionProviderScopeService, SessionProviderServices, captureInstructionImports, type ISessionProviderScope } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -413,6 +413,7 @@ export interface IWorkbenchOptions {
 	readonly serviceCollection?: ServiceCollection;
 	readonly createAppToolsHost?: (services: IInstantiationService) => IDisposable;
 	readonly createTextDocumentHost?: (services: IInstantiationService) => IDisposable;
+	readonly createIdeHost?: (services: IInstantiationService) => IDisposable;
 	readonly createBrowserHost?: (services: IInstantiationService) => IDisposable;
 	readonly contributionIds: readonly string[];
 	readonly profile: SessionsProfile;
@@ -568,6 +569,12 @@ export abstract class Workbench extends Disposable {
 			}
 		}
 		await this.showConversation('code');
+		if (options.conversation?.handoffId) {
+			// The receiver must be able to render a pending interaction before acknowledging.
+			if (await this.sessionsPart.content.didActiveCodeHistoryFail()) throw canceled();
+			const selected = this.sessionsView.activeSelection;
+			if (selected?.kind !== 'session' || selected.active.session.sessionId !== options.conversation.sessionId || selected.active.threadId !== options.conversation.threadId) throw canceled();
+		}
 		if (options.draft) this.sessionsPart.content.restoreDraft(options.draft);
 	}
 
@@ -1493,9 +1500,9 @@ export abstract class Workbench extends Disposable {
 				const selected = view.activeSelection;
 				return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
 			},
-			getConversations: () => sessions.sessions.filter(session => session.status === 'active').flatMap(session => session.chats.filter(chat => chat.status === 'active').map(chat => ({ providerId: session.providerId ?? primaryProviderId, kind: session.kind, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title ?? session.title }))),
+			getConversations: () => sessions.sessions.filter(session => session.status === 'active').flatMap(session => session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin)).map(chat => ({ providerId: session.providerId ?? primaryProviderId, kind: session.kind, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title ?? session.title }))),
 			getConversationsForReference: options => sessions.sessions.filter(session => options?.includeArchived || session.status === 'active').flatMap(session =>
-				session.chats.filter(chat => options?.includeArchived || chat.status === 'active').map(chat => ({
+				session.chats.filter(chat => (options?.includeArchived || chat.status === 'active') && !isInlineFollowUp(chat.origin)).map(chat => ({
 					providerId: session.providerId ?? primaryProviderId,
 					providerLabel: session.providerLabel,
 					sessionId: session.sessionId,
@@ -1515,7 +1522,7 @@ export abstract class Workbench extends Disposable {
 					sessionId = sessionIdentity(providerId, sessionId, primaryProviderId);
 					threadId = sessionIdentity(providerId, threadId, primaryProviderId);
 				}
-				if (isCompactChat()) {
+				if (isCompactChat() && !isAgentSessionVisible()) {
 					const session = await sessions.readCatalog(sessionId);
 					if (session?.kind === 'chat' && session.backendSessionId === undefined) await this.openAshChat(sessionId, threadId);
 					else await view.openThread(sessionId, threadId, { reveal: 'code' });
@@ -1623,6 +1630,7 @@ export abstract class Workbench extends Disposable {
 			services.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
 		}
 		const browsers: IBrowserViewWorkbenchService | undefined = services.get(IBrowserViewWorkbenchService);
+		if (options.createIdeHost) this._register(options.createIdeHost(services));
 		if (options.createBrowserHost) this._register(options.createBrowserHost(services));
 		const workbenchPreferences = this._register(services.createInstance(PreferencesService));
 		services.registerInstance(IPreferencesService, {

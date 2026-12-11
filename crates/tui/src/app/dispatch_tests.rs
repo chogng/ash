@@ -554,7 +554,11 @@ fn hooks_documented_user_examples_pass_backend_configuration_validation() {
     let (mut client, state_root) = client();
     let catalog = client.list_hooks(Default::default()).unwrap();
     let path = &catalog.sources[0].config_path;
-    let mut document = fs::read_to_string(path).unwrap();
+    let mut document = match fs::read_to_string(path) {
+        Ok(document) => document,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => panic!("Could not read {}: {error}", path.display()),
+    };
     let readme = include_str!("../../../hooks/README.md");
     for example in readme.split("```toml\n").skip(1) {
         document.push('\n');
@@ -1598,6 +1602,7 @@ fn model_pins_keep_provider_identity_and_provider_deletion_cleans_preferences() 
                 code_review_model: Default::default(),
                 commit_message_model: Default::default(),
                 commit_message_enabled: Default::default(),
+                commit_message_instructions: Default::default(),
                 approval_review_model: Default::default(),
                 tool_mode: Default::default(),
                 grep_backend: Default::default(),

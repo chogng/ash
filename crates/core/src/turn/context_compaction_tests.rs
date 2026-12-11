@@ -16,6 +16,7 @@ fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
                 source_thread_id: parent,
                 source_turn_id: parent_turn.clone(),
                 title: "Side question".into(),
+                presentation: None,
                 selection: None,
             },
         )

@@ -264,12 +264,12 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 				await expect(chat).toHaveClass(/has-conversation/);
 				await expect(chat.locator('.ash-chat-list-widget')).toContainText('Controlled execution is running.');
 				await draft.focus();
-				await page.keyboard.insertText(`${entry === 'slash' ? '/btw ' : ''}side-question-fixture ${entry}`);
+				await page.keyboard.insertText(`${entry === 'slash' ? '/side ' : ''}side-question-fixture ${entry}`);
 				if (entry === 'menu') {
 					await composer.getByRole('button', { name: 'More Send Options' }).press('Enter');
 					await page.getByRole('menuitem', { name: 'Ask in Side Chat', exact: true }).click();
 				} else {
-					await expect(composer.locator('.view-lines')).toContainText('/btw side-question-fixture slash');
+					await expect(composer.locator('.view-lines')).toContainText('/side side-question-fixture slash');
 					if (!agents) await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
 					await page.keyboard.press('Escape');
 					await draft.press('Enter');

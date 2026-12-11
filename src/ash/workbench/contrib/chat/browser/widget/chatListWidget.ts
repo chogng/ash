@@ -31,7 +31,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { isMacintosh, isNative } from '../../../../../base/common/platform.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import type { ChatStreamingResponseUpdate, ChatTurnErrorAction, IChatListItem } from '../../common/model/chatViewModel.js';
+import { inlineFollowUpItemId, type ChatStreamingResponseUpdate, type ChatTurnErrorAction, type IChatListItem } from '../../common/model/chatViewModel.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -70,6 +70,7 @@ interface ChatListWidgetOptions {
 	readonly onDidRequestEdit?: (requestId: string) => void | Promise<void>;
 	readonly prepareAddSelectionToChat?: (text: string) => (() => void) | undefined;
 	readonly prepareSideChat?: (turnId: string) => ChatContextMenuActionContext['sideChat'];
+	readonly referenceInlineFollowUp?: (source: NonNullable<IChatListItem['inlineFollowUp']>, itemId: string, text: string) => void;
 	readonly canEditRequest?: () => boolean;
 	readonly submitRequestEdit?: (item: IChatListItem, text: string, commandId: string) => Promise<void>;
 	readonly getRequestVersions?: (item: IChatListItem) => Promise<readonly import('../chat.js').ChatRequestVersion[]>;
@@ -115,6 +116,7 @@ interface ChatListViewState {
 	readonly anchor: ReadingAnchor | undefined;
 	readonly advisorExpansion: readonly [string, boolean][];
 	readonly contextExpansion?: readonly [string, boolean][];
+	readonly pendingInlineFollowUps?: readonly string[];
 	readonly toolExpansion?: readonly [string, ChatToolDisclosureState][];
 	readonly thinkingExpansion?: readonly [string, boolean][];
 	readonly turnChangesExpansion?: readonly string[];
@@ -151,6 +153,7 @@ export class ChatListWidget extends DomWidget {
 	public readonly onDidChangeFindableContent = Event.any(this._onDidChangeContent.event, this._onDidChangeRenderedRows.event);
 	private readonly advisorExpansion = new Map<string, boolean>();
 	private readonly contextExpansion = new Map<string, boolean>();
+	private readonly pendingInlineFollowUps = new Set<string>();
 	private readonly thinkingExpansion = new Map<string, boolean>();
 	private readonly toolExpansion = new Map<string, ChatToolDisclosureState>();
 	private readonly turnChangesExpansion = new Set<string>();
@@ -243,6 +246,17 @@ export class ChatListWidget extends DomWidget {
 
 	public getItems(): readonly IChatListItem[] { return this.items; }
 	public getRowElement(id: string): HTMLElement | undefined { return this.renderedItems.get(id)?.element; }
+	public expandInlineFollowUp(threadId: string): void {
+		const id = inlineFollowUpItemId(threadId);
+		// The create response can arrive before the conversation catalog update.
+		if (!this.itemById(id)) {
+			this.pendingInlineFollowUps.add(id);
+			return;
+		}
+		this.contextExpansion.set(id, true);
+		const part = this.renderedItems.get(id)?.inlineFollowUp;
+		if (part) part.domNode.open = true;
+	}
 	public getViewportAnchorItemId(): string | undefined { return this.readingAnchor('bottom')?.id; }
 
 	public focusCodeBlock(reverse = false): void {
@@ -799,6 +813,7 @@ export class ChatListWidget extends DomWidget {
 				}
 				// Retire the previous row before its replacement starts attachment work.
 				this.renderedItems.deleteAndDispose(item.id);
+				if (item.inlineFollowUp && this.pendingInlineFollowUps.delete(item.id)) this.contextExpansion.set(item.id, true);
 				if (item.queueTarget && !this.pendingDrag) {
 					this.pendingDrag = this._register(this.instantiationService.createInstance(
 						ChatPendingDragController, this.transcript,
@@ -912,6 +927,7 @@ export class ChatListWidget extends DomWidget {
 
 	private rememberDisclosures(id: string, row: ChatListItemRenderer): void {
 		if (row.context) this.contextExpansion.set(id, row.context.disclosure.open);
+		if (row.inlineFollowUp) this.contextExpansion.set(id, row.inlineFollowUp.domNode.open);
 		if (row.thinkingPart) this.thinkingExpansion.set(id, row.thinkingPart.domNode.open);
 		const tool = row.toolPart?.disclosureState;
 		if (tool?.userInteracted) this.toolExpansion.set(id, tool);
@@ -1271,6 +1287,7 @@ export class ChatListWidget extends DomWidget {
 		const toolExpansion = new Map(this.toolExpansion);
 		for (const [itemId, row] of this.renderedItems) {
 			if (row.context) contextExpansion.set(itemId, row.context.disclosure.open);
+			if (row.inlineFollowUp) contextExpansion.set(itemId, row.inlineFollowUp.domNode.open);
 			if (row.thinkingPart) thinkingExpansion.set(itemId, row.thinkingPart.domNode.open);
 			if (row.toolPart) toolExpansion.set(itemId, row.toolPart.disclosureState);
 			if (!row.element.contains(active)) continue;
@@ -1289,6 +1306,7 @@ export class ChatListWidget extends DomWidget {
 			anchor: this.pendingReadingPosition?.anchor ?? (this.visible && !this.shouldFollow ? this.readingPosition : undefined),
 			advisorExpansion: [...this.advisorExpansion],
 			contextExpansion: [...contextExpansion],
+			pendingInlineFollowUps: [...this.pendingInlineFollowUps],
 			toolExpansion: [...toolExpansion],
 			thinkingExpansion: [...thinkingExpansion],
 			turnChangesExpansion: [...this.turnChangesExpansion],
@@ -1299,6 +1317,7 @@ export class ChatListWidget extends DomWidget {
 	/** Re-renders from the model, then restores reading position after the host mounts the new root. */
 	public restoreViewState(state: ChatListViewState, items: readonly IChatListItem[], working = false): void {
 		for (const [id, expanded] of state.contextExpansion ?? []) this.contextExpansion.set(id, expanded);
+		for (const id of state.pendingInlineFollowUps ?? []) this.pendingInlineFollowUps.add(id);
 		for (const [id, expanded] of state.advisorExpansion) this.advisorExpansion.set(id, expanded);
 		for (const [id, expanded] of state.thinkingExpansion ?? []) this.thinkingExpansion.set(id, expanded);
 		for (const [id, disclosure] of state.toolExpansion ?? []) this.toolExpansion.set(id, disclosure);

@@ -2415,6 +2415,8 @@ use crate::protocol::session::AdvisorConfigureResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::ComparisonForkParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::session::InlineQuestionParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::session::MessageCheckpointsParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::MessageCheckpointsResult;
@@ -2596,6 +2598,7 @@ use crate::protocol::syntax::SyntaxUpdateParams;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelCatalogFreshness;
 
+use crate::protocol::session::AgentRequestWithdrawn;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::speech::SpeechInstructionKind;
 #[cfg(any(test, feature = "export"))]
@@ -3227,6 +3230,8 @@ use ash_protocol::SessionSource;
 use ash_protocol::SessionStatus;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::SessionThread;
+#[cfg(any(test, feature = "export"))]
+use ash_protocol::SideChatPresentation;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::SkillActivationReason;
 #[cfg(any(test, feature = "export"))]
@@ -6692,6 +6697,9 @@ server_notifications! {
     AgentRequest => "agent/request" {
         params: AgentRequestEnvelope,
     },
+    AgentRequestWithdrawn => "agent/request/withdrawn" {
+        params: AgentRequestWithdrawn,
+    },
     SessionChanged => "session/changed" {
         params: SessionChanged,
     },
@@ -7640,6 +7648,7 @@ typescript_bindings! {
     SessionManagerActivity,
     SessionManagerInfo,
     ThreadOrigin,
+    SideChatPresentation,
     SessionThread,
     Session,
     SessionExecutionTarget,
@@ -7695,6 +7704,7 @@ typescript_bindings! {
     SessionRequest,
     SessionRequestParams,
     SessionStartTurnParams,
+    InlineQuestionParams,
     SessionRequestResult,
     AdvisorConfig,
     AdvisorSelection,
@@ -7827,6 +7837,7 @@ typescript_bindings! {
     AgentInteractionKind,
     AgentRequest,
     AgentRequestEnvelope,
+    AgentRequestWithdrawn,
     AgentResponse,
     TurnInteraction,
     PendingInteraction,

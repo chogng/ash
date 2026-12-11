@@ -19,6 +19,7 @@ fn response() -> SessionResult {
         ("fork-1", "Alternative"),
     ] {
         threads.push(ash_protocol::SessionThread {
+            origin: None,
             recap: None,
             manager: None,
             thread_id: ThreadId::new(id).unwrap(),

@@ -6,6 +6,9 @@ import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js'
 import { EditorParts } from '../../browser/parts/editorParts.js';
 import { createDesktopEditorTestServices } from './desktopEditorTestServices.js';
 import { createTestEditorServices, createTestComponentServices, registerTestComponentServices } from '../../../workbench/test/common/testEditorServices.js';
+import { ChatContextKeys } from '../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
+import { TerminalLocation } from '../../../platform/terminal/common/terminal.js';
+import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import '../../../editor/test/browser/testEditorDom.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
@@ -36,8 +39,8 @@ import { registerSessionsTerminalContribution } from '../../contrib/terminal/bro
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
-import { SessionsEditorPageHasConversationContext, AgentWindowModeContext } from '../../common/contextkeys.js';
-import { IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
+import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext } from '../../common/contextkeys.js';
+import { AppServerAvailableContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { EditorPaneRegistry } from '../../../workbench/browser/editor.js';
@@ -45,6 +48,57 @@ import { EditorPane } from '../../../workbench/browser/parts/editor/editorPane.j
 import { ITerminalService, ITerminalEditorService, type ITerminalInstance, type ICreateTerminalOptions, type TerminalEditorLocation } from '../../../workbench/contrib/terminal/browser/terminal.js';
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
+
+test('Continue in Terminal launches the exact local conversation from Code', async () => {
+	using services = new InstantiationService();
+	using commands = new CommandService(services);
+	using contextKeys = new ContextKeyService();
+	const layout = { isPartVisible: () => false, onDidChangePartVisibility: Event.None, onDidLayoutMainContainer: Event.None } as unknown as IAgentWorkbenchLayoutService;
+	const editor = { onDidChangeEditors: Event.None } as unknown as EditorParts;
+	using terminal = registerSessionsTerminalContribution(layout, contextKeys, editor);
+	const path = '/checkout/side worktree';
+	const opened: ICreateTerminalOptions[] = [];
+	const closed: ITerminalInstance[] = [];
+	using exit = new Emitter<number | undefined>();
+	const instance = { onDidExit: exit.event } as ITerminalInstance;
+	let prepared: Promise<{ readonly link: { readonly connectionAuthority: string; readonly sessionId: string; readonly threadId: string; }; readonly directory: { readonly type: 'local'; readonly root: string; }; }> = Promise.resolve({
+		link: { connectionAuthority: 'local', sessionId: 'session', threadId: 'side:thread' },
+		directory: { type: 'local', root: path },
+	});
+	const navigation = {
+		revision: 0,
+		getActiveConversation: () => ({ sessionId: 'session', threadId: 'side:thread' }),
+		prepareConversation: (sessionId: string, threadId: string) => {
+			assert.deepEqual({ sessionId, threadId }, { sessionId: 'session', threadId: 'side:thread' });
+			return prepared;
+		},
+	};
+	services.registerInstance(IChatSessionNavigationService, navigation as unknown as IChatSessionNavigationService);
+	services.registerInstance(ITerminalService, {
+		onDidDisposeInstance: Event.None,
+		createTerminal: async (options: ICreateTerminalOptions) => { opened.push(options); return instance; },
+		closeTerminal: async (terminal: ITerminalInstance) => { closed.push(terminal); },
+	} as ITerminalService);
+	const run = () => commands.executeCommand('sessions.continueInTerminal');
+	for (const key of [SessionsCodeEditorContext, CodeConversationPageContext, AppServerAvailableContext, ChatContextKeys.enabled]) contextKeys.setContext(key.key, true);
+	await run();
+	assert.deepEqual(opened, [{
+		location: TerminalLocation.Editor, cwd: path, env: { ASH_WORKSPACE_ROOT: path },
+		execution: { type: 'process', program: 'ash', args: ['resume', 'session', 'side:thread'] },
+		skipContributedProfileCheck: true,
+	}]);
+	const pending = new DeferredPromise<Awaited<typeof prepared>>();
+	prepared = pending.p;
+	const stale = run();
+	navigation.revision++;
+	pending.complete({ link: { connectionAuthority: 'local', sessionId: 'session', threadId: 'side:thread' }, directory: { type: 'local', root: path } });
+	await stale;
+	contextKeys.setContext(CodeConversationPageContext.key, false);
+	await run();
+	assert.equal(opened.length, 1);
+	exit.fire(0);
+	assert.deepEqual(closed, [instance]);
+});
 
 class TestPart extends Part {
 	public getTabsHeight(): number { return 35; }

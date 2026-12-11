@@ -91,7 +91,7 @@ import { registerSettingsSection, SettingsTreeModel, type SettingsSectionContrib
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
-import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, sessionsCodeReviewDelivery, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
+import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
@@ -917,7 +917,6 @@ export class SessionsPreferences extends Disposable {
 						defaults.get(gitHubPullRequestMergeMethod),
 						...defaults.all.filter(setting => setting.id === 'git.alwaysPushWithLease'),
 						defaults.get(gitHubPullRequestDraft),
-						defaults.get(sessionsCodeReviewDelivery),
 					],
 				},
 				...isNative ? [{

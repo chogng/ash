@@ -7,7 +7,7 @@ import { LocalChatSessionUri } from '../common/model/chatUri.js';
 import { IChatWidgetService } from './chat.js';
 import { captureSideChatSelection } from './chatSideChat.js';
 
-/** The slash command and the send menu submit through the same registered handler. */
+/** Registers /btw as an inline follow-up in the source conversation. */
 export class BtwSlashCommandContribution extends Disposable {
 	static readonly ID = 'workbench.contrib.btwSlashCommand';
 
@@ -17,19 +17,20 @@ export class BtwSlashCommandContribution extends Disposable {
 		@IChatWidgetService widgets: IChatWidgetService,
 	) {
 		super();
-		const definition = ProductSlashCommands.side;
+		const inline = ProductSlashCommands.btw;
 		this._register(commands.registerSlashCommand({
-			command: definition.name,
-			aliases: definition.aliases,
-			detail: localize('slash.side.description', definition.description),
-			argumentHint: definition.argumentHint,
+			command: inline.name,
+			detail: localize('chat.btw.description', 'Ask a follow-up inline with its own context'),
+			argumentHint: inline.argumentHint,
 			executeDuringRequest: true,
 		}, async (prompt, resource, options) => {
-			if (!prompt.trim()) throw new Error(localize('chat.btw.missingPrompt', 'Enter a question after /side.'));
+			if (!prompt.trim()) throw new Error(localize('chat.btw.inlineMissingPrompt', 'Enter a question after /btw.'));
+			if (!sideChats.canAskInSideChat(resource, 'inline')) {
+				throw new Error(localize('chat.btw.inlineUnavailable', 'An inline follow-up needs a conversation with history on a supported host.'));
+			}
 			const source = LocalChatSessionUri.parse(resource);
 			const widget = source && widgets.getAllWidgets().find(widget => widget.visible && widget.sessionId === source.sessionId && widget.threadId === source.threadId);
-			if (!sideChats.canAskInSideChat(resource)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
-			await sideChats.askInSideChat(resource, prompt, captureSideChatSelection(widget), options);
+			await sideChats.askInSideChat(resource, prompt, captureSideChatSelection(widget), { ...options, presentation: 'inline' });
 		}));
 	}
 }

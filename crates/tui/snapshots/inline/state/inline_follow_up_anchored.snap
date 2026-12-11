@@ -1,0 +1,24 @@
+---
+source: crates/tui/src/app/state_tests.rs
+expression: text
+---
+                                                                        
+    ▄  ▄     Ash Code v0.1.0                                            
+  ▗█▛██▜█▖   Automatic model                                            
+  ▝▜████▛▘   .                                                          
+    ▝  ▘                                                                
+                                                                        
+● The cache avoids a second fetch.                                      
+                                                                        
+> /btw When does it expire?                                             
+ └─ After one hour.                                                     
+                                                                        
+● The tests passed.                                                     
+                                                                        
+                                                                        
+                                                                        
+────────────────────────────────────────────────────────────────────────
+>                                                                       
+────────────────────────────────────────────────────────────────────────
+  ⏸ Manual                                                              
+  ← Dashboard · ? for shortcuts

@@ -961,6 +961,8 @@ impl AppServer {
             self,
             &self.client_host,
             &self.ide_registry,
+            &self.updates,
+            &self.environment_runtime_gate,
             &self.queue,
         )
     }

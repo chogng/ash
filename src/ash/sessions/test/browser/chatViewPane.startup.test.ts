@@ -321,6 +321,7 @@ function unavailableChatService(): IChatService & ILanguageModelsService {
 		readThread: (_sessionId: SessionId, _threadId: ThreadId) => pending as Promise<ThreadRead>,
 		subscribeThread: (_sessionId: SessionId, _threadId: ThreadId, _afterSequence: number) => pending as Promise<ThreadSubscription>,
 		unsubscribeThread: (_sessionId: SessionId, _threadId: ThreadId) => pending as Promise<void>,
+		askInline: async () => { throw new Error('Unexpected inline question in this fixture'); },
 		startReview: async () => { throw new Error('Unexpected review in this fixture'); },
 		startTurn: () => pending as Promise<void>,
 		queueTurn: () => pending as Promise<void>,

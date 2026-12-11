@@ -96,6 +96,7 @@ export interface IChatWidgetModel extends IDisposable {
 	readonly untitledSessionId: string | undefined;
 	readonly goal: ThreadGoal | undefined;
 	readonly items: readonly IChatListItem[];
+	readonly supportsInlineFollowUps?: boolean;
 	readonly inputState: ChatInputState;
 	/** Input semantics belong to the source surface, even when it presents another conversation kind. */
 	readonly commandInterpretation?: 'literal';
@@ -148,6 +149,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private readonly voiceSessionController: VoiceSessionController | undefined;
 	private readonly voiceWidget: AgentsVoiceWidget | undefined;
 	readonly model: TModel;
+	readonly showInlineFollowUp?: (threadId: string) => void;
 	private listWidget: ChatListWidget;
 	private readonly queueEditor = this._register(new MutableDisposable<ChatQueueEditor>());
 	public readonly input: IChatInputPart;
@@ -196,6 +198,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	) {
 		super();
 		this.model = this._register(model);
+		if (model.supportsInlineFollowUps) this.showInlineFollowUp = threadId => this.listWidget.expandInlineFollowUp(threadId);
 		const modelVoice = model.voice;
 		const voiceClient = this.voiceSessionController = modelVoice ? undefined : this._register(instantiationService.createInstance(VoiceSessionController, async (request: AgentVoiceTaskRequest, signal: AbortSignal) => {
 			if (signal.aborted || this.isDisposed || this.model.sessionId !== request.sessionId || this.model.threadId !== request.threadId) throw canceled();
@@ -304,6 +307,12 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		});
 		const listWidgets = ChatListWidget.instantiateObservable(scopedInstantiation, this._store, h(ownerDocument, 'div'), {
 			classPrefix: viewOptions?.classPrefix,
+			referenceInlineFollowUp: (source: NonNullable<IChatListItem['inlineFollowUp']>, itemId: string, text: string) => {
+				if (!this.visible || source.readOnly || model.sessionId !== source.sessionId || model.threadId !== source.parentThreadId || model.inputState.aiDisabled) return;
+				const name = localize('chat.btw.referenceName', 'Inline follow-up reply');
+				this.addContext({ id: `inline-follow-up:${source.threadId}:${itemId}`, name, kind: 'context', resolve: async () => ({ name, content: text }) });
+				this.focusInput();
+			},
 			onDidRequestEdit: (requestId: string) => this.startEditing(requestId),
 			prepareAddSelectionToChat: (text: string) => {
 				if (!this.canAddSelectionToChat()) return undefined;
@@ -378,6 +387,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		const changes = viewOptions?.changes;
 		const inputDelegate: ChatInputDelegate = {
 			responseProgressInTranscript: true,
+			supportsInlineFollowUps: model.supportsInlineFollowUps,
 			draft: model.draft,
 			voiceConversation: modelVoice ? {
 				get isAvailable() { return modelVoice.isAvailable && !model.inputState.aiDisabled; },

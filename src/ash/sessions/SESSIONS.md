@@ -56,6 +56,12 @@ comment drafts and saved comparison snapshots. A submitted comparison opens
 its destination Thread in Code, where the review comments action reopens the
 snapshot. A dedicated review Thread uses the review capability for follow-ups.
 
+An inline follow-up uses a Side Chat Thread with persisted inline presentation.
+Its source Turn anchors a collapsible transcript block, and the session list
+excludes it from independently opened conversations. Each follow-up stays in
+its own Thread. Referencing a reply adds it to the source composer as an
+attachment for the next explicit send.
+
 ## Architecture
 
 ```text

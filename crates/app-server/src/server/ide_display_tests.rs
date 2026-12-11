@@ -34,6 +34,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
             "First".into(),
             vec![root.to_string_lossy().into_owned()],
             None,
+            false,
         )
         .unwrap();
     let second = server
@@ -44,6 +45,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
             "Second".into(),
             vec![root.to_string_lossy().into_owned()],
             None,
+            false,
         )
         .unwrap();
     server

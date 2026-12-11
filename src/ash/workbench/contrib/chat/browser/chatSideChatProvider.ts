@@ -47,16 +47,18 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		return matching.find(widget => widget.visible) ?? matching[0];
 	}
 
-	canAskInSideChat(resource: URI): boolean {
+	canAskInSideChat(resource: URI, presentation?: 'inline'): boolean {
 		const widget = this.widget(resource);
-		return !!widget?.visible && !widget.model?.inputState.aiDisabled && !widget.isTranscriptProgressActive && !!widget.model?.thread?.turns.length && !!widget.sessionId && this.threads.canCreateSideChat(widget.sessionId);
+		return !!widget?.visible && !widget.model?.inputState.aiDisabled && !widget.isTranscriptProgressActive && !!widget.model?.thread?.turns.length
+			&& (presentation !== 'inline' || !!widget.showInlineFollowUp)
+			&& !!widget.sessionId && this.threads.canCreateSideChat(widget.sessionId, presentation);
 	}
 
-	private captureSource(resource: URI) {
+	private captureSource(resource: URI, presentation?: 'inline') {
 		const source = LocalChatSessionUri.parse(resource);
 		const widget = this.widget(resource);
 		const model = widget?.model;
-		if (!source || !widget || !model || !this.canAskInSideChat(resource)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
+		if (!source || !widget || !model || !this.canAskInSideChat(resource, presentation)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
 		const generation = model.composerGeneration;
 		const isCurrent = () => !this.isDisposed && widget.visible && model.composerGeneration === generation
 			&& widget.sessionId === source.sessionId && widget.threadId === source.threadId;
@@ -84,7 +86,8 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 	}
 
 	async askInSideChat(resource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void> {
-		const { source, widget, model, isCurrent } = this.captureSource(resource);
+		const presentation = options?.presentation;
+		const { source, widget, model, isCurrent } = this.captureSource(resource, presentation);
 		if (!query.trim()) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
 		const current = (): void => {
 			if (!isCurrent() || options?.token?.isCancellationRequested || options?.signal?.aborted) throw canceled();
@@ -94,7 +97,28 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		const contexts = await Promise.all((options?.attachedContext ?? []).map(resolveChatContextAttachment));
 		if (selection?.text.trim()) contexts.push({ name: localize('chat.btw.selection', 'Selected conversation text'), content: selection.text });
 		current();
-		const branch = await this.threads.createSideChat({ ...source, sourceTurnId, commandId: createUuid(), title: localize('chat.btw.title', 'Side question: {0}', Array.from(query.trim().replace(/\s+/gu, ' ')).slice(0, 100).join('')), ...(selection?.text.trim() ? { selection: selection.text } : {}) });
+		const modelOptions = {
+			model: state.isAutomaticModel ? undefined : state.selectedModel,
+			reasoningEffort: state.selectedReasoningEffort,
+			...(state.isAutomaticModel && { modelRouting: 'auto' as const }),
+			approvalMode: state.approvalMode,
+			signal: options?.signal,
+		};
+		if (presentation === 'inline') {
+			const branch = await this.chat.askInline({
+				...source, ...modelOptions, sourceTurnId, text: query, contexts,
+				...(selection?.text.trim() ? { selection: selection.text } : {}),
+			});
+			current();
+			widget.showInlineFollowUp?.(branch.threadId);
+			return;
+		}
+		const title = Array.from(query.trim().replace(/\s+/gu, ' ')).slice(0, 100).join('');
+		const branch = await this.threads.createSideChat({
+			...source, sourceTurnId, commandId: createUuid(),
+			title: localize('chat.btw.title', 'Side question: {0}', title),
+			...(selection?.text.trim() ? { selection: selection.text } : {}),
+		});
 		current();
 		const { thread } = await this.chat.readThread(branch.sessionId, branch.threadId, { type: 'latest', turnLimit: 1 });
 		current();
@@ -102,10 +126,7 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		const input = applyDefaultTaskCommand(query, codeWorkflow ? undefined : widget.defaultTaskCommand, contexts);
 		// Submit to the captured branch before navigation can replace the source composer's lifetime.
 		await this.chat.startTurn({
-			...branch, commandId: createUuid(), expectedSequence: thread.sequence, ...input,
-			model: state.isAutomaticModel ? undefined : state.selectedModel, reasoningEffort: state.selectedReasoningEffort,
-			...(state.isAutomaticModel && { modelRouting: 'auto' as const }),
-			approvalMode: state.approvalMode, signal: options?.signal,
+			...branch, ...modelOptions, commandId: createUuid(), expectedSequence: thread.sequence, ...input,
 			...(!isTaskSlashCommand(input.text) && model.commandInterpretation && { commandInterpretation: model.commandInterpretation }),
 		});
 		current();

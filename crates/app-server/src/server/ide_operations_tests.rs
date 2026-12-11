@@ -218,7 +218,7 @@ fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_work
 }
 
 #[test]
-fn ide_desktop_handoff_rejects_invalid_identity_and_accepted_work_without_calling_a_window() {
+fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
     use std::sync::Arc;
     let root = tempfile::tempdir().unwrap();
     let mut server = crate::tests::server();
@@ -243,8 +243,9 @@ fn ide_desktop_handoff_rejects_invalid_identity_and_accepted_work_without_callin
     ));
     let mut tui = server.product_host_connection();
     crate::tests::initialize(&server, &mut tui);
-    let request =
-        serde_json::json!({"type":"openConversation","sessionId":session_id,"threadId":thread_id});
+    let request = serde_json::json!({
+        "type":"openConversation","sessionId":session_id,"threadId":thread_id,"transferRunning":true
+    });
     let call = |connection: &mut ConnectionState, id, params| {
         crate::tests::call(
             &server,
@@ -260,6 +261,57 @@ fn ide_desktop_handoff_rejects_invalid_identity_and_accepted_work_without_callin
     assert!(wrong.get("error").is_some(), "{wrong}");
     let missing = call(&mut tui, 3, request.clone());
     assert_eq!(missing["result"]["type"], "conversationUnavailable");
+    let handoff = |tui: &mut ConnectionState, id| {
+        let mut editor = server.product_host_connection();
+        crate::tests::initialize(&server, &mut editor);
+        let registered = call(
+            &mut editor,
+            2,
+            serde_json::json!({
+                "type": "register", "title": "IDE", "roots": [root.path()],
+            }),
+        );
+        assert!(registered.get("error").is_none(), "{registered}");
+        let connected = call(
+            tui,
+            100 + id,
+            serde_json::json!({
+                "type": "connect", "windowId": registered["result"]["window"]["id"],
+            }),
+        );
+        assert!(connected.get("error").is_none(), "{connected}");
+        let notifications = server.connection_notifications(&editor);
+        let response =
+            std::thread::scope(|scope| {
+                let request = request.clone();
+                let open = scope.spawn(|| {
+                    let response = call(tui, id, request);
+                    notifications.close();
+                    response
+                });
+                let mut opened = false;
+                while notifications.wait() {
+                    for raw in notifications.drain() {
+                        let event: Value = serde_json::from_str(&raw).unwrap();
+                        if event["method"] != "ide/hostRequest" {
+                            continue;
+                        }
+                        assert_eq!(event["params"]["type"], "openConversation");
+                        assert_eq!(event["params"]["sessionId"], session_id.as_str());
+                        assert_eq!(event["params"]["threadId"], thread_id.as_str());
+                        server.handle_product_host_response(&editor, serde_json::json!({
+                        "jsonrpc": "2.0", "id": event["id"], "result": { "type": "opened" },
+                    })).unwrap();
+                        opened = true;
+                    }
+                }
+                assert!(opened, "the desktop did not receive the same conversation");
+                open.join().unwrap()
+            });
+        server.close_connection(editor);
+        response
+    };
+    assert_eq!(handoff(&mut tui, 8)["result"]["type"], "conversationOpened");
     let store = server.queue.as_ref().unwrap();
     let command_id = ash_protocol::CommandId::new("handoff-queued").unwrap();
     let message = store
@@ -283,8 +335,8 @@ fn ide_desktop_handoff_rejects_invalid_identity_and_accepted_work_without_callin
         })
         .unwrap();
     assert_eq!(
-        call(&mut tui, 4, request.clone())["result"]["type"],
-        "conversationBusy"
+        handoff(&mut tui, 4)["result"]["type"],
+        "conversationOpenedKeepSource"
     );
     store
         .edit(
@@ -296,16 +348,13 @@ fn ide_desktop_handoff_rejects_invalid_identity_and_accepted_work_without_callin
         )
         .unwrap();
     assert_eq!(
-        call(&mut tui, 5, request.clone())["result"]["type"],
-        "conversationBusy"
+        handoff(&mut tui, 5)["result"]["type"],
+        "conversationOpenedKeepSource"
     );
     store
         .cancel(&session_id, &thread_id, &command_id, None)
         .unwrap();
-    assert_eq!(
-        call(&mut tui, 6, request.clone())["result"]["type"],
-        "conversationUnavailable"
-    );
+    assert_eq!(handoff(&mut tui, 6)["result"]["type"], "conversationOpened");
     let sibling = ash_protocol::ThreadId::new("handoff-background-thread").unwrap();
     server
         .threads()
@@ -346,8 +395,8 @@ fn ide_desktop_handoff_rejects_invalid_identity_and_accepted_work_without_callin
         )
         .unwrap();
     assert_eq!(
-        call(&mut tui, 7, request)["result"]["type"],
-        "conversationBusy"
+        handoff(&mut tui, 7)["result"]["type"],
+        "conversationOpenedKeepSource"
     );
     server.close_connection(tui);
 }

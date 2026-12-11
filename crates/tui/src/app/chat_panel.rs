@@ -246,6 +246,23 @@ impl ChatPanel {
         }
     }
 
+    pub(crate) fn withdraw_request(&mut self, turn_id: &TurnId, request_id: &RequestId) {
+        if self
+            .approval
+            .as_ref()
+            .is_some_and(|approval| approval.matches_request(turn_id, request_id))
+        {
+            self.approval = None;
+        }
+        if self
+            .query
+            .as_ref()
+            .is_some_and(|query| query.matches_request(turn_id, request_id))
+        {
+            self.query = None;
+        }
+    }
+
     pub(crate) fn fail_request(&mut self, request: &ThreadRequestIdentity, error: String) {
         match request.kind {
             ThreadRequestKind::Approval => {

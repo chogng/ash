@@ -1,6 +1,6 @@
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-import type { ChatContextUsage, IChatRequestSubmittedEvent, RewriteChatRequestOptions, StartReviewOptions } from '../common/chatService.js';
+import type { AskInlineOptions, ChatContextUsage, IChatRequestSubmittedEvent, RewriteChatRequestOptions, StartReviewOptions } from '../common/chatService.js';
 import { getAcceptedChatRequest, isTaskSlashCommand } from '../common/chatService.js';
 import type { AgentInteractionOffer, AgentInput, CommandInterpretation, ThreadRead, ThreadSnapshotHistory } from '../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../nls.js';
@@ -315,6 +315,16 @@ export class ChatService extends Disposable implements IChatService {
 		if (!this.isDisposed && epoch === this.connectionEpoch) this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: options.isNewSession === true, requestSequence: options.expectedSequence });
 	}
 
+	async askInline(options: AskInlineOptions): ReturnType<IChatService['askInline']> {
+		this.assertAIEnabled();
+		this.requireSubmissionOwner(options);
+		return this.turnApi.askInline({
+			commandId: options.commandId ?? commandId('inlineQuestion'), sessionId: options.sessionId, threadId: options.threadId,
+			sourceTurnId: options.sourceTurnId, followUpThreadId: options.followUpThreadId, selection: options.selection, approvalMode: options.approvalMode,
+			model: options.model, modelRouting: options.modelRouting, reasoningEffort: options.reasoningEffort, input: turnInput(options),
+		}, options.signal);
+	}
+
 	async startReview({ isNewSession = true, ...options }: StartReviewOptions): Promise<void> {
 		this.assertAIEnabled();
 		const epoch = this.connectionEpoch;
@@ -536,7 +546,7 @@ function toContextInput(context: ResolvedChatContext): AgentInput {
 	return { type: 'context', name: context.name, content: context.content, ...(context.sourceUrl ? { sourceUrl: context.sourceUrl } : {}) };
 }
 
-function turnInput(options: StartTurnOptions): AgentInput[] {
+function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts'>): AgentInput[] {
 	return [
 		...(options.skills ?? []).map(skill => ({ type: 'skill' as const, skill })),
 		...messageInput(options.text, options.contexts),

@@ -248,14 +248,7 @@ fn generated_product_slash_commands() -> String {
 
     let definitions = ProductSlashCommand::ALL
         .into_iter()
-        .map(|command| {
-            let mut definition =
-                serde_json::to_value(command.definition()).expect("product definition serializes");
-            if !command.aliases().is_empty() {
-                definition["aliases"] = serde_json::json!(command.aliases());
-            }
-            (command, definition)
-        })
+        .map(|command| (command, command.definition()))
         .collect::<BTreeMap<_, _>>();
     let definitions =
         serde_json::to_string_pretty(&definitions).expect("product command definitions serialize");

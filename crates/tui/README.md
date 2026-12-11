@@ -17,6 +17,10 @@ ash-cli → crates/tui → ash-app-server-client → shared App Server crates
 
 `/compact` requests conversation compaction through the shared `CompactContext` operation. Optional text after the command becomes retention instructions; attachments must be sent to the conversation first.
 
+`/btw <问题>` 在当前对话顺问。同一来源轮次可以连续追问，顺问使用独立上下文。`/side <问题>` 创建并切换到独立旁支。见[顺问与旁支](../../docs/slash-commands.md#顺问与旁支)。
+
+`/desktop` 在桌面打开同一条本机会话，两端实时显示任务输出。等待审批或输入时按 F8，桌面接管后终端可手动退出。桌面端可用「在终端继续」恢复原对话或旁支。见[在桌面与终端间继续会话](../../docs/slash-commands.md#在桌面与终端间继续会话)。
+
 ## 文件与职责
 
 | 要修改什么                                       | 从哪里开始                                                                                                                                                                     |

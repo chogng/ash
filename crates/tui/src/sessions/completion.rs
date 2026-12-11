@@ -16,6 +16,7 @@ use ash_app_server_protocol::protocol::session::SessionThreadReadResult;
 use ash_protocol::ApprovalMode;
 use ash_protocol::Session;
 use ash_protocol::SessionId;
+use ash_protocol::SideChatPresentation;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
 use std::path::Path;
@@ -48,6 +49,10 @@ pub(crate) enum SessionCompletion {
         result: Result<ConversationCompletion, String>,
     },
     ThreadChanged(Result<ConversationCompletion, String>),
+    InlineQuestionSubmitted {
+        scope: ThreadRequestScope,
+        result: Result<(), String>,
+    },
     ManagerCreated(Result<ManagerSessionCompletion, String>),
 }
 
@@ -56,6 +61,7 @@ pub(crate) enum CommandRequest {
         source_turn_id: Option<TurnId>,
         submission: ChatSubmission,
         approval_mode: ApprovalMode,
+        presentation: SideChatPresentation,
     },
     Fork {
         prompt: String,
@@ -135,7 +141,26 @@ impl CommandRequest {
                 source_turn_id,
                 submission,
                 approval_mode,
+                presentation,
             } => {
+                if presentation == SideChatPresentation::Inline
+                    && let Some(current) = &current
+                {
+                    let source = &current.conversation;
+                    let scope = ThreadRequestScope::new(
+                        source.session_id(),
+                        source.thread_id(),
+                        source.thread_sequence(),
+                    );
+                    let result = super::inline_follow_up::submit(
+                        &mut client,
+                        source,
+                        source_turn_id,
+                        submission,
+                        approval_mode,
+                    );
+                    return SessionCompletion::InlineQuestionSubmitted { scope, result };
+                }
                 let result = current
                     .ok_or_else(|| {
                         "Send a message in this conversation before starting a side chat."
@@ -147,12 +172,17 @@ impl CommandRequest {
                             .split_whitespace()
                             .collect::<Vec<_>>()
                             .join(" ");
+                        let source_turn_id = current
+                            .conversation
+                            .side_chat_source_turn(&mut client, source_turn_id)
+                            .map_err(|error| error.to_string())?;
                         let branch = current
                             .conversation
                             .create_side_chat(
                                 &mut client,
                                 source_turn_id,
                                 title.chars().take(100).collect(),
+                                presentation,
                             )
                             .map_err(|error| error.to_string())?;
                         crate::thread::submit_side_question(
@@ -261,10 +291,13 @@ pub(crate) fn prepare_command(approval_mode: ApprovalMode, command: Command) -> 
         Command::SideChat {
             source_turn_id,
             submission,
+            presentation,
+            ..
         } => CommandRequest::SideChat {
             source_turn_id,
             submission,
             approval_mode,
+            presentation,
         },
         Command::Fork { prompt } => CommandRequest::Fork {
             prompt,

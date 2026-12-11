@@ -17,6 +17,7 @@ use ash_protocol::PlanUpdate;
 use ash_protocol::ThreadItem;
 use ash_protocol::ToolCallId;
 use ash_protocol::TurnId;
+use ash_protocol::TurnStatus;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -57,6 +58,7 @@ pub(super) enum TranscriptCellBody {
     Content(ContentCell),
     Exec(ExecCell),
     LocalCommand(LocalCommandCell),
+    InlineFollowUp(LocalCommandCell),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -99,7 +101,9 @@ impl TranscriptCell {
         match &self.body {
             TranscriptCellBody::Content(cell) => cell,
             TranscriptCellBody::Exec(cell) => cell,
-            TranscriptCellBody::LocalCommand(cell) => cell,
+            TranscriptCellBody::LocalCommand(cell) | TranscriptCellBody::InlineFollowUp(cell) => {
+                cell
+            }
         }
     }
 
@@ -160,6 +164,7 @@ impl TranscriptCell {
 pub(crate) struct TranscriptModel {
     cells: Vec<TranscriptCell>,
     unloaded_local_cells: Vec<(Option<String>, TranscriptCell)>,
+    unloaded_inline_follow_ups: Vec<TranscriptCell>,
     next_local_id: u64,
     next_render_revision: u64,
 }
@@ -180,6 +185,7 @@ impl TranscriptModel {
     }
 
     pub(in crate::thread) fn replace(&mut self, snapshot: ThreadTranscriptSnapshot) {
+        let follow_ups = self.take_inline_follow_ups();
         let confirmed_local_users = snapshot
             .entries
             .iter()
@@ -237,9 +243,11 @@ impl TranscriptModel {
             }
             self.cells.insert(insert_at, cell);
         }
+        self.place_inline_follow_ups(follow_ups);
     }
 
     pub(in crate::thread) fn prepend_history(&mut self, snapshot: ThreadTranscriptSnapshot) {
+        let follow_ups = self.take_inline_follow_ups();
         let existing = self
             .cells
             .iter()
@@ -254,9 +262,11 @@ impl TranscriptModel {
         }
         self.cells.append(&mut current);
         self.restore_local_cells();
+        self.place_inline_follow_ups(follow_ups);
     }
 
     pub(in crate::thread) fn apply(&mut self, update: ThreadTranscriptUpdateEnvelope) {
+        let follow_ups = self.take_inline_follow_ups();
         for change in update.changes {
             match change {
                 ThreadTranscriptChange::Upsert { entry } => self.upsert(entry),
@@ -264,11 +274,95 @@ impl TranscriptModel {
                 ThreadTranscriptChange::ClearTransient => self.clear_transient(),
             }
         }
+        self.place_inline_follow_ups(follow_ups);
     }
 
     pub(in crate::thread) fn clear(&mut self) {
         self.cells.clear();
         self.unloaded_local_cells.clear();
+        self.unloaded_inline_follow_ups.clear();
+    }
+
+    pub(in crate::thread) fn set_inline_follow_ups(
+        &mut self,
+        turns: Vec<crate::sessions::inline_follow_up::InlineFollowUpTurn>,
+    ) {
+        let mut previous = self
+            .take_inline_follow_ups()
+            .into_iter()
+            .map(|cell| (cell.cell_id.clone(), cell))
+            .collect::<BTreeMap<_, _>>();
+        let mut cells = Vec::new();
+        let parent_turns = self
+            .cells
+            .iter()
+            .filter_map(TranscriptCell::turn_id)
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        for turn in turns {
+            // Side Threads may inherit completed source Turns even when the active source
+            // Turn is absent from their readable history.
+            if parent_turns.contains(&turn.turn_id) {
+                continue;
+            }
+            let cell_id = TranscriptCellId(format!(
+                "inline-follow-up:{}:{}",
+                turn.thread_id, turn.turn_id
+            ));
+            let (status, lifecycle) = match turn.status {
+                TurnStatus::Completed => (CommandStatus::Succeeded, CellLifecycle::Final),
+                TurnStatus::Failed | TurnStatus::Interrupted => {
+                    (CommandStatus::Failed, CellLifecycle::Final)
+                }
+                TurnStatus::Created
+                | TurnStatus::Running
+                | TurnStatus::WaitingForApproval
+                | TurnStatus::WaitingForUserInput
+                | TurnStatus::WaitingForCapability
+                | TurnStatus::Cancelling => (CommandStatus::Running, CellLifecycle::Live),
+            };
+            let body = TranscriptCellBody::InlineFollowUp(LocalCommandCell {
+                command: format!("/btw {}", turn.question),
+                result: turn.reply,
+                status,
+            });
+            let render_revision = previous
+                .remove(&cell_id)
+                .filter(|cell| cell.body == body)
+                .map_or_else(|| self.render_revision(), |cell| cell.render_revision);
+            cells.push(TranscriptCell {
+                cell_id,
+                source_entry_id: None,
+                client_id: None,
+                turn_id: Some(turn.source_turn_id),
+                lifecycle,
+                render_revision,
+                body,
+            });
+        }
+        self.place_inline_follow_ups(cells);
+    }
+
+    fn take_inline_follow_ups(&mut self) -> Vec<TranscriptCell> {
+        let mut cells = std::mem::take(&mut self.unloaded_inline_follow_ups);
+        cells.extend(self.cells.extract_if(.., |cell| {
+            matches!(cell.body, TranscriptCellBody::InlineFollowUp(_))
+        }));
+        cells
+    }
+
+    fn place_inline_follow_ups(&mut self, follow_ups: Vec<TranscriptCell>) {
+        for follow_up in follow_ups {
+            if let Some(index) = self
+                .cells
+                .iter()
+                .rposition(|cell| cell.turn_id() == follow_up.turn_id())
+            {
+                self.cells.insert(index + 1, follow_up);
+            } else {
+                self.unloaded_inline_follow_ups.push(follow_up);
+            }
+        }
     }
 
     pub(in crate::thread) fn views(

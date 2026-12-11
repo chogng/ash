@@ -25,7 +25,7 @@ test('Product Slash Commands preserve shared definitions and local panel argumen
 	assert.deepEqual(catalog.binding('skills'), { origin: 'local', actionId: 'workbench.action.chat.configure.skills' });
 	assert.equal(catalog.get('chats'), undefined);
 	for (const definition of Object.values(ProductSlashCommands)) {
-		if (definition.name === ProductSlashCommands.side.name) continue;
+		if (definition.name === ProductSlashCommands.side.name || definition.name === ProductSlashCommands.btw.name) continue;
 		assert.deepEqual(catalog.get(definition.name), definition);
 		assert.equal(catalog.binding(definition.name)?.origin, 'local');
 		assert.equal(parseSlashCommandInput(`/${definition.name}`, catalog).kind, 'command');
@@ -74,18 +74,16 @@ test('Slash Command catalog rejects invalid and colliding definitions', () => {
 test('Code exposes task commands and Side Chat through the same slash catalog', () => {
 	const server: SlashCommandDefinition[] = ['ask', 'plan', 'debug', 'swarm', 'develop'].map(name => ({ name, description: name, argumentMode: 'optional' }));
 	const code = new SlashCommandCatalog(DesktopSlashCommands, server);
-	const sideChat = ProductSlashCommands.side;
-	code.setClientCommands([{ command: sideChat.name, aliases: sideChat.aliases, detail: sideChat.description, argumentHint: sideChat.argumentHint }]);
+	code.setClientCommands([ProductSlashCommands.side, ProductSlashCommands.btw].map(definition => ({ command: definition.name, detail: definition.description, argumentHint: definition.argumentHint })));
 
-	assert.equal(code.get('btw'), code.get('side'));
-	assert.deepEqual(code.matching('').filter(command => ['side', 'btw'].includes(command.name)).map(command => command.name), ['side']);
+	assert.notEqual(code.get('btw'), code.get('side'));
+	assert.deepEqual(code.matching('').filter(command => ['side', 'btw'].includes(command.name)).map(command => command.name).sort(), ['btw', 'side']);
 	assert.deepEqual(code.matching('bt').map(command => command.name), ['btw']);
-	const alias = parseSlashCommandInput('/btw Check it', code);
-	assert.equal(alias.kind, 'command');
-	if (alias.kind === 'command') {
-		assert.equal(alias.command.name, 'side');
-		assert.equal(alias.invokedName, 'btw');
-		assert.equal(alias.argumentsText, 'Check it');
+	const followUp = parseSlashCommandInput('/btw Check it', code);
+	assert.equal(followUp.kind, 'command');
+	if (followUp.kind === 'command') {
+		assert.equal(followUp.command.name, 'btw');
+		assert.equal(followUp.argumentsText, 'Check it');
 	}
 	assert.deepEqual(code.binding('plan'), { origin: 'server', delivery: 'message' });
 	assert.deepEqual(code.binding('develop'), { origin: 'server', delivery: 'command' });

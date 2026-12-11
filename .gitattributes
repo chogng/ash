@@ -41,10 +41,12 @@
 /crates/tui/snapshots/fullscreen/frame/slash_popup_clears_covered_transcript_rows_edge_to_edge.snap whitespace=-blank-at-eol
 /crates/tui/snapshots/fullscreen/frame/slash_popup_scrolled_to_last_command.snap whitespace=-blank-at-eol
 /crates/tui/snapshots/fullscreen/state/english_punctuation_slash_completion_chinese.snap whitespace=-blank-at-eol
+/crates/tui/snapshots/fullscreen/state/inline_follow_up_anchored.snap whitespace=-blank-at-eol
 /crates/tui/snapshots/inline/chat_view/configured_statusline_inline.snap whitespace=-blank-at-eol
 /crates/tui/snapshots/inline/chat_view/dictation_and_permission_inline.snap whitespace=-blank-at-eol
 /crates/tui/snapshots/inline/chat_view/fixed_progress_scrolled_inline.snap whitespace=-blank-at-eol
 /crates/tui/snapshots/inline/state/english_punctuation_slash_completion_chinese.snap whitespace=-blank-at-eol
+/crates/tui/snapshots/inline/state/inline_follow_up_anchored.snap whitespace=-blank-at-eol
 
 # Fixed-width TUI snapshots preserve terminal cell padding.
 /crates/tui/snapshots/fullscreen/composer/composer_focused.snap whitespace=-blank-at-eol

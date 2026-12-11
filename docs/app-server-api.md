@@ -106,6 +106,23 @@ Session 是按 `sessionId` 聚合 Thread 的只读树视图，不保存独立状
 `parentThreadId + parentSequence`；Core 按这个锚点重放父 Thread，并把锚点内连续、已结束的 Turn
 导入子 Thread，因此未完成的 Turn 和父 Thread 后续提交都不会进入已创建的分支。
 
+`capabilities.contracts.inlineQuestions.version = 1` 支持 `session/request.askInline`。
+请求提供父 Thread、来源 Turn、输入和命令 ID。App Server 固定来源上下文，查找或创建顺问
+Thread，再以只读 Ask 模式提交。连续顺问复用同一来源轮次和选文下可用的顺问 Thread。
+从已有顺问块追问时，可传 `followUpThreadId` 精确指定子 Thread。重试沿用原命令 ID。
+返回值为 `thread`，包含 Session 和顺问 Thread ID。
+
+`session/catalog/read` 为顺问返回带 `presentation` 的 `origin`，客户端据此在来源轮次下方恢复顺问。
+`createSideChat` 省略 `presentation` 时创建普通旁支。旧客户端可以继续使用
+`inlineSideChats` 契约创建顺问。
+
+`ide/request.openConversation` 按 `sessionId` 和 `threadId` 打开桌面上的同一条会话。
+当两端支持 `conversationHandoff` 时，App Server 给本次打开请求签发一次性 `handoffId`。
+Code 窗口在订阅原 Thread 后调用 `session/request.readyConversationHandoff`，再确认打开。
+App Server 收到确认后才切换原 Turn 的连接绑定和交互分配。它向源端发送
+`agent/request/withdrawn`，并向目标端重新投递仍待处理的交互。交接沿用原 Turn 和执行目标，两端保留各自的输出订阅。
+`conversationOpened` 允许终端退出，`conversationOpenedKeepSource` 表示桌面已打开且源端仍有工作。
+
 Project 是独立持久化领域，保存长期根目录表以及对 Session 的弱关联；它不复制 Thread 事件，也不改变 Session 只读聚合语义。一次多 Agent 工作只由同一 Session 的 Agent tree 表达。目标 Team 另存跨任务成员关系和任务引用，不建立跨 Session 的执行树；见 [Agent Team](../crates/teams/README.md)。
 
 Memory 是独立 profile 持久化领域。Code 与 Chat 项目记忆按命名空间隔离。它不属于 Thread transcript，也不因 Session 关闭而删除；Profile、Project 和 Dir 作用域使用各自稳定身份，Dir 作用域不保存路径。

@@ -41,7 +41,16 @@ export function parseSessionProviderAuthority(authority: string, defaultProvider
 }
 
 export function mapAgentSession(value: import('../../../../platform/agentHost/common/agent.js').AgentSession, identity: (value: string) => string): import('../../../../platform/agentHost/common/agent.js').AgentSession {
-	return { ...value, sessionId: identity(value.sessionId), threads: value.threads.map(thread => ({ ...thread, threadId: identity(thread.threadId), parentThreadId: thread.parentThreadId && identity(thread.parentThreadId), forkedFromId: thread.forkedFromId && identity(thread.forkedFromId) })) };
+	return {
+		...value, sessionId: identity(value.sessionId),
+		threads: value.threads.map(thread => ({
+			...thread, threadId: identity(thread.threadId), parentThreadId: thread.parentThreadId && identity(thread.parentThreadId),
+			forkedFromId: thread.forkedFromId && identity(thread.forkedFromId),
+			...(thread.origin?.type === 'sideChat' && {
+				origin: { ...thread.origin, parentThreadId: identity(thread.origin.parentThreadId), contextThreadId: identity(thread.origin.contextThreadId) },
+			}),
+		})),
+	};
 }
 
 export function mapAgentExecutionNode(value: import('../../../../platform/agentHost/common/agent.js').AgentExecutionNode, identity: (value: string) => string): import('../../../../platform/agentHost/common/agent.js').AgentExecutionNode {

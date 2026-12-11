@@ -52,7 +52,7 @@ suite('Chat follow-up picker', () => {
 		});
 	}
 
-	for (const locale of ['en', 'zh-CN']) for (const surface of ['code', 'cowork']) test(`Side Chat menu, /side and /btw use the same action in ${locale} ${surface}`, async () => {
+	for (const locale of ['en', 'zh-CN']) for (const surface of ['code', 'cowork']) test(`Side Chat menu and /side open a side chat while /btw requests an inline follow-up in ${locale} ${surface}`, async () => {
 		const { page } = browserTests;
 		await page.goto(`/chatInput.html?inlineCode&sideChat&hostInputCompletions&locale=${locale}&surface=${surface}`);
 		await page.evaluate(() => { window.ashChatInputIntegration.showModels(); window.ashChatInputIntegration.setRunning(true); });
@@ -66,17 +66,18 @@ suite('Chat follow-up picker', () => {
 		await side.click();
 		await editor.pressSequentially('/');
 		await expect(page.getByRole('option').filter({ hasText: '/side' })).toBeVisible();
-		await expect(page.getByRole('option').filter({ hasText: '/btw' })).toHaveCount(0);
+		await expect(page.getByRole('option').filter({ hasText: '/btw' })).toBeVisible();
 		await editor.pressSequentially('bt');
 		await expect(page.getByRole('option').filter({ hasText: '/btw' })).toBeVisible();
 		await editor.press('Tab');
-		await editor.pressSequentially('Slash question');
+		await editor.pressSequentially('Inline question');
 		await editor.press('Escape');
 		await editor.press('Enter');
-		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([{ kind: 'sideChat', query: 'Menu question' }, { kind: 'sideChat', query: 'Slash question' }]);
+		const submissions = [{ kind: 'sideChat', query: 'Menu question' }, { kind: 'sideChat', query: 'Inline question', presentation: 'inline' }];
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual(submissions);
 		await editor.pressSequentially('/side Side question');
 		await editor.press('Enter');
-		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([{ kind: 'sideChat', query: 'Menu question' }, { kind: 'sideChat', query: 'Slash question' }, { kind: 'sideChat', query: 'Side question' }]);
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([...submissions, { kind: 'sideChat', query: 'Side question' }]);
 	});
 
 	test('configuration, Alt, Enter and stop choices reach the composer', async () => {

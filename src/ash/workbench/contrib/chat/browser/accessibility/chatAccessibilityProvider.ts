@@ -10,6 +10,7 @@ export class ChatAccessibilityProvider {
 	public getAriaLabel(item: IChatListItem): string {
 		if (item.label) return item.label;
 		switch (item.type) {
+			case 'inlineFollowUp': return localize('chat.btw.label', 'By the way');
 			case 'voiceTranscript': return localize('chat.voice.transcript.label', 'Voice transcript');
 			case 'hook': return 'Hook';
 			case 'skillLoad': return localize('chat.skills.activity', 'Loaded Skill');

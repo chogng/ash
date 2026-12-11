@@ -1,0 +1,64 @@
+.ash-chat-inline-follow-up {
+	min-inline-size: 0;
+	padding-inline-start: var(--ash-spacing-size120);
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-input-border, currentColor));
+}
+
+.ash-chat-inline-follow-up > summary {
+	padding-block: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.ash-chat-inline-follow-up > summary:focus-visible,
+.ash-chat-inline-follow-up-form textarea:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+}
+
+.ash-chat-inline-follow-up-messages {
+	display: grid;
+	gap: var(--ash-spacing-size120);
+	padding-block: var(--ash-spacing-size80);
+}
+
+.ash-chat-inline-follow-up-message {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.ash-chat-inline-follow-up-message.question {
+	font-weight: var(--ash-fontWeight-semiBold);
+	white-space: pre-wrap;
+}
+
+.ash-chat-inline-follow-up-status {
+	color: var(--ash-description-foreground);
+}
+
+.ash-chat-inline-follow-up-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: var(--ash-spacing-size60);
+	padding-block: var(--ash-spacing-size80);
+}
+
+.ash-chat-inline-follow-up-form textarea {
+	flex: 1;
+	min-inline-size: 0;
+	box-sizing: border-box;
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size80);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-input-border, currentColor));
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-input-background);
+	color: var(--ash-input-foreground);
+	font: inherit;
+	resize: vertical;
+}
+
+.ash-chat-inline-follow-up-form .ash-button {
+	inline-size: auto;
+}

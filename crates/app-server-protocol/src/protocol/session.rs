@@ -281,6 +281,45 @@ pub struct SessionStartTurnParams {
     pub input: Vec<InputItem>,
 }
 
+/// Submits a read-only follow-up without advancing its parent conversation.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InlineQuestionParams {
+    pub parent_thread_id: ThreadId,
+    pub source_turn_id: TurnId,
+    /// Continues a specific displayed follow-up when older clients created more than one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub follow_up_thread_id: Option<ThreadId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub selection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub approval_mode: Option<ash_protocol::ApprovalMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model: Option<ash_protocol::ModelRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model_routing: Option<ash_protocol::ModelRoutingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reasoning_effort: Option<ash_protocol::ReasoningEffort>,
+    #[schemars(length(min = 1))]
+    pub input: Vec<InputItem>,
+}
+
+/// Delivery was withdrawn from this client. The durable interaction remains pending.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentRequestWithdrawn {
+    pub session_id: SessionId,
+    pub thread_id: ThreadId,
+    pub turn_id: TurnId,
+    pub request_id: RequestId,
+}
+
 /// A typed request routed through one `session_id` grouping boundary.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(
@@ -289,6 +328,11 @@ pub struct SessionStartTurnParams {
     rename_all_fields = "camelCase"
 )]
 pub enum SessionRequest {
+    /// Confirms the receiving client has subscribed and mounted this conversation.
+    ReadyConversationHandoff {
+        thread_id: ThreadId,
+        handoff_id: String,
+    },
     /// Reports one product surface displaying the Thread. Null releases the surface.
     SetRecapPresence {
         thread_id: ThreadId,
@@ -381,8 +425,12 @@ pub enum SessionRequest {
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional = nullable)]
+        presentation: Option<ash_protocol::SideChatPresentation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
         selection: Option<String>,
     },
+    AskInline(InlineQuestionParams),
     RewindThread {
         parent_thread_id: ThreadId,
         before_turn_id: TurnId,
@@ -705,6 +753,7 @@ pub struct AdvisorConfigureResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum SessionRequestResult {
+    ConversationHandoffReady,
     RecapPresenceUpdated,
     Recap(String),
     Session(SessionResult),

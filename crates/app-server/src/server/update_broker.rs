@@ -96,11 +96,34 @@ struct BrokerState {
     subscribers: BTreeMap<u64, Subscriber>,
     session_scopes: BTreeMap<SessionId, u64>,
     interaction_assignments: BTreeMap<RequestId, u64>,
+    handoff_turn_owners: BTreeMap<(SessionId, ThreadId, TurnId), u64>,
+    conversation_handoffs: BTreeMap<String, PendingConversationHandoff>,
     pending_interactions: BTreeMap<RequestId, AgentRequestEnvelope>,
     interaction_versions: BTreeMap<(ThreadId, TurnId), InteractionDeliveryVersion>,
     next_subscription_ticket: u64,
     // Login IDs belong to a directory service; connections are profile-wide.
     login_owners: BTreeMap<(u64, String), u64>,
+}
+
+struct PendingConversationHandoff {
+    source: u64,
+    session: SessionId,
+    thread: ThreadId,
+    ready: Option<u64>,
+}
+
+/// The invitation exists only while the initiating desktop-open request is live.
+pub(super) struct ConversationHandoff {
+    state: Arc<Mutex<BrokerState>>,
+    pub(super) id: String,
+}
+
+impl Drop for ConversationHandoff {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.conversation_handoffs.remove(&self.id);
+        }
+    }
 }
 
 struct InteractionDeliveryVersion {
@@ -447,10 +470,158 @@ impl UpdateBroker {
         }
     }
 
+    pub(super) fn prepare_conversation_handoff(
+        &self,
+        source: u64,
+        session: SessionId,
+        thread: ThreadId,
+    ) -> Option<ConversationHandoff> {
+        let mut bytes = [0; 16];
+        getrandom::getrandom(&mut bytes).ok()?;
+        let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let mut state = self.state.lock().ok()?;
+        if !state.subscribers.contains_key(&source)
+            || state.conversation_handoffs.values().any(|pending| {
+                pending.source == source && pending.session == session && pending.thread == thread
+            })
+        {
+            return None;
+        }
+        state.conversation_handoffs.insert(
+            id.clone(),
+            PendingConversationHandoff {
+                source,
+                session,
+                thread,
+                ready: None,
+            },
+        );
+        Some(ConversationHandoff {
+            state: Arc::clone(&self.state),
+            id,
+        })
+    }
+
+    pub(super) fn acknowledge_conversation_handoff(
+        &self,
+        id: &str,
+        target: u64,
+        session: &SessionId,
+        thread: &ThreadId,
+    ) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        let Some(pending) = state.conversation_handoffs.get(id) else {
+            return false;
+        };
+        if &pending.session != session
+            || &pending.thread != thread
+            || pending.source == target
+            || pending.ready.is_some_and(|ready| ready != target)
+            || !is_handoff_destination(&state, pending, target)
+        {
+            return false;
+        }
+        state
+            .conversation_handoffs
+            .get_mut(id)
+            .expect("locked invitation")
+            .ready = Some(target);
+        true
+    }
+
+    pub(super) fn commit_conversation_handoff(
+        &self,
+        handoff: &ConversationHandoff,
+        active_turns: &BTreeSet<TurnId>,
+        can_receive_bindings: impl FnOnce(u64) -> bool,
+    ) -> Option<u64> {
+        let mut state = self.state.lock().ok()?;
+        let pending = state.conversation_handoffs.remove(&handoff.id)?;
+        let target = pending.ready?;
+        if !is_handoff_destination(&state, &pending, target) || !can_receive_bindings(target) {
+            return None;
+        }
+        let destination = state.subscribers.get(&target)?;
+        let source_queue = state.subscribers.get(&pending.source)?.queue.upgrade()?;
+        let scope = state.session_scopes.get(&pending.session).copied();
+        let mut withdraw = Vec::new();
+        for (id, request) in &state.pending_interactions {
+            if request.session_id != pending.session
+                || request.thread_id != pending.thread
+                || !active_turns.contains(&request.turn_id)
+                || request
+                    .interaction
+                    .deadline
+                    .is_some_and(|deadline| deadline.expires_at_unix_ms <= unix_time_millis())
+            {
+                continue;
+            }
+            let owner = state.interaction_assignments.get(id).copied();
+            if matches!(
+                request.interaction.request,
+                ash_protocol::AgentRequest::DynamicTool { .. }
+            ) {
+                // The old client may already be running the tool. Never deliver it twice.
+                if owner == Some(pending.source) {
+                    return None;
+                }
+                continue;
+            }
+            if owner.is_some_and(|owner| owner != pending.source && owner != target)
+                || !interaction_owner_matches(destination, request, scope)
+            {
+                return None;
+            }
+            if owner == Some(pending.source) {
+                withdraw.push(
+                    ash_app_server_protocol::protocol::session::AgentRequestWithdrawn {
+                        session_id: request.session_id.clone(),
+                        thread_id: request.thread_id.clone(),
+                        turn_id: request.turn_id.clone(),
+                        request_id: id.clone(),
+                    },
+                );
+            }
+        }
+        for turn_id in active_turns {
+            let already_ended = state
+                .interaction_versions
+                .get(&(pending.thread.clone(), turn_id.clone()))
+                .is_some_and(|version| version.status == InteractionDeliveryStatus::TurnEnded);
+            if !already_ended {
+                state.handoff_turn_owners.insert(
+                    (
+                        pending.session.clone(),
+                        pending.thread.clone(),
+                        turn_id.clone(),
+                    ),
+                    target,
+                );
+            }
+        }
+        for request in withdraw {
+            state.interaction_assignments.remove(&request.request_id);
+            source_queue.push(notification(
+                ServerNotificationMethod::AgentRequestWithdrawn,
+                &request,
+            ));
+        }
+        reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+        Some(target)
+    }
+
     pub(super) fn unregister(&self, connection_id: u64) -> Vec<AgentRequestEnvelope> {
         if let Ok(mut state) = self.state.lock() {
             let lost = take_owned_dynamic_interactions(&mut state, connection_id, |_| true);
             state.subscribers.remove(&connection_id);
+            state
+                .handoff_turn_owners
+                .retain(|_, owner| *owner != connection_id);
+            state
+                .conversation_handoffs
+                .retain(|_, pending| pending.source != connection_id);
             self.recap_presence.close_connection(connection_id);
             state
                 .interaction_assignments
@@ -678,6 +849,12 @@ impl UpdateBroker {
         if let Ok(mut state) = self.state.lock() {
             state.session_scopes.remove(session_id);
             state
+                .handoff_turn_owners
+                .retain(|(session, _, _), _| session != session_id);
+            state
+                .conversation_handoffs
+                .retain(|_, pending| &pending.session != session_id);
+            state
                 .interaction_versions
                 .retain(|_, version| &version.session_id != session_id);
             let request_ids = state
@@ -904,6 +1081,11 @@ impl UpdateBroker {
                     subscriber.threads.remove(thread_id);
                 }
             }
+            state
+                .handoff_turn_owners
+                .retain(|(session, thread, _), owner| {
+                    *owner != connection_id || session != session_id || thread != thread_id
+                });
             let lost = take_owned_dynamic_interactions(&mut state, connection_id, |request| {
                 &request.session_id == session_id && &request.thread_id == thread_id
             });
@@ -1007,6 +1189,11 @@ impl UpdateBroker {
                 ThreadEvent::TurnCompleted { turn_id, .. }
                 | ThreadEvent::TurnFailed { turn_id, .. }
                 | ThreadEvent::TurnInterrupted { turn_id, .. } => {
+                    state.handoff_turn_owners.remove(&(
+                        update.session_id.clone(),
+                        update.thread_id.clone(),
+                        turn_id.clone(),
+                    ));
                     let newly_ended = record_interaction_version(
                         &mut state,
                         &update.session_id,
@@ -1951,6 +2138,38 @@ fn enqueue_hook_event(
     }
 }
 
+fn is_handoff_destination(
+    state: &BrokerState,
+    handoff: &PendingConversationHandoff,
+    target: u64,
+) -> bool {
+    state.subscribers.get(&target).is_some_and(|subscriber| {
+        subscriber.product_host
+            && Some(subscriber.scope_id) == state.session_scopes.get(&handoff.session).copied()
+            && subscriber.queue.upgrade().is_some()
+            && subscriber
+                .threads
+                .get(&handoff.thread)
+                .and_then(|subscription| subscription.sessions.get(&handoff.session))
+                == Some(&ThreadSubscriptionScope::Thread)
+            && subscriber
+                .agent_interactions
+                .as_ref()
+                .is_some_and(|capability| {
+                    use ash_protocol::AgentInteractionKind;
+                    capability.version == 1
+                        && [
+                            AgentInteractionKind::Approval,
+                            AgentInteractionKind::Permissions,
+                            AgentInteractionKind::UserInput,
+                            AgentInteractionKind::ToolResultReview,
+                        ]
+                        .iter()
+                        .all(|kind| capability.kinds.contains(kind))
+                })
+    })
+}
+
 fn reconcile_interaction_assignments(
     state: &mut BrokerState,
     hooks: &Arc<RwLock<Option<Arc<dyn HookService>>>>,
@@ -1995,15 +2214,27 @@ fn reconcile_interaction_assignments(
             continue;
         }
         let required_scope = state.session_scopes.get(&request.session_id).copied();
+        let matching_queue = |connection_id: u64, subscriber: &Subscriber| {
+            interaction_owner_matches(subscriber, request, required_scope)
+                .then(|| subscriber.queue.upgrade())
+                .flatten()
+                .map(|queue| (connection_id, queue))
+        };
         let owner = state
-            .subscribers
-            .iter()
-            .find_map(|(connection_id, subscriber)| {
-                interaction_owner_matches(subscriber, request, required_scope)
-                    .then(|| subscriber.queue.upgrade())
-                    .flatten()
-                    .map(|queue| (*connection_id, queue))
+            .handoff_turn_owners
+            .get(&(
+                request.session_id.clone(),
+                request.thread_id.clone(),
+                request.turn_id.clone(),
+            ))
+            .and_then(|id| matching_queue(*id, state.subscribers.get(id)?))
+            .or_else(|| {
+                state
+                    .subscribers
+                    .iter()
+                    .find_map(|(id, subscriber)| matching_queue(*id, subscriber))
             });
+
         if let Some((connection_id, queue)) = owner {
             queue.push(notification(
                 ServerNotificationMethod::AgentRequest,

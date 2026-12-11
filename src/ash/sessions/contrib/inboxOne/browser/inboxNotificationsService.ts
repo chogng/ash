@@ -15,6 +15,7 @@ import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLi
 import type { SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { isInlineFollowUp } from '../../../../workbench/services/sessions/common/session.js';
 import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
@@ -152,7 +153,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			const active = foreground.read(reader);
 			const items: IInboxNotificationItem[] = [];
 			for (const session of visibleSessions.read(reader)) {
-				const threads = session.chats.filter(thread => thread.status === 'active' && thread.origin.type !== 'agentSpawn');
+				const threads = session.chats.filter(thread => thread.status === 'active' && thread.origin.type !== 'agentSpawn' && !isInlineFollowUp(thread.origin));
 				let resource: URI | undefined;
 				for (const thread of threads) {
 					const entry = { sessionId: session.sessionId, threadId: thread.threadId };
@@ -214,7 +215,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			const dismissed = this.dismissedIds.read(reader);
 			const entries = visibleSessions.read(reader).flatMap(session => {
 				const resource = sessionResource('session', session.sessionId);
-				const threads = session.chats.filter(thread => thread.status === 'active' && thread.origin.type !== 'agentSpawn');
+				const threads = session.chats.filter(thread => thread.status === 'active' && thread.origin.type !== 'agentSpawn' && !isInlineFollowUp(thread.origin));
 				const root = threads.find(thread => thread.origin.type === 'root') ?? threads[0];
 				if (!root) return [];
 				const working = session.management?.status === 'working' || threads.some(thread => thread.management?.status === 'working'

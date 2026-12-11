@@ -75,22 +75,46 @@ fn update_connection<T: JsonRpcTransport>(
     }
 }
 
-pub(crate) enum DesktopHandoff {
-    Opened,
-    Stay(Text),
-}
-
 pub(crate) fn open_conversation<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     session_id: ash_protocol::SessionId,
     thread_id: ash_protocol::ThreadId,
-) -> Result<DesktopHandoff, ClientError> {
-    Ok(match client.request_ide(IdeRequest::OpenConversation { session_id, thread_id })? {
-        IdeResult::ConversationOpened {} => DesktopHandoff::Opened,
-        IdeResult::ConversationBusy {} => DesktopHandoff::Stay("Finish or stop the current task and clear queued messages, then run /desktop.".into()),
-        IdeResult::ConversationUnavailable {} => DesktopHandoff::Stay("Open this project in Ash IDE and connect with /ide, then run /desktop. Desktop handoff requires a local active conversation.".into()),
-        _ => return Err(ClientError::Protocol("Unexpected desktop handoff response".into())),
-    })
+) -> Result<Event, ClientError> {
+    let transfer_running = client
+        .initialization()
+        .ok()
+        .and_then(|initialized| {
+            initialized
+                .capabilities
+                .contracts
+                .get("conversationHandoff")
+        })
+        .filter(|contract| contract.version == 1)
+        .map(|_| true);
+    let notice = match client.request_ide(IdeRequest::OpenConversation {
+        session_id,
+        thread_id,
+        transfer_running,
+    })? {
+        IdeResult::ConversationOpened {} => {
+            "Conversation opened in Ash desktop. Output appears in both views."
+        }
+        IdeResult::ConversationOpenedKeepSource {} => {
+            "Conversation opened in Ash desktop. Keep this terminal open while work is active."
+        }
+        IdeResult::ConversationBusy {} => {
+            "Finish or stop the current task and clear queued messages, then run /desktop."
+        }
+        IdeResult::ConversationUnavailable {} => {
+            "Open this project in Ash IDE and connect with /ide, then run /desktop. Desktop handoff requires a local active conversation."
+        }
+        _ => {
+            return Err(ClientError::Protocol(
+                "Unexpected desktop handoff response".into(),
+            ));
+        }
+    };
+    Ok(Event::Notice(notice.into()))
 }
 
 /// `/ide` toggles attachment. The normal path connects to the current workspace directly;

@@ -13,6 +13,7 @@ use ash_app_server_protocol::protocol::goal::ThreadGoalGetResponse;
 use ash_app_server_protocol::protocol::goal::ThreadGoalSetParams;
 use ash_app_server_protocol::protocol::goal::ThreadGoalSetResponse;
 
+use ash_app_server_protocol::protocol::session::InlineQuestionParams;
 use ash_app_server_protocol::protocol::session::MAX_THREAD_SNAPSHOT_TURNS;
 use ash_app_server_protocol::protocol::session::RewriteCommandInterpretation;
 use ash_app_server_protocol::protocol::session::SessionRequest;
@@ -682,7 +683,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 parent_thread_id,
                 input,
                 ..
-            } => Some((parent_thread_id, input)),
+            }
+            | SessionRequest::AskInline(InlineQuestionParams {
+                parent_thread_id,
+                input,
+                ..
+            }) => Some((parent_thread_id, input)),
             _ => None,
         } && input
             .iter()
@@ -725,6 +731,21 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         };
 
         match request {
+            SessionRequest::ReadyConversationHandoff {
+                thread_id,
+                handoff_id,
+            } => {
+                self.read_session_thread_snapshot(&session_id, &thread_id)?;
+                if !self.updates.acknowledge_conversation_handoff(
+                    &handoff_id,
+                    connection.connection_id,
+                    &session_id,
+                    &thread_id,
+                ) {
+                    return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+                }
+                result(&SessionRequestResult::ConversationHandoffReady)
+            }
             SessionRequest::SetRecapPresence {
                 thread_id,
                 surface,
@@ -987,6 +1008,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 parent_thread_id,
                 source_turn_id,
                 title,
+                presentation,
                 selection,
             } => {
                 self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)?;
@@ -998,6 +1020,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         source_thread_id: parent_thread_id,
                         source_turn_id,
                         title,
+                        presentation,
                         selection,
                     })
                     .map_err(core_error)?;
@@ -1014,6 +1037,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     thread_id: branch.thread_id,
                 }))
             }
+            SessionRequest::AskInline(params) => result(&SessionRequestResult::Thread(
+                self.ask_inline(connection, mutation, params)?,
+            )),
             SessionRequest::ForkThread {
                 parent_thread_id,
                 title,
@@ -1393,6 +1419,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     turn,
                 })))
             }
+            SessionRequest::AskInline(_) => Ok(None),
             _ => unreachable!("only requests with Chat reference input can be replayed here"),
         }
     }
@@ -2196,6 +2223,163 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             model_selection,
             reasoning_effort,
         )
+    }
+
+    fn ask_inline(
+        &self,
+        connection: &ConnectionState,
+        mutation: SessionMutation,
+        params: InlineQuestionParams,
+    ) -> Result<SessionThreadResult, RpcError> {
+        let InlineQuestionParams {
+            parent_thread_id,
+            source_turn_id,
+            follow_up_thread_id,
+            selection,
+            approval_mode,
+            model,
+            model_routing,
+            reasoning_effort,
+            input,
+        } = params;
+        let source = self.read_session_thread_snapshot(&mutation.session_id, &parent_thread_id)?;
+        if source.status != ThreadStatus::Active
+            || source.origin.inline_follow_up_source().is_some()
+            || !source
+                .turns
+                .iter()
+                .any(|turn| turn.turn_id == source_turn_id)
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        let approval_mode = self
+            .context
+            .resolve_turn_approval_mode(&mutation.session_id, approval_mode)?;
+        let model = TurnModelSelection::from_request(model, model_routing)?;
+        let mut input =
+            self.normalize_input(Some(connection.connection_id), &mutation.session_id, input)?;
+        let question = input
+            .iter_mut()
+            .find_map(|item| match item {
+                UserInput::Text { text } => Some(text),
+                _ => None,
+            })
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| {
+                core_error(core_api::CoreError::InvalidInput(
+                    "An inline question requires text".into(),
+                ))
+            })?;
+        // Keep the same journal representation as previously submitted inline questions.
+        let title = question
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(100)
+            .collect();
+        question.insert_str(0, "/ask ");
+        if selection
+            .as_ref()
+            .is_some_and(|text| text.trim().is_empty() || text.len() > 65_536)
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        let runtime = self.context.agent_runtime();
+        // Re-read the catalog while branch creation is serialized. Both frontends can
+        // submit against the same source Turn before either sees its new child.
+        let environment = self
+            .environment_runtime_gate
+            .lock()
+            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
+        let session = self.session_view(&mutation.session_id)?;
+        let mut latest = None;
+        let mut replay = None;
+        for thread in &session.threads {
+            let Some(ash_protocol::ThreadOrigin::SideChat {
+                parent_thread_id: parent,
+                source_turn_id: turn_id,
+                selection: original_selection,
+                presentation: Some(ash_protocol::SideChatPresentation::Inline),
+                ..
+            }) = &thread.origin
+            else {
+                continue;
+            };
+            if parent != &parent_thread_id
+                || turn_id != &source_turn_id
+                || follow_up_thread_id
+                    .as_ref()
+                    .map_or(original_selection != &selection, |id| {
+                        id != &thread.thread_id
+                    })
+            {
+                continue;
+            }
+            if runtime
+                .accepted_turn(&thread.thread_id, &mutation.command_id)
+                .map_err(core_error)?
+                .is_some()
+            {
+                replay = Some(thread);
+                break;
+            }
+            if thread.status == ThreadStatus::Active
+                && latest.is_none_or(|previous: &ash_protocol::SessionThread| {
+                    previous.created_at_unix_ms <= thread.created_at_unix_ms
+                })
+            {
+                latest = Some(thread);
+            }
+        }
+        let (thread_id, sequence) = match replay.or(latest) {
+            Some(thread) => {
+                let current = runtime.read_thread(&thread.thread_id).map_err(core_error)?;
+                (current.thread_id, current.sequence)
+            }
+            None => {
+                if follow_up_thread_id.is_some() {
+                    return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+                }
+                let branch = runtime
+                    .create_side_chat(core_api::CreateSideChatRequest {
+                        command_id: mutation.command_id.clone(),
+                        source_thread_id: parent_thread_id,
+                        source_turn_id,
+                        title,
+                        presentation: Some(ash_protocol::SideChatPresentation::Inline),
+                        selection,
+                    })
+                    .map_err(core_error)?;
+                self.notify_thread_updates(&branch.thread_id, 0)?;
+                self.updates.publish_session_changed(&mutation.session_id);
+                (branch.thread_id, branch.sequence)
+            }
+        };
+        drop(environment);
+        self.updates.subscribe_session_thread(
+            connection.connection_id,
+            mutation.session_id.clone(),
+            thread_id.clone(),
+            0,
+        );
+        let session_id = mutation.session_id.clone();
+        self.start_agent_turn_request(
+            thread_mutation(mutation, sequence, connection),
+            thread_id.clone(),
+            approval_mode,
+            ash_protocol::TaskExecution::Ask,
+            TurnToolModeSelection::ConfiguredDefault,
+            input,
+            ash_protocol::TurnKind::Coding,
+            TurnInstructionSelection::TaskCommand,
+            model,
+            reasoning_effort,
+        )?;
+        Ok(SessionThreadResult {
+            session: self.session_view(&session_id)?,
+            thread_id,
+        })
     }
 
     fn prepare_coding_request(

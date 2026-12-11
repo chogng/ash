@@ -32,6 +32,16 @@ fn product_commands_share_definitions_and_bind_to_local_actions() {
             "",
         ),
         (ProductSlashCommand::Lsp, TuiSlashCommandAction::Lsp, "rust"),
+        (
+            ProductSlashCommand::Side,
+            TuiSlashCommandAction::Side,
+            "side question",
+        ),
+        (
+            ProductSlashCommand::Btw,
+            TuiSlashCommandAction::Btw,
+            "inline question",
+        ),
     ] {
         let definition = shared.definition();
         assert_eq!(catalog.command_named(&definition.name), Some(&definition));
@@ -76,6 +86,7 @@ fn builtins_follow_enum_presentation_order() {
                 "mcp",
                 "hooks",
                 "side",
+                "btw",
                 "resume",
                 "archive",
                 "connectors",

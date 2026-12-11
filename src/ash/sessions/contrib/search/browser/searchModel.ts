@@ -6,7 +6,7 @@ import type { ThemeIcon } from '../../../../base/common/themables.js';
 import { localize } from '../../../../nls.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { SessionId, ThreadId } from '../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 
@@ -122,7 +122,7 @@ export class SessionsSearchModel extends Disposable {
 					}, archived, matchingPullRequests);
 					continue;
 				}
-				const activeThreads = session.chats.filter(thread => thread.status === 'active');
+				const activeThreads = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
 				// A PR links to the session. Open its primary conversation without repeating the match for every thread.
 				const primary = matchingPullRequests && (activeThreads.find(thread => thread.threadId === session.sessionId)
 					?? activeThreads.find(thread => thread.origin.type === 'root') ?? activeThreads[0]);

@@ -6,6 +6,7 @@ pub(crate) enum ThreadPresentationEvent {
     TranscriptSnapshotReceived(ThreadTranscriptSnapshot),
     TranscriptHistoryPageReceived(ThreadTranscriptSnapshot),
     TranscriptUpdateReceived(Box<ThreadTranscriptUpdateEnvelope>),
+    InlineFollowUpsReceived(Vec<crate::sessions::inline_follow_up::InlineFollowUpTurn>),
     UserSubmitted {
         command_id: ash_protocol::CommandId,
         text: String,

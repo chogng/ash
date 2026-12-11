@@ -20,9 +20,12 @@ import { AppServerAppToolsHost } from '../services/appTools/browser/appServerApp
 import { IUpdateService } from '../../platform/update/common/updateService.js';
 import { FileUserDataProvider } from '../../platform/userData/common/fileUserDataProvider.js';
 import { AppServerProtocolClient } from '../../platform/agentHost/browser/appServerProtocolClient.js';
+import { AppServerIdeHost, confirmConversationHandoff } from '../../workbench/services/editor/browser/appServerIdeHost.js';
+import { IEnvironmentVariableService } from '../../workbench/contrib/terminal/common/environmentVariable.js';
 import { AppServerTextDocumentHost } from '../../workbench/services/textfile/browser/appServerTextDocumentHost.js';
 import { IChatEditingService } from '../../workbench/contrib/chat/common/editing/chatEditingService.js';
 import { BtwSlashCommandContribution } from '../../workbench/contrib/chat/browser/btwSlashCommand.js';
+import { SideChatSlashCommandContribution } from '../../workbench/contrib/chat/browser/sideChatSlashCommand.js';
 import { FileDialogService } from '../../workbench/services/dialogs/electron-browser/fileDialogService.js';
 import { OpenAgentsWindowSystemWideKeybindingTip } from '../contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTip.js';
 import { installBaseUiStyles } from '../../base/browser/ui/styles.js';
@@ -111,6 +114,10 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 							if (sessions.isDisposed || generation !== workspaceGeneration) throw new CancellationError();
 						}
 						await workbench.acceptHandoff(handoff.options);
+						if (handoff.options.conversation?.handoffId && documentClient) {
+							const { sessionId, threadId, handoffId } = handoff.options.conversation;
+							await confirmConversationHandoff(documentClient, sessionId, threadId, handoffId);
+						}
 						await invoke<void>(AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, { id: handoff.id });
 					} catch (error) {
 						await invoke<void>(AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, { id: handoff.id, error: String(error) });
@@ -319,6 +326,14 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 						});
 					}
 					: undefined,
+				createIdeHost: documentClient
+					? services => {
+						const hosts = new DisposableStore();
+						const ide = hosts.add(services.createInstance(AppServerIdeHost, documentClient!));
+						hosts.add(services.get(IEnvironmentVariableService).registerCollectionProvider('ash.ide', () => ide.readTerminalEnvironment()));
+						return hosts;
+					}
+					: undefined,
 				contributionIds: [
 					'workbench.contrib.bulkEditPreview',
 					PerfviewContrib.ID,
@@ -329,6 +344,7 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 					'sessions.projectMaterialFiles',
 					'sessions.chat.copyActionRendering',
 					'chat.queuePickerRendering',
+					SideChatSlashCommandContribution.ID,
 					BtwSlashCommandContribution.ID,
 					'workbench.contrib.chatSideChat',
 					'workbench.contrib.chatInputSessionLinks',

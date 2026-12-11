@@ -13,10 +13,24 @@ fn ide_discovery_across_directory_hosts_does_not_merge_equal_connection_ids() {
     first.register(7, false, NotificationQueue::default());
     second.register(7, false, NotificationQueue::default());
     let a = registry
-        .register(&first, 7, "First".into(), vec!["/first".into()], None)
+        .register(
+            &first,
+            7,
+            "First".into(),
+            vec!["/first".into()],
+            None,
+            false,
+        )
         .unwrap();
     let b = registry
-        .register(&second, 7, "Second".into(), vec!["/second".into()], None)
+        .register(
+            &second,
+            7,
+            "Second".into(),
+            vec!["/second".into()],
+            None,
+            false,
+        )
         .unwrap();
     assert_ne!(a.id, b.id);
     assert_eq!(registry.list().len(), 2);
@@ -40,10 +54,24 @@ fn ide_turn_binding_keeps_initiator_and_selected_window_when_selection_changes()
     editor.register(1, true, NotificationQueue::default());
     editor.register(2, true, NotificationQueue::default());
     let a = registry
-        .register(&editor, 1, "First".into(), vec!["/first".into()], None)
+        .register(
+            &editor,
+            1,
+            "First".into(),
+            vec!["/first".into()],
+            None,
+            false,
+        )
         .unwrap();
     let b = registry
-        .register(&editor, 2, "Second".into(), vec!["/second".into()], None)
+        .register(
+            &editor,
+            2,
+            "Second".into(),
+            vec!["/second".into()],
+            None,
+            false,
+        )
         .unwrap();
     profile_peer
         .select_ide(8, Some(registry.get(&a.id).unwrap()))
@@ -104,11 +132,11 @@ fn ide_workspace_change_retires_old_window_identity_and_binding() {
     let host = Arc::new(ClientHost::default());
     host.register(1, false, NotificationQueue::default());
     let first = registry
-        .register(&host, 1, "Project".into(), vec!["/old".into()], None)
+        .register(&host, 1, "Project".into(), vec!["/old".into()], None, false)
         .unwrap();
     let old = registry.get(&first.id).unwrap();
     let next = registry
-        .register(&host, 1, "Project".into(), vec!["/new".into()], None)
+        .register(&host, 1, "Project".into(), vec!["/new".into()], None, false)
         .unwrap();
     assert_ne!(first.id, next.id);
     assert!(!old.is_connected());
@@ -123,7 +151,14 @@ fn ide_requests_return_only_from_the_owning_connection_and_disconnect_wakes_wait
     host.register(1, false, outgoing.clone());
     host.register(2, false, NotificationQueue::default());
     let window = registry
-        .register(&host, 1, "Project".into(), vec!["/project".into()], None)
+        .register(
+            &host,
+            1,
+            "Project".into(),
+            vec!["/project".into()],
+            None,
+            false,
+        )
         .unwrap();
     let target = registry.get(&window.id).unwrap();
     std::thread::scope(|scope| {
@@ -180,7 +215,7 @@ fn ide_window_on_the_same_directory_host_can_be_pinned_without_recursive_locking
     host.register(1, false, NotificationQueue::default());
     host.register(2, true, NotificationQueue::default());
     let window = registry
-        .register(&host, 2, "IDE".into(), vec!["/project".into()], None)
+        .register(&host, 2, "IDE".into(), vec!["/project".into()], None, false)
         .unwrap();
     host.select_ide(1, Some(registry.get(&window.id).unwrap()))
         .unwrap();
@@ -216,6 +251,7 @@ fn ide_active_file_title_changes_keep_the_window_and_running_turn_identity() {
             "Project · first.rs".into(),
             vec!["/project".into()],
             None,
+            false,
         )
         .unwrap();
     let target = registry.get(&first.id).unwrap();
@@ -226,6 +262,7 @@ fn ide_active_file_title_changes_keep_the_window_and_running_turn_identity() {
             "Project · next.rs".into(),
             vec!["/project".into()],
             None,
+            false,
         )
         .unwrap();
     assert_eq!(first.id, next.id);
@@ -250,6 +287,7 @@ fn ide_terminal_origin_survives_reconnect_without_retargeting_old_turns() {
             "First".into(),
             vec!["/project".into()],
             Some(key.into()),
+            false,
         )
         .unwrap();
     let old_target = registry.get(&first.id).unwrap();
@@ -261,7 +299,8 @@ fn ide_terminal_origin_survives_reconnect_without_retargeting_old_turns() {
                 2,
                 "Impostor".into(),
                 vec!["/project".into()],
-                Some(key.into())
+                Some(key.into()),
+                false,
             )
             .is_err()
     );
@@ -275,6 +314,7 @@ fn ide_terminal_origin_survives_reconnect_without_retargeting_old_turns() {
             "Reconnected".into(),
             vec!["/project".into()],
             Some(key.into()),
+            false,
         )
         .unwrap();
     assert_eq!(registry.find_window_key(key).unwrap().window.id, next.id);

@@ -100,6 +100,7 @@ export function hasChatAgentPicker(state: ChatInputState, policy: 'visible' | 'h
 
 /** Operations that the input area may request from its owning Chat pane. */
 export interface ChatInputDelegate {
+	readonly supportsInlineFollowUps?: boolean;
 	/** This host shows request progress in its transcript. */
 	readonly responseProgressInTranscript?: boolean;
 	readonly draft?: {

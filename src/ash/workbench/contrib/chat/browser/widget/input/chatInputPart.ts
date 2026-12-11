@@ -448,8 +448,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.attachAction.icon = Lxicon.add;
 		if (!this.replyOnly || options.replySideChat) {
 			const updateClientCommands = () => {
-				const commands = clientCommands.getCommands();
-				this.slashCommands.setClientCommands(this.replyOnly ? commands.filter(command => command.command === ProductSlashCommands.side.name) : commands);
+				const commands = clientCommands.getCommands().filter(command => command.command !== 'btw' || delegate.supportsInlineFollowUps);
+				this.slashCommands.setClientCommands(this.replyOnly ? commands.filter(command => command.command === ProductSlashCommands.side.name || command.command === 'btw') : commands);
 			};
 			updateClientCommands();
 			this._register(clientCommands.onDidChangeCommands(updateClientCommands));

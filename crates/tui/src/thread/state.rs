@@ -200,6 +200,9 @@ impl ThreadState {
                 self.transcript.apply(*update);
                 self.stream.update(self.transcript.cells(), now);
             }
+            ThreadPresentationEvent::InlineFollowUpsReceived(turns) => {
+                self.transcript.set_inline_follow_ups(turns);
+            }
             ThreadPresentationEvent::UserSubmitted { command_id, text } => {
                 self.transcript.push_user_message(command_id, text);
             }

@@ -223,23 +223,24 @@ export class CodeReviewService extends Disposable {
 			&& conversation.source.sessionId === target.sessionId && conversation.threadId === target.threadId);
 	}
 
-	public async runReview(target: CodeReviewTarget, isCurrent: () => boolean, inline = false, focus = ''): Promise<CodeReviewTarget | undefined> {
+	public async runReview(target: CodeReviewTarget, isCurrent: () => boolean, delivery: 'inline' | 'separate', focus = ''): Promise<CodeReviewTarget | undefined> {
 		const key = storageKey(target);
 		if (this.sending.has(key) || !isCurrent()) return undefined;
 		this.sending.add(key);
 		this.changed.fire(key);
 		try {
 			const reviewTarget = focus ? { type: 'custom', instructions: focus } as const : { type: 'uncommittedChanges' } as const;
-			const current = this.read(target).reviewerRuns?.find(run => !run.submitted && run.message === undefined && run.focus === focus);
-			if (inline && !current) {
+			if (delivery === 'inline') {
 				const { thread } = await this.chat.readThread(target.sessionId, target.threadId, { type: 'latest', turnLimit: 1 });
 				if (!isCurrent()) return undefined;
 				const lastTurn = thread.turns.at(-1);
-				if (!lastTurn || ['completed', 'failed', 'interrupted'].includes(lastTurn.status)) {
-					await this.chat.startReview({ ...target, expectedSequence: thread.sequence, target: reviewTarget, isNewSession: false });
-					return target;
+				if (lastTurn && !['completed', 'failed', 'interrupted'].includes(lastTurn.status)) {
+					throw new Error(localize('sessions.codeReview.reviewBusy', 'Wait for the current agent turn to finish before running code review.'));
 				}
+				await this.chat.startReview({ ...target, expectedSequence: thread.sequence, target: reviewTarget, isNewSession: false });
+				return target;
 			}
+			const current = this.read(target).reviewerRuns?.find(run => !run.submitted && run.message === undefined && run.focus === focus);
 			let run: ReviewerRun = current ?? {
 				id: `ash-reviewer-${generateUuid()}`,
 				title: localize('sessions.codeReview.reviewThread', 'Review saved changes'), focus, createdAt: Date.now(),

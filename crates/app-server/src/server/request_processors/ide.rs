@@ -41,6 +41,8 @@ pub(super) struct IdeRequestProcessor<'ctx, C: IdeRequestProcessorContext + ?Siz
     context: &'ctx C,
     client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
     ide_registry: &'ctx super::Arc<crate::ide_registry::IdeRegistry>,
+    updates: &'ctx super::update_broker::UpdateBroker,
+    admission_gate: &'ctx super::Mutex<()>,
     queue: &'ctx Option<super::Arc<queue::QueueStore>>,
 }
 
@@ -49,12 +51,16 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
         context: &'ctx C,
         client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
         ide_registry: &'ctx super::Arc<crate::ide_registry::IdeRegistry>,
+        updates: &'ctx super::update_broker::UpdateBroker,
+        admission_gate: &'ctx super::Mutex<()>,
         queue: &'ctx Option<super::Arc<queue::QueueStore>>,
     ) -> Self {
         Self {
             context,
             client_host,
             ide_registry,
+            updates,
+            admission_gate,
             queue,
         }
     }
@@ -79,6 +85,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                 title,
                 roots,
                 window_key,
+                conversation_handoff,
             } => {
                 if !connection.allows_product_host_capabilities() {
                     return Err(RpcError::new(
@@ -114,7 +121,14 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                     .collect::<Result<Vec<_>, _>>()?;
                 let window = self
                     .ide_registry
-                    .register(&self.client_host, owner, title, roots, window_key)
+                    .register(
+                        &self.client_host,
+                        owner,
+                        title,
+                        roots,
+                        window_key,
+                        conversation_handoff.unwrap_or(false),
+                    )
                     .map_err(ide_error)?;
                 IdeResult::Registered { window }
             }
@@ -185,6 +199,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
             IdeRequest::OpenConversation {
                 session_id,
                 thread_id,
+                transfer_running,
             } => {
                 let snapshot = self
                     .context
@@ -199,83 +214,100 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                 {
                     return result(&IdeResult::ConversationUnavailable {});
                 }
-                // The initiating client still owns outstanding tools and approvals. Opening the
-                // desktop must never dispose that connection while it has accepted work.
-                let active = matches!(
-                    session.manager.status,
-                    ash_protocol::SessionManagerStatus::Working
-                        | ash_protocol::SessionManagerStatus::NeedsInput
-                );
-                // Core owns the Session's activity classification, including background branches.
-                // Queue delivery is independent, so inspect the pending work of each branch too.
-                let queued = if let Some(queue) = &self.queue {
-                    session
-                        .threads
-                        .iter()
-                        .try_fold(false, |pending, thread| {
-                            queue.list(&session_id, &thread.thread_id).map(|messages| {
-                                pending
-                                    || messages.iter().any(|message| match message.status {
-                                        queue::QueueStatus::Pending
-                                        | queue::QueueStatus::Paused
-                                        | queue::QueueStatus::Delivering => true,
-                                        queue::QueueStatus::Started
-                                        | queue::QueueStatus::Rejected
-                                        | queue::QueueStatus::Cancelled => false,
-                                    })
-                            })
-                        })
-                        .map_err(|error| core_error(CoreError::Execution(error.to_string())))?
+                let transfer_running = transfer_running == Some(true);
+                if !transfer_running && self.conversation_needs_source(owner, &session)? {
+                    return result(&IdeResult::ConversationBusy {});
+                }
+                // Provenance remains available when /ide has disabled context sharing.
+                // Never silently choose another window when the original has disappeared.
+                let key = self.client_host.ide_window_key(owner).map_err(ide_error)?;
+                let target = if let Some(key) = key {
+                    self.ide_registry.find_window_key(&key)
                 } else {
-                    false
-                };
-                if active
-                    || queued
-                    || self
-                        .client_host
-                        .has_pending_turns(owner)
+                    self.client_host
+                        .selected_ide(owner)
                         .map_err(ide_error)?
-                {
-                    IdeResult::ConversationBusy {}
+                        .and_then(|target| self.ide_registry.get(&target.window.id).ok())
+                };
+                let Some(target) = target else {
+                    return result(&IdeResult::ConversationUnavailable {});
+                };
+                let handoff = if transfer_running && target.conversation_handoff {
+                    self.updates.prepare_conversation_handoff(
+                        owner,
+                        session_id.clone(),
+                        thread_id.clone(),
+                    )
                 } else {
-                    // Provenance remains available when /ide has disabled context sharing.
-                    // Never silently choose another window when the original has disappeared.
-                    let key = self.client_host.ide_window_key(owner).map_err(ide_error)?;
-                    let target = if let Some(key) = key {
-                        self.ide_registry.find_window_key(&key)
-                    } else {
-                        self.client_host
-                            .selected_ide(owner)
-                            .map_err(ide_error)?
-                            .and_then(|target| self.ide_registry.get(&target.window.id).ok())
-                    };
-                    if let Some(target) = target {
-                        match target
-                            .request(
-                                &IdeHostRequest::OpenConversation {
-                                    session_id,
-                                    thread_id,
-                                },
-                                cancellation,
-                            )
-                            .map_err(ide_error)?
+                    None
+                };
+                match target
+                    .request(
+                        &IdeHostRequest::OpenConversation {
+                            session_id: session_id.clone(),
+                            thread_id: thread_id.clone(),
+                            handoff_id: handoff.as_ref().map(|handoff| handoff.id.clone()),
+                        },
+                        cancellation,
+                    )
+                    .map_err(ide_error)?
+                {
+                    IdeHostResult::Opened {} => {
+                        // The renderer reports readiness before returning its open acknowledgement.
+                        // Commit under the same gate that admits Turns and resolves interactions.
+                        let _admission = self.admission_gate.lock().map_err(|_| {
+                            RpcError::new(-32000, AppServerErrorName::ServerOverloaded)
+                        })?;
+                        let transferred = if let Some(handoff) = &handoff
+                            && !cancellation.is_cancelled()
                         {
-                            // Loading the desktop can take time. Accepted work may appear on
-                            // another peer while we await its acknowledgement.
-                            IdeHostResult::Opened {}
-                                if self
-                                    .client_host
-                                    .has_pending_turns(owner)
-                                    .map_err(ide_error)? =>
-                            {
-                                IdeResult::ConversationBusy {}
-                            }
-                            IdeHostResult::Opened {} => IdeResult::ConversationOpened {},
-                            IdeHostResult::Context { .. } => return Err(invalid()),
+                            let active_turns = self
+                                .context
+                                .read_session_thread_snapshot(&session_id, &thread_id)?
+                                .turns
+                                .into_iter()
+                                .filter(|turn| {
+                                    !matches!(
+                                        turn.status,
+                                        ash_protocol::TurnStatus::Completed
+                                            | ash_protocol::TurnStatus::Interrupted
+                                            | ash_protocol::TurnStatus::Failed
+                                    )
+                                })
+                                .map(|turn| turn.turn_id)
+                                .collect();
+                            self.client_host.handoff_terminal_turns(
+                                owner,
+                                &thread_id,
+                                &active_turns,
+                                |active_turns, can_receive| {
+                                    self.updates.commit_conversation_handoff(
+                                        handoff,
+                                        active_turns,
+                                        can_receive,
+                                    )
+                                },
+                            )
+                        } else {
+                            false
+                        };
+                        let session = self.context.session_view(&session_id)?;
+                        let keep = if transferred {
+                            self.client_host
+                                .has_pending_turns(owner)
+                                .map_err(ide_error)?
+                        } else {
+                            self.conversation_needs_source(owner, &session)?
+                        };
+                        if keep && !transfer_running {
+                            IdeResult::ConversationBusy {}
+                        } else if keep {
+                            IdeResult::ConversationOpenedKeepSource {}
+                        } else {
+                            IdeResult::ConversationOpened {}
                         }
-                    } else {
-                        IdeResult::ConversationUnavailable {}
                     }
+                    IdeHostResult::Context { .. } => return Err(invalid()),
                 }
             }
             IdeRequest::Context {
@@ -395,6 +427,44 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
             }
         };
         result(&response)
+    }
+
+    fn conversation_needs_source(
+        &self,
+        owner: u64,
+        session: &ash_protocol::Session,
+    ) -> Result<bool, RpcError> {
+        if matches!(
+            session.manager.status,
+            ash_protocol::SessionManagerStatus::Working
+                | ash_protocol::SessionManagerStatus::NeedsInput
+        ) || self
+            .client_host
+            .has_pending_turns(owner)
+            .map_err(ide_error)?
+        {
+            return Ok(true);
+        }
+        let Some(queue) = &self.queue else {
+            return Ok(false);
+        };
+        // Queue delivery is independent from the Session's activity classification.
+        for thread in &session.threads {
+            let messages = queue
+                .list(&session.session_id, &thread.thread_id)
+                .map_err(|error| core_error(CoreError::Execution(error.to_string())))?;
+            if messages.iter().any(|message| {
+                matches!(
+                    message.status,
+                    queue::QueueStatus::Pending
+                        | queue::QueueStatus::Paused
+                        | queue::QueueStatus::Delivering
+                )
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

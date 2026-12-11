@@ -46,6 +46,7 @@ fn side_chat_pins_running_context_without_transferring_or_interrupting_execution
         source_thread_id: root.thread_id.clone(),
         source_turn_id: active.clone(),
         title: "Independent question".into(),
+        presentation: Some(ash_protocol::SideChatPresentation::Inline),
         selection: Some("immutable selected text".into()),
     };
     let branch = threads
@@ -61,7 +62,7 @@ fn side_chat_pins_running_context_without_transferring_or_interrupting_execution
             .all(|turn| !matches!(turn.status, TurnStatus::Running | TurnStatus::Created))
     );
     assert!(
-        matches!(&branch.origin, ash_protocol::ThreadOrigin::SideChat { parent_thread_id, source_turn_id, selection, .. }
+        matches!(&branch.origin, ash_protocol::ThreadOrigin::SideChat { parent_thread_id, source_turn_id, selection, presentation: Some(ash_protocol::SideChatPresentation::Inline), .. }
         if parent_thread_id == &root.thread_id && source_turn_id == &active && selection.as_deref() == Some("immutable selected text"))
     );
     assert_eq!(
@@ -72,6 +73,17 @@ fn side_chat_pins_running_context_without_transferring_or_interrupting_execution
     );
     let restarted = ThreadController::with_store(store);
     assert_eq!(restarted.read_thread(&branch.thread_id).unwrap(), branch);
+    assert_eq!(
+        restarted
+            .read_session_catalog(&root.session_id)
+            .unwrap()
+            .unwrap()
+            .threads
+            .into_iter()
+            .find(|thread| thread.thread_id == branch.thread_id)
+            .and_then(|thread| thread.origin),
+        Some(branch.origin.clone())
+    );
     turn(&restarted, &branch.thread_id, "independent-side-question");
     assert_eq!(restarted.read_thread(&root.thread_id).unwrap(), before);
 }
@@ -128,6 +140,7 @@ fn side_chat_branches_at_an_earlier_turn_including_retained_cross_session_histor
                 source_thread_id: copied.thread_id.clone(),
                 source_turn_id: first.clone(),
                 title: "Earlier turn question".into(),
+                presentation: None,
                 selection: None,
             },
         )

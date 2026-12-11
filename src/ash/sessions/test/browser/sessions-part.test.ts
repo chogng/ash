@@ -285,6 +285,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		async readThread() { throw new Error('No active Thread'); },
 		async subscribeThread() { throw new Error('No active Thread'); },
 		async unsubscribeThread() { },
+		askInline: async () => { throw new Error('Unexpected inline question in this fixture'); },
 		async startReview() { throw new Error('Unexpected review in this fixture'); },
 		async startTurn() { },
 		async queueTurn() { },

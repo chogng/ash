@@ -291,6 +291,12 @@ export class SessionsChatService extends Disposable implements IChatService {
 			return result;
 		});
 	}
+	askInline(options: Parameters<IChatService['askInline']>[0]): ReturnType<IChatService['askInline']> {
+		return this.run(options.sessionId, async scope => pair(await scope.services.chat.askInline({
+			...backendOptions(options, scope),
+			followUpThreadId: options.followUpThreadId && scope.backendIdentity(options.followUpThreadId),
+		}), scope));
+	}
 	startReview(options: Parameters<IChatService['startReview']>[0]): ReturnType<IChatService['startReview']> {
 		return this.run(options.sessionId, scope => scope.services.chat.startReview(backendOptions(options, scope)));
 	}

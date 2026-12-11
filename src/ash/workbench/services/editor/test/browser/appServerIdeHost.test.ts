@@ -159,11 +159,12 @@ test('desktop handoff waits for the existing window service to acknowledge the e
 	const finish = new DeferredPromise<void>();
 	f.setOpenConversation(async () => { void entered.complete(); await finish.p; });
 	let acknowledged = false;
-	const pending = f.transport.call({ type: 'openConversation', sessionId: 'session', threadId: 'thread' });
+	const handoffId = '0123456789abcdef0123456789abcdef';
+	const pending = f.transport.call({ type: 'openConversation', sessionId: 'session', threadId: 'thread', handoffId });
 	void pending.then(() => { acknowledged = true; });
 	await entered.p;
 	assert.equal(acknowledged, false);
-	assert.deepEqual(f.conversations, [{ mode: 'code', conversation: { sessionId: 'session', threadId: 'thread' } }]);
+	assert.deepEqual(f.conversations, [{ mode: 'code', conversation: { sessionId: 'session', threadId: 'thread', handoffId } }]);
 	assert.equal(f.opened.length, 0);
 	void finish.complete();
 	assert.deepEqual((await pending).result, { type: 'opened' });

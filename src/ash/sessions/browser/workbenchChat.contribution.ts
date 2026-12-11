@@ -4,7 +4,7 @@ import { SavedSSHConversationHost } from './agentHost/savedSSHConversationHost.j
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import type { OpenSessionLink } from '../../platform/agentHost/common/openSessionLink.js';
 import { SessionConversationLinks } from './agentHost/sessionConversationLinks.js';
-import { parseSessionIdentity, sessionIdentity } from '../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, parseSessionIdentity, sessionIdentity } from '../../workbench/services/sessions/common/session.js';
 import { IAgentSessionActionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionActionsService } from './sessionActionsService.js';
 import { ChatViewPane } from '../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js';
@@ -132,7 +132,7 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 
 	getConversations(): ReturnType<IChatSessionNavigationService['getConversations']> {
 		return this.sessions.sessions.filter(session => session.status === 'active').flatMap(session =>
-			session.chats.filter(chat => chat.status === 'active').map(chat => ({
+			session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin)).map(chat => ({
 				providerId: session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID,
 				providerLabel: session.providerLabel,
 				kind: session.kind,
@@ -144,7 +144,7 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 
 	getConversationsForReference(options?: { readonly includeArchived?: boolean; }): ReturnType<NonNullable<IChatSessionNavigationService['getConversationsForReference']>> {
 		return this.sessions.sessions.filter(session => options?.includeArchived || session.status === 'active').flatMap(session =>
-			session.chats.filter(chat => options?.includeArchived || chat.status === 'active').map(chat => ({
+			session.chats.filter(chat => (options?.includeArchived || chat.status === 'active') && !isInlineFollowUp(chat.origin)).map(chat => ({
 				providerId: session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID,
 				providerLabel: session.providerLabel,
 				sessionId: session.sessionId,

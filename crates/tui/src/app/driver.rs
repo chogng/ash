@@ -65,6 +65,7 @@ struct ServerRefresh {
     hooks: bool,
     connectors: bool,
     sessions: bool,
+    inline_follow_ups: bool,
     thread: bool,
     skills: bool,
     packages: bool,
@@ -77,6 +78,7 @@ impl ServerRefresh {
         self.hooks |= refresh.config || refresh.hooks;
         self.connectors |= refresh.connectors;
         self.sessions |= refresh.sessions;
+        self.inline_follow_ups |= refresh.inline_follow_ups;
         self.thread |= refresh.thread;
         self.skills |= refresh.skills;
         self.packages |= refresh.packages;
@@ -130,6 +132,7 @@ impl AppDriver {
         let local_settings_changes = resources.local_settings.subscribe_changes();
         let initial =
             ScheduledCommand::new(HostCommand::RefreshClipboardImageAvailability.into(), &app);
+        let inline_follow_ups = conversation.is_some();
         let mut driver = Self {
             app,
             client,
@@ -138,7 +141,10 @@ impl AppDriver {
             requests: RequestTasks::default(),
             queued_commands: VecDeque::from([initial]),
             deferred_agent_requests: Vec::new(),
-            refresh: ServerRefresh::default(),
+            refresh: ServerRefresh {
+                inline_follow_ups,
+                ..ServerRefresh::default()
+            },
             queue_refresh_requested: true,
             model_picker: resources.model_picker,
             file_search: resources.file_search,
@@ -177,6 +183,13 @@ impl AppDriver {
     }
 
     pub(super) fn handle_client_event(&mut self, event: client::ClientEvent) {
+        if let client::ClientEvent::AgentRequestWithdrawn(withdrawn) = &event {
+            self.deferred_agent_requests.retain(|deferred| {
+                !matches!(deferred, client::ClientEvent::AgentRequest(request)
+                    if request.session_id == withdrawn.session_id && request.thread_id == withdrawn.thread_id
+                        && request.interaction.request_id == withdrawn.request_id)
+            });
+        }
         if let client::ClientEvent::AgentRequest(request) = &event
             && !self.conversation.as_ref().is_some_and(|current| {
                 request.session_id == *current.conversation.session_id()
@@ -304,25 +317,20 @@ impl AppDriver {
                             self.model_picker.update_catalog(catalog.clone());
                         }
                     }
-                    let desktop_handoff =
-                        completion.desktop_handoff_ready(self.conversation.as_ref());
+                    if matches!(
+                        completion,
+                        Completion::Sessions(
+                            sessions::SessionCompletion::InlineQuestionSubmitted { .. }
+                        )
+                    ) {
+                        self.refresh.inline_follow_ups = true;
+                    }
                     apply_request_completion(
                         completion,
                         origin,
                         &mut self.conversation,
                         &mut self.app,
                     );
-                    if desktop_handoff
-                        && self.app.input_state().is_empty()
-                        && self.app.input().is_empty()
-                        && self.queued_commands.is_empty()
-                        && self.app.sessions.pending_submission.is_none()
-                    {
-                        self.queued_commands
-                            .push_front(ScheduledCommand::new(AppCommand::Quit, &self.app));
-                    } else if desktop_handoff {
-                        self.app.update(crate::ide::Event::Notice("Conversation opened in Ash desktop. The terminal remains open to preserve your new input.".into()));
-                    }
                 }
                 Err(error) => self
                     .app
@@ -335,6 +343,7 @@ impl AppDriver {
                 != thread_before.as_ref()
             {
                 self.queue_refresh_requested = true;
+                self.refresh.inline_follow_ups = self.conversation.is_some();
             }
         }
         if let Some(command) = self.app.take_dictation_stop_requested() {
@@ -523,6 +532,24 @@ impl AppDriver {
 
     pub(super) fn schedule_refreshes(&mut self) {
         let origin = RequestOrigin::current(&self.app);
+        if self.refresh.inline_follow_ups
+            && self.requests.is_idle(Some(RequestKey::InlineFollowUps))
+            && let Some(scope) = self.thread_request_scope()
+        {
+            let mut client = self.client.clone();
+            self.requests.spawn(
+                Some(RequestKey::InlineFollowUps),
+                "ash-tui-refresh-inline-follow-ups",
+                move || Completion::InlineFollowUps {
+                    result: sessions::inline_follow_up::read(&mut client, &scope),
+                    scope,
+                },
+                &mut self.app,
+                origin,
+            );
+            self.refresh.inline_follow_ups =
+                self.requests.is_idle(Some(RequestKey::InlineFollowUps));
+        }
         if self.requests.is_idle(Some(RequestKey::Memories)) {
             let command = match self.app.panels_mut().command_mut() {
                 Some(super::command_panel::CommandPanel::Memories(panel)) => panel.take_refresh(),
@@ -957,6 +984,18 @@ fn refresh_server_event(
             }
             ServerRefresh::default()
         }
+        client::ClientEvent::AgentRequestWithdrawn(request) => {
+            if current.is_some_and(|current| {
+                request.session_id == *current.conversation.session_id()
+                    && request.thread_id == *current.conversation.thread_id()
+            }) {
+                app.update(ThreadEvent::RequestWithdrawn {
+                    turn_id: request.turn_id,
+                    request_id: request.request_id,
+                });
+            }
+            ServerRefresh::default()
+        }
         client::ClientEvent::MemoriesChanged(changed) => {
             app.update(crate::memories::Event::Changed(changed));
             ServerRefresh::default()
@@ -983,8 +1022,12 @@ fn refresh_server_event(
             app.update(StatusEvent::GitStatusReceived(status));
             ServerRefresh::default()
         }
-        client::ClientEvent::SessionChanged(_) => ServerRefresh {
+        client::ClientEvent::SessionChanged(change) => ServerRefresh {
             sessions: true,
+            inline_follow_ups: change.agent_tree_changed
+                && current
+                    .as_ref()
+                    .is_some_and(|current| current.conversation.session_id() == &change.session_id),
             ..ServerRefresh::default()
         },
         client::ClientEvent::ThreadUpdated(update) => {

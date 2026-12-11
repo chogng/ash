@@ -235,6 +235,7 @@ export interface IChatWidget {
 	readonly onDidChangeVisibility: Event<void>;
 	readonly inputEditor: ICodeEditor | undefined;
 	readonly isTranscriptProgressActive: boolean;
+	readonly showInlineFollowUp?: (threadId: string) => void;
 	readonly onDidHide: Event<void>;
 	readonly onDidChangeViewModel: Event<void>;
 	acceptInput(query?: string, options?: IChatAcceptInputOptions): Promise<void>;

@@ -870,6 +870,7 @@ fn session() -> Session {
             summary: None,
         },
         threads: vec![SessionThread {
+            origin: None,
             recap: None,
             manager: None,
             thread_id: ThreadId::new("current").unwrap(),

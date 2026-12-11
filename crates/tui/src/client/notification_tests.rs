@@ -102,15 +102,16 @@ fn thread_update_preserves_typed_scope_and_sequence() {
 #[test]
 fn session_change_preserves_the_invalidated_tree_identity() {
     let session_id = SessionId::new("session-1").unwrap();
-    let Some(ClientEvent::SessionChanged(changed_session_id)) = map_event(
-        AppServerEvent::Notification(ServerNotification::SessionChanged(SessionChanged {
+    let Some(ClientEvent::SessionChanged(change)) = map_event(AppServerEvent::Notification(
+        ServerNotification::SessionChanged(SessionChanged {
             session_id: session_id.clone(),
             agent_tree_changed: true,
-        })),
-    ) else {
+        }),
+    )) else {
         panic!("Session invalidation should be preserved");
     };
-    assert_eq!(changed_session_id, session_id);
+    assert_eq!(change.session_id, session_id);
+    assert!(change.agent_tree_changed);
 }
 
 #[test]

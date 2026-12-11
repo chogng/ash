@@ -261,6 +261,7 @@ fn catalog(session_id: &SessionId, thread_id: &ThreadId, sequence: u64) -> Threa
         session_id: session_id.clone(),
         preview: None,
         thread: SessionThread {
+            origin: None,
             recap: None,
             manager: None,
             thread_id: thread_id.clone(),

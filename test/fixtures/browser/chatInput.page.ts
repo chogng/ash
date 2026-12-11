@@ -12,6 +12,7 @@ import type { AgentVoiceSessionState, ChatContentPart } from '../../../src/ash/p
 import { AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID } from '../../../src/ash/workbench/contrib/agentsVoice/common/agentsVoice.js';
 import '../../../src/ash/workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
 import { BtwSlashCommandContribution } from '../../../src/ash/workbench/contrib/chat/browser/btwSlashCommand.js';
+import { SideChatSlashCommandContribution } from '../../../src/ash/workbench/contrib/chat/browser/sideChatSlashCommand.js';
 import { IChatSlashCommandService, ChatSlashCommandService } from '../../../src/ash/workbench/contrib/chat/common/participants/chatSlashCommands.js';
 import { IChatSideChatService, ChatSideChatService } from '../../../src/ash/workbench/contrib/chat/common/chatSideChatService.js';
 import { getSingletonServiceDescriptors } from '../../../src/ash/platform/instantiation/common/extensions.js';
@@ -316,12 +317,13 @@ if (!services.has(IActionViewItemService)) {
 services.registerSingleton(IChatSlashCommandService, () => new ChatSlashCommandService());
 services.registerSingleton(IChatSideChatService, () => new ChatSideChatService());
 resources.add(services.createInstance(ChatQueuePickerRendering));
-if (new URLSearchParams(location.search).has('sideChat')) {
+const sideChatFixture = new URLSearchParams(location.search).has('sideChat');
+if (sideChatFixture) {
 	resources.add(services.get(IChatSideChatService).registerProvider({
 		canAskInSideChat: () => true,
 		openSideChatWithSelection: async () => { throw new Error('Unexpected Side Chat draft in the input fixture'); },
 		askInSideChat: async (resource, query, selection, options) => {
-			queueEvents.push({ kind: 'sideChat', query });
+			queueEvents.push({ kind: 'sideChat', query, ...(options?.presentation && { presentation: options.presentation }) });
 			if (selection) {
 				commandExplanations.push({ resource: resource.toString(), command: selection.text, signal: options?.signal });
 				if (new URLSearchParams(location.search).has('holdExplanation') && options?.signal) {
@@ -332,6 +334,7 @@ if (new URLSearchParams(location.search).has('sideChat')) {
 		observeSideChatOrigin: () => constObservable(undefined),
 		revealSideChatSource: async () => { },
 	}));
+	resources.add(services.createInstance(SideChatSlashCommandContribution));
 	resources.add(services.createInstance(BtwSlashCommandContribution));
 }
 
@@ -911,6 +914,7 @@ let holdNextSubmission = new URLSearchParams(location.search).has('holdSubmissio
 let finishSubmission: ((error?: string) => void) | undefined;
 const cowork = ['cowork', 'project'].includes(new URLSearchParams(location.search).get('surface') ?? '');
 const delegate: ChatInputDelegate = {
+	supportsInlineFollowUps: sideChatFixture,
 	voiceConversation: voiceFixture ? {
 		get isAvailable() { return voiceAvailable; },
 		get isActive() { return voiceState?.state === 'connected' || voiceState?.state === 'connecting'; },

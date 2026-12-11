@@ -371,6 +371,7 @@ fn side_chat_authority_excludes_source_messages_answers_and_goals() {
                 source_thread_id: root.thread_id,
                 source_turn_id: parent_turn,
                 title: "Side question".into(),
+                presentation: None,
                 selection: None,
             },
         )

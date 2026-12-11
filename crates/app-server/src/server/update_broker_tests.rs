@@ -784,6 +784,80 @@ fn agent_request_is_reassigned_when_its_connection_closes() {
 }
 
 #[test]
+fn ide_desktop_handoff_reassigns_a_pending_approval_after_the_target_is_ready() {
+    let broker = UpdateBroker::default();
+    let source = NotificationQueue::default();
+    let desktop = NotificationQueue::default();
+    let other = NotificationQueue::default();
+    let session = SessionId::new("handoff-session").unwrap();
+    let thread = ThreadId::new("handoff-thread").unwrap();
+    broker.bind_session_scope(session.clone());
+    broker.register(1, true, &source);
+    broker.register(2, true, &desktop);
+    broker.fork_scope().register(3, true, &other);
+    broker.set_agent_interaction_capability(1, Some(approval_capability()));
+    let desktop_capability = AgentInteractionCapability {
+        kinds: vec![
+            AgentInteractionKind::Approval,
+            AgentInteractionKind::Permissions,
+            AgentInteractionKind::UserInput,
+            AgentInteractionKind::ToolResultReview,
+        ],
+        requires_thread_subscription: Some(true),
+        ..approval_capability()
+    };
+    broker.set_agent_interaction_capability(2, Some(desktop_capability.clone()));
+    broker.set_agent_interaction_capability(3, Some(desktop_capability));
+    broker.subscribe_session_thread(1, session.clone(), thread.clone(), 0);
+    for target in [2, 3] {
+        let registration = broker
+            .begin_session_thread_subscription(target, session.clone(), thread.clone())
+            .unwrap();
+        broker.commit_session_thread_subscription(
+            registration,
+            0,
+            0,
+            ThreadSubscriptionScope::Thread,
+        );
+    }
+
+    let request = approval_request(&session, &thread);
+    let request_id = request.interaction.request_id.clone();
+    let turn_id = request.turn_id.clone();
+    broker.offer_agent_request(request, 1);
+    source.drain();
+    let handoff = broker
+        .prepare_conversation_handoff(1, session.clone(), thread.clone())
+        .unwrap();
+    assert!(!broker.acknowledge_conversation_handoff(&handoff.id, 3, &session, &thread));
+    assert!(broker.acknowledge_conversation_handoff(&handoff.id, 2, &session, &thread));
+    assert!(broker.is_agent_interaction_owner(1, &request_id));
+    assert!(desktop.drain().is_empty());
+
+    let active_turns = BTreeSet::from([turn_id]);
+    assert_eq!(
+        broker.commit_conversation_handoff(&handoff, &active_turns, |_| true),
+        Some(2)
+    );
+    assert_eq!(source.drain()[0]["method"], "agent/request/withdrawn");
+    let delivery = desktop.drain();
+    assert_eq!(delivery.len(), 1);
+    assert_eq!(
+        delivery[0]["params"]["interaction"]["requestId"],
+        request_id.as_str()
+    );
+    assert!(!broker.is_agent_interaction_owner(1, &request_id));
+    assert!(broker.is_agent_interaction_owner(2, &request_id));
+    broker.unregister(1);
+    assert!(broker.is_agent_interaction_owner(2, &request_id));
+    assert_eq!(
+        broker.commit_conversation_handoff(&handoff, &active_turns, |_| true),
+        None
+    );
+    assert!(desktop.drain().is_empty());
+}
+
+#[test]
 fn delivered_dynamic_tool_is_not_reassigned_when_its_owner_closes() {
     let broker = UpdateBroker::default();
     let first = NotificationQueue::default();

@@ -51,6 +51,7 @@ import { createUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { ChatAccessibilityProvider } from '../accessibility/chatAccessibilityProvider.js';
 import { ChatHookContentPart } from './chatContentParts/chatHookContentPart.js';
+import { ChatInlineFollowUpPart } from './chatContentParts/chatInlineFollowUpPart.js';
 import { ChatThinkingContentPart } from './chatContentParts/chatThinkingContentPart.js';
 import { ChatCollapsibleMarkdownContentPart } from './chatContentParts/chatCollapsibleMarkdownContentPart.js';
 import { ChatTodoListWidget } from './chatContentParts/chatTodoListWidget.js';
@@ -122,6 +123,7 @@ interface ChatListItemRendererOptions {
 	readonly inspectResponseEntity?: (item: IChatListItem, entity: ChatMarkdownEntity, anchor: HTMLElement) => Promise<void>;
 	readonly getResponseActions?: (item: IChatListItem) => ChatResponseActions | undefined;
 	readonly imageResourceLoader?: (resource: URI) => Promise<Blob>;
+	readonly referenceInlineFollowUp?: (source: NonNullable<IChatListItem['inlineFollowUp']>, itemId: string, text: string) => void;
 }
 
 const chatEnabledContextKeys = new Set([ChatContextKeys.enabled.key]);
@@ -153,6 +155,7 @@ export class ChatListItemRenderer extends Disposable {
 	public toolPart: ChatToolInvocationPart | undefined;
 	public markdownPart: ChatMarkdownContentPart | undefined;
 	public thinkingPart: ChatThinkingContentPart | undefined;
+	public inlineFollowUp: ChatInlineFollowUpPart | undefined;
 	private advisorPart: ChatCollapsibleMarkdownContentPart | undefined;
 	public context: {
 		readonly disclosure: HTMLDetailsElement;
@@ -222,7 +225,10 @@ export class ChatListItemRenderer extends Disposable {
 		}
 		if (item.text.length >= markdownFrameThreshold && this.tryQueuePlainResponse(item)) return 'queued';
 		beforeLayout();
-		if (this.context && (item.type === 'userContext' || item.type === 'toolCall') && (item.contextText !== undefined || item.contextEntries)
+		if (this.inlineFollowUp && item.inlineFollowUp && item.text === this.item.text) {
+			this.inlineFollowUp.setReadOnly(item.inlineFollowUp.readOnly);
+			this.item = item;
+		} else if (this.context && (item.type === 'userContext' || item.type === 'toolCall') && (item.contextText !== undefined || item.contextEntries)
 			&& item.contextSourceUrl === this.item.contextSourceUrl && (!item.contextSourceUrl || item.text === this.item.text)) {
 			this.renderContext(item, this.item.transient && !item.transient);
 			this.item = item;
@@ -1006,6 +1012,16 @@ export class ChatListItemRenderer extends Disposable {
 		article.tabIndex = -1;
 		if (item.transient) article.dataset.transient = 'true';
 		if (item.isError) article.classList.add('error');
+		if (item.inlineFollowUp && this.options.referenceInlineFollowUp) {
+			const part = disposables.add(this.instantiationService.createInstance(ChatInlineFollowUpPart, article.ownerDocument, item.inlineFollowUp,
+				item.text, this.options.contextExpansion, item.id, () => {
+					this.options.onDidChangeHeight();
+					this.options.onDidChangeContent();
+				}, this.options.referenceInlineFollowUp));
+			this.inlineFollowUp = part;
+			article.append(part.domNode);
+			return;
+		}
 		if (item.toolInvocation) {
 			const part = disposables.add(this.instantiationService.createInstance(ChatToolInvocationPart, article.ownerDocument, item.toolInvocation, item.attachmentSource, this.options.mcpAppDelegate));
 			disposables.add(part.onDidChangeHeight(() => { this.options.onDidChangeHeight(); this.options.onDidChangeContent(); }));
@@ -1302,6 +1318,7 @@ function responseMarkdown(item: IChatListItem) {
 
 function sameItemPresentation(left: IChatListItem, right: IChatListItem): boolean {
 	return left.id === right.id && left.type === right.type && left.contextText === right.contextText && left.contextSourceUrl === right.contextSourceUrl
+		&& equals(left.inlineFollowUp, right.inlineFollowUp)
 		&& left.canGiveModelFeedback === right.canGiveModelFeedback && left.canForkAfterResponse === right.canForkAfterResponse
 		&& left.canRunAnotherVersion === right.canRunAnotherVersion && left.canCompareResults === right.canCompareResults
 		&& left.feedbackSource?.sessionId === right.feedbackSource?.sessionId

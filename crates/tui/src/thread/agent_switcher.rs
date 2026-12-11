@@ -251,6 +251,11 @@ fn switchable_rows(session: &Session) -> Vec<AgentThreadRow> {
             thread.status == ThreadStatus::Active
                 && thread.parent_thread_id.is_some()
                 && thread.forked_from_id.is_none()
+                && thread
+                    .origin
+                    .as_ref()
+                    .and_then(|origin| origin.inline_follow_up_source())
+                    .is_none()
         })
         .map(|thread| AgentThreadRow {
             thread_id: thread.thread_id.clone(),

@@ -201,9 +201,9 @@ export interface IAgentSessionService {
 export interface IAgentThreadService {
 	setRecapPresence?(params: Agent.SessionMutationParams & { readonly threadId: string; readonly surface: string; readonly focused: boolean | null; }): Promise<void>;
 	generateRecap?(params: Agent.SessionMutationParams & { readonly threadId: string; }): Promise<string>;
-	canCreateSideChat(sessionId: string): boolean;
+	canCreateSideChat(sessionId: string, presentation?: 'inline'): boolean;
 	createSideChat(params: Agent.SessionMutationParams & {
-		readonly threadId: string; readonly sourceTurnId: string; readonly title: string; readonly selection?: string;
+		readonly threadId: string; readonly sourceTurnId: string; readonly title: string; readonly selection?: string; readonly presentation?: 'inline';
 	}): Promise<{ readonly sessionId: string; readonly threadId: string; }>;
 	canMoveThreadToSession?(): boolean;
 	moveThreadToSession?(params: Agent.SessionMutationParams & { readonly threadId: string; readonly destinationSessionId: string; }): Promise<void>;
@@ -288,6 +288,7 @@ export interface IAgentTurnService {
 	cancelQueued(params: Agent.QueueMessageTarget): Promise<Agent.QueuedMessage>;
 	consultAdvisor(params: Agent.SessionOperationInput<'consultAdvisor'>): Promise<Agent.TurnStartResult>;
 	start(params: Agent.SessionOperationInput<'startTurn'>, signal?: AbortSignal): Promise<Agent.TurnStartResult>;
+	askInline(params: Agent.SessionOperationInput<'askInline'>, signal?: AbortSignal): Promise<{ readonly sessionId: string; readonly threadId: string; }>;
 	startReview(params: Agent.SessionOperationInput<'startReview'>): Promise<Agent.TurnStartResult>;
 	compact(params: Agent.SessionOperationInput<'compactContext'>): Promise<Agent.TurnStartResult>;
 	steer(params: Agent.SessionOperationInput<'steerTurn'>, signal?: AbortSignal): Promise<Agent.TurnSteerResult>;

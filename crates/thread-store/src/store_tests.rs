@@ -50,6 +50,7 @@ fn batch(expected_sequence: u64, event_sequence: u64) -> ThreadEventBatch {
             session_id: ash_protocol::SessionId::new("session_1").expect("test ID is non-empty"),
             preview: None,
             thread: SessionThread {
+                origin: None,
                 recap: None,
                 manager: None,
                 thread_id: ThreadId::new("thread_1").expect("test ID is non-empty"),

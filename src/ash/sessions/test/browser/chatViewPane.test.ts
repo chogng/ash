@@ -192,6 +192,7 @@ import { ISCMService } from '../../../workbench/contrib/scm/common/scm.js';
 import { SCMService } from '../../../workbench/contrib/scm/common/scmService.js';
 import { QuickChatService } from '../../../workbench/contrib/chat/browser/widgetHosts/chatQuick.js';
 import { BtwSlashCommandContribution } from '../../../workbench/contrib/chat/browser/btwSlashCommand.js';
+import { SideChatSlashCommandContribution } from '../../../workbench/contrib/chat/browser/sideChatSlashCommand.js';
 import { IExtensionService } from '../../../workbench/services/extensions/common/extensionService.js';
 import { registerTestExtensionService } from '../../../workbench/test/common/testExtensionServices.js';
 
@@ -1062,10 +1063,10 @@ test('Chat title and history switching retain conversations and drafts', async (
 		assert.ok(chatPane.querySelector(':scope > .ash-chat-input-part'));
 		const inputToolbar = chatPane.querySelector<HTMLElement>('.ash-chat-input-toolbars');
 		assert.equal(inputToolbar?.getAttribute('role'), 'toolbar');
-		assert.ok(chatPane.querySelector(".ash-chat-secondary-input-toolbar [data-action-id='ash.chat.input.attach']"));
 		assert.deepEqual(
 			[...inputToolbar?.querySelectorAll<HTMLElement>('[data-action-id]') ?? []].map((item) => item.dataset.actionId),
 			[
+				'ash.chat.input.attach',
 				'ash.chat.input.model',
 				'workbench.action.chat.toggleSpeechToText',
 				'ash.chat.input.voice',
@@ -4306,6 +4307,48 @@ test('ChatWidgetModel dispatches compact as a standalone server command', async 
 	}]);
 });
 
+test('History and workflow commands keep an unsent Code draft', async () => {
+	const fake = fakeApi();
+	using chat = createChatService(fake.api);
+	using sessions = new SessionsManagementService(fake.api);
+	const untitled = sessions.createUntitledSession();
+	using model = createWidgetModel(chat, { kind: 'untitled', session: untitled }, sessions);
+	await model.initialize();
+
+	await assert.rejects(model.executeServerCommand('compact', 'retain the decision'), /before compacting context/);
+	await assert.rejects(model.executeServerCommand('recap', ''), /before using \/recap/);
+	for (const [name, argument] of [
+		['team', ''], ['team', 'status'], ['team', 'resume use the prior decision'], ['team', 'cancel'],
+		['develop', ''], ['develop', 'status'], ['develop', 'accept 2'], ['develop', 'revise plan refine tests'], ['develop', 'cancel'],
+	]) {
+		await assert.rejects(model.executeServerCommand(name, argument), /Open a conversation with an existing task/);
+	}
+	assert.equal(model.untitledSessionId, untitled.untitledSessionId);
+	assert.equal(fake.createSessionRequests.length, 0);
+	assert.equal(fake.turnCompactRequests.length, 0);
+	assert.equal(fake.turnStartRequests.length, 0);
+});
+
+test('Code workflow and task commands submit to the originating Thread', async () => {
+	const activeSession = session('session-1', 'thread-1');
+	const fake = fakeApi({ sessions: [activeSession], thread: () => thread('previous answer') });
+	using chat = createChatService(fake.api);
+	using sessions = new SessionsManagementService(fake.api);
+	using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
+	await model.initialize();
+
+	const commands = [
+		['init', 'workspace'], ['team', 'Plan the migration'], ['develop', 'status'],
+		['ask', 'Explain the decision'], ['plan', 'Propose a fix'], ['debug', 'Investigate the failure'], ['swarm', 'Compare two files'],
+	];
+	for (const [name, argument] of commands) {
+		await model.executeServerCommand(name, argument);
+	}
+	assert.equal(fake.createSessionRequests.length, 0);
+	assert.deepEqual(fake.turnStartRequests.map(request => [request.sessionId, request.threadId, request.input]),
+		commands.map(([name, argument]) => ['session-1', 'thread-1', [{ type: 'text', text: `/${name} ${argument}` }]]));
+});
+
 test('ChatWidgetModel queues a task command while keeping the active Turn unchanged', async () => {
 	const activeSession = session('session-1', 'thread-1');
 	const value = thread('working');
@@ -4429,7 +4472,8 @@ for (const locale of ['en', 'zh-CN']) test(`Chat accessibility help follows Code
 		codeHelp.dispose();
 		assert.equal(document.activeElement, codeInput);
 		using inputOwner = new DisposableStore();
-		using sideChat = fixture.services.createInstance(BtwSlashCommandContribution);
+		inputOwner.add(fixture.services.createInstance(SideChatSlashCommandContribution));
+		inputOwner.add(fixture.services.createInstance(BtwSlashCommandContribution));
 		using input = fixture.services.createInstance(ReplyChatInputFactory).createSessionInput(document.body, fixture.delegate, fixture.model, inputOwner);
 		input.render(fixture.model.inputState);
 		input.focus();
