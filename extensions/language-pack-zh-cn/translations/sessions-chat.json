@@ -69,7 +69,7 @@
     "sessions.chat.paragraphSources.single": "本段 · 1 个链接",
     "sessions.chat.paragraphSources.multiple": "本段 · {0} 个链接",
     "sessions.chat.paragraphSources.help": "来源标签页显示所选段落的链接。按 Tab 在链接间移动，按 Enter 在浏览器标签页打开链接。按 Escape 关闭来源并返回该段。打开无障碍视图可阅读链接文本。",
-    "sessions.chat.paragraphSources.openHelp": "聚焦段末的站点标签并按 Enter，在「来源」标签页查看本段链接。聊天的「添加标签页」菜单也可打开来源。按 Escape 关闭来源并返回段末标签。",
+    "sessions.chat.paragraphSources.openHelp": "聚焦段末的站点标签并按 Enter，在「来源」标签页查看本段链接。在标签上按 F2 聚焦链接预览，按 Tab 选择链接，按 Enter 打开，按 Escape 返回段末标签。聊天的「添加标签页」菜单也可打开来源。按 Escape 关闭来源并返回段末标签。",
     "sessions.chat.entityDetails": "实体详情",
     "sessions.chat.entityClose": "关闭详情",
     "sessions.chat.entityLoading": "正在加载实体详情…",

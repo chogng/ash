@@ -12,6 +12,7 @@ import { experimentalChatGPTSelected } from '../common/chatGPTNative.js';
 import { CHAT_NAVIGATION_FOCUS_CONTEXT } from '../../../common/chatWorkspace.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp } from '../../sessions/browser/views/sessionsListActions.js';
 import { getChatBrowserAccessibilityHelp } from '../../chat/browser/chatViewFactory.js';
+import { getChatParagraphSourcesAccessibilityHelp } from '../../chat/browser/chatParagraphSources.js';
 
 export function registerChatGPTAccessibility(focusContext: string, contentService: ServiceIdentifier<{ getAccessibleContent(showAgentReplyTimestamps: boolean): string; }>, experimental = false): void {
 	for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
@@ -45,7 +46,7 @@ export function registerChatGPTAccessibility(focusContext: string, contentServic
 						+ '\n\n' + localize('sessions.chat.linkedTaskHelp', 'Linked Ash tasks show their progress and results in this chat. Select Open task to continue a linked task or respond to a request.'))
 					+ '\n\n' + getSessionsListGroupingHelp()
 					+ '\n\n' + localize('sessions.chat.entityOpenHelp', 'Press Enter on an entity name to open its details in the auxiliary sidebar.')
-					+ '\n\n' + localize('sessions.chat.paragraphSources.openHelp', 'Press Enter on the website label at the end of a paragraph to open its links in the Sources tab. In Chat, Sources is also available from Add Tab. Press Escape in Sources to close its tab and return to the label.')
+					+ '\n\n' + getChatParagraphSourcesAccessibilityHelp()
 					+ '\n\n' + localize('sessions.chatgpt.imageGalleryHelp', 'Use Tab to reach images and their sources. Press Enter to preview an image and Escape to return to it.')
 					+ '\n\n' + getChatLinkPreviewAccessibilityHelp()
 					+ '\n\n' + getChatRequestAccessibilityHelp(true)

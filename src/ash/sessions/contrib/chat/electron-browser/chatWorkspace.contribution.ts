@@ -31,7 +31,7 @@ import { SessionsViewRegistry } from '../../../common/views.js';
 import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { AshChatModel } from '../browser/ashChatModel.js';
 import { registerChatEntityDetails } from '../browser/chatEntityDetails.js';
-import { registerChatParagraphSources } from '../browser/chatParagraphSources.js';
+import { getChatParagraphSourcesAccessibilityHelp, registerChatParagraphSources } from '../browser/chatParagraphSources.js';
 import { SessionWorkspaceStatus } from '../browser/sessionWorkspaceStatus.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_NAVIGATION_FOCUS_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_LAST_BACKEND_KEY, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
 import { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource, type ChatListSource } from '../browser/chatListModel.js';
@@ -306,6 +306,7 @@ function registerAshChatAccessibility(): void {
 						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. Copy Conversation Link copies an address that opens the saved conversation in Ash. Fork starts a new Ash conversation through this response.')
 						+ '\n\n' + getChatCodeBlockCardAccessibilityHelp()
 						+ '\n\n' + getChatTableAccessibilityHelp()
+						+ '\n\n' + getChatParagraphSourcesAccessibilityHelp()
 						+ '\n\n' + getChatBrowserAccessibilityHelp()
 						+ '\n\n' + localize('sessions.chat.versionsHelp', 'For a conversation with edits, open More actions on its sidebar row and choose Conversation versions. Use Right Arrow to open the submenu and Enter to open a version.')
 						+ '\n\n' + localize('sessions.list.forkSidebarHelp', 'In the sidebar, Tab to the Fork icon and press Enter to open its source conversation. Focus Conversation branches and press Enter to expand or collapse that conversation’s branches. On a conversation row, Right Arrow expands it or moves to its first branch. Left Arrow collapses it or moves to its parent.')

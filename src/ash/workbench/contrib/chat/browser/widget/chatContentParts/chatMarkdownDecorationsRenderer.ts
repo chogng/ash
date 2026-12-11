@@ -6,11 +6,11 @@ import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { equals } from '../../../../../../base/common/objects.js';
 import { localize } from '../../../../../../nls.js';
 import { ILinkPresentationService } from '../../../../../../platform/dataChannel/common/dataChannel.js';
-import { IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
+import { IHoverService, type IManagedHover } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { chatCitationClass, chatCitationLinkClass, chatExternalLinkClass, chatSourcePreviewClass } from '../chatMarkdownRichContent.js';
 import { InlineAnchorWidget, renderFileAnchor } from './chatInlineAnchorWidget.js';
-import { bindChatLinkPreviewActivation, ChatRichLinkDecorator, createChatLinkPreview } from './chatRichLink.js';
+import { bindChatLinkPreviewActivation, ChatRichLinkDecorator, createChatLinkPreview, createChatLinkPreviewRow } from './chatRichLink.js';
 
 export const chatCitationButtonClass = 'ash-chat-citation-button';
 const paragraphCitationClass = 'ash-chat-paragraph-citation';
@@ -141,7 +141,7 @@ export class ChatMarkdownDecorationsRenderer extends Disposable {
 			for (const marker of markers) marker.classList.add(citationMarkerClass);
 			let citation = this.paragraphBindings.get(scope);
 			if (!citation) {
-				citation = new ParagraphCitation(this.root.ownerDocument, open);
+				citation = new ParagraphCitation(this.root.ownerDocument, open, this.openLink, this.richLinks, this.hoverService);
 				this.paragraphBindings.set(scope, citation);
 			}
 			citation.update([...sources.values()]);
@@ -209,9 +209,10 @@ class ParagraphCitation extends Disposable {
 	readonly element: HTMLElement;
 	private readonly button: HTMLButtonElement;
 	private readonly active = this._register(new MutableDisposable());
+	private readonly hover: IManagedHover;
 	private sources: readonly ChatParagraphSource[] = [];
 
-	constructor(document: Document, open: ChatParagraphSourcesOpener) {
+	constructor(document: Document, open: ChatParagraphSourcesOpener, openLink: (href: string) => void, richLinks: ChatRichLinkDecorator, hoverService: IHoverService) {
 		super();
 		this.element = document.createElement('span');
 		this.element.className = `${chatCitationClass} ${paragraphCitationClass}`;
@@ -219,8 +220,33 @@ class ParagraphCitation extends Disposable {
 		this.button.type = 'button';
 		this.button.className = chatCitationButtonClass;
 		this.button.setAttribute('aria-expanded', 'false');
+		this.button.setAttribute('aria-keyshortcuts', 'F2');
 		this.element.append(this.button);
+		const previewLifetime = this._register(new MutableDisposable<DisposableStore>());
+		this.hover = this._register(hoverService.setupHover({
+			target: this.button,
+			delay: 'reduced',
+			content: () => {
+				const lifetime = previewLifetime.value = new DisposableStore();
+				const rows = this.sources.map(source => createChatLinkPreviewRow(document, source.href, source.title));
+				const preview = createChatLinkPreview(document, rows);
+				richLinks.loadPreviewIcons(preview, lifetime);
+				lifetime.add(bindChatLinkPreviewActivation(preview, this.button, () => this.hover.hide(), openLink));
+				return preview;
+			},
+			dialogLabel: localize('chat.citation.paragraphPreview', 'Links from this paragraph'),
+			anchorAlignment: AnchorAlignment.Left,
+			anchorPosition: AnchorPosition.Below,
+			onDidHide: () => previewLifetime.clear(),
+		}));
+		this._register(addDisposableListener(this.button, 'keydown', event => {
+			if (event.key !== 'F2') return;
+			event.preventDefault();
+			event.stopPropagation();
+			this.hover.show(true);
+		}));
 		this._register(addDisposableListener(this.button, 'click', () => {
+			this.hover.hide();
 			this.active.value = open({ sources: this.sources, anchor: this.button });
 		}));
 		this._register(toDisposable(() => this.element.remove()));
@@ -228,6 +254,7 @@ class ParagraphCitation extends Disposable {
 
 	update(sources: readonly ChatParagraphSource[]): void {
 		if (equals(this.sources, sources)) return;
+		this.hover.hide();
 		this.active.clear();
 		this.sources = sources;
 		const hostname = new URL(sources[0].href).hostname.replace(/^www\./u, '');
@@ -243,7 +270,6 @@ class ParagraphCitation extends Disposable {
 		if (remaining) this.button.append(`+${remaining}`);
 		const visibleLabel = remaining ? `${site} +${remaining}` : site;
 		this.button.setAttribute('aria-label', localize('chat.citation.paragraphSources', '{0}: Show links from this paragraph', visibleLabel));
-		this.button.title = visibleLabel;
 	}
 }
 

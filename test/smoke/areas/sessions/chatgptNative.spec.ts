@@ -1382,7 +1382,20 @@ test.describe('Unified Chat sidebar', () => {
 		const addTab = titlebar.getByRole('button', { name: '添加标签页', exact: true });
 		const sourcesMenuItem = page.getByRole('menuitem', { name: '来源', exact: true });
 		const urls = () => panel.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
+		const tab = titlebar.getByRole('tab', { name: 'First browser tab', exact: true });
+		const preview = page.getByRole('dialog', { name: '本段链接', exact: true });
+		const hoverFirstChip = () => expect(async () => {
+			// Re-enter after the transcript has settled if opening it interrupted the first hover.
+			await page.mouse.move(0, 0);
+			await firstChip.hover();
+			await expect(preview.getByRole('link')).toHaveCount(2, { timeout: 2000 });
+		}).toPass({ timeout: 10000 });
+		await hoverFirstChip();
+		expect(await preview.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual([first.url, guide]);
+		await expect(sourcesTab).toHaveCount(0);
+		await testInfo.attach('paragraph-links-hover-in-ash', { body: await page.screenshot(), contentType: 'image/png' });
 		await firstChip.click();
+		await expect(preview).toBeHidden();
 		await expect(panel).toBeVisible();
 		await expect(sourcesTab).toHaveAttribute('aria-selected', 'true');
 		await expect(sourcesTab.locator('[data-ash-icon-id="library"]')).toBeVisible();
@@ -1398,9 +1411,13 @@ test.describe('Unified Chat sidebar', () => {
 		await expect(panel).toBeHidden();
 		await expect(sourcesTab).toHaveCount(0);
 		await expect(secondChip).toBeFocused();
+		await hoverFirstChip();
+		await preview.getByRole('link', { name: /First source/u }).click();
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await expect(preview).toBeHidden();
+		await expect(sourcesTab).toHaveCount(0);
 		await firstChip.click();
 		await panel.getByRole('link', { name: /First source/u }).click();
-		const tab = titlebar.getByRole('tab', { name: 'First browser tab', exact: true });
 		await expect(tab).toHaveAttribute('aria-selected', 'true');
 		await expect(tab).toBeInViewport({ ratio: 0.9 });
 		await expect(sourcesTab).toHaveAttribute('aria-selected', 'false');

@@ -214,6 +214,10 @@ class ChatParagraphSourcesEditor extends EditorPane {
 	}
 }
 
+export function getChatParagraphSourcesAccessibilityHelp(): string {
+	return localize('sessions.chat.paragraphSources.openHelp', 'Press Enter on the website label at the end of a paragraph to open its links in the Sources tab. Press F2 on the label to focus the link preview. Use Tab to select a link, Enter to open it, and Escape to return to the label. In Chat, Sources is also available from Add Tab. Press Escape in Sources to close its tab and return to the label.');
+}
+
 export function registerChatParagraphSources(): void {
 	registerSingleton(IChatParagraphSources, ChatParagraphSources, InstantiationType.Delayed);
 	registerEditorPane({

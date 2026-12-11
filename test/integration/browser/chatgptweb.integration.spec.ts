@@ -1190,9 +1190,32 @@ test('ChatGPT resolves citations and runs HTML, Canvas and embedded frames local
 	expect(await sources.evaluate(element => element.parentElement === element.closest('p')?.lastElementChild)).toBe(true);
 	await expect(sources).toHaveAttribute('aria-expanded', 'false');
 	expect(await page.locator('body').getAttribute('data-favicon-origins')).toBeNull();
+	const paragraphPreview = page.getByRole('dialog', { name: '本段链接', exact: true });
+	const previewLinks = paragraphPreview.getByRole('link');
 	await sources.hover();
+	await expect(previewLinks).toHaveCount(3);
+	expect(await previewLinks.evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual([
+		'https://docs.python.org/3/library/csv.html', references[1]!.url, 'https://guides.example.test/parser',
+	]);
 	await expect(sourceCard).toBeHidden();
+	await page.mouse.move(0, 0);
+	await expect(paragraphPreview).toBeHidden();
+	await sources.press('F2');
+	await expect(paragraphPreview).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(previewLinks.first()).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(paragraphPreview).toBeHidden();
+	await expect(sources).toBeFocused();
+	await sources.hover();
+	await previewLinks.last().click();
+	await expect(page.locator('body')).toHaveAttribute('data-opened-external', 'https://guides.example.test/parser');
+	await expect(paragraphPreview).toBeHidden();
+	await expect(sourceCard).toBeHidden();
+	await sources.hover();
+	await expect(paragraphPreview).toBeVisible();
 	await sources.press('Enter');
+	await expect(paragraphPreview).toBeHidden();
 	await expect(sourceCard).toBeVisible();
 	await expect(sourceCard.getByRole('tab', { name: '来源', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await expect(sourceCard.getByText('本段 · 3 个链接')).toBeVisible();
