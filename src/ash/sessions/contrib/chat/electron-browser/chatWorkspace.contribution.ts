@@ -31,6 +31,7 @@ import { SessionsViewRegistry } from '../../../common/views.js';
 import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { AshChatModel } from '../browser/ashChatModel.js';
 import { registerChatEntityDetails } from '../browser/chatEntityDetails.js';
+import { registerChatParagraphSources } from '../browser/chatParagraphSources.js';
 import { SessionWorkspaceStatus } from '../browser/sessionWorkspaceStatus.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_NAVIGATION_FOCUS_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_LAST_BACKEND_KEY, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
 import { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource, type ChatListSource } from '../browser/chatListModel.js';
@@ -159,6 +160,7 @@ export function registerChatWorkspace(source: {
 
 	registerAshChatAccessibility();
 	registerChatEntityDetails();
+	registerChatParagraphSources();
 	registerChatWorkspaceNavigation(source.accessibility);
 	CommandsRegistry.register('sessions.open.new', (accessor, origin) => source.createDraft(accessor.get(ICommandService), origin));
 

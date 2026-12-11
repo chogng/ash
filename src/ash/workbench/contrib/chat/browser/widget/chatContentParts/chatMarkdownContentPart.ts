@@ -33,7 +33,7 @@ import { CHAT_RESPONSE_IMAGE_SCHEME, chatMarkdownRichContentExtension } from '..
 import { IncrementalDOMMorpher, markdownFrameThreshold } from './chatIncrementalRendering/chatIncrementalRendering.js';
 import type { FileSearchDirectory } from '../../../../../../platform/search/common/fileSearch.js';
 import { ChatMarkdownFileReferences, isMarkdownFileReference } from './chatMarkdownFileReferences.js';
-import { chatCitationButtonClass, ChatMarkdownDecorationsRenderer } from './chatMarkdownDecorationsRenderer.js';
+import { chatCitationButtonClass, ChatMarkdownDecorationsRenderer, type ChatParagraphSourcesOpener } from './chatMarkdownDecorationsRenderer.js';
 import { canStartListCheckpoint, lexMarkdownTail, markdownTailCheckpoint, type MarkdownTailCheckpoint } from './chatMarkdownTail.js';
 import { CodeBlockPart } from './codeBlockPart.js';
 import type { ICodeBlockActionContext } from './codeBlockPart.js';
@@ -122,6 +122,7 @@ interface ChatMarkdownContentPartOptions extends MarkdownRenderOptions {
 	readonly synchronousInitialRender?: boolean;
 	readonly allowInlineDiffs?: boolean;
 	readonly showContentActions?: boolean;
+	readonly openParagraphSources?: ChatParagraphSourcesOpener;
 }
 
 /** Owns one stable response root, sanitized render lifetime and the response's existing code models. */
@@ -175,7 +176,8 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		this.markdownRenderer = this._register(instantiation.createInstance(ChatContentMarkdownRenderer));
 		this.domNode = h(options.ownerDocument, 'div');
 		this.domNode.className = 'ash-chat-markdown-part ash-markdown';
-		this.decorations = this._register(instantiation.createInstance(ChatMarkdownDecorationsRenderer, this.domNode, (href: string) => this.openMarkdownLink(href, this.codeElement)));
+		this.decorations = this._register(instantiation.createInstance(ChatMarkdownDecorationsRenderer, this.domNode,
+			(href: string) => this.openMarkdownLink(href, this.codeElement), options.openParagraphSources));
 		if (options.fileReferenceDirectory) {
 			this.fileReferences = this._register(instantiation.createInstance(ChatMarkdownFileReferences, this.domNode, options.fileReferenceDirectory, (anchor: HTMLAnchorElement) => {
 				this.decorations.decorateLink(anchor);

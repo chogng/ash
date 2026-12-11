@@ -119,6 +119,7 @@ interface ChatListItemRendererOptions {
 	readonly getTurnChanges?: ChatResponseFileChangesPresentation['getChangesForResponse'];
 	readonly onDidRequestLink?: (target: string) => void;
 	readonly openWebLink?: (resource: URI) => Promise<void>;
+	readonly openParagraphSources?: import('./chatContentParts/chatMarkdownDecorationsRenderer.js').ChatParagraphSourcesOpener;
 	readonly readResponseResource?: (item: IChatListItem, resource: URI, signal: AbortSignal) => Promise<Blob>;
 	readonly inspectResponseEntity?: (item: IChatListItem, entity: ChatMarkdownEntity, anchor: HTMLElement) => Promise<void>;
 	readonly getResponseActions?: (item: IChatListItem) => ChatResponseActions | undefined;
@@ -596,7 +597,15 @@ export class ChatListItemRenderer extends Disposable {
 		actions.prepend(toolbar.element);
 		let citations: ChatResponseCitationsContentPart | undefined;
 		this.updateCitations = beforeLayout => {
-			const sources = this.item.citations;
+			let sources = this.item.citations;
+			if (sources?.length && this.options.openParagraphSources) {
+				// Keep the footer for sources without an inline citation in the reply.
+				const inline = new Set<string>();
+				for (const part of this.item.markdown?.richContent?.parts ?? []) {
+					if (part.kind === 'citations') for (const entry of part.entries) inline.add(entry.url);
+				}
+				if (inline.size) sources = sources.filter(source => source.type !== 'web' || !inline.has(source.url));
+			}
 			if (!citations && sources?.length) {
 				const web = h(actions.ownerDocument, 'span', { className: 'ash-chat-response-sources', properties: { hidden: true } });
 				actions.insertBefore(web, this.messageTime ?? null);
@@ -1124,6 +1133,7 @@ export class ChatListItemRenderer extends Disposable {
 				fillInIncompleteTokens: item.transient,
 				allowInlineDiffs: item.type === 'agentMessage',
 				showContentActions: item.type === 'agentMessage',
+				openParagraphSources: item.type === 'agentMessage' ? this.options.openParagraphSources : undefined,
 				fileReferenceDirectory: !externalLinks && this.options.onDidRequestLink ? item.fileReferenceDirectory : undefined,
 				actionHandler: linkLifetime
 					? (target: string) => {

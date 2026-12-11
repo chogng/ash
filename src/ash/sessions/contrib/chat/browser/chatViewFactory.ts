@@ -22,6 +22,7 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { ChatWelcomeTitle } from './chatWelcomeTitle.js';
 import { ChatPromptStarters, getChatPromptStartersHelp } from './chatPromptStarters.js';
 import { IChatEntityDetails, type ChatEntityDetailsSource } from './chatEntityDetails.js';
+import { IChatParagraphSources } from './chatParagraphSources.js';
 import type { IChatWidgetViewOptions } from '../../../../workbench/contrib/chat/browser/chat.js';
 import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { ReplyChatInputFactory, type ReplyChatDraftPicker } from './replyChatInput.js';
@@ -32,7 +33,7 @@ import { normalizeBrowserViewUrl, BrowserOpenLinksSettingId, BrowserOpenLocalhos
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { openChatBrowserTab } from '../../browserView/browser/chatBrowserView.js';
-import type { URI } from '../../../../base/common/uri.js';
+import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 
@@ -147,6 +148,7 @@ class CompactChatWidgetFactory {
 			const model = instantiation.createInstance(options.model);
 			try {
 				const entityDetails = model.getEntityDetailsSource && instantiation.getOptional(IChatEntityDetails);
+				const paragraphSources = instantiation.getOptional(IChatParagraphSources);
 				const createDraftPicker = options.createDraftPicker;
 				const inputFactory = instantiation.createInstance(ReplyChatInputFactory);
 				const welcome = owner.add(instantiation.createInstance(ChatWelcomeTitle, (reader: IReader) => model.readWelcomeDraft(reader), shown, options.advanceWelcomePhrase !== false));
@@ -199,6 +201,9 @@ class CompactChatWidgetFactory {
 						codeBlockPresentation: 'card',
 						messageActionSurface: 'chat',
 						openWebLink: resource => this.openWebLink(resource),
+						openParagraphSources: paragraphSources && (request => paragraphSources.open(request, href => {
+							void this.openWebLink(URI.parse(href)).catch(error => this.notifications.error(String(error)));
+						})),
 						virtualizeHistoryFrom: scrollOptimization
 							? derived(reader => scrollOptimization.read(reader) ? 100 : undefined)
 							: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),

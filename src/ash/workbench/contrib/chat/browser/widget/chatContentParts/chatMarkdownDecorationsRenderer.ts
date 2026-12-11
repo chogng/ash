@@ -1,6 +1,10 @@
 import { addDisposableListener } from '../../../../../../base/browser/dom.js';
+import { appendLabelIcon } from '../../../../../../base/browser/ui/iconlabel/iconLabels.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../../../base/common/lxicons.js';
+import { equals } from '../../../../../../base/common/objects.js';
+import { localize } from '../../../../../../nls.js';
 import { ILinkPresentationService } from '../../../../../../platform/dataChannel/common/dataChannel.js';
 import { IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -9,15 +13,31 @@ import { InlineAnchorWidget, renderFileAnchor } from './chatInlineAnchorWidget.j
 import { bindChatLinkPreviewActivation, ChatRichLinkDecorator, createChatLinkPreview } from './chatRichLink.js';
 
 export const chatCitationButtonClass = 'ash-chat-citation-button';
+const paragraphCitationClass = 'ash-chat-paragraph-citation';
+const citationMarkerClass = 'ash-chat-citation-marker';
+const sourceScopeSelector = 'p, li, td, th, h1, h2, h3, h4, h5, h6';
+
+export interface ChatParagraphSource {
+	readonly href: string;
+	readonly title: string;
+	readonly preview?: string;
+}
+
+export type ChatParagraphSourcesOpener = (request: {
+	readonly sources: readonly ChatParagraphSource[];
+	readonly anchor: HTMLButtonElement;
+}) => IDisposable;
 
 /** Tracks the decorations attached to one response's sanitized Markdown. */
 export class ChatMarkdownDecorationsRenderer extends Disposable {
 	private readonly bindings = this._register(new DisposableMap<HTMLElement>());
+	private readonly paragraphBindings = this._register(new DisposableMap<Element, ParagraphCitation>());
 	private readonly richLinks: ChatRichLinkDecorator;
 
 	constructor(
 		private readonly root: HTMLElement,
 		private readonly openLink: (href: string) => void,
+		private readonly openParagraphSources: ChatParagraphSourcesOpener | undefined,
 		@ILinkPresentationService private readonly links: ILinkPresentationService,
 		@IHoverService private readonly hoverService: IHoverService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -38,6 +58,7 @@ export class ChatMarkdownDecorationsRenderer extends Disposable {
 			if (!this.root.contains(anchor)) this.bindings.deleteAndDispose(anchor);
 		}
 		this.bind(this.root.querySelectorAll<HTMLElement>(this.selector));
+		this.reconcileParagraphSources();
 	}
 
 	applyPatch(removed: readonly ChildNode[], added: readonly ChildNode[]): void {
@@ -45,6 +66,7 @@ export class ChatMarkdownDecorationsRenderer extends Disposable {
 			for (const element of matchingElements(removed, `a, .${chatCitationClass}`)) this.bindings.deleteAndDispose(element);
 		}
 		this.bind(matchingElements(added, this.selector));
+		this.reconcileParagraphSources();
 	}
 
 	decorateLink(anchor: HTMLAnchorElement): void {
@@ -58,7 +80,9 @@ export class ChatMarkdownDecorationsRenderer extends Disposable {
 	/** Bind citations in a rendered copy, with a lifetime independent of the transcript. */
 	bindCitations(root: HTMLElement): IDisposable {
 		const bindings = new DisposableStore();
+		for (const chip of root.querySelectorAll(`.${paragraphCitationClass}`)) chip.remove();
 		for (const citation of root.querySelectorAll<HTMLElement>(`.${chatCitationClass}`)) {
+			citation.classList.remove(citationMarkerClass);
 			const binding = this.bindCitation(citation);
 			if (binding) bindings.add(binding);
 		}
@@ -75,10 +99,60 @@ export class ChatMarkdownDecorationsRenderer extends Disposable {
 		for (const element of elements) {
 			if (this.bindings.has(element)) continue;
 			if (element.classList.contains(chatCitationClass)) {
+				if (this.openParagraphSources) continue;
 				const binding = this.bindCitation(element);
 				if (binding) this.bindings.set(element, binding);
 			} else if (element.tagName === 'A' && !element.closest(`.${chatCitationClass}`)) {
 				this.decorateLink(element as HTMLAnchorElement);
+			}
+		}
+	}
+
+	private reconcileParagraphSources(): void {
+		const open = this.openParagraphSources;
+		if (!open) return;
+		const groups = new Map<Element, HTMLElement[]>();
+		for (const citation of this.root.querySelectorAll<HTMLElement>(`.${chatCitationClass}:not(.${paragraphCitationClass})`)) {
+			const scope = citation.closest(sourceScopeSelector) ?? citation;
+			const group = groups.get(scope) ?? [];
+			group.push(citation);
+			groups.set(scope, group);
+		}
+		for (const scope of this.paragraphBindings.keys()) {
+			if (!groups.has(scope)) this.paragraphBindings.deleteAndDispose(scope);
+		}
+		for (const [scope, markers] of groups) {
+			const sources = new Map<string, ChatParagraphSource>();
+			for (const marker of markers) {
+				for (const link of marker.querySelectorAll<HTMLAnchorElement>(`a.${chatCitationLinkClass}[href]`)) {
+					addParagraphSource(sources, link);
+				}
+			}
+			if (!sources.size) {
+				this.paragraphBindings.deleteAndDispose(scope);
+				for (const marker of markers) marker.classList.remove(citationMarkerClass);
+				continue;
+			}
+			for (const link of scope.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+				if (link.closest(sourceScopeSelector) === scope && !link.closest(`.${chatCitationClass}`)) {
+					addParagraphSource(sources, link);
+				}
+			}
+			for (const marker of markers) marker.classList.add(citationMarkerClass);
+			let citation = this.paragraphBindings.get(scope);
+			if (!citation) {
+				citation = new ParagraphCitation(this.root.ownerDocument, open);
+				this.paragraphBindings.set(scope, citation);
+			}
+			citation.update([...sources.values()]);
+			if (scope === markers[0]) {
+				if (scope.nextSibling !== citation.element) scope.after(citation.element);
+			} else {
+				// A tight list item can end in a child list with its own citations.
+				const childList = scope.querySelector(':scope > :is(ol, ul)');
+				if (childList ? childList.previousSibling !== citation.element : scope.lastChild !== citation.element) {
+					scope.insertBefore(citation.element, childList);
+				}
 			}
 		}
 	}
@@ -129,6 +203,55 @@ export class ChatMarkdownDecorationsRenderer extends Disposable {
 		binding.dispose();
 		return undefined;
 	}
+}
+
+class ParagraphCitation extends Disposable {
+	readonly element: HTMLElement;
+	private readonly button: HTMLButtonElement;
+	private readonly active = this._register(new MutableDisposable());
+	private sources: readonly ChatParagraphSource[] = [];
+
+	constructor(document: Document, open: ChatParagraphSourcesOpener) {
+		super();
+		this.element = document.createElement('span');
+		this.element.className = `${chatCitationClass} ${paragraphCitationClass}`;
+		this.button = document.createElement('button');
+		this.button.type = 'button';
+		this.button.className = chatCitationButtonClass;
+		this.button.setAttribute('aria-expanded', 'false');
+		this.element.append(this.button);
+		this._register(addDisposableListener(this.button, 'click', () => {
+			this.active.value = open({ sources: this.sources, anchor: this.button });
+		}));
+		this._register(toDisposable(() => this.element.remove()));
+	}
+
+	update(sources: readonly ChatParagraphSource[]): void {
+		if (equals(this.sources, sources)) return;
+		this.active.clear();
+		this.sources = sources;
+		const hostname = new URL(sources[0].href).hostname.replace(/^www\./u, '');
+		const github = hostname === 'github.com';
+		const site = github ? 'GitHub' : hostname;
+		const remaining = sources.length - 1;
+		this.button.replaceChildren();
+		appendLabelIcon(this.button, github ? Lxicon.github : Lxicon.browserExplore);
+		const label = this.button.ownerDocument.createElement('span');
+		label.className = 'ash-chat-citation-site';
+		label.textContent = site;
+		this.button.append(label);
+		if (remaining) this.button.append(`+${remaining}`);
+		const visibleLabel = remaining ? `${site} +${remaining}` : site;
+		this.button.setAttribute('aria-label', localize('chat.citation.paragraphSources', '{0}: Show links from this paragraph', visibleLabel));
+		this.button.title = visibleLabel;
+	}
+}
+
+function addParagraphSource(sources: Map<string, ChatParagraphSource>, link: HTMLAnchorElement): void {
+	const url = URL.parse(link.getAttribute('href') ?? '');
+	if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || sources.has(url.href)) return;
+	const title = (link.querySelector('.ash-chat-citation-title')?.textContent ?? link.textContent)?.trim();
+	sources.set(url.href, { href: url.href, title: title || url.hostname, preview: link.getAttribute('title') ?? undefined });
 }
 
 function* matchingElements(nodes: readonly ChildNode[], selector: string): IterableIterator<HTMLElement> {

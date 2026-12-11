@@ -1156,6 +1156,7 @@ test('ChatGPT resolves citations and runs HTML, Canvas and embedded frames local
 		{ ref_id: { turn_index: 0, ref_type: 'search', ref_index: 2 }, title: repositoryTitle, url: 'https://github.com/team/project', snippet: 'Source repository.' },
 	];
 	const citation = '\uE200genui\uE202{"citation":{"refs":["turn0search1","turn0search2"]}}\uE201';
+	const secondCitation = '\uE200cite\uE202turn0search2\uE201';
 	const html = '<button onclick="document.querySelector(\'output\').textContent=\'1\'">Increment</button><output>0</output><canvas id="plot" width="16" height="16"></canvas><script>document.querySelector(\'canvas\').getContext(\'2d\').fillRect(0,0,16,16);try{top.document.body.dataset.escaped="true"}catch{document.body.dataset.isolated="true"}</script>';
 	const srcdoc = html.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 	await page.route('https://frame.example.invalid/**', route => route.fulfill({ contentType: 'text/html', body: html }));
@@ -1166,7 +1167,7 @@ test('ChatGPT resolves citations and runs HTML, Canvas and embedded frames local
 					parent: null, message: {
 						id: 'reply', author: { role: 'assistant' }, content: {
 							content_type: 'text', parts: [
-								`Source ${citation} urlPython docsturn0search1\n\n<Link url="https://docs.python.org/3/" title="Python website"/>\n\n<iframe title="Inline preview" srcdoc="${srcdoc}"/>\n\n<iframe title="External preview" src="https://frame.example.invalid/demo"/>\n\n<Chart title="Dataset chart" data={${JSON.stringify({ labels: ['May', 'June'], datasets: [{ label: 'Amount', data: [42, 64] }] })}}/>\n\n**完整可筛选表格：**[实验结果.csv](sandbox:/mnt/data/report.csv) · [在线查看](https://example.com/report?view=compact&utm_source=chatgpt.com#table)`
+								`Source ${citation} urlPython docsturn0search1 and [Parser guide](https://guides.example.test/parser).\n\nA second paragraph. ${secondCitation}\n\n<Link url="https://docs.python.org/3/" title="Python website"/>\n\n<iframe title="Inline preview" srcdoc="${srcdoc}"/>\n\n<iframe title="External preview" src="https://frame.example.invalid/demo"/>\n\n<Chart title="Dataset chart" data={${JSON.stringify({ labels: ['May', 'June'], datasets: [{ label: 'Amount', data: [42, 64] }] })}}/>\n\n**完整可筛选表格：**[实验结果.csv](sandbox:/mnt/data/report.csv) · [在线查看](https://example.com/report?view=compact&utm_source=chatgpt.com#table)`
 							]
 						}, metadata: { search_result_groups: [{ entries: references }] },
 					}
@@ -1178,43 +1179,51 @@ test('ChatGPT resolves citations and runs HTML, Canvas and embedded frames local
 	await page.goto('/chatgptNavigation.html?locale=zh-CN&websiteFavicons');
 	await page.getByRole('button', { name: 'Synthetic conversation', exact: true }).click();
 	const footerSources = page.locator('.ash-chat-message-actions').getByRole('button', { name: '来源（2）', exact: true });
-	await expect(footerSources).toBeVisible();
-	const sources = page.locator('.ash-chat-markdown-part').getByRole('button', { name: '2 个来源', exact: true });
+	await expect(footerSources).toHaveCount(0);
+	const sources = page.locator('.ash-chat-markdown-part').getByRole('button', { name: 'docs.python.org +2：查看本段链接', exact: true });
+	const secondSources = page.locator('.ash-chat-markdown-part').getByRole('button', { name: 'GitHub：查看本段链接', exact: true });
 	await expect(page.locator('.ash-chat-markdown-media')).toHaveCount(0);
-	const sourceCard = page.getByRole('dialog', { name: '2 个来源', exact: true });
+	const sourceCard = page.locator('#details');
 	const sourceLinks = sourceCard.getByRole('link');
 	const adjacentLink = page.getByRole('link', { name: 'Python docs', exact: true });
-	const linkOffset = () => adjacentLink.evaluate(element => element.getBoundingClientRect().top - element.closest('.ash-chat-markdown-part')!.getBoundingClientRect().top);
-	const restingY = await linkOffset();
+	await expect(sources).toBeVisible();
+	expect(await sources.evaluate(element => element.parentElement === element.closest('p')?.lastElementChild)).toBe(true);
 	await expect(sources).toHaveAttribute('aria-expanded', 'false');
 	expect(await page.locator('body').getAttribute('data-favicon-origins')).toBeNull();
 	await sources.hover();
+	await expect(sourceCard).toBeHidden();
+	await sources.press('Enter');
 	await expect(sourceCard).toBeVisible();
+	await expect(sourceCard.getByRole('tab', { name: '来源', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(sourceCard.getByText('本段 · 3 个链接')).toBeVisible();
+	await expect(sourceLinks).toHaveCount(3);
+	await expect(sourceLinks.first()).toBeFocused();
 	await expect(sourceLinks.first().locator('.ash-chat-link-favicon')).toBeVisible();
-	await expect(sourceLinks.last().locator('[data-ash-icon-id="github"]')).toBeVisible();
-	await expect(page.locator('body')).toHaveAttribute('data-favicon-origins', 'https://docs.python.org https://github.com');
+	await expect(sourceLinks.nth(1).locator('[data-ash-icon-id="github"]')).toBeVisible();
 	await expect(sources).toHaveAttribute('aria-expanded', 'true');
 	await expect(sourceLinks.first()).toHaveAccessibleName('docs.python.org CSV documentation');
 	await expect(sourceLinks.first()).toHaveAttribute('href', 'https://docs.python.org/3/library/csv.html');
-	await expect(sourceLinks.last()).toHaveAccessibleName('github.com team/project');
-	await expect(sourceLinks.last()).toHaveAttribute('href', references[1]!.url);
-	await expect(sourceLinks.last()).toHaveCSS('text-decoration-line', 'none');
-	expect(await linkOffset()).toBe(restingY);
-	await page.mouse.move(1, 1);
-	await expect(sourceCard).toBeHidden();
-	await sources.press('Enter');
-	await expect(sourceCard).toBeFocused();
-	await page.keyboard.press('Tab');
-	await expect(sourceLinks.first()).toBeFocused();
+	await expect(sourceLinks.nth(1)).toHaveAccessibleName('github.com team/project');
+	await expect(sourceLinks.last()).toHaveAttribute('href', 'https://guides.example.test/parser');
+	await expect(sourceLinks.nth(1)).toHaveCSS('text-decoration-line', 'none');
+	const [transcript, panel] = await Promise.all([page.locator('#editor').boundingBox(), sourceCard.boundingBox()]);
+	expect(panel!.x).toBeGreaterThanOrEqual(transcript!.x + transcript!.width - 1);
+	await secondSources.press('Enter');
+	await expect(sources).toHaveAttribute('aria-expanded', 'false');
+	await expect(secondSources).toHaveAttribute('aria-expanded', 'true');
+	await expect(sourceLinks).toHaveCount(1);
+	await expect(sourceLinks.first()).toHaveAttribute('href', references[1]!.url);
+	await expect(sourceCard.getByText('本段 · 1 个链接')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(sourceCard).toBeHidden();
-	await expect(sources).toBeFocused();
-	await sources.press('Space');
+	await expect(secondSources).toBeFocused();
+	await secondSources.click();
 	await sourceLinks.last().hover();
 	await expect(page.getByRole('tooltip')).toContainText(repositoryTitle);
 	await expect(page.getByRole('tooltip')).toContainText('Source repository.');
 	await sourceLinks.last().click();
 	await expect(page.locator('body')).toHaveAttribute('data-opened-external', references[1]!.url);
+	await sourceLinks.last().press('Escape');
 	await expect(sourceCard).toBeHidden();
 	await expect(adjacentLink).toHaveAttribute('href', 'https://docs.python.org/3/library/csv.html');
 	await page.getByRole('link', { name: 'Python website', exact: true }).hover();

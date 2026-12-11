@@ -98,6 +98,7 @@
 	align-self: stretch;
 	overflow: auto hidden;
 	scrollbar-width: none;
+	container-type: inline-size;
 }
 
 .ash-workbench[data-runtime="electron"] .ash-sessions-titlebar-editor-region {

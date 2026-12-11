@@ -1,0 +1,19 @@
+.ash-chat-paragraph-sources {
+	box-sizing: border-box;
+	overflow: auto;
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+}
+
+.ash-chat-paragraph-sources-count {
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label2);
+}
+
+.ash-chat-paragraph-sources .ash-chat-link-preview {
+	inline-size: 100%;
+}
+
+.ash-chat-paragraph-sources .ash-chat-citation-title {
+	grid-row: 1;
+}

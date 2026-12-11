@@ -17,7 +17,7 @@ import { ProjectsEditor } from '../../../src/ash/sessions/contrib/projects/brows
 import { Menus } from '../../../src/ash/sessions/browser/menus.js';
 import { ISessionFolderAuthorizationService } from '../../../src/ash/sessions/services/workspace/common/sessionFolderAuthorizationService.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../src/ash/platform/actions/browser/toolbar.js';
-import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
+import { EditorPart, IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
 import { IHistoryService } from '../../../src/ash/workbench/services/history/common/history.js';
 import { documentConversationStorageKeys } from '../../../src/ash/sessions/contrib/chat/browser/documentConversation.js';
 import { IPdfWorkingCopyService, PdfWorkingCopyService } from '../../../src/ash/sessions/contrib/pdf/browser/pdfWorkingCopyService.js';
@@ -58,6 +58,7 @@ import { artifactSourceKey, type ArtifactResource } from '../../../src/ash/platf
 import { IArtifactCatalogService } from '../../../src/ash/workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { ChatGPTList } from '../../../src/ash/sessions/contrib/chatgptweb/electron-browser/chatGPTList.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../src/ash/sessions/common/chatWorkspace.js';
+import { AgentWindowModeContext, ChatConversationPageContext, SessionBrowserTabsAvailableContext } from '../../../src/ash/sessions/common/contextkeys.js';
 import { registerChatWorkspaceNavigation } from '../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js';
 import { PaneComposite } from '../../../src/ash/workbench/browser/panecomposite.js';
 import { IChatListCatalog, IChatWorkspaceListModel, NativeChatCatalogSource, type ChatListSource } from '../../../src/ash/sessions/contrib/chat/browser/chatListModel.js';
@@ -67,6 +68,7 @@ import { IAgentSessionActionsService } from '../../../src/ash/workbench/contrib/
 import { ISessionsListModelService, SessionsListModelService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsListModelService.js';
 import type { ChatView } from '../../../src/ash/workbench/contrib/sessions/browser/chat/chatView.js';
 import { ChatViewFactory } from '../../../src/ash/sessions/contrib/chat/browser/chatViewFactory.js';
+import { IChatParagraphSources, registerChatParagraphSources } from '../../../src/ash/sessions/contrib/chat/browser/chatParagraphSources.js';
 import { ISessionsConversationService } from '../../../src/ash/sessions/services/sessions/common/sessionsConversation.js';
 import { IAgentWindowService } from '../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js';
 import { chatGPTViewSource, chatGPTScrollOptimization } from '../../../src/ash/sessions/contrib/chatgptweb/electron-browser/chatGPTWeb.js';
@@ -89,7 +91,7 @@ import { testAppServerApi } from '../../../src/ash/workbench/test/common/workben
 import { IMessageHistoryService } from '../../../src/ash/platform/messageHistory/common/messageHistory.js';
 import '../../../src/ash/workbench/contrib/chat/browser/chat.shared.contribution.js';
 import { IChatGPTTransport } from '../../../src/ash/sessions/contrib/chatgptweb/common/chatGPTTransport.js';
-import { registerTestComponentServices } from '../../../src/ash/workbench/test/common/testEditorServices.js';
+import { createTestEditorServices, registerTestComponentServices } from '../../../src/ash/workbench/test/common/testEditorServices.js';
 import { IExtensionHostApi } from '../../../src/ash/platform/extensions/common/extensionHostApi.js';
 import { createDisconnectedExtensionHostApi } from '../../../src/ash/platform/extensions/browser/extensionHostApi.js';
 import { normalizeExtensionHostSnapshot } from '../../../src/ash/platform/extensions/browser/extensionHostProtocol.js';
@@ -123,7 +125,6 @@ import type { SessionsSelection } from '../../../src/ash/workbench/services/sess
 import { ISessionSectionOrderService } from '../../../src/ash/workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { IGitHubService } from '../../../src/ash/workbench/contrib/sessions/browser/github/githubService.js';
 import { BlockedSessions, IBlockedSessionsIndicatorService } from '../../../src/ash/workbench/contrib/sessions/browser/blockedSessions.js';
-import { AgentWindowModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
 import { ISessionGroupsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
@@ -178,7 +179,7 @@ document.body.classList.add('ash-workbench');
 const sessionsRoot = document.createElement('div');
 sessionsRoot.className = 'ash-sessions-window';
 sessionsRoot.style.flexDirection = 'row';
-sessionsRoot.append(document.getElementById('navigation')!, document.getElementById('editor')!);
+sessionsRoot.append(document.getElementById('navigation')!, document.getElementById('editor')!, document.getElementById('details')!);
 document.body.append(sessionsRoot);
 const resources = new DisposableStore();
 const authenticationChanged = resources.add(new Emitter<void>());
@@ -213,16 +214,18 @@ configurationRegistry.registerConfiguration({ key: 'markdown.math.enabled', defa
 configurationRegistry.registerConfiguration({ key: 'markdown.math.macros', defaultValue: {}, parse: value => value });
 const configuration = resources.add(new InMemoryConfigurationService());
 const notifications = resources.add(new TestNotificationService());
+registerChatParagraphSources();
 if (dictation) await configuration.updateValue('dictation.backend', 'cloud');
 const savedMaterials = new Map<string, { resource: URI; text: string; }>();
 let pausedMaterialRead: { name: string; started: boolean; release: DeferredPromise<void> } | undefined;
 resources.add(toDisposable(() => void pausedMaterialRead?.release.complete()));
 let openedMaterial: string | undefined;
+let sourceEditors: EditorPart;
 const services = resources.add(new InstantiationService(new ServiceCollection(
 	...getSingletonServiceDescriptors().filter(([id]) =>
 		id === IChatWidgetService || id === IActionViewItemService || id === IChatSlashCommandService
 		|| id === IChatPasteTargetService || id === IChatResponseResourceFileSystemProvider
-		|| id === IProjectsViewService || id === IChatWorkspaceListModel),
+		|| id === IProjectsViewService || id === IChatWorkspaceListModel || id === IChatParagraphSources),
 	[IAgentVoiceService, undefined],
 	[IMessageHistoryService, undefined],
 	[IVoiceModeOnboardingService, { showIfNeeded() { }, registerHost: () => toDisposable(() => { }) } as unknown as IVoiceModeOnboardingService],
@@ -235,11 +238,16 @@ const services = resources.add(new InstantiationService(new ServiceCollection(
 	[IAgentWindowService, {
 		openEntry: openProjectsEntry,
 		activeSidebarFile: constObservable(undefined),
+		get conversationEditors() { return sourceEditors.activeGroup.inputs; },
+		async openConversationBrowser(open) {
+			await open({ groupId: sourceEditors.activeGroup.id });
+			sourceEditors.activeGroup.focus();
+		},
 		async openSidebarFile(input, { signal }) {
 			signal.throwIfAborted();
 			await services.get(IEditorService).openEditor(input);
 		},
-	} satisfies Pick<IAgentWindowService, 'openEntry' | 'openSidebarFile' | 'activeSidebarFile'>],
+	} satisfies Pick<IAgentWindowService, 'openEntry' | 'openSidebarFile' | 'activeSidebarFile' | 'conversationEditors' | 'openConversationBrowser'>],
 	[IImageEditorService, {} as IImageEditorService],
 	[IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService()],
 	[IAppServerApi, testAppServerApi({})],
@@ -276,8 +284,13 @@ const services = resources.add(new InstantiationService(new ServiceCollection(
 	[IContextKeyService, resources.add(new ContextKeyService())],
 	[ISessionsConversationService, { focus: () => widget.focus() } as ISessionsConversationService],
 	[IEditorService, {
-		openEditor: async ({ resource }: { resource: URI }) => {
-			openedMaterial = (await services.get(IFileService).readFile(resource)).content;
+		openEditor: async (input: import('../../../src/ash/workbench/common/editor.js').IResourceEditorInput) => {
+			if (input.resource.scheme === 'ash-chat-sources') {
+				details.hidden = false;
+				layoutSources();
+				return sourceEditors.openEditor(input, { pinned: true });
+			}
+			openedMaterial = (await services.get(IFileService).readFile(input.resource)).content;
 		},
 	} as unknown as IEditorService],
 	[IAgentThreadService, {} as IAgentThreadService],
@@ -597,13 +610,16 @@ document.body.prepend(titlebarContent);
 resources.add(services.createInstance(MenuWorkbenchToolBar, titlebarContent, Menus.TitleBarPageContent, {
 	toolbarOptions: { primaryGroup: () => true },
 } satisfies IMenuWorkbenchToolBarOptions));
-const chatViews = services.createInstance(ChatViewFactory);
-resources.add(chatViews.registerSource('chatgpt', chatGPTViewSource));
-widget = resources.add(chatViews.createChatView('chatgpt', document.getElementById('editor')!));
-if (parameters.has('screenReader')) { services.get(IAccessibilityService).setAccessibilitySupport(AccessibilitySupport.Enabled); }
-widget.setVisible(true);
 const host = document.getElementById('navigation')!;
 const title = document.getElementById('navigation-title')!;
+const details = document.getElementById('details')!;
+const sourceEditorServices = resources.add(createTestEditorServices(configuration, services));
+sourceEditors = resources.add(sourceEditorServices.createInstance(EditorPart, details, { configurationService: configuration }));
+const layoutSources = () => sourceEditors.layout({ height: details.clientHeight, width: details.clientWidth });
+resources.add(sourceEditors.onDidChangeEditors(() => { details.hidden = sourceEditors.activeGroup.inputs.length === 0; }));
+const contexts = services.get(IContextKeyService);
+ChatConversationPageContext.bindTo(contexts).set(true);
+SessionBrowserTabsAvailableContext.bindTo(contexts).set(true);
 resources.add(registerChatWorkspaceNavigation(chatGPTViewSource.accessibility));
 let activePane: ProjectsEditor | undefined;
 services.registerInstance(IEditorPart, { get activePane() { return activePane; }, activeGroup: { get activePane() { return activePane; } }, groups: [], onDidChangeEditors: Event.None } as unknown as IEditorPart);
@@ -664,6 +680,11 @@ services.registerInstance(IPaneCompositePartService, {
 const views = resources.add(services.createInstance(ViewsService));
 services.registerInstance(IViewsService, views);
 Object.assign(services.get(ILayoutService), { showPart: () => { host.hidden = false; } });
+const chatViews = services.createInstance(ChatViewFactory);
+resources.add(chatViews.registerSource('chatgpt', chatGPTViewSource));
+widget = resources.add(chatViews.createChatView('chatgpt', document.getElementById('editor')!));
+if (parameters.has('screenReader')) { services.get(IAccessibilityService).setAccessibilitySupport(AccessibilitySupport.Enabled); }
+widget.setVisible(true);
 
 function showProjectsEditor(): void {
 	if (!activePane) {
@@ -680,9 +701,10 @@ async function openProjectsEntry(entry: Parameters<IAgentWindowService['openEntr
 const showProjectsSidebar = showProjectsPreview || parameters.has('projects') && !parameters.has('chatSidebar');
 await views.openViewContainer(showProjectsSidebar ? projectsViewContainerId : CHAT_WORKSPACE_NAVIGATION_ID);
 if (parameters.has('projects')) showProjectsEditor();
-const resize = new ResizeObserver(layoutSidebar);
+const resize = new ResizeObserver(() => { layoutSidebar(); if (!details.hidden) layoutSources(); });
 resize.observe(host);
 resize.observe(title);
+resize.observe(details);
 resources.add(toDisposable(() => resize.disconnect()));
 if (!mixedProjectArchive) chat.initialize();
 if (parameters.has('focus')) { widget.focus(); }

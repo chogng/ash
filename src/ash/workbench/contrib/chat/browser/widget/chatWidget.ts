@@ -379,6 +379,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 				void openChatMarkdownLink(target, openerService, editorService, configuration, getWindowId(this.element.ownerDocument.defaultView!), this.viewOptions?.openWebLink).catch(error => console.error('Could not open Markdown link', error));
 			},
 			openWebLink: this.viewOptions?.openWebLink,
+			openParagraphSources: this.viewOptions?.openParagraphSources,
 			get memoryNamespace() { return model.memoryNamespace; },
 			onDidRequestMemoryReference: (reference: string) => { void commandService.executeCommand('ash.memories.openReference', reference).catch(error => console.error('Could not open memory reference', error)); },
 			onDidRequestErrorAction: (action: ChatTurnErrorAction) => this.handleTurnErrorAction(action),

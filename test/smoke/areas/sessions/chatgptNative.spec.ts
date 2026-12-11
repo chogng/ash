@@ -1363,7 +1363,77 @@ test.describe('Unified Chat sidebar', () => {
 		await expect.poll(scrollTop).toBeGreaterThan(beforeWheel);
 	});
 
-	test('renders file links and keeps Sources beside the reply actions', { tag: ['@electron-app-server'] }, async ({ application, workbench }, testInfo) => {
+	test('keeps paragraph Sources and browser tabs together only in Chat', { tag: ['@electron-app-server'] }, async ({ application, workbench }, testInfo) => {
+		const first = { ref_id: 'turn2search1', url: 'https://example.com/browser-one', title: 'First source', snippet: '' };
+		const second = { ref_id: 'turn2search2', url: 'https://github.com/fixture/second', title: 'Second source', snippet: '' };
+		const guide = 'https://guides.example.test/guide';
+		await installService(application as ElectronApplication, false, {
+			suffix: `\n\n第一段。 [说明](${guide}) [原文](${first.url}) cite${first.ref_id}\n\n第二段。 cite${second.ref_id}`,
+			sources: [first, second],
+		});
+		const page = await workbench.openAgentsWindow('electron');
+		await page.locator('[data-item="chatgpt:history-one"] .ash-sessions-list-item').click();
+		const chat = page.getByRole('region', { name: 'ChatGPT', exact: true });
+		const firstChip = chat.getByRole('button', { name: 'example.com +1：查看本段链接', exact: true });
+		const secondChip = chat.getByRole('button', { name: 'GitHub：查看本段链接', exact: true });
+		const panel = page.locator('.ash-chat-paragraph-sources');
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const sourcesTab = titlebar.getByRole('tab', { name: '来源', exact: true });
+		const addTab = titlebar.getByRole('button', { name: '添加标签页', exact: true });
+		const sourcesMenuItem = page.getByRole('menuitem', { name: '来源', exact: true });
+		const urls = () => panel.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
+		await firstChip.click();
+		await expect(panel).toBeVisible();
+		await expect(sourcesTab).toHaveAttribute('aria-selected', 'true');
+		await expect(sourcesTab.locator('[data-ash-icon-id="library"]')).toBeVisible();
+		await expect.poll(urls).toEqual([first.url, guide]);
+		await expect(chat.locator('.ash-chat-response-sources')).toBeHidden();
+		const [chatBounds, panelBounds] = await Promise.all([chat.boundingBox(), panel.boundingBox()]);
+		expect(panelBounds!.x).toBeGreaterThanOrEqual(chatBounds!.x + chatBounds!.width - 1);
+		await testInfo.attach('paragraph-sources-in-ash', { body: await page.screenshot(), contentType: 'image/png' });
+		await secondChip.press('Enter');
+		await expect.poll(urls).toEqual([second.url]);
+		await expect(panel.getByRole('link')).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(panel).toBeHidden();
+		await expect(sourcesTab).toHaveCount(0);
+		await expect(secondChip).toBeFocused();
+		await firstChip.click();
+		await panel.getByRole('link', { name: /First source/u }).click();
+		const tab = titlebar.getByRole('tab', { name: 'First browser tab', exact: true });
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await expect(tab).toBeInViewport({ ratio: 0.9 });
+		await expect(sourcesTab).toHaveAttribute('aria-selected', 'false');
+		await expect(sourcesTab).toBeInViewport({ ratio: 0.9 });
+		await expect(page.locator('[data-part="auxiliarybar"] .ash-chat-paragraph-sources')).toHaveCount(0);
+		const [tabBounds, addBounds] = await Promise.all([tab.boundingBox(), addTab.boundingBox()]);
+		expect(tabBounds!.width).toBeGreaterThan(0);
+		expect(tabBounds!.x + tabBounds!.width).toBeLessThanOrEqual(addBounds!.x);
+		await addTab.press('Enter');
+		await sourcesMenuItem.press('Enter');
+		await expect(sourcesTab).toHaveCount(1);
+		await expect(sourcesTab).toHaveAttribute('aria-selected', 'true');
+		await expect.poll(urls).toEqual([first.url, guide]);
+		await testInfo.attach('sources-tab-in-ash', { body: await page.screenshot(), contentType: 'image/png' });
+		const agents = new Workbench(page);
+		await agents.switchAgentWindowMode('code');
+		await expect(page.getByRole('tab', { name: '来源', exact: true })).toHaveCount(0);
+		await new QuickAccess(page).runCommand('ash.sessions.toggleBrowser');
+		await addTab.press('Enter');
+		await expect(page.getByRole('menuitem', { name: '浏览器', exact: true })).toBeVisible();
+		await expect(sourcesMenuItem).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await agents.switchAgentWindowMode('chat');
+		await expect(sourcesTab).toBeVisible();
+		await panel.getByRole('link').first().press('Escape');
+		await expect(sourcesTab).toHaveCount(0);
+		await addTab.press('Enter');
+		await sourcesMenuItem.press('Enter');
+		await expect(sourcesTab).toHaveAttribute('aria-selected', 'true');
+		await expect(panel.getByText('选择对话中的段末来源标签，即可查看本段链接。')).toBeVisible();
+	});
+
+	test('renders file links and shows the webpage links from their paragraph', { tag: ['@electron-app-server'] }, async ({ application, workbench }, testInfo) => {
 		const electron = application as ElectronApplication;
 		const workbook = { name: '二维磁性材料_合成气氛与温度.xlsx', bytes: [0x50, 0x4b, 0x03, 0x04, 0x00, 0xff] };
 		const source = { ref_id: 'turn2search1', url: 'https://example.com/workbook?view=full&utm_source=chatgpt.com#data', title: 'Workbook source', snippet: '' };
@@ -1377,6 +1447,8 @@ test.describe('Unified Chat sidebar', () => {
 			sources: [source],
 			timestamp: 1_793_003_940,
 		});
+		const settings = await readUserSettings(workbench.page);
+		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'workbench.browser.openLinks': 'system' }), settings.revision);
 		const page = await workbench.openAgentsWindow('electron');
 		await page.locator('[data-item="chatgpt:history-one"] .ash-sessions-list-item').click();
 		const fileLink = page.getByRole('link', { name: '实验结果.xlsx', exact: true });
@@ -1446,27 +1518,21 @@ test.describe('Unified Chat sidebar', () => {
 		expect((await attachment.boundingBox())!.height).toBe(attachmentHeight);
 
 		const actions = page.locator('.ash-chat-item-agentMessage > .ash-chat-message-actions');
-		const sources = actions.getByRole('button', { name: '来源（1）', exact: true });
-		const toolbar = actions.getByRole('toolbar');
-		const time = actions.locator('time');
-		await expect(sources).toBeVisible();
-		await expect(time).toBeVisible();
-		const [sourceBounds, toolbarBounds, timeBounds] = await Promise.all([sources.boundingBox(), toolbar.boundingBox(), time.boundingBox()]);
-		expect(sourceBounds!.x).toBeGreaterThanOrEqual(toolbarBounds!.x + toolbarBounds!.width);
-		expect(timeBounds!.x).toBeGreaterThanOrEqual(sourceBounds!.x + sourceBounds!.width);
-		expect(Math.abs(sourceBounds!.y + sourceBounds!.height / 2 - toolbarBounds!.y - toolbarBounds!.height / 2)).toBeLessThanOrEqual(1);
-		await testInfo.attach('response-actions-with-sources', { body: await actions.screenshot(), contentType: 'image/png' });
-		await sources.press('Enter');
-		const sourceCard = page.getByRole('dialog', { name: '来源（1）', exact: true });
-		await expect(sourceCard.getByRole('link', { name: /Workbook source/u })).toHaveAttribute('href', sourceUrl);
-		await page.keyboard.press('Escape');
-		await expect(sourceCard).toBeHidden();
-		await expect(sources).toBeFocused();
-		const inlineSources = paragraph.getByRole('button', { name: '1 个来源', exact: true });
+		await expect(actions.locator('.ash-chat-response-sources')).toBeHidden();
+		await expect(actions.getByRole('toolbar')).toBeVisible();
+		await expect(actions.locator('time')).toBeVisible();
+		const inlineSources = paragraph.getByRole('button', { name: 'example.com +1：查看本段链接', exact: true });
 		await inlineSources.press('Enter');
-		const inlineCard = page.getByRole('dialog', { name: '1 个来源', exact: true });
-		await expect(inlineCard.getByRole('link', { name: /Workbook source/u })).toHaveAttribute('href', sourceUrl);
+		const inlineCard = page.locator('.ash-chat-paragraph-sources');
+		await expect(inlineCard).toBeVisible();
+		await expect(inlineCard.getByRole('status')).toHaveText('本段 · 2 个链接');
+		await expect(inlineCard.getByRole('link')).toHaveCount(2);
+		const firstLink = inlineCard.getByRole('link', { name: /Workbook source/u });
+		await expect(firstLink).toHaveAttribute('href', sourceUrl);
+		await expect(firstLink).toBeFocused();
+		await expect(inlineCard.getByRole('link', { name: /在线查看/u })).toHaveAttribute('href', libraryUrl);
 		await page.keyboard.press('Escape');
+		await expect(inlineCard).toBeHidden();
 		await expect(inlineSources).toBeFocused();
 		await expect(paragraph.locator('.ash-chat-markdown-media')).toHaveCount(0);
 	});

@@ -80,6 +80,7 @@ interface ChatListWidgetOptions {
 	readonly virtualizeHistoryFrom?: IObservable<number | undefined>;
 	readonly readResponseResource?: (item: IChatListItem, resource: URI, signal: AbortSignal) => Promise<Blob>;
 	readonly inspectResponseEntity?: (item: IChatListItem, entity: ChatMarkdownEntity, anchor: HTMLElement) => Promise<void>;
+	readonly openParagraphSources?: import('./chatContentParts/chatMarkdownDecorationsRenderer.js').ChatParagraphSourcesOpener;
 	readonly getResponseActions?: (item: IChatListItem) => ChatResponseActions | undefined;
 	readonly openTurnChanges?: ChatTurnChangesOpener;
 	/** The host owns its transcript layout; content parts keep their shared styles. */

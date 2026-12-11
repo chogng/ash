@@ -11,11 +11,14 @@
 			#navigation-title { display: flex; justify-content: flex-end; flex: 0 0 auto; }
 			#editor { flex: 1; min-width: 0; height: 100%; border: 0; background: var(--ash-editor-background, Canvas); }
 			#editor > .ash-sessions-chat-content { height: 100%; }
+			#details { width: min(280px, 32vw); flex-shrink: 0; border-inline-start: 1px solid var(--ash-border); }
+			#details > .ash-workbench-editor { height: 100%; }
 		</style>
 	</head>
 	<body>
 		<div id="navigation"><div id="navigation-title"></div></div>
 		<div id="editor"></div>
+		<div id="details" hidden></div>
 		<script type="module" src="./chatgptNavigation.ts"></script>
 	</body>
 </html>

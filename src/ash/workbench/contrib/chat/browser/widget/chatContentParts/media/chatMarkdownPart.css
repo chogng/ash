@@ -497,6 +497,28 @@
 .ash-chat-citation-list {
 	display: none;
 }
+.ash-chat-citation.ash-chat-citation-marker {
+	display: none;
+}
+.ash-chat-citation.ash-chat-paragraph-citation {
+	display: inline;
+	margin-inline: 0;
+	vertical-align: baseline;
+}
+.ash-chat-paragraph-citation::before {
+	content: "\00a0";
+}
+.ash-chat-paragraph-citation > .ash-chat-citation-button {
+	max-inline-size: calc(100% - 1em);
+	vertical-align: baseline;
+	font-size: var(--ash-fontSize-label2);
+}
+.ash-chat-citation-site {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .ash-chat-citation-button:hover,
 .ash-chat-citation-button[aria-expanded="true"] {
 	background: var(--ash-button-hoverBackground);

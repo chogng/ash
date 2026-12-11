@@ -21,6 +21,19 @@
 	container-type: inline-size;
 }
 
+/* A strip sized by its tab labels needs their intrinsic widths. Its header supplies the width limit. */
+:is(
+		.ash-editor-tab-strip,
+		.ash-editor-tabs-and-actions:has(
+			> .ash-editor-tabs-trailing > :not([hidden])
+		)
+	)
+	.ash-multi-editor-tabs-control
+	> .ash-tab-list-sizing-fit
+	> .ash-scrollbar-viewport {
+	container-type: normal;
+}
+
 /* The viewport already excludes the editor toolbar and any separate pinned row. */
 .ash-multi-editor-tabs-control > .ash-tab-list-sizing-fit .ash-tab {
 	max-width: min(var(--ash-tab-list-item-max-width, 400px), 100cqi);

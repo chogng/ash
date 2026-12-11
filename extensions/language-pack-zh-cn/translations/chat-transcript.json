@@ -47,6 +47,7 @@
     "chat.writing.editInDocs": "在 Docs 中编辑",
     "chat.citation.source": "{0} 个来源",
     "chat.citation.sources": "{0} 个来源",
+    "chat.citation.paragraphSources": "{0}：查看本段链接",
     "chat.responseCitations.sources": "来源（{0}）",
     "chat.responseCitations.codeMatches": "匹配代码（{0}）",
     "chat.responseCitations.license": "许可证：{0}",

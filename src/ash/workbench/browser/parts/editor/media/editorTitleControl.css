@@ -67,6 +67,13 @@
 	background: var(--ash-editorGroupHeader-tabsBackground);
 }
 
+.ash-editor-tabs-and-actions:has(
+	> .ash-editor-tab-strip,
+	> .ash-editor-tabs-trailing > :not([hidden])
+) {
+	container-type: inline-size;
+}
+
 .ash-editor-title-control::after {
 	position: absolute;
 	right: 0;

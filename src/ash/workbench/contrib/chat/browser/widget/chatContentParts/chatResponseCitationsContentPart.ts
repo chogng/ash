@@ -91,7 +91,7 @@ export class ChatResponseCitationsContentPart extends Disposable {
 			for (const [href, title] of links) list.append(createChatLinkPreviewRow(document, href, title));
 			citation.append(label, list);
 			this.web.append(citation);
-			this.webContent.add(this.instantiationService.createInstance(ChatMarkdownDecorationsRenderer, this.web, this.openLink));
+			this.webContent.add(this.instantiationService.createInstance(ChatMarkdownDecorationsRenderer, this.web, this.openLink, undefined));
 		}
 	}
 }
