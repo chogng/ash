@@ -530,7 +530,7 @@
 
 .ash-settings-section-branch {
 	border: var(--ash-strokeThickness) solid var(--ash-border);
-	border-radius: var(--ash-borderRadius-large);
+	border-radius: var(--ash-cornerRadius-large);
 	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
 }
 
@@ -561,6 +561,14 @@
 
 .ash-settings-section-editor-toolbar > .ash-settings-section-actions {
 	grid-column: 2;
+}
+
+.ash-settings-section-actions > .ash-toolbar[hidden] {
+	display: none;
+}
+
+.ash-settings-content-tabs {
+	margin-block-end: var(--ash-spacing-size120);
 }
 
 .ash-settings-section-branch-header > .ash-settings-section-description {

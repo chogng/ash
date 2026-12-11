@@ -2,7 +2,7 @@ import { registerSettingsSection } from '../../../../workbench/contrib/preferenc
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
@@ -16,8 +16,9 @@ import { ManagementSnapshot } from '../../../../workbench/services/management/br
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { IAppServerRemoteAgentService } from '../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource } from '../../chat/browser/chatListModel.js';
+import { ISymphonyService } from '../../symphony/browser/symphonyService.js';
 
-export const archivedChatsSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived Chats');
+export const archivedChatsSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived');
 
 class ArchiveProjects extends ManagementSnapshot<readonly ProjectSummary[]> {
 	constructor(projects: IProjectService, kind: SessionKind, remote: IAppServerRemoteAgentService) {
@@ -29,19 +30,24 @@ class ArchiveProjects extends ManagementSnapshot<readonly ProjectSummary[]> {
 	}
 
 	get projects(): readonly ProjectSummary[] { return this.snapshot.value ?? []; }
+	get loading(): boolean { return this.snapshot.kind === 'loading'; }
+	get failed(): boolean { return this.snapshot.kind === 'error'; }
 }
 
 class ArchivedChatsSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'archived-chats';
 	readonly loadForSearch = true;
 	readonly groupId = null;
-	readonly title = localize({ bundle: 'ash.sessions', key: 'sessions.storage.manageArchivedChats' }, 'Manage archived chats');
+	readonly title = archivedChatsSettingsTitle();
+	readonly hideInnerTitle = true;
 	readonly description = '';
-	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.archive.help' }, 'Use the Left and Right Arrow keys to move between the Chat and Code tabs. Press Enter or Space to switch. Use Tab to reach Unarchive or Delete for a conversation. Open More actions to delete all archived chats in the selected tab. Delete asks for confirmation. On the Chat tab, use Load more to show more archived ChatGPT conversations.');
+	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.archive.help' }, 'Choose Chat or Code, then Sessions or Projects. Use the Left and Right Arrow keys to move between tabs and Enter or Space to activate. In Sessions, use Tab to reach Unarchive or Delete. More actions can delete the archived sessions in the current scope after confirmation. In Chat, choose Load more when available to show more archived conversations. In Projects, use Restore to return a project to its sidebar.');
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private kind: SessionKind = 'chat';
+	private collection: 'sessions' | 'projects' = 'sessions';
+	private readonly watchingSymphony = this._register(new MutableDisposable());
 	private visible = false;
 	private pending = false;
 	private busy = false;
@@ -59,21 +65,30 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		{ id: 'chat', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.chat' }, 'Chat') },
 		{ id: 'code', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.code' }, 'Code') },
 	] as const;
+	private readonly collections = [
+		{ id: 'sessions', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.sessions' }, 'Sessions') },
+		{ id: 'projects', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.projects' }, 'Projects') },
+	] as const;
 
 	constructor(
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@ICommandService private readonly commands: ICommandService,
 		@IDialogService private readonly dialogs: IDialogService,
-		@IProjectService projects: IProjectService,
+		@IProjectService private readonly projectService: IProjectService,
 		@IAppServerRemoteAgentService remote: IAppServerRemoteAgentService,
 		@IChatListCatalog catalog: IChatListCatalog,
+		@ISymphonyService private readonly symphony: ISymphonyService,
 	) {
 		super();
-		this.projects = { chat: this._register(new ArchiveProjects(projects, 'chat', remote)), code: this._register(new ArchiveProjects(projects, 'code', remote)) };
+		this.projects = { chat: this._register(new ArchiveProjects(projectService, 'chat', remote)), code: this._register(new ArchiveProjects(projectService, 'code', remote)) };
 		for (const projects of Object.values(this.projects)) {
 			this._register(projects.onDidChange(() => { if (this.visible) this.updateRows(); }));
 		}
-		this._register(sessions.onDidChange(() => { if (this.visible) this.updateRows(); }));
+		this._register(sessions.onDidChange(() => { if (this.visible && this.collection === 'sessions') this.updateRows(); }));
+		this._register(autorun(reader => {
+			symphony.state.read(reader);
+			if (this.watchingSymphony.value) this.changed.fire();
+		}));
 		this._register(toDisposable(() => {
 			this.externalRequest?.abort();
 			this.bulkRequest?.abort();
@@ -95,9 +110,11 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		const loading = this.pending || !!this.externalRequest;
 		const kind = this.kind;
 		const external = kind === 'chat' ? this.external : undefined;
+		const showProjects = this.collection === 'projects';
+		const rows = showProjects ? this.projectRows() : this.rows;
 		return [
 			{
-				kind: 'tabs', id: 'kind', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.kind' }, 'Conversation type'),
+				kind: 'tabs', id: 'kind', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.kind' }, 'Archive scope'),
 				value: this.kind, options: this.kinds,
 				setValue: value => {
 					if (value !== 'chat' && value !== 'code' || value === this.kind) return;
@@ -105,13 +122,25 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 					this.projects[this.kind].setVisible(false);
 					this.kind = value;
 					this.actionError = '';
-					this.resetExternal();
-					this.projects[value].setVisible(this.visible);
+					this.updateSources();
+				},
+			},
+			{
+				kind: 'tabs', id: 'collection', placement: 'content',
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.collection' }, 'Archived content'),
+				value: this.collection, options: this.collections,
+				setValue: value => {
+					if (value !== 'sessions' && value !== 'projects' || value === this.collection) return;
+					this.bulkRequest?.abort();
+					this.collection = value;
+					this.actionError = '';
+					this.updateSources();
 				},
 			},
 			{
 				kind: 'headingMenu', id: 'archiveActions', icon: Lxicon.ellipsis,
 				label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.actions' }, 'More actions'),
+				hidden: showProjects,
 				actions: [{
 					id: 'archivedChats.deleteAll',
 					label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAll' }, 'Delete all chats'),
@@ -122,15 +151,15 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			},
 			{
 				kind: 'status', id: 'status',
-				text: this.actionError || this.localError || this.externalError
+				text: showProjects ? this.projectStatus(rows) : this.actionError || this.localError || this.externalError
 					|| (this.bulkRequest ? localize({ bundle: 'ash.sessions', key: 'sessions.archive.updating' }, 'Updating archived chats…')
 						: loading ? localize({ bundle: 'ash.sessions', key: 'sessions.archive.loading' }, 'Loading archived chats…')
 							: this.rows.length ? '' : localize({ bundle: 'ash.sessions', key: 'sessions.archive.empty' }, 'No archived chats')),
 			},
-			{ kind: 'list', id: 'conversations', projectRows: true, label: archivedChatsSettingsTitle(), rows: this.rows, actionsEnabled: !this.busy },
+			{ kind: 'list', id: 'conversations', projectRows: true, label: this.collections.find(tab => tab.id === this.collection)!.label, rows, actionsEnabled: !this.busy },
 			{
 				kind: 'action', id: 'more', nodeId: 'archivedChats.loadMore', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.more' }, 'Load more'),
-				hidden: this.nextOffset === undefined,
+				hidden: showProjects || this.nextOffset === undefined,
 				enabled: this.nextOffset !== undefined && !loading && !this.busy,
 				run: async () => { if (this.nextOffset !== undefined) await this.loadExternal(this.nextOffset); },
 			},
@@ -141,9 +170,52 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		if (visible === this.visible) return;
 		this.visible = visible;
 		if (!visible) this.bulkRequest?.abort();
-		this.projects[this.kind].setVisible(visible);
-		if (visible) void this.load();
+		this.updateSources();
+	}
+
+	private updateSources(): void {
+		this.projects[this.kind].setVisible(this.visible);
+		if (this.visible && this.collection === 'projects' && this.kind === 'code' && this.symphony.available) {
+			this.watchingSymphony.value ??= this.symphony.watch();
+		} else {
+			this.watchingSymphony.clear();
+		}
+		if (this.visible && this.collection === 'sessions') void this.load();
 		this.resetExternal();
+	}
+
+	private projectRows(): readonly ManagementFormListRow[] {
+		const kind = this.kind;
+		const restore = (title: string, run: () => Promise<unknown>) => ({
+			label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.restoreProject' }, 'Restore'),
+			ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.archive.restoreNamedProject' }, 'Restore project {0}', title),
+			run: () => this.act(run),
+		});
+		const rows: ManagementFormListRow[] = this.projects[kind].projects.filter(project => project.archived).map(project => ({
+			nodeId: `archivedProjects.${kind}.${encodeURIComponent(project.id)}`, label: project.name,
+			actions: [restore(project.name, () => this.projectService.restore(project))],
+		}));
+		if (kind === 'code') {
+			const group = { id: 'archivedProjects.symphony', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.symphonyProjects' }, 'Symphony projects') };
+			for (const project of this.symphony.state.get().archivedProjects) {
+				rows.push({
+					nodeId: `archivedProjects.symphony.${encodeURIComponent(project.id)}`, label: project.name, group,
+					actions: [restore(project.name, async () => {
+						if (!await this.symphony.restoreProject(project)) throw new Error('Symphony project could not be restored');
+					})],
+				});
+			}
+		}
+		return rows;
+	}
+
+	private projectStatus(rows: readonly ManagementFormListRow[]): string {
+		if (this.actionError) return this.actionError;
+		const symphony = this.kind === 'code' && this.symphony.available ? this.symphony.state.get() : undefined;
+		const projects = this.projects[this.kind];
+		if (projects.failed || symphony?.error) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoadFailed' }, 'Could not load archived projects.');
+		if (projects.loading || symphony && !symphony.loaded) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoading' }, 'Loading archived projects…');
+		return rows.length ? '' : localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsEmpty' }, 'No archived projects');
 	}
 
 	private async load(): Promise<void> {
@@ -170,7 +242,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			return;
 		}
 		this.updateRows();
-		if (this.kind === 'chat' && this.external) void this.loadExternal(0);
+		if (this.collection === 'sessions' && this.kind === 'chat' && this.external) void this.loadExternal(0);
 	}
 
 	private async loadExternal(offset: number): Promise<void> {
@@ -195,6 +267,10 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	}
 
 	private updateRows(): void {
+		if (this.collection === 'projects') {
+			this.changed.fire();
+			return;
+		}
 		const memberships = new Map<string, NonNullable<ManagementFormListRow['group']>>();
 		for (const project of this.projects[this.kind].projects) {
 			const group = { id: `archivedChats.project.ash.${encodeURIComponent(project.id)}`, label: project.name };
@@ -262,7 +338,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	}
 
 	private async deleteAll(kind: SessionKind, external: ArchivedChatsSettingsModel['external']): Promise<void> {
-		if (this.kind !== kind || kind === 'chat' && this.external !== external) return;
+		if (this.collection !== 'sessions' || this.kind !== kind || kind === 'chat' && this.external !== external) return;
 		await this.act(async () => {
 			const request = this.bulkRequest = new AbortController();
 			this.changed.fire();
@@ -325,11 +401,18 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 
 	private async act(operation: () => Promise<unknown>): Promise<void> {
 		if (this.busy || !this.visible) return;
+		const collection = this.collection;
 		this.busy = true;
 		this.actionError = '';
 		this.changed.fire();
 		try { await operation(); }
-		catch { this.actionError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.actionFailed' }, 'Could not update the archived chat.'); }
+		catch {
+			if (this.collection === collection) {
+				this.actionError = collection === 'projects'
+					? localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectRestoreFailed' }, 'Could not restore the archived project.')
+					: localize({ bundle: 'ash.sessions', key: 'sessions.archive.actionFailed' }, 'Could not update the archived chat.');
+			}
+		}
 		finally {
 			this.busy = false;
 			if (!this.isDisposed && this.visible) this.updateRows();

@@ -18,7 +18,7 @@ const conversation = (id: string, workflowId = 'workflow'): SymphonyConversation
 	tokens: 15, tokensComplete: true, durationMs: 1000, error: undefined,
 });
 const projectRecord = (id: string, name: string, ...directories: string[]): SymphonyProjectRecord => ({
-	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, sourceFolders: directories.map(URI.file),
+	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: directories.map(URI.file),
 });
 function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBackend['messages'], projects?: Partial<ISymphonyProjectCatalog>, onDidChange = Event.None): ISymphonyBackend {
 	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, configure: async () => ({ workflows: [], conversations: [] }), submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, pull: async () => { } };
@@ -42,7 +42,7 @@ suite('Built-in Symphony presentation', () => {
 				return project;
 			},
 		} satisfies Partial<ISymphonyProjectCatalog>;
-		let snapshot: SymphonySnapshot = { workflows: [], conversations: [] };
+		let snapshot: SymphonySnapshot = { workflows: [workflow('standalone', '/standalone')], conversations: [conversation('unassigned', 'standalone')] };
 		const api = backend(async () => snapshot, async id => ({ conversation: conversation(id), description: '', messages: [] }), projects, changed.event);
 		using services = new InstantiationService();
 		services.registerInstance(ISymphonyBackendService, api);
@@ -51,6 +51,7 @@ suite('Built-in Symphony presentation', () => {
 		await service.refresh();
 		assert.deepEqual(service.state.get().projects, []);
 		assert.equal(service.state.get().showWelcome, true);
+		assert.equal(service.state.get().selected, undefined);
 		await service.createProject('delivery', { name: 'Delivery', description: '', repositoryUrls: [], sourceFolders: [] });
 		assert.equal(service.state.get().showWelcome, false);
 		assert.equal(service.state.get().project?.projectRecord?.name, 'Delivery');
@@ -73,12 +74,12 @@ suite('Built-in Symphony presentation', () => {
 		assert.equal(reopened.state.get().project?.projectRecord?.id, 'delivery');
 	});
 
-	test('keeps workflow controls on a restricted connection and rechecks project access on reconnect', async () => {
+	test('does not select an issue without project access and rechecks access on reconnect', async () => {
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: () => undefined, store: () => { } } as unknown as IStorageService;
 		using changed = new Emitter<void>();
 		let available = false;
 		let reads = 0;
-		const host = backend(async () => ({ workflows: [], conversations: [] }), async () => assert.fail(), {
+		const host = backend(async () => ({ workflows: [workflow('standalone', '/standalone')], conversations: [conversation('unassigned', 'standalone')] }), async () => assert.fail(), {
 			list: async () => { reads++; return []; },
 		}, changed.event);
 		const api: ISymphonyBackend = {
@@ -92,6 +93,8 @@ suite('Built-in Symphony presentation', () => {
 		assert.equal(reads, 0);
 		assert.equal(service.state.get().loaded, true);
 		assert.equal(service.state.get().showWelcome, false);
+		assert.equal(service.state.get().project, undefined);
+		assert.equal(service.state.get().selected, undefined);
 		assert.equal(service.state.get().error, undefined);
 		available = true;
 		changed.fire();
@@ -120,8 +123,9 @@ suite('Built-in Symphony presentation', () => {
 		assert.equal(await service.submit({ directory: '/source' }, 'First', '', 'backlog', project.id), true);
 		await service.refresh();
 		assert.equal(submissions, 1);
-		assert.equal(service.state.get().selected, issue.id);
-		assert.equal(service.state.get().project, undefined);
+		assert.equal(service.state.get().selected, undefined);
+		assert.equal(service.state.get().project?.projectRecord.id, project.id);
+		assert.deepEqual(service.state.get().conversations, [issue]);
 		assert.match(service.state.get().error!, /Folder update failed/u);
 	});
 
@@ -131,7 +135,11 @@ suite('Built-in Symphony presentation', () => {
 			['sessions.symphony.projectDirectory', '/one/project'],
 			['sessions.symphony.pinned./one/project', 'true'],
 		]);
-		const storage = { keys: () => [...stored.keys()], onDidChangeValue: Event.None, get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
+		const storage = {
+			keys: () => [...stored.keys()], onDidChangeValue: Event.None, get: (key: string) => stored.get(key),
+			store: (key: string, value: string | undefined) => value === undefined ? stored.delete(key) : stored.set(key, value),
+			remove: (key: string) => stored.delete(key),
+		} as unknown as IStorageService;
 		const first = workflow('first', '/one/project');
 		const builtin = workflow('builtin', '/one/project', true);
 		const second = workflow('second', '/two/project');
@@ -140,8 +148,19 @@ suite('Built-in Symphony presentation', () => {
 			workflows: [first, builtin, second],
 			conversations: [conversation('one', first.id), conversation('local', builtin.id), conversation('two', second.id)],
 		};
+		const one = projectRecord('one', 'one', first.directory);
+		const two = projectRecord('two', 'two', second.directory);
+		let catalog = [one, two];
+		const updateArchive = async (project: SymphonyProjectRecord, archived: boolean) => {
+			const updated = { ...project, archived, revision: project.revision + 1 };
+			catalog = catalog.map(item => item.id === project.id ? updated : item);
+			return updated;
+		};
 		const api = backend(async () => snapshot, async id => ({ conversation: snapshot.conversations.find(item => item.id === id)!, description: id, messages: [] }), {
-			list: async () => [projectRecord('one', 'one', first.directory), projectRecord('two', 'two', second.directory)],
+			list: async () => catalog,
+			read: async () => one,
+			archive: project => updateArchive(project, true),
+			restore: project => updateArchive(project, false),
 		});
 		api.configure = async () => snapshot = { ...snapshot, workflows: [...snapshot.workflows, github] };
 		using service = new SymphonyService(api, storage);
@@ -151,10 +170,7 @@ suite('Built-in Symphony presentation', () => {
 		};
 		await service.refresh();
 		assert.equal(service.state.get().projects.length, 2);
-		assert.equal(service.state.get().project, undefined);
 		assert.deepEqual(service.sidebarPreferences.get().pinned, []);
-		assert.deepEqual(currentIssues(), ['one', 'local', 'two']);
-		service.selectProject('project:one');
 		assert.equal(service.state.get().project?.directory, first.directory);
 		assert.deepEqual(currentIssues(), ['one', 'local']);
 
@@ -164,16 +180,25 @@ suite('Built-in Symphony presentation', () => {
 		await service.refresh();
 		assert.deepEqual(currentIssues(), ['two']);
 		service.selectProject('project:one');
-		assert.equal(await service.configure(github.path), true);
+		assert.equal(await service.configure(github.path, one.id), true);
 		assert.deepEqual(service.state.get().project?.workflows.map(workflow => workflow.id), ['first', 'builtin', 'github']);
 
 		using reopened = new SymphonyService(api, storage);
 		await reopened.refresh();
 		assert.equal(reopened.state.get().project?.directory, first.directory);
-		reopened.selectProject(undefined);
-		await reopened.refresh();
+		assert.equal(await reopened.archiveProject(one), true);
+		assert.equal(reopened.state.get().project?.projectRecord.id, two.id);
+		assert.equal(reopened.state.get().selected, 'two');
+		assert.equal(await reopened.archiveProject(two), true);
 		assert.equal(reopened.state.get().project, undefined);
-		assert.deepEqual(projectIssues(reopened.state.get().conversations, reopened.state.get().project).map(item => item.id), ['one', 'local', 'two']);
+		assert.equal(reopened.state.get().showWelcome, true);
+		assert.deepEqual(projectIssues(reopened.state.get().conversations, reopened.state.get().project), []);
+		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ['one', 'local', 'two']);
+		assert.deepEqual(reopened.state.get().archivedProjects.map(project => project.id), ['one', 'two']);
+		assert.equal(await reopened.restoreProject(reopened.state.get().archivedProjects[0]), true);
+		assert.equal(reopened.state.get().project?.projectRecord.id, one.id);
+		assert.equal(reopened.state.get().selected, 'one');
+		assert.deepEqual(reopened.state.get().archivedProjects.map(project => project.id), ['two']);
 	});
 
 	test('a late message read cannot cross project selection', async () => {

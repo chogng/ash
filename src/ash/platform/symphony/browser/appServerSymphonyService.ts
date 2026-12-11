@@ -19,7 +19,7 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed') { this.changed.fire(); } }));
 	}
 	public get projects(): ISymphonyProjectCatalog | undefined {
-		return this.client.capabilities?.contracts.symphonyProjects?.version === 3 ? this.catalog : undefined;
+		return this.client.capabilities?.contracts.symphonyProjects?.version === 4 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
 	public async configure(path: string): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/configure'], { path, commandId: generateUuid() }).catch(explain)); }
@@ -44,7 +44,7 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 	constructor(private readonly client: AppServerProtocolClient) { }
 
 	async list(): Promise<readonly SymphonyProjectRecord[]> {
-		const { projects } = await this.client.request(APP_SERVER_METHODS['symphony/project/list'], {}).catch(explainProject);
+		const { projects } = await this.client.request(APP_SERVER_METHODS['symphony/project/list'], { includeArchived: true }).catch(explainProject);
 		return projects.map(projectFromDto);
 	}
 	async read(id: string): Promise<SymphonyProjectRecord> {
@@ -68,10 +68,11 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 		}).catch(explainProject);
 		return projectFromDto(result.project);
 	}
-	async remove(project: SymphonyProjectRecord): Promise<void> {
-		await this.client.request(APP_SERVER_METHODS['symphony/project/delete'], {
-			commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision,
-		}).catch(explainProject);
+	archive(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord> {
+		return this.update(project, { type: 'archive' });
+	}
+	restore(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord> {
+		return this.update(project, { type: 'restore' });
 	}
 	async ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord> {
 		const { project } = await this.client.request(APP_SERVER_METHODS['symphony/project/team/ensure'], { projectId, coordinatorResponsibility }).catch(explainProject);
@@ -96,7 +97,7 @@ function projectFromDto(project: SymphonyProjectDto): SymphonyProjectRecord {
 		id: project.projectId, name: project.name, revision: project.revision,
 		description: project.description, repositoryUrls: project.repositoryUrls,
 		createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
-		sourceFolders: project.sourceFolders.map(folder => URI.parse(folder)), defaultTeamId: project.defaultTeamId ?? undefined,
+		sourceFolders: project.sourceFolders.map(folder => URI.parse(folder)), defaultTeamId: project.defaultTeamId ?? undefined, archived: project.archived,
 	};
 }
 

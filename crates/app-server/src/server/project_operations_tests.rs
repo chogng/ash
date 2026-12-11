@@ -138,22 +138,52 @@ fn symphony_project_catalog_and_teams_are_independent_of_code_projects() {
         code
     );
 
-    let delete = serde_json::json!({
-        "commandId": "delete-delivery", "projectId": "delivery", "expectedRevision": updated["result"]["project"]["revision"],
-    });
-    let deleted = rpc(10, "symphony/project/delete", delete.clone());
-    assert_eq!(deleted["result"]["project"]["deleted"], true, "{deleted}");
+    let archived = rpc(10, "symphony/project/update", serde_json::json!({
+        "commandId": "archive-delivery", "projectId": "delivery", "expectedRevision": updated["result"]["project"]["revision"], "change": {"type":"archive"},
+    }))["result"]["project"].clone();
+    assert_eq!(archived["archived"], true);
+    assert_eq!(archived["defaultTeamId"], symphony["defaultTeamId"]);
     assert_eq!(
-        rpc(11, "symphony/project/delete", delete)["result"]["disposition"],
-        "replayed"
-    );
-    assert_eq!(
-        rpc(12, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        rpc(11, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
         serde_json::json!([])
     );
     assert_eq!(
         rpc(
-            13,
+            12,
+            "symphony/project/list",
+            serde_json::json!({"includeArchived": true})
+        )["result"]["projects"],
+        serde_json::json!([archived])
+    );
+    let restored = rpc(13, "symphony/project/update", serde_json::json!({
+        "commandId": "restore-delivery", "projectId": "delivery", "expectedRevision": archived["revision"], "change": {"type":"restore"},
+    }))["result"]["project"].clone();
+    assert_eq!(restored["archived"], false);
+    assert_eq!(
+        rpc(14, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        serde_json::json!([restored])
+    );
+
+    let delete = serde_json::json!({
+        "commandId": "delete-delivery", "projectId": "delivery", "expectedRevision": restored["revision"],
+    });
+    let deleted = rpc(15, "symphony/project/delete", delete.clone());
+    assert_eq!(deleted["result"]["project"]["deleted"], true, "{deleted}");
+    assert_eq!(
+        rpc(16, "symphony/project/delete", delete)["result"]["disposition"],
+        "replayed"
+    );
+    assert_eq!(
+        rpc(
+            17,
+            "symphony/project/list",
+            serde_json::json!({"includeArchived": true})
+        )["result"]["projects"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        rpc(
+            18,
             "project/read",
             serde_json::json!({"projectId": "delivery"})
         )["result"]["project"],

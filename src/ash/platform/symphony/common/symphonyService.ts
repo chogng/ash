@@ -15,6 +15,7 @@ export interface SymphonyProjectRecord extends SymphonyProjectDetails {
 	readonly createdAtMs: number;
 	readonly updatedAtMs: number;
 	readonly defaultTeamId?: string;
+	readonly archived: boolean;
 }
 
 /** The profile's Symphony catalog is independent of the Workbench project catalog. */
@@ -24,7 +25,8 @@ export interface ISymphonyProjectCatalog {
 	create(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
 	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord>;
-	remove(project: SymphonyProjectRecord): Promise<void>;
+	archive(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
+	restore(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
 	ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord>;
 	removeBot(projectId: string, memberId: string, expectedTeamRevision: number, coordinatorResponsibility: string): Promise<void>;
 }

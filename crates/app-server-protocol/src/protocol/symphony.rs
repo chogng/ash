@@ -77,7 +77,16 @@ pub struct SymphonyProjectDto {
     pub updated_at_ms: u64,
     pub source_folders: Vec<PathUri>,
     pub default_team_id: Option<TeamId>,
+    pub archived: bool,
     pub deleted: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyProjectListParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub include_archived: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -129,6 +138,8 @@ pub enum SymphonyProjectChange {
         repository_urls: Vec<String>,
         source_folders: Vec<PathUri>,
     },
+    Archive,
+    Restore,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

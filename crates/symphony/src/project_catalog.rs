@@ -40,6 +40,8 @@ pub struct Project {
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub default_team_id: Option<TeamId>,
+    #[serde(default)]
+    pub archived: bool,
     pub deleted: bool,
 }
 
@@ -62,6 +64,8 @@ pub enum Command {
     Rename { name: String },
     AddSourceFolder { folder: PathBuf },
     LinkTeam { team_id: TeamId },
+    Archive,
+    Restore,
     Delete,
 }
 
@@ -147,6 +151,7 @@ impl Catalog {
                     created_at_ms: now,
                     updated_at_ms: now,
                     default_team_id: None,
+                    archived: false,
                     deleted: false,
                 }
             }
@@ -174,6 +179,8 @@ impl Catalog {
                         }
                         project.default_team_id = Some(team_id);
                     }
+                    Command::Archive => project.archived = true,
+                    Command::Restore => project.archived = false,
                     Command::Delete => project.deleted = true,
                     Command::Create(_) => unreachable!(),
                 }

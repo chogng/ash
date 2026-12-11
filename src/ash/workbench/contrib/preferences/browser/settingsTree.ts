@@ -1252,7 +1252,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				case 'text': return [`${field.label}: ${field.value}`, field.validationMessage].filter(Boolean).join('\n');
 				case 'select': return `${field.label}: ${field.options.find(option => option.value === field.value)?.label ?? ''}`;
 				case 'tabs': return `${field.label}: ${field.options.find(option => option.id === field.value)?.label ?? ''}`;
-				case 'headingMenu': return [field.label, ...field.actions.map(action => action.label)].join('\n');
+				case 'headingMenu': return field.hidden ? '' : [field.label, ...field.actions.map(action => action.label)].join('\n');
 				case 'menu': return this.menuValueLabel(field);
 				case 'boolean': return `${field.label}: ${field.value
 					? localize({ bundle: 'ash.settings', key: 'section.on' }, 'On')
@@ -1415,6 +1415,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else if (field.kind === 'list') {
 					control = this._register(new SettingsSectionList(parent, () => {
 						const fallback = this.fieldsDomNode.querySelector<HTMLElement>('input:not(:disabled), button[role="combobox"]:not(:disabled)')
+							?? this.domNode.querySelector<HTMLElement>('.ash-settings-content-tabs [role="tab"][aria-selected="true"]')
 							?? this.editorToolbar?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
 						fallback?.focus();
 					}, this.projectFields && !field.parent && !!field.projectRows, field.showTitle ?? false));
@@ -1506,7 +1507,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 							if (current?.kind === 'tabs') current.setValue(value);
 						},
 					}));
-					if (this.headingActions) this.headingActions.before(tabs.element);
+					if (field.placement === 'content') {
+						tabs.element.classList.add('ash-settings-content-tabs');
+						this.fieldsDomNode.before(tabs.element);
+						this.fieldsDomNode.id ||= `settingsSectionPanel-${generateUuid()}`;
+					} else if (this.headingActions) {
+						this.headingActions.before(tabs.element);
+					}
 					control = tabs;
 				} else if (field.kind === 'headingMenu') {
 					const action = this._register(new Action(field.id, field.label));
@@ -1520,6 +1527,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						actionViewItemProvider: () => menu,
 					}));
 					toolbar.setActions([action]);
+					this.fieldContainers.set(field.id, toolbar.element);
 					control = menu;
 				} else if (field.kind === 'boolean') {
 					const toggle = this._register(new Switch(container, {
@@ -1645,13 +1653,14 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				if (field.presentation === 'heading') control.element.title = field.description ?? '';
 			}
 			else if (field.kind === 'tabs' && control instanceof TabList) {
-				const panel = this.toolbarTabPanel ?? this.nestedItems;
+				const inContent = field.placement === 'content';
+				const panel = inContent ? this.fieldsDomNode : this.toolbarTabPanel ?? this.nestedItems;
 				const prefix = panel?.id ?? this.titleDomNode?.id ?? field.id;
 				control.setTabs(field.options.map(option => ({
 					...option, value: option.id, tabId: `${prefix}-${option.id}`, panelId: panel?.id,
 				})), field.value);
 				if (panel) {
-					if (!this.editorToolbar || this.editorToolbar.parentElement) {
+					if (inContent || !this.editorToolbar || this.editorToolbar.parentElement) {
 						panel.setAttribute('role', 'tabpanel');
 						panel.setAttribute('aria-labelledby', `${prefix}-${field.value}`);
 					} else {
@@ -1659,6 +1668,9 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						panel.removeAttribute('aria-labelledby');
 					}
 				}
+			}
+			else if (field.kind === 'headingMenu' && control instanceof DropdownMenuActionViewItem) {
+				this.fieldContainers.get(field.id)!.hidden = field.hidden ?? false;
 			}
 			else if (field.kind === 'select' && control instanceof SelectBox) { if (JSON.stringify(control.options) !== JSON.stringify(field.options)) { control.setOptions(field.options); } control.value = field.value; control.enabled = field.enabled; }
 			else if (field.kind === 'menu' && control instanceof DropdownMenuActionViewItem && control.action instanceof Action) {

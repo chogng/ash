@@ -22,14 +22,14 @@ board or creating a local issue can add a source folder.
 Each issue belongs to a workflow. A Symphony project board shows the workflows
 whose canonical source directories match its folders. An imported workflow
 uses its file's parent directory. The built-in local workflow uses the issue's
-chosen execution folder. All projects includes workflows and issues across the
-profile, including those without a project record. Deleting a project removes
-its catalog entry and preserves its workflows and issues. GitHub tracker
-configuration and `workspace.root` do not affect this grouping.
+chosen execution folder. Removing a project in the desktop app archives its
+catalog entry. Restore it from **Archived → Code → Projects** in Settings.
+Its workflows and issues remain in the scheduler. GitHub tracker configuration
+and `workspace.root` do not affect this grouping.
 
-New issue on a project board uses a workflow in that project. From All projects,
-choose an imported workflow or a folder for the built-in local workflow. GitHub
-workflows periodically pull matching issues. Pull issues refreshes that
+New issue on a project board uses a workflow in that project. For a project
+without workflows, choose an execution folder for the built-in local workflow.
+GitHub workflows periodically pull matching issues. Pull issues refreshes that
 workflow's tracker immediately, including while its dispatch is paused.
 
 Newly pulled issues wait for dispatch by default. Set `tracker.auto_dispatch: true`

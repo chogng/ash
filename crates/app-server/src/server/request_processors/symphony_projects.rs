@@ -5,13 +5,13 @@ use super::decode;
 use super::project_roster::Kind;
 use super::project_roster::Roster;
 use super::result;
-use ash_app_server_protocol::protocol::common::EmptyParams;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectBotRemoveParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectChange;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectCreateParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectDeleteParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectDto;
+use ash_app_server_protocol::protocol::symphony::SymphonyProjectListParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectListResult;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectMutationDisposition;
 use ash_app_server_protocol::protocol::symphony::SymphonyProjectMutationResult;
@@ -42,12 +42,13 @@ impl SymphonyProjectProcessor<'_> {
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
-        let _: EmptyParams = decode(params)?;
+        let params: SymphonyProjectListParams = decode(params)?;
         let projects = self
             .catalog(connection)?
             .list()
             .map_err(error)?
             .into_iter()
+            .filter(|project| params.include_archived.unwrap_or_default() || !project.archived)
             .map(projection)
             .collect::<Result<_, _>>()?;
         result(&SymphonyProjectListResult { projects })
@@ -107,6 +108,8 @@ impl SymphonyProjectProcessor<'_> {
             SymphonyProjectChange::AddSourceFolder { folder } => Command::AddSourceFolder {
                 folder: host_folder(folder)?,
             },
+            SymphonyProjectChange::Archive => Command::Archive,
+            SymphonyProjectChange::Restore => Command::Restore,
         };
         self.respond(self.catalog(connection)?.apply(
             &params.project_id,
@@ -259,6 +262,7 @@ fn projection(project: Project) -> Result<SymphonyProjectDto, RpcError> {
         updated_at_ms: project.updated_at_ms,
         source_folders,
         default_team_id: project.default_team_id,
+        archived: project.archived,
         deleted: project.deleted,
     })
 }

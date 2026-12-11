@@ -24,14 +24,8 @@ import { SymphonyProjectCommands } from './symphonyProjectCommands.js';
 import { ISymphonyService } from './symphonyService.js';
 import './media/symphonyEmptyView.css';
 
-interface StartActions {
-	newIssue(): void;
-	importWorkflow(): void;
-	projectCreated(): void;
-}
-
 export function symphonyWelcomeHelp(): string {
-	return localize('symphony.welcomeHelp', 'Name the first project, choose its default Bot and members, and toggle Pin. Press Enter in the name field to create the project. More actions offers New issue and Import workflow.');
+	return localize('symphony.welcomeHelp', 'Name the first project, choose its default Bot and members, and toggle Pin. Press Enter in the name field to create the project.');
 }
 
 /** Owns only the first-project draft. A scheduler refresh must not recreate the form. */
@@ -43,7 +37,7 @@ export class SymphonyEmptyView extends Disposable {
 	private readonly projectId = generateUuid();
 
 	constructor(
-		container: HTMLElement, actions: StartActions,
+		container: HTMLElement, projectCreated: () => void,
 		@ISymphonyService symphony: ISymphonyService,
 		@ICommandService commands: ICommandService,
 		@ITeamsManagementService teams: ITeamsManagementService,
@@ -101,15 +95,6 @@ export class SymphonyEmptyView extends Disposable {
 			presentation: 'keycap', keybindingLabelForeground: 'currentColor',
 			keybinding: new ResolvedKeybinding(enter.chords.map(chord => ({ ...chord, label: '↵' })), enter.operatingSystem),
 		}));
-		const moreLabel = localize('symphony.moreActions', 'More actions');
-		const more = this._register(new Button(controls, {
-			...defaultButtonStyles, presentation: 'quiet', label: moreLabel, iconOnly: true, icon: Lxicon.ellipsis, title: moreLabel,
-			onClick: () => this.showMenu(more, [
-				{ id: 'symphony.newIssue', label: localize('symphony.newIssue', 'New issue'), tooltip: '', enabled: true, run: actions.newIssue },
-				{ id: 'symphony.importWorkflow', label: localize('symphony.importWorkflow', 'Import workflow'), tooltip: '', enabled: true, run: actions.importWorkflow },
-			]),
-		}));
-		more.element.setAttribute('aria-haspopup', 'menu');
 		this._register(addDisposableListener(form, 'submit', async event => {
 			event.preventDefault();
 			if (form.inert || symphony.state.get().loading) return;
@@ -127,7 +112,7 @@ export class SymphonyEmptyView extends Disposable {
 			// Creation switches the editor to the board and disposes this view. Finish
 			// the requested project edits even when the form is no longer mounted.
 			if (pinned) await commands.executeCommand(SymphonyProjectCommands.pin, 'project:' + project.id);
-			actions.projectCreated();
+			projectCreated();
 			try {
 				if (projects) await addProjectBots(projects, teams, project.id, members, coordinator);
 			} catch (error) {
@@ -202,7 +187,7 @@ export class SymphonyEmptyView extends Disposable {
 		}
 	}
 
-	private showMenu(trigger: Button, actions: readonly IAction[], radio = false): void {
+	private showMenu(trigger: Button, actions: readonly IAction[], radio: boolean): void {
 		this.menus.showContextMenu({
 			getAnchor: () => trigger.element, getActions: () => actions,
 			menuTarget: { element: trigger.element, getExpandedTrigger: () => trigger.element },

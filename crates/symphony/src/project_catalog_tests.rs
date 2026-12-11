@@ -13,6 +13,8 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     let id = SymphonyProjectId::new("delivery").unwrap();
     let create = CommandId::new("create").unwrap();
     let add_source = CommandId::new("add-source").unwrap();
+    let archive = CommandId::new("archive").unwrap();
+    let restore = CommandId::new("restore").unwrap();
     let delete = CommandId::new("delete").unwrap();
     let catalog = Catalog::open(&database).unwrap();
     assert!(catalog.list().unwrap().is_empty());
@@ -45,6 +47,10 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
             },
         )
         .unwrap();
+    let revision = catalog.read(&id).unwrap().revision;
+    catalog
+        .apply(&id, &archive, revision, Command::Archive)
+        .unwrap();
     drop(catalog);
 
     let catalog = Catalog::open(&database).unwrap();
@@ -55,11 +61,23 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
         project.details.source_folders,
         [folders, vec![folder]].concat()
     );
-    assert_eq!(project.revision, 2);
+    assert_eq!(project.revision, 3);
+    assert!(project.archived);
+    assert!(
+        matches!(catalog.apply(&id, &archive, revision, Command::Archive), Ok(Mutation::Replayed(replay)) if replay == project)
+    );
     assert!(matches!(
         catalog.apply(&id, &delete, created.revision, Command::Delete),
         Err(Error::Conflict)
     ));
+    let Mutation::Committed(project) = catalog
+        .apply(&id, &restore, project.revision, Command::Restore)
+        .unwrap()
+    else {
+        panic!("restoring the archived project must commit");
+    };
+    assert!(!project.archived);
+    assert_eq!(project.id, id);
     assert!(
         matches!(catalog.apply(&id, &delete, project.revision, Command::Delete), Ok(Mutation::Committed(project)) if project.deleted)
     );
@@ -93,6 +111,6 @@ fn replays_name_only_creation_from_a_legacy_receipt() {
     let create = CommandId::new("create").unwrap();
     assert!(
         matches!(catalog.apply(&id, &create, 0, Command::Create(details.clone())),
-        Ok(Mutation::Replayed(project)) if project.details == details)
+        Ok(Mutation::Replayed(project)) if project.details == details && !project.archived)
     );
 }

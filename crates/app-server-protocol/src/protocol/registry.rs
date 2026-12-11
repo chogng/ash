@@ -300,6 +300,8 @@ use crate::protocol::symphony::SymphonyProjectDeleteParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyProjectDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyProjectListParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyProjectListResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyProjectMutationDisposition;
@@ -4071,7 +4073,7 @@ client_methods! {
     SymphonyEnable => "symphony/enable" { params: SymphonyEnableParams, response: (), serialization: None, },
     SymphonyPull => "symphony/pull" { params: SymphonyPullParams, response: (), serialization: None, },
     SymphonyMessages => "symphony/messages" { params: SymphonyMessagesParams, response: SymphonyMessages, serialization: None, },
-    SymphonyProjectList => "symphony/project/list" { params: EmptyParams, response: SymphonyProjectListResult, serialization: GlobalSharedRead, },
+    SymphonyProjectList => "symphony/project/list" { params: SymphonyProjectListParams, response: SymphonyProjectListResult, serialization: GlobalSharedRead, },
     SymphonyProjectRead => "symphony/project/read" { params: SymphonyProjectReadParams, response: SymphonyProjectDto, serialization: GlobalSharedRead, },
     SymphonyProjectCreate => "symphony/project/create" { params: SymphonyProjectCreateParams, response: SymphonyProjectMutationResult, serialization: GlobalExclusive, },
     SymphonyProjectUpdate => "symphony/project/update" { params: SymphonyProjectUpdateParams, response: SymphonyProjectMutationResult, serialization: GlobalExclusive, },
@@ -8038,6 +8040,7 @@ typescript_bindings! {
     SymphonyProjectDeleteParams,
     SymphonyProjectDto,
     SymphonyProjectId,
+    SymphonyProjectListParams,
     SymphonyProjectListResult,
     SymphonyProjectMutationDisposition,
     SymphonyProjectMutationResult,

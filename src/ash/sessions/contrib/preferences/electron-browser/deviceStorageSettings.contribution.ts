@@ -19,7 +19,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	readonly groupId = null;
 	readonly title = localize({ bundle: 'ash.sessions', key: 'sessions.storage.usage' }, 'Disk space used');
 	readonly description = '';
-	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Use Refresh to measure storage now. Use Open Location beside a directory to show it in the system file manager. Use Clear cache to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure to open Worktrees settings or Manage to open Archived Chats.');
+	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Use Refresh to measure storage now. Use Open Location beside a directory to show it in the system file manager. Use Clear cache to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure to open Worktrees settings or Manage to open Archived.');
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -88,9 +88,9 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			{
 				kind: 'action', id: 'archived-chats', nodeId: 'deviceStorage.archivedChats', presentation: 'setting', enabled: true,
 				label: archivedChatsSettingsTitle(),
-				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.archivedChatsDescription' }, 'Restore or permanently delete archived Chat and Code sessions.'),
+				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.archivedChatsDescription' }, 'Manage archived sessions and projects.'),
 				actionLabel: localize('sessions.settings.manage', 'Manage'),
-				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.manageArchivedChats' }, 'Manage archived chats'),
+				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.manageArchivedChats' }, 'Manage archived content'),
 				run: async () => { await this.commands.executeCommand(OpenSettingsCommandId, { section: 'archived-chats' }); },
 			},
 			{ kind: 'group', id: 'desktop-data', nodeId: 'deviceStorage.desktopData', label: desktop },

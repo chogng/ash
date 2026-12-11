@@ -133,8 +133,8 @@ export type ManagementFormField = {
 			readonly entries: readonly { readonly label: string; readonly value: string; readonly weight: number; }[];
 		}
 		| { readonly id: string; readonly kind: 'boolean'; readonly label: string; readonly value: boolean; readonly enabled: boolean; readonly busy?: boolean; readonly hidden?: boolean; readonly presentation?: 'heading'; readonly setValue: (value: boolean) => void; }
-		| { readonly id: string; readonly kind: 'tabs'; readonly label: string; readonly value: string; readonly options: readonly { readonly id: string; readonly label: string; readonly ariaDescription?: string; readonly tooltip?: string; }[]; readonly setValue: (value: string) => void; }
-		| { readonly id: string; readonly kind: 'headingMenu'; readonly label: string; readonly icon: Icon; readonly actions: readonly IAction[]; }
+		| { readonly id: string; readonly kind: 'tabs'; readonly placement?: 'content'; readonly label: string; readonly value: string; readonly options: readonly { readonly id: string; readonly label: string; readonly ariaDescription?: string; readonly tooltip?: string; }[]; readonly setValue: (value: string) => void; }
+		| { readonly id: string; readonly kind: 'headingMenu'; readonly label: string; readonly icon: Icon; readonly actions: readonly IAction[]; readonly hidden?: boolean; }
 		| {
 			readonly id: string;
 			readonly kind: 'text';

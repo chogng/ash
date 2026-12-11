@@ -269,6 +269,44 @@ test('an environment selects the primary folder and grants the additional folder
 	assert.deepEqual(grants, [['environment-session', '/shared']]);
 });
 
+test('Ash Chat project selection preserves draft execution settings and locks during first send', async () => {
+	const workspace = { type: 'local', root: '/current-workspace' } as const;
+	const fake = sessionHost([]);
+	let project: Project = {
+		id: 'chat-project', revision: 1, name: 'Chat project', description: '', archived: false,
+		materials: [], sessionIds: [], sessionCount: 0,
+	};
+	fake.host.session.create = async ({ executionTarget, branchName }) => {
+		assert.deepEqual(executionTarget, workspace);
+		assert.equal(branchName, 'review/topic');
+		const created = { ...session('new-chat', 'new-chat-root'), kind: 'chat' as const, executionTarget };
+		fake.sessions.push(created);
+		return { session: created, agentTree: { roots: [] } };
+	};
+	using management = new SessionsManagementService(createProvider(fake), {
+		...createDisconnectedRendererApi().projects,
+		read: async (id, scope) => {
+			assert.equal(id, project.id);
+			assert.equal(scope, 'chat');
+			return project;
+		},
+		addSession: async (_project, id) => project = { ...project, sessionIds: [id] },
+	});
+	const code = management.createUntitledSession('Code');
+	const draft = management.createUntitledSession('Chat', workspace, undefined, true, undefined, { kind: 'chat', projectId: 'old-project' });
+	const id = draft.untitledSessionId;
+	management.setUntitledSessionWorkspace(id, workspace, { branchName: 'review/topic' });
+	assert.equal(management.setUntitledChatProject(code.untitledSessionId, project.id), false);
+	assert.equal(management.setUntitledChatProject(id, undefined), true);
+	assert.equal(management.activeUntitledSession?.projectId, undefined);
+	assert.equal(management.activeUntitledSession?.workspace, workspace);
+	assert.equal(management.setUntitledChatProject(id, project.id), true);
+	const creation = management.materializeUntitledSession(id);
+	assert.equal(management.setUntitledChatProject(id, undefined), false);
+	const active = await creation;
+	assert.deepEqual(project.sessionIds, [active.session.sessionId]);
+});
+
 test('an environment requiring variables cannot send when its saved secret is missing', async () => {
 	using management = createManagement(sessionHost([]));
 	await management.initialize();

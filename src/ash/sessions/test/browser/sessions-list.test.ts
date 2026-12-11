@@ -382,7 +382,7 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 				], loading: false
 			}), loadMore() { }
 		},
-		accessibility: { focusContext: 'testSessionsList', verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
 	}, management, view, github, groups, storage, emptyProjects, listCommands, contextMenu, listCustomViews, listMenus, listNotifications, model, new SessionSectionOrderService(storage), indicator, listDialogs, listLog, projectPreferences);
 	const tree = () => model.readTree('chat')!;
 	const attention = () => tree().find(section => section.id === 'attention');
@@ -485,7 +485,7 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
-		accessibility: { focusContext: 'testChatPreview', verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
 	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
 	const button = list.domNode.querySelector<HTMLButtonElement>('[data-item="chat-preview"] .ash-sessions-list-item')!;
@@ -607,7 +607,7 @@ test('Conversation branches expand independently and keep their state through re
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	const makeList = () => new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
-		accessibility: { focusContext: 'testCatalogForks', verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
 	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
 	using list = makeList();
@@ -1424,7 +1424,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 		open() { }, organization: () => undefined, getActions: () => [],
 	};
 	using contributed = makeList({
-		accessibility: { focusContext: 'testCatalogFocused', verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
 		catalog: {
 			snapshot: observableValue<SessionsCatalogSnapshot>('testCatalog', {
 				loading: false, sections: [{ key: 'recent', rows: [contributedRow], projects: [] }],

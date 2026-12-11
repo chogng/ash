@@ -18,6 +18,7 @@ interface SidebarTreeOptions<T> extends Omit<WorkbenchObjectTreeOptions<T>, 'mod
 	readonly getTooltip?: (item: T) => string | undefined;
 	readonly getRowKind?: (item: T) => 'group' | 'child' | undefined;
 	readonly getGroupToolbar?: (item: T) => HTMLElement | undefined;
+	readonly getItemToolbar?: (item: T) => HTMLElement | undefined;
 	readonly getAction?: (item: T) => (() => void) | undefined;
 	readonly renderElement?: WorkbenchObjectTreeOptions<T>['renderElement'];
 }
@@ -29,7 +30,7 @@ export class SidebarTree<T> extends WorkbenchObjectTree<T> {
 	private readonly equalElements: (left: T, right: T) => boolean;
 
 	constructor(container: HTMLElement, options: SidebarTreeOptions<T>) {
-		const { getId, equalElements = Object.is, getLabel, getIcon, getTooltip, getRowKind, getGroupToolbar, getAction, renderElement, ...treeOptions } = options;
+		const { getId, equalElements = Object.is, getLabel, getIcon, getTooltip, getRowKind, getGroupToolbar, getItemToolbar, getAction, renderElement, ...treeOptions } = options;
 		const document = container.ownerDocument;
 		super(container, {
 			styles: {
@@ -84,6 +85,11 @@ export class SidebarTree<T> extends WorkbenchObjectTree<T> {
 				const icon = getIcon?.(item);
 				if (icon) appendIcon(icon, row);
 				row.append(label);
+				const actions = getItemToolbar?.(item);
+				if (actions) {
+					actions.classList.add('ash-sidebar-tree-item-actions');
+					return h(document, 'div', { className: 'ash-sidebar-tree-item-with-actions' }, row, actions);
+				}
 				return row;
 			}),
 		});

@@ -1,3 +1,14 @@
+.ash-sessions-sidebar-links.ash-symphony-project-navigation {
+	padding-inline: 0;
+}
+
+.ash-symphony-project-navigation .ash-sidebar-tree-navigation {
+	/* Inset the rows inside the scroll viewport so the track uses the outer gutter. */
+	--ash-list-row-inset-start: var(--ash-sessions-sidebar-row-inset);
+	--ash-list-row-inset-end: var(--ash-sessions-sidebar-row-inset);
+	--ash-list-row-extra-scrollbar-padding: 0px;
+}
+
 .ash-symphony-project-navigation
 	.ash-sidebar-tree-scrollable:has(> .ash-scrollbar-track-vertical[hidden])
 	.ash-sidebar-tree-group {

@@ -33,6 +33,7 @@ export interface SymphonyProject {
 
 export interface SymphonyViewState extends SymphonySnapshot {
 	readonly projects: readonly SymphonyProject[];
+	readonly archivedProjects: readonly SymphonyProjectRecord[];
 	readonly project: SymphonyProject | undefined;
 	readonly loaded: boolean;
 	readonly canCreateProject: boolean;
@@ -52,13 +53,14 @@ export interface ISymphonyService {
 	refresh(): Promise<void>;
 	setProjectSortOrder(order: SymphonyProjectSortOrder): void;
 	setProjectPinned(id: string, pinned: boolean): void;
-	selectProject(id: string | undefined): void;
+	selectProject(id: string): void;
 	createProject(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord | undefined>;
 	editProject(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<boolean>;
-	removeProject(project: SymphonyProjectRecord): Promise<boolean>;
+	archiveProject(project: SymphonyProjectRecord): Promise<boolean>;
+	restoreProject(project: SymphonyProjectRecord): Promise<boolean>;
 	select(id: string): void;
-	configure(path: string, projectId?: string): Promise<boolean>;
-	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<boolean>;
+	configure(path: string, projectId: string): Promise<boolean>;
+	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean>;
 	control(id: string, control: SymphonyControl): Promise<void>;
 	enable(workflowId: string, enabled: boolean): Promise<void>;
 	pull(workflowId: string): Promise<void>;
@@ -66,7 +68,7 @@ export interface ISymphonyService {
 export const ISymphonyService = createServiceIdentifier<ISymphonyService>('symphonyService');
 
 export function projectIssues(conversations: readonly SymphonyConversation[], project: SymphonyProject | undefined): readonly SymphonyConversation[] {
-	if (!project) return conversations;
+	if (!project) return [];
 	const workflows = new Set(project.workflows.map(workflow => workflow.id));
 	return conversations.filter(item => workflows.has(item.workflowId));
 }
@@ -97,7 +99,7 @@ function projectBoards(workflows: readonly SymphonyWorkflow[], catalog: readonly
 
 /** Window-local presentation cache. Core owns messages/usage and Symphony owns scheduling. */
 export class SymphonyService extends Disposable implements ISymphonyService {
-	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], project: undefined, loaded: false, canCreateProject: false, showWelcome: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
+	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], archivedProjects: [], project: undefined, loaded: false, canCreateProject: false, showWelcome: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
 	public readonly sidebarPreferences = observableValue<SymphonySidebarPreferences>(this, { sortOrder: 'updated', pinned: [] });
 	public readonly state = this.view;
 	public readonly available: boolean;
@@ -168,13 +170,17 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			const [snapshot, summaries] = await Promise.all([backend.read(), catalog]);
 			if (this.isDisposed) { return; }
 			const previous = this.view.get();
-			const projects = projectBoards(snapshot.workflows, summaries ?? []);
+			const projects = projectBoards(snapshot.workflows, summaries?.filter(project => !project.archived) ?? []);
+			const archivedProjects = summaries?.filter(project => project.archived) ?? [];
 			const canCreateProject = summaries !== undefined;
-			const showWelcome = canCreateProject && !projects.length && !snapshot.workflows.length && !snapshot.conversations.length;
-			const projectId = previous.loaded ? previous.project?.projectRecord.id : this.storage.get(projectSelectionKey, StorageScope.WORKSPACE);
-			const project = projects.find(project => project.projectRecord.id === projectId);
+			const showWelcome = canCreateProject && !projects.length;
+			const projectId = previous.project?.projectRecord.id ?? this.storage.get(projectSelectionKey, StorageScope.WORKSPACE);
+			const project = projects.find(project => project.projectRecord.id === projectId) ?? projects[0];
+			if (canCreateProject && this.storage.get(projectSelectionKey, StorageScope.WORKSPACE) !== project?.projectRecord.id) {
+				this.storage.store(projectSelectionKey, project?.projectRecord.id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			}
 			const preferred = previous.loaded ? previous.selected : this.storage.get(issueSelectionKey, StorageScope.WORKSPACE);
-			this.updateSelection({ ...previous, ...snapshot, projects, loaded: true, canCreateProject, showWelcome, error: this.commandError }, project, preferred);
+			this.updateSelection({ ...previous, ...snapshot, projects, archivedProjects, loaded: true, canCreateProject, showWelcome, error: this.commandError }, project, preferred);
 			const { selected } = this.view.get();
 			generation = this.selectionGeneration;
 			const feed = selected ? await backend.messages(selected) : undefined;
@@ -190,15 +196,12 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		if (changed) this.selectionGeneration++;
 		this.view.set({ ...state, project, selected, ...(changed ? { description: '', messages: [] } : {}) });
 	}
-	public selectProject(id: string | undefined): void {
-		this.activateProject(id);
-	}
-	private activateProject(id: string | undefined, issueId?: string): void {
+	public selectProject(id: string): void {
 		const state = this.view.get();
 		const project = state.projects.find(project => project.id === id);
-		if (id !== undefined && !project) return;
-		this.storage.store(projectSelectionKey, project?.projectRecord.id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		this.updateSelection(state, project, issueId ?? state.selected);
+		if (!project) return;
+		this.storage.store(projectSelectionKey, project.projectRecord.id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.updateSelection(state, project, state.selected);
 		this.persistIssueSelection(state.selected);
 	}
 	public select(id: string): void {
@@ -246,15 +249,22 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		});
 	}
 
-	public async removeProject(project: SymphonyProjectRecord): Promise<boolean> {
+	public async archiveProject(project: SymphonyProjectRecord): Promise<boolean> {
 		const projects = this.projectCatalog;
 		if (!projects) return false;
-		const removed = await this.mutate(async () => {
-			await projects.remove(project);
+		return this.mutate(async () => {
+			await projects.archive(project);
 			this.catalog = undefined;
 		});
-		if (removed) this.setProjectPinned('project:' + project.id, false);
-		return removed;
+	}
+
+	public async restoreProject(project: SymphonyProjectRecord): Promise<boolean> {
+		const projects = this.projectCatalog;
+		if (!projects) return false;
+		return this.mutate(async () => {
+			await projects.restore(project);
+			this.catalog = undefined;
+		});
 	}
 
 	// An accepted workflow or issue is durable. A failure to save its canonical
@@ -271,7 +281,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			this.catalog = undefined;
 		});
 	}
-	public async configure(path: string, projectId?: string): Promise<boolean> {
+	public async configure(path: string, projectId: string): Promise<boolean> {
 		const existing = new Set(this.view.get().workflows.map(workflow => workflow.id));
 		let imported: SymphonyWorkflow | undefined;
 		const configured = await this.mutate(async () => {
@@ -279,10 +289,10 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			const added = snapshot.workflows.filter(workflow => !existing.has(workflow.id));
 			imported = snapshot.workflows.find(workflow => !workflow.builtin && workflow.path === path) ?? (added.length === 1 ? added[0] : undefined);
 		});
-		if (configured && imported && projectId) await this.attachProjectFolder(projectId, imported.directory);
+		if (configured && imported) await this.attachProjectFolder(projectId, imported.directory);
 		return configured;
 	}
-	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<boolean> {
+	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean> {
 		let created: SymphonyConversation | undefined;
 		const submitted = await this.mutate(async () => {
 			created = await this.backend!.submit(target, title, prompt, mode);
@@ -290,9 +300,11 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		if (submitted && created) {
 			const { workflowId, id } = created;
 			const workflow = this.view.get().workflows.find(workflow => workflow.id === workflowId);
-			if (projectId && workflow && 'directory' in target) await this.attachProjectFolder(projectId, workflow.directory);
+			if (workflow && 'directory' in target) await this.attachProjectFolder(projectId, workflow.directory);
 			const project = this.view.get().project;
-			this.activateProject(project?.workflows.some(workflow => workflow.id === workflowId) ? project.id : undefined, id);
+			if (project?.projectRecord.id === projectId && project.workflows.some(workflow => workflow.id === workflowId)) {
+				this.select(id);
+			}
 		}
 		return submitted;
 	}

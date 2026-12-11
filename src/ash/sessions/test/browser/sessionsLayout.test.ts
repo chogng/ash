@@ -896,13 +896,13 @@ suite('sessions browser component', () => {
 			const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 			const basics = navigation.getByRole('group', { name: 'Basics', exact: true });
 			const data = navigation.getByRole('group', { name: 'Data', exact: true });
-			const archive = data.getByRole('button', { name: 'Archived Chats', exact: true });
-			await expect(basics.getByRole('button', { name: 'Archived Chats', exact: true })).toHaveCount(0);
+			const archive = data.getByRole('button', { name: 'Archived', exact: true });
+			await expect(basics.getByRole('button', { name: 'Archived', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Device Storage', exact: true })).toHaveCount(0);
 			await basics.getByRole('button', { name: 'Voice', exact: true }).press('ArrowDown');
 			await expect(archive).toBeFocused();
 			await expect(archive).toHaveAttribute('aria-current', 'page');
-			await expect(settings.getByRole('heading', { name: 'Archived Chats', exact: true, level: 1 })).toBeVisible();
+			await expect(settings.getByRole('heading', { name: 'Archived', exact: true, level: 1 })).toBeVisible();
 		});
 
 		test('settings categories, localization icons and search display their own contents', async function () {
@@ -917,7 +917,7 @@ suite('sessions browser component', () => {
 				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			}
 			for (const [section, categories] of [
-				['Basics', ['General', 'Account', 'Appearance', 'Voice']],
+				['Basics', ['General', 'Appearance', 'Voice']],
 				['Development', ['Agents', 'Design', 'Browser']],
 				['Coding', ['Hooks', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
@@ -927,6 +927,7 @@ suite('sessions browser component', () => {
 				}
 			}
 			await expect(navigation.getByRole('button', { name: 'Language Models', exact: true }).locator('.ash-icon')).toHaveCount(1);
+			await expect(navigation.getByRole('button', { name: 'Account', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Tab', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Customize', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Voice', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'voice-mode');
@@ -936,9 +937,10 @@ suite('sessions browser component', () => {
 			const hooksSection = settings.locator('[data-settings-tree-group-id="sessions.hooks.group"]');
 			const events = hooksSection.locator('[data-settings-tree-group-id^="sessions.hooks."]');
 			await expect(events).toHaveCount(33);
-			const refresh = hooksSection.getByRole('button', { name: 'Refresh', exact: true });
-			const tabs = hooksSection.getByRole('tablist', { name: 'Configuration scope' });
-			await expect(hooksSection.locator('.ash-tab-list-navigation')).toBeVisible();
+			const hooksToolbar = page.locator('.ash-settings-section-editor-toolbar');
+			const refresh = hooksToolbar.getByRole('button', { name: 'Refresh', exact: true });
+			const tabs = hooksToolbar.getByRole('tablist', { name: 'Configuration scope' });
+			await expect(tabs).toBeVisible();
 			const globalHooks = tabs.getByRole('tab', { name: 'Global', exact: true });
 			await expect(globalHooks).toHaveAttribute('aria-selected', 'true');
 			await expect(globalHooks).toHaveAccessibleDescription('Current user configuration, applies across projects');
@@ -982,7 +984,7 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'General' }).click();
 			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
-			await expect(navigation.getByRole('button', { name: 'Archived Chats', exact: true })).toBeVisible();
+			await expect(navigation.getByRole('button', { name: 'Archived', exact: true })).toBeVisible();
 			await expect(navigation.getByRole('button', { name: 'Worktree', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('group', { name: 'Management', exact: true })).toHaveCount(0);
@@ -1015,8 +1017,9 @@ suite('sessions browser component', () => {
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
-			await expectActivityIconSize(activityNavigation, 24);
+			await expectActivityIconSize(activityNavigation, 24, 'default', 5);
 			await accounts.click();
+			await expect(page.getByRole('menuitem', { name: 'Account', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'account');
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
 			await layoutStyle.click();

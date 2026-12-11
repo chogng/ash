@@ -92,6 +92,38 @@
 	justify-content: center;
 }
 
+.ash-sidebar-tree-item-with-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size40);
+	width: 100%;
+	min-width: 0;
+}
+
+.ash-sidebar-tree-item-actions {
+	--ash-toolbar-actionSize: var(--ash-spacing-size240);
+	flex: 0 0 auto;
+}
+
+@media (hover: hover) {
+	.ash-sidebar-tree-item-actions {
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.ash-sidebar-tree
+		.ash-tree-row:is(:hover, :focus-within)
+		.ash-sidebar-tree-item-actions,
+	.ash-sidebar-tree:focus-visible:not(.pointer-focus)
+		.ash-tree-row.focused
+		.ash-sidebar-tree-item-actions,
+	.ash-sidebar-tree-item-actions.ash-toolbar-menu-visible {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+
 .ash-sidebar-tree-label {
 	min-width: 0;
 	overflow: hidden;

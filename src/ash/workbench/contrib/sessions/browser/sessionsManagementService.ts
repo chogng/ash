@@ -546,6 +546,16 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
+	setUntitledChatProject(untitledSessionId: string, projectId: string | undefined): boolean {
+		const current = this._untitledSessions.find(draft => draft.untitledSessionId === untitledSessionId);
+		if (current?.kind !== 'chat' || current.forkSource || this.materializations.has(untitledSessionId) || this.materializedSessions.get().has(untitledSessionId)) return false;
+		if (current.projectId !== projectId) {
+			this._untitledSessions = this._untitledSessions.map(draft => draft === current ? { ...draft, projectId } : draft);
+			this._onDidChange.fire();
+		}
+		return true;
+	}
+
 	async resolveUntitledSessionWorkspace(untitledSessionId: string, provider: ISessionsProvider, environmentId?: string): Promise<UntitledSessionWorkspace | undefined> {
 		const draft = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
 		if (!draft) return undefined;
