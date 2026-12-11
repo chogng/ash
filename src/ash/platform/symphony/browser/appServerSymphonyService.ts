@@ -6,7 +6,7 @@ import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
-import type { ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../common/symphonyService.js';
+import type { ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
 	private readonly changed = this._register(new Emitter<void>());
@@ -19,7 +19,7 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed') { this.changed.fire(); } }));
 	}
 	public get projects(): ISymphonyProjectCatalog | undefined {
-		return this.client.capabilities?.contracts.symphonyProjects?.version === 2 ? this.catalog : undefined;
+		return this.client.capabilities?.contracts.symphonyProjects?.version === 3 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
 	public async configure(path: string): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/configure'], { path, commandId: generateUuid() }).catch(explain)); }
@@ -50,12 +50,14 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 	async read(id: string): Promise<SymphonyProjectRecord> {
 		return projectFromDto(await this.client.request(APP_SERVER_METHODS['symphony/project/read'], { projectId: id }).catch(explainProject));
 	}
-	async create(id: string, name: string): Promise<SymphonyProjectRecord> {
-		const { project } = await this.client.request(APP_SERVER_METHODS['symphony/project/create'], { commandId: id, projectId: id, name }).catch(explainProject);
+	async create(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord> {
+		const { project } = await this.client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: id, projectId: id, ...projectDetailsToDto(details),
+		}).catch(explainProject);
 		return projectFromDto(project);
 	}
-	rename(project: SymphonyProjectRecord, name: string): Promise<SymphonyProjectRecord> {
-		return this.update(project, { type: 'rename', name });
+	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord> {
+		return this.update(project, { type: 'edit', ...projectDetailsToDto(details) });
 	}
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord> {
 		return this.update(project, { type: 'addSourceFolder', folder: folder.toString() });
@@ -82,15 +84,26 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 	}
 }
 
+function projectDetailsToDto({ name, description, repositoryUrls, sourceFolders }: SymphonyProjectDetails) {
+	return {
+		name, description, repositoryUrls: [...repositoryUrls],
+		sourceFolders: sourceFolders.map(folder => folder.toString()),
+	};
+}
+
 function projectFromDto(project: SymphonyProjectDto): SymphonyProjectRecord {
 	return {
 		id: project.projectId, name: project.name, revision: project.revision,
+		description: project.description, repositoryUrls: project.repositoryUrls,
 		createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
 		sourceFolders: project.sourceFolders.map(folder => URI.parse(folder)), defaultTeamId: project.defaultTeamId ?? undefined,
 	};
 }
 
 function explainProject(error: unknown): never {
+	if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
+		throw new Error(localize('symphony.projectInvalidDetails', 'Check the project name, repository URLs and working directories.'), { cause: error });
+	}
 	if (error instanceof AppServerRemoteError && (error.errorName === 'SymphonyConflict' || error.errorName === 'TeamRevisionConflict')) {
 		throw new Error(localize('symphony.projectConflict', 'This Symphony project changed. Refresh and try again.'), { cause: error });
 	}

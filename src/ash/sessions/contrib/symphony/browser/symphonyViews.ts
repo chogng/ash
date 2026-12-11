@@ -21,7 +21,6 @@ import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -30,10 +29,9 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
-import type { SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import type { SymphonyBoardStage, SymphonyConversation, SymphonyControl, SymphonyStatus, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyBoardStage, SymphonyConversation, SymphonyControl, SymphonyProjectDetails, SymphonyStatus, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
@@ -261,7 +259,6 @@ export class SymphonyMonitorEditor extends EditorPane {
 		@INotificationService private readonly notifications: INotificationService,
 		@IFileDialogService files: IFileDialogService,
 		@IDialogService private readonly confirmations: IDialogService,
-		@ICommandService private readonly commands: ICommandService,
 		@ILayoutService private readonly layoutService: ILayoutService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IClipboardService private readonly clipboard: IClipboardService,
@@ -273,9 +270,8 @@ export class SymphonyMonitorEditor extends EditorPane {
 		this.dialogs = this._register(new SymphonyDialogs(symphony, files));
 	}
 
-	public showCreateProject(): Promise<boolean> {
-		return this.dialogs.newProject(this.projectDialogHost(), async (id, name) =>
-			!!await this.commands.executeCommand<SymphonyProjectRecord | undefined>(SymphonyProjectCommands.create, id, name));
+	public showCreateProject(create: (id: string, details: SymphonyProjectDetails) => Promise<boolean>): Promise<boolean> {
+		return this.dialogs.newProject(this.projectDialogHost(), create);
 	}
 
 	public async runProjectAction(id: string, action: 'edit' | 'bots' | 'remove'): Promise<void> {

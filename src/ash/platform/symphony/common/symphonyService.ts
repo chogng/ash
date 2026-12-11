@@ -2,13 +2,18 @@ import { createServiceIdentifier } from '../../instantiation/common/instantiatio
 import type { Event } from '../../../base/common/event.js';
 import type { URI } from '../../../base/common/uri.js';
 
-export interface SymphonyProjectRecord {
-	readonly id: string;
+export interface SymphonyProjectDetails {
 	readonly name: string;
+	readonly description: string;
+	readonly repositoryUrls: readonly string[];
+	readonly sourceFolders: readonly URI[];
+}
+
+export interface SymphonyProjectRecord extends SymphonyProjectDetails {
+	readonly id: string;
 	readonly revision: number;
 	readonly createdAtMs: number;
 	readonly updatedAtMs: number;
-	readonly sourceFolders: readonly URI[];
 	readonly defaultTeamId?: string;
 }
 
@@ -16,8 +21,8 @@ export interface SymphonyProjectRecord {
 export interface ISymphonyProjectCatalog {
 	list(): Promise<readonly SymphonyProjectRecord[]>;
 	read(id: string): Promise<SymphonyProjectRecord>;
-	create(id: string, name: string): Promise<SymphonyProjectRecord>;
-	rename(project: SymphonyProjectRecord, name: string): Promise<SymphonyProjectRecord>;
+	create(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
+	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord>;
 	remove(project: SymphonyProjectRecord): Promise<void>;
 	ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord>;

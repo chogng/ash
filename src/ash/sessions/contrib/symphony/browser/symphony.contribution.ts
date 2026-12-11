@@ -10,7 +10,7 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import type { SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyProjectDetails, SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
@@ -93,13 +93,16 @@ registerAction2(class CreateSymphonyProject extends Action2 {
 		if (!editor) return;
 		const symphony = accessor.get(ISymphonyService);
 		if (!symphony.state.get().canCreateProject) return;
-		if (typeof projectId === 'string' && typeof name === 'string') {
-			const view = getSymphonyView(accessor);
-			const project = await symphony.createProject(projectId, name);
+		const view = getSymphonyView(accessor);
+		const create = async (id: string, details: SymphonyProjectDetails) => {
+			const project = await symphony.createProject(id, details);
 			if (project) view?.revealProject('project:' + project.id);
 			return project;
+		};
+		if (typeof projectId === 'string' && typeof name === 'string') {
+			return create(projectId, { name, description: '', repositoryUrls: [], sourceFolders: [] });
 		}
-		await editor.showCreateProject();
+		await editor.showCreateProject(async (id, details) => !!await create(id, details));
 	}
 });
 

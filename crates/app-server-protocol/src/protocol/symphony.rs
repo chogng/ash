@@ -67,6 +67,8 @@ pub struct SymphonyMessagesParams {
 pub struct SymphonyProjectDto {
     pub project_id: SymphonyProjectId,
     pub name: String,
+    pub description: String,
+    pub repository_urls: Vec<String>,
     #[ts(type = "number")]
     pub revision: u64,
     #[ts(type = "number")]
@@ -96,13 +98,37 @@ pub struct SymphonyProjectCreateParams {
     pub command_id: CommandId,
     pub project_id: SymphonyProjectId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository_urls: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_folders: Option<Vec<PathUri>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum SymphonyProjectChange {
-    Rename { name: String },
-    AddSourceFolder { folder: PathUri },
+    Rename {
+        name: String,
+    },
+    AddSourceFolder {
+        folder: PathUri,
+    },
+    Edit {
+        name: String,
+        description: String,
+        repository_urls: Vec<String>,
+        source_folders: Vec<PathUri>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

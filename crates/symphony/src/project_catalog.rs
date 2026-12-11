@@ -13,6 +13,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
+use url::Url;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -33,18 +34,31 @@ pub enum Error {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Project {
     pub id: SymphonyProjectId,
-    pub name: String,
+    #[serde(flatten)]
+    pub details: ProjectDetails,
     pub revision: u64,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
-    pub source_folders: Vec<PathBuf>,
     pub default_team_id: Option<TeamId>,
     pub deleted: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ProjectDetails {
+    pub name: String,
+    // Keep the command receipt for a name-only creation identical to older versions.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repository_urls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_folders: Vec<PathBuf>,
+}
+
 #[derive(Serialize)]
 pub enum Command {
-    Create { name: String },
+    Create(ProjectDetails),
+    Edit(ProjectDetails),
     Rename { name: String },
     AddSourceFolder { folder: PathBuf },
     LinkTeam { team_id: TeamId },
@@ -122,17 +136,16 @@ impl Catalog {
         let current = load(&transaction, id)?;
         let now = crate::now();
         let project = match command {
-            Command::Create { name } => {
+            Command::Create(details) => {
                 if current.is_some() || expected_revision != 0 {
                     return Err(Error::Conflict);
                 }
                 Project {
                     id: id.clone(),
-                    name: project_name(&name)?,
+                    details: details.validated()?,
                     revision: 1,
                     created_at_ms: now,
                     updated_at_ms: now,
-                    source_folders: Vec::new(),
                     default_team_id: None,
                     deleted: false,
                 }
@@ -145,13 +158,14 @@ impl Catalog {
                     return Err(Error::Conflict);
                 }
                 match command {
-                    Command::Rename { name } => project.name = project_name(&name)?,
+                    Command::Edit(details) => project.details = details.validated()?,
+                    Command::Rename { name } => project.details.name = project_name(&name)?,
                     Command::AddSourceFolder { folder } => {
                         if !folder.is_absolute() {
                             return Err(Error::Invalid("source folder must be absolute"));
                         }
-                        if !project.source_folders.contains(&folder) {
-                            project.source_folders.push(folder);
+                        if !project.details.source_folders.contains(&folder) {
+                            project.details.source_folders.push(folder);
                         }
                     }
                     Command::LinkTeam { team_id } => {
@@ -161,7 +175,7 @@ impl Catalog {
                         project.default_team_id = Some(team_id);
                     }
                     Command::Delete => project.deleted = true,
-                    Command::Create { .. } => unreachable!(),
+                    Command::Create(_) => unreachable!(),
                 }
                 project.revision = project.revision.checked_add(1).ok_or(Error::Conflict)?;
                 project.updated_at_ms = project.updated_at_ms.max(now);
@@ -181,6 +195,64 @@ impl Catalog {
         transaction.commit()?;
         Ok(Mutation::Committed(project))
     }
+}
+
+impl ProjectDetails {
+    fn validated(self) -> Result<Self, Error> {
+        let name = project_name(&self.name)?;
+        let mut repository_urls = Vec::new();
+        for value in &self.repository_urls {
+            let value = value.trim();
+            if !is_repository_url(value) {
+                return Err(Error::Invalid("invalid repository URL"));
+            }
+            if !repository_urls.iter().any(|saved| saved == value) {
+                repository_urls.push(value.to_owned());
+            }
+        }
+        let mut source_folders = Vec::new();
+        for folder in self.source_folders {
+            if !folder.is_absolute() {
+                return Err(Error::Invalid("source folder must be absolute"));
+            }
+            if !source_folders.contains(&folder) {
+                source_folders.push(folder);
+            }
+        }
+        Ok(Self {
+            name,
+            description: self.description.trim().to_owned(),
+            repository_urls,
+            source_folders,
+        })
+    }
+}
+
+fn is_repository_url(value: &str) -> bool {
+    if value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    // Git also accepts SSH addresses in the form user@host:path.
+    let ssh_url;
+    let url = if value.contains("://") {
+        value
+    } else if let Some((authority, path)) = value.split_once(':')
+        && authority.split_once('@').is_some_and(|(user, host)| {
+            !user.is_empty() && !host.is_empty() && !authority.contains('/')
+        })
+    {
+        ssh_url = format!("ssh://{authority}/{path}");
+        &ssh_url
+    } else {
+        return false;
+    };
+    Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https" | "ssh" | "git")
+            && url.host_str().is_some()
+            && !url.path().trim_matches('/').is_empty()
+            && url.password().is_none()
+            && (url.scheme() == "ssh" || url.username().is_empty())
+    })
 }
 
 fn load(connection: &Connection, id: &SymphonyProjectId) -> Result<Option<Project>, Error> {

@@ -23,10 +23,12 @@ use ash_symphony::project_catalog::Command;
 use ash_symphony::project_catalog::Error;
 use ash_symphony::project_catalog::Mutation;
 use ash_symphony::project_catalog::Project;
+use ash_symphony::project_catalog::ProjectDetails;
 use ash_teams::TeamCoordinator;
 use ash_utils_absolute_path::AbsolutePathBuf;
 use ash_utils_path_uri::PathUri;
 use serde_json::Value;
+use std::path::PathBuf;
 
 pub(super) struct SymphonyProjectProcessor<'a> {
     pub(super) catalog: Option<&'a Catalog>,
@@ -74,7 +76,12 @@ impl SymphonyProjectProcessor<'_> {
             &params.project_id,
             &params.command_id,
             0,
-            Command::Create { name: params.name },
+            Command::Create(ProjectDetails {
+                name: params.name,
+                description: params.description.unwrap_or_default(),
+                repository_urls: params.repository_urls.unwrap_or_default(),
+                source_folders: host_folders(params.source_folders.unwrap_or_default())?,
+            }),
         ))
     }
 
@@ -86,12 +93,19 @@ impl SymphonyProjectProcessor<'_> {
         let params: SymphonyProjectUpdateParams = decode(params)?;
         let command = match params.change {
             SymphonyProjectChange::Rename { name } => Command::Rename { name },
+            SymphonyProjectChange::Edit {
+                name,
+                description,
+                repository_urls,
+                source_folders,
+            } => Command::Edit(ProjectDetails {
+                name,
+                description,
+                repository_urls,
+                source_folders: host_folders(source_folders)?,
+            }),
             SymphonyProjectChange::AddSourceFolder { folder } => Command::AddSourceFolder {
-                folder: folder
-                    .to_host_path()
-                    .map_err(|_| error(Error::Invalid("invalid host folder")))?
-                    .as_path()
-                    .to_path_buf(),
+                folder: host_folder(folder)?,
             },
         };
         self.respond(self.catalog(connection)?.apply(
@@ -131,7 +145,7 @@ impl SymphonyProjectProcessor<'_> {
         let roster = Roster::new(Kind::Symphony, project.id.as_str());
         let team_id = roster.ensure(
             self.teams()?,
-            project.name,
+            project.details.name,
             params.coordinator_responsibility,
         )?;
         self.respond(catalog.apply(
@@ -213,8 +227,20 @@ impl SymphonyProjectProcessor<'_> {
     }
 }
 
+fn host_folder(folder: PathUri) -> Result<PathBuf, RpcError> {
+    folder
+        .to_host_path()
+        .map(|path| path.as_path().to_path_buf())
+        .map_err(|_| error(Error::Invalid("invalid host folder")))
+}
+
+fn host_folders(folders: Vec<PathUri>) -> Result<Vec<PathBuf>, RpcError> {
+    folders.into_iter().map(host_folder).collect()
+}
+
 fn projection(project: Project) -> Result<SymphonyProjectDto, RpcError> {
     let source_folders = project
+        .details
         .source_folders
         .into_iter()
         .map(|path| {
@@ -225,7 +251,9 @@ fn projection(project: Project) -> Result<SymphonyProjectDto, RpcError> {
         .collect::<Result<Vec<_>, RpcError>>()?;
     Ok(SymphonyProjectDto {
         project_id: project.id,
-        name: project.name,
+        name: project.details.name,
+        description: project.details.description,
+        repository_urls: project.details.repository_urls,
         revision: project.revision,
         created_at_ms: project.created_at_ms,
         updated_at_ms: project.updated_at_ms,

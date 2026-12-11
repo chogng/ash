@@ -57,6 +57,55 @@
 	min-height: 5rem;
 }
 
+.ash-symphony-form .ash-symphony-project-description-input {
+	min-block-size: calc(3lh + var(--ash-spacing-size80));
+}
+
+.ash-symphony-field-header,
+.ash-symphony-field-heading,
+.ash-symphony-repository-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-symphony-field-header {
+	justify-content: space-between;
+}
+
+.ash-symphony-field-heading > .ash-button {
+	color: var(--ash-description-foreground);
+}
+
+.ash-symphony-repository-row > .ash-input-box {
+	flex: 1;
+	min-width: 0;
+}
+
+.ash-symphony-form .ash-symphony-project-folders {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ash-symphony-project-folders:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-symphony-project-folders > li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-symphony-project-folders > li > span {
+	min-width: 0;
+	user-select: text;
+}
+
 .ash-symphony-form .ash-symphony-error:empty {
 	position: absolute;
 }

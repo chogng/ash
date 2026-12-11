@@ -18,7 +18,7 @@ const conversation = (id: string, workflowId = 'workflow'): SymphonyConversation
 	tokens: 15, tokensComplete: true, durationMs: 1000, error: undefined,
 });
 const projectRecord = (id: string, name: string, ...directories: string[]): SymphonyProjectRecord => ({
-	id, name, revision: 1, createdAtMs: 0, updatedAtMs: 0, sourceFolders: directories.map(URI.file),
+	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, sourceFolders: directories.map(URI.file),
 });
 function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBackend['messages'], projects?: Partial<ISymphonyProjectCatalog>, onDidChange = Event.None): ISymphonyBackend {
 	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, configure: async () => ({ workflows: [], conversations: [] }), submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, pull: async () => { } };
@@ -36,8 +36,8 @@ suite('Built-in Symphony presentation', () => {
 				reads++;
 				return catalog;
 			},
-			create: async (id, name) => {
-				const project = projectRecord(id, name);
+			create: async (id, details) => {
+				const project = { ...projectRecord(id, details.name), ...details };
 				catalog = [project];
 				return project;
 			},
@@ -51,7 +51,7 @@ suite('Built-in Symphony presentation', () => {
 		await service.refresh();
 		assert.deepEqual(service.state.get().projects, []);
 		assert.equal(service.state.get().showWelcome, true);
-		await service.createProject('delivery', 'Delivery');
+		await service.createProject('delivery', { name: 'Delivery', description: '', repositoryUrls: [], sourceFolders: [] });
 		assert.equal(service.state.get().showWelcome, false);
 		assert.equal(service.state.get().project?.projectRecord?.name, 'Delivery');
 		assert.deepEqual(service.state.get().project?.workflows, []);

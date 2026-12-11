@@ -4,7 +4,7 @@ import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyProjectDetails, SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog } from '../../../../platform/symphony/common/symphonyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { SymphonyControl, SymphonyConversation, SymphonyMessage, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
@@ -53,8 +53,8 @@ export interface ISymphonyService {
 	setProjectSortOrder(order: SymphonyProjectSortOrder): void;
 	setProjectPinned(id: string, pinned: boolean): void;
 	selectProject(id: string | undefined): void;
-	createProject(id: string, name: string): Promise<SymphonyProjectRecord | undefined>;
-	renameProject(project: SymphonyProjectRecord, name: string): Promise<boolean>;
+	createProject(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord | undefined>;
+	editProject(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<boolean>;
 	removeProject(project: SymphonyProjectRecord): Promise<boolean>;
 	select(id: string): void;
 	configure(path: string, projectId?: string): Promise<boolean>;
@@ -225,23 +225,23 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	}
 	public get projectCatalog(): ISymphonyProjectCatalog | undefined { return this.backend?.projects; }
 
-	public async createProject(id: string, name: string): Promise<SymphonyProjectRecord | undefined> {
+	public async createProject(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord | undefined> {
 		const projects = this.projectCatalog;
 		if (!projects) return;
 		let created: SymphonyProjectRecord | undefined;
 		await this.mutate(async () => {
-			created = await projects.create(id, name);
+			created = await projects.create(id, details);
 			this.catalog = undefined;
 		});
 		if (created) this.selectProject('project:' + created.id);
 		return created;
 	}
 
-	public async renameProject(project: SymphonyProjectRecord, name: string): Promise<boolean> {
+	public async editProject(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<boolean> {
 		const projects = this.projectCatalog;
 		if (!projects) return false;
 		return this.mutate(async () => {
-			await projects.rename(project, name);
+			await projects.edit(project, details);
 			this.catalog = undefined;
 		});
 	}

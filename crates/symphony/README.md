@@ -14,9 +14,10 @@ uses its existing connection and keeps only a disposable presentation cache.
 
 Symphony owns its project catalog in `symphony-catalog.sqlite3` and exposes it
 through its own `symphony/project/*` records and commands. A new catalog starts
-empty. Each project has its own name, source folders and Bot team identity.
-Creating a project requires only a name. Importing a workflow from its board or
-creating its first local issue can add a source folder.
+empty. Creating a project requires only a name. Its optional description,
+repository URLs and source folders are saved with the project. Repository URLs
+are catalog metadata and save without cloning. Importing a workflow from the
+board or creating a local issue can add a source folder.
 
 Each issue belongs to a workflow. A Symphony project board shows the workflows
 whose canonical source directories match its folders. An imported workflow

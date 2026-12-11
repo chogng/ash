@@ -2,6 +2,7 @@ use super::Catalog;
 use super::Command;
 use super::Error;
 use super::Mutation;
+use super::ProjectDetails;
 use ash_protocol::CommandId;
 use ash_protocol::SymphonyProjectId;
 
@@ -15,20 +16,24 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     let delete = CommandId::new("delete").unwrap();
     let catalog = Catalog::open(&database).unwrap();
     assert!(catalog.list().unwrap().is_empty());
+    let folders = vec![root.path().join("one"), root.path().join("two")];
+    let repositories = vec![
+        "https://example.test/team/one.git".into(),
+        "git@example.test:team/two.git".into(),
+    ];
+    let details = ProjectDetails {
+        name: " Delivery ".into(),
+        description: " Coordinate deliveries. ".into(),
+        repository_urls: repositories.clone(),
+        source_folders: folders.clone(),
+    };
     let mutation = catalog
-        .apply(
-            &id,
-            &create,
-            0,
-            Command::Create {
-                name: " Delivery ".into(),
-            },
-        )
+        .apply(&id, &create, 0, Command::Create(details.clone()))
         .unwrap();
     let Mutation::Committed(created) = mutation else {
         panic!("a new project must commit");
     };
-    assert_eq!(created.name, "Delivery");
+    assert_eq!(created.details.name, "Delivery");
     let folder = root.path().to_path_buf();
     catalog
         .apply(
@@ -44,7 +49,12 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
 
     let catalog = Catalog::open(&database).unwrap();
     let project = catalog.read(&id).unwrap();
-    assert_eq!(project.source_folders, vec![folder]);
+    assert_eq!(project.details.description, "Coordinate deliveries.");
+    assert_eq!(project.details.repository_urls, repositories);
+    assert_eq!(
+        project.details.source_folders,
+        [folders, vec![folder]].concat()
+    );
     assert_eq!(project.revision, 2);
     assert!(matches!(
         catalog.apply(&id, &delete, created.revision, Command::Delete),
@@ -57,8 +67,32 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
         matches!(catalog.apply(&id, &delete, project.revision, Command::Delete), Ok(Mutation::Replayed(project)) if project.deleted)
     );
     assert!(
-        matches!(catalog.apply(&id, &create, 0, Command::Create { name: " Delivery ".into() }), Ok(Mutation::Replayed(project)) if project == created)
+        matches!(catalog.apply(&id, &create, 0, Command::Create(details)), Ok(Mutation::Replayed(project)) if project == created)
     );
     assert!(matches!(catalog.read(&id), Err(Error::NotFound)));
     assert!(catalog.list().unwrap().is_empty());
+}
+
+#[test]
+fn replays_name_only_creation_from_a_legacy_receipt() {
+    let catalog = Catalog::open(std::path::Path::new(":memory:")).unwrap();
+    let details = ProjectDetails {
+        name: "Delivery".into(),
+        description: String::new(),
+        repository_urls: Vec::new(),
+        source_folders: Vec::new(),
+    };
+    let body = r#"{"id":"delivery","name":"Delivery","revision":1,"created_at_ms":0,"updated_at_ms":0,"source_folders":[],"default_team_id":null,"deleted":false}"#;
+    let request = r#"["delivery",0,{"Create":{"name":"Delivery"}}]"#;
+    catalog.connection.lock().unwrap().execute(
+        "INSERT INTO symphony_project_commands(command_id, request, response) VALUES ('create', ?1, ?2)",
+        [request, body],
+    ).unwrap();
+
+    let id = SymphonyProjectId::new("delivery").unwrap();
+    let create = CommandId::new("create").unwrap();
+    assert!(
+        matches!(catalog.apply(&id, &create, 0, Command::Create(details.clone())),
+        Ok(Mutation::Replayed(project)) if project.details == details)
+    );
 }

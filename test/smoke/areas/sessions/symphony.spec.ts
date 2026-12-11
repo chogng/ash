@@ -1,9 +1,11 @@
 import type { Page } from '@playwright/test';
+import type { BaseWindow, OpenDialogOptions } from 'electron';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { createServer, type ServerResponse } from 'node:http';
 import { basename, join } from 'node:path';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { expect, test as base } from '../../../automation/test.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
@@ -108,6 +110,140 @@ test('Symphony creates one pinned project with the selected Bots and no issues',
 
 test.describe('Symphony project menu', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	test('dismisses the non-modal Symphony project form and persists its description, repositories and folders', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
+		if (!('windows' in application)) throw new Error('This scenario requires the desktop directory picker');
+		const workspace = await realpath(testWorkspace.directory);
+		const folders = [join(workspace, 'frontend'), join(workspace, 'backend')];
+		await Promise.all(folders.map(folder => mkdir(folder)));
+		const originals = await application.evaluateHandle(({ dialog }) => dialog.showOpenDialog);
+		const connection = await connectProfile(application, undefined, workspace, workbench.page);
+		try {
+			await application.evaluate(({ dialog }, filePaths) => {
+				dialog.showOpenDialog = async (owner: BaseWindow | OpenDialogOptions, options?: OpenDialogOptions) => {
+					const request = options ?? owner;
+					if (!('properties' in request) || !request.properties?.includes('openDirectory') || !request.properties.includes('multiSelections')) {
+						throw new Error('Expected a multi-folder picker');
+					}
+					return { canceled: false, filePaths };
+				};
+			}, folders);
+			const page = await workbench.openAgentsWindow(target.kind, 'code');
+			await page.locator('[data-action-id="sessions.activity.more"] button').click();
+			await page.getByRole('menuitemradio', { name: '交响曲', exact: true }).click();
+			const projects = page.getByRole('tree', { name: '项目', exact: true });
+			const heading = projects.getByRole('treeitem', { name: '项目', exact: true });
+			const create = heading.getByRole('button', { name: '新建项目', exact: true });
+			const form = page.getByRole('dialog', { name: '新建项目', exact: true });
+			const name = form.getByRole('textbox', { name: '项目名称', exact: true });
+			await create.press('Enter');
+			await expect(name).toBeFocused();
+			await expect(form).toHaveClass(/ash-dialog-nonmodal/u);
+			await expect(form).not.toHaveAttribute('aria-modal', 'true');
+			await heading.click({ position: { x: 10, y: 10 } });
+			await expect(form).toBeHidden();
+			await expect(create).toBeFocused();
+			await create.press('Enter');
+			await page.keyboard.press('Escape');
+			await expect(form).toBeHidden();
+			await create.press('Enter');
+			await name.fill('Delivery');
+			await heading.click({ position: { x: 10, y: 10 } });
+			await page.getByRole('button', { name: '继续编辑', exact: true }).click();
+			await expect(name).toHaveValue('Delivery');
+			const description = form.getByRole('textbox', { name: '项目描述', exact: true });
+			const descriptionLines = ['协调前端和后端交付', '每周同步进度'];
+			const visibleLines = await description.evaluate(input => {
+				const { paddingTop, paddingBottom, lineHeight } = getComputedStyle(input);
+				return (input.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)) / parseFloat(lineHeight);
+			});
+			expect(visibleLines).toBeGreaterThanOrEqual(3);
+			await description.fill(descriptionLines[0]!);
+			await description.press('Enter');
+			await page.keyboard.insertText(descriptionLines[1]!);
+			await expect(description).toHaveValue(descriptionLines.join('\n'));
+			const repositories = ['https://example.test/team/frontend.git', 'git@example.test:team/backend.git'];
+			const repositoryFields = form.getByRole('group', { name: '仓库 URL', exact: true });
+			const urls = repositoryFields.getByRole('textbox');
+			const addUrl = repositoryFields.getByRole('button', { name: '添加仓库链接', exact: true });
+			await expect(urls).toHaveCount(1);
+			await expect(urls.first()).toHaveAttribute('placeholder', 'https://github.com/owner/repo');
+			const addButtonBounds = (await addUrl.boundingBox())!;
+			const firstUrlBounds = (await repositoryFields.locator('.ash-input-box').first().boundingBox())!;
+			expect(addButtonBounds.y + addButtonBounds.height).toBeLessThanOrEqual(firstUrlBounds.y);
+			expect(addButtonBounds.x + addButtonBounds.width).toBeCloseTo(firstUrlBounds.x + firstUrlBounds.width, 0);
+			await form.screenshot({ path: testInfo.outputPath('symphony-repository-placeholder-zh-cn.png') });
+			const help = repositoryFields.getByRole('button', { name: '关于仓库 URL', exact: true });
+			const hintText = 'Ash 只保存地址，不会克隆仓库。';
+			const hint = page.getByRole('tooltip').filter({ hasText: hintText });
+			await expect(repositoryFields.getByText(hintText, { exact: true })).toBeHidden();
+			await expect(urls.first()).toHaveAccessibleDescription(hintText);
+			await help.hover();
+			await expect(hint).toBeVisible();
+			const hintBounds = (await hint.boundingBox())!;
+			const formBounds = (await form.boundingBox())!;
+			expect(hintBounds.x).toBeGreaterThanOrEqual(formBounds.x);
+			expect(hintBounds.x + hintBounds.width).toBeLessThanOrEqual(formBounds.x + formBounds.width);
+			await form.screenshot({ path: testInfo.outputPath('symphony-repository-help-zh-cn.png') });
+			await name.hover();
+			await expect(hint).toBeHidden();
+			await help.focus();
+			await expect(hint).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(hint).toBeHidden();
+			await expect(form).toBeVisible();
+			await urls.first().fill(repositories[0]!);
+			await addUrl.click();
+			await expect(urls).toHaveCount(2);
+			const secondUrl = repositoryFields.getByRole('textbox', { name: '仓库 URL 2', exact: true });
+			await expect(secondUrl).toBeFocused();
+			await secondUrl.fill(repositories[1]!);
+			await addUrl.press('Enter');
+			await expect(repositoryFields.getByRole('textbox', { name: '仓库 URL 3', exact: true })).toBeFocused();
+			const directories = form.getByRole('group', { name: '本地工作目录', exact: true });
+			const addFolders = directories.getByRole('button', { name: '添加目录', exact: true });
+			await expect(directories.getByRole('button')).toHaveCount(1);
+			await expect(addFolders).toHaveClass(/\bicon-only\b/u);
+			const addFolderBounds = (await addFolders.boundingBox())!;
+			expect(addFolderBounds.x).toBeCloseTo(addButtonBounds.x, 0);
+			expect(addFolderBounds.width).toBe(addButtonBounds.width);
+			await addFolders.press('Enter');
+			await expect(directories.getByRole('listitem').locator('> span')).toHaveText(folders);
+			await expect(addFolders).toBeFocused();
+			await form.screenshot({ path: testInfo.outputPath('symphony-new-project-zh-cn.png') });
+			await form.getByRole('button', { name: '新建项目', exact: true }).click();
+			const item = projects.getByRole('treeitem', { name: 'Delivery', exact: true });
+			await expect(item).toBeVisible();
+			const { projects: saved } = await connection.client.request(APP_SERVER_METHODS['symphony/project/list'], {});
+			expect(saved).toHaveLength(1);
+			expect(saved[0]).toMatchObject({ name: 'Delivery', description: descriptionLines.join('\n'), repositoryUrls: repositories });
+			expect(saved[0]!.sourceFolders.map(folder => fileURLToPath(folder))).toEqual(folders);
+			for (const folder of folders) expect(await readdir(folder)).toEqual([]);
+
+			await item.click({ button: 'right' });
+			await page.getByRole('menuitem', { name: '编辑项目', exact: true }).click();
+			const edit = page.getByRole('dialog', { name: '编辑项目', exact: true });
+			await expect(edit.getByRole('textbox', { name: '项目描述', exact: true })).toHaveValue(descriptionLines.join('\n'));
+			const editUrls = edit.getByRole('group', { name: '仓库 URL', exact: true });
+			await expect(editUrls.getByRole('textbox', { name: '仓库 URL 1', exact: true })).toHaveValue(repositories[0]!);
+			await expect(editUrls.getByRole('textbox', { name: '仓库 URL 2', exact: true })).toHaveValue(repositories[1]!);
+			await editUrls.getByRole('button', { name: '移除仓库链接 2', exact: true }).click();
+			await expect(editUrls.getByRole('textbox')).toHaveCount(1);
+			await expect(editUrls.getByRole('textbox')).toBeFocused();
+			const editDirectories = edit.getByRole('group', { name: '本地工作目录', exact: true });
+			await editDirectories.getByRole('button', { name: `移除 ${folders[1]}`, exact: true }).click();
+			await expect(editDirectories.getByRole('listitem').locator('> span')).toHaveText(folders.slice(0, 1));
+			await expect(editDirectories.getByRole('button', { name: '添加目录', exact: true })).toBeFocused();
+			await edit.getByRole('button', { name: '保存更改', exact: true }).click();
+			await expect(edit).toBeHidden();
+			const project = await connection.client.request(APP_SERVER_METHODS['symphony/project/read'], { projectId: saved[0]!.projectId });
+			expect(project.repositoryUrls).toEqual(repositories.slice(0, 1));
+			expect(project.sourceFolders.map(folder => fileURLToPath(folder))).toEqual(folders.slice(0, 1));
+		} finally {
+			await application.evaluate(({ dialog }, original) => { dialog.showOpenDialog = original; }, originals);
+			await connection.close();
+		}
+	});
 
 	test('creates and sorts projects from the sidebar and groups pinned projects above them', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
