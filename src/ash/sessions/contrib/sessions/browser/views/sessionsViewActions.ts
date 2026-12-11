@@ -4,10 +4,10 @@ import { ICustomViewService } from '../../../../../workbench/contrib/sessions/br
 import { Menus } from '../../../../browser/menus.js';
 import { AUTOMATIONS_CUSTOM_VIEW_ID, SCHEDULED_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -233,15 +233,21 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 	}
 });
 
+const canOpenCodeConversationInNewWindow = ContextKeyExpr.and(canCloseSession, CodeConversationPageContext.isEqualTo(true));
+
 registerAction2(class OpenSessionInNewWindowAction extends Action2 {
 	constructor() {
 		super({
 			id: 'sessions.openInNewWindow', title: localize2('sessions.list.openWindow', 'Open in new window'), icon: Lxicon.linkExternal,
-			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
+			menu: [
+				{ id: MenuId.CommandPalette, when: canOpenCodeConversationInNewWindow },
+				{ id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
+			],
 		});
 	}
 
 	override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
+		if (argument === undefined && !accessor.get(IContextKeyService).contextMatchesRules(canOpenCodeConversationInNewWindow)) return;
 		const sessions = accessor.get(ISessionsManagementService);
 		const view = accessor.get(ISessionsService);
 		const conversations = accessor.get(ISessionsConversationService);

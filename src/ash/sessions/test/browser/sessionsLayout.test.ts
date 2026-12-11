@@ -387,8 +387,8 @@ suite('sessions browser component', () => {
 		await expect(row).toHaveAttribute('aria-selected', 'true');
 		await expect(newSession).not.toHaveAttribute('aria-current');
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-session');
-		await expect(sessionTitle.getByRole('button', { name: '重命名会话（Task from Host A）' })).toBeVisible();
-		await expect(sessionTitle.getByRole('button', { name: '更多会话操作' })).toBeVisible();
+		await expect(sessionTitle.locator('.ash-sessions-titlebar-conversation-title')).toHaveText('Task from Host A');
+		await expect(sessionTitle.getByRole('button', { name: '更多聊天操作（Task from Host A）', exact: true })).toBeVisible();
 		await newSession.click();
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-environment-picker')).toContainText('Host A');
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker')).toContainText('inherited-project');

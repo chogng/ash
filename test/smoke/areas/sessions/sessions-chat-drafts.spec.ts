@@ -1,12 +1,15 @@
 import { expandChatModelList } from './chatModelPicker.js';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Workbench } from '../../../automation/workbench.js';
+import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
@@ -113,8 +116,8 @@ for (const locale of ['en', 'zh-CN']) {
 			({ application, workbench } = await restartWorkbench());
 		}
 		const copy = locale === 'zh-CN'
-			? { code: '代码', picker: '选择聊天模型', auto: '自动', enable: '启用', open: '打开 draft-source.txt', addContext: '添加上下文', attachments: '搜索附件' }
-			: { code: 'Code', picker: 'Choose a chat model', auto: 'Auto', enable: 'Enable', open: 'Open draft-source.txt', addContext: 'Add context', attachments: 'Search attachments' };
+			? { code: '代码', picker: '选择聊天模型', auto: '自动', open: '打开 draft-source.txt', addContext: '添加上下文', attachments: '搜索附件', rename: '会话名称', detach: '在新窗口中打开' }
+			: { code: 'Code', picker: 'Choose a chat model', auto: 'Auto', open: 'Open draft-source.txt', addContext: 'Add context', attachments: 'Search attachments', rename: 'Session name', detach: 'Open in new window' };
 		const provider = 'custom-sessions-draft-fixture';
 		const model = { provider, model: 'sessions-draft-model' };
 		const requests: unknown[] = [];
@@ -146,16 +149,23 @@ for (const locale of ['en', 'zh-CN']) {
 			const config = await client.request(APP_SERVER_METHODS['config/read'], {});
 			await client.request(APP_SERVER_METHODS['provider/configure'], { commandId: 'draft-provider', expectedRevision: config.revision, config: { connection: provider, provider, baseUrl: `http://127.0.0.1:${address.port}/v1`, custom: { name: 'Isolated draft fixture', protocol: 'chatCompletions', order: 0, contextWindow: 272_000 }, modelContext: { [model.model]: { contextWindow: 272_000 } } } });
 			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: provider, apiKey: 'synthetic-fixture-key' });
-			await workbench.settingsEditor.openUserSettingsUI();
-			await workbench.settingsEditor.selectGroup('agents');
-			await workbench.settingsEditor.selectCategory('models');
-			const enabled = workbench.page.getByRole('switch', { name: `${copy.enable} ${model.model}`, exact: true });
-			if (!await enabled.isChecked()) await enabled.press('Space');
-			await expect(enabled).toBeChecked();
-			await workbench.page.locator('.ash-modal-editor-close').click();
+			const project = 'Draft fixture project';
+			await client.request(APP_SERVER_METHODS['project/create'], {
+				commandId: 'draft-fixture-project', projectId: randomUUID(), name: project, description: '', scope: 'code',
+				materials: [{ kind: 'folder', name: basename(testWorkspace.directory), path: pathToFileURL(testWorkspace.directory).href }],
+			});
+			const settings = await readUserSettings(workbench.page);
+			await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'models.hidden': [{ ...model, visible: true }] }), settings.revision);
 			let page = await workbench.openAgentsWindow(target.kind, 'code');
 			await page.locator('[data-action-id="sessions.newSession"] button').click();
 			const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+			const titlebar = page.locator('.ash-sessions-titlebar-widget');
+			await expect(active()).toHaveAttribute('data-untitled-session-id', /.+/u);
+			await expect(titlebar).toBeHidden();
+			const workspacePicker = active().locator('.ash-sessions-workspace-picker');
+			await workspacePicker.press('ArrowDown');
+			await page.getByRole('menuitemradio', { name: project, exact: true }).click();
+			await expect(workspacePicker).toContainText(project);
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: copy.picker, exact: true });
 			await expandChatModelList(picker);
@@ -188,16 +198,35 @@ for (const locale of ['en', 'zh-CN']) {
 			expect(accepted.turns.flatMap(turn => turn.items).filter(item => item.type === 'userContext').map(item => ({ name: item.name, content: item.content }))).toEqual([{ name: 'pasted-source.txt', content: marker }]);
 			expect(requests.some(request => JSON.stringify(request).includes(marker))).toBe(true);
 			await expect(active().locator('.ash-chat-input-attachment-item')).toHaveCount(0);
+			const title = titlebar.locator('.ash-sessions-titlebar-conversation-title');
+			const more = titlebar.locator('.ash-sessions-titlebar-more');
+			await expect(title).toBeVisible();
+			await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+			await title.click();
+			await expect(more).toHaveAttribute('aria-expanded', 'false');
+			await title.dblclick();
+			const rename = titlebar.getByRole('textbox', { name: copy.rename, exact: true });
+			await expect(rename).toBeFocused();
+			await rename.fill('Attachment fixture conversation');
+			await rename.press('Enter');
+			await expect(title).toHaveText('Attachment fixture conversation');
+			await expect(more).toBeFocused();
+			expect((await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session?.title).toBe('Attachment fixture conversation');
+			await more.press('ArrowDown');
+			await expect(page.getByRole('menuitem', { name: copy.detach, exact: true })).toBeVisible();
+			await page.keyboard.press('Escape');
 			await testInfo.attach('accepted-thread', { body: JSON.stringify(accepted, null, 2), contentType: 'application/json' });
 			await writeFile(testInfo.outputPath('model-requests.json'), JSON.stringify(requests, null, 2));
 
 			await writeFile(join(testWorkspace.directory, 'draft-source.txt'), 'original draft source snapshot\n');
 			await page.locator('[data-action-id="sessions.newSession"] button').click();
+			await expect(titlebar).toBeHidden();
 			const commands = new QuickAccess(page);
 			await commands.open('draft-source.txt');
 			await commands.select('draft-source.txt');
 			await new Editor(page.locator('[data-part="editor"]')).waitForEditorContents(text => text.trimEnd() === 'original draft source snapshot');
 			await active().getByRole('button', { name: copy.addContext, exact: true }).click();
+			await page.getByRole('menuitem', { name: copy.attachments, exact: true }).press('Enter');
 			const attachments = page.getByRole('dialog', { name: copy.attachments, exact: true });
 			await expect(attachments).toBeVisible();
 			await attachments.getByRole('combobox').fill('draft-source.txt');
@@ -216,11 +245,12 @@ for (const locale of ['en', 'zh-CN']) {
 			page = await workbench.reopenAgentsWindow(application, page);
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: copy.code, exact: true }).click();
 			await expect(active()).toHaveAttribute('data-untitled-session-id', identity!);
+			await expect(page.locator('.ash-sessions-titlebar-widget')).toBeHidden();
 			await expect(source()).toBeVisible();
 			await source().hover();
 			await expect(page.locator('.ash-hover')).toContainText(sourceUri);
 			await page.mouse.move(0, 0);
-			await new Editor(active()).waitForEditorContents(text => text.endsWith('Keep this source draft'));
+			await new Editor(active()).waitForEditorContents(text => text.replace(/\s+/gu, ' ').trimEnd().endsWith('Keep this source draft'));
 			await page.screenshot({ path: testInfo.outputPath('restored-source-draft.png') });
 		} finally {
 			await connection?.close();

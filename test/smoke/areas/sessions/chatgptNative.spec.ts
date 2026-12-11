@@ -1851,7 +1851,7 @@ test.describe('Unified Chat sidebar', () => {
 			const openInNewWindow = page.getByRole('menuitem', { name: '在新窗口中打开', exact: true });
 			const recap = page.getByRole('menuitem', { name: '显示对话回顾', exact: true });
 			await expect(share).toBeVisible();
-			await titlebar.getByRole('button', { name: /^聊天操作/u }).press('Enter');
+			await titlebar.getByRole('button', { name: /^更多聊天操作/u }).press('Enter');
 			await expect(page.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
 			await expect(openInNewWindow).toHaveCount(0);
 			await page.keyboard.press('Escape');
@@ -1874,6 +1874,14 @@ test.describe('Unified Chat sidebar', () => {
 			await mkdir(folder);
 			await writeFile(join(folder, 'baseline.txt'), 'workspace baseline');
 			const canonicalFolder = await realpath(folder);
+			const expectWorkspaceStatus = async () => {
+				await expect(workspace).toHaveText(/(?:^|[/\\])initial-workspace$/u);
+				await expect.poll(async () => {
+					const directory = (await readConversation()).directory?.root;
+					const tooltip = await workspace.getAttribute('title');
+					return tooltip === canonicalFolder || (directory !== undefined && tooltip === directory);
+				}).toBe(true);
+			};
 			const originalDialog = await application.evaluateHandle(({ dialog }) => dialog.showOpenDialog);
 			try {
 				await application.evaluate(({ dialog }, directory) => {
@@ -1884,7 +1892,7 @@ test.describe('Unified Chat sidebar', () => {
 				await page.getByRole('menuitem', { name: '设置工作区…', exact: true }).click();
 				await page.getByRole('button', { name: '信任并打开', exact: true }).click();
 				await expect(workspace).toBeVisible();
-				await expect(workspace).toHaveAttribute('title', canonicalFolder);
+				await expectWorkspaceStatus();
 			} finally {
 				await application.evaluate(({ dialog }, original) => { dialog.showOpenDialog = original; }, originalDialog);
 				await originalDialog.dispose();
@@ -1923,7 +1931,7 @@ test.describe('Unified Chat sidebar', () => {
 			expect(saved?.executionTarget).toEqual({ type: 'local', root: canonicalFolder });
 			expect(saved?.threads.map(thread => thread.threadId)).toEqual([threadId]);
 			expect(modelRequests).toEqual([ashFixtureModel.model, ashFixtureModel.model]);
-			const titleMenu = codePage.locator('.ash-sessions-titlebar-menu');
+			const titleMenu = codePage.locator('.ash-sessions-titlebar-more');
 			await titleMenu.press('Enter');
 			await expect(codePage.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
 			await expect(codePage.getByRole('menuitem', { name: '在新窗口中打开', exact: true })).toBeVisible();
@@ -1954,7 +1962,7 @@ test.describe('Unified Chat sidebar', () => {
 			await row.press('Enter');
 			await expect(chat).toHaveAttribute('data-thread-id', threadId);
 			await expect(chat).toContainText('Follow up from Code');
-			await expect(workspace).toHaveAttribute('title', canonicalFolder);
+			await expectWorkspaceStatus();
 			await row.press('Shift+F10');
 			await page.getByRole('menuitem', { name: '对话版本', exact: true }).press('ArrowRight');
 			await page.getByText('版本 1', { exact: true }).click();
@@ -2167,11 +2175,13 @@ test.describe('Unified Chat sidebar', () => {
 		const ashRequests: string[] = [];
 		await using catalog = createAshModelServer(ashRequests);
 		await configureAshModel(catalog, application, workbench, testWorkspace.directory);
+		const settings = await readUserSettings(workbench.page);
+		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'default' }), settings.revision);
 		const page = await workbench.openAgentsWindow(target.kind);
 		const titlebar = page.locator('.ash-sessions-titlebar-widget');
 		const conversationActions = titlebar.getByRole('toolbar', { name: '对话操作', exact: true });
 		const share = conversationActions.getByRole('button', { name: '分享', exact: true });
-		const titleMenu = titlebar.getByRole('button', { name: /^聊天操作/u });
+		const titleMenu = titlebar.getByRole('button', { name: /^更多聊天操作/u });
 		const rename = async (title: string): Promise<void> => {
 			await titleMenu.press('ArrowDown');
 			await page.getByRole('menuitem', { name: '重命名', exact: true }).press('Enter');
@@ -2179,7 +2189,7 @@ test.describe('Unified Chat sidebar', () => {
 			await expect(input).toBeFocused();
 			await input.fill(title);
 			await input.press('Enter');
-			await expect(titleMenu).toHaveAccessibleName(`聊天操作（${title}）`);
+			await expect(titleMenu).toHaveAccessibleName(`更多聊天操作（${title}）`);
 			await expect(titleMenu).toBeFocused();
 		};
 		const sidebar = page.locator('[data-part="sidebar"] .ash-chat-navigation');
@@ -2263,7 +2273,7 @@ test.describe('Unified Chat sidebar', () => {
 		expect(Date.parse(replyDateTime)).toBeGreaterThanOrEqual(sentAfter);
 		expect(Date.parse(replyDateTime)).toBeLessThanOrEqual(Date.now());
 		const setReplyTimestamps = async (window: Page, enabled: boolean): Promise<void> => {
-			await window.getByRole('button', { name: '账户', exact: true }).click();
+			await window.locator('[data-part="sidebar"]').getByRole('button', { name: '账户', exact: true }).click();
 			await window.getByRole('menuitem', { name: '设置', exact: true }).click();
 			const appearance = window.getByRole('region', { name: '设置', exact: true });
 			await sessionsSettingsNavigation(appearance).getByRole('button', { name: '外观', exact: true }).click();
@@ -2355,7 +2365,7 @@ test.describe('Unified Chat sidebar', () => {
 		await expect(chatGPTRow).not.toHaveAttribute('aria-current', 'page');
 		await expect(ash).toHaveAttribute('data-session-id', ashSessionId!);
 		await expect(ash).toContainText('First Ash message');
-		await expect(titleMenu).toHaveAccessibleName('聊天操作（Ash title from the title bar）');
+		await expect(titleMenu).toHaveAccessibleName('更多聊天操作（Ash title from the title bar）');
 		await ash.locator('.ash-chat-input-model-action').press('ArrowDown');
 		await expect(picker.getByRole('menuitemradio', { name: ashFixtureModel.model, exact: true })).toBeVisible();
 		await expect(picker.getByRole('menuitemradio', { name: 'Fixture model', exact: true })).toHaveCount(0);
@@ -2472,7 +2482,7 @@ test.describe('Unified Chat sidebar', () => {
 			await expect(restoredReplyTime).toHaveAttribute('datetime', replyDateTime);
 			await expect(restoredChat.locator('.ash-chat-item-userMessage time')).toHaveCount(0);
 			await expect(restoredChat.locator('.ash-chat-input-model-action')).toHaveText(ashFixtureModel.model);
-			await restored.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: /^聊天操作/u }).press('Enter');
+			await restored.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: /^更多聊天操作/u }).press('Enter');
 			await restored.getByRole('menuitem', { name: '删除', exact: true }).press('Enter');
 			const ashDelete = restored.getByRole('dialog').getByRole('button', { name: '永久删除', exact: true });
 			await expect(ashDelete).toHaveClass(/\bash-button-danger\b/u);
@@ -2874,36 +2884,57 @@ test.describe('ChatGPT project conversation title', () => {
 		const page = await workbench.openAgentsWindow('electron');
 		const sidebar = page.locator('.ash-chat-navigation-list');
 		const titleBar = page.locator('.ash-sessions-titlebar');
-		const conversation = titleBar.getByRole('button', { name: '聊天操作（First native history）', exact: true });
 		const pageTitle = titleBar.locator('.ash-sessions-titlebar-page-content');
 		const sessionTitle = titleBar.locator('.ash-sessions-titlebar-widget');
+		const conversation = sessionTitle.locator('.ash-sessions-titlebar-conversation-title');
+		const more = sessionTitle.getByRole('button', { name: '更多聊天操作（First native history）', exact: true });
+		const share = sessionTitle.getByRole('button', { name: '分享', exact: true });
 		await sidebar.getByRole('button', { name: 'File project fixture', exact: true }).press('ArrowRight');
 		await sidebar.getByRole('button', { name: 'First native history', exact: true }).press('Enter');
 		await expect(page.locator('.ash-chatgpt-widget')).toContainText('History one answer');
 		await expect(pageTitle).toBeHidden();
-		await expect(conversation).toBeVisible();
+		await expect(conversation).toHaveText('First native history');
+		await expect(more).toBeVisible();
+		const [titleBounds, moreBounds, shareBounds] = await Promise.all([conversation.boundingBox(), more.boundingBox(), share.boundingBox()]);
+		expect(titleBounds!.x + titleBounds!.width).toBeLessThan(moreBounds!.x);
+		expect(moreBounds!.x + moreBounds!.width).toBeLessThanOrEqual(shareBounds!.x);
+		await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
 		await expect(sessionTitle.getByRole('button', { name: '更多会话操作', exact: true })).toHaveCount(0);
-		await conversation.getByText('First native history', { exact: true }).click();
-		await expect(page.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
-		await page.keyboard.press('Escape');
-		await expect(conversation).toBeFocused();
-		await conversation.getByText('First native history', { exact: true }).dblclick();
+		const renameAction = page.getByRole('menuitem', { name: '重命名', exact: true });
 		const rename = sessionTitle.getByRole('textbox', { name: '会话名称', exact: true });
+		await conversation.click();
+		await expect(more).toHaveAttribute('aria-expanded', 'false');
+		await expect(rename).toBeHidden();
+		await more.click();
+		await expect(renameAction).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: '在新窗口中打开', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await more.click({ button: 'right' });
+		await expect(renameAction).toBeVisible();
+		await page.keyboard.press('Escape');
+		await more.press('ArrowDown');
+		await expect(renameAction).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await conversation.dblclick();
 		await expect(rename).toBeFocused();
 		await rename.press('Escape');
-		await expect(conversation).toBeFocused();
+		await expect(more).toBeFocused();
 		await page.screenshot({ path: testInfo.outputPath('project-conversation-title.png') });
 		const browserWindow = await application.browserWindow(page);
 		const [width, height] = await browserWindow.evaluate(value => value.getSize());
 		await browserWindow.evaluate(value => value.setSize(720, 780));
 		await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(720);
 		await expect(conversation).toBeInViewport({ ratio: 1 });
+		await expect(more).toBeInViewport({ ratio: 1 });
 		await expect(pageTitle).toBeHidden();
 		await page.screenshot({ path: testInfo.outputPath('project-conversation-title-narrow.png') });
 
 		await page.getByRole('textbox', { name: '询问 ChatGPT', exact: true }).press('Alt+F1');
 		const help = page.locator('.ash-accessible-view-content');
 		await expect(help).toHaveValue(/聚焦回复中的文件链接并按 Enter 可下载文件/u);
+		await expect(help).toHaveValue(/聚焦标题栏中的「更多聊天操作」/u);
 		await expect(help).toHaveValue(/选择「重命名」或双击标题可原地编辑/u);
 		await expect(help).not.toHaveValue(/会话产物/u);
 		await expect(help).not.toHaveValue(/激活窗口标题栏中的项目名称/u);
@@ -2913,17 +2944,19 @@ test.describe('ChatGPT project conversation title', () => {
 		const showSidebar = titleBar.getByRole('button', { name: '显示侧边栏', exact: true });
 		if (await showSidebar.isVisible()) await showSidebar.click();
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '项目', exact: true }).click();
-		await page.locator('.ash-projects-view').getByRole('button', { name: 'File project fixture', exact: true }).click();
-		await expect(pageTitle.getByRole('navigation', { name: '项目导航', exact: true })).toBeVisible();
+		const projectsSidebar = page.locator('[data-part="sidebar"]').getByRole('navigation', { name: '项目', exact: true });
+		const projectRow = projectsSidebar.getByRole('button', { name: 'File project fixture', exact: true });
+		await projectRow.click();
+		const project = page.locator('[data-part="editor"]').getByRole('region', { name: 'File project fixture', exact: true });
+		await expect(project.getByRole('tab', { name: '概览', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(pageTitle).toBeHidden();
 		await expect(conversation).toBeHidden();
 		if (await showSidebar.isVisible()) await showSidebar.click();
-		const projectsSidebar = page.locator('.ash-projects-view');
-		await projectsSidebar.getByRole('button', { name: 'File project fixture', exact: true }).press('ArrowRight');
+		await projectRow.press('ArrowRight');
 		await projectsSidebar.getByRole('button', { name: 'First native history', exact: true }).press('Enter');
 		await expect(conversation).toBeVisible();
 		await expect(projectsSidebar).toBeVisible();
 		await expect(pageTitle).toBeHidden();
-		const share = sessionTitle.getByRole('button', { name: '分享', exact: true });
 		await share.press('Enter');
 		const confirm = page.getByRole('dialog');
 		await expect(confirm).toContainText('分享「First native history」？');

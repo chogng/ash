@@ -238,8 +238,6 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(firstProject).toBeVisible();
 		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true })).toBeVisible();
 		await expect(chat.getByText('No Project', { exact: true })).toHaveCount(0);
-		// Opening an unvisited project checks for files before settling as an empty row.
-		await expect(firstProject).toHaveAttribute('aria-expanded', 'false');
 		await firstProject.press('ArrowRight');
 		await expect(firstProject).not.toHaveAttribute('aria-expanded');
 		await expect(chat.getByText('No chats in this project', { exact: true })).toHaveCount(0);
@@ -249,6 +247,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect.poll(() => members(first.projectId)).toEqual([chatSession.sessionId]);
 		const projectRow = chat.locator(`[data-parent-project="project:${first.projectId}"]`)
 			.getByRole('button', { name: chatSession.title, exact: true });
+		await firstProject.press('ArrowRight');
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
 		await firstProject.press('ArrowLeft');
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'false');
@@ -319,7 +318,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(conversation).toHaveAttribute('aria-current', 'page');
 		const titleBar = page.locator('.ash-sessions-titlebar');
 		await expect(titleBar.locator('.ash-sessions-titlebar-page-content')).toBeHidden();
-		await expect(titleBar.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: `Rename session (${title})`, exact: true })).toBeVisible();
+		await expect(titleBar.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: `More chat actions (${title})`, exact: true })).toBeVisible();
 		await expect(code).toBeVisible();
 		await conversation.click({ button: 'right' });
 		await expectConversationMenu('code');

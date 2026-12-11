@@ -968,11 +968,8 @@ test('Code binds the selected project folder and lists associated conversations 
 	await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-send-action')).toBeEnabled();
 	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
 	await expect(input).toBeFocused();
-	const draftMenu = page.locator('.ash-sessions-titlebar-menu');
-	await draftMenu.press('Enter');
-	await expect(page.getByRole('menuitem', { name: '在新窗口中打开', exact: true })).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(draftMenu).toBeFocused();
+	const titlebar = page.locator('.ash-sessions-titlebar-widget');
+	await expect(titlebar).toBeHidden();
 	await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A', true));
 	await input.focus();
 	await page.keyboard.insertText('Start without a model reply');
@@ -981,6 +978,7 @@ test('Code binds the selected project folder and lists associated conversations 
 	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions.map(request => request.text)))
 		.toContain('Start without a model reply');
 	await expect(sidebar.locator('[data-row-order-id]')).toHaveCount(3);
+	await expect(titlebar.getByRole('button', { name: /^更多聊天操作/u })).toBeVisible();
 	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
 });
 

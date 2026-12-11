@@ -86,8 +86,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 					await workbench.menus.select(application, () => tab.press('Shift+F10'), ['Open in new window']);
 					return;
 				}
-				await page.locator('.ash-sessions-titlebar-menu').press('Enter');
-				await page.getByRole('menuitem', { name: 'Open in new window', exact: true }).click();
+				await new QuickAccess(page).runCommand('sessions.openInNewWindow');
 			};
 			const [popup] = await Promise.all([application.waitForEvent('window'), open()]);
 			const editor = popup.locator('.ash-chat-window-editor:visible');
@@ -122,15 +121,15 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	if (target.kind !== 'electron' || !('windows' in application)) return;
 	test.setTimeout(100_000);
 	const agents = await workbench.openAgentsWindow('electron', 'code');
-	await agents.locator('[data-action-id="sessions.newSession"] button').click();
+	const agentCommands = new QuickAccess(agents);
+	await agentCommands.runCommand('workbench.action.chat.newChat');
 	const slot = agents.locator('.ash-sessions-chat-slot.active:visible');
 	const input = slot.getByRole('textbox', { name: 'Chat message', exact: true });
 	await input.focus();
 	await agents.keyboard.insertText('First restored draft');
-	await agents.locator('.ash-sessions-titlebar-menu').press('Enter');
 	const [popup] = await Promise.all([
 		application.waitForEvent('window'),
-		agents.getByRole('menuitem', { name: 'Open in new window', exact: true }).click(),
+		agentCommands.runCommand('sessions.openInNewWindow'),
 	]);
 	const chats = '.ash-chat-window-editor:visible';
 	await expect(popup.locator(chats)).toContainText('First restored draft');
@@ -280,10 +279,9 @@ test('restores the detached window after its last chat tab closes', { tag: ['@el
 	await new QuickAccess(agents).runCommand('workbench.action.chat.newChat');
 	await agents.locator('.ash-sessions-chat-slot.active:visible').getByRole('textbox', { name: 'Chat message', exact: true }).focus();
 	await agents.keyboard.insertText('Draft to close');
-	await agents.locator('.ash-sessions-titlebar-menu').press('Enter');
 	const [popup] = await Promise.all([
 		application.waitForEvent('window'),
-		agents.getByRole('menuitem', { name: 'Open in new window', exact: true }).click(),
+		new QuickAccess(agents).runCommand('sessions.openInNewWindow'),
 	]);
 
 	const file = join(testWorkspace.directory, 'detached-editor.txt');

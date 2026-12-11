@@ -14,15 +14,36 @@
 	min-width: 0;
 }
 
+.ash-sessions-titlebar-conversation-title:not([hidden]) {
+	display: block;
+}
+
+.ash-sessions-titlebar-conversation-title {
+	overflow: hidden;
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
+	border: var(--ash-strokeThickness) solid transparent;
+	font-size: var(--ash-fontSize-label1);
+	font-weight: var(--ash-fontWeight-regular);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	user-select: none;
+	-webkit-app-region: no-drag;
+}
+
+.ash-sessions-titlebar-conversation-title.editable {
+	cursor: text;
+}
+
 .ash-sessions-titlebar-conversation-actions {
 	display: flex;
 	flex: none;
 	align-items: center;
+	gap: var(--ash-spacing-size40);
 	margin-inline-start: auto;
 	-webkit-app-region: no-drag;
 }
 
-.ash-sessions-titlebar-widget .ash-button.ash-sessions-titlebar-menu {
+.ash-sessions-titlebar-widget .ash-button.ash-sessions-titlebar-more {
 	flex-shrink: 0;
 	box-sizing: border-box;
 	inline-size: var(--ash-spacing-size280);
@@ -30,12 +51,12 @@
 	padding: 0;
 }
 
-.ash-sessions-titlebar-widget .ash-button {
-	max-width: 100%;
+.ash-sessions-titlebar-more[aria-expanded="true"] {
+	background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-sessions-titlebar-widget .ash-button.ash-sessions-titlebar-editable {
-	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
+.ash-sessions-titlebar-widget .ash-button {
+	max-width: 100%;
 }
 
 .ash-sessions-titlebar-widget .ash-button-label {
