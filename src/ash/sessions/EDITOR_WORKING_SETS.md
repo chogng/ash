@@ -2,19 +2,19 @@
 
 `SessionEditorWorkingSetService` captures and restores Code editor working sets in the desktop Code window and the embedded workbench. `AgentWindowService` opens each entry and supplies its Code editor policy. A dedicated desktop Chat window restores its conversation-owned Browser and Files groups through its entry.
 
-| Owner                                                                                                 | Responsibility                                                                        |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [SessionsService](services/sessions/browser/sessionsService.ts)                                       | Active Session, Thread and draft, including disposal of unused close-generated drafts |
-| [WorkspaceFolderManagementContribution](contrib/workspace/browser/workspaceFolderManagement.ts)       | Explorer workspace for the selected Thread directory or draft folder                  |
-| [ConfigurationService](services/configuration/browser/configurationService.ts)                        | Completion of the current workspace projection                                        |
-| [SessionEditorWorkingSetService](services/editorWorkingSet/browser/sessionEditorWorkingSetService.ts) | Working-set ownership, serialized state, restore queue and retained-editor leases     |
-| [EditorParts](browser/parts/editorParts.ts)                                                           | Live editor group membership, tool geometry and the visible Code group projection     |
-| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                           | Editor content and docked Files Details                                               |
-| [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                                 | Window Grid, Part sizes and visibility                                                |
+| Owner                                                                                                 | Responsibility                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [SessionsService](services/sessions/browser/sessionsService.ts)                                       | Active Session, Thread and draft, including disposal of unused close-generated drafts          |
+| [WorkspaceFolderManagementContribution](contrib/workspace/browser/workspaceFolderManagement.ts)       | Explorer workspace for the selected Thread directory or draft folder                           |
+| [ConfigurationService](services/configuration/browser/configurationService.ts)                        | Completion of the current workspace projection                                                 |
+| [SessionEditorWorkingSetService](services/editorWorkingSet/browser/sessionEditorWorkingSetService.ts) | Code working-set ownership, restore queue, editor visibility policy and retained-editor leases |
+| [EditorParts](browser/parts/editorParts.ts)                                                           | Live editor group membership, tool geometry and the visible Code group projection              |
+| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                           | Editor content and docked Files Details                                                        |
+| [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                                 | Window Grid, Part sizes and visibility                                                         |
 
 ## Restore
 
-The service observes the active selection. Restoration needs a single visible selection and an entry that permits it. File editors deserialize after the workspace matches the selected Thread. Switching Thread within the same Session cancels the outgoing directory wait even when both Threads share a working set. A saved local draft waits for its workspace binding to complete.
+The service observes the active selection. Restoration needs a single visible selection and an entry that permits it. File editors deserialize after the workspace matches the selected Thread. Switching Thread within the same Session cancels the outgoing directory wait even when both Threads share a working set. A saved local draft waits for its workspace binding to complete. A covering entry or a multi-session layout retires the current restore request before it can publish Part visibility.
 
 Cold working sets restore with focus preserved. Returning to retained groups restores their tab visibility and geometry. Covering entries temporarily hide Code groups and keep their split sizes. Empty inactive groups can be released. Live editors, including dirty files and running tools, remain available. Changes rebinds open Changes tabs to the selected Thread through its editor input; opening an empty working set creates no Changes tab.
 

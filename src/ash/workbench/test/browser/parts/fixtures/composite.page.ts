@@ -653,8 +653,8 @@ const editor = resources.add(editorServices.createInstance(EditorPart, editorHos
 if (editorMenu) {
 	editorServices.registerInstance(IEditorPart, editor);
 	const editors = resources.add(new BrowserEditorService(editor));
-	editorServices.registerInstance(IEditorGroupsService, editors);
-	resources.add(new WorkbenchEditorContextKeysHandler(editorServices.get(IContextKeyService), editors, editors));
+	editorServices.registerInstance(IEditorGroupsService, editor);
+	resources.add(new WorkbenchEditorContextKeysHandler(editorServices.get(IContextKeyService), editor, editors));
 	window.ashEditorTitleIntegration = {
 		async split() { await editor.splitActiveGroup(Direction.Right); },
 		async open(name, preview = false) { await editor.activeGroup.openEditor({ resource: URI.file(`/menu/${name}.ts`), label: `${name}.ts`, initialText: name }, { pinned: !preview }); },

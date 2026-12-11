@@ -1,4 +1,3 @@
-import { Direction } from '../../../../base/browser/ui/grid/grid.js';
 import type { IEditorIdentifier, IEditorPane, IResourceEditorInput } from '../../../common/editor.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { EditorOpenSource } from '../../../../platform/editor/common/editor.js';
@@ -8,17 +7,12 @@ import { DeferredPromise } from '../../../../base/common/async.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import type { EditorOpenOptions, EditorOpenTarget, IEditorService, ISaveAllEditorsOptions, ISaveEditorsOptions, ISaveEditorsResult } from '../common/editorService.js';
-import { GroupDirection, type IEditorGroup, type IEditorGroupsService, type IFindGroupScope } from '../common/editorGroupsService.js';
-import type { EditorGroupId, EditorGroupState, EditorPartChangeEvent, EditorPartState } from '../common/editorState.js';
+import type { EditorPartChangeEvent, EditorPartState } from '../common/editorState.js';
 
 /** Projects the Editor Part into the resource-oriented Workbench editor contract. */
-export class BrowserEditorService extends Disposable implements IEditorService, IEditorGroupsService {
+export class BrowserEditorService extends Disposable implements IEditorService {
 	private readonly activeEditorChangeEmitter = this._register(new Emitter<void>());
 	private readonly visibleEditorsChangeEmitter = this._register(new Emitter<void>());
-	private readonly groupsChangeEmitter = this._register(new Emitter<void>());
-	private readonly groupAddEmitter = this._register(new Emitter<EditorGroupState>());
-	private readonly groupRemoveEmitter = this._register(new Emitter<EditorGroupId>());
-	private readonly groupActivateEmitter = this._register(new Emitter<EditorGroupState>());
 	private activeEditorSignature: string;
 	private visibleEditorSignature: string;
 	private lastVisiblePanes: readonly IEditorPane[];
@@ -27,11 +21,6 @@ export class BrowserEditorService extends Disposable implements IEditorService, 
 
 	readonly onDidActiveEditorChange = this.activeEditorChangeEmitter.event;
 	readonly onDidVisibleEditorsChange = this.visibleEditorsChangeEmitter.event;
-	readonly onDidChangeGroups = this.groupsChangeEmitter.event;
-	readonly onDidAddGroup = this.groupAddEmitter.event;
-	readonly onDidRemoveGroup = this.groupRemoveEmitter.event;
-	readonly onDidActivateGroup = this.groupActivateEmitter.event;
-	readonly whenReady = Promise.resolve();
 
 	constructor(
 		private readonly editorPart: IEditorPart,
@@ -43,7 +32,7 @@ export class BrowserEditorService extends Disposable implements IEditorService, 
 		this.activeEditorSignature = this.getActiveEditorSignature();
 		this.visibleEditorSignature = this.getVisibleEditorSignature();
 		this.lastVisiblePanes = this.visibleEditorPanes;
-		this._register(editorPart.onDidChangeEditors(event => this.publishState(event)));
+		this._register(editorPart.onDidChangeEditors(() => this.publishState()));
 		this._register(toDisposable(() => { void this.pendingOpensFinished?.complete(); }));
 	}
 
@@ -73,36 +62,6 @@ export class BrowserEditorService extends Disposable implements IEditorService, 
 		const panes = this.editorPart.groups.flatMap(group => this.editorPart.isGroupVisible(group.id) && group.activePane ? [group.activePane] : []);
 		if (this.editorPart.isModalEditorVisible && this.editorPart.activePane) panes.unshift(this.editorPart.activePane);
 		return panes;
-	}
-
-	get groups(): readonly IEditorGroup[] {
-		return this.editorPart.groups;
-	}
-
-	get activeGroup(): IEditorGroup {
-		return this.editorPart.activeGroup;
-	}
-
-	getGroup(id: EditorGroupId): IEditorGroup | undefined {
-		return this.editorPart.groups.find(group => group.id === id);
-	}
-
-	addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroup {
-		const reference = typeof location === 'number' ? location : location.id;
-		const directions = { [GroupDirection.UP]: Direction.Up, [GroupDirection.DOWN]: Direction.Down, [GroupDirection.LEFT]: Direction.Left, [GroupDirection.RIGHT]: Direction.Right } as const;
-		return this.editorPart.addGroup(reference, directions[direction]);
-	}
-
-	removeGroup(group: IEditorGroup | EditorGroupId): Promise<boolean> {
-		return this.editorPart.removeGroup(typeof group === 'number' ? group : group.id);
-	}
-
-	public findGroup(scope: IFindGroupScope, source?: IEditorGroup): IEditorGroup | undefined {
-		return this.editorPart.findGroup(scope, source);
-	}
-
-	get count(): number {
-		return this.groups.length;
 	}
 
 	/** Lets background Workbench work yield to editor opens already in flight. */
@@ -171,12 +130,7 @@ export class BrowserEditorService extends Disposable implements IEditorService, 
 		return this.save(editors, saveOptions);
 	}
 
-	private publishState(event: EditorPartChangeEvent): void {
-		if (event.kind === 'groupAdded') this.groupAddEmitter.fire(event.group);
-		else if (event.kind === 'groupRemoved') this.groupRemoveEmitter.fire(event.groupId);
-		else if (event.kind === 'activeGroupChanged') this.groupActivateEmitter.fire(this.activeGroup.getEditorState());
-		this.groupsChangeEmitter.fire();
-
+	private publishState(): void {
 		const activeEditorSignature = this.getActiveEditorSignature();
 		if (activeEditorSignature !== this.activeEditorSignature) {
 			this.activeEditorSignature = activeEditorSignature;

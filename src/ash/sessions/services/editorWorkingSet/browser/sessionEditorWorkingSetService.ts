@@ -15,6 +15,8 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { SESSIONS_LAYOUT_SCOPE_SETTING, type SessionEditorWorkingSetScope } from '../common/sessionEditorWorkingSetConfiguration.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/common/files.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
@@ -48,6 +50,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 	private requestedOwner: string | undefined;
 	private requestedDraftRoot: string | undefined;
 	private requestedScope: SessionEditorWorkingSetScope | undefined;
+	private restoreAllowed = false;
 	private revision = 0;
 	private scheduledRevision = -1;
 	private pendingRestore = Promise.resolve();
@@ -59,6 +62,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@IEditorPart private readonly editorPart: IEditorPart,
+		@IEditorService private readonly editors: IEditorService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@ILayoutService private readonly layout: IAgentWorkbenchLayoutService,
 		@IStorageService private readonly storage: IStorageService,
@@ -116,6 +120,20 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		this.loadState();
 		this.host = host;
 		this._register(toDisposable(() => this.directoryRestore.abort()));
+		const canUpdateVisibility = () => host.isDocumentEntry() && host.canCapture() && !this.isRestoringEditors;
+		this._register(this.editors.onDidVisibleEditorsChange(() => {
+			if (!canUpdateVisibility()) return;
+			const hasVisibleTabs = this.editor.documentGroups.some(group => this.editor.isGroupVisible(group.id) && !!group.activeInput);
+			if (hasVisibleTabs && (this.layout.isPartRequested('editor') || !(this.editors.activeEditor instanceof DockedEditorInput))) {
+				this.layout.showPart('editor');
+			} else {
+				this.layout.hidePart('editor');
+			}
+		}));
+		this._register(this.editor.onDidCloseLastDocumentEditor(canUpdateVisibility, restoreFocus => {
+			this.layout.hidePart('editor');
+			if (restoreFocus) this.layout.focus();
+		}));
 
 		this._register(this.storage.onWillSaveState(() => this.saveState()));
 		this._register(this.lifecycle.onWillShutdown(event => event.join(this.whenSettled().then(() => this.saveState()), 'session editor layout')));
@@ -158,12 +176,13 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 			const selection = selected.activeSelection;
 			const key = selection ? this.sessionKey(selection) : undefined;
 			const owner = selection && referenceKey(referenceForSelection(selection));
+			const restoreAllowed = host.restoreEnabled.read(reader) && selected.visibleSelections.length === 1;
 			const draftRoot = selection?.kind === 'untitled' && selection.session.workspace.type === 'local' ? selection.session.workspace.root : undefined;
 			// Directory readiness follows the selected Thread or draft folder, even when the working set owner stays the same.
 			const draftFolderChanged = key !== this.activeWorkingSet && draftRoot !== this.requestedDraftRoot;
 			this.requestedDraftRoot = draftRoot;
 			const scopeChanged = scope !== this.requestedScope;
-			if (key !== this.requestedWorkingSet || owner !== this.requestedOwner || draftFolderChanged || scopeChanged) {
+			if (key !== this.requestedWorkingSet || owner !== this.requestedOwner || draftFolderChanged || scopeChanged || restoreAllowed !== this.restoreAllowed) {
 				if (key !== this.requestedWorkingSet || scopeChanged) this.captureEditors();
 				if (key && this.activeWorkingSet && scopeChanged && owner === this.requestedOwner && !this.workingSets.has(key)) {
 					// A newly selected scope adopts the current documents. A setting change must
@@ -173,6 +192,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				this.requestedWorkingSet = key;
 				this.requestedOwner = owner;
 				this.requestedScope = scope;
+				this.restoreAllowed = restoreAllowed;
 				this.directoryRestore.abort();
 				this.directoryRestore = new AbortController();
 				this.revision += 1;
@@ -183,7 +203,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 			} else {
 				workspaceFolders.read(reader);
 			}
-			if (!host.restoreEnabled.read(reader) || !selection || selected.visibleSelections.length !== 1) {
+			if (!restoreAllowed || !selection || !key) {
 				this.state.set({ ...this.state.get(), restoring: false, applying: false }, undefined);
 				return;
 			}
@@ -232,25 +252,40 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 						}
 					}
 				}
-				await this.restoreEditors(selection);
-				if (revision !== this.revision || this.isDisposed) {
+				await this.restoreEditors(selection, key, scope);
+				if (signal.aborted || this.isDisposed || !host.isDocumentEntry()) {
 					return;
 				}
 				this.restoring = true;
 				try {
-					await host.onRestored();
+					const visibility = scope === 'chat' ? this.threadPartVisibility.get(key) : undefined;
+					if (visibility) {
+						this.layout.updateParts(() => {
+							for (const part of ['editor', 'auxiliarybar'] as const) {
+								if (visibility[part]) this.layout.showPart(part);
+								else this.layout.hidePart(part);
+							}
+						});
+					}
+					if (signal.aborted || this.isDisposed) return;
+					this.editor.activateDocumentGroup();
+					await host.onRestored(signal);
+					if (!signal.aborted && !this.isDisposed && host.isDocumentEntry() && this.editor.filesDetailsOpen && this.layout.isPartVisible('editor')
+						&& this.editor.filesPart.fileGroups.some(group => this.editor.isGroupVisible(group.id))) {
+						this.editor.filesPart.showDetails();
+					}
 				} finally {
 					this.restoring = false;
 				}
 			}).catch(error => {
-				if (!this.isDisposed && !isCancellationError(error)) {
+				if (!signal.aborted && !this.isDisposed && !isCancellationError(error)) {
 					this.reportRestoreError(error);
 				}
 			}).finally(() => {
 				if (revision === this.revision && !this.isDisposed) {
 					const selectedOwner = selection.kind === 'session' ? {
 						sessionResource: URI.from({ scheme: 'ash-session', path: '/' + selection.active.session.sessionId }),
-						chatResource: this.scope.get() !== 'session-shared' ? URI.from({ scheme: 'ash-thread', path: '/' + selection.active.threadId }) : undefined,
+						chatResource: scope !== 'session-shared' ? URI.from({ scheme: 'ash-thread', path: '/' + selection.active.threadId }) : undefined,
 					} : undefined;
 					this.state.set({ owner: selectedOwner, restoring: false, applying: false }, undefined);
 				}
@@ -307,8 +342,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		this.notifications.error(localize('sessions.layout.restoreFailed', 'Could not restore the editors for this session. See the Window log for details.'));
 	}
 
-	private async restoreEditors(selection: SessionsViewSelection): Promise<void> {
-		const key = this.sessionKey(selection);
+	private async restoreEditors(selection: SessionsViewSelection, key: string, scope: SessionEditorWorkingSetScope): Promise<void> {
 		if (this.activeWorkingSet === key) {
 			return;
 		}
@@ -320,24 +354,16 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 			return;
 		}
 		this.restoring = true;
-		const revision = this.revision;
 		this.state.set({ ...this.state.get(), applying: true }, undefined);
 		try {
 			const released = await this.editor.restoreDocumentWorkingSet(saved ?? 'empty', key);
 			if (this.isDisposed) return;
+			// The live groups still belong to the applied working set if a newer request has queued.
+			this.activeWorkingSet = this.sessionKey(selection, scope);
 			if (this.host?.isDocumentEntry()) {
 				for (const owner of released) {
 					if (owner.startsWith('untitled:')) this.host.onEmptyDraftReleased(owner.slice('untitled:'.length));
 				}
-			}
-			const visibility = revision === this.revision && this.scope.get() === 'chat' ? this.threadPartVisibility.get(key) : undefined;
-			if (visibility) {
-				for (const part of ['editor', 'auxiliarybar'] as const) {
-					if (visibility[part]) { this.layout.showPart(part); } else { this.layout.hidePart(part); }
-				}
-			}
-			if (!this.isDisposed) {
-				this.activeWorkingSet = this.sessionKey(selection);
 			}
 		} finally {
 			this.restoring = false;
@@ -378,16 +404,16 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		}
 	}
 
-	private sessionKey(selection: SessionsViewSelection): string {
+	private sessionKey(selection: SessionsViewSelection, scope = this.scope.get()): string {
 		if (selection.kind === 'session') {
-			return this.persistedSessionKey(selection.active.session.sessionId, selection.active.threadId);
+			return this.persistedSessionKey(selection.active.session.sessionId, selection.active.threadId, scope);
 		}
 		const created = this.management.materializedSessions.get().get(selection.session.untitledSessionId);
-		return created ? this.persistedSessionKey(created.sessionId, created.threadId) : `untitled:${selection.session.untitledSessionId}`;
+		return created ? this.persistedSessionKey(created.sessionId, created.threadId, scope) : `untitled:${selection.session.untitledSessionId}`;
 	}
 
-	private persistedSessionKey(sessionId: string, threadId: string): string {
-		return this.scope.get() !== 'session-shared' ? `chat:${JSON.stringify([sessionId, threadId])}` : `session:${sessionId}`;
+	private persistedSessionKey(sessionId: string, threadId: string, scope = this.scope.get()): string {
+		return scope !== 'session-shared' ? `chat:${JSON.stringify([sessionId, threadId])}` : `session:${sessionId}`;
 	}
 }
 

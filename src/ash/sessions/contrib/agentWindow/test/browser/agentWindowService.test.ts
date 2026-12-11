@@ -836,6 +836,23 @@ suite('AgentWindowService lifecycle and focus', () => {
 		});
 	}
 
+	test('Code entry honors a side pane closed while the entry is restoring', async () => {
+		using fixture = new EntryFixture({ code: { details: true, documents: true } });
+		fixture.storage.store('sessions.code.filesVisible', true, StorageScope.PROFILE, StorageTarget.MACHINE);
+		fixture.documentInputs.push({ resource: URI.file('/workspace/retained.ts') });
+		const sidebar = new DeferredPromise<void>();
+		fixture.navigationGate = sidebar.p;
+		const opening = fixture.service.openEntry(documentEntry, undefined, { source: 'restore' });
+		await fixture.navigationStarted.p;
+		const initiallyVisible = fixture.visible.get('editor');
+		fixture.visible.set('editor', false);
+		await sidebar.complete();
+		await opening;
+		assert.equal(initiallyVisible, true);
+		assert.equal(fixture.visible.get('editor'), false);
+		assert.equal(fixture.filesDetailsOpen, false);
+	});
+
 	test('Code restores documents without opening Files when navigation was not selected', async () => {
 		using fixture = new EntryFixture({ code: { details: false, documents: true } });
 		const input = { resource: URI.file('/workspace/sample.ts') };

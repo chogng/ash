@@ -4,7 +4,7 @@ import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { EditorCloseDiscards, IResourceEditorInput } from '../../../common/editor.js';
 import type { Event } from '../../../../base/common/event.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { EditorCloseReason, EditorGroupChangeEvent, EditorGroupId, EditorGroupState, EditorInstanceState } from './editorState.js';
+import type { EditorCloseReason, EditorGroupChangeEvent, EditorGroupId, EditorGroupState, EditorInstanceState, EditorPartChangeEvent } from './editorState.js';
 
 export enum GroupDirection { UP, DOWN, LEFT, RIGHT }
 export enum GroupLocation { FIRST, LAST, NEXT, PREVIOUS }
@@ -78,3 +78,14 @@ export interface IEditorGroupsService {
 }
 
 export const IEditorGroupsService = createServiceIdentifier<IEditorGroupsService>('editorGroupsService');
+
+/** Projects group notifications from the owning Part's editor event. */
+export function editorGroupEvent<K extends EditorPartChangeEvent['kind'], T>(
+	source: Event<EditorPartChangeEvent>,
+	kind: K,
+	read: (event: Extract<EditorPartChangeEvent, { readonly kind: K; }>) => T,
+): Event<T> {
+	return (listener, thisArgs, disposables) => source(event => {
+		if (event.kind === kind) listener.call(thisArgs, read(event as Extract<EditorPartChangeEvent, { readonly kind: K; }>));
+	}, undefined, disposables);
+}

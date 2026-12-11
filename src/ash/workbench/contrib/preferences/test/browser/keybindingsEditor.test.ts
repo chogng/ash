@@ -1,4 +1,4 @@
-import { Direction } from '../../../../../base/browser/ui/grid/grid.js';
+import { GroupDirection } from '../../../../services/editor/common/editorGroupsService.js';
 import { emptyEditorGroupsService } from '../../../../test/common/testWorkbenchContextKeys.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { KeybindingTestServices } from '../../../../services/keybinding/test/browser/keybindingTestServices.js';
@@ -253,7 +253,7 @@ test('Keyboard Shortcuts reuses one modal and reconciles resource rows across ed
 		keyboardLayoutService: keyboardLayout,
 	}));
 	const editorService = new BrowserEditorService(editor);
-	const preferences = disposables.add(new PreferencesService(editorService, editorServices.get(IFileTextModelService), resources.files, resources.profiles, editorServices, editorServices.get(IConfigurationService), editorServices.get(IWorkspaceContextService), editorService));
+	const preferences = disposables.add(new PreferencesService(editorService, editorServices.get(IFileTextModelService), resources.files, resources.profiles, editorServices, editorServices.get(IConfigurationService), editorServices.get(IWorkspaceContextService), editor));
 	await preferences.openSettings();
 	const modalHost = ownerDocument.querySelector<HTMLElement>('.ash-modal-editor-host');
 	assert.ok(modalHost);
@@ -377,7 +377,7 @@ test('Keyboard Shortcuts reuses one modal and reconciles resource rows across ed
 	assert.equal((await resources.read())[0]?.key, 'ctrl+[KeyJ]');
 	// Closing the source's last tab retires that empty group. Create a live target
 	// for the move while retaining the same input and resolved shortcut model.
-	const targetGroup = editor.addGroup(splitGroup.id, Direction.Left);
+	const targetGroup = editor.addGroup(splitGroup.id, GroupDirection.LEFT);
 	await splitGroup.moveEditorTo(splitGroup.inputs[0]!, targetGroup, 0);
 	editor.activateGroup(targetGroup.id);
 	assert.equal(splitGroup.inputs.length, 0);

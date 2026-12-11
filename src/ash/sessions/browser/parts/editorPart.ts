@@ -8,7 +8,7 @@ import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sess
 import { Emitter } from '../../../base/common/event.js';
 import type { IEditorPane, IResourceEditorInput } from '../../../workbench/common/editor.js';
 import type { EditorGroupView } from '../../../workbench/browser/parts/editor/editorGroupView.js';
-import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
+import type { IEditorGroup } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
 import { addDisposableListener, Dimension, type IDimension } from '../../../base/browser/dom.js';
 import { MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
@@ -69,7 +69,7 @@ export class EditorPart extends WorkbenchEditorPart {
 		if (group.id !== this.pageGroupId) super.removeEmptyGroup(group);
 	}
 
-	public override removeGroup(group: IEditorGroupView | number): Promise<boolean> {
+	public override removeGroup(group: IEditorGroup | number): Promise<boolean> {
 		const id = typeof group === 'number' ? group : group.id;
 		return id === this.pageGroupId ? Promise.resolve(false) : super.removeGroup(group);
 	}

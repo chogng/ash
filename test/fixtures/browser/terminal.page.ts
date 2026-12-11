@@ -633,7 +633,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 			const editors = lifetime.add(new BrowserEditorService(parts));
 			services.registerInstance(IEditorPartsService, parts);
 			services.registerInstance(IEditorService, editors);
-			services.registerInstance(IEditorGroupsService, editors);
+			services.registerInstance(IEditorGroupsService, parts);
 
 		}
 		const terminals = services.get(ITerminalService);
@@ -1456,7 +1456,7 @@ if (new URLSearchParams(location.search).has('input')) {
 				part.layout({ width: 900, height: 300 });
 				const editors = store.add(new BrowserEditorService(part));
 				services.registerInstance(IEditorService, editors);
-				services.registerInstance(IEditorGroupsService, editors);
+				services.registerInstance(IEditorGroupsService, part);
 				const [{ ITerminalEditorService }, { TerminalEditorService }] = await Promise.all([
 					import('../../../src/ash/workbench/contrib/terminal/browser/terminal.js'),
 					import('../../../src/ash/workbench/contrib/terminal/browser/terminalEditorService.js'),
@@ -1474,7 +1474,7 @@ if (new URLSearchParams(location.search).has('input')) {
 					activeContext: () => services.get(IContextKeyService).getValue<boolean>(TerminalHasActiveInstanceContext.key) === true,
 					copyToSide: async (sticky: boolean) => {
 						const input = editors.activeEditor!;
-						if (sticky) editors.activeGroup.stickEditor(input);
+						if (sticky) part.activeGroup.stickEditor(input);
 						await editors.openEditor(input, { pinned: true }, 'sideGroup');
 					},
 					confirmClose: () => services.get(IConfigurationService).updateValue('terminal.integrated.confirmOnKill', 'editor'),
@@ -1483,7 +1483,7 @@ if (new URLSearchParams(location.search).has('input')) {
 						return instance.id;
 					},
 					split: () => part.splitActiveGroupHorizontal(),
-					stick: () => editors.activeGroup.stickEditor(editors.activeEditor!),
+					stick: () => part.activeGroup.stickEditor(editors.activeEditor!),
 					closeAll: (excludeSticky = false) => part.closeAllEditors({ excludeSticky }),
 					closeGroup: (id: number) => part.removeGroup(id),
 					confirmOnKill: () => services.get(IConfigurationService).updateValue('terminal.integrated.confirmOnKill', 'always'),
@@ -1493,15 +1493,15 @@ if (new URLSearchParams(location.search).has('input')) {
 						if (!instance) throw new Error('Background terminal is unavailable');
 						await services.get(ITerminalEditorService).openEditor(instance, { preserveFocus: true });
 					},
-					groups: () => editors.groups.map(group => ({ id: group.id, resources: group.inputs.map(input => input.resource.toString()) })),
-					state: () => ({ instances: terminals.instances.length, created: nextTerminal, editorTabs: editors.groups.flatMap(group => group.inputs).length, originalScreen: terminal.xterm === screen, target: terminal.target }),
+					groups: () => part.groups.map(group => ({ id: group.id, resources: group.inputs.map(input => input.resource.toString()) })),
+					state: () => ({ instances: terminals.instances.length, created: nextTerminal, editorTabs: part.groups.flatMap(group => group.inputs).length, originalScreen: terminal.xterm === screen, target: terminal.target }),
 					disconnect: () => connectionChanged.fire('stopped'),
-					close: async () => { const input = editors.activeEditor; if (input) await editors.activeGroup.closeEditor(input); },
+					close: async () => { const input = editors.activeEditor; if (input) await part.activeGroup.closeEditor(input); },
 					restore: async () => {
 						const { EditorInputSerializers } = await import('../../../src/ash/workbench/services/editor/common/editorInputSerializer.js');
 						const input = editors.activeEditor!;
 						const saved = EditorInputSerializers.serialize(input);
-						await editors.activeGroup.closeEditor(input);
+						await part.activeGroup.closeEditor(input);
 						await terminal.close();
 						await editors.openEditor(EditorInputSerializers.deserialize(saved), { pinned: true });
 					},

@@ -5,7 +5,7 @@ import { CODE_EDITOR_ID } from '../../../common/editor/codeEditorId.js';
 import type { IEditorPaneDescriptor } from '../../editor.js';
 import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
-import { Emitter, type Event } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { DisposableMap, Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { rot } from '../../../../base/common/numbers.js';
@@ -23,7 +23,7 @@ import { parseAuxiliaryWindowState, type AuxiliaryWindowOpenOptions, type Auxili
 import { editorInputKey } from './editorTabsControl.js';
 import { EditorOpenSupersededError, EditorPart, type EditorCloseAllOptions, type IEditorPart, type IEditorPartOptions } from './editorPart.js';
 import type { IEditorGroupView } from './editor.js';
-import type { IEditorGroup, IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
+import { editorGroupEvent, GroupDirection, type IEditorGroup, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
 import {
 	AuxiliaryEditorPart,
 	type AuxiliaryEditorPartCreation,
@@ -78,6 +78,11 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	private statePersistencePauses = 0;
 	readonly onDidChangeEditors = this.editorChangeEmitter.event;
 	readonly onDidCreateAuxiliaryEditorPart = this.auxiliaryCreatedEmitter.event;
+	readonly whenReady = Promise.resolve();
+	readonly onDidChangeGroups = Event.map(this.onDidChangeEditors, () => undefined);
+	readonly onDidAddGroup = editorGroupEvent(this.onDidChangeEditors, 'groupAdded', event => event.group);
+	readonly onDidRemoveGroup = editorGroupEvent(this.onDidChangeEditors, 'groupRemoved', event => event.groupId);
+	readonly onDidActivateGroup = editorGroupEvent(this.onDidChangeEditors, 'activeGroupChanged', () => this.activeGroup.getEditorState());
 
 	constructor(
 		readonly mainPart: IEditorPart,
@@ -142,6 +147,8 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	get domNode(): HTMLElement { return this._activePart.domNode; }
 	get groups(): readonly IEditorGroupView[] { return this.parts.flatMap(part => part.groups); }
 	get activeGroup(): IEditorGroupView { return this._activePart.activeGroup; }
+	get count(): number { return this.groups.length; }
+	getGroup(id: EditorGroupId): IEditorGroupView | undefined { return this.groups.find(group => group.id === id); }
 	public findGroup(scope: IFindGroupScope, source: IEditorGroup = this.activeGroup): IEditorGroup | undefined {
 		const part = this.parts.find(candidate => candidate.groups.some(group => group.id === source.id))!;
 		return part.findGroup(scope, source);
@@ -324,7 +331,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		const recentGroups = this.mainPart.editorsMru.map(editor => editor.groupId);
 		return recentGroups.map(id => this.mainPart.groups.find(group => group.id === id)).find(group => group && !group.isLocked)
 			?? this.mainPart.groups.find(group => !group.isLocked)
-			?? this.mainPart.addGroup(this.mainPart.activeGroup.id, Direction.Right);
+			?? this.mainPart.addGroup(this.mainPart.activeGroup.id, GroupDirection.RIGHT);
 	}
 
 	private async prepareAuxiliaryClose(part: IEditorPart): Promise<boolean> {
@@ -386,10 +393,11 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		return pane;
 	}
 
-	public addGroup(reference: EditorGroupId, direction: Direction): IEditorGroupView {
-		return this.parts.find(part => part.groups.some(group => group.id === reference))!.addGroup(reference, direction);
+	public addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroupView {
+		const id = typeof location === 'number' ? location : location.id;
+		return this.parts.find(part => part.getGroup(id))!.addGroup(id, direction);
 	}
-	public removeGroup(group: IEditorGroupView | EditorGroupId): Promise<boolean> {
+	public removeGroup(group: IEditorGroup | EditorGroupId): Promise<boolean> {
 		const id = typeof group === 'number' ? group : group.id;
 		return this.parts.find(part => part.groups.some(group => group.id === id))?.removeGroup(id) ?? Promise.resolve(true);
 	}

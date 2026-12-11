@@ -29,13 +29,15 @@ import { InstantiationService } from '../../../platform/instantiation/common/ins
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { Part } from '../../../workbench/browser/part.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
-import { registerLayoutActions } from '../../browser/layoutActions.js';
+import '../../browser/layoutActions.js';
+import { bindSessionsLayoutContextKeys, IAgentWorkbenchLayoutService } from '../../browser/workbench.js';
+import { IEditorPartsService } from '../../../workbench/browser/parts/editor/editorParts.js';
 import { registerSessionsTerminalContribution } from '../../contrib/terminal/browser/sessionsTerminalContribution.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
 import { SessionsEditorPageHasConversationContext, AgentWindowModeContext } from '../../common/contextkeys.js';
-import { PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
+import { IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { EditorPaneRegistry } from '../../../workbench/browser/editor.js';
@@ -55,7 +57,7 @@ class TestPart extends Part {
 	}
 }
 
-test('Sessions layout commands update menu state from their owners and release window registrations', async () => {
+test('Sessions layout commands resolve the current window and release its context bindings', async () => {
 	const browser = new JSDOM('<!doctype html><body></body>');
 	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'KeyboardEvent']);
 	using resources = new DisposableStore();
@@ -81,6 +83,10 @@ test('Sessions layout commands update menu state from their owners and release w
 	const hosts = resources.add(createDesktopEditorTestServices(editorServices, { registry }, browser.window.document));
 	parts.set('editor', hosts.area);
 	using layout = createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1_200, 800) });
+	IsSessionsWindowContext.bindTo(contextKeys).set(true);
+	services.registerInstance(IContextKeyService, contextKeys);
+	services.registerInstance(IAgentWorkbenchLayoutService, layout);
+	services.registerInstance(IEditorPartsService, hosts.editor);
 	let historyIndex = 1;
 	let activeSelection: ISessionsService['activeSelection'];
 	const sessions: ISessionsService = {
@@ -112,7 +118,7 @@ test('Sessions layout commands update menu state from their owners and release w
 	const hasDesktopChatSource = observableValue('Chat view is active', false);
 	using sideChat = registerSideChatAction(hosts.editor, contextKeys);
 	using actions = new DisposableStore();
-	actions.add(registerLayoutActions(layout, contextKeys, hosts.editor));
+	actions.add(bindSessionsLayoutContextKeys(layout, contextKeys));
 	actions.add(registerSessionSelectionActions(sessions, contextKeys, layout, editorServices.get(IWorkspaceContextService), hasDesktopChatSource));
 	using terminal = registerSessionsTerminalContribution(layout, contextKeys, hosts.editor);
 	using menu = new MenuService(commands, contextKeys).createMenu(Menus.TitleBarLeftLayout);
@@ -170,6 +176,22 @@ test('Sessions layout commands update menu state from their owners and release w
 			assert.equal(contextKeys.getValue('sessions.activity.projectsSelected'), true);
 		}
 		assert.deepEqual(opened, [], 'Expanding navigation never opens a different page');
+		using otherWindow = new InstantiationService();
+		using otherContext = new ContextKeyService();
+		const otherSessions = IsSessionsWindowContext.bindTo(otherContext);
+		otherWindow.registerInstance(IContextKeyService, otherContext);
+		let otherSidebarVisible = false;
+		otherWindow.registerInstance(IAgentWorkbenchLayoutService, {
+			isPartVisible: () => otherSidebarVisible,
+			showPart: () => { otherSidebarVisible = true; },
+		} as unknown as IAgentWorkbenchLayoutService);
+		using otherCommands = new CommandService(otherWindow);
+		await otherCommands.executeCommand('ash.sessions.toggleSidebar');
+		assert.equal(otherSidebarVisible, false);
+		otherSessions.set(true);
+		await otherCommands.executeCommand('ash.sessions.toggleSidebar');
+		assert.equal(otherSidebarVisible, true);
+		assert.equal(layout.isPartVisible('sidebar'), true);
 		await commands.executeCommand('ash.sessions.back');
 		assert.deepEqual(navigationState(), [false, true]);
 		assert.deepEqual(state(), [['Hide sidebar', 'Hide sidebar', true, true], ['Back', 'Back', false, undefined], ['Forward', 'Forward', true, undefined]]);
@@ -224,8 +246,8 @@ test('Sessions layout commands update menu state from their owners and release w
 		await new Promise<void>(resolve => queueMicrotask(resolve));
 		actions.dispose();
 		assert.deepEqual(navigationState(), [false, false]);
-		assert.deepEqual(menu.getActions(), []);
-		assert.equal(CommandsRegistry.getCommand('ash.sessions.toggleSidebar'), undefined);
+		assert.deepEqual(menu.getActions().flatMap(([, items]) => items.map(item => item.id)), ['ash.sessions.toggleSidebar']);
+		assert.ok(CommandsRegistry.getCommand('ash.sessions.toggleSidebar'));
 		sideChat.dispose();
 		assert.equal(CommandsRegistry.getCommand('ash.sessions.openSideChat'), undefined);
 		assert.deepEqual(fileTools(), []);

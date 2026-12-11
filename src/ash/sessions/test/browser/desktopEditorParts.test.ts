@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
 import { Direction, Orientation, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
+import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { URI } from '../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { browserEnvironment } from '../../../editor/test/browser/testEditorDom.js';
@@ -211,7 +212,7 @@ suite('Desktop tool EditorParts', () => {
 		await hosts.editor.openEditor({ resource: URI.parse('ash-browser:/fixture') }, { pinned: true });
 		const browser = hosts.editor.activeGroup;
 		const pane = browser.activePane;
-		assert.equal(hosts.editor.addGroup(files.id, Direction.Down), files);
+		assert.equal(hosts.editor.addGroup(files.id, GroupDirection.DOWN), files);
 		await hosts.editor.splitEditors(files.id, files.inputs, Direction.Down);
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/b.txt') }, { pinned: true }, 'sideGroup');
 		assert.equal(hosts.editor.parts.length, hosts.tools.size + 1);

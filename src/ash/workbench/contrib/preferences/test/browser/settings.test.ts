@@ -3454,7 +3454,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 			editorServices,
 			configuration,
 			configuration,
-			editorServices.get(IEditorService) as InstanceType<typeof BrowserEditorService>,
+			editor,
 		),
 	);
 	services.registerInstance(IPreferencesService, preferences);

@@ -128,7 +128,7 @@ import { IApprovalEnvironmentService } from '../../platform/approvalEnvironment/
 import { IAgentHostInputCompletionService, IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService } from '../../platform/models/common/agentModels.js';
 import { ITurnChangesApi } from '../../platform/agentHost/common/agentTurnChanges.js';
-import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsSessionsWindowContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
+import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsSessionsWindowContext, PanelVisibleContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
 import { EditorPanes } from '../../workbench/browser/editor.js';
 import { EditorContextKeyController } from '../../workbench/browser/parts/editor/editorContextKeys.js';
 import { WorkbenchEditorContextKeysHandler } from '../../workbench/browser/contextkeys.js';
@@ -215,7 +215,7 @@ import { TextResourcePropertiesService } from '../../workbench/services/textreso
 import { NativeChatPaneFactory } from '../contrib/chat/browser/nativeChatPaneFactory.js';
 import { ISessionsConversationService } from '../services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
-import { ChatConversationPageContext, SessionBrowserTabsAvailableContext, SessionsActivityBarLocationContext, AgentWindowModeContext } from '../common/contextkeys.js';
+import { ChatConversationPageContext, ConversationCoveredContext, SessionBrowserTabsAvailableContext, SessionsActivityBarLocationContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
 import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
 import { openChatBrowserTab } from '../contrib/browserView/browser/chatBrowserView.js';
 import { readNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -380,7 +380,6 @@ import { handoffArtifactToCodeCommand, openLinkedArtifactCommand } from '../cont
 import { IArtifactPins } from '../contrib/artifact/browser/artifactPins.js';
 import { isArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
 import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings.js';
-import { registerLayoutActions } from './layoutActions.js';
 import { registerSessionsTerminalContribution } from '../contrib/terminal/browser/sessionsTerminalContribution.js';
 import { ITerminalProcessService } from '../../platform/terminal/common/terminal.js';
 import { ISessionEditorWorkingSetService } from '../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -1589,18 +1588,15 @@ export abstract class Workbench extends Disposable {
 		const contextKeys = services.get(IContextKeyService);
 		const fileService = services.get(IFileService);
 		const openerService = services.get(IOpenerService);
-		const documentServices = this._register(services.createChild());
-		documentServices.registerInstance(IEditorPart, editor);
 		const editors = this._register(services.createInstance(SessionsEditorService, editor));
-		documentServices.registerInstance(IEditorService, editors);
-		documentServices.registerInstance(IEditorGroupsService, editors);
-		if (!services.has(IAgentWindowService)) {
-			services.registerSingleton(IAgentWindowService, () => documentServices.createInstance(AgentWindowService, options.initialAgentWindowMode));
-		}
 		services.registerInstance(IEditorPartsService, editor);
 		services.registerInstance(IEditorPart, editor);
+		services.registerInstance(IEditorGroupsService, editor);
 		this._register(new EditorContextKeyController(contextKeys, editor, EditorPanes, services.get(ILanguageService)));
 		services.registerInstance(IEditorService, editors);
+		if (!services.has(IAgentWindowService)) {
+			services.registerSingleton(IAgentWindowService, () => services.createInstance(AgentWindowService, options.initialAgentWindowMode));
+		}
 		this._register(openerService.registerOpener({
 			open: async target => {
 				const resource = typeof target === 'string' ? URI.parse(target) : target;
@@ -1609,7 +1605,6 @@ export abstract class Workbench extends Disposable {
 				return true;
 			},
 		}));
-		services.registerInstance(IEditorGroupsService, editors);
 		// The browser host resolves Workbench browsing, which borrows the window's editor services.
 		if (!services.has(IBrowserViewWorkbenchService)) {
 			services.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
@@ -1624,7 +1619,7 @@ export abstract class Workbench extends Disposable {
 			},
 			openGlobalKeybindingSettings: (textual, options) => workbenchPreferences.openGlobalKeybindingSettings(textual, options),
 		});
-		this._register(new WorkbenchEditorContextKeysHandler(contextKeys, editors, editors));
+		this._register(new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors));
 		services.registerInstance(IHistoryService, this._register(services.createInstance(HistoryService)));
 		this._register(services.createInstance(TextFileEditorTracker, ownerWindow));
 		return browsers;
@@ -1678,6 +1673,7 @@ export abstract class Workbench extends Disposable {
 		]);
 		if (panel) parts.set('panel', panel);
 		layout.createWorkbenchLayout(parts, editor);
+		this._register(bindSessionsLayoutContextKeys(layout, contextKeys));
 		const auxiliaryBarVisible = AuxiliaryBarVisibleContext.bindTo(contextKeys);
 		const editorAreaVisible = EditorAreaVisibleContext.bindTo(contextKeys);
 		auxiliaryBarVisible.set(layout.isPartVisible('auxiliarybar'));
@@ -1811,7 +1807,6 @@ export abstract class Workbench extends Disposable {
 		if (options.createAppToolsHost) this._register(options.createAppToolsHost(services));
 		services.get(IArtifactPins);
 		this._register(new SessionsModernUIContribution(this.domNode, configurationService));
-		this._register(registerLayoutActions(layout, contextKeys, editor));
 		this._register(registerSessionSelectionActions(this.sessionsView, contextKeys, layout, configurationService, this.sessionsPart.content.hasDesktopChatSource));
 		this._register(registerSideChatAction(editor, contextKeys));
 		this._register(registerAddFileAsContextAction(this.sessionsPart.content));
@@ -1939,6 +1934,37 @@ export abstract class Workbench extends Disposable {
 	}
 
 	//#endregion
+}
+
+/** Keeps command and menu context scoped to the window that owns the layout. */
+export function bindSessionsLayoutContextKeys(layout: IAgentWorkbenchLayoutService, contextKeys: IContextKeyService): IDisposable {
+	const disposables = new DisposableStore();
+	const sidebarVisible = SideBarVisibleContext.bindTo(contextKeys);
+	const panelVisible = PanelVisibleContext.bindTo(contextKeys);
+	const covered = ConversationCoveredContext.bindTo(contextKeys);
+	const sessionsHidden = SessionsPartHiddenContext.bindTo(contextKeys);
+	const update = () => contextKeys.bufferChangeEvents(() => {
+		sidebarVisible.set(layout.isPartVisible('sidebar'));
+		panelVisible.set(layout.isPartVisible('panel'));
+		const sessionsAvailable = layout.isPartAvailable('sessions');
+		sessionsHidden.set(!sessionsAvailable);
+		covered.set(contextKeys.getValue(SessionsCodeEditorContext.key) === true
+			&& sessionsAvailable && !layout.isPartVisible('sessions') && layout.isPartVisible('editor'));
+	});
+	update();
+	disposables.add(layout.onDidChangePartVisibility(update));
+	disposables.add(layout.onDidLayoutMainContainer(update));
+	const layoutModeKeys = new Set([SessionsCodeEditorContext.key]);
+	disposables.add(contextKeys.onDidChangeContext(event => {
+		if (event.affectsSome(layoutModeKeys)) update();
+	}));
+	disposables.add(toDisposable(() => contextKeys.bufferChangeEvents(() => {
+		sidebarVisible.reset();
+		panelVisible.reset();
+		covered.reset();
+		sessionsHidden.reset();
+	})));
+	return disposables;
 }
 
 function sameWorkspace(first: SessionWorkspaceSelection, second: SessionWorkspaceSelection): boolean {

@@ -32,7 +32,8 @@ import { HoverService, IHoverService } from '../../../platform/hover/browser/hov
 import { TestConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../nls.js';
 import { Part } from '../../../workbench/browser/part.js';
-import { registerLayoutActions } from '../../browser/layoutActions.js';
+import { bindSessionsLayoutContextKeys, IAgentWorkbenchLayoutService } from '../../browser/workbench.js';
+import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { TitlebarPart } from '../../browser/parts/titlebarPart.js';
@@ -235,7 +236,7 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	}
 });
 
-test('Sessions titlebar initializes localized actions and closes the application menu before refreshing or disposal', () => {
+test('Sessions titlebar initializes localized actions and closes the application menu before refreshing or disposal', async () => {
 	const browser = new JSDOM('<!doctype html><body></body>');
 	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'KeyboardEvent']);
 	using changed = new Emitter<void>();
@@ -290,6 +291,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 		if (key === 'sessions.navigation.hideSidebar') { return '隐藏侧栏'; }
 		return fallback;
 	});
+	await import('../../browser/layoutActions.js');
 	services.registerInstance(IMenuService, menus);
 	services.registerInstance(IContextMenuService, contextMenus);
 	services.registerInstance(IContextKeyService, contextKeys);
@@ -299,8 +301,10 @@ test('Sessions titlebar initializes localized actions and closes the application
 	const hosts = resources.add(createDesktopEditorTestServices(editorServices, {}, browser.window.document));
 	parts.set('editor', hosts.area);
 	using layout = createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1_200, 800) });
+	IsSessionsWindowContext.bindTo(contextKeys).set(true);
+	services.registerInstance(IAgentWorkbenchLayoutService, layout);
 	using actions = new DisposableStore();
-	actions.add(registerLayoutActions(layout, contextKeys, hosts.editor));
+	actions.add(bindSessionsLayoutContextKeys(layout, contextKeys));
 	actions.add(registerSessionSelectionActions(sessions, contextKeys, layout, editorServices.get(IWorkspaceContextService), constObservable(false)));
 	const menuButton = (): HTMLButtonElement => titlebar.domNode.querySelector<HTMLButtonElement>('[data-action-id="ash.applicationMenu"] button')!;
 	const openMenus = (): number => browser.window.document.querySelectorAll('.ash-context-view [role="menu"]').length;

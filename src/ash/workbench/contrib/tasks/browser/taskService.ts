@@ -1,16 +1,5 @@
-import { registerWorkbenchServiceContribution } from '../../../browser/workbenchServiceContributions.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IConfigurationResolverService } from '../../../services/configurationResolver/common/configurationResolver.js';
-import { IFileService } from '../../../../platform/files/common/files.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { ITerminalService } from '../../terminal/browser/terminal.js';
-import { ITerminalProfileResolverService } from '../../terminal/common/terminal.js';
-import { IOutputService, type IOutputChannel } from '../../../services/output/common/output.js';
-import { ILogService } from '../../../../platform/log/common/log.js';
-import { IMarkerService } from '../../../../platform/markers/common/markers.js';
-import { IModelService } from '../../../../editor/common/services/model.js';
-import { IPathService } from '../../../../platform/path/common/pathService.js';
-import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import type { IOutputChannel } from '../../../services/output/common/output.js';
 import { ITaskService } from '../common/taskService.js';
 import { AbstractTaskService } from './abstractTaskService.js';
 import { TerminalTaskSystem } from './terminalTaskSystem.js';
@@ -22,8 +11,6 @@ export class TaskService extends AbstractTaskService {
 	}
 }
 
-registerWorkbenchServiceContribution({
-	service: ITaskService,
-	dependencies: [IFileService, IWorkspaceContextService, ITerminalService, ITerminalProfileResolverService, IOutputService, ILogService, IConfigurationService, IConfigurationResolverService, IMarkerService, IModelService, IPathService, IExtensionService],
-	install: context => context.register(context.container.createInstance(TaskService)),
-});
+// Debug and Testing resolve Tasks during startup. The constructor registers
+// ${defaultBuildTask} before launch configuration resolution can use it.
+registerSingleton(ITaskService, TaskService, InstantiationType.Eager);

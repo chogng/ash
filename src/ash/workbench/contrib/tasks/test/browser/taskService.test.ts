@@ -5,7 +5,7 @@ import { TestWorkspaceTrustManagementService } from '../../../../test/common/wor
 import { ILabelService } from '../../../../../platform/label/common/label.js';
 import { LabelService } from '../../../../services/label/common/labelService.js';
 import type { NotificationService } from '../../../../services/notification/common/notificationService.js';
-import { InstantiationType } from '../../../../../platform/instantiation/common/extensions.js';
+import { getSingletonServiceDescriptors, InstantiationType } from '../../../../../platform/instantiation/common/extensions.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { RunAutomaticTasks } from '../../browser/runAutomaticTasks.js';
 import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
@@ -1589,8 +1589,14 @@ test('TaskService admits only registered contributed variables and resolves them
 	const resolver = services.get(IConfigurationResolverService);
 	let calls = 0;
 	resolver.contributeVariable('taskTarget', async () => { calls++; return '/chosen'; });
-	using tasks = services.createInstance(TaskService);
+	const registration = getSingletonServiceDescriptors().find(([id]) => id === ITaskService);
+	assert.ok(registration);
+	using incompleteScope = new InstantiationService(new ServiceCollection(registration));
+	assert.throws(() => incompleteScope.get(ITaskService), /Unknown service: configurationService/);
+	using taskScope = services.createChild(new ServiceCollection(registration));
+	const tasks = taskScope.get(ITaskService);
 	assert.deepEqual(await resolver.resolveWithInteractionReplace(undefined, { preLaunchTask: '${defaultBuildTask}', repeated: '${defaultBuildTask}' }), { preLaunchTask: 'Current build', repeated: 'Current build' });
+	assert.equal(taskScope.get(ITaskService), tasks);
 	assert.deepEqual({ runs: tasks.activeRuns, terminals: terminals.instances }, { runs: [], terminals: [] });
 	const catalog = await tasks.refresh();
 	const contributed = catalog.find(task => task.label === 'Contributed');
@@ -1603,6 +1609,8 @@ test('TaskService admits only registered contributed variables and resolves them
 	await tasks.terminate(run);
 	await assert.rejects(tasks.run(unknown!), /does not yet support: command/);
 	assert.equal(terminals.instances.length, 1);
+	taskScope.dispose();
+	assert.ok(tasks instanceof TaskService && tasks.isDisposed);
 });
 
 for (const retirement of ['workspace', 'dispose'] as const) {

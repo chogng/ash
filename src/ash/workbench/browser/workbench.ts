@@ -1321,6 +1321,7 @@ export class Workbench extends Disposable {
 			}
 		}, accessibilityService, storage));
 		services.registerInstance(IEditorPartsService, editorParts);
+		services.registerInstance(IEditorGroupsService, editorParts);
 		this._register(new EditorContextKeyController(contextKeys, editorParts, EditorPanes, languageService));
 		services.registerInstance(IEditorPart, editorParts);
 		const historyService = this._register(instantiationService.createInstance(HistoryService));
@@ -1449,7 +1450,6 @@ export class Workbench extends Disposable {
 			restoreTargetState = undefined;
 		});
 		services.registerInstance(IEditorService, editorService);
-		services.registerInstance(IEditorGroupsService, editorService);
 		// Document hosts resolve Chat editing signals and IDE context from the window's accessibility and editor services.
 		if (createTextDocumentHost) { this._register(createTextDocumentHost(services)); }
 		if (createBrowserHost) { this._register(createBrowserHost(services)); }
@@ -1544,7 +1544,7 @@ export class Workbench extends Disposable {
 		this._register(layout.onDidChangePartVisibility(({ partId, visible }) => {
 			if (partId === 'sidebar') activitybar.setSidebarVisible(visible);
 		}));
-		this._register(new WorkbenchContextKeysHandler(contextKeys, workspaceContext, editorService, editorService, layout, workingCopyService, nativeHostApi !== undefined || webWorkspaceClient !== undefined, browserFileSystemProvider !== undefined, services.get(IWorkbenchEnvironmentService)));
+		this._register(new WorkbenchContextKeysHandler(contextKeys, workspaceContext, editorParts, editorService, layout, workingCopyService, nativeHostApi !== undefined || webWorkspaceClient !== undefined, browserFileSystemProvider !== undefined, services.get(IWorkbenchEnvironmentService)));
 		this._register(storage.onWillSaveState(() => {
 			const empty = viewDescriptors.getViewContainers(ViewContainerLocation.AuxiliaryBar).every(container =>
 				viewDescriptors.getViewContainerModel(container.id).activeViewDescriptors.length === 0);

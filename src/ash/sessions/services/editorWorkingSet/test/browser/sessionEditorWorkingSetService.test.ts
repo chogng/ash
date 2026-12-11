@@ -37,6 +37,8 @@ import { ISessionsService } from '../../../../../workbench/contrib/sessions/brow
 import { SessionsService } from '../../../sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { FILE_EDITOR_INPUT_ID } from '../../../../../workbench/contrib/files/common/files.js';
+import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
+import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
 import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
@@ -277,6 +279,29 @@ suite('SessionEditorWorkingSetService', () => {
 		assert.deepEqual(fixture.errors, []);
 	});
 
+	test('a covering entry retires an applying Thread restore before it can publish side-pane visibility', async () => {
+		const saved = workingSet('chat:["b","b-thread"]', 'b.ts');
+		using fixture = await createFixture([{ sessionResource: saved.id, editorWorkingSet: saved, partVisibility: { editor: true, auxiliarybar: true } }]);
+		await fixture.configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, 'chat');
+		await fixture.workingSets.whenSettled();
+		const appliedBeforeSwitch = fixture.editor.applied.length;
+		const pending = new DeferredPromise<void>();
+		fixture.editor.started = new DeferredPromise<void>();
+		fixture.editor.pending = pending.p;
+		fixture.sessions.openSession('b', 'b-thread');
+		await fixture.editor.started.p;
+		fixture.sessionsVisible = false;
+		await pending.complete();
+		await fixture.workingSets.whenSettled();
+		assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [false, false]);
+		assert.equal(fixture.workingSets.restoreState.get().owner?.chatResource?.path, '/a-thread');
+		fixture.sessionsVisible = true;
+		await fixture.workingSets.whenSettled();
+		assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, true]);
+		assert.deepEqual(fixture.editor.applied.slice(appliedBeforeSwitch), [saved]);
+		assert.deepEqual(fixture.errors, []);
+	});
+
 	test('editor restoration preserves explicit visibility', async () => {
 		using fixture = await createFixture();
 		fixture.editor.set(workingSet('a', 'a.ts'));
@@ -488,6 +513,7 @@ suite('SessionEditorWorkingSetService', () => {
 
 class TestEditors extends Disposable {
 	public groups: { inputs: { resource: URI; }[]; }[] = [];
+	public readonly filesDetailsOpen = false;
 	public started = new DeferredPromise<void>();
 	public current: EditorWorkingSetTarget = 'empty';
 	public readonly applied: EditorWorkingSetTarget[] = [];
@@ -497,6 +523,8 @@ class TestEditors extends Disposable {
 	}
 	public renameDocumentWorkingSet(): void { }
 	public forgetDocumentWorkingSet(): void { }
+	public activateDocumentGroup(): void { }
+	public onDidCloseLastDocumentEditor() { return Disposable.None; }
 	public saveDocumentWorkingSet(id: string): EditorWorkingSet {
 		return this.current === 'empty' ? workingSet(id) : { ...this.current, id };
 	}
@@ -602,12 +630,14 @@ class LayoutFixture extends Disposable {
 		this.sessions = this._register(this.services.createInstance(SessionsService, undefined));
 		this.services.registerInstance(ISessionsService, this.sessions);
 		this.services.registerInstance(IEditorPart, this.editor as unknown as import('../../../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
+		this.services.registerInstance(IEditorService, emptyEditorServiceState);
 		this.services.registerInstance(IWorkspaceContextService, this.workspace);
 		this.services.registerInstance(ILayoutService, {
 			onDidChangePartVisibility: this.partsChanged.event,
 			isEditorPartAutoVisibilitySuppressed: () => false,
 			isPartRequested: (part: string) => part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
 			isPartVisible: (part: string) => part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
+			updateParts: (update: () => void) => update(),
 			showPart: (part: string) => { if (part === 'auxiliarybar') { this.auxiliaryVisible = true; } else { this.editorVisible = true; } },
 			hidePart: (part: string) => { if (part === 'auxiliarybar') { this.auxiliaryVisible = false; } else { this.editorVisible = false; } },
 		} as unknown as ILayoutService);

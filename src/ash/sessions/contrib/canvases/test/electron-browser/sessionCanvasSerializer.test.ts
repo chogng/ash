@@ -12,7 +12,6 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { EditorPaneRegistry } from '../../../../../workbench/browser/editor.js';
 import { EditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorPane, EditorPaneMatch } from '../../../../../workbench/browser/parts/editor/editorPane.js';
-import { BrowserEditorService } from '../../../../../workbench/services/editor/browser/browserEditorService.js';
 import { EditorInputSerializerRegistry } from '../../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { createTestEditorServices } from '../../../../../workbench/test/common/testEditorServices.js';
 
@@ -56,12 +55,11 @@ suite('Session Canvas persistence', () => {
 		}
 		const serializers = new EditorInputSerializerRegistry();
 		using part = services.createInstance(EditorPart, document.createElement('div'), { registry: panes, inputSerializers: serializers });
-		using groups = new BrowserEditorService(part);
 		part.layout({ width: 900, height: 600 });
 		const resource = URI.parse('agent-host-canvas:/board');
 		using canvas = new CanvasInput({
 			providerId: 'local-agent-host', session: URI.parse('ash-session:/a'), chat: URI.parse('ash-thread:/a'), canvas: resource,
-		}, { resource, instanceId: 'board', title: 'Board', source: URI.parse('https://example.test/board') }, groups);
+		}, { resource, instanceId: 'board', title: 'Board', source: URI.parse('https://example.test/board') }, part);
 		using serializer = serializers.register(new SessionCanvasSerializer({
 			restoreCanvasInput: id => id === canvas.serializationId ? canvas : undefined,
 		} as ICanvasService));

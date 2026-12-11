@@ -7,12 +7,11 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { CanvasesEnabledSettingId, IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
 import { IChatService } from '../../../services/chat/common/chatService.js';
-import { Direction } from '../../../../base/browser/ui/grid/grid.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import { IChatWidgetService } from '../../chat/browser/chat.js';
 import { canvasOwnerKey, isCanvasOwner, type ICanvasOwner } from '../../../common/canvasReference.js';
 import type { ICanvasContextService, CanvasInput } from '../common/canvas.js';
-import type { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
+import { GroupDirection, type IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { IChatSessionNavigationService } from '../../../services/chat/common/chatSessionNavigationService.js';
 
 /** The Editor Window presents canvases for its visible chat widgets. */
@@ -102,6 +101,6 @@ export class EditorCanvasContextService extends Disposable implements ICanvasCon
 		const visibleChats = this.widgets.getAllWidgets().filter(widget => widget.visible);
 		const available = this.editors.groups.filter(group => !group.isLocked && !visibleChats.some(widget => group.domNode.contains(widget.domNode)));
 		return available.find(group => group === this.editors.activeGroup) ?? available[0]
-			?? this.editors.addGroup(this.editors.activeGroup.id, Direction.Right);
+			?? this.editors.addGroup(this.editors.activeGroup.id, GroupDirection.RIGHT);
 	}
 }

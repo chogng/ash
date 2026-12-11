@@ -107,13 +107,14 @@ const test = base.extend<{ taskScenario: TaskScenario; taskKind: 'process' | 'sh
 			await page.locator('.ash-sessions-list-item').filter({ hasText: 'Mock Agent Task Regression' }).click();
 			await workbench.quickaccess.runCommand('workbench.action.openSettings2');
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
-			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Models', exact: true }).click();
+			const settingsNavigation = sessionsSettingsNavigation(settings);
+			await settingsNavigation.getByRole('button', { name: 'Language Models', exact: true }).click();
 			const provider = settings.locator(`[data-settings-tree-item-id="models.providers.${taskModel.provider}"] .ash-settings-field-disclosure`);
 			await provider.locator('summary').click();
 			const enabled = provider.getByRole('switch', { name: `Enable ${taskModel.model}`, exact: true });
 			if (!await enabled.isChecked()) { await enabled.focus(); await enabled.press('Space'); }
 			await expect(enabled).toBeChecked();
-			await settings.getByRole('button', { name: 'Close Dialog', exact: true }).click();
+			await settingsNavigation.getByRole('button', { name: 'Return to App', exact: true }).click();
 			const active = page.locator('.ash-sessions-chat-slot.active:visible :is(.ash-chat,.ash-native-chat)');
 			await active.locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });

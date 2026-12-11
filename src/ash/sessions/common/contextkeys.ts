@@ -12,6 +12,8 @@ export const AgentWindowModeContext = new RawContextKey<AgentWindowMode>('sessio
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);
 /** The active product editor entry supports a conversation beside it. */
 export const SessionsEditorPageHasConversationContext = new RawContextKey<boolean>('sessions.editorPageHasConversation', false);
+export const SessionsPartHiddenContext = new RawContextKey<boolean>('sessions.sessionPartHidden', false);
+export const ConversationCoveredContext = new RawContextKey<boolean>('sessions.conversationCovered', false);
 
 export const BotsPageContext = new RawContextKey<boolean>('sessions.activity.botsSelected', false);
 /** The Code conversation page is active. Other pages can use Code window mode. */

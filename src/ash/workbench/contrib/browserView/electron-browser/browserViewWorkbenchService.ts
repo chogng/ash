@@ -4,7 +4,7 @@ import { INotificationService, Severity } from '../../../../platform/notificatio
 import { Emitter } from '../../../../base/common/event.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { getWindowId } from '../../../../base/browser/window.js';
-import { Direction } from '../../../../base/browser/ui/grid/grid.js';
+import { GroupDirection } from '../../../services/editor/common/editorGroupsService.js';
 import { IAgentHostConnectionsService } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import {
@@ -184,7 +184,7 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 			return window && getWindowId(window) === options.sourceWindowId;
 		});
 		const placement = options?.openToSide ? 'sideGroup' : this.configuration.getValue<BrowserNewTabPlacement>(BrowserNewTabPlacementSettingId);
-		const direction = this.configuration.getValue('workbench.editor.openSideBySideDirection') === 'down' ? Direction.Down : Direction.Right;
+		const direction = this.configuration.getValue('workbench.editor.openSideBySideDirection') === 'down' ? GroupDirection.DOWN : GroupDirection.RIGHT;
 		if (placement === 'sideGroup') {
 			const part = source ?? this.editorPart.activePart;
 			// Each window retains its own dedicated group when links alternate between windows.

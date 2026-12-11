@@ -15,7 +15,8 @@ export interface ISessionEditorWorkingSetHost {
 	readonly restoreEnabled: IObservable<boolean>;
 	canCapture(): boolean;
 	isDocumentEntry(): boolean;
-	onRestored(): Promise<void>;
+	/** Updates entry-specific editor inputs after the document working set is ready. */
+	onRestored(signal: AbortSignal): Promise<void>;
 	onEmptyDraftReleased(draftId: string): void;
 }
 

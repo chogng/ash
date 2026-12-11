@@ -747,7 +747,7 @@ for (const hidden of [false, true]) {
 			using editor = createEditorPart(dom.window.document.body, { registry });
 			await editor.openEditor(input('/first.ts'));
 			const first = editor.activeGroup;
-			const retained = editor.addGroup(first.id, Direction.Right);
+			const retained = editor.addGroup(first.id, GroupDirection.RIGHT);
 			retained.setLocked(true);
 			if (hidden) editor.setGroupVisible(retained.id, false);
 			const pane = await editor.openEditor(input('/side.ts'), {}, 'sideGroup');
@@ -1241,7 +1241,7 @@ for (const operation of ['move', 'copy', 'singleton-copy', 'mixed-copy', 'pin-mo
 			const retained = input('/project/retained.ts');
 			for (const input of [first, second, retained]) await source.openEditor(input);
 			if (operation === 'unpin-move') source.stickEditor(first);
-			const target = editor.addGroup(source.id, Direction.Right);
+			const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 			const existing = input('/project/target.ts');
 			await target.openEditor(existing);
 			if (operation === 'pin-move') target.stickEditor(existing);
@@ -1361,7 +1361,7 @@ for (const preferred of ['right', 'down'] as const) test(`editor-area split hotz
 		editor.layout({ width: 1200, height: 800 });
 		const source = editor.activeGroup;
 		await source.openEditor(input('/source.ts'), { pinned: true });
-		const target = editor.addGroup(source.id, Direction.Right);
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 		await target.openEditor(input('/target.ts'), { pinned: true });
 		target.domNode.getBoundingClientRect = () => new dom.window.DOMRect(600, 0, 600, 800);
 		// Read preferences while dragging rather than snapshotting configuration at construction.
@@ -1407,7 +1407,7 @@ test('dragging a group title moves every retained pane without reopening editors
 		await source.openEditor(first, { pinned: true });
 		await source.openEditor(second, { pinned: true });
 		const activePane = source.activePane;
-		const target = editor.addGroup(source.id, Direction.Right);
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 		await target.openEditor(input('/project/target.ts'));
 		target.domNode.getBoundingClientRect = () => new dom.window.DOMRect(500, 0, 500, 700);
 		source.domNode.querySelector('.ash-editor-title-control')!.dispatchEvent(new dom.window.MouseEvent('dragstart', { bubbles: true }));
@@ -1599,7 +1599,7 @@ test('EditorPart leaves both previews intact when a cross-group move is rejected
 		const preview = { ...input('/project/preview.ts'), canMove: () => 'Move rejected' };
 		const destination = input('/project/destination.ts');
 		await source.openEditor(preview, { pinned: false });
-		const target = editor.addGroup(source.id, Direction.Right);
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 		await target.openEditor(destination, { pinned: false });
 
 		await assert.rejects(source.moveEditorTo(preview, target, 0), { message: 'Move rejected' });
@@ -1630,7 +1630,7 @@ test('EditorPart keeps the dirty source when a cross-group move opens an error p
 		const original = await source.openEditor(notes) as TestEditorPane;
 		draft.markDirty();
 		source.stickEditor(notes);
-		const target = editor.addGroup(source.id, Direction.Right);
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 
 		fileWasMoved = true;
 		await assert.rejects(source.moveEditorTo(notes, target, 0), error => error === missing);
@@ -1665,7 +1665,7 @@ test('EditorPart keeps the source when the destination closes before the move co
 		const source = editor.activeGroup;
 		const original = await source.openEditor(resource) as TestEditorPane;
 		draft.markDirty();
-		const target = editor.addGroup(source.id, Direction.Right);
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 		const other = input('/project/other.ts');
 		await target.openEditor(other);
 		let destinationClose: Promise<boolean> | undefined;
@@ -1701,7 +1701,7 @@ test('EditorPart keeps a moved preview without replacing the destination preview
 		await source.openEditor(first);
 		await source.openEditor(preview, { pinned: false });
 		const previewId = source.editors[1]!.instanceId;
-		const target = editor.addGroup(source.id, Direction.Right);
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 		const destinationPane = (await target.openEditor(destinationPreview, { pinned: false })) as TestEditorPane;
 
 		await source.moveEditorTo(preview, target, 0);
@@ -1948,7 +1948,7 @@ test('EditorPart layout observers can query every published group during removal
 		using editor = createEditorPart(dom.window.document.body, {});
 		editor.layout(new Dimension(900, 600));
 		const remaining = editor.activeGroup;
-		const removed = editor.addGroup(remaining.id, Direction.Right);
+		const removed = editor.addGroup(remaining.id, GroupDirection.RIGHT);
 		const failures: unknown[] = [];
 		const observed: number[][] = [];
 		using listener = editor.onDidLayout(() => {
@@ -2410,14 +2410,14 @@ test('EditorPart opens beside the active group without stealing caller focus', a
 	let groupChanges = 0;
 	let activeEditorChanges = 0;
 	let visibleEditorChanges = 0;
-	using groupListener = service.onDidChangeGroups(() => (groupChanges += 1));
+	using groupListener = editor.onDidChangeGroups(() => (groupChanges += 1));
 	using activeEditorListener = service.onDidActiveEditorChange(() => (activeEditorChanges += 1));
 	using visibleEditorListener = service.onDidVisibleEditorsChange(() => (visibleEditorChanges += 1));
 
 	await service.openEditor(previewInput, { pinned: false, preserveFocus: true }, 'sideGroup');
 	const previewPane = editor.groups[1]?.activePane as TestEditorPane;
 	assert.equal(editor.groups.length, 2);
-	assert.equal(service.count, 2);
+	assert.equal(editor.count, 2);
 	assert.deepEqual(
 		service.visibleEditorPanes,
 		editor.groups.map(group => group.activePane),
@@ -2430,7 +2430,7 @@ test('EditorPart opens beside the active group without stealing caller focus', a
 	const pinnedPane = editor.groups[1]?.activePane as TestEditorPane;
 	assert.equal(editor.groups.length, 2);
 	assert.equal(editor.activeGroup, editor.groups[1]);
-	assert.equal(service.activeGroup.id, editor.groups[1]?.id);
+	assert.equal(editor.getGroup(editor.activeGroup.id), editor.groups[1]);
 	assert.deepEqual(editor.groups[1]?.inputs, [previewInput, pinnedInput]);
 	assert.equal(pinnedPane.focusCount, 1);
 	assert.ok(groupChanges > 0);
@@ -2553,15 +2553,15 @@ test('EditorPart closes empty groups when closing all editors, including previou
 		);
 		using editor = createEditorPart(dom.window.document.body, { registry });
 		await editor.openEditor(input('/project/first.ts'));
-		editor.addGroup(editor.activeGroup.id, Direction.Right);
+		editor.addGroup(editor.activeGroup.id, GroupDirection.RIGHT);
 		await editor.openEditor(input('/project/second.ts'), {}, 'sideGroup');
-		editor.addGroup(editor.activeGroup.id, Direction.Down);
+		editor.addGroup(editor.activeGroup.id, GroupDirection.DOWN);
 		assert.equal(editor.groups.length, 3);
 		await editor.closeAllEditors();
 		assert.equal(editor.groups.length, 1);
 		assert.equal(editor.activeGroup.inputs.length, 0);
 		assert.equal(editor.saveWorkingSet('closed').groups.length, 1);
-		editor.addGroup(editor.activeGroup.id, Direction.Right);
+		editor.addGroup(editor.activeGroup.id, GroupDirection.RIGHT);
 		await editor.closeAllEditors();
 		assert.equal(editor.groups.length, 1);
 	} finally {
@@ -2593,13 +2593,13 @@ test('EditorPart closes empty groups according to the current setting and preser
 		assert.equal(editor.groups.length, 1);
 		await editor.openEditor(first);
 		const source = editor.activeGroup;
-		const target = editor.addGroup(source.id, Direction.Right);
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 		await source.moveEditorTo(first, target, 0);
 		assert.deepEqual(editor.groups, [target]);
 		assert.deepEqual(target.inputs, [first]);
 		using sessions = createEditorPart(dom.window.document.body, { registry, editorLimit: 1 });
 		await sessions.openEditor(first);
-		sessions.addGroup(sessions.activeGroup.id, Direction.Right);
+		sessions.addGroup(sessions.activeGroup.id, GroupDirection.RIGHT);
 		await sessions.closeAllEditors();
 		assert.equal(sessions.groups.length, 2);
 	} finally {
@@ -2783,7 +2783,7 @@ for (const operation of ['split', 'move'] as const) {
 			const instanceId = source.editors[0]!.instanceId;
 			if (operation === 'split') await editor.splitActiveGroupHorizontal();
 			else {
-				const target = editor.addGroup(source.id, Direction.Right);
+				const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 				await source.moveEditorTo(resource, target, 0);
 				editor.activateGroup(target.id);
 			}
@@ -2838,7 +2838,7 @@ for (const kind of ['image', 'audio', 'video'] as const) {
 			await editor.applyWorkingSet(legacy);
 			assert.ok(editor.groups[0]!.activeInput instanceof type);
 			assert.deepEqual((editor.groups[0]!.activePane as TestViewStateEditorPane).restoredViewState, pane.viewState);
-			const empty = editor.addGroup(editor.activeGroup.id, Direction.Right);
+			const empty = editor.addGroup(editor.activeGroup.id, GroupDirection.RIGHT);
 			editor.activateGroup(empty.id);
 			await editor.openEditor(raw, { revealIfOpened: true });
 			assert.notEqual(editor.activeGroup, empty);
@@ -3563,7 +3563,7 @@ test('working-set restoration retains excluded live groups and hidden pane state
 	const document = input('C:/project/document.ts');
 	await editors.openEditor(document);
 	const documentPane = editor.activePane as TestEditorPane;
-	const retained = editor.addGroup(editor.activeGroup.id, Direction.Right);
+	const retained = editor.addGroup(editor.activeGroup.id, GroupDirection.RIGHT);
 	const page = input('C:/project/page.ts');
 	await editors.openEditor(page, { pinned: true }, { groupId: retained.id });
 	const pane = retained.activePane as TestEditorPane;
@@ -3615,13 +3615,13 @@ test('editor commands share group state for keep open, selected pins and close o
 		registry,
 		contextKeyService: contextKeys,
 	});
-	using groups = new BrowserEditorService(editor);
+	using editors = new BrowserEditorService(editor);
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, groups);
+	services.registerInstance(IEditorGroupsService, editor);
 	using commands = new CommandService(services);
 	using bindings = createTestWorkbenchContextKeysHandler(contextKeys, {
-		editorService: groups,
-		editorGroupsService: groups,
+		editorService: editors,
+		editorGroupsService: editor,
 	});
 	const {
 		CLOSE_EDITOR_COMMAND_ID,
@@ -3636,8 +3636,8 @@ test('editor commands share group state for keep open, selected pins and close o
 	const second = input('C:/project/second.ts');
 	const third = input('C:/project/third.ts');
 	await editor.openEditor(first, { pinned: false });
-	const group = groups.activeGroup;
-	assert.equal(groups.getGroup(group.id), editor.activeGroup);
+	const group = services.get(IEditorGroupsService).activeGroup;
+	assert.equal(services.get(IEditorGroupsService).getGroup(group.id), editor.activeGroup);
 	await commands.executeCommand(KEEP_EDITOR_COMMAND_ID);
 	assert.deepEqual(
 		{ preview: group.isPreview(first), sticky: group.isSticky(first) },
@@ -3759,7 +3759,7 @@ for (const closeEmptyGroups of [true, false]) {
 			await parts.openEditor(file, { pinned: false }, 'sideGroup');
 			await parts.splitActiveGroup(Direction.Down);
 			editor.activeGroup.stickEditor(file);
-			const empty = editor.addGroup(editor.activeGroup.id, Direction.Down);
+			const empty = editor.addGroup(editor.activeGroup.id, GroupDirection.DOWN);
 			empty.focus();
 			const legacy = editor.saveWorkingSet('lastSession');
 			assert.deepEqual(
@@ -3894,8 +3894,8 @@ test('EditorParts session persistence keeps one active group when every group is
 		services.get(IStorageService),
 	);
 	const first = editor.activeGroup;
-	const second = editor.addGroup(first.id, Direction.Right);
-	const third = editor.addGroup(second.id, Direction.Down);
+	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
+	const third = editor.addGroup(second.id, GroupDirection.DOWN);
 	third.focus();
 	const legacy = editor.saveWorkingSet('lastSession');
 	assert.deepEqual(
@@ -3920,21 +3920,21 @@ test('closing a restored empty editor group preserves files and persists one gro
 		descriptor('test.closeGroup', '.ts', () => new TestEditorPane('test.closeGroup')),
 	);
 	using editor = createEditorPart(container, { registry }, services);
-	using groups = new BrowserEditorService(editor);
+	using editors = new BrowserEditorService(editor);
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, groups);
+	services.registerInstance(IEditorGroupsService, editor);
 	using commands = new CommandService(services);
 	const { CLOSE_EDITOR_GROUP_COMMAND_ID } = await import('../../editorCommands.js');
 	const { resolveCommandsContext } = await import('../../editorCommandsContext.js');
 	using bindings = createTestWorkbenchContextKeysHandler(services.get(IContextKeyService), {
-		editorService: groups,
-		editorGroupsService: groups,
+		editorService: editors,
+		editorGroupsService: editor,
 	});
 	using localization = toDisposable(resetNlsResolver);
 	initializeTestLocalization('zh-CN');
 	const menus = new MenuService(commands, services.get(IContextKeyService));
 	const empty = editor.activeGroup;
-	const documentGroup = editor.addGroup(empty.id, Direction.Right);
+	const documentGroup = editor.addGroup(empty.id, GroupDirection.RIGHT);
 	const closeAction = menus
 		.getMenuActions(MenuId.CommandPalette)
 		.flatMap(([, actions]) => actions)
@@ -3952,7 +3952,7 @@ test('closing a restored empty editor group preserves files and persists one gro
 	const pane = editor.groups[1]!.activePane;
 	editor.groups[0]!.focus();
 	assert.deepEqual(
-		resolveCommandsContext([], groups).groupedEditors.map(({ group, editors }) => ({ id: group.id, editors })),
+		resolveCommandsContext([], editor).groupedEditors.map(({ group, editors }) => ({ id: group.id, editors })),
 		[{ id: editor.groups[0]!.id, editors: [] }],
 	);
 	await commands.executeCommand(CLOSE_EDITOR_GROUP_COMMAND_ID);
@@ -3979,13 +3979,12 @@ test('closing an explicitly targeted empty group preserves external focus and ig
 	});
 	using services = createTestEditorServices();
 	using editor = createEditorPart(container, {}, services);
-	using groups = new BrowserEditorService(editor);
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, groups);
+	services.registerInstance(IEditorGroupsService, editor);
 	using commands = new CommandService(services);
 	const { CLOSE_EDITOR_GROUP_COMMAND_ID } = await import('../../editorCommands.js');
 	const first = editor.activeGroup;
-	const second = editor.addGroup(first.id, Direction.Right);
+	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
 	button.focus();
 	await commands.executeCommand(CLOSE_EDITOR_GROUP_COMMAND_ID, { groupId: second.id, editorIndex: 0 });
 	assert.equal(editor.groups.length, 2);
@@ -4708,7 +4707,7 @@ test('singleton canvases reveal their original group and cannot create an empty 
 		const original = editor.activeGroup;
 		await editor.splitEditors(original.id, [canvas], Direction.Right);
 		assert.equal(editor.groups.length, 1);
-		const other = editor.addGroup(original.id, Direction.Right);
+		const other = editor.addGroup(original.id, GroupDirection.RIGHT);
 		editor.activateGroup(other.id);
 		assert.equal(await editor.openEditor(canvas, {}, { groupId: other.id }), pane);
 		assert.equal(editor.activeGroup, original);
@@ -4739,7 +4738,7 @@ for (const anotherWindow of [false, true]) test(`a materialized Chat input revea
 		draft.updateSession('session:created', 'Created');
 		const other = anotherWindow
 			? (await parts.createAuxiliaryEditorPart()).activeGroup
-			: main.addGroup(original.id, Direction.Right);
+			: main.addGroup(original.id, GroupDirection.RIGHT);
 		if (!anotherWindow) main.activateGroup(other.id);
 		using historyInput = new ChatEditorInput('session:created', 'Created');
 		assert.equal(await parts.openEditor(historyInput, { pinned: true }), pane);
@@ -4764,9 +4763,8 @@ test('tab split commands copy multiple inactive tabs beside their source group',
 		);
 		using editor = createEditorPart(dom.window.document.body, { registry });
 		using services = new InstantiationService();
-		using editorService = new BrowserEditorService(editor);
 		services.registerInstance(IEditorPart, editor);
-		services.registerInstance(IEditorGroupsService, editorService);
+		services.registerInstance(IEditorGroupsService, editor);
 		using commands = new CommandService(services);
 		dom.window.document.body.append(editor.domNode);
 		editor.layout({ width: 960, height: 640 });
@@ -5037,8 +5035,7 @@ test('Editor title toolbar splits the active group and owns More Actions', async
 		titleActions: { menuService: menus, contextMenuProvider: { showContextMenu() { } } },
 	});
 	services.registerInstance(IEditorPart, editor);
-	using editorService = new BrowserEditorService(editor);
-	services.registerInstance(IEditorGroupsService, editorService);
+	services.registerInstance(IEditorGroupsService, editor);
 	dom.window.document.body.append(editor.domNode);
 	const activeInput = input('C:\\project\\main.ts');
 	await editor.openEditor(activeInput);
@@ -5125,7 +5122,7 @@ test('window editor context keys follow group switching, close and History reope
 	using editors = new BrowserEditorService(editor);
 	services.registerInstance(IEditorPart, editor);
 	using history = services.createInstance(HistoryService);
-	using bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editors, editors);
+	using bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors);
 	const state = () => ({
 		empty: contextKeys.getValue('activeEditorGroupEmpty'),
 		index: contextKeys.getValue('activeEditorGroupIndex'),
@@ -5138,7 +5135,7 @@ test('window editor context keys follow group switching, close and History reope
 	const second = input('C:/project/second-context.ts');
 	const firstGroup = editor.activeGroup;
 	await firstGroup.openEditor(first, { pinned: true });
-	const secondGroup = editor.addGroup(firstGroup.id, Direction.Right);
+	const secondGroup = editor.addGroup(firstGroup.id, GroupDirection.RIGHT);
 	await secondGroup.openEditor(second, { pinned: true });
 	editor.activateGroup(secondGroup.id);
 	assert.deepEqual(state(), { empty: false, index: 2, last: true, multiple: true, visible: true });
@@ -5166,11 +5163,11 @@ test('window editor context keys exclude hidden groups and include a visible mod
 	);
 	using editor = createEditorPart(dom.window.document.body, { registry, contextKeyService: contextKeys });
 	using editors = new BrowserEditorService(editor);
-	using bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editors, editors);
+	using bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors);
 	const documents = editor.activeGroup;
 	const document = input('C:/project/document-context.ts');
 	await documents.openEditor(document, { pinned: true });
-	const pages = editor.addGroup(documents.id, Direction.Right);
+	const pages = editor.addGroup(documents.id, GroupDirection.RIGHT);
 	await pages.openEditor(input('C:/project/retained-page-context.ts'), { pinned: true });
 	editor.setGroupVisible(pages.id, false);
 	editor.activateGroup(documents.id);
@@ -5214,7 +5211,7 @@ test('window editor context keys release subscriptions and pending readiness on 
 	using editors = new BrowserEditorService(editor);
 	const file = input('C:/project/disposed-context.ts');
 	await editor.openEditor(file, { pinned: true });
-	const bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editors, editors);
+	const bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors);
 	assert.equal(contextKeys.getValue('editorIsOpen'), true);
 	bindings.dispose();
 	const keys = [
@@ -5229,9 +5226,9 @@ test('window editor context keys release subscriptions and pending readiness on 
 		const changed = [...event.keys].filter(key => keys.includes(key));
 		if (changed.length) changes.push(changed);
 	});
-	await editors.whenReady;
+	await editor.whenReady;
 	await editor.closeEditor(file);
-	const group = editor.addGroup(editor.activeGroup.id, Direction.Right);
+	const group = editor.addGroup(editor.activeGroup.id, GroupDirection.RIGHT);
 	await group.openEditor(file, { pinned: true });
 	editor.activateGroup(group.id);
 	assert.deepEqual(
@@ -5239,7 +5236,7 @@ test('window editor context keys release subscriptions and pending readiness on 
 		[false, 0, false, false, false],
 	);
 	assert.deepEqual(changes, []);
-	using nextBindings = new WorkbenchEditorContextKeysHandler(contextKeys, editors, editors);
+	using nextBindings = new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors);
 	assert.deepEqual(
 		keys.map(key => contextKeys.getValue(key)),
 		[false, 2, true, true, true],
@@ -5273,7 +5270,7 @@ test('editor context keys follow preview, readonly, dirty, and close transitions
 	using editorContexts = new EditorContextKeyController(contextKeys, editor, registry, undefined);
 	using editorService = new BrowserEditorService(editor);
 	using workbenchContexts = createTestWorkbenchContextKeysHandler(contextKeys, {
-		editorGroupsService: editorService,
+		editorGroupsService: editor,
 		editorService,
 	});
 	assert.equal(contextKeys.getValue('activeEditorGroupIndex'), 1);
@@ -5905,7 +5902,7 @@ test('compact window commands hide chrome only in their target and restore navig
 		assert.equal(status.hidden, false);
 		assert.equal(first.activeGroup.domNode.querySelector<HTMLElement>('.ash-editor-title-control')!.hidden, false);
 		await commands.executeCommand('workbench.action.enableCompactAuxiliaryWindow');
-		first.addGroup(first.activeGroup.id, Direction.Right);
+		first.addGroup(first.activeGroup.id, GroupDirection.RIGHT);
 		assert.equal(status.hidden, false);
 		assert.equal(first.groups[0]!.domNode.querySelector<HTMLElement>('.ash-editor-title-control')!.hidden, false);
 	} finally {
@@ -5990,9 +5987,8 @@ test('tab split commands route to an inactive auxiliary window by source group',
 		main.domNode.dispatchEvent(new dom.window.Event('focusin', { bubbles: true }));
 		assert.equal(parts.activePart, main);
 		using services = new InstantiationService();
-		using editorService = new BrowserEditorService(parts);
 		services.registerInstance(IEditorPart, parts);
-		services.registerInstance(IEditorGroupsService, editorService);
+		services.registerInstance(IEditorGroupsService, parts);
 		using commands = new CommandService(services);
 		const source = auxiliary.activeGroup;
 		await commands.executeCommand('workbench.action.splitEditorUp', { groupId: source.id, editorIndex: 0 });
@@ -7508,9 +7504,9 @@ test('layout listeners observe registered groups throughout grid structure chang
 		}
 	});
 	const first = editor.activeGroup;
-	const second = editor.addGroup(first.id, Direction.Right);
+	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
 	assert.deepEqual(errors, []);
-	const third = editor.addGroup(second.id, Direction.Down);
+	const third = editor.addGroup(second.id, GroupDirection.DOWN);
 	editor.moveGroup(first, third, GroupDirection.DOWN);
 	const saved = editor.saveWorkingSet('documents', [first.id]);
 	editor.restoreLayout(saved.layout!, new Map([[second.id, second.id], [third.id, third.id]]));
@@ -7531,8 +7527,8 @@ test('maximizing a group preserves hidden groups, saved layout and activation re
 	using editor = createEditorPart(dom.window.document.body, { registry, contextKeyService: context });
 	editor.layout({ width: 900, height: 500 });
 	const first = editor.activeGroup;
-	const second = editor.addGroup(first.id, Direction.Right);
-	const hidden = editor.addGroup(second.id, Direction.Down);
+	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
+	const hidden = editor.addGroup(second.id, GroupDirection.DOWN);
 	editor.setGroupVisible(hidden.id, false);
 	const layout = editor.saveWorkingSet('before').layout;
 	editor.toggleMaximizeGroup(second);
@@ -7554,7 +7550,7 @@ test('maximizing a group preserves hidden groups, saved layout and activation re
 	assert.equal(editor.hasMaximizedGroup(), false);
 	assert.equal(editor.isGroupVisible(first.id), true);
 	editor.toggleMaximizeGroup(first);
-	const created = editor.addGroup(first.id, Direction.Right);
+	const created = editor.addGroup(first.id, GroupDirection.RIGHT);
 	assert.equal(editor.hasMaximizedGroup(), false);
 	assert.equal(editor.isGroupVisible(created.id), true);
 });

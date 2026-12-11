@@ -12,7 +12,6 @@ import { extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize } from '../../../../nls.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
@@ -38,7 +37,6 @@ import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor 
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import { registerFilesEditorActions } from '../../files/browser/filesEditorActions.js';
 import { retargetSessionChangesEditors } from '../../changes/browser/sessionChangesEditorInput.js';
-import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { registerChangesEditorActions, registerChangesEditorTitleActions } from '../../changes/browser/changesActions.js';
 import { registerSessionsModalEditorActions } from '../../editor/browser/editor.contribution.js';
@@ -312,7 +310,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		@ICommandService private readonly commands: ICommandService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ILifecycleService private readonly lifecycle: ILifecycleService,
-		@IInstantiationService instantiation: IInstantiationService,
 		@ISessionsConversationService private readonly conversation: ISessionsConversationService,
 		@ICustomViewService private readonly customViews: ICustomViewService,
 		@ISessionsService private readonly sessions: ISessionsService,
@@ -373,23 +370,15 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			restoreEnabled: this.sessionEditorRestorationEnabled,
 			canCapture: () => !this.isChangingContent && (!this.isSessionContent || this.isDocumentContent),
 			isDocumentEntry: () => this.isDocumentContent,
-			onRestored: () => this.restoreDocumentTools(editorParts),
+			onRestored: signal => this.reconcileDocumentTools(editorParts, signal),
 			onEmptyDraftReleased: id => {
 				if (!this.conversation.isDraftMounted(id)) this.sessions.discardUnusedCloseDraft(id);
 			},
 		});
-		const canUpdateEditor = (): boolean => !this.workingSets.isRestoringEditors && !this.isChangingContent;
 		this._register(editors.onDidVisibleEditorsChange(() => {
-			if (!canUpdateEditor() || (this.isSessionContent && !this.isDocumentContent)) return;
-			const hasVisibleTabs = editorParts.documentGroups.some(group => editorParts.isGroupVisible(group.id) && !!group.activeInput);
-			if (!this.isSessionContent || (this.isDocumentContent && hasVisibleTabs && (
-				layout.isPartRequested('editor') || !(editors.activeEditor instanceof DockedEditorInput)
-			))) layout.showPart('editor');
-			else layout.hidePart('editor');
-		}));
-		this._register(editorParts.onDidCloseLastDocumentEditor(() => canUpdateEditor() && this.isDocumentContent, restoreFocus => {
-			layout.hidePart('editor');
-			if (restoreFocus) layout.focus();
+			if (!this.isSessionContent && !this.workingSets.isRestoringEditors && !this.isChangingContent) {
+				layout.showPart('editor');
+			}
 		}));
 		const codeEditor = SessionsCodeEditorContext.bindTo(this.contextKeys);
 		const chatConversation = ChatConversationPageContext.bindTo(this.contextKeys);
@@ -812,7 +801,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					editorParts.activateDocumentGroup();
 					await this.reconcileDocumentTools(editorParts);
 					if (this.isDisposed) return;
-					if (state.documents && filesDetailsOpen && editorParts.fileEditorsVisible) {
+					if (this.layout.isPartRequested('editor') && filesDetailsOpen && editorParts.fileEditorsVisible) {
 						if (!editorParts.filesDetailsOpen) editorParts.filesPart.showDetails();
 						this.layout.showPart('editor');
 					}
@@ -949,28 +938,18 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		this.storage.store(conversationEditorsKey, JSON.stringify(Object.fromEntries(this.savedConversationEditors)), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
-	private async reconcileDocumentTools(editor: EditorParts): Promise<void> {
+	private async reconcileDocumentTools(editor: EditorParts, signal?: AbortSignal): Promise<void> {
 		const selection = this.sessions.activeSelection;
 		if (!selection) return;
 		const key = referenceKey(referenceForSelection(selection));
 		const isCurrent = (): boolean => {
 			const active = this.sessions.activeSelection;
-			return !this.isDisposed && this.isDocumentContent && active !== undefined && referenceKey(referenceForSelection(active)) === key;
+			return !signal?.aborted && !this.isDisposed && this.isDocumentContent && active !== undefined && referenceKey(referenceForSelection(active)) === key;
 		};
 		const groups = editor.documentGroups;
 		const isCurrentGroup = (group: IEditorGroupView): boolean => isCurrent() && editor.mainWindowGroups.includes(group);
 		if (await retargetSessionChangesEditors(selection, groups, isCurrentGroup)) {
 			await refreshDockedEditors(this.editors, groups, isCurrentGroup);
-		}
-	}
-
-	private async restoreDocumentTools(editor: EditorParts): Promise<void> {
-		if (this.isDisposed || !this.isDocumentContent) return;
-		editor.activateDocumentGroup();
-		await this.reconcileDocumentTools(editor);
-		if (!this.isDisposed && this.isDocumentContent && editor.filesDetailsOpen && this.layout.isPartVisible('editor')
-			&& editor.filesPart.fileGroups.some(group => editor.isGroupVisible(group.id))) {
-			editor.filesPart.showDetails();
 		}
 	}
 

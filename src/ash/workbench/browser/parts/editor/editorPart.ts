@@ -15,7 +15,7 @@ import './media/editorpart.css';
 import { basename } from '../../../../base/common/resources.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { URI } from '../../../../base/common/uri.js';
-import { Emitter, PauseableEmitter, type Event } from '../../../../base/common/event.js';
+import { Emitter, Event, PauseableEmitter } from '../../../../base/common/event.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { addDisposableListener, computeScreenAwareSize, Dimension, type IDimension } from '../../../../base/browser/dom.js';
 import { type IPositionedRectangle } from '../../../../base/browser/geometry.js';
@@ -54,7 +54,7 @@ import type { Range } from '../../../../editor/common/core/range.js';
 import { EditorDropTarget } from './editorDropTarget.js';
 import { EditorsObserver } from './editorsObserver.js';
 import { EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
-import { GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
+import { editorGroupEvent, GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 import type { IWorkingCopy, IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
@@ -79,16 +79,21 @@ const EDITOR_GROUP_GRID_STYLES = { separatorBorder: 'var(--ash-editorGroup-borde
 // Matches the standard stroke token used by modernUI/browser/media/editorBorder.css.
 const EDITOR_FRAME_BORDER_WIDTH = 1;
 
+const gridDirection = {
+	[GroupDirection.UP]: Direction.Up,
+	[GroupDirection.DOWN]: Direction.Down,
+	[GroupDirection.LEFT]: Direction.Left,
+	[GroupDirection.RIGHT]: Direction.Right,
+};
+
 /** Editor-region operations available to Workbench contributions. */
-export interface IEditorPart extends IEditorStateSource, IDisposable {
+export interface IEditorPart extends IEditorStateSource, IDisposable, IEditorGroupsService {
 	readonly domNode: HTMLElement;
 	readonly onDidChangeEditors: Event<EditorPartChangeEvent>;
 	readonly groups: readonly IEditorGroupView[];
 	readonly activeGroup: IEditorGroupView;
-	addGroup(reference: EditorGroupId, direction: Direction): IEditorGroupView;
-	removeGroup(group: IEditorGroupView | EditorGroupId): Promise<boolean>;
+	addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroupView;
 	activateGroup(id: EditorGroupId): void;
-	findGroup(scope: IFindGroupScope, source?: IEditorGroup): IEditorGroup | undefined;
 	isGroupVisible(id: EditorGroupId): boolean;
 	setGroupVisible(id: EditorGroupId, visible: boolean): void;
 	hasMaximizedGroup(): boolean;
@@ -186,6 +191,11 @@ export interface IEditorPartOptions {
 export class EditorPart extends Part implements IEditorPart, IEditorGroupsContainer {
 	private readonly editorChangeEmitter = this._register(new Emitter<EditorPartChangeEvent>());
 	readonly onDidChangeEditors: Event<EditorPartChangeEvent> = this.editorChangeEmitter.event;
+	readonly whenReady = Promise.resolve();
+	readonly onDidChangeGroups = Event.map(this.onDidChangeEditors, () => undefined);
+	readonly onDidAddGroup = editorGroupEvent(this.onDidChangeEditors, 'groupAdded', event => event.group);
+	readonly onDidRemoveGroup = editorGroupEvent(this.onDidChangeEditors, 'groupRemoved', event => event.groupId);
+	readonly onDidActivateGroup = editorGroupEvent(this.onDidChangeEditors, 'activeGroupChanged', () => this.activeGroup.getEditorState());
 	public readonly onDidChangeActiveGroup: Event<IEditorGroup> = (listener, thisArgs, disposables) =>
 		this.onDidChangeEditors(event => {
 			if (event.kind === 'activeGroupChanged') {
@@ -364,9 +374,15 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return this._activeGroup;
 	}
 
-	public addGroup(reference: EditorGroupId, direction: Direction): IEditorGroupView {
-		const source = this.groupHosts.get(reference)!.group;
-		return this.supportsGroupSplitting ? this.insertGroup(source, direction).group : source;
+	get count(): number { return this._groups.length; }
+
+	getGroup(id: EditorGroupId): IEditorGroupView | undefined {
+		return this.groupHosts.get(id)?.group;
+	}
+
+	public addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroupView {
+		const source = this.groupHosts.get(typeof location === 'number' ? location : location.id)!.group;
+		return this.supportsGroupSplitting ? this.insertGroup(source, gridDirection[direction]).group : source;
 	}
 
 	public activateGroup(id: EditorGroupId): void {
@@ -420,9 +436,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const source = this.groupHosts.get(typeof group === 'number' ? group : group.id)!;
 		const target = this.groupHosts.get(typeof location === 'number' ? location : location.id)!;
 		if (!this.supportsGroupSplitting || source === target) return source.group;
-		const directions = { [GroupDirection.LEFT]: Direction.Left, [GroupDirection.RIGHT]: Direction.Right, [GroupDirection.UP]: Direction.Up, [GroupDirection.DOWN]: Direction.Down };
 		this.changeGrid(() => {
-			this.editorGrid.moveView(source.view, Sizing.Split, target.view, directions[direction]);
+			this.editorGrid.moveView(source.view, Sizing.Split, target.view, gridDirection[direction]);
 			this._groups.splice(this._groups.indexOf(source), 1);
 			this._groups.splice(this._groups.indexOf(target) + (direction === GroupDirection.LEFT || direction === GroupDirection.UP ? 0 : 1), 0, source);
 			this.layoutEditorContent();
@@ -436,7 +451,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return !!group && group.inputs.length === 0 && !group.isOpening && !this.openingIdentities.has(id);
 	}
 
-	public async removeGroup(group: IEditorGroupView | EditorGroupId): Promise<boolean> {
+	public async removeGroup(group: IEditorGroup | EditorGroupId): Promise<boolean> {
 		const host = this.groupHosts.get(typeof group === 'number' ? group : group.id);
 		if (!host || this._groups.length === 1) return true;
 		// Layout-only owners can replace this group synchronously in the same turn.
@@ -462,8 +477,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	public findGroup(scope: IFindGroupScope, source: IEditorGroup = this._activeGroup): IEditorGroup | undefined {
 		const host = this.groupHosts.get(source.id)!;
 		if (scope.direction !== undefined) {
-			const directions = { [GroupDirection.UP]: Direction.Up, [GroupDirection.DOWN]: Direction.Down, [GroupDirection.LEFT]: Direction.Left, [GroupDirection.RIGHT]: Direction.Right };
-			const neighbor = this.editorGrid.getNeighborViews(host.view, directions[scope.direction])[0];
+			const neighbor = this.editorGrid.getNeighborViews(host.view, gridDirection[scope.direction])[0];
 			return neighbor && this._groups.find(candidate => candidate.view === neighbor)!.group;
 		}
 		const visible = this._groups.filter(candidate => this.editorGrid.isViewVisible(candidate.view));
