@@ -914,7 +914,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly records = this._register(new DisposableMap<string, ManagementRecord>());
 	private orderedRecords: readonly ManagementRecord[] = [];
 	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox<boolean> | ProgressBar | SelectBox | Switch | SettingsSectionList | SettingsSecretInput | SettingsSectionTable | SettingsCheckboxList | TabList<string> | HTMLElement>();
-	private readonly groups = new Map<string, HTMLElement>();
+	private readonly fieldContainers = new Map<string, HTMLElement>();
 	private readonly groupActions = new Map<string, HTMLElement>();
 	private readonly activeActions = new Map<string, readonly string[]>();
 	private readonly actionsDomNode: HTMLElement;
@@ -1352,7 +1352,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				const settingAction = field.kind === 'action' && field.presentation === 'setting';
 				const generalRow = settingAction || this.generalRows && standalone;
 				const headingToggle = field.kind === 'boolean' && field.presentation === 'heading' && this.headingActions;
-				const parent = headingToggle || (field.parent && this.groups.get(field.parent)) || this.fieldsDomNode;
+				const parent = headingToggle || (field.parent && this.fieldContainers.get(field.parent)) || this.fieldsDomNode;
 				let container = parent;
 				let copy = container;
 				if (settingAction || field.kind === 'secret' && !field.draft || standalone && (field.kind === 'boolean' && !headingToggle || field.kind === 'text' || field.kind === 'select' || field.kind === 'menu')) {
@@ -1394,7 +1394,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					} else {
 						control = content;
 					}
-					this.groups.set(field.id, content);
+					this.fieldContainers.set(field.id, content);
 					if (projectsField) this.settingRows.set(field.id, control);
 					parent.append(control);
 				} else if (field.kind === 'table') {
@@ -1430,7 +1430,14 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					if (projectsField) this.settingRows.set(field.id, control);
 					parent.append(control);
 				} else if (field.kind === 'breakdown') {
-					control = h(this.domNode.ownerDocument, 'div', { className: 'ash-settings-section-breakdown', attributes: { role: 'group', 'aria-label': field.label } });
+					const document = parent.ownerDocument;
+					const header = h(document, 'div', { className: 'ash-settings-section-heading ash-settings-breakdown-header' },
+						h(document, 'p', { className: 'ash-settings-breakdown-total' }));
+					control = h(document, 'div', { className: 'ash-settings-section-breakdown', attributes: { role: 'group', 'aria-label': field.label } },
+						header,
+						h(document, 'div', { className: 'ash-settings-breakdown-chart', attributes: { 'aria-hidden': 'true' } }),
+						h(document, 'ul', { className: 'ash-settings-breakdown-legend', attributes: { role: 'list' } }));
+					this.fieldContainers.set(field.id, header);
 					parent.append(control);
 				} else if (field.kind === 'text') {
 					const label = h(this.domNode.ownerDocument, 'label');
@@ -1719,9 +1726,12 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 
 	private renderBreakdown(container: HTMLElement, field: Extract<ManagementFormField, { kind: 'breakdown'; }>): void {
 		const document = container.ownerDocument;
-		const total = h(document, 'p', { className: 'ash-settings-breakdown-total' }, field.total ?? '');
-		const chart = h(document, 'div', { className: 'ash-settings-breakdown-chart', attributes: { 'aria-hidden': 'true' } });
-		const legend = h(document, 'ul', { className: 'ash-settings-breakdown-legend', attributes: { role: 'list' } });
+		const [header, chart, legend] = container.children;
+		const total = header.querySelector('.ash-settings-breakdown-total')!;
+		total.textContent = field.total ?? '';
+		total.toggleAttribute('hidden', field.total === undefined);
+		chart.replaceChildren();
+		legend.replaceChildren();
 		for (const [index, entry] of field.entries.entries()) {
 			const color = String(index % 4);
 			if (entry.weight > 0) {
@@ -1732,9 +1742,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			const marker = h(document, 'span', { attributes: { 'data-series': color, 'aria-hidden': 'true' } });
 			legend.append(h(document, 'li', {}, marker, this.breakdownValue(entry)));
 		}
-		chart.hidden = !chart.childElementCount;
-		container.hidden = field.total === undefined && !field.entries.length;
-		container.replaceChildren(total, chart, legend);
+		chart.toggleAttribute('hidden', !chart.childElementCount);
 	}
 
 	private breakdownValue(entry: { readonly label: string; readonly value: string; }): string {

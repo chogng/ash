@@ -589,7 +589,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const measureStorage = async (): Promise<ProfileStorageOverview> => {
 		storageReads++;
 		const snapshot: ProfileStorageOverview = {
-			profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: { root: '/desktop', bytes: 4_000 },
+			profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: { root: '/desktop', bytes: 3_000 + storageReads * 1_000 },
 			worktreeBytes: 1_000, sessionBytes: 2_000, otherBytes: 3_000, complete: true, worktrees: archivedWorktrees,
 		};
 		storageOverview.set(snapshot);
@@ -1582,11 +1582,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ section: 'storage' });
 		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
 		assert.equal(storageReads, 1, 'returning to storage shows the previous measurement');
-		const refresh = [...storagePanel.querySelectorAll('button')].find(button => button.textContent === '刷新')!;
+		const header = breakdown.querySelector('.ash-settings-breakdown-header')!;
+		assert.equal(header.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
+		const refresh = header.querySelector('button')!;
 		assert.equal(refresh.textContent?.trim(), '刷新');
 		refresh.click();
+		assert.equal(refresh.disabled, true);
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(storageReads, 2);
+		assert.equal(header.querySelector('.ash-settings-breakdown-total')?.textContent, kb(11_000));
+		assert.equal(header.querySelector('button'), refresh);
+		assert.equal(refresh.disabled, false);
 		assert.equal(storagePanel.querySelector('details'), null);
 		const profileLocation = storagePanel.querySelector<HTMLButtonElement>('button[aria-label="在文件管理器中显示Ash 资料目录"]')!;
 		const desktopLocation = storagePanel.querySelector<HTMLButtonElement>('button[aria-label="在文件管理器中显示桌面应用数据目录"]')!;
@@ -1599,8 +1605,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.deepEqual(revealedStoragePaths, ['/profile', '/desktop']);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
 		const management = storagePanel.querySelector('.ash-settings-card')!;
-		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['存储统计', '工作树', '已归档聊天', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录']);
-		assert.deepEqual([...management.querySelectorAll('button')].map(button => button.textContent), ['刷新', '配置', '管理', '清理缓存', '打开位置', '打开位置']);
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档聊天', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录']);
+		assert.deepEqual([...management.querySelectorAll('.ash-settings-action-row > button')].map(button => button.textContent), ['配置', '管理', '清理缓存', '打开位置', '打开位置']);
 		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
 		clearCache.click();
 		clearCache.click();

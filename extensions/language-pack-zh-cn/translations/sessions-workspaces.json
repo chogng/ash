@@ -270,7 +270,6 @@
     "sessions.storage.lowDisk": "工作树所在磁盘的剩余空间不足。可清理已归档会话的工作树。",
     "sessions.storage.cleanupSuggestion": "已归档会话留有可清理的工作树。",
     "sessions.storage.usage": "磁盘占用",
-    "sessions.storage.measurement": "存储统计",
     "sessions.storage.refresh": "刷新",
     "sessions.archive.unarchive": "取消归档",
     "sessions.storage.measuring": "正在统计存储占用…",

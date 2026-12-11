@@ -183,11 +183,28 @@
 	gap: var(--ash-spacing-size120);
 }
 
+.ash-settings-section-breakdown:has(
+	+ .ash-settings-section-status:not(:empty)
+) {
+	padding-block-end: 0;
+}
+
+.ash-settings-section-breakdown + .ash-settings-section-status {
+	margin: 0;
+	padding: 0 var(--ash-spacing-size160) var(--ash-spacing-size120);
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-breakdown-header > .ash-settings-section-actions {
+	margin-inline-start: auto;
+}
+
 .ash-settings-breakdown-total {
 	margin: 0;
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-heading3);
 	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
 }
 
 .ash-settings-breakdown-chart:not([hidden]) {
@@ -241,6 +258,10 @@
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
+}
+
+.ash-settings-breakdown-legend:empty {
+	display: none;
 }
 
 .ash-settings-section-details > summary {

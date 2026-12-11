@@ -86,7 +86,7 @@ export type ManagementFormField = {
 	readonly description?: string;
 	/** A service-backed tree node ID, separate from a configuration key. */
 	readonly nodeId?: string;
-	/** ID of an earlier group field that contains this field. */
+	/** ID of an earlier group field, or of a breakdown whose header hosts this action. */
 	readonly parent?: string;
 	/** Stable ID for a field that can be located and edited independently in Settings. */
 	readonly settingId?: string;

@@ -66,17 +66,16 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			{ kind: 'group', id: 'measurement', nodeId: 'deviceStorage.usage', label: this.title },
 			{ kind: 'breakdown', id: 'usage', parent: 'measurement', label: this.title, total, entries: entries.map(entry => ({ ...entry, value: formatStorageBytes(entry.weight) })) },
 			{
+				kind: 'action', id: 'refresh', parent: 'usage', enabled: !measuring,
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.refresh' }, 'Refresh'),
+				run: () => this.refresh(),
+			},
+			{
 				kind: 'status', id: 'measurement-status', parent: 'measurement', text: measuring
 					? localize({ bundle: 'ash.sessions', key: 'sessions.storage.measuring' }, 'Measuring storage…')
 					: this.measurementError || (overview ? (overview.complete
 						? localize({ bundle: 'ash.sessions', key: 'sessions.storage.measured' }, 'Estimated file sizes. Session data includes the shared database and attachments.')
 						: localize({ bundle: 'ash.sessions', key: 'sessions.storage.incomplete' }, 'Some locations could not be measured.')) : '')
-			},
-			{
-				kind: 'action', id: 'refresh', parent: 'measurement', presentation: 'setting', enabled: !measuring,
-				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.measurement' }, 'Storage measurement'),
-				actionLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.refresh' }, 'Refresh'),
-				run: () => this.refresh(),
 			},
 			{
 				kind: 'action', id: 'worktrees', nodeId: 'deviceStorage.worktrees', presentation: 'setting', enabled: true,
