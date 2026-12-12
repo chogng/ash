@@ -19,21 +19,20 @@ import { CustomizeEditorPane } from '../customizeEditor.js';
 
 import '../media/customizeView.css';
 
-type ResourceGroup = 'plugins' | 'skills';
 type NavigationItem = {
 	readonly kind: 'catalog';
-	readonly id: 'discover' | ResourceGroup | 'connectors';
+	readonly id: string;
 	readonly label: string;
 } | {
 	readonly kind: 'resource';
-	readonly icon?: Icon;
+	readonly icon: Icon;
 	readonly id: string;
-	readonly category: ResourceGroup;
+	readonly category: string;
 	readonly resourceId: string;
 	readonly label: string;
 };
 
-function resourceTreeId(category: ResourceGroup, id: string): string {
+function resourceTreeId(category: string, id: string): string {
 	return `${category}:${id}`;
 }
 
@@ -62,11 +61,11 @@ export class CustomizeView extends ViewPane {
 			ariaLabel: title,
 			getId: item => item.id,
 			equalElements: (left, right) => left.label === right.label
-				&& (left.kind !== 'resource' || right.kind !== 'resource' || left.icon?.id === right.icon?.id),
+				&& (left.kind !== 'resource' || right.kind !== 'resource' || left.icon.id === right.icon.id),
 			getLabel: item => item.label,
 			getRowKind: item => item.kind === 'resource' ? 'child' : item.id === 'discover' ? undefined : 'group',
 			getIcon: item => item.kind === 'resource'
-				? item.icon ?? (item.category === 'skills' ? Lxicon.skill : Lxicon.extensions)
+				? item.icon
 				: item.id === 'discover' ? Lxicon.telescope : undefined,
 			getAction: item => () => {
 				const editor = activePane();
@@ -91,26 +90,27 @@ export class CustomizeView extends ViewPane {
 		}));
 
 		const discover: ObjectTreeElement<NavigationItem> = { element: { kind: 'catalog', id: 'discover', label: localize('customize.discover', 'Discover') } };
-		const connections: ObjectTreeElement<NavigationItem> = { element: { kind: 'catalog', id: 'connectors', label: localize('customize.connections', 'Connections') } };
-		const groups = [
-			{ id: 'plugins', label: localize('customize.plugins', 'Plugins') },
-			{ id: 'skills', label: localize('customize.skills', 'Skills') },
-		] as const;
 		this._register(autorun(reader => {
 			const installed = pane.read(reader)?.navigationGroups.read(reader);
 			if (!installed) {
 				this.tree.updateRows([]);
 				return;
 			}
-			const branches = groups.map(({ id, label }): ObjectTreeElement<NavigationItem> => ({
-				element: { kind: 'catalog', id, label },
-				collapsed: storage.getBoolean(collapseKey(id), StorageScope.PROFILE, false)
-					? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded,
-				children: [...installed[id]].sort((left, right) => left.name.localeCompare(right.name)).map(item => ({
-					element: { kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name, icon: item.icon },
-				})),
-			}));
-			this.tree.updateRows([discover, ...branches, connections]);
+			const branches = installed.map(({ id, label, cards, icon }): ObjectTreeElement<NavigationItem> => {
+				const element: NavigationItem = { kind: 'catalog', id, label };
+				if (!cards) {
+					return { element };
+				}
+				return {
+					element,
+					collapsed: storage.getBoolean(collapseKey(id), StorageScope.PROFILE, false)
+						? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded,
+					children: [...cards].sort((left, right) => left.name.localeCompare(right.name)).map(item => ({
+						element: { kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name, icon: item.icon ?? icon },
+					})),
+				};
+			});
+			this.tree.updateRows([discover, ...branches]);
 			if (!this.tree.focus) this.tree.setFocus('discover');
 			syncSelection();
 		}));

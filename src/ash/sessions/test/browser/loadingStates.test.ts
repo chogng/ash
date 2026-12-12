@@ -14,7 +14,7 @@ suite('Region loading in the Sessions workbench', () => {
 			await page.goto(`/sessions.html?customize&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			await expect(page.locator('.ash-customize-card')).toHaveCount(3);
+			await expect(page.locator('.ash-customize-grid').getByRole('button')).toHaveCount(3);
 			const hold = () => page.evaluateHandle(() => {
 				const connectors = globalThis.ashWebWorkbenchHost!.api.connectors;
 				const original = connectors.list;

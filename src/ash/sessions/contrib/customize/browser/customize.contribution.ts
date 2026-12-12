@@ -18,7 +18,15 @@ import { Menus } from '../../../browser/menus.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CUSTOMIZE_NAVIGATION_CONTAINER, CUSTOMIZE_NAVIGATION_VIEW, CustomizeEditorPane } from './customizeEditor.js';
+import { connectorsSection } from './customizeConnectorsSection.js';
+import { pluginsSection } from './customizePluginsSection.js';
+import { customizeSectionRegistry } from './customizeSectionRegistry.js';
+import { skillsSection } from './customizeSkillsSection.js';
 import { CustomizeView } from './views/customizeView.js';
+
+customizeSectionRegistry.register(skillsSection);
+customizeSectionRegistry.register(connectorsSection);
+customizeSectionRegistry.register(pluginsSection);
 
 SessionsViewRegistry.registerViewContainer({
 	id: CUSTOMIZE_NAVIGATION_CONTAINER, title: localize('customize.title', 'Customize'), location: ViewContainerLocation.Sidebar, order: 8,
@@ -31,7 +39,7 @@ SessionsViewRegistry.registerViews(CUSTOMIZE_NAVIGATION_CONTAINER, [{
 registerEditorPane({
 	id: 'sessions.editor.customize', name: localize('customize.title', 'Customize'),
 	canOpen: input => input.resource.scheme === 'ash-customize' ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(CustomizeEditorPane),
+	create: options => options.instantiationService!.createInstance(CustomizeEditorPane, pluginsSection.id),
 });
 
 registerAction2(class OpenCustomize extends Action2 {
@@ -56,7 +64,7 @@ registerAction2(class OpenCustomize extends Action2 {
 		}, undefined, source === 'restore' ? { source } : undefined);
 		if (!isRecord(source) || !(editors.activePane instanceof CustomizeEditorPane)) return;
 		const { category, collection, query } = source;
-		if ((category === 'skills' || category === 'connectors' || category === 'plugins') && (collection === 'yours' || collection === 'discover')
+		if (typeof category === 'string' && (collection === 'yours' || collection === 'discover')
 			&& (query === undefined || typeof query === 'string')) {
 			editors.activePane.openCatalog(category, collection, query);
 		}

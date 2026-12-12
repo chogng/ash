@@ -1,0 +1,189 @@
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { localize } from '../../../../nls.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
+import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
+import { getBuiltInAgentPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
+import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
+import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
+import { ExtensionsInput, ExtensionsInputSource } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import { renderCustomizeRow, type CustomizeCard } from './customizeItems.js';
+import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
+
+export const pluginsSection: CustomizeSectionContribution = {
+	id: 'plugins',
+	label: localize('customize.plugins', 'Plugins'),
+	icon: Lxicon.extensions,
+	title: localize('customize.pluginsTitle', 'Make Ash your own'),
+	description: localize('customize.pluginsDescription', 'Explore plugins that add tools and capabilities to your workspace.'),
+	sidebarOrder: 10,
+	renderInstalled: renderCustomizeRow,
+	showInstalledInSidebar: true,
+	create: (service, host) => service.createInstance(CustomizePluginsSection, host),
+};
+
+class CustomizePluginsSection extends Disposable implements CustomizeSection {
+	constructor(
+		private readonly host: CustomizeSectionHost,
+		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
+		@IExtensionApi private readonly extensionCatalog: IExtensionApi,
+		@IPluginManagementService private readonly plugins: IPluginManagementService,
+		@ICommandService private readonly commands: ICommandService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
+	) {
+		super();
+		this._register(extensions.onDidChangeInstalled(host.refresh));
+		this._register(plugins.onDidChange(host.refresh));
+	}
+
+	public getAddActions(): readonly CustomizeAddAction[] {
+		return [
+			this.host.browse,
+			{
+				id: 'local', label: localize('customize.installLocal', 'Install from workspace'), icon: Lxicon.folder,
+				run: async () => { await this.commands.executeCommand('ash.extensions.installLocal'); },
+			},
+			{
+				id: 'git', label: localize('customize.installGit', 'Install from Git repository'), icon: Lxicon.sourceControl,
+				run: async () => { await this.commands.executeCommand('ash.extensions.installFromGit'); },
+			},
+		];
+	}
+
+	public async readDiscover({ query }: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
+		const [snapshot, academy] = await Promise.all([
+			this.extensions.refreshBrowse(query, { packageType: 'plugin', limit: 200 }),
+			this.extensions.get(ACADEMY_PACKAGE_ID).catch(() => undefined),
+		]);
+		const packages = snapshot.packages.map(({ summary }) => summary).filter(summary => !isAcademyExtension(summary.id));
+		const normalizedQuery = query.toLowerCase();
+		if (academy && [academy.package.id, academy.displayName, academy.description].some(value => value.toLowerCase().includes(normalizedQuery))) {
+			packages.push({
+				id: academy.package.id, version: academy.package.version, packageType: academy.packageType,
+				displayName: academy.displayName, description: academy.description, uiTargets: academy.uiTargets,
+			});
+		}
+		return {
+			cards: packages.map(summary => ({
+				id: `${summary.id}/${summary.version}`,
+				name: summary.displayName,
+				description: summary.description,
+				metadata: summary.version,
+				getInput: () => new ExtensionsInput(
+					summary,
+					snapshot.installed.find(
+						item => item.package.id === summary.id && item.package.version === summary.version,
+					)?.installationId,
+				),
+			})),
+			note: snapshot.unavailableSources.join(' · '),
+		};
+	}
+
+	public async readInstalled(): Promise<CustomizeCatalog> {
+		// Built-in providers, registry installations and local packages have independent owners.
+		const [builtIn, registry, local] = await Promise.allSettled([
+			this.readBuiltInPlugins(),
+			this.extensions.listInstalled(),
+			this.plugins.list(),
+		]);
+		const installed = registry.status === 'fulfilled' ? registry.value : [];
+		const localPlugins = local.status === 'fulfilled' ? local.value.packages : [];
+		const registryPlugins = await Promise.all(installed.map(async installation => {
+			if (isAcademyExtension(installation.package.id)) {
+				return installation;
+			}
+			if (!installation.capabilities.some(capability => capability.kind === 'editorExtension')) {
+				return installation;
+			}
+			// Registry plugins can also contribute editors. Use the package type to keep standalone editor extensions in the IDE.
+			const details = await this.extensions.get(installation.package.id, installation.package.version).catch(() => undefined);
+			return details?.packageType === 'plugin' ? installation : undefined;
+		}));
+		return {
+			note: [builtIn, registry, local]
+				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
+				.join('\n'),
+			cards: [
+				...(builtIn.status === 'fulfilled' ? builtIn.value : []),
+				...registryPlugins.filter(installation => installation !== undefined).map(installation => ({
+					id: installation.installationId,
+					name: installation.package.id,
+					description: installation.capabilities.map(capability => capability.kind).join(' · '),
+					metadata:
+						installation.state === 'pendingRemoval'
+							? localize('customize.removing', 'Removal pending')
+							: undefined,
+					getInput: () => new ExtensionsInput(
+						{
+							id: installation.package.id,
+							version: installation.package.version,
+							displayName: installation.package.id,
+							description: '',
+							packageType: 'installed',
+						},
+						installation.installationId,
+					),
+				})),
+				...localPlugins.map(plugin => ({
+					id: `local/${plugin.id}/${plugin.digest}`,
+					name: plugin.displayName,
+					description: localize('customize.localPlugin', 'Local plugin'),
+					getInput: () => new AgentPluginEditorInput(
+						{
+							id: plugin.id,
+							version: plugin.version,
+							displayName: plugin.displayName,
+							description: '',
+							packageType: 'editorExtension',
+						},
+						plugin.digest,
+					),
+				})),
+			],
+		};
+	}
+
+	private async readBuiltInPlugins(): Promise<CustomizeCard[]> {
+		const catalog = await this.extensionCatalog.list('cached', { includeDisabled: true });
+		const candidates = catalog.extensions.flatMap(extension => {
+			if (extension.sourceKind !== 'builtIn') {
+				return [];
+			}
+			const icon = getBuiltInAgentPlugin(JSON.parse(extension.manifestJson), this.host.document)?.icon;
+			return icon ? [{ extension, icon }] : [];
+		});
+		if (!candidates.length) {
+			return [];
+		}
+		const { providers } = await this.extensions.listBuiltInProviders();
+		const localization = this.instantiationService.createInstance(MainThreadLocalization);
+		const cards: CustomizeCard[] = [];
+		for (const { extension, icon } of candidates) {
+			if (!providers.some(item => item.id === extension.id)) {
+				continue;
+			}
+			const manifest = JSON.parse(await localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
+			const summary: ExtensionsPackageSummary = {
+				id: extension.id,
+				version: extension.version,
+				packageType: 'editorExtension',
+				displayName: typeof manifest.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : extension.name,
+				description: typeof manifest.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : '',
+				uiTargets: manifest.ashUiTargets,
+			};
+			cards.push({
+				id: `builtIn/${extension.id}`,
+				icon,
+				name: summary.displayName,
+				description: summary.description,
+				getInput: () => new ExtensionsInput(summary, undefined, ExtensionsInputSource.BuiltIn),
+			});
+		}
+		return cards;
+	}
+}

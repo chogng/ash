@@ -145,7 +145,7 @@ test.describe('Built-in Agent plugins', () => {
 			await expect(row).toHaveAccessibleDescription(/拉取请求/);
 			await expect(row).toHaveCSS('padding', '12px');
 			await expect(row).toHaveCSS('gap', '12px');
-			await expect(page.locator('.ash-customize-count')).toHaveText(String(await plugins.locator('.ash-customize-plugin-row').count()));
+			await expect(page.locator('.ash-customize-count')).toHaveText(String(await plugins.getByRole('article').count()));
 			const icon = row.locator('[data-ash-icon-id="github"]');
 			await expect(icon).toHaveCSS('width', '32px');
 			await expect(icon).toHaveCSS('height', '32px');

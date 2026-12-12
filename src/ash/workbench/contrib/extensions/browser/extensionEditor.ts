@@ -64,6 +64,8 @@ interface DetailInfoSection {
 interface ExtensionEditorOptions {
 	readonly presentation?: 'editor' | 'page';
 	readonly accessibilityHelp?: string;
+	/** Embedded capability pages can reuse the host's resource icon in place of the initials. */
+	readonly renderCapabilityIcon?: (container: HTMLElement) => void;
 	/** Keeps resource links in the embedding host's navigation, while document links use the editor. */
 	readonly openDetails?: (input: ExtensionsInput | ExtensionsCapabilityInput) => Promise<void>;
 	readonly openInstalledVersions?: (query: string) => void;
@@ -276,11 +278,17 @@ export class ExtensionEditor extends EditorPane {
 		this.header.iconImage.removeAttribute('src'); this.header.iconImage.hidden = true; this.header.iconText.hidden = false;
 		this.header.title.textContent = input.getName();
 		this.header.iconText.replaceChildren();
+		const renderIcon = input instanceof ExtensionsCapabilityInput ? this.options.renderCapabilityIcon : undefined;
+		this.header.icon.classList.toggle('resource-icon', !!renderIcon);
 		if (input instanceof ExtensionsInput) {
 			appendLabelIcon(this.header.iconText, Lxicon.extensions);
 			const icon = input.getIcon();
 			if (icon instanceof URI) { this.header.iconImage.src = icon.toString(); }
-		} else { this.header.iconText.textContent = [...input.getName()].slice(0, 2).join('').toUpperCase(); }
+		} else if (renderIcon) {
+			renderIcon(this.header.iconText);
+		} else {
+			this.header.iconText.textContent = [...input.getName()].slice(0, 2).join('').toUpperCase();
+		}
 		this.header.attribution.textContent = ''; this.header.attribution.hidden = true;
 		this.header.metadata.classList.remove('extension-summary');
 		this.header.metadata.textContent = input instanceof ExtensionsInput ? `${input.summary.id} · ${input.summary.version}` : '';

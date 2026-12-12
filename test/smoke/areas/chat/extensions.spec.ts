@@ -360,9 +360,9 @@ for (const window of ['Code', 'Agents']) {
 			await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
 			expect(await skillName?.evaluate(label => label.isConnected)).toBe(true);
 			await skillName?.dispose();
-			const skill = page.locator('.ash-customize-card').filter({ has: page.getByRole('button', { name: 'skill-creator', exact: true }) });
-			await expect(skill.locator('.ash-customize-card-description')).toHaveText('Create and update Ash skills.');
-			await skill.getByRole('button', { name: 'skill-creator', exact: true }).click();
+			const skill = page.getByRole('region', { name: 'Your skills' }).getByRole('button', { name: 'skill-creator', exact: true });
+			await expect(skill).toHaveAccessibleDescription('Create and update Ash skills.');
+			await skill.click();
 		} else {
 			const row = page.locator('[data-view-id="ash.extensions.skills"]').getByRole('option').filter({ hasText: 'skill-creator' });
 			await expect(row.locator('.extension-description')).toHaveText('Create and update Ash skills.');

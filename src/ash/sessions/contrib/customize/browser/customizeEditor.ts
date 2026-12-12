@@ -1,19 +1,15 @@
-import { getBuiltInAgentPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
-import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
-import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { derived, observableValue } from '../../../../base/common/observable.js';
@@ -27,82 +23,39 @@ import {
 	IAccessibleViewService,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import {
-	CustomizationMarketplaceMediaType,
 	ICustomizationMarketplaceService,
 	type ICustomizationMarketplaceCursor,
-	type ICustomizationMarketplaceResource,
 } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
-import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IMcpServerManagementService } from '../../../../platform/mcp/common/mcpServerManagementService.js';
-import { IMcpServerStatusService } from '../../../../platform/mcp/common/mcpServerStatusService.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import {
-	addConnection,
-	describeConnectorPackageIssue,
-	describeConnectorState,
-	describeMcpServerState,
-	getHiddenMcpServerIds,
-	getMarketplaceConnectorId,
-	getMarketplaceMcpServerId,
-	getSkillSummary,
-} from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
-import {
-	changeExtensionPackage,
-	ExtensionEditor,
-} from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
-import {
-	ExtensionsCapabilityInput,
-	ExtensionsInput,
-	ExtensionsInputSource,
-} from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import { ExtensionEditor } from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { CustomizeSkillActions } from './customizeSkillActions.js';
-import './customizeEditor.css';
 import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
+import { appendResourceIcon, renderCustomizeCard, type CustomizeCard, type CustomizeDetailInput } from './customizeItems.js';
+import {
+	customizeSectionRegistry,
+	type CustomizeCatalog,
+	type CustomizeSection,
+	type CustomizeSectionContribution,
+} from './customizeSectionRegistry.js';
+import './customizeEditor.css';
 
-type Category = 'skills' | 'connectors' | 'plugins';
 type Collection = 'yours' | 'discover';
-type InstalledCategory = Exclude<Category, 'connectors'>;
-type CatalogLocation = { readonly category: Category; readonly collection: Collection; };
-type InstalledSelection = { readonly category: InstalledCategory; readonly id: string; };
+type CatalogLocation = { readonly section: CustomizeSectionContribution; readonly collection: Collection; };
+type InstalledSelection = { readonly category: string; readonly id: string; };
 export const CUSTOMIZE_NAVIGATION_CONTAINER = 'sessions.customize.navigation';
 export const CUSTOMIZE_NAVIGATION_VIEW = CUSTOMIZE_NAVIGATION_CONTAINER + '.view';
-interface Card {
-	readonly icon?: Icon;
-	readonly id: string;
-	readonly name: string;
-	readonly description: string;
-	readonly metadata?: string;
-	readonly installed?: boolean;
-	readonly install?: () => Promise<unknown>;
-	readonly open: () => Promise<void>;
-}
-interface Catalog {
-	readonly cards: readonly Card[];
-	readonly note?: string;
-	readonly cursor?: ICustomizationMarketplaceCursor;
-}
 interface CatalogMenuAction extends IAction {
 	readonly getActions: () => readonly IAction[];
 }
@@ -134,35 +87,43 @@ export class CustomizeEditorPane extends EditorPane {
 	private search!: HTMLInputElement;
 	private searchAction!: IAction;
 	private searchActionViewItem!: ToolbarSearchActionViewItem;
-	private tabs!: TabList<Category>;
+	private tabs!: TabList<CustomizeSectionContribution>;
 	private collectionControl!: SegmentedControl<Collection>;
 	private toolbar!: ActionBar;
 	private toolbarActions: readonly CatalogMenuAction[] = [];
 	private more!: Button;
 	private retry!: Button;
-	private readonly location = observableValue<CatalogLocation>(this, { category: 'skills', collection: 'yours' });
-	private get category(): Category { return this.location.get().category; }
+	private readonly sections = customizeSectionRegistry.all;
+	private readonly sidebarSections = [...this.sections].sort((a, b) => a.sidebarOrder - b.sidebarOrder);
+	private readonly sectionInstances = this._register(new DisposableMap<string, CustomizeSection>());
+	private readonly location = observableValue<CatalogLocation>(this, { section: this.sections[0]!, collection: 'yours' });
+	private get section(): CustomizeSectionContribution { return this.location.get().section; }
 	private get collection(): Collection { return this.location.get().collection; }
+	private get installedCategory(): string | undefined {
+		return this.collection === 'yours' && this.section.showInstalledInSidebar ? this.section.id : undefined;
+	}
 	private readonly installedSelection = observableValue<InstalledSelection | undefined>(this, undefined);
-	private readonly installedCatalogs = observableValue<Partial<Record<InstalledCategory, Catalog>>>(this, {});
-	private readonly installedReads = new Map<InstalledCategory, { readonly sessionId: string | undefined; readonly result: Promise<Catalog>; }>();
+	private readonly installedCatalogs = observableValue<ReadonlyMap<string, CustomizeCatalog>>(this, new Map());
+	private readonly installedReads = new Map<string, { readonly sessionId: string | undefined; readonly result: Promise<CustomizeCatalog>; }>();
 	public readonly navigation = derived(reader => {
-		const { category, collection } = this.location.read(reader);
+		const { section, collection } = this.location.read(reader);
 		return {
-			current: collection === 'discover' ? 'discover' : category,
+			current: collection === 'discover' ? 'discover' : section.id,
 			selected: this.installedSelection.read(reader),
 		};
 	});
 	public readonly navigationGroups = derived(reader => {
 		const catalogs = this.installedCatalogs.read(reader);
-		return {
-			plugins: catalogs.plugins?.cards ?? [],
-			skills: catalogs.skills?.cards ?? [],
-		};
+		return this.sidebarSections.map(section => ({
+			id: section.id,
+			label: section.installedLabel ?? section.label,
+			icon: section.icon,
+			cards: section.showInstalledInSidebar ? (catalogs.get(section.id)?.cards ?? []) : undefined,
+		}));
 	});
 	private sourceId: string | undefined;
 	private descending = false;
-	private cards: readonly Card[] = [];
+	private cards: readonly CustomizeCard[] = [];
 	private note = '';
 	private loadedQuery: string | undefined;
 	private cursor: ICustomizationMarketplaceCursor | undefined;
@@ -172,26 +133,14 @@ export class CustomizeEditorPane extends EditorPane {
 	private readonly cardResources = this._register(new DisposableStore());
 	private readonly refresh = this._register(new RunOnceScheduler(() => { void this.load(); }, 200));
 	private readonly installedRefresh = this._register(new RunOnceScheduler(() => this.refreshInstalled(), 200));
-	private readonly actions = new AbortController();
-	private skillActions!: CustomizeSkillActions;
 
 	constructor(
-		@IPromptsService private readonly prompts: IPromptsService,
+		private readonly installedVersionsSectionId: string,
 		@ICustomizationMarketplaceService private readonly marketplace: ICustomizationMarketplaceService,
-		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
-		@IExtensionApi private readonly extensionCatalog: IExtensionApi,
-		@IPluginManagementService private readonly plugins: IPluginManagementService,
-		@IConnectorService private readonly connectors: IConnectorService,
-		@IMcpServerManagementService private readonly mcp: IMcpServerManagementService,
-		@IMcpServerStatusService private readonly mcpStatus: IMcpServerStatusService,
 		@IChatSessionNavigationService private readonly sessions: IChatSessionNavigationService,
-		@ICommandService private readonly commands: ICommandService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IContextKeyService private readonly contexts: IContextKeyService,
 		@IHoverService private readonly hover: IHoverService,
-		@IQuickInputService private readonly quickInput: IQuickInputService,
-		@IDialogService private readonly dialogs: IDialogService,
-		@INotificationService private readonly notifications: INotificationService,
 		@IAccessibleViewService private readonly accessible: IAccessibleViewService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
@@ -200,20 +149,11 @@ export class CustomizeEditorPane extends EditorPane {
 		@IStorageService storage: IStorageService,
 	) {
 		super('sessions.editor.customize', theme, storage);
-		const refresh = () => { if (this.shown) this.refresh.schedule(); };
-		this._register(prompts.onDidChangeSkills(() => {
-			this.invalidateInstalled('skills');
-			refresh();
+		this._register(marketplace.onDidChangeSources(() => {
+			if (this.shown) {
+				this.refresh.schedule();
+			}
 		}));
-		for (const event of [extensions.onDidChangeInstalled, plugins.onDidChange]) {
-			this._register(event(() => {
-				this.invalidateInstalled('plugins');
-				refresh();
-			}));
-		}
-		for (const event of [marketplace.onDidChangeSources, connectors.onDidChange, mcp.onDidChange]) {
-			this._register(event(refresh));
-		}
 		this._register(this.layoutService.onDidChangePartVisibility(({ partId }) => {
 			if (partId === 'sidebar') this.updateNavigationControls();
 		}));
@@ -223,7 +163,6 @@ export class CustomizeEditorPane extends EditorPane {
 		this._register(
 			toDisposable(() => {
 				this.request?.dispose(true);
-				this.actions.abort();
 				this.root?.remove();
 			}),
 		);
@@ -231,7 +170,6 @@ export class CustomizeEditorPane extends EditorPane {
 
 	public override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
-		this.skillActions = this._register(this.instantiationService.createInstance(CustomizeSkillActions, document));
 		this.root = h(document, 'section', { className: 'ash-customize' });
 		parent.append(this.root);
 		super.create(this.root);
@@ -249,9 +187,11 @@ export class CustomizeEditorPane extends EditorPane {
 			new TabList(toolbar, {
 				ariaLabel: localize('customize.categories', 'Customization categories'),
 				presentation: 'navigation',
-				onActivate: category => {
-					if (category === this.category) return;
-					this.location.set({ category, collection: this.collection }, undefined);
+				onActivate: section => {
+					if (section === this.section) {
+						return;
+					}
+					this.location.set({ section, collection: this.collection }, undefined);
 					this.sourceId = undefined;
 					this.search.value = '';
 					this.updateControls();
@@ -471,7 +411,7 @@ export class CustomizeEditorPane extends EditorPane {
 		this.back = this._register(
 			new Button(navigation, {
 				...defaultButtonStyles,
-				label: localize('customize.skills', 'Skills'),
+				label: this.section.label,
 				icon: Lxicon.arrowLeft,
 				onClick: () => this.showCatalog(),
 			}),
@@ -487,9 +427,13 @@ export class CustomizeEditorPane extends EditorPane {
 		signal.throwIfAborted();
 	}
 
-	public openCatalog(category: Category, collection: Collection, query = '', focus = true): void {
+	public openCatalog(category: string, collection: Collection, query = '', focus = true): void {
+		const section = customizeSectionRegistry.get(category);
+		if (!section) {
+			return;
+		}
 		this.showCatalog(false);
-		this.location.set({ category, collection }, undefined);
+		this.location.set({ section, collection }, undefined);
 		this.sourceId = undefined;
 		this.search.value = query;
 		this.updateControls();
@@ -498,18 +442,22 @@ export class CustomizeEditorPane extends EditorPane {
 		if (focus) this.focus();
 	}
 
-	public openSidebarCatalog(target: 'discover' | Category): void {
+	public openSidebarCatalog(target: string): void {
 		if (target === 'discover') {
-			this.openCatalog(this.category, 'discover', '', false);
-		} else if (this.category !== target || this.collection !== 'yours' || this.detailEditor) {
+			this.openCatalog(this.section.id, 'discover', '', false);
+		} else if (this.section.id !== target || this.collection !== 'yours' || this.detailEditor) {
 			this.openCatalog(target, 'yours', '', false);
 		}
 	}
 
-	public openSidebarResource(category: InstalledCategory, id: string, restoreFocus: () => boolean): void {
-		const card = this.installedCatalogs.get()[category]?.cards.find(candidate => candidate.id === id);
-		if (!card || !this.shown) return;
-		if (this.category !== category || this.collection !== 'yours') this.openSidebarCatalog(category);
+	public openSidebarResource(category: string, id: string, restoreFocus: () => boolean): void {
+		const card = this.installedCatalogs.get().get(category)?.cards.find(candidate => candidate.id === id);
+		if (!card || !this.shown) {
+			return;
+		}
+		if (this.installedCategory !== category) {
+			this.openSidebarCatalog(category);
+		}
 		this.returnFocus = restoreFocus;
 		void this.showCardDetails(card).catch(error => {
 			if (!this.isDisposed && this.shown && !isCancellationError(error)) this.setMessage(String(error));
@@ -548,25 +496,22 @@ export class CustomizeEditorPane extends EditorPane {
 
 	private selectCollection(collection: Collection): void {
 		if (collection === this.collection) return;
-		this.location.set({ category: this.category, collection }, undefined);
+		this.location.set({ section: this.section, collection }, undefined);
 		this.updateControls();
 		void this.load();
 	}
 
 	private updateControls(): void {
-		const categories = [
-			{ id: 'skills' as const, label: localize('customize.skills', 'Skills') },
-			{ id: 'connectors' as const, label: localize('customize.connectors', 'Connectors') },
-			{ id: 'plugins' as const, label: localize('customize.plugins', 'Plugins') },
-		];
+		const section = this.section;
 		this.tabs.setTabs(
-			categories.map(item => ({
-				...item,
-				value: item.id,
+			this.sections.map(item => ({
+				id: item.id,
+				label: item.label,
+				value: item,
 				tabId: `ash-customize-${item.id}`,
 				panelId: this.panel.id,
 			})),
-			this.category,
+			section.id,
 		);
 		this.collectionControl.setSelection(this.collection);
 		this.updateNavigationControls();
@@ -574,48 +519,19 @@ export class CustomizeEditorPane extends EditorPane {
 			this.searchAction,
 			...this.toolbarActions.filter(
 				action =>
-					action.id !== 'filterSources' || (this.collection === 'discover' && this.category !== 'plugins'),
+					action.id !== 'filterSources' || (this.collection === 'discover' && section.supportsSourceFilter),
 			),
 		]);
 		this.toolbar.domNode
 			.querySelector('[data-action-id="filterSources"] button')
 			?.setAttribute('aria-pressed', String(!!this.sourceId));
 		this.hero.hidden = this.collection !== 'discover';
-		this.heroTitle.textContent =
-			this.category === 'skills'
-				? localize('customize.skillsTitle', 'Give Ash new ways to work')
-				: this.category === 'connectors'
-					? localize('customize.connectorsTitle', 'Bring your tools into the conversation')
-					: localize('customize.pluginsTitle', 'Make Ash your own');
-		this.heroDescription.textContent =
-			this.category === 'skills'
-				? localize(
-					'customize.skillsDescription',
-					'Discover reusable instructions for writing, research, coding and everyday work.',
-				)
-				: this.category === 'connectors'
-					? localize(
-						'customize.connectorsDescription',
-						'Connect your services and MCP servers to work with the context you need.',
-					)
-					: localize(
-						'customize.pluginsDescription',
-						'Explore plugins that add tools and capabilities to your workspace.',
-					);
-		this.heading.textContent =
-			this.collection === 'yours' && this.category === 'connectors'
-				? localize('customize.connections', 'Connections')
-				: this.collection === 'yours'
-					? localize(
-						'customize.yourResources',
-						'Your {0}',
-						categories.find(item => item.id === this.category)!.label.toLocaleLowerCase(),
-					)
-					: localize(
-						'customize.discoverResources',
-						'Discover {0}',
-						categories.find(item => item.id === this.category)!.label.toLocaleLowerCase(),
-					);
+		this.heroTitle.textContent = section.title;
+		this.heroDescription.textContent = section.description;
+		const label = section.label.toLocaleLowerCase();
+		this.heading.textContent = this.collection === 'discover'
+			? localize('customize.discoverResources', 'Discover {0}', label)
+			: section.installedLabel ?? localize('customize.yourResources', 'Your {0}', label);
 	}
 
 	private updateNavigationControls(): void {
@@ -626,7 +542,7 @@ export class CustomizeEditorPane extends EditorPane {
 		this.tabs.element.hidden = !showTabs;
 		this.collectionControl.domNode.hidden = sidebar;
 		this.panel.setAttribute('role', showTabs ? 'tabpanel' : 'region');
-		this.panel.setAttribute('aria-labelledby', showTabs ? `ash-customize-${this.category}` : this.heading.id);
+		this.panel.setAttribute('aria-labelledby', showTabs ? `ash-customize-${this.section.id}` : this.heading.id);
 	}
 
 	private async load(append = false): Promise<void> {
@@ -637,7 +553,7 @@ export class CustomizeEditorPane extends EditorPane {
 		const sessionId = this.sessions.getActiveConversation()?.sessionId;
 		const cursor = append ? this.cursor : undefined;
 		const queryKey = JSON.stringify([
-			this.category,
+			this.section.id,
 			this.collection,
 			this.sourceId,
 			this.collection === 'discover' ? this.search.value : '',
@@ -656,10 +572,11 @@ export class CustomizeEditorPane extends EditorPane {
 		this.retry.element.hidden = true;
 		this.setMessage(localize('customize.loading', 'Loading resources…'), !this.cards.length);
 		try {
-			const result =
-				this.collection === 'discover'
-					? await this.readDiscover(request, cursor)
-					: this.category === 'connectors' ? await this.readConnections() : await this.readInstalled(this.category, sessionId);
+			const result = this.collection === 'discover'
+				? await this.getSection(this.section).readDiscover({
+					query: this.search.value.trim(), sourceId: this.sourceId, cursor, token: request.token,
+				})
+				: await this.readInstalled(this.section, sessionId);
 			if (request.token.isCancellationRequested || !this.shown) return;
 			if (sessionId !== this.sessions.getActiveConversation()?.sessionId) {
 				this.refresh.schedule();
@@ -686,343 +603,76 @@ export class CustomizeEditorPane extends EditorPane {
 		}
 	}
 
-	private async readDiscover(
-		request: CancellationTokenSource,
-		cursor?: ICustomizationMarketplaceCursor,
-	): Promise<Catalog> {
-		const query = this.search.value.trim();
-		if (this.category === 'plugins') {
-			const [snapshot, academy] = await Promise.all([
-				this.extensions.refreshBrowse(query, { packageType: 'plugin', limit: 200 }),
-				this.extensions.get(ACADEMY_PACKAGE_ID).catch(() => undefined),
-			]);
-			const packages = snapshot.packages.map(({ summary }) => summary).filter(summary => !isAcademyExtension(summary.id));
-			const normalizedQuery = query.toLowerCase();
-			if (academy && [academy.package.id, academy.displayName, academy.description].some(value => value.toLowerCase().includes(normalizedQuery))) {
-				packages.push({
-					id: academy.package.id, version: academy.package.version, packageType: academy.packageType,
-					displayName: academy.displayName, description: academy.description, uiTargets: academy.uiTargets,
-				});
-			}
-			return {
-				cards: packages.map(summary => ({
-					id: `${summary.id}/${summary.version}`,
-					name: summary.displayName,
-					description: summary.description,
-					metadata: summary.version,
-					open: () =>
-						this.openInput(
-							new ExtensionsInput(
-								summary,
-								snapshot.installed.find(
-									item => item.package.id === summary.id && item.package.version === summary.version,
-								)?.installationId,
-							),
-						),
-				})),
-				note: snapshot.unavailableSources.join(' · '),
-			};
+	private getSection(section: CustomizeSectionContribution): CustomizeSection {
+		const existing = this.sectionInstances.get(section.id);
+		if (existing) {
+			return existing;
 		}
-		const skills = this.category === 'skills';
-		const [page, installed] = await Promise.all([
-			this.marketplace.query(
-				{
-					query,
-					mediaType: skills
-						? CustomizationMarketplaceMediaType.Skill
-						: CustomizationMarketplaceMediaType.McpServer,
-					sourceIds: this.sourceId ? [this.sourceId] : undefined,
-					pageSize: 30,
-					cursor,
-				},
-				request.token,
-			),
-			skills ? this.extensions.listInstalled() : Promise.resolve([]),
-		]);
-		return {
-			cards: page.items.map(resource => ({
-				id: JSON.stringify([resource.sourceId, resource.identifier, resource.version]),
-				name: resource.displayName,
-				description: resource.description,
-				metadata: `${this.marketplace.allSources.find(source => source.id === resource.sourceId)?.displayName ?? resource.sourceId} · ${resource.version}`,
-				installed:
-					skills &&
-					installed.some(
-						item =>
-							item.package.id === resource.installation.selectionId &&
-							item.package.version === resource.version &&
-							item.state === 'installed',
-					),
-				install:
-					skills && !installed.some(item => item.package.id === resource.installation.selectionId)
-						? async () => {
-							const details = await this.extensions.get(
-								resource.installation.selectionId,
-								resource.version,
-							);
-							if (!this.shown || this.isDisposed) return;
-							const result = await changeExtensionPackage(
-								this.extensions,
-								this.dialogs,
-								this.notifications,
-								'install',
-								details,
-							);
-							if (result && this.shown && !this.isDisposed) {
-								this.invalidateInstalled('plugins');
-								await this.load();
-							}
-						}
-						: undefined,
-				open: () => this.openResource(resource),
-			})),
-			cursor: page.nextCursor,
-			note: !this.marketplace.sources.length
-				? localize(
-					'customize.discoveryUnavailable',
-					'Discovery is disabled or no catalog sources are available.',
-				)
-				: page.sourceErrors?.map(error => error.message).join(' · '),
-		};
-	}
-
-	private invalidateInstalled(category: InstalledCategory): void {
-		this.installedReads.delete(category);
-		if (this.shown) this.installedRefresh.schedule();
+		const isVisible = () => this.shown && !this.isDisposed && this.section === section;
+		const instance = section.create(this.instantiationService, {
+			document: this.root.ownerDocument,
+			isVisible,
+			browse: {
+				id: 'discover', label: localize('customize.browse', 'Browse catalog'), icon: Lxicon.telescope,
+				run: () => this.selectCollection('discover'),
+			},
+			refresh: () => {
+				this.installedReads.delete(section.id);
+				if (this.shown) {
+					this.refresh.schedule();
+					if (section.showInstalledInSidebar) {
+						this.installedRefresh.schedule();
+					}
+				}
+			},
+			showInstalled: () => {
+				if (isVisible()) {
+					this.openCatalog(section.id, 'yours', '', false);
+				}
+			},
+			openInput: input => this.openInput(input),
+		});
+		return this.sectionInstances.set(section.id, instance);
 	}
 
 	private refreshInstalled(): void {
 		if (!this.shown) return;
 		this.installedRefresh.cancel();
 		const sessionId = this.sessions.getActiveConversation()?.sessionId;
-		for (const category of ['plugins', 'skills'] as const) {
-			void this.readInstalled(category, sessionId).catch(() => {
+		for (const section of this.sections) {
+			if (!section.showInstalledInSidebar) {
+				continue;
+			}
+			void this.readInstalled(section, sessionId).catch(() => {
 				// The corresponding catalog reports its read failure and offers Retry.
 			});
 		}
 	}
 
 	/** The sidebar and the installed results use the same pending read and catalog. */
-	private readInstalled(category: InstalledCategory, sessionId: string | undefined): Promise<Catalog> {
-		const scope = category === 'skills' ? sessionId : undefined;
-		const pending = this.installedReads.get(category);
-		if (pending && pending.sessionId === scope) return pending.result;
-		const result = this.loadInstalled(category, scope).then(catalog => {
-			if (!this.isDisposed && this.installedReads.get(category)?.result === result
-				&& (category === 'plugins' || scope === this.sessions.getActiveConversation()?.sessionId)) {
-				this.installedCatalogs.set({ ...this.installedCatalogs.get(), [category]: catalog }, undefined);
+	private readInstalled(section: CustomizeSectionContribution, sessionId: string | undefined): Promise<CustomizeCatalog> {
+		const instance = this.getSection(section);
+		const scope = section.sessionScoped ? sessionId : undefined;
+		if (!section.showInstalledInSidebar) {
+			return instance.readInstalled(scope);
+		}
+		const pending = this.installedReads.get(section.id);
+		if (pending && pending.sessionId === scope) {
+			return pending.result;
+		}
+		const result = instance.readInstalled(scope).then(catalog => {
+			if (!this.isDisposed && this.installedReads.get(section.id)?.result === result
+				&& (!section.sessionScoped || scope === this.sessions.getActiveConversation()?.sessionId)) {
+				this.installedCatalogs.set(new Map(this.installedCatalogs.get()).set(section.id, catalog), undefined);
 			}
 			return catalog;
 		}).finally(() => {
-			if (this.installedReads.get(category)?.result === result) this.installedReads.delete(category);
+			if (this.installedReads.get(section.id)?.result === result) {
+				this.installedReads.delete(section.id);
+			}
 		});
-		this.installedReads.set(category, { sessionId: scope, result });
+		this.installedReads.set(section.id, { sessionId: scope, result });
 		return result;
-	}
-
-	private async loadInstalled(category: InstalledCategory, sessionId: string | undefined): Promise<Catalog> {
-		if (category === 'skills') {
-			const snapshot = await this.prompts.readSkillManagement(sessionId);
-			return {
-				cards: snapshot.catalog.skills.map(skill => ({
-					id: JSON.stringify(skill.id),
-					name: skill.name,
-					description: getSkillSummary(skill),
-					open: () =>
-						this.openInput(
-							new ExtensionsCapabilityInput({
-								kind: 'skill',
-								source: skill.id.source,
-								name: skill.id.name,
-								sessionId,
-							}),
-						),
-				})),
-				note: snapshot.diagnostics.map(diagnostic => diagnostic.message).join('\n'),
-			};
-		}
-		// Built-in providers, registry installations and local packages have independent owners.
-		const [builtIn, registry, local] = await Promise.allSettled([
-			this.readBuiltInPlugins(),
-			this.extensions.listInstalled(),
-			this.plugins.list(),
-		]);
-		const installed = registry.status === 'fulfilled' ? registry.value : [];
-		const localPlugins = local.status === 'fulfilled' ? local.value.packages : [];
-		const registryPlugins = await Promise.all(installed.map(async installation => {
-			if (isAcademyExtension(installation.package.id)) return installation;
-			if (!installation.capabilities.some(capability => capability.kind === 'editorExtension')) return installation;
-			// Registry plugins can also contribute editors. Use the package type to keep standalone editor extensions in the IDE.
-			const details = await this.extensions.get(installation.package.id, installation.package.version).catch(() => undefined);
-			return details?.packageType === 'plugin' ? installation : undefined;
-		}));
-		return {
-			note: [builtIn, registry, local]
-				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
-				.join('\n'),
-			cards: [
-				...(builtIn.status === 'fulfilled' ? builtIn.value : []),
-				...registryPlugins.filter(installation => installation !== undefined).map(installation => ({
-					id: installation.installationId,
-					name: installation.package.id,
-					description: installation.capabilities.map(capability => capability.kind).join(' · '),
-					metadata:
-						installation.state === 'pendingRemoval'
-							? localize('customize.removing', 'Removal pending')
-							: undefined,
-					open: () =>
-						this.openInput(
-							new ExtensionsInput(
-								{
-									id: installation.package.id,
-									version: installation.package.version,
-									displayName: installation.package.id,
-									description: '',
-									packageType: 'installed',
-								},
-								installation.installationId,
-							),
-						),
-				})),
-				...localPlugins.map(plugin => ({
-					id: `local/${plugin.id}/${plugin.digest}`,
-					name: plugin.displayName,
-					description: localize('customize.localPlugin', 'Local plugin'),
-					open: () =>
-						this.openInput(
-							new AgentPluginEditorInput(
-								{
-									id: plugin.id,
-									version: plugin.version,
-									displayName: plugin.displayName,
-									description: '',
-									packageType: 'editorExtension',
-								},
-								plugin.digest,
-							),
-						),
-				})),
-			],
-		};
-	}
-
-	private async readBuiltInPlugins(): Promise<Card[]> {
-		const catalog = await this.extensionCatalog.list('cached', { includeDisabled: true });
-		const candidates = catalog.extensions.flatMap(extension => {
-			if (extension.sourceKind !== 'builtIn') return [];
-			const icon = getBuiltInAgentPlugin(JSON.parse(extension.manifestJson), this.root.ownerDocument)?.icon;
-			return icon ? [{ extension, icon }] : [];
-		});
-		if (!candidates.length) return [];
-		const { providers } = await this.extensions.listBuiltInProviders();
-		const localization = this.instantiationService.createInstance(MainThreadLocalization);
-		const cards: Card[] = [];
-		for (const { extension, icon } of candidates) {
-			if (!providers.some(item => item.id === extension.id)) continue;
-			const manifest = JSON.parse(await localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
-			const summary: ExtensionsPackageSummary = {
-				id: extension.id,
-				version: extension.version,
-				packageType: 'editorExtension',
-				displayName: typeof manifest.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : extension.name,
-				description: typeof manifest.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : '',
-				uiTargets: manifest.ashUiTargets,
-			};
-			cards.push({
-				id: `builtIn/${extension.id}`,
-				icon,
-				name: summary.displayName,
-				description: summary.description,
-				open: () => this.openInput(new ExtensionsInput(summary, undefined, ExtensionsInputSource.BuiltIn)),
-			});
-		}
-		return cards;
-	}
-
-	private async readConnections(): Promise<Catalog> {
-		// Independent owners can fail separately; keep usable accounts and servers visible.
-		const [accounts, configuration, runtime, packages] = await Promise.allSettled([
-			this.connectors.list(),
-			this.mcp.isAvailable ? this.mcp.readConfiguration() : Promise.resolve(undefined),
-			this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
-			this.extensions.listInstalled(),
-		]);
-		const catalog = accounts.status === 'fulfilled' ? accounts.value : undefined;
-		const connectors = catalog?.connectors ?? [];
-		const installations = packages.status === 'fulfilled' ? packages.value : [];
-		const packageServers = new Map(installations.flatMap(installation => installation.capabilities
-			.filter(capability => capability.kind === 'mcp')
-			.map(capability => [getMarketplaceMcpServerId(installation.package.id, capability.id), { installation, capability }] as const)));
-		const linked = getHiddenMcpServerIds(installations, catalog);
-		const cards = new Map<string, Card>();
-		for (const connector of connectors) {
-			const owner = connector.mcpDeclarationId
-				? packageServers.get(connector.mcpDeclarationId)?.installation
-				?? (connector.mcpServerId ? packageServers.get(connector.mcpServerId)?.installation : undefined)
-				: installations.find(installation => installation.capabilities.some(capability => capability.kind === 'connector'
-					&& getMarketplaceConnectorId(installation.package.id, capability.id) === connector.id));
-			cards.set(`connector/${connector.id}`, {
-				id: `connector/${connector.id}`,
-				name: connector.displayName,
-				description: connector.description,
-				metadata: [describeConnectorState(connector.state, connector.enabled),
-				owner && localize('customize.connectionFromPlugin', 'From {0}', owner.package.id),
-				].filter(Boolean).join(' · '),
-				open: () =>
-					this.openInput(new ExtensionsCapabilityInput({ kind: 'connector', connectorId: connector.id })),
-			});
-		}
-		for (const [id, { installation, capability }] of packageServers) {
-			if (linked.has(id)) continue;
-			cards.set(id, {
-				id,
-				name: capability.id,
-				description: localize('customize.connectionFromPlugin', 'From {0}', installation.package.id),
-				metadata: installation.package.version,
-				open: () =>
-					this.openInput(
-						new ExtensionsCapabilityInput({
-							kind: 'mcp',
-							serverId: id,
-							installationId: installation.installationId,
-							capabilityId: capability.reference.id,
-						}),
-					),
-			});
-		}
-		for (const server of configuration.status === 'fulfilled' ? (configuration.value?.servers ?? []) : []) {
-			if (linked.has(server.id) || cards.has(server.id)) continue;
-			cards.set(server.id, {
-				id: server.id,
-				name: server.displayName,
-				description: localize('customize.standaloneMcp', 'Standalone MCP server · {0}', server.id),
-				metadata:
-					server.enablement === 'enabled'
-						? localize('customize.enabled', 'Enabled')
-						: localize('customize.disabled', 'Disabled'),
-				open: () => this.openInput(new ExtensionsCapabilityInput({ kind: 'mcp', serverId: server.id })),
-			});
-		}
-		for (const server of runtime.status === 'fulfilled' ? (runtime.value?.servers ?? []) : []) {
-			if (linked.has(server.id)) continue;
-			const existing = cards.get(server.id);
-			cards.set(server.id, {
-				id: server.id,
-				name: server.displayName || existing?.name || server.id,
-				description: existing?.description ?? server.id,
-				metadata: describeMcpServerState(server.state),
-				open:
-					existing?.open ??
-					(() => this.openInput(new ExtensionsCapabilityInput({ kind: 'mcp', serverId: server.id }))),
-			});
-		}
-		return {
-			cards: [...cards.values()],
-			note: [accounts, configuration, runtime, packages]
-				.flatMap(result => (result.status === 'rejected' ? [String(result.reason)] : []))
-				.concat(Array.from(catalog?.packageIssues ?? [], ([id, issue]) => `${id} · ${describeConnectorPackageIssue(issue)}`))
-				.join('\n'),
-		};
 	}
 
 	private renderCards(): void {
@@ -1033,7 +683,7 @@ export class CustomizeEditorPane extends EditorPane {
 		this.cardResources.clear();
 		this.grid.replaceChildren();
 		const query = this.search.value.trim().toLocaleLowerCase();
-		const showPluginRows = this.category === 'plugins' && this.collection === 'yours';
+		const renderItem = this.collection === 'yours' ? this.section.renderInstalled : renderCustomizeCard;
 		const cards = this.cards
 			.filter(
 				card =>
@@ -1045,89 +695,17 @@ export class CustomizeEditorPane extends EditorPane {
 			const article = h(this.grid.ownerDocument, 'article');
 			article.dataset.resourceId = card.id;
 			this.grid.append(article);
-			if (showPluginRows) {
-				this.renderPluginRow(article, card);
-				continue;
-			}
-			article.className = 'ash-customize-card';
-			const icon = h(this.grid.ownerDocument, 'div', {
-				className: 'ash-customize-card-icon',
-				attributes: { 'aria-hidden': 'true' },
+			renderItem(article, card, {
+				icon: card.icon ?? this.section.icon,
+				resources: this.cardResources,
+				hover: (element, content) => {
+					this.cardResources.add(this.hover.setupDelayedHover(element, () => ({
+						content: typeof content === 'string' ? content : content(),
+					})));
+				},
+				open: () => { void this.run(() => this.showCardDetails(card)); },
+				runAction: button => { void this.run(() => this.runCardAction(card, button)); },
 			});
-			appendIcon(
-				this.category === 'skills'
-					? Lxicon.skill
-					: this.category === 'connectors'
-						? Lxicon.connectors
-						: card.icon ?? Lxicon.extensions,
-				icon,
-			);
-			const content = h(this.grid.ownerDocument, 'div', { className: 'ash-customize-card-content' });
-			const name = this.cardResources.add(
-				new Button(content, {
-					...defaultButtonStyles,
-					label: card.name,
-					onClick: () => {
-						this.openCard(card);
-					},
-				}),
-			);
-			name.element.classList.add('ash-customize-card-name');
-			const description = h(
-				this.grid.ownerDocument,
-				'p',
-				{ className: 'ash-customize-card-description' },
-				card.description,
-			);
-			content.append(description);
-			if (card.metadata) {
-				const metadata = h(
-					this.grid.ownerDocument,
-					'p',
-					{ className: 'ash-customize-card-metadata' },
-					card.metadata,
-				);
-				content.append(metadata);
-				this.cardResources.add(this.hover.setupDelayedHover(metadata, { content: card.metadata }));
-			}
-			this.cardResources.add(this.hover.setupDelayedHover(description, { content: card.description }));
-			this.cardResources.add(this.hover.setupDelayedHover(name.element, { content: card.name }));
-			article.append(icon, content);
-			const open = this.cardResources.add(
-				new Button(article, {
-					...defaultButtonStyles,
-					label: card.installed
-						? localize('customize.installedDetails', 'Installed: {0}. View details', card.name)
-						: card.install
-							? localize('customize.installSkill', 'Install {0}', card.name)
-							: localize('customize.details', 'View {0}', card.name),
-					icon: card.installed ? Lxicon.check : card.install ? Lxicon.add : Lxicon.arrowRight,
-					iconOnly: true,
-					onClick: () => {
-						void this.run(async () => {
-							const document = open.element.ownerDocument;
-							const restoreFocus = document.activeElement === open.element;
-							open.enabled = false;
-							try {
-								if (card.install) await card.install();
-								else await this.showCardDetails(card);
-							} finally {
-								if (open.element.isConnected) open.enabled = true;
-								// The review dialog cannot restore focus to the disabled install button.
-								if (restoreFocus && this.shown && document.activeElement === document.body) {
-									const row = [...this.grid.children].find(
-										row => (row as HTMLElement).dataset.resourceId === card.id,
-									);
-									row?.querySelector<HTMLButtonElement>('.ash-customize-card-open')?.focus();
-								}
-							}
-						});
-					},
-				}),
-			);
-			open.element.classList.add('ash-customize-card-open');
-			open.element.classList.toggle('installed', !!card.installed);
-			open.setTitle(open.label);
 		}
 		this.count.setCount(cards.length);
 		this.countContainer.hidden = false;
@@ -1152,26 +730,6 @@ export class CustomizeEditorPane extends EditorPane {
 		}
 	}
 
-	private renderPluginRow(container: HTMLElement, plugin: Card): void {
-		const document = container.ownerDocument;
-		const row = this.cardResources.add(new Button(container, {
-			...defaultButtonStyles,
-			label: '',
-			ariaLabel: plugin.name,
-			onClick: () => this.openCard(plugin),
-		})).element;
-		row.classList.add('ash-customize-plugin-row');
-		appendIcon(plugin.icon ?? Lxicon.extensions, row).classList.add('ash-customize-plugin-icon');
-
-		const descriptions = [plugin.description, plugin.metadata].filter((value): value is string => !!value);
-		row.append(h(document, 'span', { className: 'ash-customize-plugin-text' },
-			h(document, 'span', plugin.name),
-			...descriptions.map(description => h(document, 'span', { className: 'ash-customize-plugin-description' }, description)),
-		));
-		if (descriptions.length) row.setAttribute('aria-description', descriptions.join(' '));
-		appendIcon(Lxicon.arrowRight, row).classList.add('ash-customize-plugin-arrow');
-	}
-
 	private setMessage(text: string, visible = true): void {
 		this.message.textContent = text;
 		this.message.hidden = !text;
@@ -1181,7 +739,7 @@ export class CustomizeEditorPane extends EditorPane {
 
 	private navigateCards(event: KeyboardEvent): void {
 		const button = event.target as HTMLElement;
-		const selector = '.ash-customize-card-name, .ash-customize-plugin-row';
+		const selector = '.ash-customize-card-name, .ash-customize-row';
 		if (!button.matches(selector)) return;
 		const buttons = [...this.grid.querySelectorAll<HTMLButtonElement>(selector)];
 		const index = buttons.indexOf(button as HTMLButtonElement);
@@ -1205,31 +763,7 @@ export class CustomizeEditorPane extends EditorPane {
 		buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus();
 	}
 
-	private async openResource(resource: ICustomizationMarketplaceResource): Promise<void> {
-		const location = this.location.get();
-		const [details, installed] = await Promise.all([
-			this.extensions.get(resource.installation.selectionId, resource.version),
-			this.extensions.listInstalled(),
-		]);
-		if (!this.shown || this.isDisposed || location !== this.location.get()) return;
-		const installation = installed.find(
-			item => item.package.id === details.package.id && item.package.version === details.package.version,
-		);
-		await this.openInput(
-			new ExtensionsInput(
-				{
-					id: details.package.id,
-					version: details.package.version,
-					displayName: details.displayName,
-					description: details.description,
-					packageType: details.packageType,
-				},
-				installation?.installationId,
-			),
-		);
-	}
-
-	private async openInput(input: ExtensionsInput | ExtensionsCapabilityInput): Promise<void> {
+	private async openInput(input: CustomizeDetailInput, icon?: Icon): Promise<void> {
 		if (!this.shown || this.isDisposed) {
 			input.dispose();
 			return;
@@ -1241,8 +775,9 @@ export class CustomizeEditorPane extends EditorPane {
 		const request = new AbortController();
 		const pane = this.instantiationService.createInstance(ExtensionEditor, {
 			presentation: 'page',
-			openDetails: (next: ExtensionsInput | ExtensionsCapabilityInput) => this.openInput(next),
-			openInstalledVersions: (query: string) => this.openCatalog('plugins', 'yours', query),
+			renderCapabilityIcon: icon ? (container: HTMLElement) => appendResourceIcon(container, icon) : undefined,
+			openDetails: (next: CustomizeDetailInput) => this.openInput(next),
+			openInstalledVersions: (query: string) => this.openCatalog(this.installedVersionsSectionId, 'yours', query),
 			accessibilityHelp: localize(
 				'customize.detailHelp',
 				'Use the Back button above the details to return to your resource list. Your category, search, sorting and scroll position are preserved, and focus returns to the control that opened the details.',
@@ -1261,12 +796,7 @@ export class CustomizeEditorPane extends EditorPane {
 		this.detailEditor = pane;
 		this.catalog.hidden = true;
 		this.details.hidden = false;
-		this.back.label =
-			this.category === 'skills'
-				? localize('customize.skills', 'Skills')
-				: this.category === 'connectors'
-					? localize('customize.connectors', 'Connectors')
-					: localize('customize.plugins', 'Plugins');
+		this.back.label = this.section.label;
 		this.back.element.setAttribute(
 			'aria-label',
 			localize('customize.backToCollection', 'Back to {0}', this.back.label),
@@ -1309,15 +839,41 @@ export class CustomizeEditorPane extends EditorPane {
 		this.catalog.scrollTop = this.catalogScrollTop;
 	}
 
-	private openCard(card: Card): void {
-		void this.run(() => this.showCardDetails(card));
+	private async runCardAction(card: CustomizeCard, button: Button): Promise<void> {
+		const document = button.element.ownerDocument;
+		const restoreFocus = document.activeElement === button.element;
+		button.enabled = false;
+		try {
+			if (!card.install) {
+				await this.showCardDetails(card);
+			} else if (await card.install() && this.shown && !this.isDisposed) {
+				this.refreshInstalled();
+				await this.load();
+			}
+		} finally {
+			if (button.element.isConnected) {
+				button.enabled = true;
+			}
+			// The review dialog cannot restore focus to the disabled install button.
+			if (restoreFocus && this.shown && document.activeElement === document.body) {
+				const row = [...this.grid.children].find(row => (row as HTMLElement).dataset.resourceId === card.id);
+				row?.querySelector<HTMLButtonElement>('.ash-customize-card-open')?.focus();
+			}
+		}
 	}
 
-	private showCardDetails(card: Card): Promise<void> {
-		if (this.collection === 'yours' && this.category !== 'connectors') {
-			this.installedSelection.set({ category: this.category, id: card.id }, undefined);
+	private async showCardDetails(card: CustomizeCard): Promise<void> {
+		const location = this.location.get();
+		const input = await card.getInput();
+		if (this.location.get() !== location || !this.shown || this.isDisposed) {
+			input.dispose();
+			return;
 		}
-		return card.open();
+		const category = this.installedCategory;
+		if (category) {
+			this.installedSelection.set({ category, id: card.id }, undefined);
+		}
+		await this.openInput(input, category ? card.icon ?? this.section.icon : undefined);
 	}
 
 	private async run(action: () => Promise<unknown>): Promise<void> {
@@ -1358,90 +914,11 @@ export class CustomizeEditorPane extends EditorPane {
 		};
 	}
 	private addActions(): readonly IAction[] {
-		if (this.category === 'skills')
-			return [
-				{
-					...this.menuAction('uploadSkill', localize('customize.uploadSkill', 'Upload skill'), async () => {
-						if (await this.skillActions.upload()) this.showYourSkills();
-					}),
-					icon: Lxicon.exportTray,
-					enabled: this.skillActions.isAvailable,
-				},
-				{
-					...this.menuAction('createSkill', localize('customize.createSkill', 'Create a skill'), async () => {
-						if (await this.skillActions.create()) this.showYourSkills();
-					}),
-					icon: Lxicon.edit,
-					enabled: this.skillActions.isAvailable,
-				},
-				{
-					...this.menuAction('createWithAsh', localize('customize.createWithAsh', 'Create with Ash'), () =>
-						this.skillActions.createWithAsh(),
-					),
-					icon: Lxicon.chat,
-				},
-			];
-		return [
-			{
-				...this.menuAction('discover', localize('customize.browse', 'Browse catalog'), () =>
-					this.selectCollection('discover'),
-				),
-				icon: Lxicon.telescope,
-			},
-			...(this.category === 'connectors'
-				? [
-					{
-						...this.menuAction(
-							'connect',
-							localize('customize.addConnection', 'Add connection'),
-							async () => {
-								const target = await addConnection(
-									this.connectors,
-									this.mcp,
-									this.quickInput,
-									this.dialogs,
-									this.actions.signal,
-								);
-								if (target) await this.openInput(new ExtensionsCapabilityInput(target));
-							},
-						),
-						icon: Lxicon.connectors,
-					},
-				]
-				: []),
-			...(this.category === 'plugins'
-				? [
-					{
-						...this.menuAction(
-							'local',
-							localize('customize.installLocal', 'Install from workspace'),
-							async () => {
-								await this.commands.executeCommand('ash.extensions.installLocal');
-							},
-						),
-						icon: Lxicon.folder,
-					},
-					{
-						...this.menuAction(
-							'git',
-							localize('customize.installGit', 'Install from Git repository'),
-							async () => {
-								await this.commands.executeCommand('ash.extensions.installFromGit');
-							},
-						),
-						icon: Lxicon.sourceControl,
-					},
-				]
-				: []),
-		];
-	}
-
-	private showYourSkills(): void {
-		if (!this.shown || this.isDisposed || this.category !== 'skills') return;
-		this.location.set({ category: this.category, collection: 'yours' }, undefined);
-		this.search.value = '';
-		this.updateControls();
-		void this.load();
+		return this.getSection(this.section).getAddActions().map(action => ({
+			...this.menuAction(action.id, action.label, () => action.run()),
+			icon: action.icon,
+			enabled: action.enabled ?? true,
+		}));
 	}
 
 	private registerAccessibility(): void {

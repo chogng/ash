@@ -276,6 +276,11 @@
 	font-size: var(--ash-fontSize-heading2);
 }
 
+.ash-extension-editor.page .extension-detail-icon.resource-icon {
+	border-color: var(--ash-contrastBorder, transparent);
+	background: transparent;
+}
+
 .ash-extension-editor.page .extension-detail-identity-row {
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size120);

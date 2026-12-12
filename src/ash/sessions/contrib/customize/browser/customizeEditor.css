@@ -1,5 +1,6 @@
 .ash-customize {
-	--ash-customize-resource-icon-size: 48px;
+	--ash-customize-resource-icon-size: 32px;
+	container-type: inline-size;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -10,9 +11,9 @@
 .ash-customize-catalog {
 	flex: 1;
 	min-height: 0;
-	padding: var(--ash-spacing-size320);
+	padding-block: var(--ash-spacing-size320);
 	overflow: auto;
-	scrollbar-gutter: stable;
+	scrollbar-gutter: stable both-edges;
 }
 
 .ash-customize-details {
@@ -22,17 +23,19 @@
 	min-height: 0;
 }
 
-/* Keep the scrollable viewport full width and align its content with Back. */
+/* Measure against the pane so the catalog's native scrollbar and the detail
+   editor's overlay scrollbar keep the same content edges. */
+.ash-customize-header,
+.ash-customize-panel,
 .ash-customize-detail-navigation,
 .ash-customize-detail-host .ash-extension-editor.page {
-	width: 100%;
-	max-width: var(--ash-sessions-page-max-width);
+	width: min(960px, 100cqi - 2 * var(--ash-spacing-size200));
 	margin-inline: auto;
+	padding-inline: 0;
 }
 
 .ash-customize-detail-navigation {
-	padding: var(--ash-spacing-size320) var(--ash-spacing-size160)
-		var(--ash-spacing-size240);
+	padding-block: var(--ash-spacing-size320) var(--ash-spacing-size240);
 }
 
 .ash-customize-detail-host {
@@ -196,8 +199,7 @@
 	margin-bottom: var(--ash-spacing-size240);
 }
 
-.ash-button.ash-customize-plugin-row {
-	--ash-customize-resource-icon-size: 32px;
+.ash-button.ash-customize-row {
 	width: 100%;
 	gap: var(--ash-spacing-size120);
 	padding: var(--ash-spacing-size120);
@@ -205,24 +207,34 @@
 	text-align: start;
 }
 
-.ash-customize-plugin-icon {
+.ash-customize-resource-icon {
+	display: flex;
 	font-size: var(--ash-customize-resource-icon-size);
+	color: var(--ash-sessions-customize-cardNameForeground);
 }
 
-.ash-customize-plugin-text {
+.ash-customize-row-text {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: repeat(2, 1lh);
 	flex: 1;
 	min-width: 0;
 	gap: var(--ash-spacing-size40);
 	line-height: 1.4;
-	overflow-wrap: anywhere;
 }
 
-.ash-customize-plugin-description {
+.ash-customize-row-name,
+.ash-customize-row-description {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-customize-row-description {
 	color: var(--ash-sessions-customize-cardDescriptionForeground);
 }
 
-.ash-customize-plugin-arrow {
+.ash-customize-row-arrow {
 	color: var(--ash-description-foreground);
 }
 
@@ -246,6 +258,7 @@
 }
 
 .ash-customize-card-icon {
+	--ash-customize-resource-icon-size: 48px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -323,10 +336,7 @@
 	background: var(--ash-editor-background);
 }
 
-.ash-customize.narrow .ash-customize-catalog {
-	padding: var(--ash-spacing-size200);
-}
-
+.ash-customize.narrow .ash-customize-catalog,
 .ash-customize.narrow .ash-customize-detail-navigation {
 	padding-block: var(--ash-spacing-size200);
 }
