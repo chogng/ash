@@ -236,7 +236,20 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(detail.locator('.extension-metadata')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
 		const info = detail.getByRole('complementary');
 		await expect(info).toContainText('ash.github');
-		await expect(info.locator('dt')).toHaveText(['标识符', '版本', '更新日期']);
+		await expect(info.locator('dt')).toHaveText(['开发方', '标识符', '版本', '适用窗口', '更新日期']);
+		const developer = info.locator('.extension-info-developer');
+		await expect(developer.locator(':scope > span')).toHaveText(['Ash', '已验证']);
+		const verified = developer.locator('.extension-info-verified');
+		await expect(verified.locator('[data-ash-icon-id="verified"]')).toHaveCSS('font-size', '18px');
+		await expect(verified).toHaveCSS('align-items', 'center');
+		const windowTags = info.locator('.extension-info-tags > span');
+		await expect(windowTags).toHaveText(['IDE', 'Agent']);
+		for (const tag of await windowTags.all()) {
+			await expect(tag).toHaveCSS('font-size', '14px');
+			await expect(tag).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		}
+		await expect(info).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(info.getByRole('heading', { name: '安装', exact: true })).toHaveCount(0);
 		await expect(info.locator('dd').last()).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
 		await expect(info).not.toContainText('内置');
 		await expect(info.getByRole('link', { name: 'README.md' })).toHaveCount(0);
@@ -249,6 +262,9 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connector.locator('.extension-connector-row')).not.toContainText('未连接');
 		const connect = connector.getByRole('button', { name: '连接', exact: true });
 		await expect(connect).toBeEnabled();
+		await expect(connect).toHaveCSS('padding', '2px 8px');
+		await expect(connect).toHaveCSS('min-height', '28px');
+		await expect(connect).toHaveCSS('border-radius', '8px');
 		await expect(connector.locator('dt')).toHaveText(['连接器 URL', '工具', '登录']);
 		await expect(connector.getByRole('button', { name: '使用 API 令牌连接' })).toHaveCount(0);
 		await expect(connector).not.toContainText('api.githubcopilot.com');
@@ -272,20 +288,23 @@ test.describe('Built-in Agent plugins', () => {
 		const toolCount = toolDetails.locator('summary');
 		const toolList = toolDetails.locator('div');
 		await expect(toolCount).toHaveText('16 个工具');
-		await expect(toolCount.locator('.ash-icon-chevron-right')).toBeVisible();
+		await expect(toolCount.locator('.ash-icon-chevron-right-compact')).toHaveCSS('font-size', '12px');
+		await expect(toolCount).toHaveCSS('border-radius', '6px');
 		await expect(toolList).toBeHidden();
 		const disclosure = connector.getByRole('button', { name: 'GitHub 连接器详情' });
+		await expect(disclosure.locator('.ash-icon-chevron-down-compact')).toHaveCSS('font-size', '12px');
 		for (const scheme of ['light', 'dark'] as const) {
 			await workbench.setAppearance(application, scheme, page);
 			await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', scheme);
 			await copy.hover();
+			await expect(connect).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
 			const restingBackground = await connect.evaluate(button => getComputedStyle(button).backgroundColor);
 			const { hoverBackground, hoverDifference, restingDifference } = await copy.evaluate((button, restingBackground) => {
 				const card = button.closest('.extension-connector')!;
 				const context = document.createElement('canvas').getContext('2d')!;
 				const hoverBackground = getComputedStyle(button).backgroundColor;
 				context.fillStyle = getComputedStyle(card).backgroundColor;
-				context.fillRect(0, 0, 3, 1);
+				context.fillRect(0, 0, 1, 1);
 				context.fillStyle = restingBackground;
 				context.fillRect(1, 0, 1, 1);
 				context.fillStyle = hoverBackground;
@@ -302,6 +321,7 @@ test.describe('Built-in Agent plugins', () => {
 				await control.hover();
 				await expect(control).toHaveCSS('background-color', hoverBackground);
 			}
+			await expect(connect).toHaveCSS('background-color', restingBackground);
 		}
 		await copy.press('Tab');
 		await expect(toolCount).toBeFocused();
@@ -315,6 +335,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connector).toContainText('需要登录');
 		await connector.getByText('GitHub', { exact: true }).click();
 		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+		await expect(disclosure.locator('.ash-icon-chevron-right-compact')).toHaveCSS('font-size', '12px');
 		await expect(connector.locator('dl')).toBeHidden();
 		await disclosure.press('Space');
 		await expect(connector.locator('dl')).toBeVisible();

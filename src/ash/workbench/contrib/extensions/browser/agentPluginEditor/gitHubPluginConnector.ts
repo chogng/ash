@@ -51,18 +51,18 @@ export class GitHubPluginConnector extends Disposable {
 		appendIcon(Lxicon.github, row);
 		row.append(h(doc, 'span', { className: 'extension-connector-name' }, 'GitHub'));
 		this.button = this._register(new Button(row, {
-			...defaultButtonStyles, presentation: 'secondary', enabled: false,
+			...defaultButtonStyles, presentation: 'secondary', size: 'small', enabled: false,
 			label: localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect'),
 		}));
 		const toggleLabel = localize({ bundle: 'ash.extensions', key: 'pluginConnectorDetails' }, '{0} connector details', 'GitHub');
 		const toggle = this._register(new Button(row, {
-			...defaultButtonStyles, iconOnly: true, icon: Lxicon.chevronDown, label: toggleLabel, title: toggleLabel,
+			...defaultButtonStyles, iconOnly: true, icon: Lxicon.chevronDownCompact, label: toggleLabel, title: toggleLabel,
 		}));
 		toggle.element.setAttribute('aria-expanded', 'true');
 		this._register(toggle.onDidClick(() => {
 			details.hidden = !details.hidden;
 			toggle.element.setAttribute('aria-expanded', String(!details.hidden));
-			toggle.icon = details.hidden ? Lxicon.chevronRight : Lxicon.chevronDown;
+			toggle.icon = details.hidden ? Lxicon.chevronRightCompact : Lxicon.chevronDownCompact;
 		}));
 
 		this._register(addDisposableListener(row, 'click', event => {
@@ -144,7 +144,7 @@ export class GitHubPluginConnector extends Disposable {
 		const doc = container.ownerDocument;
 		const count = h(doc, 'span');
 		const summary = h(doc, 'summary', count);
-		appendIcon(Lxicon.chevronRight, summary);
+		appendIcon(Lxicon.chevronRightCompact, summary);
 		const list = h(doc, 'div');
 		const details = h(doc, 'details', summary, list);
 		const render = () => {

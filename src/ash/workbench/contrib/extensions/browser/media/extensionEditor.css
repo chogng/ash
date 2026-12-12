@@ -313,12 +313,54 @@
 	align-items: start;
 }
 
-.ash-extension-editor.page .extension-detail-info {
+.ash-extension-editor.page:not(.package-page) .extension-detail-info {
 	padding: var(--ash-spacing-size200);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	border-radius: var(--ash-cornerRadius-xLarge);
 	background: var(--ash-sideBar-background);
+}
+
+.ash-extension-editor .extension-info-verified,
+.ash-extension-editor .extension-info-tags > span {
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-small);
+	font-size: var(--ash-fontSize-label1);
+	line-height: 1.4;
+}
+
+.ash-extension-editor .extension-info-verified {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	background: color-mix(
+		in srgb,
+		var(--ash-accent-foreground) 12%,
+		transparent
+	);
+	color: var(--ash-accent-foreground);
+}
+
+.ash-extension-editor .extension-info-verified > .ash-icon {
+	font-size: var(--ash-lxiconFontSize-large);
+}
+
+.ash-extension-editor .extension-info-developer,
+.ash-extension-editor .extension-info-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size60);
+}
+
+.ash-extension-editor .extension-info-developer {
+	align-items: center;
+}
+
+.ash-extension-editor .extension-info-tags > span {
+	background: color-mix(in srgb, var(--ash-foreground) 8%, transparent);
 }
 
 .ash-extension-editor.page .extension-detail-info dl {
@@ -403,6 +445,7 @@
 }
 
 .ash-workbench:where([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-extension-editor
 	.extension-connector-row
 	> .ash-button-secondary {
 	--ash-button-secondaryBackground: color-mix(
@@ -410,6 +453,16 @@
 		var(--ash-sideBar-background),
 		var(--ash-foreground) 8%
 	);
+	border-color: transparent;
+}
+
+.ash-extension-editor
+	.extension-connector-row
+	> .ash-button.icon-only
+	.ash-icon {
+	font-size: var(--ash-lxiconFontSize-compact);
+	width: 1em;
+	height: 1em;
 }
 
 .ash-extension-editor.page .extension-connector-address > .ash-button {
@@ -470,7 +523,7 @@
 	min-height: var(--ash-spacing-size240);
 	padding-inline: var(--ash-spacing-size60);
 	margin-inline-start: calc(-1 * var(--ash-spacing-size60));
-	border-radius: var(--ash-cornerRadius-small);
+	border-radius: var(--ash-cornerRadius-medium);
 	list-style: none;
 	cursor: pointer;
 }
