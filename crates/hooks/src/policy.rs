@@ -147,7 +147,11 @@ pub(crate) fn review_request(
     scope: Option<&SandboxScope>,
     policy_revision: String,
 ) -> Result<ActionReviewRequest, CoreError> {
-    let HookAction::Process { program, args } = &hook.action;
+    let HookAction::Process { program, args } = &hook.action else {
+        return Err(CoreError::InvalidInput(
+            "expected resolved Hook process".into(),
+        ));
+    };
     let mut action = serde_json::json!({
         "execution_contract": "sandbox-v2-scoped-host-acl",
         "hook_id": hook.id.as_str(),

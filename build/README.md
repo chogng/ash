@@ -17,6 +17,23 @@ Product entrypoints compose the shared package tools for development and release
 Runtime discovery, Tool policy, sandbox enforcement, notarization, installer
 formats, and update delivery belong to their respective owners.
 
+## Desktop agent tools
+
+Desktop assembly calls [stage_agent_tools](lib/agent_tools.py) before computing the runtime identity.
+The [product catalog](../crates/package-store/src/tool-releases.json) pins one
+[ash-agent-tools release](https://github.com/chogng/ash-agent-tools/releases).
+The desktop and App Server both resolve `ash-<runtime>-<target>.zip` under this
+tag and verify each ZIP by length and SHA-256. The validated build cache lives in
+`.build/agent-tools/inputs/`. Standalone App Server and Remote builds keep their own distributions.
+
+Update dependencies, licenses and the converter in
+[ash-agent-tools](https://github.com/chogng/ash-agent-tools). After publishing a
+release, run `scripts/.venv/bin/python -m build.lib.agent_tools v0.1.3` with the
+new tag. This maintainer command uses GitHub CLI to verify the published manifest
+and every asset against GitHub metadata before replacing the catalog. Review its
+diff and run the [runtime tests](../crates/package-store/README.md).
+Desktop assembly and repair use public download URLs and require no GitHub credentials.
+
 ## Optional MarkItDown runtime
 
 Run `python3 -B build/markitdown/package.py --output .build/markitdown/release`

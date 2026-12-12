@@ -11,7 +11,7 @@ import { Action2, MenuId, registerAction2 } from '../../../../../platform/action
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode, type IFileContent } from '../../../../../platform/files/common/files.js';
 import { HookEvents } from '../../common/promptSyntax/hookTypes.js';
-import type { HookDeclaration, HookEvent, HookSource } from '../../../../../platform/agentHost/common/appServerApi.js';
+import type { AgentToolRuntime, HookDeclaration, HookEvent, HookRecipe, HookSource } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IPromptsService } from '../../common/promptSyntax/service/promptsService.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -68,21 +68,25 @@ function canCreateHookConfiguration(source: HookConfigurationTarget): boolean {
 }
 
 /** Both templates and drafts start disabled, independent of existing group settings. */
-export interface HookDraft {
+export type HookDraft = {
 	readonly id: string;
 	readonly event: HookEvent;
-	readonly program: string;
-	readonly args: readonly string[];
 	readonly toolNames?: readonly string[];
-}
+} & (
+		| { readonly recipe: HookRecipe; readonly message?: string; }
+		| { readonly program: string; readonly args: readonly string[]; readonly runtime?: AgentToolRuntime; }
+	);
 
 function disabledDeclaration(draft: HookDraft, eol: string): string {
 	const id = JSON.stringify(draft.id);
 	return [
 		`[${id}]`, `id = ${id}`, `event = "${draft.event}"`, 'enablement = "disabled"',
 		...(draft.toolNames?.length ? [`matcher.toolNames = ${JSON.stringify(draft.toolNames)}`] : []),
-		`[${id}.action]`, 'type = "process"', `program = ${JSON.stringify(draft.program)}`,
-		`args = ${JSON.stringify(draft.args)}`, '',
+		`[${id}.action]`,
+		...('recipe' in draft
+			? ['type = "recipe"', `recipe = ${JSON.stringify(draft.recipe)}`, ...(draft.message ? [`message = ${JSON.stringify(draft.message)}`] : [])]
+			: [...(draft.runtime ? ['type = "runtime"', `runtime = ${JSON.stringify(draft.runtime)}`] : ['type = "process"', `program = ${JSON.stringify(draft.program)}`]), `args = ${JSON.stringify(draft.args)}`]),
+		'',
 	].join(eol);
 }
 

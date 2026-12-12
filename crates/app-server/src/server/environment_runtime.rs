@@ -1802,8 +1802,9 @@ impl AppServer {
         let hook_router =
             super::session_execution_router::SessionExecutionRouter::new(&self.threads);
         let hooks = Arc::new(
-            DeclarativeHookRuntime::new(hook_config, base_policy).with_workspace_grant_resolver(
-                move |session, thread| {
+            DeclarativeHookRuntime::new(hook_config, base_policy)
+                .with_tools_home(self.home.as_ref().map(|home| home.root().to_owned()))
+                .with_workspace_grant_resolver(move |session, thread| {
                     let workspace = hook_environment
                         .upgrade()?
                         .read()
@@ -1821,8 +1822,7 @@ impl AppServer {
                     .and_then(|workspace| {
                         hook_router.hook_workspace_grant(session, thread, workspace)
                     })
-                },
-            ),
+                }),
         );
         hooks.set_run_observer(Arc::new(super::hook_events::HookRunUpdates {
             threads: Arc::downgrade(&self.threads),

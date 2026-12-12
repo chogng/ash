@@ -1,0 +1,91 @@
+{
+  "tag": "v0.1.3",
+  "targets": {
+    "aarch64-apple-darwin": {
+      "node": {
+        "version": "24.22.3",
+        "size": 126242737,
+        "sha256": "1d6d895d0df355a6d15b53fd75ca8414f3f66f07545a86e77e801fc07cc23acc"
+      },
+      "python": {
+        "version": "3.13.14",
+        "size": 183719607,
+        "sha256": "06db9e919d47ce771e22fad56ab312b68fc0ac2b037fcd2f7b4f00da65f9542c"
+      }
+    },
+    "aarch64-pc-windows-msvc": {
+      "node": {
+        "version": "24.22.3",
+        "size": 117788688,
+        "sha256": "6d7af46446103396c132bce114ffce34009da4344f7f50c7df8d1f3ed8b619f6"
+      },
+      "python": {
+        "version": "3.13.14",
+        "size": 104092002,
+        "sha256": "dcf68ca70d410159f0d6251531e625ebf8c1ec83c8a6e5c7f033f8a8b7c7a9dc"
+      }
+    },
+    "aarch64-unknown-linux-gnu": {
+      "node": {
+        "version": "24.22.3",
+        "size": 131258721,
+        "sha256": "cc5821eda913d9688318b169da120d1250f2b5c979320ca740231dafe5b18601"
+      },
+      "python": {
+        "version": "3.13.14",
+        "size": 200745842,
+        "sha256": "8f2fac027d65d02ec720ac511ce4655424fb915cd60d76ad98dd4a3b6132f442"
+      }
+    },
+    "aarch64-unknown-linux-musl": {
+      "python": {
+        "version": "3.13.14",
+        "size": 75621628,
+        "sha256": "da20a672342f8b1817c54ab3660396fddf61bf95f0d0a190c5955986676df1aa"
+      }
+    },
+    "x86_64-apple-darwin": {
+      "node": {
+        "version": "24.22.3",
+        "size": 127597284,
+        "sha256": "eb9f5f0691a14ec5b58e92bad8780c313a01a31ac210745e74d6550e5e225149"
+      },
+      "python": {
+        "version": "3.13.14",
+        "size": 193997408,
+        "sha256": "300dcb31fad9f9e2b6bc59b747cb88a1b2d88017a9f839d7c58da0cc714b0dc1"
+      }
+    },
+    "x86_64-pc-windows-msvc": {
+      "node": {
+        "version": "24.22.3",
+        "size": 121897308,
+        "sha256": "63810bd81ad7d3b68bbfdbf188e2be95deb051b26ba26cb4481bb8b3d1df034a"
+      },
+      "python": {
+        "version": "3.13.14",
+        "size": 154826562,
+        "sha256": "8fd56843fb583e7ad25042c8b46367a6441a99325e485ef8eb7f8c905e215270"
+      }
+    },
+    "x86_64-unknown-linux-gnu": {
+      "node": {
+        "version": "24.22.3",
+        "size": 131579406,
+        "sha256": "348b4993da0c48421651a16d0f3eb667b7d96f8085d270a986d604b5520583d9"
+      },
+      "python": {
+        "version": "3.13.14",
+        "size": 214882490,
+        "sha256": "3baed8997232a47353ad2058c52d3e4494292d23011c263b264750e6b4488200"
+      }
+    },
+    "x86_64-unknown-linux-musl": {
+      "python": {
+        "version": "3.13.14",
+        "size": 218210806,
+        "sha256": "7d1b290d24e14eafe4423fa49f29445351586895d1918a785ebf882f0d804515"
+      }
+    }
+  }
+}

@@ -16,8 +16,28 @@ export interface IAppServerConnectionRecovery {
 	reconnect(options?: { readonly reason: 'permissions'; }): Promise<void>;
 }
 
+/** Optional interpreters managed on the current execution host. */
+export type AgentToolRuntime = 'node' | 'python';
+export type AgentToolOperation = 'check' | 'repair' | 'enable' | 'disable';
+
+export interface AgentTool {
+	readonly runtime: AgentToolRuntime;
+	readonly version: string;
+	readonly state: 'bundled' | 'missing' | 'ready' | 'disabled' | 'damaged' | 'unsupported' | 'updateAvailable';
+	readonly installedVersion: string | null;
+	readonly installedBytes: number;
+	readonly downloadBytes: number;
+	readonly sources: readonly string[];
+}
+
+export interface AgentToolManager {
+	list(): Promise<readonly AgentTool[]>;
+	update(runtime: AgentToolRuntime, operation: AgentToolOperation): Promise<readonly AgentTool[]>;
+}
+
 /** App Server connection lifecycle visible to a renderer host. */
 export interface IAppServerApi {
+	readonly agentTools?: AgentToolManager;
 	/** Stable host support, independent of a temporary connection failure. */
 	readonly isAvailable: boolean;
 	readonly recovery?: IAppServerConnectionRecovery;
@@ -147,7 +167,10 @@ export type HookEvent =
 	| 'afterTool'
 	| 'turnCompleted';
 
+export type HookRecipe = 'lint' | 'format' | 'logFailure' | 'verify' | 'saveProgress' | 'sessionSummary' | 'prepareWorktree' | 'notify';
+
 export interface HookDeclaration {
+	readonly recipe?: HookRecipe;
 	readonly id: string;
 	readonly event: HookEvent;
 	readonly enabled: boolean;

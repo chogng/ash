@@ -112,7 +112,7 @@ fn session_hook_launch_obeys_file_permissions_even_with_unrestricted_action_appr
             stderr_truncated: false,
         };
         assert!(
-            matches!(process.execute(&hook, Vec::new(), CommandExecutionAuthority::Unrestricted, &cancellation.token(), &mut evidence), Err(CoreError::Policy(message)) if message.contains("denied by the directory sandbox"))
+            matches!(process.execute(&hook, Vec::new(), Default::default(), CommandExecutionAuthority::Unrestricted, &cancellation.token(), &mut evidence), Err(CoreError::Policy(message)) if message.contains("denied by the directory sandbox"))
         );
         let (policy, filesystem) = backend.0.lock().unwrap().pop().unwrap();
         assert_eq!(policy.network(), NetworkAccess::Denied);
@@ -129,7 +129,7 @@ fn session_hook_launch_obeys_file_permissions_even_with_unrestricted_action_appr
 
         grant.revoke();
         assert!(
-            matches!(process.execute(&hook, Vec::new(), CommandExecutionAuthority::Unrestricted, &cancellation.token(), &mut evidence), Err(CoreError::Policy(message)) if message.contains("permission is required"))
+            matches!(process.execute(&hook, Vec::new(), Default::default(), CommandExecutionAuthority::Unrestricted, &cancellation.token(), &mut evidence), Err(CoreError::Policy(message)) if message.contains("permission is required"))
         );
         assert!(backend.0.lock().unwrap().is_empty());
     }
@@ -244,6 +244,7 @@ fn native_session_hook_sandbox_respects_write_grant_changes() {
         process.execute(
             &hook,
             Vec::new(),
+            Default::default(),
             CommandExecutionAuthority::Unrestricted,
             &cancellation.token(),
             evidence,
@@ -341,6 +342,7 @@ fn real_process_hooks_execute_inside_the_bound_directory() {
         .execute(
             &hook,
             Vec::new(),
+            Default::default(),
             CommandExecutionAuthority::Unrestricted,
             &cancellation.token(),
             &mut core_api::HookRunEvidence {
@@ -416,6 +418,7 @@ fn claude_pre_tool_use_process_can_block_the_originating_tool() {
         .execute(
             &hook,
             input,
+            Default::default(),
             CommandExecutionAuthority::Unrestricted,
             &CancellationSource::new().token(),
             &mut evidence,

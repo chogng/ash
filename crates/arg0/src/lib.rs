@@ -2,6 +2,16 @@
 
 use std::ffi::OsString;
 
+/// The parent holds its product lease while this sandboxed child runs. Enter before
+/// the regular launcher tries to open the installation lock for writing.
+pub fn dispatch_hook() -> Option<Result<(), String>> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() != Some(std::ffi::OsStr::new(ash_hook_actions::ARGUMENT)) {
+        return None;
+    }
+    Some(ash_hook_actions::run(args).map_err(|error| error.to_string()))
+}
+
 /// Dispatches an internal process role before normal product argument parsing.
 /// `None` leaves ordinary arguments to the product; a recognized role returns its final result.
 /// Arguments exclude the executable name. Malformed helper invocations fail before execution.

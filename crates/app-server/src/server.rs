@@ -69,6 +69,7 @@ mod agent_environment_source;
 #[cfg(test)]
 mod agent_runtime_tests;
 mod agent_selection;
+mod agent_tools;
 mod app_tools_adapter;
 #[path = "server/request_processors/app_tools.rs"]
 mod app_tools_operations;
@@ -1695,6 +1696,10 @@ impl AppServer {
     }
 
     pub(crate) fn with_home(mut self, home: Arc<ash_home::AshHome>) -> Self {
+        self.session_environments
+            .tools_home
+            .set(home.root().to_owned())
+            .expect("profile tools home bound twice");
         desktop_capabilities::install_native_grammar_resolver(
             home.root().to_owned(),
             self.network_policy.clone(),
@@ -4713,6 +4718,14 @@ impl AppServer {
             Some(ClientMethod::PluginRequestSetEnablement) => self
                 .extension_config_processor()
                 .plugin_request_set_enablement(&request.params),
+            Some(ClientMethod::AgentToolsList) => {
+                let _: ash_app_server_protocol::protocol::config::AgentToolsListParams =
+                    decode(&request.params)?;
+                self.agent_tools(connection, None)
+            }
+            Some(ClientMethod::AgentToolsUpdate) => {
+                self.agent_tools(connection, Some(decode(&request.params)?))
+            }
             Some(ClientMethod::HookList) => {
                 self.extension_config_processor().hook_list(&request.params)
             }

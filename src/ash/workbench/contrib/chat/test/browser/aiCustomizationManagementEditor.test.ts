@@ -11,10 +11,6 @@ import { createTestFileService } from '../../../../test/common/testEditorService
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test, suite } from 'mocha';
 import { mock } from 'node:test';
 import { DeferredPromise } from '../../../../../base/common/async.js';
@@ -187,42 +183,15 @@ test('Hook templates create disabled declarations, keep comments and reject dupl
 	assert.equal(saved.replaceAll('\r\n', '').includes('\n'), false);
 	assert.equal(saved.match(/enablement = "disabled"/gu)?.length, templates.length);
 	assert.equal(saved.includes('enabledBuiltins'), false);
+	assert.equal(saved.match(/type = "recipe"/gu)?.length, 8);
+	assert.ok(!saved.includes('program =') && !saved.includes('node:'));
 	for (const template of templates) {
 		assert.ok(saved.includes(`id = "user:hook:${template.id}"`));
-		assert.ok(template.args.every(arg => !!arg.trim() && !/[\r\n\0]/u.test(arg)));
+		assert.ok(saved.includes(`recipe = "${template.recipe}"`));
 	}
-});
-
-test('Hook templates run project scripts, emit a lint decision, and log only the supplied event', async () => {
-	const cwd = await mkdtemp(join(tmpdir(), 'ash-hook-templates-'));
-	try {
-		const templates = hookTemplates();
-		const run = (name: string) => {
-			const template = templates.find(item => item.event === name)!;
-			const input = JSON.stringify({ event: { name, toolName: 'fixture' }, dir: cwd });
-			return execFileSync(process.execPath, template.args, { cwd, input, encoding: 'utf8', timeout: 10000 });
-		};
-		assert.equal(run('preToolUse'), '');
-		const record = 'node -e "require(\'node:fs\').appendFileSync(\'called\', process.env.npm_lifecycle_event + \' \')"';
-		const scripts = {
-			lint: 'node -e "process.exit(1)"',
-			format: record, typecheck: record, test: record, 'worktree:prepare': record,
-		};
-		await writeFile(join(cwd, 'package.json'), JSON.stringify({ name: 'hook-fixture', scripts }));
-		assert.equal(JSON.parse(run('preToolUse')).decision, 'deny');
-		assert.equal(run('postToolUse'), '');
-		assert.equal(run('stop'), '');
-		assert.equal(run('worktreeCreate'), '');
-		assert.equal(await readFile(join(cwd, 'called'), 'utf8'), 'format typecheck test worktree:prepare ');
-		for (const [event, log] of [['postToolUseFailure', 'failures'], ['preCompact', 'progress'], ['sessionEnd', 'sessions']]) {
-			assert.equal(run(event), '');
-			const line = JSON.parse(await readFile(join(cwd, '.ash', 'hook-logs', `${log}.jsonl`), 'utf8'));
-			assert.deepEqual(line.event, { name: event, toolName: 'fixture' });
-			assert.equal(line.dir, undefined);
-		}
-	} finally {
-		await rm(cwd, { recursive: true, force: true });
-	}
+	await services.invokeFunction(installHookTemplate, target, { id: 'csv', event: 'stop', program: 'python3', args: ['-c', 'print(1)'], runtime: 'python' }, () => { });
+	const managed = (await files.readFile(file)).content.slice(saved.length);
+	assert.ok(managed.includes('type = "runtime"') && managed.includes('runtime = "python"') && !managed.includes('program ='));
 });
 
 test('Hook settings project stable declaration nodes for the selected Code project', async () => {

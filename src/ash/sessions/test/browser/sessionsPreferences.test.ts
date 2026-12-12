@@ -756,7 +756,15 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	}));
 	services.registerInstance(IWorkspaceTrustApi, { onDidChangeTrust: Event.None } as import('../../../platform/workspace/common/workspaceTrust.js').IWorkspaceTrustApi);
 	const baseHost = createDisconnectedRendererApi();
-	const settingsHost = { ...baseHost, executionSettings: services.get(IAgentExecutionSettingsService), workspaceTrust: services.get(IWorkspaceTrustApi), agentCapabilities: services.get(IAgentCapabilitiesService), appServer: { ...baseHost.appServer, getConnectionState: async () => 'ready' as const } };
+	const settingsHost = {
+		...baseHost, executionSettings: services.get(IAgentExecutionSettingsService), workspaceTrust: services.get(IWorkspaceTrustApi), agentCapabilities: services.get(IAgentCapabilitiesService), appServer: {
+			...baseHost.appServer, getConnectionState: async () => 'ready' as const,
+			agentTools: {
+				list: async () => ['node', 'python'].map(runtime => ({ runtime, state: 'missing', installedVersion: null, version: '1.0', installedBytes: 0, downloadBytes: 1048576, sources: [] })),
+				update: async () => assert.fail('Opening Settings must not install tools'),
+			},
+		}
+	};
 	const settingsScope: ISessionProviderScope = { providerId: 'primary', services: { host: settingsHost, tools: services.get(ILanguageModelToolsService) } as unknown as SessionProviderServices, thread: settingsHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent: () => { } };
 	using scopeChanged = new Emitter<void>();
 	let activeScope = settingsScope;
@@ -2057,6 +2065,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 
 	await preferences.open({ section: 'environment' });
 	const environmentPage = settingsPage()!;
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(environmentPage.textContent ?? '', /Agent tools/u);
+	assert.match(environmentPage.textContent ?? '', /Node\.js/u);
+	assert.match(environmentPage.textContent ?? '', /Python/u);
+	assert.match(environmentPage.textContent ?? '', /Reinstall/u);
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="sessions.terminal."]'), null);
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="terminal.integrated."]'), null);
 	assert.doesNotMatch(environmentPage.textContent ?? '', /Select Default Profile/u);

@@ -132,20 +132,21 @@ impl<P: ApprovalPolicy, B: SandboxBackend> ShellCommandTool<P, B> {
         cancellation: &CancellationToken,
         scope: Option<&SandboxScope>,
     ) -> Result<CommandExecutionOutcome, ExecutionError> {
-        self.execute_authorized_with_network(request, authority, cancellation, scope, None)
+        self.execute_authorized_with_network(request, authority, cancellation, scope, None, None)
     }
 
     /// Executes with the host's request authority and the same process sandbox throughout.
-    pub fn execute_authorized_with_network(
+    fn execute_authorized_with_network(
         &self,
         request: ShellCommandRequest,
         authority: CommandExecutionAuthority,
         cancellation: &CancellationToken,
         scope: Option<&SandboxScope>,
         network_policy: Option<&network_proxy::NetworkPolicyHandle>,
+        timeout: Option<std::time::Duration>,
     ) -> Result<CommandExecutionOutcome, ExecutionError> {
         let scope = request.materialized_scope(scope)?;
-        self.executor.execute_scoped_with_network(
+        self.executor.execute_scoped_with_timeout(
             CommandRequest {
                 program: request.program,
                 arguments: request.arguments,
@@ -157,6 +158,7 @@ impl<P: ApprovalPolicy, B: SandboxBackend> ShellCommandTool<P, B> {
             cancellation,
             scope.as_ref(),
             network_policy,
+            timeout,
         )
     }
 
@@ -300,6 +302,7 @@ impl<P: ApprovalPolicy, B: SandboxBackend> ShellCommandTool<P, B> {
             invocation.context().cancellation(),
             invocation.context().sandbox_scope(),
             invocation.context().network_policy(),
+            invocation.context().process_timeout(),
         ) {
             Ok(CommandExecutionOutcome::Completed(output)) => {
                 let mut value = json!({
@@ -484,11 +487,8 @@ impl ShellCommandRequest {
         }
     }
 
-    pub(crate) fn replace_program_and_arguments(
-        self,
-        program: String,
-        arguments: Vec<String>,
-    ) -> Self {
+    /// Binds host-selected executables before review while retaining directory constraints.
+    pub fn replace_program_and_arguments(self, program: String, arguments: Vec<String>) -> Self {
         Self {
             program,
             arguments,

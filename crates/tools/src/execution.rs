@@ -34,6 +34,7 @@ pub struct ToolExecutionContext {
     authority: ToolRuntimeAuthority,
     session_id: Option<ash_protocol::SessionId>,
     thread_id: Option<ash_protocol::ThreadId>,
+    process_timeout: Option<std::time::Duration>,
     execution_dir: Option<PathBuf>,
     sandbox_scope: Option<SandboxScope>,
     directory_authorizations: Vec<ash_file_access::Authorization>,
@@ -63,6 +64,7 @@ impl ToolExecutionContext {
             authority,
             session_id: None,
             thread_id: None,
+            process_timeout: None,
             execution_dir: None,
             sandbox_scope: None,
             directory_authorizations: Vec::new(),
@@ -77,6 +79,16 @@ impl ToolExecutionContext {
     ) -> Self {
         self.directory_authorizations = authorizations;
         self
+    }
+
+    /// A host-selected bound for this process only. The model cannot set it in tool arguments.
+    pub fn with_process_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.process_timeout = Some(timeout);
+        self
+    }
+
+    pub fn process_timeout(&self) -> Option<std::time::Duration> {
+        self.process_timeout
     }
 
     pub fn directory_authorizations(&self) -> &[ash_file_access::Authorization] {

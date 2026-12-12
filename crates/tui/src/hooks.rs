@@ -317,7 +317,19 @@ impl Panel {
             return None;
         };
         let (source, hook) = self.find_hook(id)?;
-        let HookActionDto::Process { program, args } = &hook.action;
+        let (program, args) = match &hook.action {
+            HookActionDto::Process { program, args } => (program.clone(), args.clone()),
+            HookActionDto::Runtime { runtime, args } => {
+                (format!("Ash / {}", runtime.name()), args.clone())
+            }
+            HookActionDto::Recipe { recipe, message } => (
+                format!("Ash / {recipe:?}"),
+                (!message.is_empty())
+                    .then(|| message.clone())
+                    .into_iter()
+                    .collect(),
+            ),
+        };
         let origin = if hook.builtin.is_some() {
             (
                 "Source",
@@ -339,10 +351,10 @@ impl Panel {
                     "Tool names",
                     serde_json::to_string(&hook.matcher.tool_names).expect("tool names serialize"),
                 ),
-                ("Program", program.clone()),
+                ("Program", program),
                 (
                     "Arguments",
-                    serde_json::to_string(args).expect("Hook arguments serialize"),
+                    serde_json::to_string(&args).expect("Hook arguments serialize"),
                 ),
             ]
             .into_iter()

@@ -3,6 +3,8 @@
 #![deny(unsafe_code)]
 
 mod store;
+#[cfg(feature = "installation")]
+pub mod tools;
 
 pub use store::PackageIdentity;
 pub use store::PackageLease;

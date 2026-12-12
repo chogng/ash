@@ -468,6 +468,7 @@ impl ApprovalPolicy for CoreAuthorized {
 }
 
 struct LocalShellSessions<B> {
+    session_environments: Arc<crate::session_environment::SessionEnvironments>,
     authorization: Authorization,
     ripgrep: RipgrepExecutable,
     executor: Arc<ShellCommandTool<CoreAuthorized, B>>,
@@ -513,8 +514,12 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
         )
         .map_err(LocalToolError::definition)?;
         let shell = shell
-            .with_execution_guidance(&shell_execution_guidance(shell_policy))
+            .with_execution_guidance(&format!(
+                "{} For standalone work on supported hosts use ash:python (isolated Python with python-docx, python-pptx, openpyxl, XlsxWriter, pypdf, pypdfium2, ReportLab, Pillow, pandas and NumPy; check availability of SciPy, Matplotlib, DuckDB and PyArrow), ash:node (Node.js) or ash:office with arguments [input document, new PDF path] to export Word, Excel or PowerPoint to PDF. Never install automatically. Use the project toolchain for project commands.",
+                shell_execution_guidance(shell_policy)
+            ))
             .map_err(LocalToolError::definition)?;
+        let session_environments = Arc::clone(&environments);
         let executor = Arc::new(shell.with_session_environment(move |context| {
             environments
                 .load(context.session_id())
@@ -523,6 +528,7 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
         Ok(Self {
             authorization,
             ripgrep,
+            session_environments,
             executor,
             shell_policy,
             profile_policy: None,
@@ -537,6 +543,7 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
         threads: Option<Arc<ash_core::ThreadController>>,
     ) -> Arc<dyn ToolExecutorReviewer> {
         Arc::new(LocalExecutorReviewer {
+            session_environments: Arc::clone(&self.session_environments),
             shell_policy: self.shell_policy,
             profile_policy: self.profile_policy,
             grant,
@@ -671,7 +678,56 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
     }
 }
 
+/// Only the explicit one-shot aliases opt into managed interpreters. Resolve before
+/// constructing the action digest and never consult PATH if a selection fails.
+fn resolve_agent_command(
+    environments: &crate::session_environment::SessionEnvironments,
+    request: ShellCommandRequest,
+) -> Result<(ShellCommandRequest, Option<ash_package_store::PackageLease>), CoreError> {
+    let runtime = match request.program() {
+        "ash:office" if request.arguments().len() != 2 => {
+            return Err(CoreError::Policy(
+                "ash:office requires an input document and a new PDF path".into(),
+            ));
+        }
+        "ash:office" | "ash:node" => ash_protocol::ToolRuntime::Node,
+        "ash:python" => ash_protocol::ToolRuntime::Python,
+        _ => return Ok((request, None)),
+    };
+    let home = environments
+        .tools_home
+        .get()
+        .ok_or_else(|| CoreError::Policy("Agent tools require an Ash profile".into()))?;
+    let tool = ash_package_store::tools::resolve(home, runtime.name()).map_err(|error| {
+        CoreError::Policy(format!(
+            "{}: {error}. See Settings > Environment > Agent tools on this host.",
+            request.program()
+        ))
+    })?;
+    let mut arguments = runtime.launch_arguments(request.arguments());
+    if request.program() == "ash:office" {
+        let converter = tool
+            .path
+            .parent()
+            .and_then(|bin| bin.parent())
+            .map(|root| root.join("office.mjs"))
+            .and_then(|script| script.into_os_string().into_string().ok())
+            .ok_or_else(|| CoreError::Policy("Office converter path is invalid".into()))?;
+        arguments.insert(0, converter);
+    }
+    let path = tool
+        .path
+        .into_os_string()
+        .into_string()
+        .map_err(|_| CoreError::Policy("Tool path is not UTF-8".into()))?;
+    Ok((
+        request.replace_program_and_arguments(path, arguments),
+        Some(tool.lease),
+    ))
+}
+
 struct LocalExecutorReviewer {
+    session_environments: Arc<crate::session_environment::SessionEnvironments>,
     shell_policy: SandboxPolicy,
     profile_policy: Option<SandboxPolicy>,
     grant: ash_file_access::Grant,
@@ -939,6 +995,7 @@ impl LocalExecutorReviewer {
                 .materialize(request)
                 .map_err(|error| CoreError::Policy(error.to_string()))?;
         }
+        let (request, lease) = resolve_agent_command(&self.session_environments, request)?;
         let is_ripgrep = request.program() == self.ripgrep.path().to_string_lossy();
         let capabilities = if is_ripgrep {
             local_capabilities(authorization.dir(), &self.ripgrep)
@@ -1042,6 +1099,7 @@ impl LocalExecutorReviewer {
                 "dir_root": request.dir_root(),
             })),
         )
+        .with_executable_lease(lease)
         .with_dir_authorization(authorization)
         .with_sandbox_scope(scope);
         // Freeze every filesystem lease used by the reviewed sandbox, so revocation

@@ -245,14 +245,18 @@ fn copy_executable(
     Ok(size)
 }
 
-fn install_lock(root: &Path) -> Result<std::fs::File, CapabilityInstallError> {
-    let lock = std::fs::OpenOptions::new()
+pub(super) fn open_install_lock(root: &Path) -> Result<std::fs::File, CapabilityInstallError> {
+    std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
         .open(root.join("install.lock"))
-        .map_err(|_| CapabilityInstallError::Unavailable)?;
+        .map_err(|_| CapabilityInstallError::Unavailable)
+}
+
+pub(super) fn install_lock(root: &Path) -> Result<std::fs::File, CapabilityInstallError> {
+    let lock = open_install_lock(root)?;
     lock.lock_exclusive()
         .map_err(|_| CapabilityInstallError::Unavailable)?;
     Ok(lock)

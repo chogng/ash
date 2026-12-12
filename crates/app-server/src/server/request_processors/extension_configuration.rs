@@ -488,12 +488,16 @@ fn hook_event_from_dto(event: HookEventDto) -> HookEvent {
 
 fn hook_action_dto(action: HookAction) -> HookActionDto {
     match action {
+        HookAction::Recipe { recipe, message } => HookActionDto::Recipe { recipe, message },
+        HookAction::Runtime { runtime, args } => HookActionDto::Runtime { runtime, args },
         HookAction::Process { program, args } => HookActionDto::Process { program, args },
     }
 }
 
 fn hook_action_from_dto(action: HookActionDto) -> HookAction {
     match action {
+        HookActionDto::Recipe { recipe, message } => HookAction::Recipe { recipe, message },
+        HookActionDto::Runtime { runtime, args } => HookAction::Runtime { runtime, args },
         HookActionDto::Process { program, args } => HookAction::Process { program, args },
     }
 }

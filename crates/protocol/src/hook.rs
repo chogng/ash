@@ -11,6 +11,62 @@ pub struct ClaudePreToolUseHook {
     pub timeout_seconds: u32,
 }
 
+/// A fixed, sandboxed action. Recipe identifiers never confer built-in privileges.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum HookRecipe {
+    Lint,
+    Format,
+    LogFailure,
+    Verify,
+    SaveProgress,
+    SessionSummary,
+    PrepareWorktree,
+    Notify,
+}
+
+impl HookRecipe {
+    pub const fn event(self) -> HookEvent {
+        match self {
+            Self::Lint => HookEvent::PreToolUse,
+            Self::Format => HookEvent::PostToolUse,
+            Self::LogFailure => HookEvent::PostToolUseFailure,
+            Self::Verify => HookEvent::Stop,
+            Self::SaveProgress => HookEvent::PreCompact,
+            Self::SessionSummary => HookEvent::SessionEnd,
+            Self::PrepareWorktree => HookEvent::WorktreeCreate,
+            Self::Notify => HookEvent::TaskCompleted,
+        }
+    }
+}
+
+/// Explicit interpreter selection for supervised tools, independent of shell PATH.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolRuntime {
+    Node,
+    Python,
+}
+
+impl ToolRuntime {
+    /// Python uses its packaged standard library, ignoring user site and startup variables.
+    pub fn launch_arguments(self, args: &[String]) -> Vec<String> {
+        let mut result = match self {
+            Self::Node => Vec::new(),
+            Self::Python => vec!["-I".into(), "-B".into()],
+        };
+        result.extend_from_slice(args);
+        result
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Node => "node",
+            Self::Python => "python",
+        }
+    }
+}
+
 /// Identity of a product-owned global Hook. Only its enablement is user-configurable.
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS,

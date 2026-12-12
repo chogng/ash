@@ -38,6 +38,32 @@ use std::time::Duration;
 const HOOK_TIMEOUT: Duration = Duration::from_secs(30);
 const HOOK_OUTPUT_BYTES: usize = 64 * 1024;
 
+/// Only an opted-in desktop notification needs the Linux session bus. Keep
+/// session details out of all user process, script and managed runtime Hooks.
+pub(crate) fn recipe_environment(_hook: &HookConfig) -> CommandEnvironment {
+    #[cfg(target_os = "linux")]
+    if matches!(
+        _hook.action,
+        HookAction::Recipe {
+            recipe: ash_protocol::HookRecipe::Notify,
+            ..
+        }
+    ) {
+        return CommandEnvironment(
+            [
+                "DBUS_SESSION_BUS_ADDRESS",
+                "XDG_RUNTIME_DIR",
+                "DISPLAY",
+                "WAYLAND_DISPLAY",
+            ]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok().map(|value| (name.into(), value)))
+            .collect(),
+        );
+    }
+    CommandEnvironment::default()
+}
+
 pub(crate) trait HookProcessExecutor: Send + Sync {
     fn dir(&self) -> &Dir;
 
@@ -49,6 +75,7 @@ pub(crate) trait HookProcessExecutor: Send + Sync {
         &self,
         hook: &HookConfig,
         input: Vec<u8>,
+        environment: CommandEnvironment,
         authority: CommandExecutionAuthority,
         cancellation: &CancellationToken,
         evidence: &mut core_api::HookRunEvidence,
@@ -116,7 +143,11 @@ impl LocalHookProcessExecutor {
         timeout: Duration,
         cancellation: &CancellationToken,
     ) -> Result<ash_tool_executor::CommandOutput, CoreError> {
-        let HookAction::Process { program, args } = &hook.action;
+        let HookAction::Process { program, args } = &hook.action else {
+            return Err(CoreError::InvalidInput(
+                "expected resolved Hook process".into(),
+            ));
+        };
         let executor = CommandExecutor::new(
             dir.clone(),
             exec_server::LocalSandbox::new(ash_install_context::InstallContext::current()).build(),
@@ -216,11 +247,16 @@ impl HookProcessExecutor for LocalHookProcessExecutor {
         &self,
         hook: &HookConfig,
         input: Vec<u8>,
+        environment: CommandEnvironment,
         authority: CommandExecutionAuthority,
         cancellation: &CancellationToken,
         evidence: &mut core_api::HookRunEvidence,
     ) -> Result<HookDecision, CoreError> {
-        let HookAction::Process { program, args } = &hook.action;
+        let HookAction::Process { program, args } = &hook.action else {
+            return Err(CoreError::InvalidInput(
+                "expected resolved Hook process".into(),
+            ));
+        };
         let compatibility_executor = hook.claude_pre_tool_use.map(|compatibility| {
             CommandExecutor::new(
                 self.dir.clone(),
@@ -262,7 +298,7 @@ impl HookProcessExecutor for LocalHookProcessExecutor {
                             .into(),
                         )
                     } else {
-                        Default::default()
+                        environment
                     },
                 },
                 authority,

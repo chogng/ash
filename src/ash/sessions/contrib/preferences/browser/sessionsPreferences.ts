@@ -105,6 +105,7 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { defaultWorkflowSetting } from '../../symphony/browser/symphonyConfiguration.js';
 import '../../symphony/browser/symphonySettingsModel.js';
+import './agentToolsSettingsModel.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
 import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
 import { projectFolders, IProjectService } from '../../../../platform/projects/common/projectService.js';
@@ -614,7 +615,7 @@ export class SessionsPreferences extends Disposable {
 			const target = id === 'chat-appearance' ? 'appearance'
 				: id === 'chat-usage' ? MODELS_SETTINGS_SECTION
 					: id === 'account' ? connectionCategory
-						: id === 'execution-permissions' ? 'environment' : id;
+						: id === 'execution-permissions' || id === 'agent-tools' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
 			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};

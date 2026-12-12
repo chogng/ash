@@ -160,6 +160,12 @@ bazel test //crates/hooks:hooks-unit-tests
 shape、capability、sandbox policy 或 stdin 时同步检查 `ash-action-policy`、`ash-tool-executor` 和权限
 文档。
 
-当前只支持 process action，以及 macOS、Linux 和 Windows 的系统沙箱。并行 Hook、retry、
+`process`、`recipe` 和 `runtime` 最终都经过同一进程策略和系统沙箱。匹配后，`recipe` 解析为当前宿主可执行文件的
+`--ash-hook-recipe` 辅助角色，`runtime` 首次使用时解包随附资源，解析为已启用且已校验的绝对入口，并持有包租约至调用结束。
+这两种声明仍使用原钩子的身份。只有原有内置 Git 钩子获得内置来源。辅助进程从标准输入读取并核对事件，记录只包含选定字段，
+日志目录和文件拒绝跟随符号链接。项目脚本只接收固定的脚本名称，其 stdout 转到 stderr，避免脚本输出成为决策。
+后台钩子不会联网下载工具。Linux 通知仅在通知动作中传递本机图形会话信息。
+
+并行 Hook、retry、
 环境变量声明、网络 capability、工具输入改写、`afterTool` 上下文注入和外部
 Hook 方言均未实现；增加这些能力必须先定义当前 consumer、durability、policy 与 secret boundary。

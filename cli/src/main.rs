@@ -7,6 +7,13 @@ fn main() {
     if let Some(code) = ash_cli::run_managed_launcher() {
         std::process::exit(code);
     }
+    if let Some(result) = arg0::dispatch_hook() {
+        if let Err(error) = result {
+            eprintln!("Ash Hook: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let _package_lease = match std::env::current_exe()
         .and_then(ash_package_store::acquire_package_lease_for_executable)
     {

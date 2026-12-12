@@ -51,18 +51,20 @@ Hooks 在指定事件发生时执行用户配置的程序。Ash 提供 33 种事
 Ash 在所选范围的 `hooks.toml` 中保存一份可编辑的声明，默认关闭。多个可写目录可供选择时，
 先选择目标文件。确认程序、参数和执行范围后再打开开关。添加不会安装依赖或授予权限。
 
-模板使用执行主机上的 Node.js。项目脚本由 npm 运行，缺少对应脚本时跳过。全局脚本可能
-在不同仓库运行，建议只在可信项目的项目范围内启用。常规钩子的执行时限为 30 秒。
+八个模板使用 `type = "recipe"`，执行模板本身无需安装 Node.js 或 Python。项目脚本需要执行主机已有相应的工具链和项目依赖。
+Ash 在执行目录检查 `package.json`。没有对应脚本时跳过。有脚本时优先使用 `packageManager` 指定的 npm、pnpm、Yarn 或 Bun，
+否则依据锁文件选择。锁文件冲突时需在项目中明确指定包管理器，无锁文件时使用 npm。要固定其他命令，可直接使用 `process`。
+全局脚本可能在不同仓库运行，建议只在可信项目的项目范围内启用。常规钩子的执行时限为 30 秒。
 
 | 触发事件             | 启用后的行为                                                                            |
 | -------------------- | --------------------------------------------------------------------------------------- |
-| `PreToolUse`         | 在 `shell-command` 前执行 `npm run lint`，检查失败时拒绝该次调用。                      |
-| `PostToolUse`        | 在 `apply_patch` 成功后执行 `npm run format`。脚本可能修改补丁之外的文件。              |
+| `PreToolUse`         | 在 `shell-command` 前执行 `lint`，检查失败时拒绝该次调用。                              |
+| `PostToolUse`        | 在 `apply_patch` 成功后执行 `format`。脚本可能修改补丁之外的文件。                      |
 | `PostToolUseFailure` | 将失败时间、工具名和调用标识追加到 `.ash/hook-logs/failures.jsonl`。                    |
 | `Stop`               | 一轮对话结束后依次运行项目的 `typecheck` 和 `test` 脚本。                               |
 | `PreCompact`         | 将轮次标识和可用的 Git 分支、已跟踪文件状态追加到 `.ash/hook-logs/progress.jsonl`。     |
 | `SessionEnd`         | 将会话标识和当前工作区相对 HEAD 的 Git 变更统计追加到 `.ash/hook-logs/sessions.jsonl`。 |
-| `WorktreeCreate`     | 仅全局可用。在创建工作树前，在当前执行目录运行 `npm run worktree:prepare`。             |
+| `WorktreeCreate`     | 仅全局可用。在创建工作树前，在当前执行目录运行 `worktree:prepare`。                     |
 | `TaskCompleted`      | 在执行主机上通过 macOS、Windows 或 Linux 的桌面通知工具提示计划步骤已完成。             |
 
 日志放在钩子的工作目录下。进度和变更摘要来自事件元数据与 Git，不读取会话正文。
@@ -112,6 +114,19 @@ type = "process"
 program = "python3"
 args = ["/absolute/path/to/prompt-check.py"]
 ```
+
+桌面版随附 Python。其他主机可在 **设置 → 环境 → 智能体工具** 点击“重新安装”。要使用受管 Python，将上例的 action 表替换为
+
+```toml
+["user:hook:prompt-check".action]
+type = "runtime"
+runtime = "python"
+args = ["/absolute/path/to/prompt-check.py"]
+```
+
+可选值为 `python` 和 `node`。在添加钩子的表单输入 `python`、`python3` 或 `node` 后，可勾选使用 Ash 安装的解释器。
+Python 使用 `-I -B`。缺少或停用对应工具时调用失败。添加、启用和执行钩子均不会下载运行时或更改系统 PATH。
+`process` 继续按用户写入的程序和参数执行。
 
 程序从 stdin 读取 Ash JSON，stdout 返回决策。最小脚本如下：
 

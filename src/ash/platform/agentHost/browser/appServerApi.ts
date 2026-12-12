@@ -8,6 +8,7 @@ import { decodeBase64, VSBuffer } from '../../../base/common/buffer.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { inertSubscription, type UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
 import type { AppServerProtocolClient } from './appServerProtocolClient.js';
+import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 import { appServerRequest, voidResult } from './appServerRequest.js';
 
 export function createDisconnectedAppServerApi(unavailable: UnavailableOperation, isAvailable = false): IAppServerApi {
@@ -38,6 +39,10 @@ export function createAppServerAppServerApi(connection: AppServerProtocolClient,
 		isAvailable: true,
 		get connectionGeneration() { return connection.generation; },
 		recovery,
+		agentTools: {
+			list: async () => (await appServerRequest(connection, 'agentTools/list', {})).tools,
+			update: async (runtime, operation) => (await connection.request(APP_SERVER_METHODS['agentTools/update'], { runtime, operation }, { timeoutMs: 660_000 })).tools,
+		},
 		get operatingSystem() { return connection.operatingSystem; },
 		get userHome() { return connection.userHome; },
 		getConnectionState: () => Promise.resolve(connection.state),
@@ -273,8 +278,9 @@ export function createAppServerHookOperations(connection: AppServerProtocolClien
 						event: hook.event,
 						enabled: hook.enablement === 'enabled',
 						toolNames: hook.matcher.toolNames,
-						program: hook.action.program,
-						args: hook.action.args,
+						...(hook.action.type === 'recipe'
+							? { recipe: hook.action.recipe, program: `Ash / ${hook.action.recipe}`, args: hook.action.message ? [hook.action.message] : [] }
+							: { program: hook.action.type === 'runtime' ? `Ash / ${hook.action.runtime}` : hook.action.program, args: hook.action.args }),
 					})),
 				} satisfies HookSource;
 			});

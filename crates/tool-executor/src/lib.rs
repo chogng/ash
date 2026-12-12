@@ -170,9 +170,36 @@ impl<P: ApprovalPolicy, B: SandboxBackend> CommandExecutor<P, B> {
         scope: Option<&SandboxScope>,
         network_policy: Option<&network_proxy::NetworkPolicyHandle>,
     ) -> Result<CommandExecutionOutcome, ExecutionError> {
+        self.execute_scoped_with_timeout(
+            request,
+            authority,
+            cancellation,
+            scope,
+            network_policy,
+            None,
+        )
+    }
+
+    /// Override only the wall-clock limit for a host-selected one-shot command.
+    pub fn execute_scoped_with_timeout(
+        &self,
+        request: CommandRequest,
+        authority: CommandExecutionAuthority,
+        cancellation: &CancellationToken,
+        scope: Option<&SandboxScope>,
+        network_policy: Option<&network_proxy::NetworkPolicyHandle>,
+        timeout: Option<Duration>,
+    ) -> Result<CommandExecutionOutcome, ExecutionError> {
         self.approve(&request, cancellation)?;
         self.execution
-            .execute_scoped_with_network(request, authority, cancellation, scope, network_policy)
+            .execute_scoped_with_timeout(
+                request,
+                authority,
+                cancellation,
+                scope,
+                network_policy,
+                timeout,
+            )
             .map_err(Into::into)
     }
     pub fn start_session_scoped_with_network(

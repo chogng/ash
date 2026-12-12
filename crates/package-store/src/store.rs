@@ -22,7 +22,8 @@ const LEASE_FILE: &str = ".lease";
 const LOCK_FILE: &str = "store.lock";
 const MANIFESTS_DIRECTORY: &str = "manifests";
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-const MAX_METADATA_BYTES: u64 = 1024 * 1024;
+// Python and the analytics wheels contribute over 9,000 individually hashed files.
+const MAX_METADATA_BYTES: u64 = 4 * 1024 * 1024;
 const METADATA_FILE: &str = "ash-package.json";
 const PACKAGES_DIRECTORY: &str = "packages";
 const RETAINED_PACKAGES: usize = 2;
@@ -157,7 +158,22 @@ impl PackageStore {
             .to_string();
         let _lock = self.lock_store_exclusive()?;
         self.remove_pending_manifests()?;
-        let current = self.latest_manifest()?;
+        // A verified reinstall can supersede a corrupt selection. Never discard
+        // the bad record before the new manifest is durable or during a normal read.
+        let (current, corrupt) = match self.latest_manifest() {
+            Ok(current) => (current, None),
+            Err(error)
+                if repair_destination.is_some() && error.kind() == io::ErrorKind::InvalidData =>
+            {
+                let sequence = self
+                    .manifests()?
+                    .last_key_value()
+                    .map(|(&n, _)| n)
+                    .ok_or(error)?;
+                (None, Some(sequence))
+            }
+            Err(error) => return Err(error),
+        };
         let matching_selection = current.as_ref().filter(|manifest| {
             manifest.package == identity && manifest.installation == installation
         });
@@ -179,14 +195,11 @@ impl PackageStore {
         }
 
         let sequence = current
-            .map(|manifest| {
-                manifest
-                    .sequence
-                    .checked_add(1)
-                    .ok_or_else(|| invalid("package manifest sequence is exhausted"))
-            })
-            .transpose()?
-            .unwrap_or(1);
+            .map(|manifest| manifest.sequence)
+            .or(corrupt)
+            .unwrap_or_default()
+            .checked_add(1)
+            .ok_or_else(|| invalid("package manifest sequence is exhausted"))?;
         let version = identity.version.clone();
         let manifest = Manifest {
             // The optional field is additive: older clients can still select a self-contained
@@ -198,7 +211,11 @@ impl PackageStore {
             installation: installation.clone(),
         };
         self.commit_manifest(&manifest)?;
-        let cleanup_error = self.cleanup_stale().err();
+        let cleanup_error = corrupt
+            .map(|sequence| fs::remove_file(self.manifest_path(sequence)))
+            .transpose()
+            .and_then(|_| self.cleanup_stale())
+            .err();
         Ok(PublishedPackage {
             package_root,
             sequence,
@@ -642,7 +659,10 @@ fn regular_files(root: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
 }
 
 fn file_sha256(path: &Path) -> io::Result<String> {
-    let mut file = File::open(path)?;
+    reader_sha256(File::open(path)?)
+}
+
+pub(super) fn reader_sha256(mut file: impl Read) -> io::Result<String> {
     let mut digest = Sha256::new();
     let mut buffer = [0; 64 * 1024];
     loop {
@@ -751,7 +771,7 @@ fn remove_empty_directory(path: &Path) -> io::Result<()> {
     }
 }
 
-fn is_sha256(value: &str) -> bool {
+pub(super) fn is_sha256(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

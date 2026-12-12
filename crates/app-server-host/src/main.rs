@@ -23,6 +23,13 @@ fn main() -> ExitCode {
             }
         };
     }
+    if let Some(result) = arg0::dispatch_hook() {
+        if let Err(error) = result {
+            eprintln!("Ash Hook: {error}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     let _package_lease = match std::env::current_exe()
         .and_then(ash_package_store::acquire_package_lease_for_executable)
     {

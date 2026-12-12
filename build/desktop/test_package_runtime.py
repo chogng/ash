@@ -20,6 +20,16 @@ from build.release.capabilities import validate_archive
 
 
 class DesktopRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        def stage(output, target):
+            path = output / "ash-resources/agent-tools"
+            path.mkdir(parents=True)
+            (path / "fixture").write_bytes(target.encode())
+
+        self.enterContext(
+            patch("build.desktop.package_runtime.stage_agent_tools", side_effect=stage)
+        )
+
     def test_computer_use_is_staged_as_an_independent_release_archive(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -109,6 +119,7 @@ class DesktopRuntimeTests(unittest.TestCase):
                     metadata["javascriptRuntime"],
                     {"kind": "hostProvidedNode", "electronVersion": "44.4.5"},
                 )
+                self.assertIn("ash-resources/agent-tools/fixture", metadata["files"])
                 self.assertNotIn("node", metadata["components"])
                 self.assertNotIn("remoteServer", metadata["components"])
                 self.assertFalse((output / "bin" / spec.remote_server_name).exists())

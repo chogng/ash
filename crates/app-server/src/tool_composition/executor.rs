@@ -61,6 +61,8 @@ pub(crate) struct PreparedToolExecution {
     payload: ToolPayload,
     dir_authorizations: Vec<Authorization>,
     execution_dir: Option<PathBuf>,
+    // The reviewed binary must remain installed through approval and process exit.
+    executable_lease: Option<Arc<ash_package_store::PackageLease>>,
     sandbox_scope: Option<SandboxScope>,
 }
 
@@ -71,8 +73,17 @@ impl PreparedToolExecution {
             payload,
             dir_authorizations: Vec::new(),
             execution_dir: None,
+            executable_lease: None,
             sandbox_scope: None,
         }
+    }
+
+    pub(crate) fn with_executable_lease(
+        mut self,
+        lease: Option<ash_package_store::PackageLease>,
+    ) -> Self {
+        self.executable_lease = lease.map(Arc::new);
+        self
     }
 
     pub(crate) fn with_dir_authorization(mut self, authorization: Authorization) -> Self {
@@ -91,19 +102,11 @@ impl PreparedToolExecution {
     }
 }
 
-struct PreparedToolInvocation {
-    review: ActionReviewRequest,
-    payload: ToolPayload,
-    dir_authorizations: Vec<Authorization>,
-    execution_dir: Option<PathBuf>,
-    sandbox_scope: Option<SandboxScope>,
-}
-
 pub(crate) struct ToolExecutorRuntime {
     executor: Arc<dyn ToolExecutor>,
     environment_id: EnvironmentId,
     reviewer: Arc<dyn ToolExecutorReviewer>,
-    prepared: Mutex<BTreeMap<ToolCallScope, PreparedToolInvocation>>,
+    prepared: Mutex<BTreeMap<ToolCallScope, PreparedToolExecution>>,
 }
 
 impl ToolExecutorRuntime {
@@ -150,20 +153,12 @@ impl ToolExecutorRuntime {
         scope: ToolCallScope,
         prepared: PreparedToolExecution,
     ) -> ActionReviewRequest {
+        let review = prepared.review.clone();
         self.prepared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(
-                scope,
-                PreparedToolInvocation {
-                    review: prepared.review.clone(),
-                    payload: prepared.payload,
-                    dir_authorizations: prepared.dir_authorizations,
-                    execution_dir: prepared.execution_dir,
-                    sandbox_scope: prepared.sandbox_scope,
-                },
-            );
-        prepared.review
+            .insert(scope, prepared);
+        review
     }
 
     pub(crate) fn finish_call(&self, scope: &ToolCallScope) {
@@ -259,7 +254,7 @@ impl ToolExecutorRuntime {
         };
         let operation_id = ToolOperationId::new(format!("{turn_id}:{}", call.id))
             .map_err(|error| CoreError::Execution(error.to_string()))?;
-        let (review, payload, dir_authorizations, execution_dir, sandbox_scope) = {
+        let (review, payload, dir_authorizations, execution_dir, sandbox_scope, executable_lease) = {
             let prepared = self
                 .prepared
                 .lock()
@@ -276,6 +271,7 @@ impl ToolExecutorRuntime {
                 prepared.dir_authorizations.clone(),
                 prepared.execution_dir.clone(),
                 prepared.sandbox_scope.clone(),
+                prepared.executable_lease.clone(),
             )
         };
         let matches = admitted.map_or_else(
@@ -379,6 +375,11 @@ impl ToolExecutorRuntime {
             })?;
             context = context
                 .with_network_policy(crate::network_policy::for_execution(review, interactions));
+        }
+        // Cold loading the leased scientific libraries can exceed the normal 30 s
+        // budget on macOS. The regular cancellation and sandbox still apply.
+        if executable_lease.is_some() {
+            context = context.with_process_timeout(std::time::Duration::from_secs(180));
         }
         if let Some(execution_dir) = execution_dir {
             context = context.with_execution_dir(execution_dir);

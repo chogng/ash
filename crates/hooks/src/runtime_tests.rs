@@ -87,6 +87,7 @@ impl HookProcessExecutor for RecordingProcess {
         &self,
         hook: &HookConfig,
         _: Vec<u8>,
+        _: ash_tool_executor::CommandEnvironment,
         _: CommandExecutionAuthority,
         _: &CancellationToken,
         _: &mut core_api::HookRunEvidence,
@@ -150,6 +151,36 @@ fn runtime(
 
 fn test_dir() -> Dir {
     Dir::open_local(std::env::current_dir().expect("test working directory")).expect("dir root")
+}
+
+#[test]
+fn recipes_bind_the_product_binary_and_managed_hooks_never_fall_back_to_path() {
+    let (runtime, _) = runtime([]);
+    let mut hook = hook(
+        "user:hook:log",
+        ConfigHookEvent::PostToolUseFailure,
+        &[],
+        HookEnablement::Enabled,
+    );
+    hook.action = HookAction::Recipe {
+        recipe: ash_protocol::HookRecipe::LogFailure,
+        message: String::new(),
+    };
+    let (resolved, _) = runtime.resolve_action(&hook).unwrap();
+    let HookAction::Process { program, args } = &resolved.action else {
+        panic!("missing process")
+    };
+    assert_eq!(
+        std::path::Path::new(program),
+        std::env::current_exe().unwrap()
+    );
+    assert_eq!(args[0], ash_hook_actions::ARGUMENT);
+    assert!(resolved.id.builtin().is_none());
+    hook.action = HookAction::Runtime {
+        runtime: ash_protocol::ToolRuntime::Node,
+        args: vec!["-v".into()],
+    };
+    assert!(runtime.resolve_action(&hook).is_err());
 }
 
 #[test]

@@ -2724,6 +2724,47 @@ fn plugin_and_hook_commands_reject_missing_targets_and_unsafe_shapes() {
 }
 
 #[test]
+fn recipe_and_runtime_hooks_are_typed_disabled_declarations() {
+    let source = r#"
+["user:hook:log"]
+id = "user:hook:log"
+event = "postToolUseFailure"
+enablement = "disabled"
+["user:hook:log".action]
+type = "recipe"
+recipe = "logFailure"
+["user:hook:data"]
+id = "user:hook:data"
+event = "stop"
+enablement = "disabled"
+["user:hook:data".action]
+type = "runtime"
+runtime = "python"
+args = ["-c","print(1)"]
+"#;
+    let hooks = crate::hooks::decode_document(source, "user").unwrap();
+    assert!(
+        hooks
+            .hooks
+            .values()
+            .all(|hook| hook.enablement == HookEnablement::Disabled)
+    );
+    let encoded = crate::hooks::encode_document(&hooks).unwrap();
+    assert_eq!(
+        crate::hooks::decode_document(&encoded, "user").unwrap(),
+        hooks
+    );
+    for bad in [
+        source.replace("postToolUseFailure", "stop"),
+        source.replace("logFailure", "bad"),
+        source.replace("python", "sh"),
+        source.replace(r#"["-c","print(1)"]"#, "[]"),
+    ] {
+        assert!(crate::hooks::decode_document(&bad, "user").is_err());
+    }
+}
+
+#[test]
 fn builtin_hooks_are_opt_in_global_choices_and_keep_their_fixed_actions() {
     use ash_protocol::BuiltinHook;
     let path = config_path("builtin-hook-enablement");

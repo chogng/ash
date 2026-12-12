@@ -797,6 +797,37 @@ fn executor_kills_background_descendants_before_returning() {
     assert!(!marker.exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn process_timeout_override_is_local_to_one_command() {
+    let dir = TestDir::new();
+    let executor = CommandExecutor::new(dir.root(), PassThroughBackend, AllowAll, test_limits());
+    let request = CommandRequest {
+        program: "/bin/sleep".into(),
+        arguments: vec!["0.1".into()],
+        working_directory: ".".into(),
+        input: CommandInput::Closed,
+        environment: Default::default(),
+    };
+    let cancellation = CancellationSource::new();
+    let authority = CommandExecutionAuthority::Unrestricted;
+    assert!(matches!(
+        executor.execute_scoped_with_timeout(
+            request.clone(),
+            authority,
+            &cancellation.token(),
+            None,
+            None,
+            Some(Duration::from_millis(5))
+        ),
+        Err(ExecutionError::TimedOut)
+    ));
+    assert!(
+        matches!(executor.execute(request, authority, &cancellation.token()),
+        Ok(CommandExecutionOutcome::Completed(output)) if output.exit_code == Some(0))
+    );
+}
+
 fn test_limits() -> ExecutionLimits {
     ExecutionLimits {
         timeout: Duration::from_secs(3),

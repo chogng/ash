@@ -11,6 +11,59 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+/// Local to the connected App Server profile. Clients cannot supply URLs or paths.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentToolsListParams {}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentToolOperation {
+    Check,
+    Repair,
+    Disable,
+    Enable,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentToolsUpdateParams {
+    pub runtime: ash_protocol::ToolRuntime,
+    pub operation: AgentToolOperation,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentToolState {
+    Bundled,
+    Missing,
+    Ready,
+    Disabled,
+    Damaged,
+    Unsupported,
+    UpdateAvailable,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolInfo {
+    pub runtime: ash_protocol::ToolRuntime,
+    pub state: AgentToolState,
+    pub version: String,
+    pub installed_version: Option<String>,
+    #[ts(type = "number")]
+    pub download_bytes: u64,
+    #[ts(type = "number")]
+    pub installed_bytes: u64,
+    pub sources: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolsResult {
+    pub tools: Vec<AgentToolInfo>,
+}
+
 /// Durable directory grants managed by profile configuration.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -495,7 +548,18 @@ pub struct HookMatcherDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum HookActionDto {
-    Process { program: String, args: Vec<String> },
+    Recipe {
+        recipe: ash_protocol::HookRecipe,
+        message: String,
+    },
+    Runtime {
+        runtime: ash_protocol::ToolRuntime,
+        args: Vec<String>,
+    },
+    Process {
+        program: String,
+        args: Vec<String>,
+    },
 }
 
 /// Declarative Hook configuration exposed through the App Server contract.

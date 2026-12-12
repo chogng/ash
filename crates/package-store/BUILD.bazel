@@ -4,6 +4,9 @@ ash_rust_crate(
     name = "package-store",
     crate_name = "ash_package_store",
     crate_features = ["installation"],
+    data = [
+        "src/tool-releases.json",
+    ],
 )
 
 ash_rust_binary(

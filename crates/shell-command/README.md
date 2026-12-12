@@ -9,6 +9,10 @@ materialization。安装布局与候选位置由 [`ash-install-context`](../inst
 提供；本 crate 不读取安装方式，不隐式启动 shell，不决定 Core approval，也不持有 Thread/Turn
 状态。
 
+在 Ash 的单次命令中，[执行主机](../app-server/src/local_tools.rs)对 `ash:python`、`ash:node` 和
+`ash:office` 选择[受管解释器](../../docs/design/agent-tool-runtimes.md)。审核前绑定绝对路径和实际参数，
+保留已授权的目录。调用结束释放版本租约。普通程序名、交互会话和终端不使用此解析规则。命令执行不触发下载。
+
 ## 文件与职责
 
 | 文件                         | 职责                                                                                        |

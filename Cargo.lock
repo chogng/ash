@@ -881,6 +881,7 @@ version = "0.1.0"
 dependencies = [
  "ash-file-system",
  "ash-file-watcher",
+ "ash-hook-actions",
  "ash-utils-process",
  "mxc-sdk",
 ]
@@ -2229,6 +2230,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash-hook-actions"
+version = "0.1.0"
+dependencies = [
+ "ash-protocol",
+ "cap-fs-ext",
+ "cap-std",
+ "chrono",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ash-hooks"
 version = "0.1.0"
 dependencies = [
@@ -2238,7 +2251,9 @@ dependencies = [
  "ash-core-api",
  "ash-exec-server",
  "ash-file-access",
+ "ash-hook-actions",
  "ash-install-context",
+ "ash-package-store",
  "ash-protocol",
  "ash-sandboxing",
  "ash-tool-executor",

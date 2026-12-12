@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 #[derive(Default)]
 pub(crate) struct SessionEnvironments {
+    pub(crate) tools_home: OnceLock<std::path::PathBuf>,
     store: OnceLock<Arc<dyn SecretStore>>,
     writes: Mutex<()>,
 }

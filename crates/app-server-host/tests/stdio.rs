@@ -6,6 +6,33 @@ use ash_app_server_protocol::protocol::common::ClientInfo;
 use tempfile::tempdir;
 
 #[test]
+fn agent_tools_hook_role_records_an_event_without_system_node_or_a_running_server() {
+    use std::io::Write;
+    use std::process::Command;
+    use std::process::Stdio;
+
+    let dir = tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ash-app-server"))
+        .args(["--ash-hook-recipe", r#""logFailure""#, ""])
+        .env("PATH", dir.path())
+        .env("ASH_HOME", dir.path().join("profile"))
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(br#"{"protocolVersion":1,"event":{"name":"postToolUseFailure","toolName":"read_file","toolCallId":"call_1"}}"#).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty());
+    let line = std::fs::read(dir.path().join(".ash/hook-logs/failures.jsonl")).unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(record["event"]["toolCallId"], "call_1");
+    assert!(!dir.path().join("profile").exists());
+}
+
+#[test]
 fn git_foundation_serves_tui_reads_and_mutations_without_editor_extensions() {
     use ash_app_server_protocol::protocol::git::GitBranchCreateParams;
     use ash_app_server_protocol::protocol::git::GitBranchSwitchParams;

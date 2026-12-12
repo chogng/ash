@@ -637,7 +637,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		const byEvent = new Map<HookEvent, HookEntry[]>(HookEvents.map(event => [event, []]));
 		for (const source of sources) for (const hook of source.hooks) {
 			const template = this.templates.find(item => hook.id === `${source.namespace}:hook:${item.id}` && item.event === hook.event
-				&& item.program === hook.program && item.args.length === hook.args.length && item.args.every((arg, i) => arg === hook.args[i])
+				&& item.recipe === hook.recipe
 				&& (item.toolNames?.length ?? 0) === hook.toolNames.length && hook.toolNames.every(name => item.toolNames?.includes(name)));
 			const entry = { source, hook, template };
 			this.entries.set(this.hookNodeId(hook.id), entry);
@@ -718,7 +718,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		const title = this.label('recommended', 'Recommended Hooks');
 		const heading = this.recommendedHeading;
 		heading.children[0].textContent = title;
-		heading.children[1].textContent = this.label('templateHint', 'Require Node.js · Added disabled');
+		heading.children[1].textContent = this.label('templateHint', 'Added disabled · Project scripts use the project package manager');
 		this.showMore.element.hidden = searching || children.length <= initialRecommendations;
 		this.showMore.label = this.showAllRecommendations ? this.label('fewer', 'Show fewer') : this.label('more', 'Show all {0}', [children.length]);
 		this.showMore.icon = this.showAllRecommendations ? Lxicon.chevronUp : Lxicon.chevronDown;
@@ -752,7 +752,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 			form = {
 				itemId, groupId: null, categoryId: 'hooks', presentation: 'catalog-template', hideInnerTitle: true,
 				title: template.title, description: template.description,
-				keywords: [template.id, eventName(template.event), this.eventDescription(template.event), template.program, ...template.toolNames ?? []],
+				keywords: [template.id, eventName(template.event), this.eventDescription(template.event), template.recipe, ...template.toolNames ?? []],
 				get help() { return hooksSettingsHelp(); },
 				get fields(): readonly ManagementFormField[] {
 					const sources = settings.writableSources.filter(source => !settings.hasTemplate(source, template));
@@ -1121,6 +1121,13 @@ class NewHookForm extends Disposable implements ManagementFormModel {
 	readonly description: string;
 	private readonly events: readonly { value: HookEvent; label: string; }[];
 	private event: HookEvent;
+	private managed = false;
+
+	private get runtime(): 'node' | 'python' | undefined {
+		const program = this.draft.program.trim();
+		return program === 'node' ? 'node' : program === 'python' || program === 'python3' ? 'python' : undefined;
+	}
+
 	private readonly draft = { id: '', program: '', args: '' };
 	private error = '';
 	isSaving = false;
@@ -1145,7 +1152,7 @@ class NewHookForm extends Disposable implements ManagementFormModel {
 	get fields(): readonly ManagementFormField[] {
 		const text = (id: keyof typeof this.draft, label: string, placeholder: string): ManagementFormField => ({
 			id, kind: 'text', label, placeholder, value: this.draft[id], enabled: !this.isSaving,
-			setValue: value => { this.draft[id] = value; this.edited(); },
+			setValue: value => { this.draft[id] = value; if (id === 'program') this.managed = false; this.edited(); },
 		});
 		return [
 			{
@@ -1157,6 +1164,12 @@ class NewHookForm extends Disposable implements ManagementFormModel {
 			},
 			text('id', localize({ bundle: 'ash.settings', key: 'hooks.localId' }, 'Hook ID'), 'check-format'),
 			text('program', localize({ bundle: 'ash.settings', key: 'hooks.program' }, 'Program'), 'npm'),
+			{
+				id: 'managed', kind: 'boolean', hidden: !this.runtime, enabled: !this.isSaving, value: this.managed,
+				label: localize({ bundle: 'ash.settings', key: 'hooks.managed' }, 'Use the interpreter installed by Ash'),
+				description: localize({ bundle: 'ash.settings', key: 'hooks.managedHint' }, 'Install the interpreter under Environment → Agent tools on the execution host. Hooks never download it.'),
+				setValue: value => { this.managed = value; this.edited(); },
+			},
 			text('args', localize({ bundle: 'ash.settings', key: 'hooks.jsonArguments' }, 'Arguments (JSON array)'), '["run", "lint"]'),
 			{ id: 'status', kind: 'status', text: this.error, error: !!this.error },
 		];
@@ -1176,7 +1189,8 @@ class NewHookForm extends Disposable implements ManagementFormModel {
 			if (!Array.isArray(args) || args.some(value => typeof value !== 'string' || !value.trim() || /[\r\n\0]/u.test(value))) {
 				throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.invalidArguments' }, 'Enter a JSON array of nonempty strings or leave the field blank.'));
 			}
-			this.review({ id, event: this.event, program, args });
+			if (this.managed && args.length === 0) throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.managedArgs' }, 'Enter a script or arguments for the interpreter.'));
+			this.review({ id, event: this.event, program, args, ...(this.managed ? { runtime: this.runtime } : {}) });
 			this.hasChanges = false;
 			return true;
 		} catch (error) {
@@ -1190,7 +1204,7 @@ class NewHookForm extends Disposable implements ManagementFormModel {
 }
 
 function hooksSettingsHelp(): string {
-	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs at the top of the editor. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Tab moves from the scope tabs to Refresh, search, Add Hook and event rows. Configured groups are expanded by default. Press Enter or Space on an event to collapse or expand it. Pause group and Resume group preserve individual settings. Press Space on a Hook switch to change its setting. Use the arrow beside a Hook to edit its configuration or view read-only built-in configuration. Add Hook opens a form for reviewing a disabled draft in hooks.toml before saving. Recommended Hooks require Node.js. Add saves a disabled copy in the current scope. Show all reveals more templates. Expand All trigger events to add a custom Hook. Search also finds hidden events and templates. Hooks require execution permission.');
+	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs at the top of the editor. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Tab moves from the scope tabs to Refresh, search, Add Hook and event rows. Configured groups are expanded by default. Press Enter or Space on an event to collapse or expand it. Pause group and Resume group preserve individual settings. Press Space on a Hook switch to change its setting. Use the arrow beside a Hook to edit its configuration or view read-only built-in configuration. Add Hook opens a form for reviewing a disabled draft in hooks.toml before saving. Add saves a disabled copy in the current scope. Script Hooks use the project package manager. Show all reveals more templates. Expand All trigger events to add a custom Hook. Search also finds hidden events and templates. Hooks require execution permission.');
 }
 
 function hookFields(source: HookSource, hook: HookDeclaration, label: HookLabel): readonly (readonly [string, string])[] {

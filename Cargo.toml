@@ -166,6 +166,7 @@ members = [
     "crates/git",
     "crates/history",
     "crates/message-history",
+    "crates/hook-actions",
     "crates/hooks",
     "crates/http-client",
     "crates/http-test-support",
@@ -597,6 +598,7 @@ ash-git = { path = "crates/git" }
 ash-history = { path = "crates/history" }
 ash-home = { path = "crates/ash-home" }
 message-history = { package = "ash-message-history", path = "crates/message-history" }
+ash-hook-actions = { path = "crates/hook-actions" }
 ash-hooks = { path = "crates/hooks" }
 ash-http-client = { path = "crates/http-client" }
 ash-websocket-client = { path = "crates/websocket-client" }

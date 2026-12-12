@@ -44,6 +44,134 @@ fn shell_result(output: ToolExecutionOutput) -> serde_json::Value {
     value["result"].take()
 }
 
+#[test]
+#[ignore = "downloads the pinned releases through the host repair RPC"]
+fn agent_tools_execute_the_reviewed_interpreters_and_release_them_after_the_call() {
+    use ash_package_store::tools::Tool;
+    let dir = TestDir::new();
+    let home = tempfile::tempdir().unwrap();
+    let server = crate::tests::server().with_home(Arc::new(ash_home::AshHome::new(
+        ash_utils_absolute_path::AbsolutePathBuf::try_from(home.path()).unwrap(),
+    )));
+    let mut host = server.product_host_connection();
+    crate::tests::initialize(&server, &mut host);
+    let mut request_id = 10;
+    let python = r#"import docx, pptx, openpyxl, pandas
+d = docx.Document()
+d.add_paragraph('Ash 42 中文测试')
+d.save('report.docx')
+w = openpyxl.Workbook()
+w.active['A1'] = 'Ash 42 中文测试'
+w.active.column_dimensions['A'].width = 36
+w.save('report.xlsx')
+p = pptx.Presentation()
+p.slides.add_slide(p.slide_layouts[0]).shapes.title.text = 'Ash 42 中文测试'
+p.save('report.pptx')
+print(pandas.Series([20,22]).sum())"#;
+    for (name, args) in [
+        ("python", ["-c", python]),
+        (
+            "node",
+            [
+                "-e",
+                "console.log(JSON.parse('[20,22]').reduce((a,b)=>a+b))",
+            ],
+        ),
+    ] {
+        let Some(tool) = Tool::for_host(home.path(), name) else {
+            continue;
+        };
+        request_id += 1;
+        let response: serde_json::Value = serde_json::from_str(&server.handle_json(
+            &mut host,
+            &json!({"jsonrpc":"2.0", "id":request_id, "method":"agentTools/update", "params":{"runtime":name, "operation":"repair"}}).to_string(),
+        )).unwrap();
+        assert!(
+            response["result"]["tools"]
+                .as_array()
+                .is_some_and(|tools| tools
+                    .iter()
+                    .any(|t| t["runtime"] == name && t["state"] == "ready")),
+            "{response}"
+        );
+        let shell = LocalShellSessions::new(
+            dir.authorization(),
+            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+            PassThroughBackend,
+        )
+        .unwrap();
+        shell
+            .session_environments
+            .tools_home
+            .set(home.path().to_owned())
+            .unwrap();
+        let service = shell_runtime(&dir, shell);
+        let call = tool_call(
+            json!({"program": format!("ash:{name}"), "arguments": args, "working_directory":"."}),
+        );
+        let output = service
+            .execute_test_call(&call, &ToolAuthorization::Sandboxed(shell_sandbox()))
+            .unwrap();
+        assert_eq!(
+            shell_result(output)["stdout"].as_str().unwrap().trim(),
+            "42"
+        );
+        if name == "node" {
+            for extension in ["docx", "xlsx", "pptx"] {
+                let input = format!("report.{extension}");
+                let pdf = format!("{extension}.pdf");
+                let export = tool_call(
+                    json!({"program":"ash:office", "arguments":[input, pdf], "working_directory":"."}),
+                );
+                let output = service
+                    .execute_test_call(&export, &ToolAuthorization::Sandboxed(shell_sandbox()))
+                    .unwrap();
+                shell_result(output);
+                assert!(
+                    fs::read(dir.path().join(pdf))
+                        .unwrap()
+                        .starts_with(b"%PDF-")
+                );
+            }
+            let verify = tool_call(
+                json!({"program":"ash:python", "arguments":["-c", "from pypdf import PdfReader\nfor ext in ('docx','xlsx','pptx'):\n text = PdfReader(ext+'.pdf').pages[0].extract_text()\n assert '42' in text and '中文测试' in text, text"], "working_directory":"."}),
+            );
+            shell_result(
+                service
+                    .execute_test_call(&verify, &ToolAuthorization::Sandboxed(shell_sandbox()))
+                    .unwrap(),
+            );
+        }
+        tool.set_enabled(false).unwrap();
+        assert!(service.prepare(&call).is_err());
+        service.finish_call(&ash_action_policy::ToolCallScope {
+            thread_id: ash_protocol::ThreadId::new("local-thread").unwrap(),
+            turn_id: ash_protocol::TurnId::new("local-turn").unwrap(),
+            call_id: call.id.clone(),
+        });
+        tool.set_enabled(true).unwrap();
+    }
+}
+
+#[test]
+fn agent_tools_do_not_replace_project_programs_or_download_missing_runtimes() {
+    let dir = tempfile::tempdir().unwrap();
+    let environments = crate::session_environment::SessionEnvironments::default();
+    environments.tools_home.set(dir.path().to_owned()).unwrap();
+    for name in ["node", "python", "python3", "./venv/bin/python", "npm"] {
+        let request = ShellCommandRequest::new(name, ["--version"], ".").unwrap();
+        let (result, lease) = resolve_agent_command(&environments, request).unwrap();
+        assert_eq!(result.program(), name);
+        assert_eq!(result.arguments(), ["--version"]);
+        assert!(lease.is_none());
+    }
+    for name in ["ash:node", "ash:python", "ash:office"] {
+        let request = ShellCommandRequest::new(name, ["--version"], ".").unwrap();
+        assert!(resolve_agent_command(&environments, request).is_err());
+    }
+    assert!(!dir.path().join("capabilities").exists());
+}
+
 struct PassThroughBackend;
 
 struct DeniedPathBackend {
@@ -350,6 +478,7 @@ fn shell_executor_runs_in_a_session_dir() {
         )
         .unwrap();
     let reviewer = LocalExecutorReviewer {
+        session_environments: Arc::default(),
         shell_policy: shell_sandbox(),
         profile_policy: None,
         threads: None,
@@ -570,6 +699,7 @@ fn local_policy_runs_agent_coordination_without_an_external_approval() {
 fn apply_patch_reviewer_materializes_paths_before_policy() {
     let dir = TestDir::new();
     let reviewer = LocalExecutorReviewer {
+        session_environments: Arc::default(),
         shell_policy: shell_sandbox(),
         profile_policy: None,
         threads: None,
@@ -626,6 +756,7 @@ fn apply_patch_reviewer_selects_the_session_dir() {
         )
         .unwrap();
     let reviewer = LocalExecutorReviewer {
+        session_environments: Arc::default(),
         shell_policy: shell_sandbox(),
         profile_policy: None,
         threads: None,

@@ -182,6 +182,26 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
         scope: Option<&SandboxScope>,
         network_policy: Option<&network_proxy::NetworkPolicyHandle>,
     ) -> Result<CommandExecutionOutcome, ExecutionError> {
+        self.execute_scoped_with_timeout(
+            request,
+            authority,
+            cancellation,
+            scope,
+            network_policy,
+            None,
+        )
+    }
+
+    /// Override only the wall-clock limit for a host-selected one-shot command.
+    pub fn execute_scoped_with_timeout(
+        &self,
+        request: CommandRequest,
+        authority: CommandExecutionAuthority,
+        cancellation: &CancellationToken,
+        scope: Option<&SandboxScope>,
+        network_policy: Option<&network_proxy::NetworkPolicyHandle>,
+        timeout: Option<Duration>,
+    ) -> Result<CommandExecutionOutcome, ExecutionError> {
         if matches!(request.input, CommandInput::Open) {
             return Err(ExecutionError::Spawn(
                 "open command input requires the session API".into(),
@@ -246,7 +266,7 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                     cancellation.reason().to_string(),
                 ));
             }
-            if started.elapsed() >= self.limits.timeout {
+            if started.elapsed() >= timeout.unwrap_or(self.limits.timeout) {
                 terminate(&mut child, stdin_writer, stdout_reader, stderr_reader)?;
                 return Err(ExecutionError::TimedOut);
             }

@@ -735,6 +735,18 @@ use crate::protocol::common::ToolName;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::common::TurnId;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::config::AgentToolInfo;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::AgentToolOperation;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::AgentToolState;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::AgentToolsListParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::AgentToolsResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::AgentToolsUpdateParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::config::ApprovalReviewModelSelectionDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::CodebaseAutomaticContextDto;
@@ -5165,6 +5177,16 @@ client_methods! {
         response: ConfigCommandResult,
         serialization: GlobalExclusive,
     },
+    AgentToolsList => "agentTools/list" {
+        params: AgentToolsListParams,
+        response: AgentToolsResult,
+        serialization: GlobalSharedRead,
+    },
+    AgentToolsUpdate => "agentTools/update" {
+        params: AgentToolsUpdateParams,
+        response: AgentToolsResult,
+        serialization: ResourceExclusive("runtime"),
+    },
     HookList => "hook/list" {
         params: HookListParams,
         response: HookListResult,
@@ -7451,6 +7473,14 @@ typescript_bindings! {
     HookEventDto,
     HookEnablementDto,
     HookMatcherDto,
+    AgentToolsListParams,
+    AgentToolsUpdateParams,
+    AgentToolState,
+    AgentToolOperation,
+    AgentToolInfo,
+    AgentToolsResult,
+    ash_protocol::HookRecipe,
+    ash_protocol::ToolRuntime,
     HookActionDto,
     HookConfigDto,
     ash_protocol::BuiltinHook,

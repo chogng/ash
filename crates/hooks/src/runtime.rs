@@ -8,6 +8,7 @@ use crate::protocol::encode_input;
 use crate::records::HookRunLog;
 use crate::records::HookRunRecord;
 use ash_async_utils::CancellationToken;
+use ash_config::HookAction;
 use ash_config::HookConfig;
 use ash_config::HookEnablement;
 use ash_config::HooksConfig;
@@ -61,6 +62,7 @@ pub struct DeclarativeHookRuntime {
     config: RwLock<HooksConfig>,
     policy: Arc<dyn ActionPolicyService>,
     process: RwLock<Option<Arc<dyn HookProcessExecutor>>>,
+    tools_home: Option<std::path::PathBuf>,
     workspace_grant: Option<Arc<WorkspaceGrantResolver>>,
     thread_dir_bindings: RwLock<BTreeMap<ThreadId, ThreadDirHookBinding>>,
     session_bindings: RwLock<BTreeMap<SessionId, SessionHookBindings>>,
@@ -94,6 +96,7 @@ impl DeclarativeHookRuntime {
             config: RwLock::new(config),
             policy,
             process: RwLock::new(None),
+            tools_home: None,
             workspace_grant: None,
             thread_dir_bindings: RwLock::new(BTreeMap::new()),
             session_bindings: RwLock::new(BTreeMap::new()),
@@ -101,6 +104,57 @@ impl DeclarativeHookRuntime {
             run_observer: RwLock::new(None),
             runs: HookRunLog::new(),
         }
+    }
+
+    /// Only explicitly selected runtime actions use this profile. Executing a Hook never installs tools.
+    pub fn with_tools_home(mut self, home: Option<std::path::PathBuf>) -> Self {
+        self.tools_home = home;
+        self
+    }
+
+    fn resolve_action<'a>(
+        &self,
+        hook: &'a HookConfig,
+    ) -> Result<
+        (
+            std::borrow::Cow<'a, HookConfig>,
+            Option<ash_package_store::PackageLease>,
+        ),
+        CoreError,
+    > {
+        let (path, args, lease) = match &hook.action {
+            HookAction::Process { .. } => return Ok((std::borrow::Cow::Borrowed(hook), None)),
+            HookAction::Recipe { recipe, message } => {
+                let path =
+                    std::env::current_exe().map_err(|e| CoreError::Execution(e.to_string()))?;
+                let recipe = serde_json::to_string(recipe)
+                    .map_err(|e| CoreError::InvalidInput(e.to_string()))?;
+                (
+                    path,
+                    vec![
+                        ash_hook_actions::ARGUMENT.to_owned(),
+                        recipe,
+                        message.clone(),
+                    ],
+                    None,
+                )
+            }
+            HookAction::Runtime { runtime, args } => {
+                let home = self.tools_home.as_ref().ok_or_else(|| {
+                    CoreError::Execution("Agent tools require an Ash profile".into())
+                })?;
+                let tool = ash_package_store::tools::resolve(home, runtime.name())
+                    .map_err(|e| CoreError::Execution(format!("{}: {e}", runtime.name())))?;
+                (tool.path, runtime.launch_arguments(args), Some(tool.lease))
+            }
+        };
+        let program = path
+            .into_os_string()
+            .into_string()
+            .map_err(|_| CoreError::Execution("Hook executable path is not UTF-8".into()))?;
+        let mut resolved = hook.clone();
+        resolved.action = HookAction::Process { program, args };
+        Ok((std::borrow::Cow::Owned(resolved), lease))
     }
 
     /// Resolves the host workspace only when a built-in has no attached or managed directory.
@@ -296,6 +350,7 @@ impl DeclarativeHookRuntime {
         process: Arc<dyn HookProcessExecutor>,
     ) -> Self {
         Self {
+            tools_home: None,
             config: RwLock::new(config),
             policy,
             process: RwLock::new(Some(process)),
@@ -459,10 +514,9 @@ impl DeclarativeHookRuntime {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            let ash_config::HookAction::Process { program, args } = &hook.action;
             let mut evidence = core_api::HookRunEvidence {
-                program: program.clone(),
-                arguments: args.clone(),
+                program: String::new(),
+                arguments: Vec::new(),
                 directory: process.dir().canonical_path().to_path_buf(),
                 input: String::new(),
                 stdout: String::new(),
@@ -475,6 +529,14 @@ impl DeclarativeHookRuntime {
                 if let Some(observer) = &run_observer {
                     observer.updated(&scope, &started.record, None)?;
                 }
+                let environment = crate::process::recipe_environment(hook);
+                let (resolved, _lease) = self.resolve_action(hook)?;
+                let hook = resolved.as_ref();
+                let HookAction::Process { program, args } = &hook.action else {
+                    return Err(CoreError::InvalidInput("unresolved Hook action".into()));
+                };
+                evidence.program.clone_from(program);
+                evidence.arguments.clone_from(args);
                 let authority = execution_authority(
                     hook,
                     process.dir(),
@@ -512,7 +574,14 @@ impl DeclarativeHookRuntime {
                 if let Some(event) = &event {
                     observer.will_execute(event)?;
                 }
-                let result = process.execute(hook, input, authority, cancellation, &mut evidence);
+                let result = process.execute(
+                    hook,
+                    input,
+                    environment,
+                    authority,
+                    cancellation,
+                    &mut evidence,
+                );
                 if let Some(event) = &event {
                     observer.did_finish(event);
                 }

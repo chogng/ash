@@ -98,6 +98,15 @@ pub struct HookMatcher {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", tag = "type", deny_unknown_fields)]
 pub enum HookAction {
+    Recipe {
+        recipe: ash_protocol::HookRecipe,
+        #[serde(default)]
+        message: String,
+    },
+    Runtime {
+        runtime: ash_protocol::ToolRuntime,
+        args: Vec<String>,
+    },
     Process {
         program: String,
         #[serde(default)]
@@ -124,7 +133,8 @@ pub struct HookConfig {
 impl HookConfig {
     fn validate(&self) -> Result<(), ConfigError> {
         if let Some(compatibility) = self.claude_pre_tool_use {
-            if self.event != HookEvent::PreToolUse
+            if !matches!(self.action, HookAction::Process { .. })
+                || self.event != HookEvent::PreToolUse
                 || !(1..=600).contains(&compatibility.timeout_seconds)
             {
                 return Err(ConfigError(
@@ -142,8 +152,32 @@ impl HookConfig {
             validate_text(tool_name, "Hook tool name")?;
         }
         match &self.action {
-            HookAction::Process { program, args } => {
-                validate_text(program, "Hook process program")?;
+            HookAction::Recipe { recipe, message } => {
+                if self.event != recipe.event() {
+                    return Err(ConfigError("Hook recipe does not match its event".into()));
+                }
+                if matches!(
+                    recipe,
+                    ash_protocol::HookRecipe::Lint | ash_protocol::HookRecipe::Notify
+                ) {
+                    validate_text(message, "Hook message")?;
+                } else if !message.is_empty() {
+                    return Err(ConfigError(
+                        "This Hook recipe does not accept a message".into(),
+                    ));
+                }
+                if message.len() > 1024 {
+                    return Err(ConfigError("Hook message exceeds 1024 bytes".into()));
+                }
+            }
+            HookAction::Process { args, .. } | HookAction::Runtime { args, .. } => {
+                if let HookAction::Process { program, .. } = &self.action {
+                    validate_text(program, "Hook process program")?;
+                } else if args.is_empty() {
+                    return Err(ConfigError(
+                        "Managed Hook runtime requires arguments".into(),
+                    ));
+                }
                 for argument in args {
                     validate_text(argument, "Hook process argument")?;
                 }

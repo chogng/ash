@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from build.lib.agent_tools import stage_agent_tools
 from build.lib.package import (
     file_sha256,
     package_build_id,
@@ -205,6 +206,7 @@ def build_desktop_runtime(
             "kind": "hostProvidedNode",
             "electronVersion": electron_version,
         }
+        stage_agent_tools(output, spec.target)
         identity = {
             key: value
             for key, value in metadata.items()

@@ -11,6 +11,8 @@ name = "ash_hooks"
 path = "src/lib.rs"
 
 [dependencies]
+ash-package-store = { workspace = true, features = ["installation"] }
+ash-hook-actions.workspace = true
 core-api = { workspace = true }
 ash-install-context = { workspace = true }
 exec-server = { workspace = true, features = ["local-sandbox"] }

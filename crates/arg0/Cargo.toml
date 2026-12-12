@@ -10,6 +10,7 @@ name = "arg0"
 doctest = false
 
 [dependencies]
+ash-hook-actions.workspace = true
 ash-utils-process = { workspace = true, features = ["process-tree"] }
 ash-file-system = { workspace = true }
 
