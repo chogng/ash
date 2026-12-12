@@ -62,13 +62,15 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		];
 	}
 
-	public async readDiscover({ query }: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
-		const [snapshot, academy, builtIn] = await Promise.all([
-			this.extensions.refreshBrowse(query, { packageType: 'plugin', limit: 200 }),
-			this.extensions.get(ACADEMY_PACKAGE_ID).catch(() => undefined),
+	public async readDiscover({ query, forceRefresh }: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
+		const options = { packageType: 'plugin', limit: 200 };
+		const [snapshot, builtIn] = await Promise.all([
+			forceRefresh ? this.extensions.refreshBrowse(query, options) : this.extensions.browse(query, options),
 			this.readBuiltInPlugins().catch(() => []),
 		]);
-		const packages = snapshot.packages.map(({ summary }) => summary).filter(summary => !isAcademyExtension(summary.id));
+		// Academy is an editor package. Resolve it against the same refreshed index.
+		const academy = snapshot.unavailableSources.includes('ash') ? undefined : await this.extensions.get(ACADEMY_PACKAGE_ID).catch(() => undefined);
+		const packages = snapshot.packages.filter(summary => !isAcademyExtension(summary.id));
 		const normalizedQuery = query.toLowerCase();
 		if (academy && [academy.package.id, academy.displayName, academy.description].some(value => value.toLowerCase().includes(normalizedQuery))) {
 			packages.push({

@@ -17,6 +17,7 @@ function fixture(read?: (query: string, options: ExtensionsSearchOptions) => Pro
 	const configurationChanged = lifetime.add(new Emitter<IConfigurationChangeEvent>());
 	let enabled = true;
 	const requests: unknown[] = [];
+	let details = 0;
 	const summary = { id: 'review@ash', displayName: 'Review', description: 'Review changes', version: '1.0.0', packageType: 'plugin' };
 	const configuration = {
 		getValue: () => enabled,
@@ -26,7 +27,7 @@ function fixture(read?: (query: string, options: ExtensionsSearchOptions) => Pro
 	services.registerInstance(IExtensionManagementService, {
 		onDidChangeInstalled: Event.None,
 		sources: async () => ({ revision: 1, sources: [{ id: 'ash', kind: 'ash', enabled: true }, { id: 'offline', kind: 'ash', enabled: true }] }),
-		get: async () => ({ capabilities: [{ kind: 'skill' }, { kind: 'mcp' }] }),
+		get: async () => { details++; return { capabilities: [{ kind: 'skill' }, { kind: 'mcp' }] }; },
 		searchPage: async (query: string, options: ExtensionsSearchOptions & { sourceId: string; }) => {
 			requests.push([query, options]);
 			if (options.sourceId === 'offline') { throw new Error('Source is unavailable'); }
@@ -35,7 +36,7 @@ function fixture(read?: (query: string, options: ExtensionsSearchOptions) => Pro
 	} as unknown as IExtensionManagementService);
 	const service = lifetime.add(services.createInstance(CustomizationMarketplaceWorkbenchService));
 	return {
-		service, requests, summary,
+		service, requests, summary, get details() { return details; },
 		setEnabled(value: boolean) {
 			enabled = value;
 			configurationChanged.fire({
@@ -58,9 +59,10 @@ suite('Customization marketplace backend catalog', () => {
 		using owner = fixture();
 		const page = await owner.service.query({ query: ' review ', mediaType: CustomizationMarketplaceMediaType.Skill, pageSize: 200 }, CancellationToken.None);
 		assert.deepEqual(owner.requests, ['ash', 'offline'].map(sourceId => ['review', { sourceId, capabilityKind: 'skill', pageSize: 100, cursor: undefined }]));
+		assert.equal(owner.details, 0);
 		assert.deepEqual(page.items, [{
 			sourceId: 'ash', identifier: owner.summary.id, displayName: 'Review', description: 'Review changes', version: '1.0.0',
-			mediaType: CustomizationMarketplaceMediaType.Skill, capabilities: ['skill', 'mcp'],
+			mediaType: CustomizationMarketplaceMediaType.Skill,
 			installation: { kind: 'providerCatalog', resourceKind: 'skill', selectionId: owner.summary.id },
 		}]);
 		assert.deepEqual(page.sourceErrors?.map(error => error.sourceId), ['offline']);
@@ -68,11 +70,13 @@ suite('Customization marketplace backend catalog', () => {
 
 	test('MCP queries use the backend MCP filter; an untyped query combines package identities once', async () => {
 		using owner = fixture();
-		const mcp = await owner.service.query({ mediaType: CustomizationMarketplaceMediaType.McpServer }, CancellationToken.None);
+		const mcp = await owner.service.query({ mediaType: CustomizationMarketplaceMediaType.McpServer, forceRefresh: true }, CancellationToken.None);
+		assert.equal(owner.details, 0);
 		assert.equal(mcp.items[0].installation.resourceKind, 'mcp');
-		assert.deepEqual(owner.requests, ['ash', 'offline'].map(sourceId => ['', { sourceId, capabilityKind: 'mcp', pageSize: 30, cursor: undefined }]));
+		assert.deepEqual(owner.requests, ['ash', 'offline'].map(sourceId => ['', { sourceId, capabilityKind: 'mcp', pageSize: 30, cursor: undefined, forceRefresh: true }]));
 		const combined = await owner.service.query({}, CancellationToken.None);
 		assert.equal(combined.items.length, 1);
+		assert.equal(owner.details, 1);
 		assert.equal(combined.sourceErrors?.length, 1);
 	});
 

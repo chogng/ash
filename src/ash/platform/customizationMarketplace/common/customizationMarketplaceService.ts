@@ -30,7 +30,6 @@ export interface ICustomizationMarketplaceResource {
 	readonly displayName: string;
 	readonly description: string;
 	readonly mediaType: CustomizationMarketplaceMediaType;
-	readonly capabilities: readonly string[];
 	readonly version: string;
 	readonly installation: CustomizationMarketplaceInstallation;
 }
@@ -41,6 +40,7 @@ export function getCustomizationMarketplaceResourceKey(resource: Pick<ICustomiza
 }
 
 export interface ICustomizationMarketplaceQuery {
+	readonly forceRefresh?: boolean;
 	readonly query?: string;
 	readonly mediaType?: CustomizationMarketplaceMediaType;
 	readonly sourceIds?: readonly string[];
@@ -165,7 +165,10 @@ export class CustomizationMarketplaceService extends Disposable {
 			await raceCancellationError(Promise.all(page.feeds.map(async feed => {
 				if (feed.buffer.length || feed.exhausted) { return; }
 				try {
-					const next = await feed.provider.query({ query, mediaType: options.mediaType, pageSize, cursor: feed.cursor }, cancellation.token);
+					const next = await feed.provider.query({
+						query, mediaType: options.mediaType, pageSize, cursor: feed.cursor,
+						...(options.forceRefresh && !feed.cursor && { forceRefresh: true }),
+					}, cancellation.token);
 					if (next.items.length > pageSize || (next.nextCursor !== undefined && (feed.cursors.has(next.nextCursor) || !next.nextCursor)) ||
 						(next.total !== undefined && (!Number.isSafeInteger(next.total) || next.total < next.items.length))) {
 						throw new Error(localize({ bundle: 'ash.extensions', key: 'marketplaceInvalidSourcePage' }, 'Source {0} returned an invalid page.', feed.provider.sourceId));

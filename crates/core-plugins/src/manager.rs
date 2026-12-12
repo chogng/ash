@@ -527,6 +527,7 @@ impl ExtensionPackageManager {
                 break;
             }
             let candidate = match self.get(GetPackageRequest {
+                force_refresh: false,
                 package_id: installation.package.id.clone(),
                 version: None,
             }) {

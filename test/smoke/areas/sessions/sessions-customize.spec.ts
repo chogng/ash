@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { SignedExtensionRegistry } from '../../../automation/extensionRegistry.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { expect, test } from '../../../automation/test.js';
@@ -126,6 +128,68 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	await expect(customizeNavigation.getByRole('treeitem', { name: 'Connections', exact: true })).toBeVisible();
 	await expect(page.locator('.ash-extensions-view-container')).toHaveCount(0);
 	expect(failures).toEqual([]);
+});
+
+test.describe('Signed discovery catalog', () => {
+	test.use({
+		backendFixture: async ({ testWorkspace }, use) => {
+			const registry = await SignedExtensionRegistry.createLanguagePack(resolve(testWorkspace.directory, 'discovery-registry'));
+			try { await use(registry); } finally { await registry.close(); }
+		},
+	});
+
+	test('Discover reuses the verified registry after restart until explicitly refreshed', { tag: ['@electron-app-server'] }, async ({ target, workbench, backendFixture, reloadWorkbench }) => {
+		const registry = backendFixture as SignedExtensionRegistry;
+		const open = async () => {
+			const page = await workbench.openAgentsWindow(target.kind);
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			await page.getByRole('navigation', { name: 'Customize', exact: true }).getByRole('treeitem', { name: 'Discover', exact: true }).click();
+			const root = page.locator('.ash-customize');
+			// This registry contains only a language pack. An empty category is a successful read.
+			for (const name of ['Skills', 'Connectors', 'Plugins']) {
+				await root.getByRole('tab', { name, exact: true }).click();
+				const panel = root.getByRole('tabpanel', { name, exact: true });
+				await expect(panel).toHaveAttribute('aria-busy', 'false');
+				await expect(panel.locator('.ash-customize-message')).toHaveText('No resources are available from these sources.');
+			}
+			return root;
+		};
+		await open();
+		expect(registry.requests.some(request => request.path === '/metadata/timestamp.json')).toBe(true);
+		const count = registry.requests.length;
+		registry.publishUpdate();
+		({ workbench } = await reloadWorkbench('quit'));
+		const root = await open();
+		expect(registry.requests).toHaveLength(count);
+		await root.getByRole('button', { name: 'Refresh', exact: true }).click();
+		await expect(root.getByRole('tabpanel', { name: 'Plugins' })).toHaveAttribute('aria-busy', 'false');
+		expect(registry.requests.slice(count).filter(request => request.path === '/metadata/timestamp.json')).toMatchObject([{ release: 2, status: 200 }]);
+		expect(registry.requests.some(request => request.path.endsWith('.zip'))).toBe(false);
+	});
+
+	test('reviewing an update bypasses the cached catalog without refreshing every visit', { tag: ['@electron-app-server'] }, async ({ workbench, application, backendFixture }) => {
+		const registry = backendFixture as SignedExtensionRegistry;
+		const [first, latest] = registry.releases;
+		await workbench.quickaccess.runCommand('ash.extensions.open');
+		const view = workbench.page.locator('.ash-extensions-view-container');
+		const search = view.getByRole('searchbox');
+		await search.fill('language-pack-zh-cn');
+		await search.press('Enter');
+		const row = view.locator(`[data-package-id="${registry.packageId}"]`);
+		await expect(row).toContainText(first.version);
+		await workbench.dialogs.confirm(application, 'Install', 'Install', () => row.getByRole('button', { name: 'Install', exact: true }).click());
+		await expect.poll(() => registry.installations()).toMatchObject([{ package: { version: first.version } }]);
+		registry.publishUpdate();
+		await workbench.quickaccess.runCommand('ash.extensions.installed');
+		const installation = (await registry.installations())[0];
+		await view.locator(`[data-installation-id="${installation.installationId}"]`).click();
+		const update = workbench.page.locator('.ash-extension-editor').getByRole('button', { name: 'Update', exact: true });
+		await expect(update).toBeEnabled();
+		expect(registry.requests.some(request => request.release === 2)).toBe(false);
+		const review = await workbench.dialogs.confirm(application, 'Update', 'Update', () => update.click());
+		expect(review.message).toContain(latest.version);
+		await expect.poll(() => registry.installations()).toMatchObject([{ package: { version: latest.version } }]);
+	});
 });
 
 test.describe('Built-in Agent plugins', () => {

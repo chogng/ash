@@ -442,6 +442,25 @@ fn extension_packages_installed_versions_have_distinct_actions_and_offline_unins
 }
 
 #[test]
+fn extension_packages_only_refreshes_for_update_review() {
+    let (mut client, requests) = client([json!(details()), json!(details())]);
+    for installation_id in [None, Some("v1".to_owned())] {
+        extension_packages::execute(
+            &mut client,
+            extension_packages::Command::Review {
+                package_id: "web@official".into(),
+                version: installation_id.is_none().then(|| "2.0.0".to_owned()),
+                installation_id,
+            },
+        )
+        .unwrap();
+    }
+    let requests = requests.lock().unwrap();
+    assert!(requests[0]["params"].get("forceRefresh").is_none());
+    assert_eq!(requests[1]["params"]["forceRefresh"], true);
+}
+
+#[test]
 fn extension_packages_update_tracks_the_new_installation_identity_and_pending_removal_is_read_only()
 {
     let (mut client, requests) = client([

@@ -314,14 +314,14 @@ class ExtensionsContent extends Disposable {
 				const options = { limit: 200, packageType: this.isPluginsPane ? 'plugin' : undefined, capabilityKind: this.options.capabilityKind, languageId: this.options.languageId };
 				const snapshot = await (force ? this.extensionManagement.refreshBrowse(query, options) : this.extensionManagement.browse(query, options));
 				// Search already shows bundled providers in the installed plugins pane.
-				const providers = snapshot.packages.some(entry => entry.summary.id === githubPluginIds.registry)
+				const providers = snapshot.packages.some(summary => summary.id === githubPluginIds.registry)
 					? await this.extensionManagement.listBuiltInProviders().catch(() => undefined) : undefined;
 				const hasGitHub = providers?.providers.some(provider => provider.id === githubPluginIds.builtIn);
-				items = snapshot.packages.filter(entry => !isAcademyExtension(entry.summary.id)
-					&& !(hasGitHub && entry.summary.id === githubPluginIds.registry)).map(entry => {
-						const installation = installed.find(value => value.package.id === entry.summary.id && value.package.version === entry.summary.version);
+				items = snapshot.packages.filter(summary => !isAcademyExtension(summary.id)
+					&& !(hasGitHub && summary.id === githubPluginIds.registry)).map(summary => {
+						const installation = installed.find(value => value.package.id === summary.id && value.package.version === summary.version);
 						const policy = policies.extensions.find(value => value.installationId === installation?.installationId);
-						return { summary: entry.summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };
+						return { summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };
 					});
 			}
 			if (this.isDisposed || generation !== this.generation) { return; }

@@ -55,7 +55,7 @@ fn app_server_exposes_only_the_manager_business_contract() {
         &mut connection,
         2,
         "extensions/search",
-        json!({"query": "github", "packageType": "plugin", "capabilityKind": "skill", "languageId": "typescriptreact", "limit": 20}),
+        json!({"query": "github", "packageType": "plugin", "capabilityKind": "skill", "languageId": "typescriptreact", "limit": 20, "forceRefresh": true}),
     );
     assert_eq!(found["result"]["packages"][0]["id"], "extensions/github");
     assert_eq!(found["result"]["packages"][0]["hasIcon"], true);
@@ -81,7 +81,7 @@ fn app_server_exposes_only_the_manager_business_contract() {
         "extensions/searchPage",
         json!({
             "sourceId": "ash", "query": "github", "packageType": "plugin", "capabilityKind": "skill",
-            "languageId": "typescriptreact", "pageSize": 20, "cursor": null
+            "languageId": "typescriptreact", "pageSize": 20, "cursor": null, "forceRefresh": true
         }),
     );
     assert_eq!(paged["result"]["packages"][0]["id"], "extensions/github");
@@ -236,6 +236,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
     ) -> Result<ash_core_plugins::SearchPackagesResult, ash_core_plugins::ExtensionsClientError>
     {
         assert_eq!(request.query, "github");
+        assert!(request.force_refresh);
         assert_eq!(request.package_type.as_deref(), Some("plugin"));
         assert_eq!(
             request.capability_kind,
@@ -261,7 +262,8 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         &self,
         id: &str,
         version: &str,
-    ) -> Result<Option<ash_core_plugins::ResourceContent>, ash_core_plugins::ExtensionsClientError> {
+    ) -> Result<Option<ash_core_plugins::ResourceContent>, ash_core_plugins::ExtensionsClientError>
+    {
         assert_eq!((id, version), ("extensions/github", "1.1.0"));
         Ok(Some(ash_core_plugins::ResourceContent {
             media_type: "image/svg+xml".into(),

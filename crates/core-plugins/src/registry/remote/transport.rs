@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use ash_http_client::HttpClient;
 use ash_http_client::HttpClientConfig;
@@ -8,6 +10,7 @@ use ash_http_client::HttpRequest;
 use ash_http_client::ResponseBodyLimit;
 use ash_http_client::UreqHttpClient;
 use async_trait::async_trait;
+use bytes::Bytes;
 use tough::Transport;
 use tough::TransportError;
 use tough::TransportErrorKind;
@@ -21,6 +24,9 @@ use crate::registry::archive::MAX_ARCHIVE_BYTES;
 #[derive(Clone)]
 pub(super) struct HttpsTransport {
     http: Arc<UreqHttpClient>,
+    // tough fetches metadata again when persisting a loaded repository. Each
+    // loader gets its own transport, so even a manual refresh starts empty.
+    metadata: Arc<Mutex<HashMap<Url, Bytes>>>,
 }
 
 impl std::fmt::Debug for HttpsTransport {
@@ -45,6 +51,7 @@ impl HttpsTransport {
             })?;
         Ok(Self {
             http: Arc::new(http),
+            metadata: Default::default(),
         })
     }
 }
@@ -58,6 +65,11 @@ impl Transport for HttpsTransport {
                 url,
             ));
         }
+        if let Ok(metadata) = self.metadata.lock()
+            && let Some(bytes) = metadata.get(&url)
+        {
+            return Ok(byte_stream(bytes.clone()));
+        }
         let http = self.http.clone();
         let request_url = url.clone();
         let response = tokio::task::spawn_blocking(move || {
@@ -70,9 +82,18 @@ impl Transport for HttpsTransport {
         .map_err(|error| TransportError::new_with_cause(TransportErrorKind::Other, &url, error))?
         .map_err(|error| TransportError::new_with_cause(TransportErrorKind::Other, &url, error))?;
         match response.status() {
-            200 => Ok(Box::pin(futures::stream::once(std::future::ready(Ok(
-                bytes::Bytes::from_owner(response),
-            ))))),
+            200 => {
+                let bytes = Bytes::from_owner(response);
+                if url.path().ends_with(".json")
+                    && let Ok(mut metadata) = self.metadata.lock()
+                    && metadata.len() < 32
+                    && metadata.values().map(Bytes::len).sum::<usize>() + bytes.len()
+                        <= 8 * 1024 * 1024
+                {
+                    metadata.insert(url, bytes.clone());
+                }
+                Ok(byte_stream(bytes))
+            }
             403 | 404 | 410 => Err(TransportError::new(TransportErrorKind::FileNotFound, url)),
             _ => Err(TransportError::new(TransportErrorKind::Other, url)),
         }
@@ -113,6 +134,10 @@ impl Transport for IconTransport {
         })?;
         http.fetch(target).await
     }
+}
+
+fn byte_stream(bytes: Bytes) -> TransportStream {
+    Box::pin(futures::stream::once(std::future::ready(Ok(bytes))))
 }
 
 #[cfg(test)]

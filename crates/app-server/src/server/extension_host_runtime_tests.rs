@@ -1732,6 +1732,7 @@ fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
     );
     let details = manager
         .get(ash_core_plugins::GetPackageRequest {
+            force_refresh: false,
             package_id: package_id.clone(),
             version: Some("1.0.0".into()),
         })

@@ -14,10 +14,10 @@ export async function readMarketplace(
 	marketplace: ICustomizationMarketplaceService,
 	extensions: IExtensionManagementService,
 	mediaType: CustomizationMarketplaceMediaType,
-	{ query, sourceId, cursor, token }: CustomizeDiscoveryQuery,
+	{ query, sourceId, cursor, forceRefresh, token }: CustomizeDiscoveryQuery,
 ): Promise<CustomizeCatalog> {
 	const [page, installed] = await Promise.all([
-		marketplace.query({ query, mediaType, sourceIds: sourceId ? [sourceId] : undefined, pageSize: 30, cursor }, token),
+		marketplace.query({ query, mediaType, sourceIds: sourceId ? [sourceId] : undefined, pageSize: 30, cursor, forceRefresh }, token),
 		extensions.listInstalled(),
 	]);
 	return {

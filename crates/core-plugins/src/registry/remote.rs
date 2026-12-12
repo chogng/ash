@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
+use std::time::Instant;
 
 use crate::PackageRef;
 use ash_http_client::CertificateBundle;
@@ -191,7 +192,7 @@ impl RemoteExtensionsConfig {
             })
     }
 
-    /// Sets how long an in-process verified catalog snapshot may be reused before refreshing.
+    /// Sets how long a verified catalog snapshot may be reused before refreshing.
     ///
     /// TUF expiry and rollback checks remain mandatory and are not weakened by this interval.
     pub fn with_catalog_refresh_interval(
@@ -217,7 +218,7 @@ impl RemoteExtensionsConfig {
         &self.targets_base_url
     }
 
-    /// Returns the product-selected in-process catalog refresh interval.
+    /// Returns the product-selected catalog refresh interval.
     pub fn catalog_refresh_interval(&self) -> Duration {
         self.catalog_refresh_interval
     }
@@ -328,6 +329,12 @@ impl RemotePackageTarget {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CatalogRead {
+    PreferCache,
+    Refresh,
+}
+
 pub(crate) struct RemoteSource {
     config: RemoteExtensionsConfig,
 }
@@ -338,9 +345,28 @@ impl RemoteSource {
         Ok(Self { config })
     }
 
-    pub(crate) fn releases(&self) -> Result<Vec<Release>, ExtensionsClientError> {
+    pub(crate) fn releases(
+        &self,
+        mode: CatalogRead,
+    ) -> Result<(Vec<Release>, Instant), ExtensionsClientError> {
         let runtime = runtime()?;
-        runtime.block_on(self.releases_async())
+        if mode == CatalogRead::PreferCache
+            && let Some(ttl) = cache::remaining_freshness(&self.config)
+        {
+            let expires = Instant::now() + ttl;
+            // Corrupt, expired or otherwise unusable disk metadata is a cache miss.
+            if let Ok(releases) = runtime.block_on(async {
+                let repository = open_cached_repository(&self.config).await?;
+                collect_releases(&repository, &self.config.allowed_publishers).await
+            }) {
+                return Ok((releases, expires));
+            }
+        }
+        let releases = runtime.block_on(self.releases_async())?;
+        Ok((
+            releases,
+            Instant::now() + self.config.catalog_refresh_interval,
+        ))
     }
 
     pub(crate) fn materialize(

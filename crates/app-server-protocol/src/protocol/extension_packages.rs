@@ -100,6 +100,10 @@ pub struct ExtensionsSearchParams {
     /// Requires a signed language-server route, excluding static-only language resources.
     pub language_id: Option<String>,
     pub limit: Option<u32>,
+    /// Bypass catalog freshness for an explicit refresh of the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub force_refresh: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -137,6 +141,10 @@ pub struct ExtensionsSearchPageParams {
     pub language_id: Option<String>,
     pub page_size: u32,
     pub cursor: Option<String>,
+    /// Bypass catalog freshness for an explicit refresh of the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub force_refresh: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -160,6 +168,10 @@ pub struct ExtensionsGetParams {
     /// Exact `<name>@<extension_packages>` returned by search; unqualified names are rejected.
     pub package_id: String,
     pub version: Option<String>,
+    /// Recheck the registry before reviewing an update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub force_refresh: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

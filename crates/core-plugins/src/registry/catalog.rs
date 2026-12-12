@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
-use std::time::Duration;
 use std::time::Instant;
 
 use semver::Version;
@@ -20,16 +18,16 @@ use crate::PackageRef;
 use crate::PackageSource;
 use crate::PackageSummary;
 use crate::registry::catalog_provenance::CatalogUpstreamReference;
+use crate::registry::remote::CatalogRead;
 use crate::registry::remote::RemoteExtensionsConfig;
 use crate::registry::remote::RemotePackageTarget;
 use crate::registry::remote::RemoteSource;
 
 const MAX_PACKAGE_ID_BYTES: usize = 128;
 pub(crate) struct Catalog {
-    releases: Mutex<BTreeMap<String, BTreeMap<Version, Release>>>,
+    releases: BTreeMap<String, BTreeMap<Version, Release>>,
     remote: RemoteSource,
-    refresh_interval: Duration,
-    last_remote_refresh: Mutex<Option<Instant>>,
+    expires: Instant,
 }
 
 #[derive(Clone)]
@@ -204,16 +202,19 @@ impl ExtensionPackagePayload for ExtensionsDownloadedPackage {
 impl Catalog {
     pub(crate) fn load_remote(
         config: RemoteExtensionsConfig,
+        mode: CatalogRead,
     ) -> Result<Self, ExtensionsClientError> {
-        let refresh_interval = config.catalog_refresh_interval();
         let remote = RemoteSource::new(config)?;
-        let releases = index_releases(remote.releases()?)?;
+        let (releases, expires) = remote.releases(mode)?;
         Ok(Self {
-            releases: Mutex::new(releases),
+            releases: index_releases(releases)?,
             remote,
-            refresh_interval,
-            last_remote_refresh: Mutex::new(Some(Instant::now())),
+            expires,
         })
+    }
+
+    pub(crate) fn is_fresh(&self) -> bool {
+        Instant::now() < self.expires
     }
 
     pub(crate) fn resolve(
@@ -221,28 +222,7 @@ impl Catalog {
         package_id: &str,
         version: Option<&str>,
     ) -> Result<Release, ExtensionsClientError> {
-        self.refresh_remote_if_stale()?;
-        self.resolve_indexed(package_id, version)
-    }
-
-    pub(crate) fn resolve_fresh(
-        &self,
-        package_id: &str,
-        version: Option<&str>,
-    ) -> Result<Release, ExtensionsClientError> {
-        self.refresh_remote()?;
-        self.resolve_indexed(package_id, version)
-    }
-
-    fn resolve_indexed(
-        &self,
-        package_id: &str,
-        version: Option<&str>,
-    ) -> Result<Release, ExtensionsClientError> {
-        let releases = self
-            .releases
-            .lock()
-            .map_err(|_| ExtensionsClientError::unavailable())?;
+        let releases = &self.releases;
         let versions = releases
             .get(package_id)
             .ok_or_else(ExtensionsClientError::package_not_found)?;
@@ -266,14 +246,10 @@ impl Catalog {
         &self,
         request: &crate::SearchPackagesRequest,
         limit: usize,
-    ) -> Result<Vec<PackageSummary>, ExtensionsClientError> {
-        self.refresh_remote_if_stale()?;
+    ) -> Vec<PackageSummary> {
         let query = request.query.trim().to_ascii_lowercase();
-        let releases = self
-            .releases
-            .lock()
-            .map_err(|_| ExtensionsClientError::unavailable())?;
-        Ok(releases
+        let releases = &self.releases;
+        releases
             .values()
             .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
             .filter(|release| {
@@ -281,7 +257,7 @@ impl Catalog {
             })
             .take(limit)
             .map(Release::summary)
-            .collect())
+            .collect()
     }
 
     pub(crate) fn materialize(
@@ -297,13 +273,9 @@ impl Catalog {
     pub(crate) fn search_snapshot(
         &self,
         request: &crate::SearchPackagesRequest,
-    ) -> Result<(Vec<PackageSummary>, Vec<PackageRef>), ExtensionsClientError> {
-        self.refresh_remote_if_stale()?;
+    ) -> (Vec<PackageSummary>, Vec<PackageRef>) {
         let query = request.query.trim().to_ascii_lowercase();
-        let releases = self
-            .releases
-            .lock()
-            .map_err(|_| ExtensionsClientError::unavailable())?;
+        let releases = &self.releases;
         let packages = releases
             .values()
             .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
@@ -317,32 +289,7 @@ impl Catalog {
             .flat_map(|versions| versions.values())
             .map(|release| release.target.package().clone())
             .collect();
-        Ok((packages, identities))
-    }
-
-    fn refresh_remote(&self) -> Result<(), ExtensionsClientError> {
-        let releases = index_releases(self.remote.releases()?)?;
-        *self
-            .releases
-            .lock()
-            .map_err(|_| ExtensionsClientError::unavailable())? = releases;
-        *self
-            .last_remote_refresh
-            .lock()
-            .map_err(|_| ExtensionsClientError::unavailable())? = Some(Instant::now());
-        Ok(())
-    }
-
-    fn refresh_remote_if_stale(&self) -> Result<(), ExtensionsClientError> {
-        if self
-            .last_remote_refresh
-            .lock()
-            .map_err(|_| ExtensionsClientError::unavailable())?
-            .is_some_and(|refreshed| refreshed.elapsed() < self.refresh_interval)
-        {
-            return Ok(());
-        }
-        self.refresh_remote()
+        (packages, identities)
     }
 }
 

@@ -86,7 +86,7 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 		await service.uninstall(installation.installationId);
 		return null;
 	}
-	if (operation === 'update' && installation) { details = await service.get(installation.package.id); }
+	if (operation === 'update' && installation) { details = await service.get(installation.package.id, undefined, { forceRefresh: true }); }
 	if (!details) { return undefined; }
 	const label = operation === 'install' ? localize({ bundle: 'ash.extensions', key: 'install' }, 'Install') : localize({ bundle: 'ash.extensions', key: 'update' }, 'Update');
 	const review = await dialogs.confirm({

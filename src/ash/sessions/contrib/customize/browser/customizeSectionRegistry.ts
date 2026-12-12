@@ -12,6 +12,7 @@ export interface CustomizeCatalog {
 }
 
 export interface CustomizeDiscoveryQuery {
+	readonly forceRefresh?: boolean;
 	readonly query: string;
 	readonly sourceId?: string;
 	readonly cursor?: ICustomizationMarketplaceCursor;

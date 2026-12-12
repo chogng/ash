@@ -4,7 +4,7 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { CustomizationMarketplaceService, CustomizationMarketplaceMediaType, type ICustomizationMarketplaceProvider, type ICustomizationMarketplaceResource } from '../../common/customizationMarketplaceService.js';
 
 function resource(sourceId: string, identifier: string): ICustomizationMarketplaceResource {
-	return { sourceId, identifier, displayName: identifier, description: '', version: '1.0.0', mediaType: CustomizationMarketplaceMediaType.Skill, capabilities: ['skill'], installation: { kind: 'providerCatalog', resourceKind: 'skill', selectionId: identifier } };
+	return { sourceId, identifier, displayName: identifier, description: '', version: '1.0.0', mediaType: CustomizationMarketplaceMediaType.Skill, installation: { kind: 'providerCatalog', resourceKind: 'skill', selectionId: identifier } };
 }
 
 suite('Customization marketplace continuations', () => {
@@ -20,18 +20,18 @@ suite('Customization marketplace continuations', () => {
 	});
 	test('pages selected sources and keeps failed sources suspended while healthy pages continue', async () => {
 		let failures = 0;
-		const calls: (string | undefined)[] = [];
+		const calls: unknown[] = [];
 		using service = new CustomizationMarketplaceService([
 			{
 				id: 'healthy', sourceId: 'healthy', query: async options => {
-					calls.push(options.cursor);
+					calls.push([options.cursor, options.forceRefresh]);
 					return options.cursor ? { items: [resource('healthy', 'third')], total: 3 }
 						: { items: [resource('healthy', 'first'), resource('healthy', 'second')], total: 3, nextCursor: 'native-page-two' };
 				}
 			},
 			{ id: 'failed', sourceId: 'failed', query: async () => { failures++; throw new Error('Failed feed'); } },
 		]);
-		const request = { sourceIds: ['healthy', 'failed'], pageSize: 2 };
+		const request = { sourceIds: ['healthy', 'failed'], pageSize: 2, forceRefresh: true };
 		const first = await service.query(request, CancellationToken.None);
 		assert.deepEqual(first.items.map(item => item.identifier), ['first', 'second']);
 		assert.equal(first.total, undefined);
@@ -40,7 +40,7 @@ suite('Customization marketplace continuations', () => {
 		assert.deepEqual(second.items.map(item => item.identifier), ['third']);
 		assert.equal(second.nextCursor, undefined);
 		assert.deepEqual(second.sourceErrors, [{ sourceId: 'failed', message: 'Failed feed' }]);
-		assert.deepEqual(calls, [undefined, 'native-page-two']);
+		assert.deepEqual(calls, [[undefined, true], ['native-page-two', undefined]]);
 		assert.equal(failures, 1);
 	});
 

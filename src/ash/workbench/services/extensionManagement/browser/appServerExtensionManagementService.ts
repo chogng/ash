@@ -11,13 +11,50 @@ import type { IServerEventApi } from '../../../../platform/agentHost/common/appS
 import type { IExtensionManagementApi } from '../../../../platform/extensionManagement/common/extensionManagementApi.js';
 import type { IExtensionManagementService, ExtensionsAcquiredCapability, ExtensionsBrowseSnapshot, ExtensionsInstalledPackage, ExtensionsPackageDetails, ExtensionsPackageSummary, ExtensionsSearchOptions, ExtensionsSearchPage, ExtensionRegistrySources, AshExtensionSource } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 
+// Short-lived view projections only. The verified catalog and its refresh
+// interval belong to the App Server. Keep typed searches out of the LRU.
+class BrowseCache<T> {
+	private readonly snapshots = new LRUCache<string, { value: T; expires: number; }>(32);
+	private readonly pending = new Map<string, { result: Promise<T>; refresh: boolean; }>();
+
+	get(key: string): T | undefined {
+		const entry = this.snapshots.get(key);
+		if (entry && entry.expires > Date.now()) { return entry.value; }
+		this.snapshots.delete(key);
+		return undefined;
+	}
+
+	read(key: string, refresh: boolean, load: () => Promise<T>, retain: (value: T) => boolean): Promise<T> {
+		const existing = this.pending.get(key);
+		if (existing && (!refresh || existing.refresh)) { return existing.result; }
+		if (!refresh) {
+			const cached = this.get(key);
+			if (cached) { return Promise.resolve(cached); }
+		}
+		this.snapshots.delete(key);
+		const result = load().then(value => {
+			if (this.pending.get(key)?.result === result && retain(value)) {
+				this.snapshots.set(key, { value, expires: Date.now() + 60_000 });
+			}
+			return value;
+		}).finally(() => {
+			if (this.pending.get(key)?.result === result) { this.pending.delete(key); }
+		});
+		this.pending.set(key, { result, refresh });
+		return result;
+	}
+
+	clear(): void {
+		this.snapshots.clear();
+		this.pending.clear();
+	}
+}
+
 /** App Server adapter and owner of path-free Renderer browse snapshots. */
 export class AppServerExtensionManagementService extends Disposable implements IExtensionManagementService {
-	private readonly icons = new LRUCache<string, Promise<string | undefined>>(32);
-	private readonly browseSnapshots = new Map<string, ExtensionsBrowseSnapshot>();
-	private readonly browseRequests = new Map<string, Promise<ExtensionsBrowseSnapshot>>();
-	private readonly details = new Map<string, Promise<ExtensionsPackageDetails>>();
-	private browseGeneration = 0;
+	private readonly browseSnapshots = new BrowseCache<ExtensionsBrowseSnapshot>();
+	private readonly icons = new BrowseCache<string | undefined>();
+	private readonly firstPages = new BrowseCache<ExtensionsSearchPage>();
 	private installedInstanceId: string | undefined;
 	private installedGeneration = 0;
 	private readonly _onDidChangeInstalled = this._register(new Emitter<void>());
@@ -43,13 +80,24 @@ export class AppServerExtensionManagementService extends Disposable implements I
 
 	sources(): Promise<ExtensionRegistrySources> { return this.api.sources(); }
 
-	async searchPage(query: string, options: ExtensionsSearchOptions & { readonly sourceId: string; readonly pageSize: number; readonly cursor?: string; }): Promise<ExtensionsSearchPage> {
-		const page = await this.api.searchPage({ query, sourceId: options.sourceId, pageSize: options.pageSize, cursor: options.cursor ?? null, packageType: options.packageType ?? null, capabilityKind: options.capabilityKind ?? null, languageId: options.languageId ?? null });
-		const total = Number(page.total);
-		if (!Number.isSafeInteger(total) || total < 0) {
-			throw new TypeError(localize({ bundle: 'ash.extensions', key: 'marketplaceInvalidCount' }, 'The registry returned an invalid result count.'));
-		}
-		return { packages: page.packages.map(packageSummary), total, nextCursor: page.nextCursor ?? undefined };
+	searchPage(query: string, options: ExtensionsSearchOptions & { readonly sourceId: string; readonly pageSize: number; readonly cursor?: string; readonly forceRefresh?: boolean; }): Promise<ExtensionsSearchPage> {
+		const { sourceId, pageSize, cursor } = options;
+		const refresh = !!options.forceRefresh && cursor === undefined;
+		const load = async () => {
+			const page = await this.api.searchPage({
+				query, sourceId, pageSize, cursor: cursor ?? null, packageType: options.packageType ?? null,
+				capabilityKind: options.capabilityKind ?? null, languageId: options.languageId ?? null,
+				...(refresh && { forceRefresh: true }),
+			});
+			const total = Number(page.total);
+			if (!Number.isSafeInteger(total) || total < 0 || total < page.packages.length || page.packages.length > pageSize) {
+				throw new TypeError(localize({ bundle: 'ash.extensions', key: 'marketplaceInvalidCount' }, 'The registry returned an invalid result count.'));
+			}
+			return { packages: page.packages.map(packageSummary), total, nextCursor: page.nextCursor ?? undefined };
+		};
+		if (query || cursor !== undefined) { return load(); }
+		const key = JSON.stringify([sourceId, pageSize, browseKey(query, options)]);
+		return this.firstPages.read(key, refresh, load, page => page.nextCursor === undefined);
 	}
 
 	async addSource(source: AshExtensionSource, expectedRevision: number): Promise<ExtensionRegistrySources> {
@@ -99,11 +147,7 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		super();
 		const subscription = events.subscribe(event => {
 			if (event.method !== 'extensions/changed') return;
-			if (event.params.instanceId === this.installedInstanceId && event.params.generation <= this.installedGeneration) return;
-			this.installedInstanceId = event.params.instanceId;
-			this.installedGeneration = event.params.generation;
-			this.invalidateBrowse();
-			this._onDidChangeInstalled.fire();
+			this.acceptInstalledGeneration(event.params.instanceId, event.params.generation, true);
 		});
 		this._register(toDisposable(() => subscription.dispose()));
 	}
@@ -113,13 +157,11 @@ export class AppServerExtensionManagementService extends Disposable implements I
 	}
 
 	browse(query: string, options: ExtensionsSearchOptions = {}): Promise<ExtensionsBrowseSnapshot> {
-		return Promise.resolve(this.cachedBrowse(query, options) ?? this.loadBrowse(query, options));
+		return this.loadBrowse(query, options, false);
 	}
 
 	refreshBrowse(query: string, options: ExtensionsSearchOptions = {}): Promise<ExtensionsBrowseSnapshot> {
-		const key = browseKey(query, options);
-		this.browseSnapshots.delete(key);
-		return this.loadBrowse(query, options);
+		return this.loadBrowse(query, options, true);
 	}
 
 	async search(query: string, options: ExtensionsSearchOptions = {}): Promise<readonly ExtensionsPackageSummary[]> {
@@ -127,25 +169,18 @@ export class AppServerExtensionManagementService extends Disposable implements I
 	}
 
 	async getPackageIcon(packageId: string, version: string): Promise<string | undefined> {
-		const key = JSON.stringify([packageId, version]);
-		const existing = this.icons.get(key);
-		if (existing) { return existing; }
-		const request = (async () => {
+		return this.icons.read(JSON.stringify([packageId, version]), false, async () => {
 			const image = await this.api.icon({ packageId, version });
 			if (image?.mediaType !== 'image/svg+xml' || image.dataBase64.length > 87384
 				|| !/^[A-Za-z0-9+/]+={0,2}$/u.test(image.dataBase64)) {
 				return undefined;
 			}
 			return `data:image/svg+xml;base64,${image.dataBase64}`;
-		})().catch(() => undefined);
-		this.icons.set(key, request);
-		const result = await request;
-		if (!result && this.icons.get(key) === request) { this.icons.delete(key); }
-		return result;
+		}, value => !!value).catch(() => undefined);
 	}
 
-	async get(packageId: string, version?: string): Promise<ExtensionsPackageDetails> {
-		const details = await this.api.get({ packageId, version: version ?? null });
+	async get(packageId: string, version?: string, options?: { readonly forceRefresh?: boolean; }): Promise<ExtensionsPackageDetails> {
+		const details = await this.api.get({ packageId, version: version ?? null, ...(options?.forceRefresh && { forceRefresh: true }) });
 		return {
 			package: details.package, packageType: details.packageType, displayName: details.displayName,
 			description: details.description, license: details.license, source: details.source, upstream: details.upstream,
@@ -172,13 +207,20 @@ export class AppServerExtensionManagementService extends Disposable implements I
 
 	async listInstalled(): Promise<readonly ExtensionsInstalledPackage[]> {
 		const result = await this.api.listInstalled();
-		if (result.instanceId !== this.installedInstanceId) {
-			this.installedInstanceId = result.instanceId;
-			this.installedGeneration = result.generation;
-		} else {
-			this.installedGeneration = Math.max(this.installedGeneration, result.generation);
-		}
+		// A sidebar read can observe an installation before the change event arrives.
+		this.acceptInstalledGeneration(result.instanceId, result.generation, false);
 		return result.packages;
+	}
+
+	private acceptInstalledGeneration(instanceId: string, generation: number, notification: boolean): void {
+		if (instanceId === this.installedInstanceId && generation <= this.installedGeneration) { return; }
+		const initialRead = !notification && this.installedInstanceId === undefined;
+		this.installedInstanceId = instanceId;
+		this.installedGeneration = generation;
+		if (!initialRead) {
+			this.invalidateBrowse();
+			this._onDidChangeInstalled.fire();
+		}
 	}
 
 	acquireCapability(capabilityId: string): Promise<ExtensionsAcquiredCapability> {
@@ -193,47 +235,26 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		return this.api.openResource({ leaseId, resource: { id: resourceId } });
 	}
 
-	private loadBrowse(query: string, options: ExtensionsSearchOptions = {}): Promise<ExtensionsBrowseSnapshot> {
-		const key = browseKey(query, options);
-		const existing = this.browseRequests.get(key);
-		if (existing) return existing;
-		const generation = this.browseGeneration;
-		let request!: Promise<ExtensionsBrowseSnapshot>;
-		request = Promise.all([
-			this.api.search({ query, packageType: options.packageType ?? null, limit: options.limit ?? null, capabilityKind: options.capabilityKind ?? null, languageId: options.languageId ?? null }),
-			this.listInstalled(),
-		]).then(async ([searchResult, installed]) => {
-			const packages = searchResult.packages.map(packageSummary);
-			const browsePackages = await Promise.all(packages.map(async summary => ({
-				summary,
-				details: await this.packageDetails(summary.id, summary.version).catch(() => undefined),
-			})));
-			const snapshot = Object.freeze({ query, options, unavailableSources: Object.freeze(searchResult.unavailableSources ?? []), packages: Object.freeze(browsePackages), installed: Object.freeze([...installed]) });
-			if (generation === this.browseGeneration) this.browseSnapshots.set(key, snapshot);
-			return snapshot;
-		}).finally(() => {
-			if (this.browseRequests.get(key) === request) this.browseRequests.delete(key);
-		});
-		this.browseRequests.set(key, request);
-		return request;
-	}
-
-	private packageDetails(packageId: string, version: string): Promise<ExtensionsPackageDetails> {
-		const key = `${packageId}\0${version}`;
-		const existing = this.details.get(key);
-		if (existing) return existing;
-		const request = this.get(packageId, version).catch((error: unknown) => {
-			this.details.delete(key);
-			throw error;
-		});
-		this.details.set(key, request);
-		return request;
+	private loadBrowse(query: string, options: ExtensionsSearchOptions, refresh: boolean): Promise<ExtensionsBrowseSnapshot> {
+		return this.browseSnapshots.read(browseKey(query, options), refresh, async () => {
+			const [searchResult, installed] = await Promise.all([
+				this.api.search({
+					query, packageType: options.packageType ?? null, limit: options.limit ?? null,
+					capabilityKind: options.capabilityKind ?? null, languageId: options.languageId ?? null,
+					...(refresh && { forceRefresh: true }),
+				}),
+				this.listInstalled(),
+			]);
+			return Object.freeze({
+				query, options, unavailableSources: Object.freeze(searchResult.unavailableSources ?? []),
+				packages: Object.freeze(searchResult.packages.map(packageSummary)), installed: Object.freeze([...installed]),
+			});
+		}, snapshot => !query && !snapshot.unavailableSources.length);
 	}
 
 	private invalidateBrowse(): void {
-		this.browseGeneration += 1;
 		this.browseSnapshots.clear();
-		this.browseRequests.clear();
+		this.firstPages.clear();
 		this.icons.clear();
 	}
 }

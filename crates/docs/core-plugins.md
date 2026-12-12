@@ -264,12 +264,16 @@ App Server 启动时：
 
 签名 registry 的 `EditorExtensionPolicy` 执行授权契约为 6，旧版本 5 授权失效，安装与启停记录保留；本地 Plugin Node 契约仍为 2。签名 JS 包要求 `engines.ash` 并显式声明 `ashCapabilities` 白名单；缺省不授予广泛能力。`engines.vscode`、`enabledApiProposals` 与保留的产品 Remote resolver 能力均拒绝。作者模块统一为 `@ash/sdk`；包管理、能力准入和实际调用继续分别校验。
 
-`catalogRefreshIntervalSeconds` 是产品选择的进程内已验签 catalog snapshot 复用时间，允许范围为
-60–86400 秒，默认 300 秒。它只控制何时再次尝试远端刷新，不改变 TUF expiry、rollback、revocation
-或签名校验；磁盘 cache 继续由 `ExtensionsRemoteClient` 私有持有，并统一位于
-`<profile>/cache/extensions/<SHA-256(extensions name)>`，避免不同来源共用目录。Renderer 的 Extensions service
-只保留 path-free、Renderer-ready 的内存展示快照，因此 Settings 重开可以同步绘制；它不保存 catalog
-manifest、TUF metadata 或 package bytes。用户显式 Browse/Search 时才要求 service 重新读取目录。
+`catalogRefreshIntervalSeconds` 控制已验签目录的复用时间，允许范围为 60–86400 秒，默认 300 秒。
+`ExtensionsRemoteClient` 在 `<profile>/cache/extensions/<SHA-256(extensions name)>` 保存产品来源的签名仓库。
+成功联网后，获取时间标记随仓库一同发布，绑定元数据地址、资源地址和初始信任根。重启后只复用剩余时间，
+从磁盘重新校验 TUF 签名、有效期、回滚、撤销和发布者策略。标记缺失、时间异常、超时或缓存校验失败时重新联网。
+只有传输失败才尝试原有的离线读取，离线读取不更新磁盘标记。
+
+发现页普通浏览和搜索共享已验签索引。手动刷新通过 `extensions/search` 或 `extensions/searchPage`
+发送 `forceRefresh: true`，分页时每个来源只在第一页强制刷新。更新确认通过 `extensions/get`
+强制重新检查待更新包，下载仍独立刷新和校验。Renderer 只短暂复用无搜索词的完整列表摘要，
+不缓存失败结果、分页游标或包内容。列表按能力筛选时直接使用摘要，打开详情或确认安装时再读取包信息。
 
 Desktop 的 Skills/MCP 窗格通过 `platform/customizationMarketplace` 的公共契约发现资源。
 `CustomizationMarketplaceWorkbenchService` 使用已有 `IExtensionManagementService` 的 capability

@@ -1181,6 +1181,7 @@ fn same_name_from_two_providers_retains_its_source_through_install_restart_and_u
     );
     let details = manager
         .get(GetPackageRequest {
+            force_refresh: false,
             package_id: "demo@third-party".into(),
             version: None,
         })
@@ -1235,6 +1236,7 @@ fn provider_routing_rejects_unknown_sources_and_mismatched_identity_or_version_b
         assert!(
             manager
                 .get(GetPackageRequest {
+                    force_refresh: false,
                     package_id: id.into(),
                     version: version.map(str::to_owned)
                 })
@@ -1535,6 +1537,7 @@ fn invalid_versions_are_rejected_before_provider_io_and_invalid_search_results_a
     assert!(
         manager
             .get(GetPackageRequest {
+                force_refresh: false,
                 package_id: "demo@test".into(),
                 version: Some("latest".into())
             })
@@ -1632,20 +1635,13 @@ fn added_sources_persist_identity_revision_and_paused_state() {
         ExtensionPackageManager::open(root.path(), providers(Arc::new(FakeRegistry))).unwrap();
     assert_eq!(reopened.sources().unwrap(), paused);
     // A paused source is not contacted while healthy product sources still contribute results.
-    let result = reopened
-        .search(SearchPackagesRequest {
-            query: "".into(),
-            package_type: None,
-            limit: None,
-            capability_kind: None,
-            language_id: None,
-        })
-        .unwrap();
+    let result = reopened.search(SearchPackagesRequest::default()).unwrap();
     assert!(result.unavailable_sources.is_empty());
     assert!(!result.packages.is_empty());
     assert!(
         reopened
             .get(GetPackageRequest {
+                force_refresh: false,
                 package_id: "demo@community".into(),
                 version: None
             })
@@ -1745,15 +1741,7 @@ fn a_failed_source_does_not_hide_healthy_source_results() {
     ])
     .unwrap();
     let manager = ExtensionPackageManager::open(root.path(), sources).unwrap();
-    let result = manager
-        .search(SearchPackagesRequest {
-            query: "".into(),
-            package_type: None,
-            limit: None,
-            capability_kind: None,
-            language_id: None,
-        })
-        .unwrap();
+    let result = manager.search(SearchPackagesRequest::default()).unwrap();
     assert_eq!(result.unavailable_sources, vec!["offline"]);
     assert!(
         result

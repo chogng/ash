@@ -238,7 +238,7 @@ export class CustomizeEditorPane extends EditorPane {
 		resultsToolbar.setActions([{
 			id: 'customize.refresh', label: refresh, tooltip: refresh, icon: Lxicon.refresh, enabled: true,
 			run: () => {
-				void this.load();
+				void this.load('refresh');
 				this.refreshInstalled();
 			},
 		}]);
@@ -251,7 +251,7 @@ export class CustomizeEditorPane extends EditorPane {
 				...defaultButtonStyles,
 				label: localize('customize.retry', 'Retry'),
 				onClick: () => {
-					void this.load();
+					void this.load('refresh');
 				},
 			}),
 		);
@@ -263,7 +263,7 @@ export class CustomizeEditorPane extends EditorPane {
 				...defaultButtonStyles,
 				label: localize('customize.more', 'Load more'),
 				onClick: () => {
-					void this.load(true);
+					void this.load('append');
 				},
 			}),
 		);
@@ -397,7 +397,8 @@ export class CustomizeEditorPane extends EditorPane {
 		this.panel.setAttribute('aria-labelledby', showTabs ? `ash-customize-${this.section.id}` : this.heading.id);
 	}
 
-	private async load(append = false): Promise<void> {
+	private async load(mode: 'read' | 'refresh' | 'append' = 'read'): Promise<void> {
+		let append = mode === 'append';
 		if (!this.shown || !this.list) return;
 		this.refresh.cancel();
 		this.request?.dispose(true);
@@ -415,7 +416,8 @@ export class CustomizeEditorPane extends EditorPane {
 		try {
 			const result = this.collection === 'discover'
 				? await this.getSection(this.section).readDiscover({
-					query: this.toolbar.query.trim(), sourceId: this.toolbar.sourceId, cursor: append ? this.model.cursor : undefined, token: request.token,
+					query: this.toolbar.query.trim(), sourceId: this.toolbar.sourceId, cursor: append ? this.model.cursor : undefined,
+					forceRefresh: mode === 'refresh', token: request.token,
 				})
 				: await this.model.readInstalled(this.section);
 			if (request.token.isCancellationRequested || !this.shown) return;

@@ -157,16 +157,11 @@ export interface ExtensionsBuiltInProviders {
 	readonly providers: readonly ExtensionsBuiltInProvider[];
 }
 
-export interface ExtensionsBrowsePackage {
-	readonly summary: ExtensionsPackageSummary;
-	readonly details: ExtensionsPackageDetails | undefined;
-}
-
 /** Renderer-ready catalog projection retained by the Workbench Extensions service. */
 export interface ExtensionsBrowseSnapshot {
 	readonly query: string;
 	readonly options: ExtensionsSearchOptions;
-	readonly packages: readonly ExtensionsBrowsePackage[];
+	readonly packages: readonly ExtensionsPackageSummary[];
 	readonly installed: readonly ExtensionsInstalledPackage[];
 	readonly unavailableSources: readonly string[];
 }
@@ -223,7 +218,7 @@ export interface ExtensionUpdatesSnapshot {
 /** Frontend Extensions business capability, independent of distribution and package internals. */
 export interface IExtensionManagementService {
 	recommendationEnvironment(): Promise<ExtensionsRecommendationEnvironment>;
-	searchPage(query: string, options: ExtensionsSearchOptions & { readonly sourceId: string; readonly pageSize: number; readonly cursor?: string; }): Promise<ExtensionsSearchPage>;
+	searchPage(query: string, options: ExtensionsSearchOptions & { readonly sourceId: string; readonly pageSize: number; readonly cursor?: string; readonly forceRefresh?: boolean; }): Promise<ExtensionsSearchPage>;
 	readonly onDidChangeInstalled: Event<void>;
 	updates(): Promise<ExtensionUpdatesSnapshot>;
 	setUpdatePolicy(policy: ExtensionUpdatePolicy, expectedRevision: number): Promise<ExtensionUpdatesSnapshot>;
@@ -236,7 +231,7 @@ export interface IExtensionManagementService {
 	refreshBrowse(query: string, options?: ExtensionsSearchOptions): Promise<ExtensionsBrowseSnapshot>;
 	search(query: string, options?: ExtensionsSearchOptions): Promise<readonly ExtensionsPackageSummary[]>;
 	getPackageIcon(packageId: string, version: string): Promise<string | undefined>;
-	get(packageId: string, version?: string): Promise<ExtensionsPackageDetails>;
+	get(packageId: string, version?: string, options?: { readonly forceRefresh?: boolean; }): Promise<ExtensionsPackageDetails>;
 	download(packageId: string, version?: string): Promise<{ readonly id: string; readonly package: ExtensionsPackageRef; }>;
 	install(packageId: string, version?: string): Promise<ExtensionsInstalledPackage>;
 	update(installationId: string, version?: string): Promise<ExtensionsInstalledPackage>;

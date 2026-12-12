@@ -14,6 +14,7 @@ use crate::PackageDetails;
 use crate::SearchPackagesRequest;
 use crate::SearchPackagesResult;
 use crate::registry::catalog::Catalog;
+use crate::registry::remote::CatalogRead;
 use crate::registry::remote::RemoteExtensionsConfig;
 
 const DEFAULT_SEARCH_LIMIT: usize = 50;
@@ -36,14 +37,17 @@ impl ExtensionsRemoteClient {
 
     fn with_catalog<T>(
         &self,
+        mode: CatalogRead,
         operation: impl FnOnce(&Catalog) -> Result<T, ExtensionsClientError>,
     ) -> Result<T, ExtensionsClientError> {
         let mut catalog = self
             .catalog
             .lock()
             .map_err(|_| ExtensionsClientError::unavailable())?;
-        if catalog.is_none() {
-            *catalog = Some(Catalog::load_remote(self.config.clone())?);
+        // Readers share one verified index. Keep the lock through refresh so
+        // concurrent first reads cannot race to publish different repositories.
+        if mode == CatalogRead::Refresh || !catalog.as_ref().is_some_and(Catalog::is_fresh) {
+            *catalog = Some(Catalog::load_remote(self.config.clone(), mode)?);
         }
         operation(catalog.as_ref().expect("catalog was initialized"))
     }
@@ -56,10 +60,17 @@ impl ExtensionSource for ExtensionsRemoteClient {
 
     fn search_page(
         &self,
-        request: crate::SearchPackagesPageRequest,
+        mut request: crate::SearchPackagesPageRequest,
     ) -> Result<crate::SearchPackagesPageResult, ExtensionsClientError> {
-        self.with_catalog(|catalog| {
-            let (packages, identities) = catalog.search_snapshot(&request.search)?;
+        // Cursors bind the query, not the one-shot request to refresh page one.
+        let refresh = std::mem::take(&mut request.search.force_refresh);
+        let mode = if refresh && request.cursor.is_none() {
+            CatalogRead::Refresh
+        } else {
+            CatalogRead::PreferCache
+        };
+        self.with_catalog(mode, |catalog| {
+            let (packages, identities) = catalog.search_snapshot(&request.search);
             let packages = packages
                 .into_iter()
                 .map(|mut package| {
@@ -79,11 +90,16 @@ impl ExtensionSource for ExtensionsRemoteClient {
             .limit
             .unwrap_or(DEFAULT_SEARCH_LIMIT)
             .clamp(1, MAX_SEARCH_LIMIT);
-        self.with_catalog(|catalog| {
+        let mode = if request.force_refresh {
+            CatalogRead::Refresh
+        } else {
+            CatalogRead::PreferCache
+        };
+        self.with_catalog(mode, |catalog| {
             Ok(SearchPackagesResult {
                 unavailable_sources: Vec::new(),
                 packages: catalog
-                    .search(&request, limit)?
+                    .search(&request, limit)
                     .into_iter()
                     .map(|mut package| {
                         package.id = plugin_name(&package.id);
@@ -101,7 +117,9 @@ impl ExtensionSource for ExtensionsRemoteClient {
         local: &dyn Fn(&str, &str) -> Option<Vec<u8>>,
     ) -> Result<Option<Vec<u8>>, ExtensionsClientError> {
         let id = package_id(name)?;
-        let release = self.with_catalog(|catalog| catalog.resolve(&id, Some(version)))?;
+        let release = self.with_catalog(CatalogRead::PreferCache, |catalog| {
+            catalog.resolve(&id, Some(version))
+        })?;
         let Some(path) = &release.manifest.icon else {
             return Ok(None);
         };
@@ -112,7 +130,12 @@ impl ExtensionSource for ExtensionsRemoteClient {
 
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
         let package_id = package_id(&request.package_id)?;
-        self.with_catalog(|catalog| {
+        let mode = if request.force_refresh {
+            CatalogRead::Refresh
+        } else {
+            CatalogRead::PreferCache
+        };
+        self.with_catalog(mode, |catalog| {
             let mut details = catalog
                 .resolve(&package_id, request.version.as_deref())?
                 .details();
@@ -126,8 +149,8 @@ impl ExtensionSource for ExtensionsRemoteClient {
         request: DownloadPackageRequest,
     ) -> Result<Box<dyn ExtensionPackagePayload>, ExtensionsClientError> {
         let package_id = package_id(&request.package_id)?;
-        self.with_catalog(|catalog| {
-            let release = catalog.resolve_fresh(&package_id, request.version.as_deref())?;
+        self.with_catalog(CatalogRead::Refresh, |catalog| {
+            let release = catalog.resolve(&package_id, request.version.as_deref())?;
             Ok(Box::new(catalog.materialize(&release)?) as Box<dyn ExtensionPackagePayload>)
         })
     }

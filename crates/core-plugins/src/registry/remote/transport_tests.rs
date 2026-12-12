@@ -118,6 +118,31 @@ fn tuf_rejects_redirects_even_when_the_http_client_allows_them() {
 }
 
 #[test]
+fn persisting_a_repository_reuses_metadata_from_that_load_only() {
+    let server = http_test_support::Server::reply(
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_vec(),
+    );
+    let url = Url::parse(&format!("{}/timestamp.json", server.url())).unwrap();
+    let loader = transport();
+    runtime().block_on(async {
+        for source in [loader.clone(), loader, transport()] {
+            let bytes = source
+                .fetch(url.clone())
+                .await
+                .unwrap()
+                .into_vec()
+                .await
+                .unwrap();
+            assert_eq!(bytes, b"{}");
+        }
+    });
+    for _ in 0..2 {
+        assert_eq!(server.request().line, "GET /timestamp.json HTTP/1.1");
+    }
+    server.assert_no_more_requests();
+}
+
+#[test]
 fn icon_transport_fetches_only_artwork_from_the_pinned_origin() {
     let cache = tempfile::TempDir::new().unwrap();
     let cached_targets = Url::from_directory_path(cache.path()).unwrap();

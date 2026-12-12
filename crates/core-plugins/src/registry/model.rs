@@ -126,6 +126,9 @@ pub struct PackageDetails {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchPackagesRequest {
+    /// A refresh is an instruction for this read, not part of the paged query identity.
+    #[serde(default)]
+    pub force_refresh: bool,
     #[serde(default)]
     pub query: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -167,6 +170,8 @@ pub struct SearchPackagesPageResult {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GetPackageRequest {
+    #[serde(default)]
+    pub force_refresh: bool,
     pub package_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { DeferredPromise } from '../../../../../base/common/async.js';
 import type { ServerNotification } from '../../../../../../../.build/protocol/typescript/index.js';
 import type { IServerEventApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { IExtensionManagementApi } from '../../../../../platform/extensionManagement/common/extensionManagementApi.js';
@@ -39,6 +40,7 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 	const requests: Parameters<IExtensionManagementApi['search']>[0][] = [];
 	let installedReads = 0;
 	let eventListener: ((event: ServerNotification) => void) | undefined;
+	let authority = { instanceId: 'extensionManagement-runtime-1', generation: 1 };
 	const summary = { id: 'example/docs', version: '1.0.0', packageType: 'mcp', displayName: 'Docs', description: 'Documentation search.', uiTargets: ['ide' as const, 'agents' as const] };
 	const packageReference = { id: summary.id, version: summary.version, digest: `sha256:${'a'.repeat(64)}` };
 	const details = { package: packageReference, packageType: summary.packageType, displayName: summary.displayName, description: summary.description, license: 'MIT', source: 'thirdParty' as const, upstream: null, capabilities: [], uiTargets: summary.uiTargets };
@@ -73,7 +75,7 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 		uninstall: async () => { },
 		listInstalled: async () => {
 			installedReads += 1;
-			return { instanceId: 'extensionManagement-runtime-1', generation: 1, packages: [] };
+			return { ...authority, packages: [] };
 		},
 		acquireCapability: async () => { throw new Error('unused'); },
 		releaseCapability: async () => { },
@@ -81,7 +83,10 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 	} as IExtensionManagementApi;
 	const events = {
 		subscribe: (listener: (event: ServerNotification) => void) => {
-			eventListener = listener;
+			eventListener = event => {
+				if (event.method === 'extensions/changed') { authority = event.params; }
+				listener(event);
+			};
 			return { dispose: () => { eventListener = undefined; } };
 		},
 	} as IServerEventApi;
@@ -95,11 +100,10 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 	assert.equal(service.cachedBrowse('', { limit: 100 }), first);
 	assert.equal(searches, 1);
 	assert.equal(installedReads, 1);
-	assert.deepEqual(first.packages[1]!.details, { ...details, uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] });
-	assert.deepEqual(first.packages[0]!.summary.uiTargets, [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents]);
-	assert.deepEqual(detailRequests, [summary.id, extension.id], 'browsing reads signed metadata for each Ash package');
-	await service.get(extension.id, extension.version);
-	assert.deepEqual(detailRequests, [summary.id, extension.id, extension.id], 'an explicit details refresh reads the selected Ash metadata');
+	assert.deepEqual(first.packages[0]!.uiTargets, [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents]);
+	assert.deepEqual(detailRequests, [], 'listing summaries does not fetch every package');
+	assert.deepEqual(await service.get(extension.id, extension.version), { ...details, uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] });
+	assert.deepEqual(detailRequests, [extension.id], 'only the opened package fetches metadata');
 
 	await service.install(summary.id, summary.version);
 	assert.equal(installedChanges, 0);
@@ -133,6 +137,79 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 	await service.browse('', { capabilityKind: 'skill' });
 	await service.setSourceEnabled('vendor', false, 1);
 	assert.equal(service.cachedBrowse('', { capabilityKind: 'skill' }), undefined, 'pausing a source cannot reuse its cached search results');
+});
+
+test('an installed read that wins the race with its notification invalidates Discover once', async () => {
+	let generation = 1;
+	let notify!: (event: ServerNotification) => void;
+	const api: Pick<IExtensionManagementApi, 'search' | 'listInstalled'> = {
+		search: async () => ({ packages: [], unavailableSources: [] }),
+		listInstalled: async () => ({ instanceId: 'profile', generation, packages: [] }),
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, {
+		subscribe: (listener: typeof notify) => { notify = listener; return { dispose() { } }; },
+	} as IServerEventApi);
+	let changes = 0;
+	service.onDidChangeInstalled(() => changes++);
+	const first = await service.browse('');
+	assert.equal(changes, 0);
+	generation++;
+	await service.listInstalled();
+	assert.equal(changes, 1);
+	assert.notEqual(await service.browse(''), first);
+	notify({ method: 'extensions/changed', params: { instanceId: 'profile', generation } });
+	assert.equal(changes, 1);
+});
+
+test('manual refresh supersedes a pending browse and incomplete sources are retried', async () => {
+	const requests: (boolean | undefined)[] = [];
+	const stale = new DeferredPromise<Awaited<ReturnType<IExtensionManagementApi['search']>>>();
+	const api: Pick<IExtensionManagementApi, 'search' | 'listInstalled'> = {
+		search: async ({ forceRefresh }) => {
+			requests.push(forceRefresh);
+			if (requests.length === 1) { return stale.p; }
+			return { packages: [], unavailableSources: requests.length === 2 ? ['offline'] : [] };
+		},
+		listInstalled: async () => ({ instanceId: 'one', generation: 1, packages: [] }),
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	const first = service.browse('');
+	assert.equal(service.browse(''), first);
+	const forced = service.refreshBrowse('');
+	assert.equal(service.refreshBrowse(''), forced);
+	assert.deepEqual((await forced).unavailableSources, ['offline']);
+	const recovered = await service.browse('');
+	await stale.complete({ packages: [], unavailableSources: [] });
+	await first;
+	assert.equal(await service.browse(''), recovered);
+	await service.browse('review');
+	await service.browse('review');
+	assert.deepEqual(requests, [undefined, true, undefined, undefined, undefined]);
+});
+
+test('only complete unfiltered first pages are reused within their source and capability', async () => {
+	const requests: (boolean | undefined)[] = [];
+	const api: Pick<IExtensionManagementApi, 'searchPage'> = {
+		searchPage: async ({ sourceId, forceRefresh }) => {
+			requests.push(forceRefresh);
+			return { packages: [], total: 0n, nextCursor: sourceId === 'paged' ? 'next' : null };
+		},
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	const options = { sourceId: 'ash', pageSize: 30, capabilityKind: 'skill' as const };
+	const first = await service.searchPage('', options);
+	assert.equal(await service.searchPage('', options), first);
+	assert.notEqual(await service.searchPage('', { ...options, capabilityKind: 'mcp' }), first);
+	assert.notEqual(await service.searchPage('', { ...options, sourceId: 'other' }), first);
+	const fresh = await service.searchPage('', { ...options, forceRefresh: true });
+	assert.notEqual(fresh, first);
+	assert.equal(await service.searchPage('', options), fresh);
+	for (let i = 0; i < 2; i++) {
+		await service.searchPage('', { ...options, sourceId: 'paged' });
+		await service.searchPage('review', options);
+	}
+	await service.searchPage('', { ...options, cursor: 'next', forceRefresh: true });
+	assert.deepEqual(requests, [undefined, undefined, undefined, true, undefined, undefined, undefined, undefined, undefined]);
 });
 
 test('Legacy summaries and details keep their missing UI declaration through the adapter', async () => {

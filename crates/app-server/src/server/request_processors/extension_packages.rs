@@ -628,6 +628,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
             .plugin_packages()?
             .search(SearchPackagesRequest {
                 query: params.query,
+                force_refresh: params.force_refresh.unwrap_or_default(),
                 package_type: params.package_type,
                 capability_kind: params
                     .capability_kind
@@ -662,6 +663,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         let details = self
             .plugin_packages()?
             .get(GetPackageRequest {
+                force_refresh: params.force_refresh.unwrap_or_default(),
                 package_id: params.package_id,
                 version: params.version,
             })
@@ -678,6 +680,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
                 cursor: params.cursor,
                 search: SearchPackagesRequest {
                     query: params.query,
+                    force_refresh: params.force_refresh.unwrap_or_default(),
                     package_type: params.package_type,
                     capability_kind: params
                         .capability_kind

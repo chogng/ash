@@ -74,17 +74,24 @@ export class CustomizationMarketplaceWorkbenchService extends Disposable impleme
 					: options.mediaType === CustomizationMarketplaceMediaType.McpServer ? 'mcp' : undefined;
 				const page = await raceCancellationError(this.extensions.searchPage(options.query ?? '', {
 					sourceId, capabilityKind: kind, pageSize: options.pageSize ?? 30, cursor: options.cursor,
+					...(options.forceRefresh && { forceRefresh: true }),
 				}), token);
 				const items = await raceCancellationError(Promise.all(page.packages.map(async summary => {
-					const capabilities = (await this.extensions.get(summary.id, summary.version)).capabilities.map(capability => capability.kind);
-					const resourceKind = kind ?? (capabilities.includes('skill') ? 'skill' : capabilities.includes('mcp') ? 'mcp' : undefined);
+					// The signed query already checked the requested capability. Only
+					// mixed results need a detail read to identify the resource kind.
+					let resourceKind: 'skill' | 'mcp' | undefined = kind;
+					if (!resourceKind) {
+						const { capabilities } = await this.extensions.get(summary.id, summary.version);
+						resourceKind = capabilities.some(item => item.kind === 'skill') ? 'skill'
+							: capabilities.some(item => item.kind === 'mcp') ? 'mcp' : undefined;
+					}
 					if (!resourceKind) { return undefined; }
 					const resource: ICustomizationMarketplaceResource = {
 						sourceId, identifier: summary.id, version: summary.version,
 						...(summary.hasIcon && { hasIcon: true }),
 						displayName: summary.displayName, description: summary.description,
 						mediaType: resourceKind === 'skill' ? CustomizationMarketplaceMediaType.Skill : CustomizationMarketplaceMediaType.McpServer,
-						capabilities, installation: { kind: 'providerCatalog', resourceKind, selectionId: summary.id },
+						installation: { kind: 'providerCatalog', resourceKind, selectionId: summary.id },
 					};
 					return resource;
 				})), token);

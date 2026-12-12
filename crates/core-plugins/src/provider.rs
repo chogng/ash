@@ -227,6 +227,7 @@ impl ExtensionSources {
         let (id, provider) = self.route(&request.package_id)?;
         validate_version(request.version.as_deref())?;
         let mut details = provider.get(GetPackageRequest {
+            force_refresh: request.force_refresh,
             package_id: id.plugin_name().to_owned(),
             version: request.version.clone(),
         })?;

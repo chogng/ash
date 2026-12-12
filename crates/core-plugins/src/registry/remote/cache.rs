@@ -1,5 +1,9 @@
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
+
+use sha2::Digest;
+use sha2::Sha256;
 
 use tempfile::TempDir;
 use tough::ExpirationEnforcement;
@@ -13,6 +17,34 @@ use super::REVOCATIONS_TARGET;
 use super::RemoteExtensionsConfig;
 use super::directory_url;
 use crate::ExtensionsClientError;
+
+// A marker travels with the staged repository. Its mtime is only a scheduling
+// hint. A cache hit still goes through the pinned root and all TUF checks.
+fn refresh_marker(config: &RemoteExtensionsConfig) -> String {
+    let mut digest = Sha256::new();
+    digest.update(config.metadata_base_url.as_str());
+    digest.update([0]);
+    digest.update(config.targets_base_url.as_str());
+    digest.update([0]);
+    digest.update(&config.trusted_root);
+    format!("fetched-{:x}", digest.finalize())
+}
+
+pub(super) fn remaining_freshness(config: &RemoteExtensionsConfig) -> Option<Duration> {
+    let path = config
+        .cache_root
+        .join("repository")
+        .join(refresh_marker(config));
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let age = metadata.modified().ok()?.elapsed().ok()?;
+    config
+        .catalog_refresh_interval
+        .checked_sub(age)
+        .filter(|ttl| !ttl.is_zero())
+}
 
 pub(super) async fn cache_repository(
     config: &RemoteExtensionsConfig,
@@ -31,6 +63,8 @@ pub(super) async fn cache_repository(
     repository
         .cache(&metadata, &targets, Some(&target_names), true)
         .await
+        .map_err(|_| ExtensionsClientError::storage())?;
+    fs::write(staging.path().join(refresh_marker(config)), [])
         .map_err(|_| ExtensionsClientError::storage())?;
     replace_directory(staging, &root)
 }
@@ -152,3 +186,7 @@ fn recover_directory(root: &Path, name: &str) -> Result<(), ExtensionsClientErro
         _ => Ok(()),
     }
 }
+
+#[cfg(test)]
+#[path = "cache_tests.rs"]
+mod tests;

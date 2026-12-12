@@ -94,6 +94,7 @@ fn run<T: JsonRpcTransport>(
         } => {
             return client
                 .get_extension_package(ExtensionsGetParams {
+                    force_refresh: installation_id.is_some().then_some(true),
                     package_id,
                     version,
                 })
