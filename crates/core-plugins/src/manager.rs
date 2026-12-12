@@ -792,8 +792,16 @@ impl ExtensionPackageManager {
                 return Err(installation_in_use());
             }
         }
-        installation.product_runtime_authority =
-            self.product_runtime_authority(&installation.package.id, &runtime.durable)?;
+        // Plugins and skills use normal activation and permission checks even
+        // when their publisher also distributes trusted editor runtimes.
+        if !installation
+            .summary
+            .as_ref()
+            .is_some_and(|summary| matches!(summary.package_type.as_str(), "plugin" | "skill"))
+        {
+            installation.product_runtime_authority =
+                self.product_runtime_authority(&installation.package.id, &runtime.durable)?;
+        }
         installation.generation = runtime.generation;
         let mut durable = runtime.durable.clone();
         let installation = durable

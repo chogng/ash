@@ -3421,6 +3421,7 @@ test('Chat service accepts committed fork-history import notifications', () => {
 test('Chat service projects unique enabled Skills and submits the exact pinned reference', async () => {
 	const commit = {
 		id: { source: 'user:skill-source:test', name: 'commit' },
+		sourceKind: 'user' as const,
 		description: 'Draft a commit message',
 		contentDigest: 'sha256:commit',
 		enabled: true,
@@ -3461,7 +3462,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using changed = new Emitter<void>();
 		const pending: DeferredPromise<Awaited<ReturnType<IAppServerSkillApi['list']>>>[] = [];
 		const scopes: (string | undefined)[] = [];
-		const catalog = (name: string) => ({ generation: 1, skills: [{ id: { source: 'directory:skill-source:test', name }, description: name, contentDigest: `sha256:${name}`, enabled: true, compatible: true }] });
+		const catalog = (name: string) => ({ generation: 1, skills: [{ id: { source: 'directory:skill-source:test', name }, sourceKind: 'directory' as const, description: name, contentDigest: `sha256:${name}`, enabled: true, compatible: true }] });
 		const api: IWorkbenchHost = {
 			...fake.api, skills: {
 				...fake.api.skills, onDidChangeSkills: changed.event, list: async (_reload, sessionId) => {

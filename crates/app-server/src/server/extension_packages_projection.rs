@@ -7,6 +7,7 @@ use ash_app_server_protocol::protocol::extension_packages::ExtensionsCapabilityK
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsCapabilityLeaseDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsCapabilityRefDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsConnectorActivationSpecDto;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsDeveloperDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsExecutableActivationSpecDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsExecutableRuntimeDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsInstallationStateDto;
@@ -75,6 +76,11 @@ pub(super) fn package_details(value: PackageDetails) -> ExtensionsPackageDetails
             .ui_targets
             .map(|targets| targets.into_iter().map(ui_target).collect()),
         localized_overviews: value.localized_overviews,
+        developer: value.developer.map(|developer| ExtensionsDeveloperDto {
+            name: developer.name,
+            verified: developer.verified,
+        }),
+        updated_at: value.updated_at,
         license: value.license,
         source: package_source(value.source),
         upstream: value.upstream.map(upstream_reference),

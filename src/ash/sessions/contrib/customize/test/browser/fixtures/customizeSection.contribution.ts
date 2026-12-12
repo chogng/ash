@@ -23,7 +23,7 @@ extensionDetailRegistry.register(TemplateInput, input => ({
 
 extensionFeaturesRegistry.register({
 	id: 'samples',
-	resolve: (_pkg, input) => input.summary.id === 'marketplace.chatgpt-web@ash'
+	resolve: (_pkg, input) => input.summary.id === 'ash.chatgpt-web@ash'
 		? { tab: { label: 'Samples', content: { kind: 'text', text: 'Example from a contributed feature' } } }
 		: undefined,
 });
@@ -31,7 +31,7 @@ extensionFeaturesRegistry.register({
 extensionFeaturesRegistry.register({
 	id: 'unavailable',
 	resolve: (_pkg, input) => {
-		if (input.summary.id === 'marketplace.chatgpt-web@ash') { throw new Error('Sample feature unavailable'); }
+		if (input.summary.id === 'ash.chatgpt-web@ash') { throw new Error('Sample feature unavailable'); }
 		return undefined;
 	},
 });

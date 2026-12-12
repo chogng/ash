@@ -13,9 +13,11 @@ use crate::ExtensionPackagePayload;
 use crate::ExtensionUiTarget;
 use crate::ExtensionsClientError;
 use crate::PackageDetails;
+use crate::PackageDeveloper;
 use crate::PackageRef;
 use crate::PackageSource;
 use crate::PackageSummary;
+use crate::RemoteExtensionsConfig;
 use crate::registry::catalog_provenance::CatalogUpstreamReference;
 use crate::registry::remote::CatalogRead;
 use crate::registry::remote::RemotePackageTarget;
@@ -30,12 +32,16 @@ pub(crate) struct Catalog {
 #[derive(Clone)]
 pub(crate) struct Release {
     pub manifest: CatalogManifest,
+    pub(super) unlisted: bool,
     pub(super) listing: Option<PackageListing>,
     pub target: RemotePackageTarget,
 }
 
 #[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct PackageListing {
+    pub developer: Option<String>,
+    pub updated_at: Option<String>,
     pub description: BTreeMap<String, String>,
     pub overview: BTreeMap<String, String>,
 }
@@ -268,7 +274,11 @@ impl Catalog {
         releases
             .values()
             .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
-            .filter(|release| release.manifest.matches_filters(request) && release.matches(&query))
+            .filter(|release| {
+                !release.unlisted
+                    && release.manifest.matches_filters(request)
+                    && release.matches(&query)
+            })
             .take(limit)
             .map(Release::summary)
             .collect()
@@ -285,7 +295,11 @@ impl Catalog {
         let packages = releases
             .values()
             .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
-            .filter(|release| release.manifest.matches_filters(request) && release.matches(&query))
+            .filter(|release| {
+                !release.unlisted
+                    && release.manifest.matches_filters(request)
+                    && release.matches(&query)
+            })
             .map(Release::summary)
             .collect();
         let identities = releases
@@ -321,6 +335,7 @@ impl CatalogManifest {
         let contains = |value: &str| value.to_ascii_lowercase().contains(query);
         query.is_empty()
             || contains(&self.id)
+            || contains(&crate::registry::client::plugin_name(&self.id))
             || contains(&self.display_name)
             || contains(&self.description)
             || self
@@ -389,8 +404,17 @@ impl Release {
         }
     }
 
-    pub(crate) fn details(&self) -> PackageDetails {
+    pub(super) fn details(&self, config: &RemoteExtensionsConfig) -> PackageDetails {
+        let listing = self.listing.as_ref();
+        let developer = listing
+            .and_then(|listing| listing.developer.as_ref())
+            .map(|name| PackageDeveloper {
+                name: name.clone(),
+                verified: config.verifies_developer(&self.manifest.id, name),
+            });
         PackageDetails {
+            developer,
+            updated_at: listing.and_then(|listing| listing.updated_at.clone()),
             package: self.target.package().clone(),
             package_type: self.manifest.package_type.as_str().to_owned(),
             display_name: self.manifest.display_name.clone(),

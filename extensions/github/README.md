@@ -60,7 +60,7 @@ App Server 在 `issue/list` 与 `issue/read` 中用 Git origin 关联 GitHub 仓
 
 ## Agent 工具
 
-GitHub 工作流在 Extensions 仓库的 `marketplace/github` 插件中维护，随 Ash 分发的副本按[同步步骤](../../docs/skills.md#2-当前仓库状态)更新。内置 GitHub 插件的[清单](package.json)声明了工具、工作流和连接方式。内置插件提供一个 GitHub 连接器，无需另装市场包。
+GitHub 工作流在 Extensions 仓库的 `ash/github` 插件中维护，随 Ash 分发的副本按[同步步骤](../../docs/skills.md#2-当前仓库状态)更新。内置 GitHub 插件的[清单](package.json)声明了工具、工作流和连接方式。内置插件提供一个 GitHub 连接器，无需另装市场包。
 
 Ash 桌面端使用已有的 GitHub 账号服务。连接器详情中的 Connector URL 指向 GitHub REST API，MCP URL 是可复制到其他客户端的 GitHub 官方远程地址。桌面端在本机通过 stdio 启动[随产品分发的 GitHub MCP Server](../../third_party/github-mcp-server/README.md)，无需自行部署服务或再次登录。
 

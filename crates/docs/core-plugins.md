@@ -216,7 +216,7 @@ repository 链接用于展示与审计，但不会让 Renderer 绕过 Core Plugi
 每段最多 128 字节，完整 ID 最多 160 字节，为各领域的贡献标识留出空间。
 
 现有 TUF registry 在 provider 内将 `publisher/name` 映射为 `publisher.name`，因此完整 ID 可以是
-`marketplace.commit@ash`。转换不修改已签名 manifest、包内容或摘要，也不要求其他 provider 使用
+`ash.commit@ash`。转换不修改已签名 manifest、包内容或摘要，也不要求其他 provider 使用
 发布者前缀。发布者白名单、签名、撤销和内容校验仍由对应来源负责。
 
 `ExtensionSource` 只提供发现、详情和经过来源校验的 `ExtensionPackagePayload`。payload 保留私有来源资源，

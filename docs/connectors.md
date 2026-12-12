@@ -185,7 +185,8 @@ Server safe point 和 MCP dispatch fence，不得创建第二套 Connector 状�
     "targetsBaseUrl": "https://marketplace.ash.example/targets/",
     "trustedRoot": "extensions-root.json",
     "catalogRefreshIntervalSeconds": 300,
-    "allowedPublishers": ["example"]
+    "allowedPublishers": ["ash", "marketplace"],
+    "verifiedDevelopers": { "ash": "Ash" }
   }],
   "connectorOauth": [{
     "type": "githubDevice",
@@ -199,6 +200,15 @@ Server safe point 和 MCP dispatch fence，不得创建第二套 Connector 状�
 产品文件通过 `extensionSources` 列表选择多个具名 registry，每个来源分别配置 endpoint、trust root 和
 发布者策略；名称必须唯一，不得由 package 或普通用户设置注入。可选 `allowedPublishers` 必须非空、
 无重复且格式合法；签名 catalog 出现范围外 publisher 时刷新失败关闭。
+
+插件详情用 `publisher.name` 显示标识，另列内置、本地或扩展市场来源。例如，签名清单的 `ash/linear`
+在详情中显示为 `ash.linear`，安装、更新、权限和卸载使用包含来源的 `ash.linear@ash`。其他市场同时显示来源名。
+签名目录中标为 `marketplaceUnlisted` 的包从发现列表隐藏，已安装版本仍可按原标识读取。
+
+市场插件和技能的开发者和更新日期来自该版本的签名 `marketplaceListing`。只有当前来源的 `verifiedDevelopers`
+同时匹配发布者和开发者名称时，客户端才显示认证标记。`source` 保留内容的上游来源。
+本地插件和技能自报的开发者显示为社区开发者。
+认证标记不授予执行权限，集成插件仍需走正常的启用和授权流程。
 
 使用 broker 时把 `type` 改为 `githubBrokered`，并增加 `brokerBaseUrl`；broker API 固定为
 `v1/oauth/github/{authorize,token,revoke}`，response 必须带 provider-validated account identity。OAuth adapter

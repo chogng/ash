@@ -7,14 +7,14 @@ use std::sync::atomic::Ordering;
 const APPS: AppCatalog = AppCatalog(&[
     App {
         id: "ash.notes",
-        package: "marketplace.notes@ash",
+        packages: &["marketplace.notes@ash"],
         tool_set: "core.notes",
         native_tools: Vec::new,
         owns_native: |_, _| false,
     },
     App {
         id: "ash.docs",
-        package: "marketplace.docs@ash",
+        packages: &["ash.docs@ash"],
         tool_set: "core.docs",
         native_tools: Vec::new,
         owns_native: |_, _| false,

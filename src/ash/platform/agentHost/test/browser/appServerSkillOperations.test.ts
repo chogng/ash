@@ -51,3 +51,65 @@ test('Skill source configuration conflicts are returned without retrying the mut
 	await assert.rejects(createAppServerSkillOperations(connection).registerSource('/fixture-home/.ash/skills'), error => error === conflict);
 	assert.deepEqual(methods, ['config/read', 'skill/source/add']);
 });
+
+test('Managed skills read developer verification only from their own active package and host', async () => {
+	const calls: string[] = [];
+	const id = 'ash.docs@ash';
+	const pkg = { id, version: '1.2.0', digest: 'installed' };
+	const developer = { name: 'Ash', verified: true };
+	const skill = (sourceKind: string, source: string) => ({
+		id: { name: 'review', source }, sourceKind, description: 'Review', metadata: { author: 'Ash', verified: 'true' },
+		contentDigest: 'content', enablement: 'disabled', compatibility: { type: 'compatible' },
+	});
+	const source = 'extension_packages-ash.docs@ash:skill-source:review';
+	let digest = pkg.digest;
+	let online = true;
+	let generation = 1;
+	const connection = {
+		get generation() { return generation; },
+		async request(definition: { method: string; }, params: unknown) {
+			calls.push(definition.method);
+			switch (definition.method) {
+				case 'config/read': return { revision: 2 };
+				case 'skills/list': return {
+					generation: 1, diagnostics: [], skills: [
+						skill('extensions', source), skill('plugin', 'plugin-team/docs:skill-source:review'),
+						skill('user', source), skill('directory', 'builtin:skill-source:ash-release'),
+						skill('extensions', 'extension_packages-ash.docs@ash:skill-source:other'),
+					],
+				};
+				case 'extensions/listInstalled': return {
+					packages: [
+						{ state: 'installed', package: { ...pkg, id: 'ash.docs@other' }, capabilities: [{ kind: 'skill', id: 'review' }] },
+						{ state: 'installed', package: pkg, capabilities: [{ kind: 'skill', id: 'review' }] },
+					]
+				};
+				case 'extensions/get':
+					assert.deepEqual(params, { packageId: id, version: pkg.version });
+					if (!online) { throw new Error('Offline'); }
+					return { package: { ...pkg, digest }, developer, updatedAt: '2026-12-12' };
+				case 'plugin/list': return {
+					packages: [
+						{ id: 'team/docs', effective: false, version: '0.8.0' },
+						{ id: 'team/docs', effective: true, version: '0.9.0', developer: { name: 'Ash', verified: false } },
+					]
+				};
+				default: return assert.fail(definition.method);
+			}
+		},
+	} as unknown as AppServerProtocolClient;
+	const { catalog } = await createAppServerSkillOperations(connection).read('session');
+	assert.deepEqual(calls, ['config/read', 'skills/list']);
+	assert.deepEqual(catalog.skills.map(entry => entry.package?.id), [id, 'team/docs', undefined, undefined, undefined]);
+	const [marketplace, local] = catalog.skills;
+	assert.deepEqual(await marketplace.package?.loadRelease(), { developer, version: pkg.version, updatedAt: '2026-12-12' });
+	assert.deepEqual(await local.package?.loadRelease(), { developer: { name: 'Ash', verified: false }, version: '0.9.0', updatedAt: undefined });
+	digest = 'replacement';
+	assert.deepEqual(await marketplace.package?.loadRelease(), { version: pkg.version });
+	online = false;
+	assert.deepEqual(await marketplace.package?.loadRelease(), { version: pkg.version });
+	generation++;
+	const count = calls.length;
+	assert.equal(await marketplace.package?.loadRelease(), undefined);
+	assert.equal(calls.length, count);
+});

@@ -12,7 +12,7 @@ import { SessionScopedPromptsService } from '../../../workbench/contrib/sessions
 import { SessionsPromptsService } from '../../browser/agentHost/sessionsPromptsService.js';
 import { captureInstructionImports, type ISessionProviderScope, type ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
-const catalog: SkillCatalog = { generation: 1, skills: [{ id: { source: 'user:cloned-source', name: 'review' }, contentDigest: `sha256:${'a'.repeat(64)}`, description: 'Review changes.', enabled: true, compatible: true }] };
+const catalog: SkillCatalog = { generation: 1, skills: [{ id: { source: 'user:cloned-source', name: 'review' }, contentDigest: `sha256:${'a'.repeat(64)}`, description: 'Review changes.', sourceKind: 'user', enabled: true, compatible: true }] };
 const content = '---\nname: review\ndescription: Review changes.\n---\n[Nested](references/checks.md)\n';
 
 class HostFixture extends Disposable {

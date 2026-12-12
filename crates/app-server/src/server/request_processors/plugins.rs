@@ -2,6 +2,7 @@ use super::RpcError;
 use super::decode;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsDeveloperDto;
 use ash_app_server_protocol::protocol::plugins::PluginCommandDispositionDto;
 use ash_app_server_protocol::protocol::plugins::PluginCommandResultDto;
 use ash_app_server_protocol::protocol::plugins::PluginDirectoryAccessDto;
@@ -79,6 +80,11 @@ impl<'a> PluginRequestProcessor<'a> {
                     digest: package.digest.as_str().to_owned(),
                     display_name: manifest.display_name,
                     description: manifest.description,
+                    developer: manifest.developer.map(|name| ExtensionsDeveloperDto {
+                        name,
+                        verified: false,
+                    }),
+                    updated_at: manifest.updated_at,
                     icon_slug: manifest
                         .metadata
                         .get("ash/icon")

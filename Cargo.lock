@@ -3020,6 +3020,7 @@ name = "ash-plugin"
 version = "0.1.0"
 dependencies = [
  "ash-utils-plugins",
+ "chrono",
  "semver",
  "serde",
  "serde_json",

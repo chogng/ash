@@ -11,7 +11,7 @@ import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbe
 import { builtInSkillOwner, localSkillOwner, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/builtInPluginRegistry.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
-import { ExtensionsInput, ExtensionsInputSource, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { getInstallTarget, type CustomizeItem } from './customizeItems.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 
@@ -45,7 +45,7 @@ export const pluginsSection: CustomizeSectionContribution = {
 };
 
 interface BuiltInPluginItem extends CustomizeItem {
-	readonly registryId?: string;
+	readonly registryIds?: readonly string[];
 }
 
 function skillOwners(...owners: (PluginSkillOwner | undefined)[]): PluginSkillOwner[] {
@@ -99,7 +99,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			});
 		}
 		return {
-			items: packages.map(summary => builtIn.find(item => item.registryId === summary.id) ?? ({
+			items: packages.map(summary => builtIn.find(item => item.registryIds?.includes(summary.id)) ?? ({
 				id: `${summary.id}/${summary.version}`,
 				name: summary.displayName,
 				icon: getRegistryPluginIcon(summary.id),
@@ -128,7 +128,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		const localPlugins = local.status === 'fulfilled' ? local.value.packages : [];
 		const nativePlugins = builtIn.status === 'fulfilled' ? builtIn.value : [];
 		const registryPlugins = await Promise.all(installed.map(async installation => {
-			if (nativePlugins.some(item => item.registryId === installation.package.id)) {
+			if (nativePlugins.some(item => item.registryIds?.includes(installation.package.id))) {
 				return undefined;
 			}
 			const { id, version, digest } = installation.package;
@@ -151,9 +151,8 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				.join('\n'),
 			items: [
 				...nativePlugins.map(item => {
-					const companion = installed.find(entry => entry.package.id === item.registryId);
-					const owner = registrySkillOwner(companion);
-					return owner ? { ...item, skillOwners: [...item.skillOwners ?? [], owner] } : item;
+					const companions = installed.filter(entry => item.registryIds?.includes(entry.package.id));
+					return companions.length ? { ...item, skillOwners: [...item.skillOwners ?? [], ...skillOwners(...companions.map(registrySkillOwner))] } : item;
 				}),
 				...registryPlugins.filter(item => item !== undefined).map(({ installation, name }) => ({
 					id: installation.installationId,
@@ -163,7 +162,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 					name,
 					description: installation.summary?.description || (name === installation.package.id
 						? installation.capabilities.map(capability => capability.kind).join(' · ')
-						: `${installation.package.id} · ${installation.package.version}`),
+						: `${getPackageDisplayIdentity(installation.package.id).identifier} · ${installation.package.version}`),
 					metadata:
 						installation.state === 'pendingRemoval'
 							? localize('customize.removing', 'Removal pending')
@@ -233,7 +232,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				id: `builtIn/${extension.id}`,
 				icon: plugin.icon,
 				// Only the full official identity is superseded by the bundled integration.
-				registryId: builtInPluginRegistry.get(extension.id)?.registryId,
+				registryIds: builtInPluginRegistry.get(extension.id)?.registryIds,
 				skillOwners: skillOwners(builtInSkillOwner(plugin)),
 				name: summary.displayName,
 				description: summary.description,

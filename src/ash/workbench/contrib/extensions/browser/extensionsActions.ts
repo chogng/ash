@@ -63,7 +63,7 @@ export function describeConnectorPackageIssue(issue: ConnectorPackageIssue): str
 
 /** The sidebar and detail header share the same concise, localized Skill description. */
 export function getSkillSummary(skill: SkillDescriptor): string {
-	if (skill.id.source === 'builtin:skill-source:ash-release') {
+	if (skill.sourceKind === 'builtIn') {
 		for (const plugin of builtInPluginRegistry.all) {
 			const summary = plugin.skillSummaries?.get(skill.id.name);
 			if (summary) { return summary; }

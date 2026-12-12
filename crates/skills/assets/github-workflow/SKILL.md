@@ -2,6 +2,10 @@
 name: github-workflow
 description: Inspect GitHub repositories, issues, pull requests, reviews and CI, or make requested changes on GitHub. Use for GitHub links and repository questions that need remote state. Skip local-only Git tasks.
 license: MIT
+metadata:
+  author: Ash
+  version: "0.1.3"
+  updated-at: "2026-12-12"
 ---
 
 # GitHub workflow

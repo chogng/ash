@@ -1855,6 +1855,8 @@ use crate::protocol::extension_packages::ExtensionsChanged;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsConnectorActivationSpecDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsDeveloperDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsDownloadParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsEditorExecutionKindDto;
@@ -7231,6 +7233,7 @@ typescript_bindings! {
     ExtensionsSetSourceEnabledParams,
     ExtensionsGetParams,
     ExtensionsIconParams,
+    ExtensionsDeveloperDto,
     ExtensionsPackageDetailsDto,
     ExtensionsPackageSourceDto,
     ExtensionsUiTargetDto,

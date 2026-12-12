@@ -181,7 +181,21 @@ pub struct ExtensionsGetParams {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct ExtensionsDeveloperDto {
+    pub name: String,
+    /// Decided by the host for this exact publisher and signed source.
+    pub verified: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ExtensionsPackageDetailsDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub developer: Option<ExtensionsDeveloperDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub updated_at: Option<String>,
     pub package: ExtensionsPackageRefDto,
     pub package_type: String,
     pub display_name: String,

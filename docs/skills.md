@@ -69,7 +69,7 @@ catalog generation。内置内容存放在 `crates/skills/assets/`，release sta
 
 `github-workflow` 只在 [Extensions 仓库](https://github.com/chogng/extensions/tree/main/src/plugins/github) 的
 `src/plugins/github/<版本>/skills/github-workflow/SKILL.md` 维护。审核目标版本后，在 Ash 根目录运行
-`python3 -B build/builtin/sync_github_workflow.py ../extensions 0.1.0`，将路径和版本换成目标值。
+`python3 -B build/builtin/sync_github_workflow.py ../extensions 0.1.3`，将路径和版本换成目标值。
 脚本同步工作流、许可证和[版本摘要](../crates/skills/github-workflow.lock.json)。加上 `--check` 可只比较文件。
 Ash 的打包测试会离线校验副本。构建和启动都不依赖旁边的仓库，也不会自动连接 MCP。
 
@@ -284,6 +284,15 @@ pub enum SkillVersionSelector {
     PinnedDigest { digest: ContentDigest },
 }
 ```
+
+详情页把包的显示标识和来源分开。内置技能显示 `ash.<name>`，市场和本地插件提供的技能显示所属包的标识。
+例如，签名清单中的 `ash/commit` 在详情中显示为 `ash.commit`，安装记录使用 `ash.commit@ash`，
+聊天中仍用 `$commit` 调用。选择和启停始终使用完整的 `SkillId`。
+
+开发方标记与插件共用[发布者验证规则](connectors.md)。内置技能的作者来自随产品分发的元数据。
+市场技能按所属安装的包 ID、版本和摘要核对签名详情。未单独署名时沿用包的开发方。
+技能另有署名时，该作者以社区身份显示。用户与工作区技能自行声明的作者同样显示社区标记。
+市场暂时不可用时，仍可阅读说明和管理启停。
 
 ### 6.2 来源
 

@@ -314,8 +314,11 @@ export class ExtensionDetailWidget extends Disposable {
 		const next = this.details = { title: '', ...previous, ...patch };
 		if (!previous || next.title !== previous.title) { this.title.textContent = next.title; }
 		if (this.attribution && this.metadata) {
-			this.attribution.textContent = next.attribution ?? '';
-			this.attribution.hidden = !next.attribution;
+			if (!previous || previous.facts?.developer !== next.facts?.developer) {
+				const developer = next.facts?.developer;
+				this.attribution.replaceChildren(...(developer ? [this.renderDeveloper(developer)] : []));
+				this.attribution.hidden = !developer;
+			}
 			this.metadata.textContent = next.metadata ?? '';
 		}
 		if (!previous || next.description !== previous.description || next.overview !== previous.overview || next.readme !== previous.readme) {
@@ -473,6 +476,23 @@ export class ExtensionDetailWidget extends Disposable {
 		container.replaceChildren(rendered.element);
 	}
 
+	private renderDeveloper(value: NonNullable<ExtensionDetailFacts['developer']>): HTMLElement {
+		const document = this.document;
+		const { name, verified } = value;
+		const developer = h(document, 'span', { className: 'extension-info-developer' });
+		developer.append(h(document, 'span', name));
+		if (verified !== undefined) {
+			const badge = h(document, 'span', { className: `extension-info-badge ${verified ? 'extension-info-verified' : 'extension-info-community'}` });
+			appendIcon(verified ? Lxicon.verified : Lxicon.community, badge);
+			const label = verified
+				? localize({ bundle: 'ash.extensions', key: 'detailDeveloperVerified' }, 'Verified')
+				: localize({ bundle: 'ash.extensions', key: 'detailDeveloperCommunity' }, 'Community');
+			badge.append(h(document, 'span', label));
+			developer.append(badge);
+		}
+		return developer;
+	}
+
 	private renderInfo(facts: ExtensionDetailFacts | undefined, sections: readonly ExtensionDetailSection[], categories: readonly string[]): void {
 		const document = this.document;
 		this.facts.replaceChildren();
@@ -484,16 +504,7 @@ export class ExtensionDetailWidget extends Disposable {
 			list.append(h(document, 'dt', label), description);
 		};
 		if (facts?.developer && !this.standalone) {
-			const { name, verified } = facts.developer;
-			const developer = h(document, 'span', { className: 'extension-info-developer' });
-			developer.append(h(document, 'span', name));
-			if (verified) {
-				const badge = h(document, 'span', { className: 'extension-info-verified' });
-				appendIcon(Lxicon.verified, badge);
-				badge.append(h(document, 'span', localize({ bundle: 'ash.extensions', key: 'detailDeveloperVerified' }, 'Verified')));
-				developer.append(badge);
-			}
-			row(identity, localize({ bundle: 'ash.extensions', key: 'detailDeveloperHeading' }, 'Developer'), developer);
+			row(identity, localize({ bundle: 'ash.extensions', key: 'detailDeveloperHeading' }, 'Developer'), this.renderDeveloper(facts.developer));
 		}
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), facts?.identifier);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailVersion' }, 'Version'), facts?.version);

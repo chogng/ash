@@ -30,6 +30,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::fs::read(trusted_root)?,
         state_root.join("remote-cache"),
     )?;
+    let config = config
+        .with_verified_developers(std::collections::BTreeMap::from([(
+            "ash".into(),
+            "Ash".into(),
+        )]))?
+        .with_product_runtime_publishers(["ash".into()])?;
     let registry = Arc::new(ExtensionsRemoteClient::new(config));
     let providers = ash_core_plugins::ExtensionSources::new([(
         ash_utils_plugins::ExtensionSourceId::new("local")?,
@@ -37,12 +43,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     )])?;
     let manager = ExtensionPackageManager::open(state_root.join("manager"), providers)?;
     for (package_type, package_id) in [
-        ("plugin", "marketplace/github"),
-        ("plugin", "marketplace/docs"),
-        ("plugin", "marketplace/linear"),
-        ("plugin", "marketplace/chatgpt-web"),
-        ("skill", "marketplace/plugin-starter"),
-        ("skill", "marketplace/commit"),
+        ("plugin", "ash/github"),
+        ("plugin", "ash/docs"),
+        ("plugin", "ash/linear"),
+        ("plugin", "ash/chatgpt-web"),
+        ("skill", "ash/chronicle"),
+        ("skill", "ash/claude-frontend-design"),
+        ("skill", "ash/code-review"),
+        ("skill", "ash/codex-superpowers-verification"),
+        ("skill", "ash/commit"),
+        ("skill", "ash/playwright"),
+        ("skill", "ash/playwright-interactive"),
+        ("skill", "ash/plugin-starter"),
+        ("skill", "ash/xai-cloudflare-workers"),
         ("language", "marketplace/css"),
         ("mcp", "marketplace/playwright-mcp"),
         ("theme", "marketplace/aurora-theme"),
@@ -64,12 +77,31 @@ fn main() -> Result<(), Box<dyn Error>> {
                     format!("{package_id} package was not found"),
                 )
             })?;
-        if package_type == "plugin" {
+        if matches!(package_type, "plugin" | "skill") {
             let details = manager.get(GetPackageRequest {
                 package_id: package.id.clone(),
                 version: Some(package.version.clone()),
                 force_refresh: false,
             })?;
+            let legacy = package.id.replacen("ash.", "marketplace.", 1);
+            assert!(!search.packages.iter().any(|entry| entry.id == legacy));
+            assert_eq!(
+                manager
+                    .get(GetPackageRequest {
+                        package_id: legacy.clone(),
+                        version: None,
+                        force_refresh: false
+                    })?
+                    .package
+                    .id,
+                legacy
+            );
+            let developer = details
+                .developer
+                .as_ref()
+                .expect("signed package developer");
+            assert_eq!(developer.name, "Ash");
+            assert!(developer.verified && details.updated_at.is_some());
             if package.localized_descriptions != details.localized_descriptions {
                 return Err(io::Error::other("catalog and detail descriptions differ").into());
             }
@@ -92,8 +124,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         let icon = manager.icon(&package.id, &package.version)?;
         if package.has_icon != icon.is_some()
-            || ((package_type == "plugin" || package_id == "marketplace/plugin-starter")
-                && icon.is_none())
+            || (matches!(package_type, "plugin" | "skill") && icon.is_none())
             || icon.as_ref().is_some_and(|image| {
                 image.media_type != "image/svg+xml" || image.data_base64.is_empty()
             })
@@ -120,6 +151,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let skill_sources = manager.local_capability_sources(CapabilityKind::Skill)?;
     let mcp_sources = manager.local_capability_sources(CapabilityKind::Mcp)?;
     let connector_sources = manager.local_capability_sources(CapabilityKind::Connector)?;
+    assert!(
+        !skill_sources
+            .iter()
+            .any(|source| source.is_product_runtime())
+    );
+    assert!(!mcp_sources.iter().any(|source| source.is_product_runtime()));
     let theme_sources = manager.local_capability_sources(CapabilityKind::Theme)?;
     let language_sources = manager.local_capability_sources(CapabilityKind::Language)?;
     let executable_sources = manager.local_capability_sources(CapabilityKind::Executable)?;

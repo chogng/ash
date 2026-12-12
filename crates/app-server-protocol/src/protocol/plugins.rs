@@ -1,5 +1,6 @@
 use crate::JsonSchema;
 use crate::TS;
+use crate::protocol::extension_packages::ExtensionsDeveloperDto;
 use crate::protocol::extension_packages::ExtensionsUiTargetDto;
 use serde::Deserialize;
 use serde::Serialize;
@@ -16,6 +17,12 @@ pub struct PluginMcpServerDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginPackageDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub developer: Option<ExtensionsDeveloperDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub updated_at: Option<String>,
     pub id: String,
     pub version: String,
     pub digest: String,

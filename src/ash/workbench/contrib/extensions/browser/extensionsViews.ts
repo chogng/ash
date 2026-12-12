@@ -48,7 +48,7 @@ import { ViewPane, type IViewPaneOptions } from '../../../browser/parts/views/vi
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IChatSessionNavigationService } from '../../../services/chat/common/chatSessionNavigationService.js';
 import { IPromptsService } from '../../chat/common/promptSyntax/service/promptsService.js';
-import { ExtensionsInput, ExtensionsCapabilityInput, type ExtensionsCapabilityTarget, ExtensionsInputSource, getExtensionFallbackIcon } from '../common/extensionsInput.js';
+import { ExtensionsInput, ExtensionsCapabilityInput, type ExtensionsCapabilityTarget, ExtensionsInputSource, getExtensionFallbackIcon, getPackageDisplayIdentity } from '../common/extensionsInput.js';
 import { URI } from '../../../../base/common/uri.js';
 import { getExtensionAttribution } from '../common/extensionAttribution.js';
 import { IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
@@ -296,19 +296,18 @@ class ExtensionsContent extends Disposable {
 			if (this.options.mode === 'builtIn') {
 				items = builtInItems;
 			} else if (isInstalled) {
-				const replaced = new Set(builtInItems.flatMap(item => {
-					const id = item.enabled !== undefined && builtInPluginRegistry.get(item.summary.id)?.registryId;
-					return id ? [id] : [];
-				}));
+				const replaced = new Set(builtInItems.flatMap(item =>
+					item.enabled !== undefined ? builtInPluginRegistry.get(item.summary.id)?.registryIds ?? [] : []));
 				items = await Promise.all(installed.filter(entry =>
 					!replaced.has(entry.package.id)
 					&& (!this.options.capabilityKind || entry.capabilities.some(capability => capability.kind === this.options.capabilityKind))
 				).map(async installation => {
 					const policy = policies.extensions.find(value => value.installationId === installation.installationId);
-					const editor = editorCatalog?.extensions.find(value => value.id === installation.package.id.split('@')[0] && value.version === installation.package.version);
+					const { identifier } = getPackageDisplayIdentity(installation.package.id);
+					const editor = editorCatalog?.extensions.find(value => value.sourceKind === 'registry' && value.id === identifier && value.version === installation.package.version);
 					const manifest = editor && editorCatalog ? JSON.parse(await this.localization.localizeManifest(editor.id, editor.manifestJson, editorCatalog.generation)) : undefined;
 					const details = installation.summary ?? await this.extensionManagement.get(installation.package.id, installation.package.version).catch(() => undefined);
-					return { installation, attribution: getExtensionAttribution(manifest), enabled: policy?.enabled, canChangeEnablement: !!policy, summary: { id: installation.package.id, version: installation.package.version, displayName: typeof manifest?.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : editor?.displayName ?? details?.displayName ?? installation.package.id.split('@')[0], packageType: 'installed', uiTargets: details?.uiTargets, description: typeof manifest?.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : installation.capabilities.map(capability => capability.kind === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'pluginEditorTag' }, 'Editor') : capability.kind).join(' · ') } };
+					return { installation, attribution: getExtensionAttribution(manifest), enabled: policy?.enabled, canChangeEnablement: !!policy, summary: { id: installation.package.id, version: installation.package.version, displayName: typeof manifest?.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : editor?.displayName ?? details?.displayName ?? identifier, packageType: 'installed', uiTargets: details?.uiTargets, description: typeof manifest?.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : installation.capabilities.map(capability => capability.kind === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'pluginEditorTag' }, 'Editor') : capability.kind).join(' · ') } };
 				}));
 				items.push(...builtInItems);
 				if (this.isPluginsPane || !this.options.capabilityKind || this.options.capabilityKind === 'editorExtension') {
@@ -321,7 +320,7 @@ class ExtensionsContent extends Disposable {
 				// Search already shows bundled providers in the installed plugins pane.
 				const providers = snapshot.packages.some(summary => builtInPluginRegistry.forRegistryId(summary.id))
 					? await this.extensionManagement.listBuiltInProviders().catch(() => undefined) : undefined;
-				const replaced = new Set(providers?.providers.map(provider => builtInPluginRegistry.get(provider.id)?.registryId));
+				const replaced = new Set(providers?.providers.flatMap(provider => builtInPluginRegistry.get(provider.id)?.registryIds ?? []));
 				items = snapshot.packages.filter(summary => !isAcademyExtension(summary.id)
 					&& !replaced.has(summary.id)).map(summary => {
 						const installation = installed.find(value => value.package.id === summary.id && value.package.version === summary.version);
@@ -333,8 +332,9 @@ class ExtensionsContent extends Disposable {
 			const catalog = editorCatalog;
 			if (catalog) {
 				items = items.map(item => {
-					const id = item.summary.id.replace(/@[^@]+$/u, '');
-					const extension = catalog.extensions.find(value => value.id === id && value.version === item.summary.version);
+					const { identifier } = getPackageDisplayIdentity(item.summary.id);
+					const sourceKind = item.source === ExtensionsInputSource.Local ? 'plugin' : item.source ?? ExtensionsInputSource.Registry;
+					const extension = catalog.extensions.find(value => value.sourceKind === sourceKind && value.id === identifier && value.version === item.summary.version);
 					if (!extension) { return item; }
 					const path = JSON.parse(extension.manifestJson).icon;
 					return typeof path === 'string' && /\.(?:png|jpe?g|gif|webp|svg)$/iu.test(path)

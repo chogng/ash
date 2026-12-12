@@ -163,7 +163,7 @@ export class SignedExtensionRegistry implements BackendFixture {
 		const origin = `https://127.0.0.1:${address.port}`;
 		await writeFile(this.productServicesPath, JSON.stringify({
 			schemaVersion: 3,
-			extensionSources: [{ name: 'ash', metadataBaseUrl: origin + '/metadata/', targetsBaseUrl: origin + '/targets/', trustedRoot: 'root.json', tlsRootCertificates: ['tls-ca.der'], allowedPublishers: this.allowedPublishers, ...(this.productRuntimePublishers.length ? { productRuntimePublishers: this.productRuntimePublishers } : {}) }],
+			extensionSources: [{ name: 'ash', metadataBaseUrl: origin + '/metadata/', targetsBaseUrl: origin + '/targets/', trustedRoot: 'root.json', tlsRootCertificates: ['tls-ca.der'], allowedPublishers: this.allowedPublishers, verifiedDevelopers: { ash: 'Ash' }, ...(this.productRuntimePublishers.length ? { productRuntimePublishers: this.productRuntimePublishers } : {}) }],
 		}));
 	}
 

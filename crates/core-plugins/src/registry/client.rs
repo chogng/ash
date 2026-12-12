@@ -139,7 +139,7 @@ impl ExtensionSource for ExtensionsRemoteClient {
         self.with_catalog(mode, |catalog| {
             let mut details = catalog
                 .resolve(&package_id, request.version.as_deref())?
-                .details();
+                .details(self.source.config());
             details.package.id = plugin_name(&details.package.id);
             Ok(details)
         })

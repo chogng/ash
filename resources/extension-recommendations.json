@@ -46,7 +46,7 @@
       "important": true
     },
     {
-      "id": "marketplace.github@ash",
+      "id": "ash.github@ash",
       "name": "Git",
       "executables": ["git"],
       "important": false

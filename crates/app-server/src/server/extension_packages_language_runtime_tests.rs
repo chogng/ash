@@ -534,6 +534,8 @@ impl ExtensionSource for LanguageRegistry {
         Ok(PackageDetails {
             localized_descriptions: None,
             localized_overviews: None,
+            developer: None,
+            updated_at: None,
             ui_targets: None,
             package: payload.package,
             package_type: "language".into(),

@@ -382,6 +382,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "community",
+      "file": "community.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "connectors",
       "file": "connectors.svg",
       "rendering": "symbolic"

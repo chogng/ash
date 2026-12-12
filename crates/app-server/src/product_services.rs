@@ -101,6 +101,9 @@ impl LocalProductServicesConfig {
                     .with_allowed_publishers(publishers)
                     .map_err(product_config_error)?;
             }
+            config = config
+                .with_verified_developers(extension_packages.verified_developers)
+                .map_err(product_config_error)?;
             if let Some(publishers) = extension_packages.product_runtime_publishers {
                 config = config
                     .with_product_runtime_publishers(publishers)
@@ -315,6 +318,8 @@ struct ProductExtensionsDocument {
     allowed_publishers: Option<Vec<String>>,
     #[serde(default)]
     product_runtime_publishers: Option<Vec<String>>,
+    #[serde(default)]
+    verified_developers: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]

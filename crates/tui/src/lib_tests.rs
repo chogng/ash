@@ -491,6 +491,8 @@ fn effective_plugins_become_at_mention_items() {
         display_name: id.into(),
         permissions: Vec::new(),
         description: None,
+        developer: None,
+        updated_at: None,
         icon_slug: None,
         mcp_servers: None,
         has_editor_extensions: false,

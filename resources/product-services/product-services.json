@@ -12,6 +12,7 @@
       "targetsBaseUrl": "https://chogng.github.io/extensions/targets/",
       "trustedRoot": "extensions-root.json",
       "catalogRefreshIntervalSeconds": 300,
+      "verifiedDevelopers": { "ash": "Ash" },
       "productRuntimePublishers": ["ash"]
     }
   ]

@@ -33,7 +33,7 @@ export interface BuiltInAgentPlugin {
 
 // Only older manifests without artwork use the exact official package ID as a fallback.
 export function getRegistryPluginIcon(id: string): Icon {
-	return builtInPluginRegistry.forRegistryId(id)?.icon ?? (id === 'marketplace.linear@ash' ? Lxicon.linear : Lxicon.extensions);
+	return builtInPluginRegistry.forRegistryId(id)?.icon ?? (id === 'ash.linear@ash' || id === 'marketplace.linear@ash' ? Lxicon.linear : Lxicon.extensions);
 }
 
 /** Built-in providers opt into Customize separately from window support. Enablement stays with the host. */

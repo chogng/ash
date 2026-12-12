@@ -21,7 +21,8 @@ import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalizat
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
 import { getExtensionAttribution } from '../common/extensionAttribution.js';
-import { ExtensionsInput, ExtensionsInputSource } from '../common/extensionsInput.js';
+import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity } from '../common/extensionsInput.js';
+import { packageFacts, releaseMetadata } from './extensionReleaseFacts.js';
 import { changeExtensionPackage } from './extensionPackageActions.js';
 import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
 import { findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
@@ -91,11 +92,10 @@ class PackageDetailsProviders {
 	private preview(): ExtensionDetails {
 		const { summary } = this.input;
 		const icon = this.input.getIcon();
+		const facts = packageFacts(this.input.source, { id: summary.id, version: summary.version, uiTargets: summary.uiTargets });
 		return {
-			title: summary.displayName, description: summary.description, metadata: [summary.id, summary.version].join(' · '),
-			facts: {
-				identifier: summary.id, version: summary.version, windows: summary.uiTargets,
-			},
+			title: summary.displayName, description: summary.description, metadata: releaseMetadata(facts),
+			facts,
 			icon: { glyph: Lxicon.extensions, uri: icon instanceof URI ? icon : undefined },
 		};
 	}
@@ -108,14 +108,10 @@ class PackageDetailsProviders {
 		const manifest = JSON.parse(await this.localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
 		if (!context.isCurrent()) { return; }
 		const plugin = getBuiltInAgentPlugin(manifest, context.document, context.target);
-		const name = getExtensionAttribution(manifest);
-		const facts: ExtensionDetailFacts = {
-			identifier: extension.id, version: extension.version,
-			label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'),
-			windows: manifest.ashUiTargets, updated: plugin?.updatedAt,
-			source: context.target === ExtensionUiTarget.IDE ? localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') : undefined,
-			developer: name ? { name, verified: !!plugin && name === 'Ash' && extension.id.startsWith('ash.') } : undefined,
-		};
+		const facts = packageFacts(this.input.source, {
+			id: extension.id, version: extension.version, uiTargets: manifest.ashUiTargets,
+			updatedAt: plugin?.updatedAt, author: plugin ? getExtensionAttribution(manifest) : undefined,
+		});
 		context.update({
 			facts, status: '', overview: plugin?.overview,
 			...(plugin ? { icon: { glyph: plugin.icon } } : {}),
@@ -160,11 +156,7 @@ class PackageDetailsProviders {
 		context.update({
 			title: plugin.displayName,
 			description: plugin.description ?? this.input.summary.description,
-			facts: {
-				identifier: plugin.id, version: plugin.version, windows: plugin.uiTargets,
-				label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'),
-				source: context.target === ExtensionUiTarget.IDE ? localize({ bundle: 'ash.extensions', key: 'localPlugin' }, 'Local plugin') : undefined,
-			},
+			facts: packageFacts(this.input.source, plugin),
 			sections,
 			enablement: {
 				...this.switchEnablement(plugin.enabled, plugin.enabled || !plugin.revoked),
@@ -197,15 +189,11 @@ class PackageDetailsProviders {
 			return undefined;
 		});
 		if (!context.isCurrent()) { return; }
-		const source = details?.source === 'official' ? localize({ bundle: 'ash.extensions', key: 'official' }, 'Official package')
-			: localize({ bundle: 'ash.extensions', key: 'thirdParty' }, 'Third-party package');
-		const facts: ExtensionDetailFacts = {
-			label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'),
-			license: details?.license,
-			source: context.target === ExtensionUiTarget.Agents ? undefined :
-				details ? source : localize({ bundle: 'ash.extensions', key: 'detailRegistry' }, 'Extensions registry'),
-			identifier: input.summary.id, version: input.summary.version, windows: details ? details.uiTargets : input.summary.uiTargets,
-		};
+		const facts = packageFacts(input.source, {
+			id: input.summary.id, version: input.summary.version,
+			uiTargets: details ? details.uiTargets : input.summary.uiTargets,
+			license: details?.license, developer: details?.developer, updatedAt: details?.updatedAt,
+		});
 		const sections: ExtensionDetailSection[] = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: installation?.package.digest ?? '' }] }];
 		const description = details?.description ?? input.summary.description;
 		const packageType = details?.packageType ?? input.summary.packageType;
@@ -234,7 +222,7 @@ class PackageDetailsProviders {
 			: hasInstalled ? localize({ bundle: 'ash.extensions', key: 'installed' }, 'Installed · activation is separate') : '';
 		context.update({
 			title: details?.displayName ?? input.summary.displayName, description, overview: details?.overview,
-			metadata: [input.summary.id, input.summary.version, details?.license].filter(Boolean).join(' · '),
+			metadata: releaseMetadata(facts),
 			facts, sections, status, actions: [...actions],
 		});
 		if (packageType === 'editorExtension' || packageType === 'editor') { void this.loadPackageDocument(context, facts); }
@@ -285,8 +273,8 @@ class PackageDetailsProviders {
 		if (!loaded) {
 			try {
 				const catalog = await api.list('cached', { includeDisabled: input.source === ExtensionsInputSource.BuiltIn });
-				const id = input.summary.id.replace(/@[^@]+$/u, '');
-				const descriptor = catalog.extensions.find(extension => extension.id === id && extension.version === input.summary.version);
+				const { identifier } = getPackageDisplayIdentity(input.summary.id);
+				const descriptor = catalog.extensions.find(extension => extension.sourceKind === 'registry' && extension.id === identifier && extension.version === input.summary.version);
 				if (!descriptor || !context.isCurrent()) { return; }
 				const manifest: unknown = JSON.parse(await this.localization.localizeManifest(descriptor.id, descriptor.manifestJson, catalog.generation));
 				if (!isRecord(manifest)) { return; }
@@ -303,7 +291,7 @@ class PackageDetailsProviders {
 			...(title ? { title } : {}),
 			...(description ? { description } : {}),
 			facts: attribution && !facts.developer ? { ...facts, developer: { name: attribution } } : facts,
-			categories, attribution,
+			categories,
 		});
 		const resourceFor = (path: string) => toExtensionResourceURI({ generation, extensionId: descriptor.id, path });
 		const readDocument = async (paths: readonly string[]): Promise<ExtensionDetailDocument | undefined> => {

@@ -9,7 +9,7 @@ description: 测试或验收 Ash 内置扩展、本地扩展和市场插件。�
 
 ## 确认 Ash 加载了目标包
 
-使用隔离的测试 profile 和临时工作区。对照清单、安装记录与运行时，核对来源、完整包 ID、版本、目标窗口和可取得的摘要或资源内容。同名包要追到实际执行者。例如内置 `ash.github` 和市场 `marketplace/github` 都能提供 `github-workflow`。
+使用隔离的测试 profile 和临时工作区。对照清单、安装记录与运行时，核对来源、完整包 ID、版本、目标窗口和可取得的摘要或资源内容。同名包要追到实际执行者。例如内置 `ash.github` 和市场 `ash/github` 都能提供 `github-workflow`。
 
 | 来源 | 如何加载和核对 |
 | --- | --- |

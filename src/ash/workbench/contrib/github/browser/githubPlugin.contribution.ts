@@ -88,7 +88,7 @@ class GitHubPluginAccount extends Disposable {
 
 builtInPluginRegistry.register({
 	id: 'ash.github',
-	registryId: 'marketplace.github@ash',
+	registryIds: ['ash.github@ash', 'marketplace.github@ash'],
 	icon: Lxicon.github,
 	skillSummaries: new Map([['github-workflow', localize({ bundle: 'ash.extensions', key: 'skillGithubWorkflowSummary' }, 'Review GitHub issues, pull requests and CI checks, and make requested changes.')]]),
 	account: {

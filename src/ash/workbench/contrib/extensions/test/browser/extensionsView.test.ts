@@ -26,7 +26,7 @@ suite('extensions browser component', () => {
 			const market = page.locator('[data-view-id="ash.extensions.view"]');
 			await expect.poll(() => page.evaluate(() => window.ashExtensionsIntegration.requests.some(([kind, params]: any) => kind === 'search' && params.query === 'GitHub'))).toBe(true);
 			await expect(market.locator('.ash-extensions')).toHaveAttribute('aria-busy', 'false');
-			await expect(market.locator('[data-package-id="marketplace.github@ash"]')).toHaveCount(bundled ? 0 : 1);
+			await expect(market.locator('[data-package-id="ash.github@ash"]')).toHaveCount(bundled ? 0 : 1);
 			if (!bundled) {
 				const image = market.locator('.extension-icon img[src^="data:image/svg+xml;base64,"]');
 				await expect(image).toBeVisible();
@@ -38,7 +38,7 @@ suite('extensions browser component', () => {
 			if (bundled) {
 				const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.github"]');
 				await expect(row).toBeVisible();
-				await expect(page.locator('[data-package-id="marketplace.github@ash"]')).toHaveCount(0);
+				await expect(page.locator('[data-package-id="ash.github@ash"]')).toHaveCount(0);
 				await row.click();
 				await expect(page.locator('.ash-extension-editor .extension-detail-info')).toContainText('ash.github');
 			}
@@ -649,7 +649,8 @@ suite('extensions browser component', () => {
 			await pane.getByRole('option').filter({ hasText: 'Item 72' }).click();
 			const editor = page.locator('.ash-extension-editor');
 			await expect(editor.locator('.extension-detail-header')).toContainText('Item 72');
-			await expect(editor.locator('.extension-detail-header')).toContainText('catalog/item-72@other');
+			await expect(editor.locator('.extension-detail-header')).toContainText('catalog.item-72');
+			await expect(editor.locator('.extension-detail-info')).toContainText(locale === 'zh-CN' ? '扩展市场（other）' : 'Marketplace (other)');
 		});
 	}
 
@@ -856,7 +857,8 @@ suite('extensions browser component', () => {
 			await expect.poll(() => editor.locator('.extension-detail-icon img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 			await expect(editor.getByRole('tabpanel', { name: detailsLabel, exact: true }).getByRole('heading', { name: 'Getting started', exact: true })).toBeVisible();
 			await expect(editor.getByRole('complementary', { name: informationLabel, exact: true })).toContainText(identifierLabel);
-			await expect(editor.getByRole('complementary')).toContainText('publisher.sample@ash');
+			await expect(editor.getByRole('complementary').getByText('publisher.sample', { exact: true })).toBeVisible();
+			await expect(editor.locator('.extension-metadata')).not.toContainText('@ash');
 			await expect(editor.locator('.extension-detail-content').getByRole('link', { name: 'Unsafe', exact: true })).toHaveCount(0);
 			expect(await page.evaluate(() => (window as any).fixtureUnsafe)).toBeUndefined();
 			const details = editor.getByRole('tab', { name: detailsLabel, exact: true });
@@ -880,6 +882,8 @@ suite('extensions browser component', () => {
 		await page.evaluate(() => window.ashExtensionsIntegration.openEditorExtension());
 		const editor = page.locator('.ash-extension-editor');
 		await expect(editor.locator('.extension-detail-header')).toContainText('Sample editor extension');
+		await expect(editor.locator('.extension-detail-attribution .extension-info-developer > span')).toHaveText(['Fixture author', 'Verified']);
+		await expect(editor.locator('.extension-detail-info')).toContainText('2026-12-12');
 		await expect(editor.locator('.extension-detail-icon img')).toBeHidden();
 		await expect(editor.locator('.extension-detail-icon img')).not.toHaveAttribute('src');
 		await expect(editor.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
@@ -1596,9 +1600,9 @@ suite('extensions browser component', () => {
 			await list.press('Enter');
 			const details = page.locator('.ash-extension-editor');
 			await expect(details).toContainText('workspace / bad-skill: Invalid metadata');
-			await expect(details.locator('.extension-metadata')).toHaveText(locale === 'en'
-				? 'Developer: Acme · Version: 2.1.0 · Updated: 2026-10-20'
-				: '开发方：Acme · 版本：2.1.0 · 更新于：2026-10-20');
+			await expect(details.locator('.extension-detail-attribution .extension-info-developer > span')).toHaveText(['Acme', locale === 'en' ? 'Community' : '社区']);
+			await expect(details.locator('.extension-metadata')).toHaveText('review · 2.1.0');
+			await expect(details.locator('.extension-detail-info dd')).toHaveText(['review', '2.1.0', '2026-10-20', locale === 'en' ? 'User' : '用户', locale === 'en' ? 'Compatible' : '兼容']);
 			await expect(details.locator('.extension-detail-description > p')).toHaveText('Review changes.');
 			await expect(details.getByRole('tabpanel', { name: locale === 'en' ? 'Details' : '详情', exact: true })).toContainText('Use when reviewing a project before release.');
 			await expect(details.locator('.extension-actions')).toBeHidden();
@@ -1792,7 +1796,11 @@ suite('extensions browser component', () => {
 		const plugins = page.locator('[data-view-id="ash.extensions.plugins"]');
 		await expect(plugins.locator('[data-package-id="publisher.sample@ash"]')).toHaveCount(1);
 		await plugins.getByRole('option').filter({ hasText: 'Skill-only plugin' }).click();
-		await expect(page.locator('.ash-extension-editor')).toContainText('acme/skills');
+		const editor = page.locator('.ash-extension-editor');
+		await expect(editor).toContainText('acme.skills');
+		await expect(editor.locator('.extension-detail-attribution .extension-info-developer > span')).toHaveText(['Ash', 'Community']);
+		await expect(editor.locator('.extension-info-community [data-ash-icon-id="community"]')).toBeVisible();
+		await expect(editor.locator('.extension-info-verified')).toHaveCount(0);
 		await page.locator('#extensions').getByRole('searchbox').fill('@installed skills');
 		await plugins.getByRole('button', { name: 'Plugins', exact: true }).click();
 		await plugins.getByRole('button', { name: 'Plugins', exact: true }).click();

@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2] / "crates/skills"
-PACKAGE = "marketplace/github"
+PACKAGE = "ash/github"
 SKILL = {"kind": "skill", "id": "github-workflow", "path": "skills/github-workflow"}
 
 

@@ -62,6 +62,7 @@ pub struct RemoteExtensionsConfig {
     trusted_root: Vec<u8>,
     cache_root: PathBuf,
     allowed_publishers: BTreeSet<String>,
+    verified_developers: BTreeMap<String, String>,
     product_runtime_publishers: BTreeSet<String>,
     catalog_refresh_interval: Duration,
     tls_root_certificates: Option<CertificateBundle>,
@@ -92,6 +93,7 @@ impl RemoteExtensionsConfig {
             trusted_root,
             cache_root: cache_root.into(),
             allowed_publishers: BTreeSet::new(),
+            verified_developers: BTreeMap::new(),
             product_runtime_publishers: BTreeSet::new(),
             catalog_refresh_interval: DEFAULT_CATALOG_REFRESH_INTERVAL,
             tls_root_certificates: None,
@@ -119,6 +121,7 @@ impl RemoteExtensionsConfig {
             trusted_root,
             cache_root: cache_root.into(),
             allowed_publishers: BTreeSet::new(),
+            verified_developers: BTreeMap::new(),
             product_runtime_publishers: BTreeSet::new(),
             catalog_refresh_interval: DEFAULT_CATALOG_REFRESH_INTERVAL,
             tls_root_certificates: None,
@@ -159,6 +162,30 @@ impl RemoteExtensionsConfig {
         }
         self.allowed_publishers = unique;
         Ok(self)
+    }
+
+    /// Bind signed publisher roles from this pinned source to their developer names.
+    /// Display verification grants no runtime permissions.
+    pub fn with_verified_developers(
+        mut self,
+        names: BTreeMap<String, String>,
+    ) -> Result<Self, ExtensionsClientError> {
+        if names.iter().any(|(publisher, name)| {
+            !valid_identifier_segment(publisher)
+                || ash_plugin::validate_release_metadata(Some(name), None).is_err()
+        }) {
+            return Err(ExtensionsClientError::invalid_request(
+                "invalid verified developer policy",
+            ));
+        }
+        self.verified_developers = names;
+        Ok(self)
+    }
+
+    pub(super) fn verifies_developer(&self, id: &str, name: &str) -> bool {
+        id.split_once('/')
+            .and_then(|(publisher, _)| self.verified_developers.get(publisher))
+            .is_some_and(|expected| expected == name)
     }
 
     /// Selects publisher delegations trusted to ship product runtime code. This is a
@@ -521,6 +548,11 @@ struct PackageTargetMetadata {
 // translations without making an otherwise valid release unavailable.
 fn package_listing(value: &serde_json::Value) -> Option<PackageListing> {
     let listing = PackageListing::deserialize(value).ok()?;
+    ash_plugin::validate_release_metadata(
+        listing.developer.as_deref(),
+        listing.updated_at.as_deref(),
+    )
+    .ok()?;
     if listing.description.len() > 32
         || !listing.description.contains_key("en")
         || !listing.description.keys().eq(listing.overview.keys())
@@ -674,6 +706,11 @@ fn collect_delegated_targets(
                 })
             });
             let release = Release {
+                // Unlisted packages are still addressable by their exact installed identity.
+                unlisted: target
+                    .custom
+                    .get("marketplaceUnlisted")
+                    .is_some_and(|value| value == true),
                 listing: target
                     .custom
                     .get("marketplaceListing")

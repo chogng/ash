@@ -47,7 +47,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 			this.host.readInstalled(pluginsSection),
 		]);
 		const owners = plugins.items.flatMap(item => item.skillOwners ?? []);
-		const standalone = snapshot.catalog.skills.filter(skill => !owners.some(owner => belongsToPlugin(owner, skill.id)));
+		const standalone = snapshot.catalog.skills.filter(skill => !owners.some(owner => belongsToPlugin(owner, skill)));
 		return {
 			items: standalone.map(skill => ({
 				id: JSON.stringify(skill.id),

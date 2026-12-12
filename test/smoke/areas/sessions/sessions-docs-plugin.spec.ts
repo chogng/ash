@@ -7,11 +7,11 @@ import { expect, test as base } from '../../../automation/test.js';
 const distribution = process.env.ASH_DOCS_DISTRIBUTION;
 const trustedRoot = process.env.ASH_DOCS_TRUSTED_ROOT;
 const wordFixture = process.env.ASH_DOCS_WORD_FIXTURE;
-const docsVersion = '0.5.0';
+const docsVersion = '0.5.1';
 const test = base.extend({
 	backendFixture: async ({ testWorkspace }, use) => {
 		if (!distribution || !trustedRoot) throw new Error('Provide the signed Docs distribution and its trusted root.');
-		const registry = await SignedExtensionRegistry.createEditor(join(testWorkspace.directory, 'docs-registry'), distribution, trustedRoot, 'marketplace.docs@ash', ['ash', 'marketplace']);
+		const registry = await SignedExtensionRegistry.createEditor(join(testWorkspace.directory, 'docs-registry'), distribution, trustedRoot, 'ash.docs@ash', ['ash', 'marketplace']);
 		try { await use(registry); } finally { await registry.close(); }
 	},
 });
@@ -42,11 +42,19 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(root.getByRole('button', { name: '连接本地 Word 文档…', exact: true })).toHaveCount(0);
 	const info = root.getByRole('complementary', { name: '其他信息' });
 	await expect(info.getByText('许可证', { exact: true })).toHaveCount(0);
+	await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
+	await expect(info.getByText('ash.docs', { exact: true })).toBeVisible();
+	await expect(info.getByText('扩展市场', { exact: true })).toBeVisible();
+	await expect(info.getByText('2026-12-12', { exact: true })).toBeVisible();
 	await expect(info.getByRole('term').filter({ hasText: /: docs$/ })).toBeVisible();
 	await expect(root.locator('.extension-connector-name')).toHaveText('Microsoft Word');
 	await expect(info.getByRole('term').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await root.getByRole('tab', { name: '技能', exact: true }).click();
-	await expect(root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: 'docs', exact: true })).toBeVisible();
+	await root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: 'docs', exact: true }).click();
+	await expect(root.getByRole('switch', { name: '启用技能' })).toBeVisible();
+	const skillInfo = root.locator('.ash-customize-resource-details:visible .extension-detail-info');
+	await expect(skillInfo.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
+	await expect(skillInfo.getByText('ash.docs', { exact: true })).toBeVisible();
 
 	// Finish closing the Agent Window before quitting the remaining workbench.
 	const agentWindow = await application.browserWindow(page);

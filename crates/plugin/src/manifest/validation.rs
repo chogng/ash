@@ -19,6 +19,29 @@ const MAX_EDITOR_EXTENSION_ACTIVATION_EVENTS: usize = 64;
 const MAX_EDITOR_EXTENSION_ACTIVATION_SELECTOR_BYTES: usize = 128;
 const MAX_LICENSE_BYTES: usize = 256;
 
+/// Shared constraints for local plugin manifests and signed registry listings.
+pub fn validate_release_metadata(
+    developer: Option<&str>,
+    updated_at: Option<&str>,
+) -> Result<(), PluginError> {
+    if let Some(name) = developer {
+        validate_plain_text(name, "developer", 128)?;
+        if name.trim() != name {
+            return invalid("developer must not have surrounding whitespace");
+        }
+    }
+    if let Some(date) = updated_at
+        && (date.len() != 10
+            || date.starts_with("0000")
+            || !date
+                .parse::<chrono::NaiveDate>()
+                .is_ok_and(|parsed| parsed.to_string() == date))
+    {
+        return invalid("updatedAt must be a calendar date in YYYY-MM-DD format");
+    }
+    Ok(())
+}
+
 impl PluginManifest {
     /// Revalidates semantic invariants after programmatic construction or modification.
     pub fn validate(&self) -> Result<(), PluginError> {
@@ -36,6 +59,7 @@ impl PluginManifest {
             ));
         }
         validate_plain_text(&self.display_name, "displayName", MAX_DISPLAY_NAME_BYTES)?;
+        validate_release_metadata(self.developer.as_deref(), self.updated_at.as_deref())?;
         if let Some(description) = &self.description {
             validate_description(description)?;
         }

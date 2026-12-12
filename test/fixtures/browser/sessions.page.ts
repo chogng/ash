@@ -40,6 +40,7 @@ import { productLanguagePackCatalogs } from '../../../src/ash/workbench/services
 import { WorkbenchThemesRegistry } from '../../../src/ash/workbench/common/theme.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 import { installDebugClientFixture } from '../../../src/ash/workbench/contrib/debug/test/common/debugClientFixture.js';
+import type { SkillDescriptor } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import type { ServerNotification } from '../../../.build/protocol/typescript/index.js';
 
 if (new URL(location.href).searchParams.get('locale') === 'zh-CN') {
@@ -446,21 +447,27 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const extraSkillCount = Number.isSafeInteger(extraSkills) ? Math.max(0, Math.min(extraSkills, 1000)) : 0;
 	const generatedSkills = Array.from({ length: extraSkillCount }, (_, index) => `skill-${String(index).padStart(4, '0')}`);
 	const skillNames = ['research-notes', 'code-review', 'writing-guide', ...generatedSkills];
-	const catalog = { generation: 1, skills: skillNames.map(name => ({
-		id: { source: 'fixture', name }, description: name === 'writing-guide' ? 'Reusable writing instructions.' : name === 'research-notes' ? 'Reusable research instructions.'
+	const catalog = { generation: 1, skills: skillNames.map((name): SkillDescriptor => ({
+		id: { source: name === 'code-review' ? 'builtin:skill-source:ash-release' : 'fixture', name },
+		sourceKind: name === 'code-review' ? 'builtIn' : 'user',
+		description: name === 'writing-guide' ? 'Reusable writing instructions.' : name === 'research-notes' ? 'Reusable research instructions.'
 			: `Reusable ${name.toLowerCase()} instructions with a deliberately long description to verify card wrapping without pushing actions outside the page.`,
-		metadata: { author: 'Ash fixtures' }, contentDigest: 'a'.repeat(64), enabled: true, compatible: true,
+		metadata: name === 'code-review' ? { author: 'Ash', version: '1.0.0', 'updated-at': '2026-10-22' } : { author: 'Ash', verified: 'true' },
+		contentDigest: 'a'.repeat(64), enabled: true, compatible: true,
 	})) };
 	const nativeGitHub = new URL(location.href).searchParams.get('nativeGitHub');
 	const withArtwork = new URL(location.href).searchParams.has('registryArtwork');
 	const withPluginSkills = new URL(location.href).searchParams.has('pluginSkills');
 	if (withPluginSkills) {
-		for (const [source, name] of [
-			['plugin-fixture.local:skill-source:local-notes', 'local-notes'],
-			['extension_packages-marketplace.github@ash:skill-source:code-review', 'code-review'],
-			['extension_packages-fixture.skill@ash:skill-source:standalone', 'standalone'],
+		for (const [source, name, sourceKind, id] of [
+			['plugin-fixture.local:skill-source:local-notes', 'local-notes', 'plugin', 'fixture.local'],
+			['extension_packages-ash.github@ash:skill-source:code-review', 'code-review', 'extensions', 'ash.github@ash'],
+			['extension_packages-fixture.skill@ash:skill-source:standalone', 'standalone', 'extensions', 'fixture.skill@ash'],
 		] as const) {
-			catalog.skills.push({ ...catalog.skills[0]!, id: { source, name }, description: source, enabled: false });
+			catalog.skills.push({
+				...catalog.skills[0]!, id: { source, name }, sourceKind, description: source, enabled: false,
+				package: { id, loadRelease: async () => ({ developer: { name: 'Ash', verified: id === 'ash.github@ash' }, version: '1.0.0' }) },
+			});
 		}
 	}
 	const summaries = ['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion'].map((displayName, index) => ({
@@ -468,22 +475,22 @@ if (new URL(location.href).searchParams.has('customize')) {
 	}));
 	if (withPluginSkills) {
 		const packages = [
-			['marketplace.github@ash', 'GitHub', 'Work with repositories, issues, pull requests and workflow checks.'],
-			['marketplace.linear@ash', 'Linear', 'Track issues, projects and cycles with your team.'],
-			['marketplace.chatgpt-web@ash', 'ChatGPT Web', 'Use ChatGPT conversations and models in Agent Window Chat.'],
+			['ash.github@ash', 'GitHub', 'Work with repositories, issues, pull requests and workflow checks.'],
+			['ash.linear@ash', 'Linear', 'Track issues, projects and cycles with your team.'],
+			['ash.chatgpt-web@ash', 'ChatGPT Web', 'Use ChatGPT conversations and models in Agent Window Chat.'],
 			['fixture.skill@ash', 'Standalone', 'Reusable instructions for the current workspace.'],
 		] as const;
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
-			hasIcon: withArtwork && id === 'marketplace.github@ash',
-			...(id === 'marketplace.chatgpt-web@ash' && { localizedDescriptions: { en: 'Continue ChatGPT conversations.', 'zh-CN': '继续 ChatGPT 对话。' } }),
+			hasIcon: withArtwork && id === 'ash.github@ash',
+			...(id === 'ash.chatgpt-web@ash' && { localizedDescriptions: { en: 'Continue ChatGPT conversations.', 'zh-CN': '继续 ChatGPT 对话。' } }),
 			id, version: '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
 		})));
 	}
 	const githubIdentity = { name: 'github', publisher: 'ash', version: '0.1.0', displayName: 'GitHub' };
 	const manifestJson = JSON.stringify({
-		...githubIdentity, description: 'Native GitHub tools', ashUiTargets: ['agents'], ashRuntime: { kind: 'rust' },
+		...githubIdentity, author: 'Ash', description: 'Native GitHub tools', ashUiTargets: ['agents'], ashRuntime: { kind: 'rust' },
 		ashAgentPlugin: {
-			icon: 'github', overview: 'Native GitHub overview',
+			icon: 'github', updatedAt: '2026-12-12', overview: 'Native GitHub overview',
 			connector: { accountProvider: 'github', url: 'https://api.github.com', toolSet: 'core.github',
 				mcp: { connectorId: 'builtin:ash.github:connector:github', url: 'https://api.githubcopilot.com/mcp/' } },
 		},
@@ -491,9 +498,9 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const digest = nativeGitHub ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(manifestJson)) : undefined;
 	if (nativeGitHub) {
 		if (!withPluginSkills) {
-			summaries.push({ id: 'marketplace.github@ash', version: '1.1.1', packageType: 'plugin', displayName: 'GitHub', description: 'GitHub via MCP' });
+			summaries.push({ id: 'ash.github@ash', version: '1.1.1', packageType: 'plugin', displayName: 'GitHub', description: 'GitHub via MCP' });
 		}
-		summaries.push({ id: 'marketplace.github@other', version: '1.0.0', packageType: 'plugin', displayName: 'GitHub', description: 'Another source' });
+		summaries.push({ id: 'ash.github@other', version: '1.0.0', packageType: 'plugin', displayName: 'GitHub', description: 'Another source' });
 	}
 	const packageConnector = new URL(location.href).searchParams.get('packageConnector');
 	const withPackageConnector = packageConnector !== null;
@@ -526,7 +533,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		}
 	}
 	if (withPluginSkills) {
-		for (const [id, name] of [['marketplace.github@ash', 'code-review'], ['fixture.skill@ash', 'standalone']] as const) {
+		for (const [id, name] of [['ash.github@ash', 'code-review'], ['fixture.skill@ash', 'standalone']] as const) {
 			installed.push({
 				installationId: 'installed:' + id, package: { id, version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
 				capabilities: [{ reference: { id: 'skill:' + name }, kind: 'skill', id: name, contractVersion: '1', permissions: [], authenticationProvider: null }],
@@ -580,7 +587,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
-			icon: async ({ packageId, version }) => withArtwork && (packageId === 'marketplace.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0' ? {
+			icon: async ({ packageId, version }) => withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0' ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,
 			builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: nativeGitHub ? [
@@ -627,7 +634,8 @@ if (new URL(location.href).searchParams.has('customize')) {
 			get: async ({ packageId }) => {
 				const summary = summaries.find(item => item.id === packageId)!;
 				return { ...summary,
-					...(packageId === 'marketplace.chatgpt-web@ash' && { localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
+					...(packageId === 'ash.github@other' && { developer: { name: 'Orion', verified: false } }),
+					...(packageId === 'ash.chatgpt-web@ash' && { developer: { name: 'Ash', verified: true }, updatedAt: '2026-12-12', uiTargets: ['agents'] as const, localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
 					package: { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
 					capabilities: [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
 			},

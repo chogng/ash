@@ -83,6 +83,7 @@ pub use registry::McpActivationSpec;
 pub use registry::McpTransportSpec;
 pub use registry::OpenResourceRequest;
 pub use registry::PackageDetails;
+pub use registry::PackageDeveloper;
 pub use registry::PackageRef;
 pub use registry::PackageSource;
 pub use registry::PackageSummary;

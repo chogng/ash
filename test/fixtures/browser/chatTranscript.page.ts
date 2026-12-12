@@ -298,7 +298,7 @@ services.registerSingleton(IDiffService, () => services.createInstance(DiffServi
 const skillResourceRequests: unknown[] = [];
 const prompts = resources.add(new PromptsService({
 	onDidChangeSkills: Event.None,
-	list: async () => ({ generation: 1, skills: [{ id: { source: 'user:review', name: 'review' }, description: 'Review', contentDigest: `sha256:${'a'.repeat(64)}`, enabled: true, compatible: true }] }),
+	list: async () => ({ generation: 1, skills: [{ id: { source: 'user:review', name: 'review' }, description: 'Review', contentDigest: `sha256:${'a'.repeat(64)}`, sourceKind: 'user', enabled: true, compatible: true }] }),
 	read: async () => { throw new Error('Unexpected management read'); }, registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { },
 	readTextResource: async (reference, path, _signal, sessionId) => {
 		skillResourceRequests.push([reference, path, sessionId]);

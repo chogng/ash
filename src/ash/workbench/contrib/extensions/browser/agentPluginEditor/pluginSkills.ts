@@ -1,7 +1,7 @@
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
-import type { SkillIdentity } from '../../../../../platform/agentHost/common/appServerApi.js';
+import type { SkillDescriptor } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { ExtensionsInstalledPackage } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginPackageView } from '../../../../../platform/extensionManagement/common/pluginManagementService.js';
@@ -31,13 +31,12 @@ export function registrySkillOwner(installation: ExtensionsInstalledPackage | un
 	return names.length ? { source: ExtensionsInputSource.Registry, id: installation.package.id, names } : undefined;
 }
 
-/** Local and registry identities follow PluginSkillRoot::source_id. Built-ins share a release source. */
-export function belongsToPlugin(owner: PluginSkillOwner, skill: SkillIdentity): boolean {
-	if (owner.source !== ExtensionsInputSource.Local && !owner.names.includes(skill.name)) { return false; }
+export function belongsToPlugin(owner: PluginSkillOwner, skill: SkillDescriptor): boolean {
+	if (owner.source !== ExtensionsInputSource.Local && !owner.names.includes(skill.id.name)) { return false; }
 	switch (owner.source) {
-		case ExtensionsInputSource.BuiltIn: return skill.source === 'builtin:skill-source:ash-release';
-		case ExtensionsInputSource.Local: return skill.source === `plugin-${owner.id}:skill-source:${skill.name}`;
-		case ExtensionsInputSource.Registry: return skill.source === `extension_packages-${owner.id}:skill-source:${skill.name}`;
+		case ExtensionsInputSource.BuiltIn: return skill.sourceKind === 'builtIn' && skill.id.source === 'builtin:skill-source:ash-release';
+		case ExtensionsInputSource.Local: return skill.sourceKind === 'plugin' && skill.package?.id === owner.id;
+		case ExtensionsInputSource.Registry: return skill.sourceKind === 'extensions' && skill.package?.id === owner.id;
 	}
 }
 
@@ -64,7 +63,7 @@ export class PluginSkills extends Disposable {
 		const generation = ++this.generation;
 		const snapshot = await this.prompts.readSkillManagement(this.sessionId).catch(() => undefined);
 		if (this.isDisposed || generation !== this.generation) { return; }
-		const skills = snapshot?.catalog.skills.filter(skill => belongsToPlugin(this.owner, skill.id)) ?? [];
+		const skills = snapshot?.catalog.skills.filter(skill => belongsToPlugin(this.owner, skill)) ?? [];
 		if (!skills.length) {
 			this.list.clear();
 			this.onVisibilityChange(false);

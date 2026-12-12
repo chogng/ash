@@ -35,7 +35,7 @@ class RunFixture extends Disposable {
 	readonly attached: SkillReference[] = [];
 	readonly resource = URI.parse('private://skill/review/SKILL.md?source=package-v1');
 	readonly model = { composerGeneration: 1, onDidChange: this.changed.event, inputState: { phase: 'ready', skillSelectorsLoading: false, canSelectAgent: true, skillSelectors: [selection] } };
-	readonly catalog: IAgentSkill[] = [{ id: reference.id, name: 'review', uri: this.resource, contentDigest: reference.version.digest, description: selection.description, enabled: true, compatible: true }];
+	readonly catalog: IAgentSkill[] = [{ id: reference.id, name: 'review', uri: this.resource, contentDigest: reference.version.digest, description: selection.description, sourceKind: 'user', enabled: true, compatible: true }];
 	readonly widget = {
 		model: this.model, visible: true, onDidHide: this.hidden.event, onDidChangeViewModel: this.rebound.event,
 		input: { captureDraft: async () => this.capture(), attachSkill: (skill: SkillReference) => this.attached.push(skill) },

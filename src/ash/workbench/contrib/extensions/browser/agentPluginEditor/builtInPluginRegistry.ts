@@ -5,7 +5,7 @@ import type { PluginAccount } from './pluginConnectors.js';
 
 interface BuiltInPluginContribution {
 	readonly id: string;
-	readonly registryId?: string;
+	readonly registryIds?: readonly string[];
 	readonly icon: Icon;
 	readonly skillSummaries?: ReadonlyMap<string, string>;
 	readonly account?: {
@@ -22,7 +22,7 @@ class BuiltInPluginRegistry {
 	private readonly contributions = new Map<string, BuiltInPluginContribution>();
 
 	public register(plugin: BuiltInPluginContribution): void {
-		if (this.contributions.has(plugin.id) || (plugin.registryId && this.forRegistryId(plugin.registryId))) {
+		if (this.contributions.has(plugin.id) || plugin.registryIds?.some(id => this.forRegistryId(id))) {
 			throw new Error(`Duplicate built-in plugin: ${plugin.id}`);
 		}
 		this.contributions.set(plugin.id, plugin);
@@ -33,7 +33,7 @@ class BuiltInPluginRegistry {
 
 	public forRegistryId(id: string): BuiltInPluginContribution | undefined {
 		for (const plugin of this.all) {
-			if (plugin.registryId === id) { return plugin; }
+			if (plugin.registryIds?.includes(id)) { return plugin; }
 		}
 		return undefined;
 	}

@@ -40,6 +40,7 @@ pub use model::McpActivationSpec;
 pub use model::McpTransportSpec;
 pub use model::OpenResourceRequest;
 pub use model::PackageDetails;
+pub use model::PackageDeveloper;
 pub use model::PackageRef;
 pub use model::PackageSource;
 pub use model::PackageSummary;

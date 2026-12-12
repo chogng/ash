@@ -111,6 +111,40 @@ fn product_runtime_trust_requires_explicit_publisher_and_pinned_root() {
 }
 
 #[test]
+fn verified_developer_requires_a_pinned_publisher_and_exact_name() {
+    let root = TempDir::new().unwrap();
+    let config =
+        RemoteExtensionsConfig::from_directory(root.path(), b"root".to_vec(), root.path()).unwrap();
+    assert!(!config.verifies_developer("ash/docs", "Ash"));
+    let config = config
+        .with_verified_developers(std::collections::BTreeMap::from([(
+            "ash".into(),
+            "Ash".into(),
+        )]))
+        .unwrap();
+    assert!(config.verifies_developer("ash/docs", "Ash"));
+    assert!(!config.verifies_developer("other/docs", "Ash"));
+    assert!(!config.verifies_developer("ash/docs", "Someone else"));
+    assert!(config.product_runtime_authority("ash.docs").is_none());
+}
+
+#[test]
+fn signed_listing_checks_developer_and_calendar_date() {
+    let mut value = serde_json::json!({
+        "description": {"en": "Read a file."}, "overview": {"en": "Ask about tables."},
+        "developer": "Ash", "updatedAt": "2024-02-29", "verified": true
+    });
+    let listing = super::package_listing(&value).unwrap();
+    assert_eq!(listing.developer.as_deref(), Some("Ash"));
+    assert_eq!(listing.updated_at.as_deref(), Some("2024-02-29"));
+    value["updatedAt"] = serde_json::json!("2025-02-29");
+    assert!(super::package_listing(&value).is_none());
+    value["updatedAt"] = serde_json::json!("2026-12-12");
+    value["developer"] = serde_json::json!("Ash\nVerified");
+    assert!(super::package_listing(&value).is_none());
+}
+
+#[test]
 fn signed_listing_requires_distinct_bounded_copy_for_each_language() {
     let mut value = serde_json::json!({
         "description": {"en": "Read a file.", "zh-CN": "读取文件。"},

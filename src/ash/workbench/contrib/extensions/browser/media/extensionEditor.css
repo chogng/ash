@@ -105,6 +105,25 @@
 	color: var(--ash-description-foreground);
 }
 
+.ash-extension-editor .extension-info-developer {
+	flex-wrap: wrap;
+}
+
+.ash-extension-editor .extension-info-developer,
+.ash-extension-editor .extension-info-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+}
+
+.ash-extension-editor .extension-info-verified {
+	color: var(--ash-accent-foreground);
+}
+
+.ash-extension-editor .extension-info-community {
+	color: var(--ash-charts-orange);
+}
+
 .ash-extension-editor .extension-actions {
 	display: flex;
 	flex-wrap: wrap;

@@ -22,7 +22,11 @@ fn host_chooses_one_github_sign_in_route_and_reserves_only_its_package() {
             .unwrap()
             .accepts_package("marketplace.github@ash")
     );
+    assert!(register(None).unwrap().accepts_package("ash.github@ash"));
     for apps in [&product, &remote] {
+        assert!(!apps.accepts_package("ash.github@ash"));
+        assert!(apps.accepts_package("ash.github@example"));
+        assert!(apps.accepts_package("ash.docs@ash"));
         assert!(!apps.accepts_package("marketplace.github@ash"));
         assert!(apps.accepts_package("marketplace.github@example"));
         assert!(apps.accepts_package("marketplace.docs@ash"));

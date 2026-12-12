@@ -92,7 +92,7 @@ export function installMultiHostSessionsFixture(): {
 				const skillName = name === 'Host A' ? 'host-a-skill' : 'host-b-skill';
 				const skills: readonly IAgentSkill[] = sideChatHostSwitch ? [{
 					id: { source: name, name: skillName }, name: skillName, description: `Skill on ${name}`,
-					contentDigest: skillName, enabled: true, compatible: true,
+					contentDigest: skillName, sourceKind: 'user', enabled: true, compatible: true,
 					uri: URI.from({ scheme: 'internal', authority: 'skill', path: `/${skillName}/SKILL.md` }),
 				}] : [];
 				const usage: Thread['usage'] = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };

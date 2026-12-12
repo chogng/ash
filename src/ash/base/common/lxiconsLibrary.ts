@@ -80,6 +80,7 @@ export const lxiconsLibrary = {
 	commentDiscussion: registerLxicon("comment-discussion", 0xe14e),
 	commentSession: registerLxicon("comment-session", 0xe17e),
 	commentSessionFilled: registerLxicon("comment-session-filled", 0xe17d),
+	community: registerLxicon("community", 0xe1ab),
 	connectors: registerLxicon("connectors", 0xe040),
 	copy: registerLxicon("copy", 0xe042),
 	copyCode: registerLxicon("copy-code", 0xe041),

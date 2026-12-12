@@ -62,7 +62,7 @@ test('A cancelled header definition request ignores a late catalog result', asyn
 	controller.abort();
 	await pending.complete([{
 		name: 'review', uri: URI.file('/late'), id: { source: 'user:test', name: 'review' },
-		description: 'Review', contentDigest: `sha256:${'a'.repeat(64)}`, enabled: true, compatible: true,
+		description: 'Review', contentDigest: `sha256:${'a'.repeat(64)}`, sourceKind: 'user', enabled: true, compatible: true,
 	}]);
 	assert.deepEqual(await result, []);
 });

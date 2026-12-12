@@ -1,5 +1,6 @@
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import type { ServerNotification, SlashCommandDefinition } from '../../../../../.build/protocol/typescript/index.js';
+import type { ExtensionReleaseMetadata } from '../../extensionManagement/common/extensionManagementService.js';
 import type { Event } from '../../../base/common/event.js';
 import type { DisposableHandle } from '../../ipc/common/ipc.js';
 import type { OperatingSystem } from '../../../base/common/platform.js';
@@ -95,8 +96,19 @@ export interface SkillReference {
 	readonly version: { readonly type: 'pinnedDigest'; readonly digest: string; };
 }
 
+export interface SkillPackageRelease extends ExtensionReleaseMetadata {
+	readonly version: string;
+}
+
 export interface SkillDescriptor {
 	readonly id: SkillIdentity;
+	/** Provenance assigned by the host independently of SKILL.md and the source ID. */
+	readonly sourceKind: 'builtIn' | 'user' | 'directory' | 'plugin' | 'extensions';
+	/** Managed package releases are resolved on demand on the catalog's own host. */
+	readonly package?: {
+		readonly id: string;
+		loadRelease(): Promise<SkillPackageRelease | undefined>;
+	};
 	readonly description: string;
 	/** Author-declared display metadata; absent for catalogs without this optional data. */
 	readonly metadata?: Readonly<Record<string, string>>;

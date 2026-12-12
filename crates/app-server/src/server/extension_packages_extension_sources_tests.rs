@@ -483,6 +483,8 @@ impl ExtensionSource for Registry {
         Ok(PackageDetails {
             localized_descriptions: None,
             localized_overviews: None,
+            developer: None,
+            updated_at: None,
             ui_targets: None,
             package,
             package_type: "editor".into(),

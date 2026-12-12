@@ -243,7 +243,7 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 });
 
 const installation: ExtensionsInstalledPackage = {
-	installationId: 'installed:linear', package: { id: 'marketplace.linear@ash', version: '1.1.3', digest: 'a'.repeat(64) },
+	installationId: 'installed:linear', package: { id: 'ash.linear@ash', version: '1.1.3', digest: 'a'.repeat(64) },
 	state: 'installed',
 	capabilities: [
 		{ kind: 'connector', id: 'team', reference: { id: 'account:team' }, contractVersion: '1', permissions: [], authenticationProvider: 'team' },
@@ -253,8 +253,8 @@ const installation: ExtensionsInstalledPackage = {
 };
 
 const team: ConnectorView = {
-	id: 'marketplace:marketplace.linear@ash:connector:team', displayName: 'Team', description: '',
-	mcpDeclarationId: 'marketplace:marketplace.linear@ash:mcp:linear', mcpServerId: 'runtime:team',
+	id: 'marketplace:ash.linear@ash:connector:team', displayName: 'Team', description: '',
+	mcpDeclarationId: 'marketplace:ash.linear@ash:mcp:linear', mcpServerId: 'runtime:team',
 	state: { status: 'disconnected' }, enabled: false, connectionGeneration: 4,
 	canConnectOAuth: true, canConnectApiToken: false, oauthMethods: ['browser'],
 	canDisconnect: false, canRefreshOAuth: false, canRevokeOAuth: false,
@@ -318,7 +318,7 @@ test('a local connector claims only its bound MCP server and ignores stale provi
 		assert.equal(current, entry);
 		return {
 			name: 'Local', label: 'Connect', status: 'Available', available: true, run: async () => { },
-			serverId: 'marketplace:marketplace.linear@ash:mcp:local',
+			serverId: 'marketplace:ash.linear@ash:mcp:local',
 		};
 	});
 	let reads = 0;
@@ -346,12 +346,12 @@ test('marketplace cards share a heading and declaration, with independent accoun
 	using services = new InstantiationService();
 	const parent = window.document.body;
 	const released: string[] = [];
-	const other = { ...team, displayName: 'Other', id: 'marketplace:marketplace.linear@ash:connector:other', mcpServerId: 'runtime:other', canConnectApiToken: true };
+	const other = { ...team, displayName: 'Other', id: 'marketplace:ash.linear@ash:connector:other', mcpServerId: 'runtime:other', canConnectApiToken: true };
 	const catalog = {
 		generation: 9, packageIssues: new Map(), connectors: [
 			team, other,
-			{ ...team, id: 'marketplace:marketplace.linear@other:connector:team' },
-			{ ...team, mcpDeclarationId: 'marketplace:marketplace.linear@other:mcp:linear' },
+			{ ...team, id: 'marketplace:ash.linear@other:connector:team' },
+			{ ...team, mcpDeclarationId: 'marketplace:ash.linear@other:mcp:linear' },
 		],
 	};
 	const reader = extensionReader(released, 'https://mcp.linear.app/mcp');
@@ -426,7 +426,7 @@ test('an account contribution is usable only by its registered built-in and regi
 	let released = false;
 	const id = 'ash.library';
 	builtInPluginRegistry.register({
-		id, registryId: 'marketplace.library@ash', icon: Lxicon.folder,
+		id, registryIds: ['marketplace.library@ash'], icon: Lxicon.folder,
 		account: {
 			id: 'library', mcpServerId: 'builtin:ash.library:mcp:team',
 			bind: (_service, update) => {

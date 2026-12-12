@@ -14,6 +14,12 @@ export enum ExtensionsInputSource {
 	Local = 'local',
 }
 
+/** Display package identity separately from the registry. Operations use the original full ID. */
+export function getPackageDisplayIdentity(id: string): { identifier: string; registry?: string; } {
+	const [name, registry] = id.split('@');
+	return { identifier: name.replace('/', '.'), registry };
+}
+
 // Marketplace metadata can name a bundled glyph. It never supplies markup, CSS or a URL.
 const marketplaceIcons = new Map(getAllLxicons().map(icon => [icon.id, icon]));
 

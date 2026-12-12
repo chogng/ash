@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 /// A product adapter owns its native definitions and validates exact authority.
 pub struct App {
     pub id: &'static str,
-    pub package: &'static str,
+    pub packages: &'static [&'static str],
     pub tool_set: &'static str,
     pub native_tools: fn() -> Vec<(ToolDefinition, bool)>,
     pub owns_native: fn(&CapabilityToolContribution, &ToolDefinition) -> bool,
@@ -114,7 +114,7 @@ impl<R> AppRegistry<R> {
         !self
             .0
             .values()
-            .any(|registered| registered.app.package == package)
+            .any(|registered| registered.app.packages.contains(&package))
     }
 
     pub fn remotes(&self) -> impl Iterator<Item = &R> {

@@ -3207,6 +3207,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 							description: 'Review changes',
 							contentDigest: 'sha256:review',
 							enabled: skillEnabled,
+							sourceKind: 'directory',
 							compatible: true,
 						},
 					],

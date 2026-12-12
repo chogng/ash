@@ -1040,6 +1040,8 @@ fn plugin_result(enabled: bool) -> PluginListResult {
             display_name: "Tools".into(),
             permissions: vec![],
             description: None,
+            developer: None,
+            updated_at: None,
             icon_slug: None,
             mcp_servers: None,
             has_editor_extensions: false,

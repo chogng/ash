@@ -422,7 +422,8 @@
     "plugin": "E1A7",
     "ask-permission": "E1A8",
     "prohibit": "E1A9",
-    "linear": "E1AA"
+    "linear": "E1AA",
+    "community": "E1AB"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -501,6 +502,7 @@
     "comment-session-filled": "b5a384a8e0fa9c8abdf25a71c46a6bbb36cbf9fbbfeb9311b85273d1c0d678bb",
     "comment-session": "1eccd5073fe8425722657cd62d106450edc7d28d8fa74af623cd0383b06dcc51",
     "comment": "e2d75d4728428cf1b6476aad59b9715676c40590c4cf446e07ce49a403091abc",
+    "community": "cab6a6c4c3be2e02a1e96a9d685cc85c04e84074b601704eb4b514e6e0b33298",
     "connectors": "dc20fcb94fa695b2ba7dc85e6bfeadcbd2dcb05271e1602c41a12ca2abf62bf7",
     "copy-code": "2c55910bb037e5c713a0bba1f98fdb7f8aecf233408506dcc46495ccc57cf4f9",
     "copy": "61cc445e76e1c67f20556b22e6b8b201182be68eed9cb790a3ba6ae597b27732",

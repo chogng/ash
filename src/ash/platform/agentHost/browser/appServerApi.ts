@@ -1,6 +1,7 @@
 import { localize } from '../../../nls.js';
 import { OperatingSystem } from '../../../base/common/platform.js';
-import type { IAppServerApi, IAppServerConnectionRecovery, IAppServerSkillApi, IAppServerHookApi, HookSource, IResourceApi, IServerEventApi, SkillCatalog, SkillDescriptor, ResourceMetadataResult } from '../common/appServerApi.js';
+import type { IAppServerApi, IAppServerConnectionRecovery, IAppServerSkillApi, IAppServerHookApi, HookSource, IResourceApi, IServerEventApi, SkillCatalog, SkillDescriptor, SkillPackageRelease, ResourceMetadataResult } from '../common/appServerApi.js';
+import { createAppServerExtensionManagementApi } from '../../extensionManagement/browser/extensionManagementApi.js';
 import { Event } from '../../../base/common/event.js';
 import { CancellationError } from '../../../base/common/errors.js';
 import { generateUuid } from '../../../base/common/uuid.js';
@@ -8,7 +9,7 @@ import { decodeBase64, VSBuffer } from '../../../base/common/buffer.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { inertSubscription, type UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
 import type { AppServerProtocolClient } from './appServerProtocolClient.js';
-import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
+import { APP_SERVER_METHODS, type SkillDto, type SkillListResult } from '../../../../../.build/protocol/typescript/index.js';
 import { appServerRequest, voidResult } from './appServerRequest.js';
 
 export function createDisconnectedAppServerApi(unavailable: UnavailableOperation, isAvailable = false): IAppServerApi {
@@ -122,7 +123,7 @@ export function createAppServerSkillOperations(connection: AppServerProtocolClie
 		list: async (reload, sessionId) => normalizeSkillCatalog(await appServerRequest(connection, 'skills/list', { reload, sessionId })),
 		read: async (sessionId) => {
 			const [config, catalog] = await Promise.all([appServerRequest(connection, 'config/read', {}), appServerRequest(connection, 'skills/list', { reload: 'refresh', sessionId })]);
-			return { revision: config.revision, catalog: normalizeSkillCatalog(catalog), diagnostics: catalog.diagnostics.map(entry => ({ source: entry.source, subject: entry.subject ?? undefined, message: entry.message })) };
+			return { revision: config.revision, catalog: normalizeSkillCatalog(catalog, connection), diagnostics: catalog.diagnostics.map(entry => ({ source: entry.source, subject: entry.subject ?? undefined, message: entry.message })) };
 		},
 		readTextResource: async (reference, path, signal, sessionId) => {
 			throwIfCancelled(signal);
@@ -155,36 +156,64 @@ export function createAppServerSkillOperations(connection: AppServerProtocolClie
 	};
 }
 
-function normalizeSkillCatalog(value: unknown): SkillCatalog {
-	const catalog = record(value, 'Skill catalog');
-	if (!Number.isSafeInteger(catalog.generation) || (catalog.generation as number) < 0) throw new TypeError('Skill catalog generation is invalid');
-	if (!Array.isArray(catalog.skills)) throw new TypeError('Skill catalog entries must be an array');
+function normalizeSkillCatalog(catalog: SkillListResult, connection?: AppServerProtocolClient): SkillCatalog {
+	if (!Number.isSafeInteger(catalog.generation) || catalog.generation < 0) { throw new TypeError('Skill catalog generation is invalid'); }
 	return Object.freeze({
-		generation: catalog.generation as number,
-		skills: Object.freeze(catalog.skills.map(normalizeSkill)),
+		generation: catalog.generation,
+		skills: Object.freeze(catalog.skills.map(skill => normalizeSkill(skill, connection))),
 	});
 }
 
-function normalizeSkill(value: unknown): SkillDescriptor {
-	const skill = record(value, 'Skill');
-	const id = record(skill.id, 'Skill identity');
-	const source = boundedText(id.source, 'Skill source', 256);
-	const name = boundedText(id.name, 'Skill name', 64);
-	const description = boundedText(skill.description, 'Skill description', 1024);
-	const metadata = Object.entries(record(skill.metadata ?? {}, 'Skill metadata'));
-	if (metadata.length > 64 || metadata.some(([key, value]) => !key || [...key].length > 128 || typeof value !== 'string' || [...value].length > 1024)) throw new TypeError('Skill metadata is invalid');
-	const contentDigest = boundedText(skill.contentDigest, 'Skill digest', 96);
-	const enablement = boundedText(skill.enablement, 'Skill enablement', 16);
-	const compatibility = record(skill.compatibility, 'Skill compatibility');
-	const compatibilityType = boundedText(compatibility.type, 'Skill compatibility type', 16);
-	if (enablement !== 'enabled' && enablement !== 'disabled') throw new TypeError('Skill enablement is invalid');
-	if (compatibilityType !== 'compatible' && compatibilityType !== 'unknown') throw new TypeError('Skill compatibility is invalid');
-	return Object.freeze({ id: Object.freeze({ source, name }), description, metadata: Object.freeze(Object.fromEntries(metadata) as Record<string, string>), contentDigest, enabled: enablement === 'enabled', compatible: compatibilityType === 'compatible' });
+/** Only managed catalogs need package attribution. Pin reads to this host across session switches. */
+function skillPackage(connection: AppServerProtocolClient, { id: { source, name }, sourceKind }: SkillDto): SkillDescriptor['package'] {
+	if (sourceKind !== 'plugin' && sourceKind !== 'extensions') { return undefined; }
+	// The exact source ID follows PluginSkillRoot::source_id.
+	const prefix = sourceKind === 'plugin' ? 'plugin-' : 'extension_packages-';
+	const suffix = `:skill-source:${name}`;
+	if (!source.startsWith(prefix) || !source.endsWith(suffix)) { return undefined; }
+	const id = source.slice(prefix.length, -suffix.length);
+	if (!id) { return undefined; }
+	const generation = connection.generation;
+	return Object.freeze({
+		id,
+		async loadRelease(): Promise<SkillPackageRelease | undefined> {
+			if (connection.generation !== generation) { return undefined; }
+			if (sourceKind === 'plugin') {
+				const { packages } = await appServerRequest(connection, 'plugin/list', {});
+				const plugin = packages.find(entry => entry.effective && entry.id === id);
+				if (!plugin || connection.generation !== generation) { return undefined; }
+				return { developer: plugin.developer, version: plugin.version, updatedAt: plugin.updatedAt };
+			}
+			const extensions = createAppServerExtensionManagementApi(connection);
+			const { packages } = await extensions.listInstalled();
+			const installed = packages.find(entry => entry.state === 'installed' && entry.package.id === id
+				&& entry.capabilities.some(capability => capability.kind === 'skill' && capability.id === name));
+			if (!installed || connection.generation !== generation) { return undefined; }
+			const { version, digest } = installed.package;
+			const listing = await extensions.get({ packageId: id, version }).catch(() => undefined);
+			if (connection.generation !== generation) { return undefined; }
+			if (!listing || listing.package.id !== id || listing.package.version !== version || listing.package.digest !== digest) { return { version }; }
+			return { developer: listing.developer, version, updatedAt: listing.updatedAt };
+		},
+	});
 }
 
-function record(value: unknown, owner: string): Record<string, unknown> {
-	if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError(`${owner} must be an object`);
-	return value as Record<string, unknown>;
+function normalizeSkill(skill: SkillDto, connection: AppServerProtocolClient | undefined): SkillDescriptor {
+	const source = boundedText(skill.id.source, 'Skill source', 256);
+	const name = boundedText(skill.id.name, 'Skill name', 64);
+	const description = boundedText(skill.description, 'Skill description', 1024);
+	const metadata = Object.entries(skill.metadata ?? {});
+	if (metadata.length > 64 || metadata.some(([key, value]) => !key || [...key].length > 128 || [...value].length > 1024)) {
+		throw new TypeError('Skill metadata is invalid');
+	}
+	const contentDigest = boundedText(skill.contentDigest, 'Skill digest', 96);
+	const owner = connection && skillPackage(connection, skill);
+	return Object.freeze({
+		id: Object.freeze({ source, name }), sourceKind: skill.sourceKind, description,
+		...(owner && { package: owner }),
+		metadata: Object.freeze(Object.fromEntries(metadata)), contentDigest,
+		enabled: skill.enablement === 'enabled', compatible: skill.compatibility.type === 'compatible',
+	});
 }
 
 function boundedText(value: unknown, owner: string, maximum: number): string {

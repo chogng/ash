@@ -82,7 +82,13 @@ export interface ExtensionsAvailableCapability {
 	readonly authenticationProvider: string | null;
 }
 
-export interface ExtensionsPackageDetails {
+/** Authorship and release date are independent of installation and activation. */
+export interface ExtensionReleaseMetadata {
+	readonly developer?: { readonly name: string; readonly verified: boolean; };
+	readonly updatedAt?: string;
+}
+
+export interface ExtensionsPackageDetails extends ExtensionReleaseMetadata {
 	readonly package: ExtensionsPackageRef;
 	readonly packageType: string;
 	readonly displayName: string;

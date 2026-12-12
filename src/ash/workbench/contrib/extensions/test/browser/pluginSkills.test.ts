@@ -16,8 +16,9 @@ const contextMenus: IContextMenuService = {
 	showContextMenu: () => assert.fail('unexpected menu'), hideContextMenu() { },
 };
 
-function skill(source: string, name = 'review'): IAgentSkill {
-	return { id: { source, name }, name, description: source, contentDigest: 'example', uri: URI.file('/review/SKILL.md'), enabled: false, compatible: true };
+function skill(source: string, sourceKind: IAgentSkill['sourceKind'], name = 'review', packageId?: string): IAgentSkill {
+	const owner = packageId ? { id: packageId, loadRelease: async () => assert.fail('listing skills should not load releases') } : undefined;
+	return { id: { source, name }, sourceKind, package: owner, name, description: source, contentDigest: 'example', uri: URI.file('/review/SKILL.md'), enabled: false, compatible: true };
 }
 
 function snapshot(skills: IAgentSkill[]): SkillManagementSnapshot {
@@ -29,13 +30,18 @@ test('plugin skills keep disabled entries, isolate sources and open the exact se
 	using cleanup = { [Symbol.dispose]: () => window.close() };
 	using notifications = new TestNotificationService();
 	const panel = window.document.body;
-	const cases: [PluginSkillOwner, string][] = [
-		[{ source: ExtensionsInputSource.BuiltIn, names: ['review'] }, 'builtin:skill-source:ash-release'],
-		[{ source: ExtensionsInputSource.Local, id: 'example' }, 'plugin-example:skill-source:review'],
-		[{ source: ExtensionsInputSource.Registry, id: 'example', names: ['review'] }, 'extension_packages-example:skill-source:review'],
+	const cases: [PluginSkillOwner, string, IAgentSkill['sourceKind']][] = [
+		[{ source: ExtensionsInputSource.BuiltIn, names: ['review'] }, 'builtin:skill-source:ash-release', 'builtIn'],
+		[{ source: ExtensionsInputSource.Local, id: 'example' }, 'plugin-example:skill-source:review', 'plugin'],
+		[{ source: ExtensionsInputSource.Registry, id: 'example', names: ['review'] }, 'extension_packages-example:skill-source:review', 'extensions'],
 	];
-	const catalog = snapshot([...cases.map(([, source]) => skill(source)), skill('project'), skill('plugin-example2:skill-source:review'),
-	skill('builtin:skill-source:ash-release', 'unrelated'), skill('extension_packages-example:skill-source:other', 'other')]);
+	const catalog = snapshot([
+		...cases.map(([owner, source, kind]) => skill(source, kind, 'review', 'id' in owner ? owner.id : undefined)),
+		...cases.map(([, source]) => skill(source, 'user')),
+		skill('plugin-example2:skill-source:review', 'plugin', 'review', 'example2'),
+		skill('builtin:skill-source:ash-release', 'builtIn', 'unrelated'),
+		skill('extension_packages-example:skill-source:other', 'extensions', 'other', 'example'),
+	]);
 	for (const [owner, source] of cases) {
 		let opened: ExtensionsCapabilityTarget | undefined;
 		const view = new PluginSkills(panel, owner, 'active', async input => { opened = input.target; input.dispose(); }, visible => assert.ok(visible), {
@@ -61,7 +67,7 @@ test('plugin skills share keyboard navigation and retain focus by identity acros
 	using notifications = new TestNotificationService();
 	const panel = window.document.body;
 	const source = 'builtin:skill-source:ash-release';
-	const entries = [skill(source), skill(source, 'notes')];
+	const entries = [skill(source, 'builtIn'), skill(source, 'builtIn', 'notes')];
 	using view = new PluginSkills(panel, { source: ExtensionsInputSource.BuiltIn, names: ['review', 'notes'] }, undefined,
 		async () => assert.fail('unexpected navigation'), () => { }, {
 			onDidChangeSkills: Event.None, readSkillManagement: async () => snapshot(entries),
@@ -93,7 +99,7 @@ test('an empty catalog hides the skills tab even when a previous read finishes l
 	const first = view.refresh();
 	changes.fire();
 	await setImmediate();
-	pending.resolve(snapshot([skill('plugin-example:skill-source:review')]));
+	pending.resolve(snapshot([skill('plugin-example:skill-source:review', 'plugin')]));
 	await first;
 	assert.deepEqual(states, [false]);
 	assert.equal(window.document.body.childElementCount, 0);

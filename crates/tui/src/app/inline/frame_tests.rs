@@ -885,6 +885,8 @@ fn plugins_inline_marks_disabled_items_and_restores_draft_after_close() {
             display_name: "Review".into(),
             permissions: vec![],
             description: None,
+            developer: None,
+            updated_at: None,
             icon_slug: None,
             mcp_servers: None,
             has_editor_extensions: false,

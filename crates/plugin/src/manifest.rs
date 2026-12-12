@@ -19,3 +19,4 @@ pub(crate) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 pub use editor_extension::EditorExtensionRuntime;
 pub use model::ExtensionUiTarget;
+pub use validation::validate_release_metadata;

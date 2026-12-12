@@ -342,7 +342,9 @@ suite('Customize page', () => {
 			await expect(grid.getByRole('button', { name: 'GitHub', exact: true })).toHaveCount(2);
 			if (enabled) await page.screenshot({ path: browser.info.outputPath('github-discovery.png') });
 			await native.getByRole('button', { name: 'GitHub', exact: true }).press('Enter');
-			await expect(root.locator('.extension-detail-info')).toContainText('ash.github');
+			await expect(root.locator('.extension-detail-info dd').nth(1)).toHaveText('ash.github');
+			await expect(root.locator('.extension-info-verified')).toHaveText('Verified');
+			await expect(root.locator('.extension-detail-info dd').last()).toHaveText('Built-in');
 			await expect(root.getByRole('switch')).toBeChecked({ checked: enabled });
 			await expect(root.locator('.extension-actions button')).toHaveCount(0);
 			await expect(root.getByText('Native GitHub overview', { exact: true })).toBeVisible();
@@ -354,6 +356,67 @@ suite('Customize page', () => {
 	}
 
 	for (const locale of ['en', 'zh-CN']) {
+		test(`uses the host's skill source for developer badges and release details in ${locale}`, async () => {
+			const { page } = browser;
+			const chinese = locale === 'zh-CN';
+			await page.setViewportSize({ width: 1400, height: 900 });
+			await page.goto(`/sessions.html?customize&locale=${locale}`);
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			await openInstalledSkills(page, chinese);
+			const root = page.locator('.ash-customize');
+			await root.getByRole('button', { name: 'code-review', exact: true }).click();
+			const info = root.locator('.extension-detail-info');
+			const developer = info.locator('.extension-info-developer');
+			await expect(developer.locator(':scope > span')).toHaveText(['Ash', chinese ? '已验证' : 'Verified']);
+			await expect(developer.locator('.extension-info-verified [data-ash-icon-id="verified"]')).toBeVisible();
+			await expect(info.locator('dd').nth(1)).toHaveText('ash.code-review');
+			await expect(info.locator('dd').nth(2)).toHaveText('1.0.0');
+			await expect(info.locator('dd').nth(3)).toHaveText('2026-10-22');
+			await expect(info.locator('dd').nth(4)).toHaveText(chinese ? '内置' : 'Built-in');
+			await expect(info.getByRole('link', { name: 'SKILL.md' })).toBeVisible();
+			await root.getByRole('button', { name: chinese ? '返回技能' : 'Back to Skills' }).click();
+			await root.getByRole('button', { name: 'writing-guide', exact: true }).click();
+			await expect(developer.locator(':scope > span')).toHaveText(['Ash', chinese ? '社区' : 'Community']);
+			await expect(developer.locator('.extension-info-community [data-ash-icon-id="community"]')).toBeVisible();
+			await expect(info.locator('dd').nth(1)).toHaveText('writing-guide');
+			await expect(info.locator('dd').nth(2)).toHaveText(chinese ? '用户' : 'User');
+			await info.screenshot({ path: browser.info.outputPath(`skill-community-${locale}.png`) });
+		});
+
+		test(`shows the Community badge next to the developer of a same-name package from another registry in ${locale}`, async () => {
+			const { page } = browser;
+			await page.setViewportSize({ width: 1400, height: 900 });
+			await page.goto(`/sessions.html?customize&nativeGitHub=enabled&locale=${locale}`);
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const root = page.locator('.ash-customize');
+			const other = root.getByRole('article').filter({ hasText: 'Another source' });
+			await other.getByRole('button', { name: 'GitHub', exact: true }).click();
+			const info = root.locator('.extension-detail-info');
+			const developer = info.locator('.extension-info-developer');
+			await expect(developer.locator(':scope > span')).toHaveText(['Orion', locale === 'en' ? 'Community' : '社区']);
+			await expect(info.locator('dd').nth(1)).toHaveText('ash.github');
+			await expect(info.locator('.extension-info-verified')).toHaveCount(0);
+			const badge = developer.locator('.extension-info-community');
+			const icon = badge.locator('[data-ash-icon-id="community"]');
+			await expect(icon).toBeVisible();
+			await expect(icon).toHaveCSS('font-size', '18px');
+			for (const [theme, orange] of [
+				['ash-light', 'rgb(166, 91, 0)'],
+				['ash-dark', 'rgb(209, 134, 22)'],
+				['ash-high-contrast-light', 'rgb(128, 68, 0)'],
+				['ash-high-contrast-dark', 'rgb(255, 180, 84)'],
+			]) {
+				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				await expect(badge).toHaveCSS('color', orange);
+				await expect(icon).toHaveCSS('color', orange);
+				await expect(badge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				if (theme.includes('high-contrast')) {
+					await expect(badge).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+				}
+				await info.screenshot({ path: browser.info.outputPath(`community-${locale}-${theme}.png`) });
+			}
+		});
+
 		test(`shows localized registry descriptions and overview before installation in ${locale}`, async () => {
 			const { page } = browser;
 			await page.setViewportSize({ width: 1400, height: 900 });
@@ -368,7 +431,11 @@ suite('Customize page', () => {
 			const body = root.locator('.extension-detail-content p');
 			await expect(body).toHaveText(locale === 'en' ? 'Open an existing chat.\n\nReload after installation.' : '打开已有对话。\n\n安装后重新加载窗口。');
 			const info = root.locator('.extension-detail-info');
-			await expect(info).toContainText('marketplace.chatgpt-web@ash');
+			await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', locale === 'en' ? 'Verified' : '已验证']);
+			await expect(info.locator('dd').nth(1)).toHaveText('ash.chatgpt-web');
+			await expect(info).not.toContainText('@ash');
+			await expect(info.locator('dd').nth(4)).toHaveText('2026-12-12');
+			await expect(info.locator('dd').last()).toHaveText(locale === 'en' ? 'Marketplace' : '扩展市场');
 			await expect(info.getByText(locale === 'en' ? 'License' : '许可证', { exact: true })).toHaveCount(0);
 			await expect(info.getByText('MIT', { exact: true })).toHaveCount(0);
 			const bounds = (await body.boundingBox())!;
@@ -495,6 +562,12 @@ suite('Customize page', () => {
 		await expect(skillRow.locator(':scope > [data-ash-icon-id="skill"]')).toHaveCSS('width', '32px');
 		await expect(skills.getByRole('article')).toHaveCSS('border-width', '0px');
 		const size = await skillRow.boundingBox();
+		await skillRow.click();
+		const info = root.locator('.extension-detail-info');
+		await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
+		await expect(info.locator('dd').nth(1)).toHaveText('ash.github');
+		await expect(info.getByText('Marketplace', { exact: true })).toBeVisible();
+		await expect(root.getByRole('switch', { name: 'Enable skill' })).not.toBeChecked();
 		await item('Discover').click();
 		const discover = root.getByRole('tabpanel', { name: 'Plugins' });
 		await expect(discover.locator('.ash-customize-row-name')).toHaveText(['ChatGPT Web', 'GitHub', 'Linear']);
@@ -642,7 +715,8 @@ suite('Customize page', () => {
 		await expect(details.getByRole('complementary').getByText('fixture.package-0', { exact: true })).toBeVisible();
 		await expect(details.getByRole('tabpanel').getByRole('heading', { name: 'About' })).toHaveCount(0);
 		const info = details.getByRole('complementary');
-		await expect(info.locator('dt').filter({ hasText: /^(Source|Last updated)$/ })).toHaveCount(0);
+		await expect(info.locator('dt').filter({ hasText: 'Last updated' })).toHaveCount(0);
+		await expect(info.locator('dd').filter({ hasText: 'Marketplace' })).toHaveCount(1);
 		await expect(details).toContainText('Team library');
 		await expect(details).toContainText('Disconnected');
 		await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();

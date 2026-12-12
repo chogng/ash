@@ -195,8 +195,103 @@ test.describe('Signed discovery catalog', () => {
 	});
 });
 
+test.describe('Signed Agent plugins', () => {
+	const distribution = process.env.ASH_PLUGINS_DISTRIBUTION;
+	const trustedRoot = process.env.ASH_PLUGINS_TRUSTED_ROOT;
+	test.skip(!distribution || !trustedRoot, 'Supply ASH_PLUGINS_DISTRIBUTION and ASH_PLUGINS_TRUSTED_ROOT for the signed plugin catalog.');
+	test.use({
+		electronUserSettings: { 'workbench.locale': 'en', 'window.startupWindow': 'ide', 'sessions.activityBar.location': 'left' },
+		backendFixture: async ({ testWorkspace }, use) => {
+			if (!distribution || !trustedRoot) throw new Error('Provide a signed plugin distribution and its trusted root.');
+			const registry = await SignedExtensionRegistry.createEditor(resolve(testWorkspace.directory, 'plugins-registry'),
+				distribution, trustedRoot, 'ash.chatgpt-web@ash', ['ash', 'marketplace']);
+			try { await use(registry); } finally { await registry.close(); }
+		},
+	});
+
+	test('Signed skill details keep the verified developer and identifier after installation', { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
+		const registry = backendFixture as SignedExtensionRegistry;
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+		const row = root.getByRole('button', { name: 'Commit', exact: true });
+		await expect(row).toHaveCount(1);
+		await row.click();
+		const detail = root.locator('.ash-customize-resource-details:visible');
+		const info = detail.locator('.extension-detail-info');
+		const expectRelease = async () => {
+			await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
+			for (const field of ['ash.commit', '1.0.3', '2026-12-12', 'Marketplace']) {
+				await expect(info.getByText(field, { exact: true })).toBeVisible();
+			}
+			await expect(info).not.toContainText('@ash');
+		};
+		await expectRelease();
+		await detail.getByRole('button', { name: 'Install', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
+		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: 'ash.commit@ash', version: '1.0.3' }, state: 'installed' }]);
+		const navigation = page.getByRole('navigation', { name: 'Customize', exact: true });
+		await navigation.getByRole('treeitem', { name: 'Skills', exact: true }).click();
+		await root.getByRole('button', { name: 'commit', exact: true }).click();
+		await expect(detail.getByRole('switch', { name: 'Enable skill' })).toBeVisible();
+		await expectRelease();
+		await test.info().attach('installed-skill.png', { body: await info.screenshot(), contentType: 'image/png' });
+	});
+
+	test('Signed plugins separate the identifier from the installation source', { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
+		const registry = backendFixture as SignedExtensionRegistry;
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const details = root.locator('.ash-customize-resource-details:visible');
+		const openPlugin = async (name: string, id: string) => {
+			const row = root.getByRole('button', { name, exact: true });
+			await expect(row).toHaveCount(1);
+			await row.click();
+			const info = details.locator('.extension-detail-info');
+			await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
+			await expect(info.getByText(id, { exact: true })).toBeVisible();
+			await expect(info.getByText('Marketplace', { exact: true })).toBeVisible();
+			await expect(info).not.toContainText('@ash');
+			await test.info().attach(`${id}-details.png`, { body: await info.screenshot(), contentType: 'image/png' });
+		};
+		for (const [name, id] of [['Linear', 'ash.linear'], ['Docs', 'ash.docs']]) {
+			await openPlugin(name, id);
+			await root.getByRole('button', { name: /^Back to / }).click();
+		}
+		await openPlugin('ChatGPT Web', 'ash.chatgpt-web');
+		await details.getByRole('button', { name: 'Install', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
+		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '1.1.1' }, state: 'installed' }]);
+		await details.getByRole('button', { name: 'Uninstall', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
+		await expect(details.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+	});
+});
+
 test.describe('Built-in Agent plugins', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	test('Built-in skill details use the release identity and keep the original invocation name', { tag: '@electron-app-server' }, async ({ target, workbench }, testInfo) => {
+		const page = await workbench.openAgentsWindow(target.kind);
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const navigation = page.getByRole('navigation', { name: '自定义', exact: true });
+		await navigation.getByRole('treeitem', { name: '技能', exact: true }).click();
+		await page.getByRole('region', { name: '你的技能' }).getByRole('button', { name: 'create-instructions', exact: true }).press('Enter');
+		const detail = page.locator('.ash-customize-resource-details');
+		const info = detail.getByRole('complementary');
+		await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
+		await expect(info.locator('dt')).toHaveText(['开发方', '标识符', '版本', '更新日期', '来源', '兼容性']);
+		await expect(info.locator('dd').nth(1)).toHaveText('ash.create-instructions');
+		await expect(info.getByText('内置', { exact: true })).toBeVisible();
+		await expect(detail.getByRole('switch', { name: '启用技能' })).toBeChecked();
+		await page.screenshot({ path: testInfo.outputPath('create-instructions.png') });
+		await detail.getByRole('tab', { name: '诊断', exact: true }).click();
+		await expect(detail.getByRole('tabpanel', { name: '诊断' })).toContainText('$create-instructions');
+		await detail.getByRole('tab', { name: '说明', exact: true }).click();
+		await expect(detail.getByRole('tabpanel', { name: '说明' })).toContainText('Create instructions');
+	});
 
 	test('GitHub starts enabled in Customize and retains explicit disablement after restart', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, reloadWorkbench }) => {
 		const openPlugins = async (page: Page) => {
@@ -239,7 +334,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(detail.locator('.extension-summary')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
 		const info = detail.getByRole('complementary');
 		await expect(info).toContainText('ash.github');
-		await expect(info.locator('dt')).toHaveText(['开发方', '标识符', '版本', '适用窗口', '更新日期']);
+		await expect(info.locator('dt')).toHaveText(['开发方', '标识符', '版本', '适用窗口', '更新日期', '来源']);
 		const developer = info.locator('.extension-info-developer');
 		await expect(developer.locator(':scope > span')).toHaveText(['Ash', '已验证']);
 		const verified = developer.locator('.extension-info-verified');
@@ -253,8 +348,9 @@ test.describe('Built-in Agent plugins', () => {
 		}
 		await expect(info).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(info.getByRole('heading', { name: '安装', exact: true })).toHaveCount(0);
-		await expect(info.locator('dd').last()).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
-		await expect(info).not.toContainText('内置');
+		await expect(info.locator('dd').nth(4)).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+		await expect(info.locator('dd').last()).toHaveText('内置');
+		await test.info().attach('ash.github-details.png', { body: await info.screenshot(), contentType: 'image/png' });
 		await expect(info.getByRole('link', { name: 'README.md' })).toHaveCount(0);
 		await expect(info.getByRole('heading', { name: '资源' })).toHaveCount(0);
 		await expect(detail.getByRole('tab')).toHaveText(['概览', '功能', '权限', '技能']);
@@ -448,6 +544,9 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(workflow.locator('.ash-customize-row-metadata')).toHaveText('已启用');
 		await openWorkflow.click();
 		await expect(page.getByRole('heading', { name: 'github-workflow', exact: true })).toBeVisible();
+		const skillInfo = page.locator('.ash-customize-resource-details:visible .extension-detail-info');
+		await expect(skillInfo.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
+		await expect(skillInfo.getByText('ash.github-workflow', { exact: true })).toBeVisible();
 		await expect(page.getByRole('switch', { name: '启用技能' })).toBeVisible();
 		await page.getByRole('tab', { name: '说明', exact: true }).click();
 		await expect(page.getByRole('tabpanel', { name: '说明' })).toContainText('GitHub workflow');

@@ -29,6 +29,10 @@ pub struct PluginManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_targets: Option<Vec<ExtensionUiTarget>>,
@@ -55,6 +59,8 @@ impl<'de> Deserialize<'de> for PluginManifest {
             version: unchecked.version,
             display_name: unchecked.display_name,
             description: unchecked.description,
+            developer: unchecked.developer,
+            updated_at: unchecked.updated_at,
             license: unchecked.license,
             ui_targets: unchecked.ui_targets,
             compatibility: unchecked.compatibility,
@@ -95,6 +101,10 @@ struct UncheckedPluginManifest {
     display_name: String,
     #[serde(default)]
     description: Option<String>,
+    #[serde(default)]
+    developer: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
     #[serde(default)]
     license: Option<String>,
     #[serde(default)]

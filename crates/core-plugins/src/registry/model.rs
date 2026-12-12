@@ -111,7 +111,18 @@ pub struct UpstreamReference {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PackageDeveloper {
+    pub name: String,
+    pub verified: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PackageDetails {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer: Option<PackageDeveloper>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub package: PackageRef,
     pub package_type: String,
     pub display_name: String,

@@ -17,7 +17,7 @@ import { InstantiationService } from '../../../../../../../platform/instantiatio
 
 const id = { source: 'user:review-source', name: 'review' };
 const digest = `sha256:${'a'.repeat(64)}`;
-const catalog: SkillCatalog = { generation: 3, skills: [{ id, contentDigest: digest, description: 'Review changes', enabled: true, compatible: true }] };
+const catalog: SkillCatalog = { generation: 3, skills: [{ id, contentDigest: digest, description: 'Review changes', sourceKind: 'user', enabled: true, compatible: true }] };
 const instructions = '---\r\nname: review\r\n---\r\n# Review\r\nKeep the exact file.\r\n';
 
 class Backend extends Disposable implements IAppServerSkillApi {

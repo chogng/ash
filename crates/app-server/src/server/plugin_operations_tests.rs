@@ -28,6 +28,7 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
             "compatibility":{"ash":">=0.1.0"},
             "metadata":{"ash/icon":"book"},
             "description":"Match workspace items.",
+            "developer":"Ash", "updatedAt":"2026-12-12",
             "contributions":{"declarativeExtensions":[{"id":"matcher","path":"matcher"}]},
             "permissions":[]
         }"#,
@@ -56,6 +57,11 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
     let package = &listed["result"]["packages"][0];
     assert_eq!(package["hasEditorExtensions"], true);
     assert_eq!(package["iconSlug"], "book");
+    assert_eq!(
+        package["developer"],
+        serde_json::json!({"name":"Ash","verified":false})
+    );
+    assert_eq!(package["updatedAt"], "2026-12-12");
     assert_eq!(package["description"], "Match workspace items.");
     assert!(package.get("mcpServers").is_none());
     assert_eq!(package["enabled"], false);

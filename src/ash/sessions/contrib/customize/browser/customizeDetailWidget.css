@@ -187,7 +187,7 @@
 	color: var(--ash-accent-foreground);
 }
 
-.ash-customize-resource-details .extension-info-verified,
+.ash-customize-resource-details .extension-info-badge,
 .ash-customize-resource-details .extension-info-tags > span {
 	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
 	border: var(--ash-strokeThickness) solid
@@ -197,11 +197,14 @@
 	line-height: 1.4;
 }
 
-.ash-customize-resource-details .extension-info-verified {
+.ash-customize-resource-details .extension-info-badge {
 	display: inline-flex;
-	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--ash-spacing-size60);
+	white-space: nowrap;
+}
+
+.ash-customize-resource-details .extension-info-verified {
 	background: color-mix(
 		in srgb,
 		var(--ash-accent-foreground) 12%,
@@ -210,7 +213,18 @@
 	color: var(--ash-accent-foreground);
 }
 
-.ash-customize-resource-details .extension-info-verified > .ash-icon {
+.ash-customize-resource-details .extension-info-community {
+	color: var(--ash-charts-orange);
+	background: hsl(from var(--ash-charts-orange) h s 50% / 9%);
+}
+
+:is(.hc-black, .hc-light)
+	.ash-customize-resource-details
+	.extension-info-badge {
+	background: var(--ash-editor-background);
+}
+
+.ash-customize-resource-details .extension-info-badge > .ash-icon {
 	font-size: var(--ash-lxiconFontSize-large);
 }
 

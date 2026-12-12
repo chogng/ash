@@ -15,6 +15,7 @@ import type { ParsedPromptFile } from '../../chat/common/promptSyntax/promptFile
 export interface ExtensionDetailFacts {
 	readonly label?: string;
 	readonly license?: string;
+	/** Plain author attribution has no verification status and receives no badge. */
 	readonly developer?: { readonly name: string; readonly verified?: boolean; };
 	readonly identifier?: string;
 	readonly version?: string;
@@ -90,7 +91,6 @@ export interface ExtensionDetails {
 	readonly overviewWidgets?: readonly ExtensionOverviewWidget[];
 	/** Secondary identity displayed by the standalone editor. */
 	readonly metadata?: string;
-	readonly attribution?: string;
 	readonly facts?: ExtensionDetailFacts;
 	readonly sections?: readonly ExtensionDetailSection[];
 	readonly categories?: readonly string[];

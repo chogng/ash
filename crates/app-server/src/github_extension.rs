@@ -24,7 +24,7 @@ pub(crate) fn product_executable() -> Option<PathBuf> {
 
 pub(crate) const APP: ash_connectors::App = ash_connectors::App {
     id: ID,
-    package: "marketplace.github@ash",
+    packages: &["ash.github@ash", "marketplace.github@ash"],
     tool_set: agent_tools::TOOL_SET,
     native_tools: || agent_tools::permission_tools().collect(),
     owns_native: agent_tools::owns_native,

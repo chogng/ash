@@ -2,6 +2,7 @@ import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
+import type { SkillPackageRelease } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -11,6 +12,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IPromptsService } from '../../chat/common/promptSyntax/service/promptsService.js';
 import { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
 import { ExtensionsCapabilityInput, ExtensionsInput, type ExtensionsCapabilityTarget } from '../common/extensionsInput.js';
+import { releaseMetadata, skillFacts } from './extensionReleaseFacts.js';
 import { extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailEnablement, type ExtensionDetailProvider, type ExtensionDetailSection, type ExtensionDetails } from './extensionDetails.js';
 import { configureMcpServer, describeMcpServerState, getConnectorActions, getSkillSummary } from './extensionsActions.js';
 
@@ -28,7 +30,7 @@ class SkillDetailsProvider implements ExtensionDetailProvider {
 	) { }
 
 	public preview(): ExtensionDetails {
-		return { title: this.target.name, icon: { glyph: Lxicon.skill }, facts: { identifier: this.target.name } };
+		return { title: this.target.name, icon: { glyph: Lxicon.skill } };
 	}
 
 	public async resolve(context: ExtensionDetailContext): Promise<void> {
@@ -40,24 +42,18 @@ class SkillDetailsProvider implements ExtensionDetailProvider {
 			context.update({ status: localize({ bundle: 'ash.extensions', key: 'skillMissing' }, 'This skill is no longer available. Refresh Skills.') });
 			return;
 		}
-		const author = skill.metadata?.author;
 		const compatibility = skill.compatible ? localize({ bundle: 'ash.extensions', key: 'skillCompatible' }, 'Compatible')
 			: localize({ bundle: 'ash.extensions', key: 'skillCompatibilityUnknown' }, 'Compatibility unknown');
 		const diagnostics = localize({ bundle: 'ash.extensions', key: 'detailDiagnostics' }, 'Diagnostics');
+		const identity = (owner?: SkillPackageRelease) => {
+			const facts = skillFacts(skill, owner);
+			return {
+				metadata: releaseMetadata(facts),
+				facts: { ...facts, label: localize({ bundle: 'ash.extensions', key: 'skillDetails' }, 'Skill details'), compatibility },
+			};
+		};
 		context.update({
-			description: getSkillSummary(skill), overview: skill.description,
-			metadata: [
-				author ? localize({ bundle: 'ash.extensions', key: 'detailDeveloper' }, 'Developer: {0}', author) : '',
-				skill.metadata?.version ? localize({ bundle: 'ash.extensions', key: 'detailVersionValue' }, 'Version: {0}', skill.metadata.version) : '',
-				skill.metadata?.['updated-at'] ? localize({ bundle: 'ash.extensions', key: 'detailUpdated' }, 'Updated: {0}', skill.metadata['updated-at']) : '',
-			].filter(Boolean).join(' · '),
-			facts: {
-				label: localize({ bundle: 'ash.extensions', key: 'skillDetails' }, 'Skill details'),
-				identifier: skill.id.name, developer: author ? { name: author } : undefined, version: skill.metadata?.version,
-				updated: skill.metadata?.['updated-at'], source: skill.id.source === 'builtin:skill-source:ash-release'
-					? localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') : skill.id.source,
-				compatibility,
-			},
+			...identity(), description: getSkillSummary(skill), overview: skill.description,
 			resources: [{ label: 'SKILL.md', open: () => this.editors.openEditor({ resource: skill.uri, label: `${name}/SKILL.md`, languageId: 'markdown', readOnly: true }, { pinned: true }) }],
 			tabs: [{
 				id: 'instructions', label: localize({ bundle: 'ash.extensions', key: 'detailInstructions' }, 'Instructions'),
@@ -83,6 +79,12 @@ class SkillDetailsProvider implements ExtensionDetailProvider {
 			},
 			status: '',
 		});
+		// Keep instructions and enablement available while the registry is offline or slow.
+		if (skill.package) {
+			void skill.package.loadRelease().catch(() => undefined).then(owner => {
+				if (owner && context.isCurrent()) { context.update(identity(owner)); }
+			});
+		}
 	}
 }
 
