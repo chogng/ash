@@ -4,6 +4,21 @@ use pretty_assertions::assert_eq;
 use std::path::PathBuf;
 
 #[test]
+fn selection_matches_aliases_and_identical_missing_names_without_proving_existence() {
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("dir");
+    std::fs::create_dir(&child).unwrap();
+    let missing = root.path().join("missing");
+    assert!(paths_match_after_normalization(&missing, &missing));
+    assert!(!paths_match_after_normalization(&missing, &child));
+    assert!(paths_match_after_normalization(
+        &child.join(".."),
+        root.path()
+    ));
+    assert!(CanonicalPathRoot::new(&missing).is_err());
+}
+
+#[test]
 fn canonical_path_root_accepts_existing_descendants() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let child = directory.path().join("nested").join("item");

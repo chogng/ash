@@ -460,7 +460,7 @@ fn canonical_directory(path: &Path) -> io::Result<PathBuf> {
             "Workspace path must be absolute",
         ));
     }
-    let root = dunce::canonicalize(path)?;
+    let root = ash_utils_absolute_path::canonicalize_native(path)?;
     if !root.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

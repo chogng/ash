@@ -167,8 +167,8 @@ fn resolve_leaf(dir: &Dir, path: &Path) -> io::Result<PathBuf> {
                 .unwrap_or(Path::new(".")),
         )
         .map_err(io::Error::other)?;
-    let relative = parent
-        .strip_prefix(dir.canonical_path())
+    let relative = dir
+        .strip_canonical_prefix(&parent)
         .map_err(io::Error::other)?
         .join(
             path.file_name()

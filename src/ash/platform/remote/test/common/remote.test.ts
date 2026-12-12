@@ -3,6 +3,23 @@ import { test } from 'mocha';
 import { createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
 import { getRemoteWorkspacePath, withRemoteWorkspacePath } from '../../../../platform/remote/common/remote.js';
 import { URI } from '../../../../base/common/uri.js';
+import { dirname, extUri } from '../../../../base/common/resources.js';
+
+test('Remote URI joins and parents stay inside their Windows volume on every renderer', () => {
+	const posix = createSshRemoteWorkspaceUri('host', '/');
+	for (const path of ['D:/', '//server/share', '//server/share name']) {
+		const root = createSshRemoteWorkspaceUri('host', path);
+		const child = URI.joinPath(root, 'one\\two');
+		assert.equal(getRemoteWorkspacePath(child), path.replace(/\/$/, '') + '/one/two');
+		assert.equal(URI.joinPath(child, '../../..').toString(), root.toString());
+		assert.equal(root.joinPathSegment('..').toString(), root.toString());
+		assert.equal(dirname(root).toString(), root.toString());
+		assert.equal(dirname(dirname(child)).toString(), root.toString());
+		assert.ok(extUri.isEqualOrParent(child, root));
+		assert.ok(!extUri.isEqualOrParent(child, posix));
+	}
+	assert.equal(getRemoteWorkspacePath(URI.joinPath(posix, 'one\\two')), '/one\\two');
+});
 
 test('Windows drive and UNC workspaces round-trip independently of the client OS', () => {
 	for (const [input, expected] of [

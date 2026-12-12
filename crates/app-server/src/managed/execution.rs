@@ -61,7 +61,8 @@ impl ExecutionRegistry {
             _ => return Err(ExecError::InvalidInput),
         };
         let root = options.dir_root().ok_or(ExecError::InvalidInput)?;
-        let root = dunce::canonicalize(root).map_err(|_| ExecError::InvalidInput)?;
+        let root = ash_utils_absolute_path::canonicalize_native(root)
+            .map_err(|_| ExecError::InvalidInput)?;
         let mut environments = self.environments.lock().map_err(|_| ExecError::Busy)?;
         if let Some((bound_network, environment)) = environments.get(id) {
             if *bound_network != network || PathBuf::from(&environment.info().root) != root {

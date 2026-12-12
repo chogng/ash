@@ -15,6 +15,21 @@ import { TestUriIdentityServices } from './uriIdentityTestServices.js';
 suite('Provider-aware URI identity', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('remote UNC and POSIX resources never share a canonical entry', async () => {
+		using files = new FileService();
+		using registration = files.registerProvider('ash-remote', new IdentityProvider(false));
+		using services = new TestUriIdentityServices(files);
+		const identity = services.get(IUriIdentityService);
+		const unc = URI.parse('ash-remote://ssh+host//Build/Share/a%2Fb?rev=1#one');
+		const posix = URI.parse('ash-remote://ssh+host/Build/Share/a%2Fb?rev=1#one');
+		assert.equal(await identity.resolveCanonicalUri(unc), unc);
+		assert.equal(identity.asCanonicalUri(posix), posix);
+		assert.equal(identity.asCanonicalUri(URI.parse('ash-remote://ssh+host//build/share/a%2Fb?rev=1#two')).toString(), unc.with({ fragment: 'two' }).toString());
+		assert.ok(!identity.extUri.isEqual(unc, posix));
+		assert.ok(!identity.extUri.isEqual(unc, unc.with({ authority: 'ssh+other' })));
+		assert.ok(!identity.extUri.isEqual(unc, unc.withEncodedPath('//Build/Share/a/b')));
+	});
+
 	test('reuses comparison keys and refreshes the same URI after provider path identity changes', () => {
 		using changes = new Emitter<void>();
 		let reads = 0;

@@ -76,7 +76,7 @@ fn append_project_mcp_servers(
         return;
     };
     for (project_path, project_config) in projects {
-        if project_path_matches_source_root(project_path, source_root) {
+        if ash_utils_path::paths_match_after_normalization(Path::new(project_path), source_root) {
             append_mcp_servers_from_value(project_config, servers, merge);
         }
     }
@@ -108,19 +108,6 @@ fn append_mcp_servers_from_value(
             }
         }
     }
-}
-
-fn project_path_matches_source_root(project_path: &str, source_root: &Path) -> bool {
-    let project_path = Path::new(project_path);
-    if project_path == source_root {
-        return true;
-    }
-    let Ok(project_path) = project_path.canonicalize() else {
-        return false;
-    };
-    source_root
-        .canonicalize()
-        .is_ok_and(|source_root| source_root == project_path)
 }
 
 /// Normalizes collected external MCP servers into typed plan fragments.

@@ -161,14 +161,14 @@ impl AuthorizedTextDocuments {
         policy: &PathAccessPolicy,
     ) -> Result<PathBuf, TextDocumentError> {
         let dir = self.authorization.dir();
-        let relative = path
-            .strip_prefix(dir.canonical_path())
+        let relative = dir
+            .strip_canonical_prefix(path)
             .map_err(|error| TextDocumentError::Failed(error.to_string()))?;
         let canonical = dir
             .resolve_for_write(relative)
             .map_err(|error| TextDocumentError::Failed(error.to_string()))?;
-        let resolved = canonical
-            .strip_prefix(dir.canonical_path())
+        let resolved = dir
+            .strip_canonical_prefix(&canonical)
             .map_err(|error| TextDocumentError::Failed(error.to_string()))?;
         if !policy.allows(relative, operation) || !policy.allows(resolved, operation) {
             return Err(TextDocumentError::Failed(
@@ -363,7 +363,7 @@ impl FileTextDocuments {
         policy: &PathAccessPolicy,
         maximum_bytes: usize,
     ) -> Result<crate::FileContent, crate::FileSystemError> {
-        let relative = path.strip_prefix(self.dir.canonical_path()).map_err(|_| {
+        let relative = self.dir.strip_canonical_prefix(path).map_err(|_| {
             crate::FileSystemError::PermissionDenied("document is outside its directory".into())
         })?;
         let files = ScopedFiles::with_policy(self.dir.clone(), policy, PathOperation::Read);
@@ -382,8 +382,9 @@ impl FileTextDocuments {
     }
 
     fn relative(&self, path: &Path) -> Result<PathBuf, TextDocumentError> {
-        let relative = path
-            .strip_prefix(self.dir.canonical_path())
+        let relative = self
+            .dir
+            .strip_canonical_prefix(path)
             .map_err(|e| TextDocumentError::Failed(e.to_string()))?;
         Ok(relative.to_path_buf())
     }

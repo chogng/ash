@@ -1410,7 +1410,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 RpcError::new(-32061, name)
             })?;
         // List results use canonical paths; match that spelling so the new checkout is selected.
-        let path = dunce::canonicalize(path)
+        let path = ash_utils_absolute_path::canonicalize_native(path)
             .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
         result(&GitWorktreeCreateResult {
             path: worktree_path(&path)?,
@@ -1568,8 +1568,10 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .ok_or_else(|| RpcError::new(-32060, AppServerErrorName::GitUnavailable))?;
         match params.mode {
             GitWorktreeDeleteMode::Unbound => {
-                let checkout_root = dunce::canonicalize(&params.checkout_root)
-                    .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
+                let checkout_root = ash_utils_absolute_path::canonicalize_native(
+                    &params.checkout_root,
+                )
+                .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
                 dirs.release_search(&checkout_root)
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
                 dirs.runtime
@@ -1580,8 +1582,10 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
             }
             GitWorktreeDeleteMode::SessionAndWorktrees => {
-                let checkout_root = dunce::canonicalize(&params.checkout_root)
-                    .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
+                let checkout_root = ash_utils_absolute_path::canonicalize_native(
+                    &params.checkout_root,
+                )
+                .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
                 let worktree = dirs
                     .runtime
                     .block_on(dirs.worktrees.list(&source))
@@ -1654,12 +1658,14 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 };
                 let (checkout_root, path) = if state == GitWorktreeStateDto::Ready {
                     let checkout_root =
-                        dunce::canonicalize(worktree.checkout_root()).map_err(|_| {
+                        ash_utils_absolute_path::canonicalize_native(worktree.checkout_root())
+                            .map_err(|_| {
+                                RpcError::new(-32061, AppServerErrorName::GitOperationFailed)
+                            })?;
+                    let path = ash_utils_absolute_path::canonicalize_native(worktree.dir())
+                        .map_err(|_| {
                             RpcError::new(-32061, AppServerErrorName::GitOperationFailed)
                         })?;
-                    let path = dunce::canonicalize(worktree.dir()).map_err(|_| {
-                        RpcError::new(-32061, AppServerErrorName::GitOperationFailed)
-                    })?;
                     (checkout_root, path)
                 } else {
                     (
@@ -1710,7 +1716,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         }
         result(&GitWorktreeResolveResult {
             path: worktree_path(
-                &dunce::canonicalize(worktree.dir())
+                &ash_utils_absolute_path::canonicalize_native(worktree.dir())
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?,
             )?,
         })

@@ -782,8 +782,8 @@ fn review_shell_redirect(
         .iter()
         .find_map(|grant| {
             let dir = grant.dir();
-            path.strip_prefix(dir.canonical_path())
-                .or_else(|_| path.strip_prefix(dir.requested_path()))
+            dir.strip_canonical_prefix(&path)
+                .or_else(|_| ash_utils_path::strip_native_prefix(&path, dir.requested_path()))
                 .ok()
                 .map(|relative| (dir, relative))
         })
@@ -794,8 +794,8 @@ fn review_shell_redirect(
     }
     .map_err(|_| denied())?;
     let requested = owner.canonical_path().join(relative);
-    let resolved = canonical
-        .strip_prefix(owner.canonical_path())
+    let resolved = owner
+        .strip_canonical_prefix(&canonical)
         .map_err(|_| denied())?;
     for candidate in [&requested, &canonical] {
         let allowed = match operation {
@@ -1117,9 +1117,15 @@ impl LocalExecutorReviewer {
             .into_iter()
             .map(|authorization| authorization.constrained_by(self.authorization.path_policy()))
             .filter_map(|authorization| {
-                requested
-                    .strip_prefix(authorization.dir().canonical_path())
-                    .or_else(|_| requested.strip_prefix(authorization.dir().requested_path()))
+                authorization
+                    .dir()
+                    .strip_canonical_prefix(&requested)
+                    .or_else(|_| {
+                        ash_utils_path::strip_native_prefix(
+                            &requested,
+                            authorization.dir().requested_path(),
+                        )
+                    })
                     .ok()
                     .map(|relative| (authorization, relative.to_path_buf()))
             })
@@ -1293,8 +1299,11 @@ fn materialize_patch_targets(
             if let Some((authorization, relative)) = source_aliases
                 .iter()
                 .filter_map(|(source, authorization)| {
-                    path.strip_prefix(source.canonical_path())
-                        .or_else(|_| path.strip_prefix(source.requested_path()))
+                    source
+                        .strip_canonical_prefix(&path)
+                        .or_else(|_| {
+                            ash_utils_path::strip_native_prefix(&path, source.requested_path())
+                        })
                         .ok()
                         .map(|relative| {
                             (
@@ -1312,8 +1321,15 @@ fn materialize_patch_targets(
                 authorizations
                     .iter()
                     .filter_map(|authorization| {
-                        path.strip_prefix(authorization.dir().canonical_path())
-                            .or_else(|_| path.strip_prefix(authorization.dir().requested_path()))
+                        authorization
+                            .dir()
+                            .strip_canonical_prefix(&path)
+                            .or_else(|_| {
+                                ash_utils_path::strip_native_prefix(
+                                    &path,
+                                    authorization.dir().requested_path(),
+                                )
+                            })
                             .ok()
                             .map(|relative| (authorization.clone(), relative.to_path_buf()))
                     })
@@ -1347,8 +1363,9 @@ fn materialize_patch_targets(
             .path_policy()
             .allows(&relative, ash_file_access::PathOperation::Write)
             || !authorization.path_policy().allows(
-                resolved
-                    .strip_prefix(authorization.dir().canonical_path())
+                authorization
+                    .dir()
+                    .strip_canonical_prefix(&resolved)
                     .map_err(|error| CoreError::Policy(error.to_string()))?,
                 ash_file_access::PathOperation::Write,
             )
@@ -1357,8 +1374,9 @@ fn materialize_patch_targets(
                 "apply_patch target is denied by the permission profile".into(),
             ));
         }
-        let canonical_relative = resolved
-            .strip_prefix(authorization.dir().canonical_path())
+        let canonical_relative = authorization
+            .dir()
+            .strip_canonical_prefix(&resolved)
             .map_err(|error| CoreError::Policy(error.to_string()))?;
         let canonical_path = canonical_relative.to_str().ok_or_else(|| {
             CoreError::Policy("apply_patch target path is not valid UTF-8".into())
@@ -1379,8 +1397,7 @@ fn materialize_patch_targets(
     let authorization = selected.expect("a patch with targets selected one directory");
     let root = authorization.dir();
     let relative_targets = targets.iter().map(|target| {
-        target
-            .strip_prefix(root.canonical_path())
+        root.strip_canonical_prefix(target)
             .expect("resolved patch target is in its directory")
     });
     let exact_paths = ash_file_access::PathAccessPolicy::for_exact_writes(relative_targets)
@@ -2032,7 +2049,7 @@ pub(crate) fn local_command_authority(
 }
 
 pub(crate) fn ensure_local_file_access(dir: &Dir, path: &Path) -> Result<(), CoreError> {
-    let relative = path.strip_prefix(dir.canonical_path()).map_err(|_| {
+    let relative = dir.strip_canonical_prefix(path).map_err(|_| {
         CoreError::Policy(format!(
             "path is outside the authorized directory: {}",
             path.display()

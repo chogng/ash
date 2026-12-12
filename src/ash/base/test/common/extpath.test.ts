@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
-import { isValidBasename } from '../../common/extpath.js';
+import { isValidBasename, windowsPathForUri } from '../../common/extpath.js';
+
+test('Windows namespace conversion preserves ordinary spelling and rejects lossy URI projections', () => {
+	assert.equal(windowsPathForUri('\\\\?\\C:\\work\\文件'), 'C:\\work\\文件');
+	assert.equal(windowsPathForUri('\\\\?\\UNC\\build\\share\\dir'), '\\\\build\\share\\dir');
+	assert.equal(windowsPathForUri('/srv/part\\name'), '/srv/part\\name');
+	for (const path of ['\\\\.\\C:\\tmp', '\\\\?\\GLOBALROOT\\x', '\\\\?\\C:\\NUL', '\\\\?\\C:\\dir.', '\\\\?\\C:\\a/b', '\\\\?\\C:\\..\\file']) {
+		assert.equal(windowsPathForUri(path), undefined, path);
+	}
+});
 
 suite('isValidBasename', () => {
 	test('rejects path components and NUL on every filesystem', () => {

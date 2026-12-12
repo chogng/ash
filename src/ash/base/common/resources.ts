@@ -1,5 +1,5 @@
 import { isMacintosh, isWindows } from './platform.js';
-import { URI } from './uri.js';
+import { remoteWindowsRoot, URI } from './uri.js';
 
 /** Metadata carried in a data URI before its content. */
 export namespace DataUri {
@@ -96,6 +96,10 @@ export class ExtUri implements IExtUri {
 		}
 		const separator = path.lastIndexOf('/');
 		const parent = separator <= 0 ? '/' : path.slice(0, separator);
+		const volume = remoteWindowsRoot(uri);
+		if (volume && parent.length <= volume.length) {
+			return uri.withEncodedPath(volume.startsWith('//') ? volume : `${volume}/`);
+		}
 		if (isWindows && uri.scheme === 'file' && uri.authority) {
 			// A UNC share is a filesystem root; its parent cannot escape to the server.
 			const shareSeparator = path.indexOf('/', 1);
@@ -127,6 +131,7 @@ export class ExtUri implements IExtUri {
 		if (base.scheme !== parentCandidate.scheme || base.authority.toLowerCase() !== parentCandidate.authority.toLowerCase()) {
 			return false;
 		}
+		if (parentEncoded.path === '/' && remoteWindowsRoot(base)) return false;
 		if (normalizePercentEncoding(baseEncoded.query) !== normalizePercentEncoding(parentEncoded.query)) {
 			return false;
 		}

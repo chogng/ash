@@ -544,9 +544,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .file_system_service_for(params.dir_id.as_deref())?;
         let mut grouped = std::collections::BTreeMap::new();
         for diagnostic in response.diagnostics {
-            let Some(relative) = diagnostic
-                .path
-                .strip_prefix(dir.canonical_path())
+            let Some(relative) = dir
+                .strip_canonical_prefix(&diagnostic.path)
                 .ok()
                 .map(Path::to_path_buf)
             else {
@@ -1248,11 +1247,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .targets
             .into_iter()
             .filter_map(|target| {
-                let relative = target
-                    .path
-                    .strip_prefix(dir.canonical_path())
-                    .ok()?
-                    .to_path_buf();
+                let relative = dir.strip_canonical_prefix(&target.path).ok()?.to_path_buf();
                 let text = dir_text(
                     &source_path,
                     &params.document.text,
@@ -1409,11 +1404,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .symbols
             .into_iter()
             .filter_map(|symbol| {
-                let relative = symbol
-                    .path
-                    .strip_prefix(dir.canonical_path())
-                    .ok()?
-                    .to_path_buf();
+                let relative = dir.strip_canonical_prefix(&symbol.path).ok()?.to_path_buf();
                 let text = target_text(&documents, file_system.as_ref(), &symbol.path, &relative)?;
                 Some(LanguageDirectorySymbolDto {
                     name: symbol.name,
@@ -2015,7 +2006,7 @@ fn apply_utf16_text_edits(text: &str, edits: &[LanguageTextEditDto]) -> Option<S
 }
 
 fn relative_path(dir: &ash_file_access::Dir, path: &Path) -> Result<std::path::PathBuf, RpcError> {
-    path.strip_prefix(dir.canonical_path())
+    dir.strip_canonical_prefix(path)
         .map(Path::to_path_buf)
         .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))
 }

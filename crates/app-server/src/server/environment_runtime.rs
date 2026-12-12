@@ -3739,7 +3739,7 @@ impl AppServer {
             // file must work, and each operation's existing path policy still checks symlinks.
             let root = [dir.requested_path(), dir.canonical_path()]
                 .into_iter()
-                .find(|root| path.starts_with(root));
+                .find(|root| ash_utils_path::strip_native_prefix(path, root).is_ok());
             if let Some(root) = root {
                 candidates.push(FsResolvePathResult {
                     root: root.to_path_buf(),
@@ -4099,7 +4099,7 @@ impl AppServer {
         }
         // Session identities cross a path-string boundary. Collapse Windows verbatim
         // aliases before looking up the grant, while retaining the same permission proof.
-        let root = dunce::canonicalize(root).map_err(|error| {
+        let root = ash_utils_absolute_path::canonicalize_native(root).map_err(|error| {
             log::warn!("Session terminal directory canonicalization failed: {error}");
             RpcError::new(-32602, AppServerErrorName::InvalidParams)
         })?;
@@ -4156,7 +4156,7 @@ impl AppServer {
         root: &std::path::Path,
     ) -> Result<Grant, RpcError> {
         let denied = || RpcError::new(-32043, AppServerErrorName::PermissionRequired);
-        let root = dunce::canonicalize(root).map_err(|_| denied())?;
+        let root = ash_utils_absolute_path::canonicalize_native(root).map_err(|_| denied())?;
         let threads = self
             .threads
             .list_session_threads(session_id)

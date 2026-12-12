@@ -101,14 +101,14 @@ impl SandboxScope {
         }
         for (index, left) in grants.iter().enumerate() {
             for right in grants.iter().skip(index + 1) {
-                if left
+                if right
                     .dir()
-                    .canonical_path()
-                    .starts_with(right.dir().canonical_path())
-                    || right
+                    .strip_canonical_prefix(left.dir().canonical_path())
+                    .is_ok()
+                    || left
                         .dir()
-                        .canonical_path()
-                        .starts_with(left.dir().canonical_path())
+                        .strip_canonical_prefix(right.dir().canonical_path())
+                        .is_ok()
                 {
                     return Err(SandboxError::InvalidScope(
                         "sandbox directory grants must not overlap".into(),
@@ -125,9 +125,10 @@ impl SandboxScope {
                 ));
             }
             if grants.iter().any(|grant| {
-                hidden
-                    .canonical_path()
-                    .starts_with(grant.dir().canonical_path())
+                grant
+                    .dir()
+                    .strip_canonical_prefix(hidden.canonical_path())
+                    .is_ok()
             }) {
                 return Err(SandboxError::InvalidScope(
                     "a hidden directory cannot be the same as or below a granted directory".into(),

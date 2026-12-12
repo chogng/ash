@@ -49,6 +49,11 @@ fn gateway_deletes_local_session_after_its_workspace_disappears() {
         .as_str()
         .unwrap_or_else(|| panic!("{created}"));
     directory_server.close_connection(connection);
+    drop(directory_server);
+    #[cfg(windows)]
+    drop(super::super::registry::RetireDisconnectedDirectories(
+        Arc::clone(&registry),
+    ));
     workspace.close().unwrap();
 
     let server = registry.server_for(options).unwrap();

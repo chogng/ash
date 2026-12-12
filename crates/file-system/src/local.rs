@@ -1195,23 +1195,20 @@ impl ScopedFiles {
     }
 
     fn relative(&self, path: PathBuf) -> Result<PathBuf, FileSystemError> {
-        let relative = path
-            .strip_prefix(self.dir.canonical_path())
+        let relative = self
+            .dir
+            .strip_canonical_prefix(&path)
             .map_err(|_| FileSystemError::InvalidPath(path.clone()))?;
         if !self.policy.allows(relative, self.operation) {
             return Err(FileSystemError::PermissionDenied(
                 "path is outside the effective permission profile".into(),
             ));
         }
-        path.strip_prefix(self.dir.canonical_path())
-            .map(|path| {
-                if path.as_os_str().is_empty() {
-                    PathBuf::from(".")
-                } else {
-                    path.to_path_buf()
-                }
-            })
-            .map_err(|_| FileSystemError::InvalidPath(path))
+        Ok(if relative.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            relative.to_path_buf()
+        })
     }
 
     fn write_file_inner(

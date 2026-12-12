@@ -901,7 +901,7 @@ fn directory_contributions(
 }
 
 fn matching_paths(root: &Path, read_paths: &[PathBuf]) -> Vec<PathBuf> {
-    let Ok(root) = dunce::canonicalize(root) else {
+    let Ok(root) = ash_utils_absolute_path::canonicalize_native(root) else {
         return Vec::new();
     };
     read_paths
@@ -925,11 +925,13 @@ fn matching_paths(root: &Path, read_paths: &[PathBuf]) -> Vec<PathBuf> {
                 suffix.push(ancestor.file_name()?.to_owned());
                 ancestor = ancestor.parent()?;
             }
-            let mut canonical = dunce::canonicalize(ancestor).ok()?;
+            let mut canonical = ash_utils_absolute_path::canonicalize_native(ancestor).ok()?;
             for part in suffix.into_iter().rev() {
                 canonical.push(part);
             }
-            canonical.strip_prefix(&root).ok().map(Path::to_path_buf)
+            ash_utils_path::strip_native_prefix(&canonical, &root)
+                .ok()
+                .map(Path::to_path_buf)
         })
         .collect()
 }

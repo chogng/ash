@@ -64,11 +64,12 @@ impl Directory {
                 message: error.to_string(),
             }
         })?;
-        let canonical =
-            dunce::canonicalize(path).map_err(|error| DirPathError::RootUnavailable {
+        let canonical = ash_utils_absolute_path::canonicalize_native(path).map_err(|error| {
+            DirPathError::RootUnavailable {
                 path: requested.to_path_buf(),
                 message: error.to_string(),
-            })?;
+            }
+        })?;
         let metadata = canonical
             .metadata()
             .map_err(|error| DirPathError::RootUnavailable {
@@ -122,6 +123,14 @@ impl Directory {
         &self.canonical
     }
 
+    /// Projects a resolved host path without reopening it or granting access.
+    pub fn strip_canonical_prefix<'a>(
+        &self,
+        path: &'a Path,
+    ) -> Result<&'a Path, std::path::StripPrefixError> {
+        path_utils::strip_native_prefix(path, &self.canonical)
+    }
+
     /// Physical identity retained while this directory handle remains alive.
     pub fn object_identity(&self) -> [u64; 2] {
         self.object
@@ -163,7 +172,7 @@ impl Directory {
     ) -> Result<PathBuf, DirPathError> {
         let relative_path = relative_path.as_ref();
         let candidate = self.candidate(relative_path)?;
-        self.canonical_existing(candidate)
+        self.canonical_existing(&candidate)
     }
 
     /// Resolves a user-supplied absolute or root-relative path within this opened directory.
@@ -172,7 +181,12 @@ impl Directory {
     /// Resolve them on the filesystem before checking containment, including through symlinks.
     pub fn resolve_existing_path(&self, path: impl AsRef<Path>) -> Result<PathBuf, DirPathError> {
         self.ensure_current()?;
-        self.canonical_existing(self.canonical.join(path))
+        let path = path.as_ref();
+        if path.is_absolute() {
+            self.canonical_existing(path)
+        } else {
+            self.canonical_existing(&self.canonical.join(path))
+        }
     }
 
     /// Resolves a relative write target while checking its nearest existing ancestor.
@@ -201,12 +215,11 @@ impl Directory {
                 }
             }
         }
-        let canonical_parent = dunce::canonicalize(existing_parent).map_err(|error| {
-            DirPathError::RootUnavailable {
+        let canonical_parent = ash_utils_absolute_path::canonicalize_native(existing_parent)
+            .map_err(|error| DirPathError::RootUnavailable {
                 path: existing_parent.to_path_buf(),
                 message: error.to_string(),
-            }
-        })?;
+            })?;
         self.ensure_contained(canonical_parent.clone())?;
         let suffix = candidate
             .strip_prefix(existing_parent)
@@ -228,8 +241,8 @@ impl Directory {
         // Watchers and external editors can report either ordinary or verbatim Windows paths.
         // Simplify only the namespace alias; do not fold `..` or follow links in an observation.
         let path = dunce::simplified(path.as_ref());
-        path.strip_prefix(&self.requested)
-            .or_else(|_| path.strip_prefix(&self.canonical))
+        path_utils::strip_native_prefix(path, &self.requested)
+            .or_else(|_| self.strip_canonical_prefix(path))
             .ok()
             .map(Path::to_path_buf)
     }
@@ -243,12 +256,13 @@ impl Directory {
     ) -> Result<PathBuf, DirPathError> {
         let ancestor = ancestor.as_ref();
         let canonical_ancestor =
-            dunce::canonicalize(ancestor).map_err(|error| DirPathError::RootUnavailable {
-                path: ancestor.to_path_buf(),
-                message: error.to_string(),
+            ash_utils_absolute_path::canonicalize_native(ancestor).map_err(|error| {
+                DirPathError::RootUnavailable {
+                    path: ancestor.to_path_buf(),
+                    message: error.to_string(),
+                }
             })?;
-        self.canonical
-            .strip_prefix(&canonical_ancestor)
+        path_utils::strip_native_prefix(&self.canonical, &canonical_ancestor)
             .map(Path::to_path_buf)
             .map_err(|_| DirPathError::OutsideDir(canonical_ancestor))
     }
@@ -263,18 +277,20 @@ impl Directory {
     }
 
     fn ensure_contained(&self, canonical: PathBuf) -> Result<PathBuf, DirPathError> {
-        if canonical.starts_with(&self.canonical) {
+        if self.strip_canonical_prefix(&canonical).is_ok() {
             Ok(canonical)
         } else {
             Err(DirPathError::OutsideDir(canonical))
         }
     }
 
-    fn canonical_existing(&self, candidate: PathBuf) -> Result<PathBuf, DirPathError> {
+    fn canonical_existing(&self, candidate: &Path) -> Result<PathBuf, DirPathError> {
         let canonical =
-            dunce::canonicalize(&candidate).map_err(|error| DirPathError::RootUnavailable {
-                path: candidate,
-                message: error.to_string(),
+            ash_utils_absolute_path::canonicalize_native(candidate).map_err(|error| {
+                DirPathError::RootUnavailable {
+                    path: candidate.to_owned(),
+                    message: error.to_string(),
+                }
             })?;
         self.ensure_contained(canonical)
     }

@@ -386,8 +386,8 @@ fn snapshot_pattern(owner: &Dir, relative: &str) -> Result<Vec<PathBuf>, Sandbox
                 path.display()
             ))
         })?;
-        let relative_path = path
-            .strip_prefix(owner.canonical_path())
+        let relative_path = owner
+            .strip_canonical_prefix(&path)
             .expect("pattern traversal stays beneath its owner")
             .to_path_buf();
         let matchable = relative_path.to_string_lossy().replace('\\', "/");

@@ -1,4 +1,4 @@
-import { isValidBasename } from '../../../../base/common/extpath.js';
+import { isValidBasename, windowsPathForUri } from '../../../../base/common/extpath.js';
 import { posix, win32, type IPath } from '../../../../base/common/path.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { operatingSystem, OperatingSystem } from '../../../../base/common/platform.js';
@@ -73,7 +73,8 @@ export class BrowserPathService implements IPathService {
 
 	private toHostPath(resource: URI, rules: IPath): string {
 		if (resource.scheme !== Schemas.file) throw new TypeError(localize('path.fileUriRequired', 'Resource is not a file URI'));
-		if (resource.query || resource.fragment || /%2f/i.test(resource.toEncodedComponents().path)) throw new TypeError(localize('path.hostPathRequired', 'Resource does not identify a host path'));
+		const encodedPath = resource.toEncodedComponents().path;
+		if (resource.query || resource.fragment || /%2f/i.test(encodedPath) || (rules === win32 && /%5c/i.test(encodedPath))) throw new TypeError(localize('path.hostPathRequired', 'Resource does not identify a host path'));
 		if (rules === posix) {
 			if (resource.authority) throw new TypeError(localize('path.posixAuthorityUnsupported', 'POSIX file path must not contain an authority'));
 			return resource.path;
@@ -86,19 +87,13 @@ export class BrowserPathService implements IPathService {
 	private toFileURI(path: string, os = this.hostOperatingSystem): URI {
 		// Older servers may omit OS facts. Only explicit drive/UNC syntax identifies Windows then.
 		const windowsPath = os === OperatingSystem.Windows || os === undefined && (/^[a-z]:[\\/]/i.test(path) || path.startsWith('\\\\'));
-		const normalized = windowsPath ? this.windowsPath(path).replaceAll('\\', '/') : path;
+		const normalized = windowsPath ? windowsPathForUri(path)?.replaceAll('\\', '/') : path;
+		if (normalized === undefined) throw new TypeError(localize('path.windowsNamespaceUnsupported', 'Unsupported Windows path namespace'));
 		if (!normalized.startsWith('/') && !(windowsPath && /^[a-z]:\//i.test(normalized))) {
 			throw new TypeError(localize('path.absoluteRequired', 'File path must be absolute'));
 		}
 		const share = /^\/\/([^/]+)(\/.*)?$/.exec(normalized);
 		return URI.from({ scheme: Schemas.file, authority: share?.[1] ?? '', path: share ? share[2] ?? '/' : normalized });
-	}
-
-	private windowsPath(path: string): string {
-		if (/^\\\\[?.]\\UNC\\/i.test(path)) return '\\\\' + path.slice(8);
-		if (/^\\\\[?.]\\[a-z]:[\\/]/i.test(path)) return path.slice(4);
-		if (/^\\\\[?.]\\/.test(path)) throw new TypeError(localize('path.windowsNamespaceUnsupported', 'Unsupported Windows path namespace'));
-		return path;
 	}
 
 	public async getOperatingSystem(resource: URI): Promise<OperatingSystem | undefined> {

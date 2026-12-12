@@ -121,7 +121,7 @@ pub(crate) fn scan_sources(
             }
         };
         if entry.file_type().is_some_and(|kind| kind.is_file())
-            && let Ok(relative) = entry.path().strip_prefix(root.canonical_path())
+            && let Ok(relative) = root.strip_canonical_prefix(entry.path())
             && relative.to_str().is_some()
         {
             paths.push(relative.to_path_buf());
@@ -253,8 +253,8 @@ pub(crate) fn open_source_file(
     let absolute_path = root.resolve_existing(relative_path)?;
     #[cfg(all(test, unix))]
     crate::source_read_tests::after_resolution();
-    let resolved_relative = absolute_path
-        .strip_prefix(root.canonical_path())
+    let resolved_relative = root
+        .strip_canonical_prefix(&absolute_path)
         .map_err(|_| ash_file_access::DirPathError::OutsideDir(absolute_path.clone()))?;
     let file = root
         .directory()

@@ -2,7 +2,7 @@ import { Emitter } from '../../../base/common/event.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { posix } from '../../../base/common/path.js';
 import { ExtUri, extUri, ResourcePathCasing } from '../../../base/common/resources.js';
-import { URI } from '../../../base/common/uri.js';
+import { remoteWindowsRoot, URI } from '../../../base/common/uri.js';
 import { FileSystemProviderCapabilities, IFileService } from '../../files/common/files.js';
 import { InstantiationType, registerSingleton } from '../../instantiation/common/extensions.js';
 import { IUriIdentityService } from './uriIdentity.js';
@@ -39,8 +39,7 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 	public resolveCanonicalUri(uri: URI, signal?: AbortSignal): URI | Promise<URI> {
 		this.assertNotDisposed();
 		if (!this.files.hasProvider(uri)) return uri;
-		const encoded = uri.toEncodedComponents();
-		const normalized = encoded.path ? uri.withEncodedPath(posix.normalize(encoded.path)) : uri;
+		const normalized = normalizeResource(uri);
 		const lifetime = this.retainUri(normalized);
 		try {
 			const pending = this.files.resolvePathIdentity(normalized, signal);
@@ -48,7 +47,7 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 			if (pending) {
 				return pending.then(() => this.asCanonicalUri(normalized)).finally(() => lifetime.dispose());
 			}
-			const canonical = this.asCanonicalUri(normalized);
+			const canonical = this.intern(normalized);
 			lifetime.dispose();
 			return canonical;
 		} catch (error) {
@@ -60,23 +59,33 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 	public asCanonicalUri(uri: URI): URI {
 		this.assertNotDisposed();
 		if (!this.files.hasProvider(uri)) return uri;
-		// Normalize encoded segments so an escaped slash never becomes a path boundary.
-		const encoded = uri.toEncodedComponents();
-		const path = encoded.path ? posix.normalize(encoded.path) : encoded.path;
-		const normalized = path === encoded.path ? uri : uri.withEncodedPath(path);
+		return this.intern(normalizeResource(uri));
+	}
+
+	private intern(normalized: URI): URI {
 		const key = this.extUri.getComparisonKeyIgnoringFragment(normalized);
 		const existing = this.canonicalUris.get(key);
 		if (existing) {
 			this.canonicalUris.delete(key);
 			this.canonicalUris.set(key, existing);
-			if (existing.toEncodedComponents().fragment === encoded.fragment) return existing;
-			return URI.parse(existing.toString().split('#', 1)[0] + (encoded.fragment ? `#${encoded.fragment}` : ''));
+			if (existing === normalized) return existing;
+			const { fragment } = normalized.toEncodedComponents();
+			if (existing.toEncodedComponents().fragment === fragment) return existing;
+			return URI.parse(existing.toString().split('#', 1)[0] + (fragment ? `#${fragment}` : ''));
 		}
 		this.canonicalUris.set(key, normalized);
 		// Bound transient identities. Consumers must keep their own open resources alive independently of this cache.
 		if (this.canonicalUris.size > 4096) this.canonicalUris.delete(this.canonicalUris.keys().next().value!);
 		return normalized;
 	}
+}
+
+function normalizeResource(uri: URI): URI {
+	// Normalize encoded segments only. A remote UNC volume starts with two significant slashes.
+	const { path } = uri.toEncodedComponents();
+	if (!path || remoteWindowsRoot(uri)) return uri;
+	const normalized = posix.normalize(path);
+	return path === normalized ? uri : uri.withEncodedPath(normalized);
 }
 
 class ProviderExtUri extends ExtUri {

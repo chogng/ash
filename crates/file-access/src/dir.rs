@@ -33,6 +33,13 @@ impl Dir {
     pub fn canonical_path(&self) -> &Path {
         self.directory.canonical_path()
     }
+    /// Borrows a resolved path relative to the canonical root. This does not check permissions.
+    pub fn strip_canonical_prefix<'a>(
+        &self,
+        path: &'a Path,
+    ) -> Result<&'a Path, std::path::StripPrefixError> {
+        self.directory.strip_canonical_prefix(path)
+    }
     pub fn id(&self) -> DirId {
         DirId::from_directory(
             self.env(),

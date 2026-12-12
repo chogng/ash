@@ -13,8 +13,12 @@ use std::sync::Arc;
 fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_initiator() {
     let server = crate::tests::server();
     let workspace = tempfile::tempdir().unwrap();
-    let root = workspace.path().canonicalize().unwrap();
-    let original = root.join("old.rs");
+    let root = ash_file_access::Dir::open_local(workspace.path())
+        .unwrap()
+        .canonical_path()
+        .to_owned();
+    // A native editor can report a verbatim path for an ordinary registered root on Windows.
+    let original = workspace.path().canonicalize().unwrap().join("old.rs");
     let modified = root.join("new.rs");
     std::fs::write(&original, "old").unwrap();
     std::fs::write(&modified, "new").unwrap();

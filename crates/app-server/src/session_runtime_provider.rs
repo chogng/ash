@@ -300,9 +300,10 @@ impl SessionRuntimeProvider {
         };
         let generation = self.generation();
         let expected_workspace = match &request {
-            SessionRuntimeRequest::Prepare { workspace } => {
-                Some(dunce::canonicalize(workspace).map_err(|error| error.to_string())?)
-            }
+            SessionRuntimeRequest::Prepare { workspace } => Some(
+                ash_utils_absolute_path::canonicalize_native(workspace)
+                    .map_err(|error| error.to_string())?,
+            ),
             _ => None,
         };
         let control = match &request {

@@ -1,4 +1,5 @@
 import { URI } from '../../../base/common/uri.js';
+import { windowsPathForUri } from '../../../base/common/extpath.js';
 import { Schemas } from '../../../base/common/network.js';
 import { getRemoteAuthority as getResourceRemoteAuthority } from './remoteHosts.js';
 import { encodeHex, VSBuffer } from '../../../base/common/buffer.js';
@@ -111,10 +112,10 @@ export function isRemoteResource(resource: URI): boolean {
 /** Normalizes Windows separators while preserving literal POSIX backslashes. */
 export function normalizeRemoteWorkspacePath(path: string): string {
 	if (/[\x00-\x1f\x7f-\x9f]/u.test(path)) throw new Error('Remote workspace path contains control characters');
-	if (/^\\\\[?.]\\UNC\\/i.test(path)) path = '\\\\' + path.slice(8);
-	else if (/^\\\\[?.]\\[a-z]:[\\/]/i.test(path)) path = path.slice(4);
 	if (isWindowsRemotePath(path)) {
-		let normalized = path.replaceAll('\\', '/');
+		const projected = windowsPathForUri(path);
+		if (projected === undefined) throw new Error('Remote workspace path must be canonical');
+		let normalized = projected.replaceAll('\\', '/');
 		// The URI contract spells a UNC share root without a trailing separator.
 		if (/^\/\/[^/]+\/[^/]+\/$/.test(normalized)) normalized = normalized.slice(0, -1);
 		const drive = /^[a-zA-Z]:/u.test(normalized);

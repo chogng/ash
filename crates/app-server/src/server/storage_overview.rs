@@ -22,6 +22,7 @@ use ash_protocol::HookEvent;
 use ash_protocol::SessionExecutionTarget;
 use ash_protocol::SessionStatus;
 use ash_protocol::ThreadStatus;
+use ash_utils_path::strip_native_prefix;
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -348,7 +349,7 @@ fn measure(
     mut candidates: Vec<StorageWorktree>,
     cancellation: &CancellationToken,
 ) -> Result<StorageOverview, RpcError> {
-    let profile = dunce::canonicalize(profile).map_err(storage_error)?;
+    let profile = ash_utils_absolute_path::canonicalize_native(profile).map_err(storage_error)?;
     let database_name = database.file_name().unwrap_or_default().to_string_lossy();
     let session_entries = [
         database_name.to_string(),
@@ -366,15 +367,15 @@ fn measure(
         complete: true,
         worktrees: Vec::new(),
     };
-    let worktrees = match dunce::canonicalize(worktrees) {
-        Ok(root) if !profile.starts_with(&root) => Some(root),
+    let worktrees = match ash_utils_absolute_path::canonicalize_native(worktrees) {
+        Ok(root) if strip_native_prefix(&profile, &root).is_err() => Some(root),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         _ => {
             overview.complete = false;
             None
         }
     };
-    let project_files = match project_files.map(dunce::canonicalize) {
+    let project_files = match project_files.map(ash_utils_absolute_path::canonicalize_native) {
         Some(Ok(root)) if root.is_dir() => Some(root),
         None => None,
         Some(Err(error)) if error.kind() == io::ErrorKind::NotFound => None,
@@ -389,7 +390,7 @@ fn measure(
             .iter()
             .cloned()
             .chain(session_entries.iter().map(|name| profile.join(name)))
-            .filter(|path| path.starts_with(root))
+            .filter(|path| strip_native_prefix(path, root).is_ok())
             .collect();
         overview.project_files_bytes =
             directory_bytes(root, &excluded, cancellation, &mut overview.complete)?;
@@ -398,12 +399,15 @@ fn measure(
         overview.worktree_root = root.to_string_lossy().into_owned();
         let project_exclusion: HashSet<_> = project_files
             .iter()
-            .filter(|path| *path != root && path.starts_with(root))
+            .filter(|path| {
+                strip_native_prefix(path, root).is_ok_and(|suffix| !suffix.as_os_str().is_empty())
+            })
             .cloned()
             .collect();
         let mut measured = HashSet::new();
-        candidates
-            .retain(|candidate| Path::new(&candidate.identity.checkout_root).starts_with(root));
+        candidates.retain(|candidate| {
+            strip_native_prefix(Path::new(&candidate.identity.checkout_root), root).is_ok()
+        });
         for candidate in &mut candidates {
             let checkout = PathBuf::from(&candidate.identity.checkout_root);
             if !measured.insert(checkout.clone()) {
@@ -412,10 +416,10 @@ fn measure(
             let mut complete = true;
             let bytes = directory_bytes(&checkout, &HashSet::new(), cancellation, &mut complete)?;
             // The cleanup inventory still reports the full checkout size when it contains copies.
-            overview.worktree_bytes += if project_exclusion
-                .iter()
-                .any(|path| path.starts_with(&checkout) || checkout.starts_with(path))
-            {
+            overview.worktree_bytes += if project_exclusion.iter().any(|path| {
+                strip_native_prefix(path, &checkout).is_ok()
+                    || strip_native_prefix(&checkout, path).is_ok()
+            }) {
                 directory_bytes(
                     &checkout,
                     &project_exclusion,
@@ -450,7 +454,7 @@ fn measure(
         let exclusions = if is_session
             && project_files
                 .as_ref()
-                .is_some_and(|root| path.starts_with(root))
+                .is_some_and(|root| strip_native_prefix(&path, root).is_ok())
         {
             &worktree_exclusion
         } else {
@@ -472,7 +476,10 @@ fn directory_bytes(
     cancellation: &CancellationToken,
     complete: &mut bool,
 ) -> Result<u64, RpcError> {
-    if excluded.iter().any(|path| root.starts_with(path)) {
+    if excluded
+        .iter()
+        .any(|path| strip_native_prefix(root, path).is_ok())
+    {
         return Ok(0);
     }
     let mut paths = vec![root.to_path_buf()];

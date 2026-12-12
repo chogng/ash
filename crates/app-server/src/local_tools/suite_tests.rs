@@ -507,7 +507,11 @@ fn bound_tool_activity_keeps_the_actual_file_search_and_command_inputs() {
             json!({"pattern":"start_daemon","path":null}),
             ToolActivity::FileSearch {
                 pattern: "start_daemon".into(),
-                path: dir.path().canonicalize().unwrap().display().to_string(),
+                path: Dir::open_local(dir.path())
+                    .unwrap()
+                    .canonical_path()
+                    .display()
+                    .to_string(),
             },
         ),
         (

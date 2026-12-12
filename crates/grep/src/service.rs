@@ -635,9 +635,8 @@ impl Service {
             cancellation
                 .check()
                 .map_err(|s| Error::Cancelled(s.reason().to_string()))?;
-            let relative = document
-                .path
-                .strip_prefix(dir.canonical_path())
+            let relative = dir
+                .strip_canonical_prefix(&document.path)
                 .map_err(|e| Error::InvalidInput(e.to_string()))?;
             dir.resolve_for_write(relative)
                 .map_err(|e| Error::InvalidInput(e.to_string()))?;
@@ -729,7 +728,7 @@ impl Service {
             dir.resolve_existing(&query.scope)
                 .map_err(|e| Error::InvalidInput(e.to_string()))?
         };
-        if !scope.starts_with(dir.canonical_path()) {
+        if dir.strip_canonical_prefix(&scope).is_err() {
             return Err(Error::InvalidInput(
                 "search scope escapes its directory".into(),
             ));

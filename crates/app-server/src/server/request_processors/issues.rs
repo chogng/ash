@@ -55,7 +55,7 @@ impl IssueRequestProcessor {
         root: &Path,
         cache: Option<Arc<ash_state::SqliteIssueCache>>,
     ) -> Result<Self, String> {
-        let root = dunce::canonicalize(root)
+        let root = ash_utils_absolute_path::canonicalize_native(root)
             .map_err(|error| format!("cannot resolve Issue repository root: {error}"))?;
         Ok(Self { root, cache })
     }

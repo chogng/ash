@@ -258,8 +258,9 @@ impl Scanner<'_> {
         printer: &mut JSON<impl Write>,
     ) -> io::Result<()> {
         self.control.check_io()?;
-        let relative = path
-            .strip_prefix(self.dir.canonical_path())
+        let relative = self
+            .dir
+            .strip_canonical_prefix(path)
             .map_err(io::Error::other)?;
         #[cfg(windows)]
         let file = self.open(relative, _phase)?;

@@ -1,10 +1,18 @@
+import { windowsPathForUri } from './extpath.js';
 import { CharCode } from './charCode.js';
 import { MarshalledId } from './marshallingIds.js';
+import { Schemas } from './network.js';
 import * as paths from './path.js';
 import { isWindows } from './platform.js';
 
 const URI_SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:/;
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+
+/** Encoded remote volume, without its trailing separator. The authority identifies the connection. */
+export function remoteWindowsRoot(uri: URI): string | undefined {
+	if (uri.scheme !== Schemas.ashRemote) return undefined;
+	return /^(?:\/[a-z](?::|%3a)|\/\/[^/]+\/[^/]+)(?=\/|$)/i.exec(uri.toEncodedComponents().path)?.[0];
+}
 
 /** URI components are decoded; `toString()` retains their encoded spelling. */
 export interface UriComponents {
@@ -128,9 +136,8 @@ export class URI {
 
 		// Native canonicalization can return a Windows verbatim drive or UNC path.
 		// A file URL uses the same drive or share identity without the namespace prefix.
-		const normalized = isWindows ? path.replaceAll('\\', '/')
-			.replace(/^\/\/\?\/UNC\//i, '//')
-			.replace(/^\/\/\?\/(?=[A-Za-z]:\/)/, '') : path;
+		const normalized = isWindows ? windowsPathForUri(path)?.replaceAll('\\', '/') : path;
+		if (normalized === undefined) throw new TypeError('Unsupported Windows path namespace');
 		const drivePath = WINDOWS_DRIVE_PATH.test(normalized);
 		if (normalized.startsWith('//')) {
 			const withoutPrefix = normalized.replace(/^\/+/, '');
@@ -264,7 +271,8 @@ export class URI {
 		if (!uri.path) {
 			throw new TypeError(`URI has no path: ${uri.toString()}`);
 		}
-		const windowsFile = isWindows && uri.scheme === 'file';
+		const remoteRoot = remoteWindowsRoot(uri);
+		const windowsFile = remoteRoot !== undefined || (isWindows && uri.scheme === 'file');
 		const encodedFragments = fragments.map(fragment => {
 			const path = windowsFile ? fragment.replaceAll('\\', '/') : fragment;
 			return path.split('/').map(encodeURIComponent).join('/');
@@ -275,8 +283,9 @@ export class URI {
 
 		// A drive or UNC share is the filesystem root; '..' must not remove that URI segment.
 		const firstSegment = uri.url.pathname.split('/')[1] ?? '';
-		const root = firstSegment && (uri.authority || /^[A-Za-z]:$/.test(decodeURIComponent(firstSegment))) ? `/${firstSegment}` : '';
+		const root = remoteRoot ?? (firstSegment && (uri.authority || /^[A-Za-z]:$/.test(decodeURIComponent(firstSegment))) ? `/${firstSegment}` : '');
 		const path = paths.joinPath(uri.url.pathname.slice(root.length) || '/', ...encodedFragments);
+		if (remoteRoot && path === '/' && remoteRoot.startsWith('//')) return uri.withEncodedPath(remoteRoot);
 		const lastFragment = encodedFragments.filter(fragment => fragment.length > 0).at(-1) ?? uri.url.pathname;
 		const joinedPath = path === '/' || lastFragment.endsWith('/') ? path : path.replace(/\/$/u, '');
 		return uri.withEncodedPath(`${root}${joinedPath}`);
@@ -297,7 +306,7 @@ export class URI {
 			const parent = this.url.pathname;
 			return this.withEncodedPath(`${parent}${parent.endsWith('/') ? '' : '/'}${encodeURIComponent(name)}`);
 		}
-		if (name && isWindows && this.scheme === 'file') {
+		if (remoteWindowsRoot(this) || (name && isWindows && this.scheme === 'file')) {
 			return URI.joinPath(this, name);
 		}
 		return this.withEncodedPath(paths.joinPath(this.url.pathname, name));

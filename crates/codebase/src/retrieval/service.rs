@@ -127,7 +127,9 @@ impl CodebaseRetrievalService {
                     .resolve_for_write(relative)
                     .ok()
                     .and_then(|path| {
-                        path.strip_prefix(authorization.dir().canonical_path())
+                        authorization
+                            .dir()
+                            .strip_canonical_prefix(&path)
                             .ok()
                             .map(std::path::Path::to_owned)
                     })

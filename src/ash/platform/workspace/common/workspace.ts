@@ -1,5 +1,5 @@
 import { Schemas } from '../../../base/common/network.js';
-import { URI } from '../../../base/common/uri.js';
+import { remoteWindowsRoot, URI } from '../../../base/common/uri.js';
 import { basename } from '../../../base/common/resources.js';
 import { isMacintosh } from '../../../base/common/platform.js';
 import type { Event } from '../../../base/common/event.js';
@@ -180,6 +180,9 @@ export function workspaceRelativePath(root: URI, resource: URI): string {
 	}
 	// POSIX URI roots retain decoded backslashes; explicit drive and UNC roots retain Windows compatibility.
 	const windowsPath = usesWindowsPathSeparators(root);
+	if (isRemoteResource(root) && !windowsPath && remoteWindowsRoot(resource)) {
+		throw new Error('Resource is outside the current workspace folder');
+	}
 	const rootPath = (windowsPath ? root.path.replaceAll('\\', '/') : root.path).replace(/\/+$/, '');
 	const resourcePath = (windowsPath ? resource.path.replaceAll('\\', '/') : resource.path).replace(/\/+$/, '');
 	const ignoreCase = root.scheme === 'file' && (/^\/[A-Za-z]:\//.test(`${rootPath}/`) || isMacintosh);
@@ -520,5 +523,5 @@ function usesWindowsPathSeparators(resource: URI): boolean {
 	const hasDrive = /^\/[A-Za-z]:[\/\\]/.test(resource.path);
 	if (resource.scheme === Schemas.file) return hasDrive || resource.authority.length > 0;
 	// Remote authorities identify the host; UNC server and share names are in the path.
-	return isRemoteResource(resource) && (hasDrive || resource.path.startsWith('//'));
+	return remoteWindowsRoot(resource) !== undefined;
 }

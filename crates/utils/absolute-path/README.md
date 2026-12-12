@@ -1,31 +1,28 @@
 # ash-utils-absolute-path
 
-> 本 README 是 `AbsolutePathBuf` 实现契约的 canonical owner。当前 host 的 canonicalization、
-> containment 与原子写入由 [`ash-utils-path`](../path-utils/README.md) 拥有；跨 host 可序列化的
-> 文件位置 identity 由 [`ash-utils-path-uri`](../path-uri/README.md) 拥有；workspace 边界与
-> relative path 授权由 [`ash-file-access`](../../file-access/README.md) 拥有。
+本包负责本机绝对路径的表示和解析。目录范围检查、路径比较与原子写入由 [`ash-utils-path`](../path-utils/README.md) 负责。跨主机文件位置使用 [`ash-utils-path-uri`](../path-uri/README.md)，工作区授权由 [`ash-file-access`](../../file-access/README.md) 负责。
 
 `ash-utils-absolute-path` 做三件事：
 
 1. 把任意路径写法收敛成一个类型层面保证绝对、且已折叠 `.` 与 `..` 的值 `AbsolutePathBuf`；
-2. 在构造前应用当前 host 的写法规则：`~` 展开成 home，Windows verbatim 前缀还原成普通 drive 或 UNC 路径；
+2. 在构造前展开 `~`，仅在安全时简化 Windows 扩展盘符路径。
 3. 提供线协议：serde、JSON Schema、TS 都是一个字符串，反序列化时用线程内 base directory 补齐相对路径。
 
-规范化全部是词法的，不读文件系统，所以值可以指向不存在的路径，也保留 caller 给的 symlink 和平台别名。
+构造过程只做词法处理，允许路径尚不存在。需要解析真实文件时，将原始路径交给 `canonicalize_native`，保留符号链接之后的 `..` 语义。Windows 上的长路径和 UNC 路径可能保留扩展前缀。显示和资源比较不能通过全局去前缀或转小写来改写实际 I/O 路径。
 
 ## 公共契约
 
-| API                              | 当前职责                                         | Failure semantics                                                        |
-| -------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
-| `AbsolutePathBuf::from_absolute` | 接受已经绝对的路径，先展开 `~`                   | 其余写法返回 `io::ErrorKind::InvalidInput`，不访问文件系统               |
-| `resolve_against_base`           | 把任意写法锚定到 `base_directory`                | 不会失败：base 已由类型保证绝对                                          |
-| `resolve_against_current_dir`    | 把任意写法锚定到进程工作目录                     | 只有真正需要工作目录时才读取它，绝对路径在工作目录被删除后仍然成功       |
-| `current_dir`                    | 返回进程工作目录                                 | 工作目录不可用时返回 `io::Error`                                         |
-| `join`                           | 以自身为 base 锚定；`path` 绝对时整体替换        | 不会失败                                                                 |
-| `canonicalize`                   | 在文件系统上解析 symlink 与平台别名              | 路径不存在返回 `io::Error`；Windows 返回普通 drive/UNC 写法而不是 `\\?\` |
-| `parent` / `ancestors`           | 词法向上遍历，元素仍然绝对                       | 根目录的 `parent` 是 `None`                                              |
-| `with_base_directory`            | 在 `operation` 期间为反序列化提供 base           | 线程内生效，`operation` 必须在调用线程上完成                             |
-| `with_home_directory`            | 在 `operation` 期间用显式 home 覆盖操作系统 home | 同上                                                                     |
+| API                                    | 当前职责                                         | Failure semantics                                                  |
+| -------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------ |
+| `AbsolutePathBuf::from_absolute`       | 接受已经绝对的路径，先展开 `~`                   | 其余写法返回 `io::ErrorKind::InvalidInput`，不访问文件系统         |
+| `resolve_against_base`                 | 把任意写法锚定到 `base_directory`                | 不会失败：base 已由类型保证绝对                                    |
+| `resolve_against_current_dir`          | 把任意写法锚定到进程工作目录                     | 只有真正需要工作目录时才读取它，绝对路径在工作目录被删除后仍然成功 |
+| `current_dir`                          | 返回进程工作目录                                 | 工作目录不可用时返回 `io::Error`                                   |
+| `join`                                 | 以自身为 base 锚定；`path` 绝对时整体替换        | 不会失败                                                           |
+| `canonicalize_native` / `canonicalize` | 分别解析原始本机路径和已构造的绝对路径           | 路径不存在返回 `io::Error`，需要扩展命名空间时保留前缀             |
+| `parent` / `ancestors`                 | 词法向上遍历，元素仍然绝对                       | 根目录的 `parent` 是 `None`                                        |
+| `with_base_directory`                  | 在 `operation` 期间为反序列化提供 base           | 线程内生效，`operation` 必须在调用线程上完成                       |
+| `with_home_directory`                  | 在 `operation` 期间用显式 home 覆盖操作系统 home | 同上                                                               |
 
 `Deref<Target = Path>` 暴露 `file_name`、`extension`、`starts_with`、`to_string_lossy` 等只读查询，因此这里不重复定义。`Ord` 与 `Hash` 比较规范化后的写法，不比较文件系统对象；两个指向同一 inode 的路径不相等。
 

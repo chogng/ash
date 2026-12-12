@@ -29,7 +29,7 @@ fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
             runtime,
         );
     }
-    prune_idle_directories(&servers).unwrap();
+    prune_idle_directories(&servers, IDLE_DIRECTORY_CACHE_CAPACITY).unwrap();
     assert_eq!(servers.lock().unwrap().len(), 6);
     assert!(released[0].upgrade().is_some());
     assert!(released[1].upgrade().is_some());
@@ -43,7 +43,7 @@ fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
 
     drop(connected);
     drop(admitted);
-    prune_idle_directories(&servers).unwrap();
+    prune_idle_directories(&servers, IDLE_DIRECTORY_CACHE_CAPACITY).unwrap();
     assert_eq!(servers.lock().unwrap().len(), IDLE_DIRECTORY_CACHE_CAPACITY);
     assert!(
         released[..4]
@@ -55,6 +55,35 @@ fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
             .iter()
             .all(|server| server.upgrade().is_some())
     );
+}
+
+#[test]
+fn disconnect_retires_only_unreferenced_directory_services() {
+    let servers = Mutex::new(BTreeMap::new());
+    let mut leases = Vec::new();
+    for dir_root in [None, Some("connected"), Some("opening"), Some("idle")] {
+        let runtime = Arc::new(DirRuntime::default());
+        runtime
+            .server
+            .get_or_init(|| Arc::new(crate::server::request_dispatch::tests::server()));
+        let key = DirRuntimeKey {
+            dir_root: dir_root.map(PathBuf::from),
+            dir_grant_source: GrantSource::HostConfiguration,
+            product_services_identity: None,
+        };
+        leases.push(Arc::clone(&runtime));
+        servers.lock().unwrap().insert(key, runtime);
+    }
+    let connected = Arc::clone(leases[1].server.get().unwrap());
+    let opening = Arc::clone(&leases[2]);
+    drop(leases);
+    prune_idle_directories(&servers, 0).unwrap();
+    assert_eq!(servers.lock().unwrap().len(), 3);
+    drop((connected, opening));
+    prune_idle_directories(&servers, 0).unwrap();
+    let remaining = servers.lock().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert!(remaining.keys().next().unwrap().dir_root.is_none());
 }
 
 #[test]

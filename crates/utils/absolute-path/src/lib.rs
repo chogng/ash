@@ -14,6 +14,13 @@ use std::path::Path;
 use std::path::PathBuf;
 use ts_rs::TS;
 
+/// Resolves the original host path on disk before simplifying its Windows spelling.
+/// Long paths, UNC names and other paths requiring the verbatim namespace keep it.
+/// Lexically normalizing the input first could change the meaning of a parent after a link.
+pub fn canonicalize_native(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    dunce::canonicalize(path)
+}
+
 /// A path that is absolute and free of `.` and `..` segments.
 ///
 /// Normalization is lexical, so the value may name a path that does not exist and keeps the
@@ -81,10 +88,9 @@ impl AbsolutePathBuf {
 
     /// Resolves symlinks and platform aliases against the filesystem.
     ///
-    /// Fails when the path does not exist. Windows results keep their ordinary drive or UNC
-    /// spelling instead of the verbatim `\\?\` form.
+    /// Fails when the path does not exist. See [`canonicalize_native`] for Windows spelling.
     pub fn canonicalize(&self) -> io::Result<Self> {
-        dunce::canonicalize(&self.0).map(Self)
+        canonicalize_native(&self.0).map(Self)
     }
 
     /// Returns the containing directory, or `None` at the filesystem root.
@@ -111,7 +117,7 @@ impl AbsolutePathBuf {
 }
 
 /// Applies the host's own spelling rules before absoluteness is decided: `~` becomes the home
-/// directory, and a Windows verbatim prefix becomes the ordinary drive or UNC path it aliases.
+/// directory, and safe verbatim drive names use their ordinary Windows spelling.
 fn prepare(path: &Path) -> PathBuf {
     let expanded = resolution::expand_home_directory(path);
     dunce::simplified(&expanded).to_path_buf()

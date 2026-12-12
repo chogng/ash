@@ -125,6 +125,7 @@ test('remote Windows drive and UNC workspaces resolve native separators to the s
 		const expected = createSshRemoteWorkspaceUri('build-host', path + '/src/main.ts');
 		assert.equal(workspaceResourceFromPath(root, 'src\\main.ts')?.toString(), expected.toString());
 		assert.equal(workspaceRelativePath(root, expected), 'src/main.ts');
+		assert.throws(() => workspaceRelativePath(createSshRemoteWorkspaceUri('build-host', '/'), expected), /outside/);
 		assert.equal(workspaceRelativePath(root, root.with({ path: root.path + '\\src\\main.ts' })), 'src/main.ts');
 		assert.equal(workspaceResourceFromPath(root, '..\\other\\main.ts'), undefined);
 	}

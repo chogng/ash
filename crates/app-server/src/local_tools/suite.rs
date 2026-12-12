@@ -545,8 +545,8 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             .map_err(CoreError::Execution)?;
         if !reading {
             let relative = resolved
-                .absolute
-                .strip_prefix(resolved.root.canonical_path())
+                .root
+                .strip_canonical_prefix(&resolved.absolute)
                 .map_err(|error| CoreError::Policy(error.to_string()))?;
             if reviewed.is_some_and(|review| {
                 review.directory_id != resolved.root.id().to_string()
@@ -873,8 +873,15 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             authorizations
                 .into_iter()
                 .filter_map(|authorization| {
-                    path.strip_prefix(authorization.dir().canonical_path())
-                        .or_else(|_| path.strip_prefix(authorization.dir().requested_path()))
+                    authorization
+                        .dir()
+                        .strip_canonical_prefix(&path)
+                        .or_else(|_| {
+                            ash_utils_path::strip_native_prefix(
+                                &path,
+                                authorization.dir().requested_path(),
+                            )
+                        })
                         .ok()
                         .map(|relative| (authorization, relative.to_path_buf()))
                 })
@@ -910,8 +917,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         }
         .map_err(|_| format!("path is outside the authorized directories: {value}"))?;
         if !authorization.path_policy().allows(
-            absolute
-                .strip_prefix(root.canonical_path())
+            root.strip_canonical_prefix(&absolute)
                 .map_err(|error| error.to_string())?,
             operation,
         ) {

@@ -70,6 +70,7 @@ use ash_git::GitRepository;
 use ash_git::GitRepositoryChange;
 use ash_git::GitRepositorySnapshot;
 use ash_protocol::StreamInstanceId;
+use ash_utils_path::strip_native_prefix;
 use base64::Engine;
 use ignore::WalkBuilder;
 use sha2::Digest;
@@ -396,8 +397,7 @@ pub(super) fn session_comparison(
     let (repository, snapshot) = service
         .snapshot_for_request(cancellation)
         .map_err(GitRuntimeError::Service)?;
-    let prefix = root
-        .strip_prefix(repository.worktree_root())
+    let prefix = strip_native_prefix(&root, repository.worktree_root())
         .map_err(|_| GitRuntimeError::Boundary)?;
     let branch = match comparison {
         GitSessionComparisonDto::Branches => {
@@ -460,8 +460,7 @@ pub(super) fn worktree_changes(
     };
     // A selected subfolder may open its enclosing repository, but the grant only
     // permits showing changes inside that subfolder.
-    let prefix = root
-        .strip_prefix(repository.worktree_root())
+    let prefix = strip_native_prefix(root, repository.worktree_root())
         .map_err(|_| GitRuntimeError::Boundary)?;
     match query {
         GitWorktreeChangesQuery::Summary => Ok(GitWorktreeChangesResult::Summary {
@@ -565,8 +564,7 @@ fn is_snapshot_file(change: &GitRepositoryChange, read: &Authorization) -> bool 
                 .path_policy()
                 .allows(path, ash_file_access::PathOperation::Read)
             && dir.resolve_for_write(path).is_ok_and(|resolved| {
-                resolved
-                    .strip_prefix(dir.canonical_path())
+                dir.strip_canonical_prefix(&resolved)
                     .is_ok_and(|relative| relative == path)
             })
     };
@@ -1033,8 +1031,8 @@ impl GitRuntime {
                     } else {
                         authorization.dir().canonical_path().join(path)
                     };
-                    if let Ok(path) = dunce::canonicalize(path) {
-                        if !path.starts_with(authorization.dir().canonical_path()) {
+                    if let Ok(path) = ash_utils_absolute_path::canonicalize_native(path) {
+                        if authorization.dir().strip_canonical_prefix(&path).is_err() {
                             return Err(GitRuntimeError::Boundary);
                         }
                     }
@@ -1404,10 +1402,7 @@ impl GitRuntime {
             .service
             .text_diff_summary()
             .map_err(GitRuntimeError::Service)?;
-        let prefix = repository
-            .service
-            .dir_root()
-            .strip_prefix(identity.worktree_root())
+        let prefix = strip_native_prefix(repository.service.dir_root(), identity.worktree_root())
             .map_err(|_| GitRuntimeError::Boundary)?;
         Ok(GitChangesSummaryResult {
             files: snapshot
@@ -1860,13 +1855,13 @@ impl GitRuntime {
             if repositories.iter().any(|runtime| {
                 path == runtime.identity.git_dir()
                     || path == runtime.identity.common_dir()
-                    || runtime.service.dir_root().starts_with(path)
+                    || strip_native_prefix(runtime.service.dir_root(), path).is_ok()
             }) {
                 return true;
             }
             if repositories.iter().any(|runtime| {
-                path.starts_with(runtime.identity.git_dir())
-                    || path.starts_with(runtime.identity.common_dir())
+                strip_native_prefix(path, runtime.identity.git_dir()).is_ok()
+                    || strip_native_prefix(path, runtime.identity.common_dir()).is_ok()
             }) {
                 return false;
             }
@@ -2236,10 +2231,7 @@ impl GitRepositoryRuntime {
             .service
             .text_diff_snapshot()
             .map_err(GitRuntimeError::Service)?;
-        let dir_prefix = self
-            .service
-            .dir_root()
-            .strip_prefix(repository.worktree_root())
+        let dir_prefix = strip_native_prefix(self.service.dir_root(), repository.worktree_root())
             .map_err(|_| GitRuntimeError::Boundary)?;
         let diffs = snapshot
             .diffs()
@@ -2310,11 +2302,11 @@ impl GitRepositoryRuntime {
         &self,
         projected: crate::git_service::GitServiceCommitChanges,
     ) -> Result<GitCommitChangesResult, GitRuntimeError> {
-        let dir_prefix = self
-            .service
-            .dir_root()
-            .strip_prefix(projected.repository.worktree_root())
-            .map_err(|_| GitRuntimeError::Boundary)?;
+        let dir_prefix = strip_native_prefix(
+            self.service.dir_root(),
+            projected.repository.worktree_root(),
+        )
+        .map_err(|_| GitRuntimeError::Boundary)?;
         let changes = projected
             .changes
             .iter()
@@ -2775,11 +2767,9 @@ impl GitRepositoryRuntime {
                     .lock()
                     .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
                 let previous = state.status.as_ref().ok_or(GitRuntimeError::Boundary)?;
-                let prefix = self
-                    .service
-                    .dir_root()
-                    .strip_prefix(repository.worktree_root())
-                    .map_err(|_| GitRuntimeError::Boundary)?;
+                let prefix =
+                    strip_native_prefix(self.service.dir_root(), repository.worktree_root())
+                        .map_err(|_| GitRuntimeError::Boundary)?;
                 // Only the queried prefixes may replace entries. An empty scoped result
                 // means these paths became clean, not that the repository became clean.
                 projected.changes.extend(
@@ -3095,10 +3085,7 @@ impl GitRepositoryRuntime {
         let Some(previous) = state.status.as_ref() else {
             return false;
         };
-        let Ok(prefix) = self
-            .service
-            .dir_root()
-            .strip_prefix(repository.worktree_root())
+        let Ok(prefix) = strip_native_prefix(self.service.dir_root(), repository.worktree_root())
         else {
             return false;
         };
@@ -3147,19 +3134,23 @@ impl GitRepositoryRuntime {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             paths.retain(|path| {
                 let canonical;
-                let path =
-                    if let Ok(relative) = path.strip_prefix(self.service.dir().requested_path()) {
-                        canonical = self.service.dir().canonical_path().join(relative);
-                        &canonical
-                    } else {
-                        path
-                    };
+                let path = if let Ok(relative) =
+                    strip_native_prefix(path, self.service.dir().requested_path())
+                {
+                    canonical = self.service.dir().canonical_path().join(relative);
+                    &canonical
+                } else {
+                    path
+                };
                 let common_dir = self.identity.common_dir();
                 let private = ash_git::is_private_checkpoint_path(common_dir, path)
-                    || path.strip_prefix(common_dir).is_ok_and(|relative| {
+                    || strip_native_prefix(path, common_dir).is_ok_and(|relative| {
                         relative.starts_with("objects") && !relative.starts_with("objects/info")
                     });
-                !private || sources.iter().any(|source| source.starts_with(path))
+                !private
+                    || sources
+                        .iter()
+                        .any(|source| strip_native_prefix(source, path).is_ok())
             });
             if paths.is_empty() {
                 return None;
@@ -3180,28 +3171,25 @@ impl GitRepositoryRuntime {
         }
         let mut prefixes = Vec::new();
         for path in paths {
-            let path = path
-                .strip_prefix(self.service.dir().requested_path())
+            let path = strip_native_prefix(path, self.service.dir().requested_path())
                 .map(|relative| self.service.dir().canonical_path().join(relative))
                 .unwrap_or_else(|_| path.clone());
-            if !path.starts_with(self.service.dir_root())
+            if strip_native_prefix(&path, self.service.dir_root()).is_err()
                 || path == self.service.dir_root()
-                || path.starts_with(self.identity.git_dir())
-                || path.starts_with(self.identity.common_dir())
-                || path.starts_with(self.identity.worktree_root().join(".git"))
-                || path
-                    .strip_prefix(self.identity.worktree_root())
-                    .is_ok_and(|relative| {
-                        relative
-                            .components()
-                            .any(|component| component.as_os_str() == ".git")
-                    })
+                || strip_native_prefix(&path, self.identity.git_dir()).is_ok()
+                || strip_native_prefix(&path, self.identity.common_dir()).is_ok()
+                || strip_native_prefix(&path, &self.identity.worktree_root().join(".git")).is_ok()
+                || strip_native_prefix(&path, self.identity.worktree_root()).is_ok_and(|relative| {
+                    relative
+                        .components()
+                        .any(|component| component.as_os_str() == ".git")
+                })
                 || path
                     .file_name()
                     .is_some_and(|name| name == ".gitignore" || name == ".gitmodules")
                 || sources
                     .iter()
-                    .any(|source| &path == source || source.starts_with(&path))
+                    .any(|source| strip_native_prefix(source, &path).is_ok())
             {
                 return StatusRefresh::Repository;
             }
@@ -3213,7 +3201,7 @@ impl GitRepositoryRuntime {
                 .take_while(|ancestor| *ancestor != self.identity.worktree_root())
                 .find(|ancestor| ancestor.join(".git").exists())
                 .unwrap_or(&path);
-            let Ok(relative) = scope.strip_prefix(self.identity.worktree_root()) else {
+            let Ok(relative) = strip_native_prefix(scope, self.identity.worktree_root()) else {
                 return StatusRefresh::Repository;
             };
             prefixes.push(relative.to_path_buf());
@@ -3224,10 +3212,8 @@ impl GitRepositoryRuntime {
             return StatusRefresh::Repository;
         };
         if let Some(status) = &state.status {
-            let Ok(prefix) = self
-                .service
-                .dir_root()
-                .strip_prefix(self.identity.worktree_root())
+            let Ok(prefix) =
+                strip_native_prefix(self.service.dir_root(), self.identity.worktree_root())
             else {
                 return StatusRefresh::Repository;
             };
@@ -3292,19 +3278,19 @@ impl GitRepositoryRuntime {
         if let FileWatcherEvent::PathsChanged { paths } = event {
             for path in paths {
                 // File events can use the user's workspace alias; query paths use its canonical root.
-                let path = match path.strip_prefix(self.service.dir().requested_path()) {
+                let path = match strip_native_prefix(path, self.service.dir().requested_path()) {
                     Ok(relative) => self.service.dir().canonical_path().join(relative),
                     Err(_) => path.clone(),
                 };
                 if sources
                     .iter()
-                    .any(|source| &path == source || source.starts_with(&path))
+                    .any(|source| strip_native_prefix(source, &path).is_ok())
                 {
                     all = true;
                     break;
                 }
-                if path.starts_with(self.identity.git_dir())
-                    || path.starts_with(self.identity.common_dir())
+                if strip_native_prefix(&path, self.identity.git_dir()).is_ok()
+                    || strip_native_prefix(&path, self.identity.common_dir()).is_ok()
                 {
                     continue;
                 }
@@ -3313,11 +3299,11 @@ impl GitRepositoryRuntime {
                 } else {
                     path.as_path()
                 };
-                if root.starts_with(scope) {
+                if strip_native_prefix(&root, scope).is_ok() {
                     all = true;
                     break;
                 }
-                if let Ok(relative) = scope.strip_prefix(&root) {
+                if let Ok(relative) = strip_native_prefix(scope, &root) {
                     affected.push(
                         relative
                             .to_str()
@@ -3360,8 +3346,8 @@ impl GitRepositoryRuntime {
     fn watched_paths(&self) -> Vec<WatchPath> {
         let relative = self
             .service
-            .dir_root()
-            .strip_prefix(self.service.dir().canonical_path())
+            .dir()
+            .strip_canonical_prefix(self.service.dir_root())
             .expect("repository scope is inside its authorized directory");
         let mut paths = vec![
             WatchPath {
@@ -3385,7 +3371,7 @@ impl GitRepositoryRuntime {
             });
             let mut ancestor = self.service.dir_root().parent();
             while let Some(directory) = ancestor {
-                if !directory.starts_with(repository.worktree_root()) {
+                if strip_native_prefix(directory, repository.worktree_root()).is_err() {
                     break;
                 }
                 paths.push(WatchPath {
@@ -3424,7 +3410,8 @@ fn minimal_watch_paths(mut paths: Vec<WatchPath>) -> Vec<WatchPath> {
         // A recursive root already delivers descendant changes. Opening extra watches inside
         // a nested checkout keeps its child directories open and prevents Windows renames.
         if watches.iter().any(|parent| {
-            parent == &path || (parent.recursive && path.path.starts_with(&parent.path))
+            parent == &path
+                || (parent.recursive && strip_native_prefix(&path.path, &parent.path).is_ok())
         }) {
             continue;
         }
@@ -3481,7 +3468,7 @@ impl GitWatcher {
                                 let Some(event) = event else { break; };
                                 if !authorized(&changes) { break; }
                                 // Git can update a linked checkout's index without changing its branch or membership.
-                                if !matches!(event, FileWatcherEvent::PathsChanged { paths } if paths.iter().all(|path| path.starts_with(&linked_worktrees) && path.file_name().is_some_and(|name| name == "index" || name == "index.lock"))) {
+                                if !matches!(event, FileWatcherEvent::PathsChanged { paths } if paths.iter().all(|path| strip_native_prefix(path, &linked_worktrees).is_ok() && path.file_name().is_some_and(|name| name == "index" || name == "index.lock"))) {
                                     notify(true);
                                 }
                             }
@@ -3939,8 +3926,8 @@ fn discover_repository_roots(
         } else {
             dir_root.join(path)
         };
-        if let Ok(path) = dunce::canonicalize(path) {
-            if path.starts_with(dir_root) && path.is_dir() {
+        if let Ok(path) = ash_utils_absolute_path::canonicalize_native(path) {
+            if strip_native_prefix(&path, dir_root).is_ok() && path.is_dir() {
                 explicit_roots.insert(path.clone());
                 candidates.push(path);
             }
@@ -3976,7 +3963,7 @@ fn discover_repository_roots(
                 entry.insert(repository)
             }
         };
-        let root = if repository.worktree_root().starts_with(dir_root) {
+        let root = if strip_native_prefix(repository.worktree_root(), dir_root).is_ok() {
             repository.worktree_root().to_path_buf()
         } else {
             candidate.clone()
@@ -4024,8 +4011,10 @@ fn discover_repository_roots(
                 if submodules >= options.submodule_limit {
                     break;
                 }
-                if let Ok(path) = dunce::canonicalize(repository.worktree_root().join(path)) {
-                    if path.starts_with(dir_root) && path.join(".git").exists() {
+                if let Ok(path) = ash_utils_absolute_path::canonicalize_native(
+                    repository.worktree_root().join(path),
+                ) {
+                    if strip_native_prefix(&path, dir_root).is_ok() && path.join(".git").exists() {
                         candidates.push_back(path);
                     }
                 }
@@ -4044,7 +4033,7 @@ fn discover_repository_roots(
                 if worktrees >= options.worktree_limit {
                     break;
                 }
-                if worktree.checkout_root().starts_with(dir_root)
+                if strip_native_prefix(worktree.checkout_root(), dir_root).is_ok()
                     && worktree.checkout_root() != repository.worktree_root()
                 {
                     candidates.push_back(worktree.checkout_root().to_path_buf());
@@ -4068,8 +4057,9 @@ fn repository_descriptor(
     authorization: &Authorization,
     projection_root: &Path,
 ) -> Result<GitRepositoryDto, GitRuntimeError> {
-    let relative = projection_root
-        .strip_prefix(authorization.dir().canonical_path())
+    let relative = authorization
+        .dir()
+        .strip_canonical_prefix(projection_root)
         .map_err(|_| GitRuntimeError::Boundary)?;
     let path = wire_path(relative)?;
     let label = projection_root
@@ -4187,8 +4177,7 @@ fn project_status(
     repository: &GitRepository,
     snapshot: GitRepositorySnapshot,
 ) -> Result<GitStatusResult, GitRuntimeError> {
-    let dir_prefix = dir_root
-        .strip_prefix(repository.worktree_root())
+    let dir_prefix = strip_native_prefix(dir_root, repository.worktree_root())
         .map_err(|_| GitRuntimeError::Boundary)?;
     let mut changes = snapshot
         .changes()

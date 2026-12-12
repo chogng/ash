@@ -450,6 +450,29 @@ suite('Agent Host filesystem authority routes', () => {
 		assert.deepEqual(mutations, []);
 	});
 
+	test('mounted UNC casing rules preserve the share and stay separate from POSIX paths on the same host', async () => {
+		using provider = new AgentHostFileSystemProvider(connection(URI.file('/workspace'), 'primary'));
+		using files = new FileService();
+		using mounted = files.registerProvider(Schemas.ashRemote, provider);
+		const share = root.with({ path: '//Build/Share' });
+		const posix = root.with({ path: '/Build/Share' });
+		using windows = provider.registerAuthority(root.authority, connection(share, 'windows', {
+			readPathCaseSensitivity: async () => ({
+				scopes: [
+					{ path: '.', sensitivity: 'insensitive' },
+					{ path: 'Src', sensitivity: 'sensitive' },
+				]
+			}),
+		}));
+		using linux = provider.registerAuthority(root.authority, connection(posix, 'linux'));
+		const resource = URI.joinPath(share, 'Src/File.TS');
+		const other = URI.joinPath(posix, 'Src/File.TS');
+		using retained = files.retainPathIdentity(resource);
+		await files.resolvePathIdentity(resource);
+		assert.equal(files.getPathIdentity(resource)!.comparisonResource.toString(), URI.joinPath(share, 'src/File.TS').toString());
+		assert.equal(files.getPathIdentity(other)!.comparisonResource.toString(), other.toString());
+	});
+
 	test('path identity belongs to its mounted connection and cannot survive replacement', async () => {
 		using provider = new AgentHostFileSystemProvider(connection(URI.file('/workspace'), 'primary'));
 		using files = new FileService();

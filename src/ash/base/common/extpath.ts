@@ -1,5 +1,20 @@
 import { isWindows } from './platform.js';
 
+/**
+ * Projects supported verbatim drive and UNC names into URI spelling without consulting
+ * the renderer OS. Device namespaces and names whose meaning would change stay opaque.
+ */
+export function windowsPathForUri(path: string): string | undefined {
+	if (!/^[\\/]{2}[?.][\\/]/.test(path)) return path;
+	if (!path.startsWith('\\\\?\\') || path.includes('/')) return undefined;
+	const drive = /^\\\\\?\\[a-z]:\\/i.test(path);
+	if (!drive && !/^\\\\\?\\UNC\\[^\\]+\\[^\\]+(?:\\|$)/i.test(path)) return undefined;
+	const names = path.slice(drive ? 7 : 8).split('\\');
+	if (names.at(-1) === '') names.pop();
+	if (!names.every(name => isValidBasename(name, true))) return undefined;
+	return drive ? path.slice(4) : '\\\\' + path.slice(8);
+}
+
 /** Checks one decoded filesystem name without interpreting it as a path. */
 export function isValidBasename(name: string | null | undefined, isWindowsOS: boolean = isWindows): boolean {
 	if (!name || name === '.' || name === '..' || /[\/\u0000]/.test(name)) {

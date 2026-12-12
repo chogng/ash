@@ -94,6 +94,20 @@ pub(crate) struct ProfileAppServerRegistry {
     startup: DirectoryStartup,
 }
 
+/// Windows directory capabilities prevent renaming or deleting their root. Retire unused
+/// workspaces after the connection's routes and workers have released their references.
+#[cfg(windows)]
+pub(super) struct RetireDisconnectedDirectories(pub(super) Arc<ProfileAppServerRegistry>);
+
+#[cfg(windows)]
+impl Drop for RetireDisconnectedDirectories {
+    fn drop(&mut self) {
+        if let Err(error) = prune_idle_directories(&self.0.servers, 0) {
+            eprintln!("managed directory retirement failed: {error}");
+        }
+    }
+}
+
 impl ProfileAppServerRegistry {
     #[cfg(test)]
     pub(crate) fn open(
@@ -533,7 +547,10 @@ fn resolve_directory(
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
     prelude: ConnectionOptions,
 ) -> io::Result<(Arc<DirRuntime>, ConnectionOptions)> {
-    let dir_root = prelude.dir_root().map(dunce::canonicalize).transpose()?;
+    let dir_root = prelude
+        .dir_root()
+        .map(ash_utils_absolute_path::canonicalize_native)
+        .transpose()?;
     // A health probe or CLI client may omit distribution configuration. It shares
     // the running profile's provider authority rather than opening an empty one.
     let product_services = prelude
@@ -560,7 +577,7 @@ fn resolve_directory(
         DIRECTORY_ACCESS_SEQUENCE.fetch_add(1, Ordering::Relaxed),
         Ordering::Relaxed,
     );
-    prune_idle_directories(servers).map_err(io::Error::other)?;
+    prune_idle_directories(servers, IDLE_DIRECTORY_CACHE_CAPACITY).map_err(io::Error::other)?;
     let options = ConnectionOptions::new(
         host.profile_root(),
         dir_root,
@@ -576,13 +593,15 @@ fn resolve_directory(
 /// the registry lock so another window can continue opening its directory.
 fn prune_idle_directories(
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
+    capacity: usize,
 ) -> Result<(), String> {
     let candidates = servers
         .lock()
         .map_err(|_| "local App Server dir registry lock poisoned".to_string())?
         .iter()
-        .filter(|(_, runtime)| {
-            Arc::strong_count(runtime) == 1
+        .filter(|(key, runtime)| {
+            (capacity != 0 || key.dir_root.is_some())
+                && Arc::strong_count(runtime) == 1
                 && runtime
                     .server
                     .get()
@@ -590,7 +609,7 @@ fn prune_idle_directories(
         })
         .map(|(key, runtime)| (key.clone(), Arc::clone(runtime)))
         .collect::<Vec<_>>();
-    if candidates.len() <= IDLE_DIRECTORY_CACHE_CAPACITY {
+    if candidates.len() <= capacity {
         return Ok(());
     }
     let mut idle = candidates
@@ -601,7 +620,7 @@ fn prune_idle_directories(
         })
         .collect::<Vec<_>>();
     idle.sort_by_key(|(_, runtime)| runtime.last_used.load(Ordering::Relaxed));
-    let excess = idle.len().saturating_sub(IDLE_DIRECTORY_CACHE_CAPACITY);
+    let excess = idle.len().saturating_sub(capacity);
     let mut retired = Vec::new();
     {
         let mut entries = servers

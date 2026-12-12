@@ -65,8 +65,8 @@ pub(super) fn execute(
                 .resolve_existing(&found.path)
                 .ok()
                 .is_some_and(|resolved| {
-                    resolved
-                        .strip_prefix(path.root.canonical_path())
+                    path.root
+                        .strip_canonical_prefix(&resolved)
                         .ok()
                         .is_some_and(|relative| {
                             policy.allows(relative, ash_file_access::PathOperation::Read)

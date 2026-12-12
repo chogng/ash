@@ -163,10 +163,9 @@ fn claude_project_layout_cross_reads_user_home_mcp_config() {
     );
     write(
         &home.path().join(".claude.json"),
-        &format!(
-            r#"{{"projects": {{ "{}": {{"mcpServers": {{"home-only": {{"command": "home"}}}}}} }}}}"#,
-            canonical_project.display()
-        ),
+        &serde_json::json!({
+            "projects": {(canonical_project.to_str().unwrap()): {"mcpServers": {"home-only": {"command": "home"}}}}
+        }).to_string(),
     );
 
     let plan = detect_migration_plan(

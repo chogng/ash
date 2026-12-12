@@ -75,6 +75,12 @@ suite('PathService', () => {
 			assert.equal(await paths.getHostPath(resource), undefined);
 		}
 		await assert.rejects(paths.fileURI('\\\\?\\GLOBALROOT\\Device'), /namespace/);
+		for (const path of ['\\\\.\\C:\\work', '\\\\?\\C:\\file.', '\\\\?\\UNC\\server', '\\\\?\\C:\\x\\..\\file']) {
+			await assert.rejects(paths.fileURI(path), /namespace/);
+		}
+		await assert.rejects(paths.getHostPath(URI.parse('file:///C:/dir%5Cchild')), /host path/);
+		const longName = 'folder\\'.repeat(48) + 'file.txt';
+		assert.equal(await paths.getHostPath(await paths.fileURI('\\\\?\\C:\\' + longName)), 'C:\\' + longName);
 		assert.deepEqual(await paths.fileURI('\\\\?\\UNC\\build\\share\\notes.rs'), URI.parse('file://build/share/notes.rs'));
 	});
 

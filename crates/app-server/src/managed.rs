@@ -182,6 +182,8 @@ pub(crate) fn run(
                         }
                         return;
                     }
+                    #[cfg(windows)]
+                    let _retire = registry::RetireDisconnectedDirectories(Arc::clone(&web_registry));
                     if connection.options.role() == ConnectionRole::Workbench && web.is_none() {
                         if let Err(error) = serve_workbench(&web_registry, connection)
                             && !is_peer_disconnect(&error)

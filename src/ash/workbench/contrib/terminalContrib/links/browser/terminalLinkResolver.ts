@@ -1,4 +1,5 @@
 import { posix, win32 } from '../../../../../base/common/path.js';
+import { windowsPathForUri } from '../../../../../base/common/extpath.js';
 import { OperatingSystem } from '../../../../../base/common/platform.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -24,14 +25,15 @@ export class TerminalLinkResolver {
 		try {
 			let path = link;
 			if (uri) {
-				if (uri.scheme !== Schemas.file || uri.query || uri.fragment || /%2f/i.test(uri.toEncodedComponents().path)) return null;
+				const encodedPath = uri.toEncodedComponents().path;
+				if (uri.scheme !== Schemas.file || uri.query || uri.fragment || /%2f/i.test(encodedPath) || (windows && /%5c/i.test(encodedPath))) return null;
 				if (!windows && uri.authority) return null;
 				path = uri.authority ? `//${uri.authority}${uri.path}` : windows ? uri.path.replace(/^\/(?=[a-z]:\/)/i, '') : uri.path;
 			}
 			if (windows) {
-				if (/^\\\\[?.]\\UNC\\/i.test(path)) path = '\\\\' + path.slice(8);
-				else if (/^\\\\[?.]\\[a-z]:[\\/]/i.test(path)) path = path.slice(4);
-				else if (/^\\\\[?.]\\/.test(path)) return null;
+				const projected = windowsPathForUri(path);
+				if (projected === undefined) return null;
+				path = projected;
 				// A terminal link cannot borrow the renderer's per-drive working directory.
 				if (/^[a-z]:(?![\\/])/i.test(path)) return null;
 			}

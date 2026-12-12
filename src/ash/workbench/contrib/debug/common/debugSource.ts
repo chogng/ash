@@ -1,4 +1,5 @@
 import { URI } from '../../../../base/common/uri.js';
+import { windowsPathForUri } from '../../../../base/common/extpath.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { localize } from '../../../../nls.js';
 import type { ILogService } from '../../../../platform/log/common/log.js';
@@ -13,10 +14,8 @@ export function getUriFromSource(raw: IDebugSource, path: string | undefined, se
 	}
 	if (!reference && raw.resource) return uriIdentityService.asCanonicalUri(raw.resource);
 	if (!reference && path) {
-		let value = path;
-		if (/^\\\\[?.]\\UNC\\/i.test(value)) value = '\\\\' + value.slice(8);
-		else if (/^\\\\[?.]\\[a-z]:[\\/]/i.test(value)) value = value.slice(4);
-		else if (/^\\\\[?.]\\/.test(value)) throw new TypeError(localize('debug.invalidSource', 'The debug source needs a path or a source reference and a live session.'));
+		const value = windowsPathForUri(path);
+		if (value === undefined) throw new TypeError(localize('debug.invalidSource', 'The debug source needs a path or a source reference and a live session.'));
 		if (/^[a-z][a-z\d+.-]*:/i.test(value) && !/^[a-z]:/i.test(value)) {
 			return uriIdentityService.asCanonicalUri(URI.parse(value));
 		}

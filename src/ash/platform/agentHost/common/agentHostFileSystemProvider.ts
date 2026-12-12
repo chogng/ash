@@ -2,7 +2,6 @@ import type { IFileReadOptions } from '../../files/common/files.js';
 import { localize } from '../../../nls.js';
 import { Schemas } from '../../../base/common/network.js';
 import { generateUuid } from '../../../base/common/uuid.js';
-import { posix } from '../../../base/common/path.js';
 import { assertFileReadSize, bufferFileImport, createFileSystemProviderError, FileSystemProviderErrorCode, type IFileReadLimits } from '../../files/common/files.js';
 import type { IResourceApi, ResourceMetadataResult, ResourceReadResult } from './appServerApi.js';
 import { AppServerRemoteError } from './appServerError.js';
@@ -440,11 +439,11 @@ export class AgentHostFileSystemProvider extends Disposable implements IFileSyst
 
 	private pathIdentity(resource: URI, state: PathIdentityState): IFilePathIdentity & { readonly rulePaths: readonly string[]; } {
 		const root = state.folder.uri.toEncodedComponents().path.replace(/\/+$/u, '');
-		const path = posix.normalize(resource.toEncodedComponents().path);
+		const path = resource.toEncodedComponents().path;
 		const rootLength = root.split('/').filter(Boolean).length;
 		const components = path.split('/').filter(Boolean);
-		// A grant observes its children, not the spelling rules of ungranted ancestors.
-		const prefix = rootLength ? `/${components.slice(0, rootLength).join('/')}` : '';
+		// Use the mounted root verbatim, including a remote UNC volume's double slash.
+		// The provider observes casing only for descendants of that root.
 		const rulePaths: string[] = [];
 		let compared = '';
 		for (const segment of components.slice(rootLength)) {
@@ -455,7 +454,8 @@ export class AgentHostFileSystemProvider extends Disposable implements IFileSyst
 			const folded = sensitivity === 'insensitive' ? name.replace(/[A-Z]/gu, letter => letter.toLowerCase()) : name;
 			compared += `/${encodeURIComponent(folded)}`;
 		}
-		return { comparisonResource: resource.withEncodedPath(prefix + compared || '/'), rulePaths };
+		const comparisonPath = root + compared || '/';
+		return { comparisonResource: comparisonPath === path ? resource : resource.withEncodedPath(comparisonPath), rulePaths };
 	}
 
 	private relativeComparisonPath(resource: URI, state: PathIdentityState): string {

@@ -47,7 +47,7 @@ impl CanonicalPathRoot {
             .canonicalize()
             .map_err(CanonicalContainmentError::Unavailable)?;
         let comparison_path = normalize_canonical_for_comparison(path.clone());
-        if comparison_path.starts_with(&self.comparison_path) {
+        if crate::strip_native_prefix(&comparison_path, &self.comparison_path).is_ok() {
             Ok(path)
         } else {
             Err(CanonicalContainmentError::OutsideRoot)
@@ -71,8 +71,7 @@ impl CanonicalPathRoot {
                 source,
             }
         })?;
-        let relative = path
-            .strip_prefix(&self.inspection_path)
+        let relative = crate::strip_native_prefix(&path, &self.inspection_path)
             .map_err(|_| NoSymlinkPathError::OutsideRoot(path.clone()))?;
         if relative.components().any(|component| {
             matches!(
@@ -189,6 +188,21 @@ impl std::error::Error for CanonicalContainmentError {
             Self::OutsideRoot => None,
         }
     }
+}
+
+/// Matches local project selections, including aliases and WSL drive mounts.
+///
+/// Exact names need no I/O and can refer to missing files. Never use this predicate
+/// to establish existence, directory ownership or permission to perform an operation.
+pub fn paths_match_after_normalization(left: &Path, right: &Path) -> bool {
+    if left.as_os_str() == right.as_os_str() {
+        return true;
+    }
+    let (Ok(left), Ok(right)) = (left.canonicalize(), right.canonicalize()) else {
+        return left == right;
+    };
+    let wsl = is_wsl();
+    normalize_for_wsl_on(left, wsl) == normalize_for_wsl_on(right, wsl)
 }
 
 fn normalize_canonical_for_comparison(path: PathBuf) -> PathBuf {

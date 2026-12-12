@@ -1,6 +1,45 @@
 use super::*;
 use std::fs;
 
+#[cfg(windows)]
+#[test]
+fn long_descendants_keep_the_open_root_for_reads_writes_and_deleted_events() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = Dir::open_local(directory.path()).unwrap();
+    let mut relative = PathBuf::new();
+    for _ in 0..4 {
+        relative.push("子目录".repeat(26));
+        let child = directory.path().join(&relative);
+        fs::create_dir(&child).unwrap();
+        let resolved = root.resolve_existing_path(&child).unwrap();
+        assert_eq!(root.strip_canonical_prefix(&resolved).unwrap(), relative);
+        assert_eq!(root.resolve_existing(&relative).unwrap(), resolved);
+        assert_eq!(
+            Dir::open_local(&child)
+                .unwrap()
+                .relative_to_existing_ancestor(directory.path())
+                .unwrap(),
+            relative
+        );
+        let target = relative.join("file.txt");
+        let writable = root.resolve_for_write(&target).unwrap();
+        assert_eq!(root.strip_canonical_prefix(&writable).unwrap(), target);
+        fs::write(&writable, "ok").unwrap();
+        let existing = root.resolve_existing(&target).unwrap();
+        fs::remove_file(&existing).unwrap();
+        assert_eq!(root.project_observed_path(existing), Some(target));
+    }
+    let sibling = tempfile::tempdir().unwrap();
+    let outside = sibling.path().join(relative);
+    fs::create_dir_all(&outside).unwrap();
+    assert!(matches!(
+        root.resolve_existing_path(outside),
+        Err(DirPathError::OutsideDir(_))
+    ));
+    drop(root);
+    directory.close().unwrap();
+}
+
 #[test]
 fn opens_a_directory_with_absolute_namespaces() {
     let directory = tempfile::tempdir().unwrap();

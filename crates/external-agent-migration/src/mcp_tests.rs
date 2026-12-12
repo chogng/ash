@@ -65,10 +65,10 @@ fn collect_resolves_matching_project_entry_by_canonical_path() {
     let canonical = root.canonicalize().unwrap();
     write(
         &root.join(".claude.json"),
-        &format!(
-            r#"{{"mcpServers": {{"root": {{"command": "root"}}}}, "projects": {{ "{}": {{"mcpServers": {{"proj": {{"command": "proj"}}}}}} }}}}"#,
-            canonical.display()
-        ),
+        &json!({
+            "mcpServers": {"root": {"command": "root"}},
+            "projects": {(canonical.to_str().unwrap()): {"mcpServers": {"proj": {"command": "proj"}}}}
+        }).to_string(),
     );
 
     let servers = collected(&root, None);
@@ -85,10 +85,14 @@ fn collect_prefers_home_project_servers_only_for_missing_names() {
     let canonical = root.canonicalize().unwrap();
     write(
         &external_agent_home.parent().unwrap().join(".claude.json"),
-        &format!(
-            r#"{{"mcpServers": {{"home": {{"command": "home"}}}}, "projects": {{ "{}": {{"mcpServers": {{"shared": {{"command": "from-home"}}, "home-project": {{"command": "hp"}}}}}} }}}}"#,
-            canonical.display()
-        ),
+        &json!({
+            "mcpServers": {"home": {"command": "home"}},
+            "projects": {(canonical.to_str().unwrap()): {"mcpServers": {
+                "shared": {"command": "from-home"},
+                "home-project": {"command": "hp"}
+            }}}
+        })
+        .to_string(),
     );
     write(
         &root.join(".mcp.json"),

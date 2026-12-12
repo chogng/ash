@@ -244,7 +244,10 @@ impl GitService {
         ) {
             return Err(GitServiceError::Permission);
         }
-        if !projection_root.starts_with(authorization.dir().canonical_path())
+        if authorization
+            .dir()
+            .strip_canonical_prefix(&projection_root)
+            .is_err()
             || !projection_root.is_dir()
         {
             return Err(GitServiceError::Boundary);
@@ -628,9 +631,11 @@ impl GitService {
                 let repository = self.open_repository().await?;
                 // These intents affect checkout-wide state and cannot run through a grant for only
                 // a nested directory. Path-limited stage/unstage remain available to nested grants.
-                if !repository
-                    .worktree_root()
-                    .starts_with(self.authorization.dir().canonical_path())
+                if self
+                    .authorization
+                    .dir()
+                    .strip_canonical_prefix(repository.worktree_root())
+                    .is_err()
                 {
                     return Err(GitServiceError::Boundary);
                 }
@@ -1323,8 +1328,8 @@ impl GitService {
                     .map_err(GitServiceError::Git)?
             };
             let prefix = self
-                .projection_root
-                .strip_prefix(self.dir().canonical_path())
+                .dir()
+                .strip_canonical_prefix(&self.projection_root)
                 .map_err(|_| GitServiceError::Boundary)?;
             let files = ash_file_system::review_file_removals(
                 self.dir(),
@@ -1394,8 +1399,8 @@ impl GitService {
             return Err(GitServiceError::ConflictChanged);
         }
         let prefix = self
-            .projection_root
-            .strip_prefix(self.dir().canonical_path())
+            .dir()
+            .strip_canonical_prefix(&self.projection_root)
             .map_err(|_| GitServiceError::Boundary)?;
         let entries = entries
             .into_iter()
@@ -1420,9 +1425,11 @@ impl GitService {
             let repository = self.open_repository().await?;
             // Even an index-only commit publishes checkout-wide state, including staged paths
             // outside a nested grant. Validate the whole checkout before any staging or commit.
-            if !repository
-                .worktree_root()
-                .starts_with(self.authorization.dir().canonical_path())
+            if self
+                .authorization
+                .dir()
+                .strip_canonical_prefix(repository.worktree_root())
+                .is_err()
             {
                 return Err(GitServiceError::Boundary);
             }
@@ -1603,8 +1610,7 @@ impl GitService {
     }
 
     fn repository_prefix(&self, repository: &GitRepository) -> Result<PathBuf, GitServiceError> {
-        self.projection_root
-            .strip_prefix(repository.worktree_root())
+        ash_utils_path::strip_native_prefix(&self.projection_root, repository.worktree_root())
             .map(Path::to_path_buf)
             .map_err(|_| GitServiceError::Boundary)
     }

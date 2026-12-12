@@ -38,12 +38,15 @@ pub(super) fn add_home_instructions(
     paths: &[PathBuf],
     selected: &[PathBuf],
 ) -> HarnessInstructions {
+    let canonical_root =
+        std::cell::LazyCell::new(|| ash_utils_absolute_path::canonicalize_native(home.root()).ok());
     let selected = selected
         .iter()
         .filter_map(|path| {
-            let canonical = dunce::canonicalize(path).ok()?;
-            let root = dunce::canonicalize(home.root()).ok()?;
-            Some(home.root().join(canonical.strip_prefix(root).ok()?))
+            let canonical = ash_utils_absolute_path::canonicalize_native(path).ok()?;
+            let relative =
+                ash_utils_path::strip_native_prefix(&canonical, canonical_root.as_deref()?).ok()?;
+            Some(home.root().join(relative))
         })
         .collect::<Vec<_>>();
     catalog_instructions(

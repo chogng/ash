@@ -563,7 +563,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         || entry
                             .permissions()
                             .allows(ash_file_access::Permission::ExecuteCommands))
-                    && path.starts_with(entry.dir().canonical_path())
+                    && entry.dir().strip_canonical_prefix(path).is_ok()
             })
         {
             return Err(CoreError::Policy(
@@ -636,16 +636,16 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             ));
         }
         // Canonical paths prevent '..' and symlinks from escaping the caller's granted directory.
-        let path = path
-            .canonicalize()
+        let path = ash_utils_absolute_path::canonicalize_native(path)
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         if !self
             .display_read_authorizations(&context.session_id, &context.thread_id)?
             .iter()
             .any(|authorization| {
                 authorization.ensure_active().is_ok()
-                    && path
-                        .strip_prefix(authorization.dir().canonical_path())
+                    && authorization
+                        .dir()
+                        .strip_canonical_prefix(&path)
                         .is_ok_and(|relative| {
                             authorization
                                 .path_policy()
@@ -705,10 +705,15 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     }
                 };
                 if paths.iter().any(|path| {
-                    !std::fs::canonicalize(path).is_ok_and(|canonical| {
+                    !ash_utils_absolute_path::canonicalize_native(path).is_ok_and(|canonical| {
                         target.window.roots.iter().any(|root| {
-                            canonical.starts_with(root)
-                                && std::path::Path::new(path).starts_with(root)
+                            let root = std::path::Path::new(root);
+                            ash_utils_path::strip_native_prefix(&canonical, root).is_ok()
+                                && ash_utils_path::strip_native_prefix(
+                                    std::path::Path::new(path),
+                                    root,
+                                )
+                                .is_ok()
                         })
                     })
                 }) {
