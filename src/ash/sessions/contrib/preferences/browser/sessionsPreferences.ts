@@ -911,7 +911,7 @@ export class SessionsPreferences extends Disposable {
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
 		}, {
-			title: localize('sessions.settings.section.development', 'Development'),
+			title: localize('sessions.settings.section.assistant', 'Assistant'),
 			categories: [
 				{ id: MODELS_SETTINGS_SECTION, title: modelsTitle(), icon: Lxicon.sparkle, settings: [], hidePageTitle: true },
 				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
@@ -940,7 +940,7 @@ export class SessionsPreferences extends Disposable {
 				},
 			],
 		}, {
-			title: localize('sessions.settings.section.codeProjects', 'Code & Projects'),
+			title: localize('sessions.settings.section.coding', 'Coding'),
 			categories: [
 				{ id: 'code-intelligence', title: localize('sessions.settings.codeIntelligence', 'Code Intelligence'), icon: Lxicon.code, settings: [] },
 				{

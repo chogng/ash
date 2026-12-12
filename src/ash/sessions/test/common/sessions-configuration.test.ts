@@ -35,7 +35,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 		assert.deepEqual(terminalLocation.options, [{ value: 'view', label: '底部面板' }, { value: 'editor', label: '编辑器标签页' }]);
 		for (const [key, label] of Object.entries({
 			'sessions.settings.section.basics': '基础',
-			'sessions.settings.section.development': '开发',
+			'sessions.settings.section.assistant': '助手',
 			'sessions.settings.general': '通用',
 			'sessions.settings.account': '账号',
 			'sessions.settings.appearance': '外观',
@@ -43,7 +43,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 			'sessions.settings.section.tools': '工具',
 			'sessions.settings.computerUse': '电脑操控',
 			'sessions.settings.screenshot': '截图',
-			'sessions.settings.section.codeProjects': '代码与项目',
+			'sessions.settings.section.coding': '编码',
 			'sessions.settings.hooks': '钩子',
 			'sessions.settings.browser': '浏览器',
 			'sessions.settings.codeIntelligence': '代码智能',

@@ -1018,9 +1018,9 @@ suite('sessions browser component', () => {
 			}
 			for (const [section, categories] of [
 				['Basics', ['General', 'Appearance', 'Voice']],
-				['Development', ['Models', 'Agents']],
-				['Tools', ['Design', 'Browser']],
-				['Code & Projects', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
+				['Assistant', ['Models', 'Agents']],
+				['Tools', ['Tool catalog', 'Design', 'Browser']],
+				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
 				for (const category of categories) {

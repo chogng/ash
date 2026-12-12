@@ -143,7 +143,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(defaultsDialog.getByRole('combobox', { name: '个人默认模型', exact: true })).toBeVisible();
 		await defaultsDialog.getByRole('button', { name: '取消', exact: true }).click();
 		await expect(codeDefaults).toBeFocused();
-		const models = navigation.getByRole('group', { name: '开发', exact: true }).getByRole('button', { name: '模型', exact: true });
+		const models = navigation.getByRole('group', { name: '助手', exact: true }).getByRole('button', { name: '模型', exact: true });
 		await models.press('Enter');
 		await expect(models).toHaveAttribute('aria-current', 'page');
 		await expect(settings.getByRole('heading', { name: '模型', exact: true, level: 1 })).toHaveCount(0);

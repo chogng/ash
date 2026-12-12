@@ -2554,7 +2554,7 @@ test(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]'),
 		).toHaveCount(0);
 		await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
-		await navigation.getByRole('group', { name: 'Development', exact: true }).getByRole('button', { name: 'Models', exact: true }).click();
+		await navigation.getByRole('group', { name: 'Assistant', exact: true }).getByRole('button', { name: 'Models', exact: true }).click();
 		await expect(settings.getByRole('heading', { name: 'Models', exact: true, level: 1 })).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 		await expect(settings.locator('.ash-chat-models-catalog')).toBeVisible();

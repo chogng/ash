@@ -821,7 +821,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(categoryButton('worktree'), null, 'unsupported worktree management is not offered as an empty page');
 	assert.ok(categoryButton('archived-chats'));
 	assert.equal(categoryButton('models').textContent, 'Models');
-	assert.equal(categoryButton('models').closest('[role="group"]')?.getAttribute('aria-label'), 'Development');
+	assert.equal(categoryButton('models').closest('[role="group"]')?.getAttribute('aria-label'), 'Assistant');
 	assert.equal(categoryButton('models').nextElementSibling, categoryButton('agents'));
 	for (const id of ['chat-tools', 'computer-use', 'screenshot', 'design', 'browser']) {
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
@@ -868,7 +868,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await commands.executeCommand('sessions.manage.symphony');
 	assert.equal(settingsPage(), unifiedPage);
 	assert.equal(categoryButton('symphony').getAttribute('aria-current'), 'page');
-	assert.equal(categoryButton('symphony').closest('[role="group"]')?.getAttribute('aria-label'), 'Development');
+	assert.equal(categoryButton('symphony').closest('[role="group"]')?.getAttribute('aria-label'), 'Assistant');
 	const issueToggle = (name: string) => unifiedPage?.querySelector<HTMLInputElement>(`[data-settings-tree-item-id="sessions.symphony.${name}"] [role="switch"]`);
 	assert.ok(issueToggle('autoSync')?.disabled);
 	assert.ok(issueToggle('independentReview')?.disabled);
@@ -882,7 +882,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await commands.executeCommand('sessions.manage.hooks');
 	assert.equal(settingsPage(), unifiedPage, 'the Hooks command navigates inside the open Settings page');
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
-	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Code & Projects');
+	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Coding');
 	assert.equal(categoryButton('hooks').querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'hook');
 	assert.equal(window.document.querySelectorAll('.ash-sessions-settings [data-settings-tree-group-id^="sessions.hooks."]:not([data-settings-tree-group-id="sessions.hooks.group"])').length, 33);
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -917,7 +917,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsToolbar.querySelector('[aria-selected="true"]'), scopeTabs[1]);
 	await preferences.open({ section: 'git' });
 	assert.equal(settingsToolbar.childElementCount, 0);
-	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Code & Projects');
+	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
 	const instructionField = (label: string) => {
 		const field = window.document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
 		assert.ok(field);
