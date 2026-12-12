@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build.lib.targets import TARGETS, default_target
 
 from build.lib.bubblewrap import resolve_bubblewrap
+from build.lib.executable import resolve_github_mcp
 from build.lib.package_binaries import build_binaries
 from build.lib.package import build_package_directory, load_protocol_metadata
 from build.lib.node import resolve_node
@@ -384,6 +385,7 @@ def build_package(args: argparse.Namespace) -> int:
         raise ValueError(
             "--electron-version requires --javascript-runtime host-provided-node"
         )
+    github_mcp = resolve_github_mcp(spec, REPOSITORY_ROOT)
     tgrep = resolve_tgrep(
         spec, args.tgrep_lock, args.tgrep_cache_root, args.tgrep_bin, cargo=args.cargo
     )
@@ -476,6 +478,7 @@ def build_package(args: argparse.Namespace) -> int:
         markdown_extension_binary=binaries["ash-markdown-language-features"],
         github_authentication_binary=binaries["ash-github-authentication"],
         github_extension_binary=binaries["ash-github-extension"],
+        github_mcp_binary=github_mcp.executable,
         remote_ssh_extension_binary=binaries["ash-remote-ssh-extension"],
         dev_container_provider_binary=binaries["ash-dev-container-provider"],
         lldb_extension_binary=binaries["ash-debug-lldb"],

@@ -1,10 +1,11 @@
 use crate::AppServer;
 use crate::CodebaseModels;
 use crate::SlashCommandCatalog;
+use crate::ash_apps::Accounts;
+use crate::ash_apps::AppRegistry;
 use crate::github_authentication::GitHubAuthenticationProvider;
 use crate::github_authentication::GitHubAuthenticationRuntime;
 use crate::github_extension::GitHubExtensionRuntime;
-use crate::github_extension::GitHubRoute;
 use crate::model_catalog::ModelCatalog;
 use crate::model_provider_error::map_model_provider_error;
 use crate::server::DirGrantPolicy;
@@ -28,6 +29,7 @@ use ash_config::McpServerId;
 use ash_config::ResolvedConfig;
 use ash_config::ResolvedConfigSnapshot;
 use ash_config::resolve_scoped_config;
+use ash_connectors::SignIn;
 use ash_core::ContextBudget;
 use ash_core::ContextTokenMeasurementCapability;
 use ash_core::ContextTokenMeasurementOutcome;
@@ -51,7 +53,6 @@ use ash_login::AccountMetadataRefresher;
 use ash_login::InteractiveLoginDriver;
 use ash_login::LoginService;
 use ash_lsp_server_provider::ManagedNodeRuntime;
-use ash_mcp_extension::BuiltInHttpConnector;
 use ash_mcp_extension::ConnectorMcpRuntimeProvider;
 use ash_mcp_extension::McpCatalogUpdateSubscription;
 use ash_mcp_extension::McpCatalogUpdates;
@@ -604,8 +605,7 @@ pub struct LocalConnectorRuntime {
     mcp: Arc<dyn ConnectorMcpRuntimeProvider>,
     base_definitions: Vec<connectors::ConnectorDefinition>,
     base_mcp: Arc<dyn ConnectorMcpRuntimeProvider>,
-    github_route: Option<GitHubRoute>,
-    github_mcp: Option<BuiltInHttpConnector>,
+    apps: Arc<AppRegistry>,
     plugin_authority: Option<PluginActivationAuthority>,
     plugin_activation_generation: Option<u64>,
     plugins_manager: Option<Arc<ash_core_plugins::ExtensionPackageManager>>,
@@ -634,8 +634,7 @@ impl LocalConnectorRuntime {
             mcp: Arc::clone(&mcp),
             base_definitions,
             base_mcp: mcp,
-            github_route: None,
-            github_mcp: None,
+            apps: Arc::default(),
             plugin_authority: None,
             plugin_activation_generation: None,
             plugins_manager: None,
@@ -745,8 +744,7 @@ impl LocalConnectorRuntime {
                 .map(|entry| entry.definition().clone())
                 .collect(),
             base_mcp: mcp,
-            github_route: None,
-            github_mcp: None,
+            apps: Arc::default(),
             plugin_authority: Some(plugin_authority),
             plugin_activation_generation: Some(snapshot.activation().generation()),
             plugins_manager: None,
@@ -758,21 +756,14 @@ impl LocalConnectorRuntime {
 
     fn bind_sources(
         &mut self,
-        github_route: Option<GitHubRoute>,
-        policy: &Arc<ash_core_plugins::EditorExtensionPolicy>,
+        apps: Arc<AppRegistry>,
         manager: Option<&Arc<ash_core_plugins::ExtensionPackageManager>>,
         product_connector_ids: BTreeSet<connectors::ConnectorId>,
     ) -> Result<(), OpenAppServerError> {
-        self.github_route = github_route;
-        self.github_mcp = match github_route {
-            Some(GitHubRoute::Mcp) => {
-                Some(crate::github_extension::mcp_connector(policy.clone()).map_err(open_error)?)
-            }
-            Some(GitHubRoute::Account) | None => None,
-        };
+        self.apps = apps;
         self.plugins_manager = manager.cloned();
         self.product_connector_ids = product_connector_ids;
-        if self.github_mcp.is_none() && self.plugins_manager.is_none() {
+        if self.apps.remotes().next().is_none() && self.plugins_manager.is_none() {
             return Ok(());
         }
         self.reconcile_sources()
@@ -806,17 +797,14 @@ impl LocalConnectorRuntime {
                 None,
             )
         };
-        if let Some(github) = &self.github_mcp {
-            github.contribute(&mut definitions, &mut mcp);
+        for connector in self.apps.remotes() {
+            connector.contribute(&mut definitions, &mut mcp);
         }
         let mut issues = BTreeMap::new();
         if let Some(manager) = &self.plugins_manager {
             let catalog = ash_mcp_extension::ExtensionsConnectorCatalog::from_manager(
                 Arc::clone(manager),
-                |package| {
-                    self.github_route.is_none()
-                        || package != crate::github_extension::MARKETPLACE_ID
-                },
+                |package| self.apps.accepts_package(package),
                 |id| {
                     self.product_connector_ids.contains(id)
                         || self
@@ -1292,8 +1280,7 @@ impl LocalProfileRuntime {
     fn connector_runtime(
         &self,
         injected: Option<LocalConnectorRuntime>,
-        github_route: Option<GitHubRoute>,
-        policy: &Arc<ash_core_plugins::EditorExtensionPolicy>,
+        apps: Arc<AppRegistry>,
         manager: Option<&Arc<ash_core_plugins::ExtensionPackageManager>>,
         product_connector_ids: BTreeSet<connectors::ConnectorId>,
     ) -> Result<ProfileConnectors, OpenAppServerError> {
@@ -1306,7 +1293,7 @@ impl LocalProfileRuntime {
                 _ => false,
             };
             if !same_manager
-                || runtime.github_route != github_route
+                || !runtime.apps.same_hosts(&apps)
                 || runtime.product_connector_ids != product_connector_ids
                 || injected
                     .as_ref()
@@ -1326,7 +1313,7 @@ impl LocalProfileRuntime {
                 Arc::clone(&self.secrets),
             )?,
         };
-        runtime.bind_sources(github_route, policy, manager, product_connector_ids)?;
+        runtime.bind_sources(apps, manager, product_connector_ids)?;
         let watcher = crate::server::connector_runtime::ConnectorWatcher::start(
             runtime.service.authority(),
             Arc::clone(&self.updates),
@@ -1688,10 +1675,18 @@ pub fn open_app_server_with_codebase_providers(
             std::env::var("ASH_USE_DEVELOPMENT_SECRETSTORAGE"),
         )?,
     };
-    let github_route = options
-        .github_extension
-        .as_ref()
-        .map(|_| GitHubRoute::for_host(options.github_authentication_extension.is_some()));
+    let github = match (
+        &options.github_extension,
+        &options.github_authentication_extension,
+    ) {
+        (None, _) => None,
+        (Some(_), Some(_)) => Some(SignIn::ProductAccount),
+        (Some(_), None) => Some(SignIn::RemoteMcp(
+            crate::github_extension::mcp_connector(editor_extension_policy.clone())
+                .map_err(open_error)?,
+        )),
+    };
+    let apps = Arc::new(crate::ash_apps::register(github).map_err(open_error)?);
     let injected = options.connector_runtime.take();
     let product_connector_ids = product_services
         .as_ref()
@@ -1703,8 +1698,7 @@ pub fn open_app_server_with_codebase_providers(
     let (connector_sources, connector_watcher) = if let Some(profile) = &profile_runtime {
         let shared = profile.connector_runtime(
             injected,
-            github_route,
-            &editor_extension_policy,
+            apps,
             plugins_manager.as_ref(),
             product_connector_ids,
         )?;
@@ -1722,12 +1716,7 @@ pub fn open_app_server_with_codebase_providers(
                 )?
             }
         };
-        runtime.bind_sources(
-            github_route,
-            &editor_extension_policy,
-            plugins_manager.as_ref(),
-            product_connector_ids,
-        )?;
+        runtime.bind_sources(apps, plugins_manager.as_ref(), product_connector_ids)?;
         (Arc::new(Mutex::new(runtime)), None)
     };
     // OAuth adapters use this Directory's HTTP client and the shared credential service.
@@ -2148,9 +2137,9 @@ pub fn open_app_server_with_codebase_providers(
     };
     // Subscribe before the initial tool snapshot so a policy change while opening
     // a directory cannot be lost. Each directory reuses its existing config watcher.
-    let built_in_tool_changes = github_extension
-        .is_some()
-        .then(|| editor_extension_policy.subscribe());
+    let apps = &connector_runtime.apps;
+    let built_in_tool_changes = (!apps.is_empty()).then(|| editor_extension_policy.subscribe());
+    let accounts = crate::ash_apps::accounts(apps, github_oauth.as_ref(), &editor_extension_policy);
     let github_api = github_extension.as_ref().map(|runtime| {
         runtime.provider(
             github_oauth
@@ -2316,6 +2305,7 @@ pub fn open_app_server_with_codebase_providers(
     if let Some(root) = prepared_extension_root {
         server = server.with_prepared_extension_sources(root);
     }
+    server.apps = apps.clone();
     if let Some(runtime) = github_extension {
         server = server.with_built_in_extension_runtime(runtime);
     }
@@ -2540,6 +2530,7 @@ pub fn open_app_server_with_codebase_providers(
         ash_mcp_extension::McpAuthentication {
             secrets: Arc::clone(&connector_runtime.secrets),
             oauth: Arc::clone(&mcp_oauth),
+            account_servers: Vec::new(),
         },
         Arc::clone(&connector_runtime.mcp),
         mcp_updates.clone(),
@@ -2675,6 +2666,7 @@ pub fn open_app_server_with_codebase_providers(
         .environment_runtime_control()
         .ok_or_else(|| OpenAppServerError("local Directory runtime is unavailable".into()))?;
     let built_in_tools = built_in_tool_changes.map(|changes| BuiltInToolUpdates {
+        accounts,
         policy: editor_extension_policy,
         changes,
         registry: server.agent_extension_registry(),
@@ -2734,6 +2726,7 @@ pub(crate) struct ToolConfigWatcher {
 }
 
 struct BuiltInToolUpdates {
+    accounts: Accounts,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
     changes: std::sync::mpsc::Receiver<u64>,
     registry: Arc<ash_extension_api::ExtensionRegistry>,
@@ -2796,9 +2789,10 @@ impl ToolConfigWatcher {
         let mut plugin_activation_generation = plugin_authority
             .as_ref()
             .map(|authority| authority.snapshot().activation().generation());
-        let has_github_mcp = connectors
+        let apps = connectors
             .as_ref()
-            .is_some_and(|runtime| runtime.github_mcp.is_some());
+            .map(|runtime| runtime.apps.clone())
+            .unwrap_or_default();
         drop(connectors);
         let (shutdown, shutdown_receiver) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -2812,12 +2806,13 @@ impl ToolConfigWatcher {
                 let mut config_dirty = true;
                 let mut environment_config_dirty = true;
                 let mut catalog_dirty = true;
-                let mut github_enabled = built_in_tools.as_ref().is_some_and(|updates| {
-                    updates
-                        .policy
-                        .is_extension_enabled(crate::github_extension::ID)
-                });
-                let mut plugin_dirty = plugin_changes.is_some() || has_github_mcp;
+                let accounts = built_in_tools.as_ref().map(|updates| &updates.accounts);
+                let mut account_revisions = Vec::new();
+                let mut enabled_apps = built_in_tools
+                    .as_ref()
+                    .map(|updates| apps.enabled(&updates.policy))
+                    .unwrap_or_default();
+                let mut plugin_dirty = plugin_changes.is_some() || apps.remotes().next().is_some();
                 let mut extension_packages_dirty = extension_packages_changes.is_some();
                 loop {
                     if shutdown_receiver.try_recv().is_ok() {
@@ -2831,15 +2826,22 @@ impl ToolConfigWatcher {
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
                         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     };
+                    if let Some(accounts) = accounts
+                        && !accounts.is_current(&account_revisions)
+                    {
+                        account_revisions = accounts.revisions();
+                        catalog_dirty = true;
+                    }
                     if let Some(updates) = &built_in_tools
                         && updates.changes.try_recv().is_ok()
                     {
                         while updates.changes.try_recv().is_ok() {}
-                        let enabled = updates
-                            .policy
-                            .is_extension_enabled(crate::github_extension::ID);
-                        plugin_dirty |= has_github_mcp && github_enabled != enabled;
-                        github_enabled = enabled;
+                        let enabled = apps.enabled(&updates.policy);
+                        if enabled != enabled_apps {
+                            plugin_dirty |= apps.remotes().next().is_some();
+                            catalog_dirty |= !account_revisions.is_empty();
+                            enabled_apps = enabled;
+                        }
                         let refreshed = crate::extension_tools::compose_extension_tools(
                             &updates.registry,
                             Some(&updates.policy),
@@ -3026,6 +3028,9 @@ impl ToolConfigWatcher {
                                 ash_mcp_extension::McpAuthentication {
                                     secrets,
                                     oauth: Arc::clone(&mcp_oauth),
+                                    account_servers: accounts
+                                        .map(|accounts| accounts.servers(&account_revisions))
+                                        .unwrap_or_default(),
                                 },
                                 provider,
                                 mcp_updates.clone(),
@@ -3041,8 +3046,11 @@ impl ToolConfigWatcher {
                             )
                         }
                     };
-                    // Startup can block on MCP discovery. Discard a catalog overtaken by a
-                    // Plugin change; exact dispatch fences cover changes after this check.
+                    // Account and plugin changes can overtake blocking MCP discovery.
+                    // Invocation fences cover changes after these checks.
+                    if accounts.is_some_and(|accounts| !accounts.is_current(&account_revisions)) {
+                        continue;
+                    }
                     if plugin_authority
                         .as_ref()
                         .zip(composed_plugin_generation)

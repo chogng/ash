@@ -196,6 +196,22 @@ fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
     let ExecutionDecision::RunUnsandboxed { grant_id } = decide(ApprovalMode::Manual) else {
         panic!("missing tool grant")
     };
+    let other_grant = ash_action_policy::GrantId::new(format!(
+        "plugin-tool:{id}:{}",
+        Operation::Issue.definition().digest()
+    ));
+    assert!(
+        combined
+            .tools
+            .execute(
+                &call,
+                &ToolAuthorization::UnsandboxedGrant {
+                    grant_id: other_grant
+                },
+                &token.token(),
+            )
+            .is_err()
+    );
     let reopened = EditorExtensionPolicy::open(path).unwrap();
     assert_eq!(
         reopened.tool_permission(id, &name, &digest),

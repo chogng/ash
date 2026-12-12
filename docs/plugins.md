@@ -8,7 +8,8 @@
 > `ash-plugin` 定义清单、路径与包身份。
 > `ash-plugin-materialization` 读取清单、校验包内容并管理本地与远端包的不可变文件。
 > `ash-core-plugins` 负责安装记录、授权、激活、租约与远端 registry 接入。
-> Connector 领域类型、目录发现、连接状态持久化和认证流程统一归 `crates/ext/connectors`。
+> [`crates/connectors`](../crates/connectors) 负责应用注册、工具归属和权限校验。
+> `crates/ext/connectors` 负责服务目录、连接状态持久化和通用认证流程。
 > App Server 已能从注入的 activation 自动接线 Connector 与 MCP，通用 OAuth
 > PKCE/device 状态机、App Server control plane、Desktop/TUI 产品入口与 GitHub providers 已实现；
 > PL4 的可执行 Editor Extension 本地安装/授权声明已实现，Host runtime 不由本 crate 拥有

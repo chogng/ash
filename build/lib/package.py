@@ -111,6 +111,7 @@ def build_package_directory(
     computer_use_binary: Optional[Path] = None,
     *,
     pdf_worker_binary: Path,
+    github_mcp_binary: Path,
 ) -> None:
     if git_extension_binary is None:
         raise RuntimeError("Git extension executable is required in product packages")
@@ -179,6 +180,7 @@ def build_package_directory(
             "markdownExtension": str(markdown_extension_binary),
             "githubAuthentication": str(github_authentication_binary),
             "githubExtension": str(github_extension_binary),
+            "githubMcp": str(github_mcp_binary),
             "remoteSshExtension": str(remote_ssh_extension_binary),
             "collaborationServer": str(collaboration_server_binary),
         }
@@ -416,7 +418,7 @@ def assemble_package(staging: Path, inputs: dict) -> None:
             raise RuntimeError("Companion symbols require the release profile")
         store = SymbolStore(Path(inputs["symbolsDir"]), source_root)
         for component, relative in binary_paths.items():
-            if component != "livekit":
+            if component not in {"livekit", "githubMcp"}:
                 store.collect(Path(executables[component]), staging / relative, target)
 
     components = {
@@ -813,6 +815,9 @@ def system_signing_artifacts(package: Path, spec: TargetSpec) -> Dict[str, Path]
             "githubAuthentication": package
             / "bin"
             / ("ash-github-authentication" + spec.executable_suffix),
+            "githubMcp": package
+            / "bin"
+            / ("github-mcp-server" + spec.executable_suffix),
             "githubExtension": package
             / "bin"
             / ("ash-github-extension" + spec.executable_suffix),
@@ -902,6 +907,7 @@ def record_system_signing(
             "markdownExtension",
             "githubAuthentication",
             "githubExtension",
+            "githubMcp",
             "remoteSshExtension",
             "devContainerProvider",
             "lldbExtension",

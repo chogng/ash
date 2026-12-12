@@ -63,8 +63,28 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-const EXTENSION_ID: &str = "ash.github-authentication";
+pub(crate) const EXTENSION_ID: &str = "ash.github-authentication";
 const CHANNEL_ID: &str = "authentication.github";
+
+/// Shared across directory hosts. Invalidation wakes every catalog and retires
+/// previously bound tools without retaining account records or reading the vault.
+#[derive(Default)]
+pub(crate) struct GitHubAccountRevision(AtomicU64);
+
+impl GitHubAccountRevision {
+    pub(crate) fn current(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn invalidate(&self, observed: u64) {
+        let _ = self.0.compare_exchange(
+            observed,
+            observed.wrapping_add(1),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+}
 
 struct ProductAuthority(Arc<ash_core_plugins::EditorExtensionPolicy>);
 impl ActivationLease for ProductAuthority {}
@@ -97,6 +117,7 @@ pub(crate) struct GitHubAuthenticationRuntime {
     http: Arc<dyn HttpClient>,
     secrets: Arc<dyn SecretStore>,
     subscribers: Mutex<Vec<Weak<LoginService>>>,
+    account_revision: Arc<GitHubAccountRevision>,
     next_login: AtomicU64,
     attempts: Arc<Mutex<BTreeMap<LoginId, AttemptState>>>,
 }
@@ -131,6 +152,7 @@ impl GitHubAuthenticationRuntime {
             http,
             secrets,
             subscribers: Mutex::new(Vec::new()),
+            account_revision: Arc::default(),
             next_login: AtomicU64::new(1),
             attempts: Arc::new(Mutex::new(BTreeMap::new())),
         }))
@@ -302,7 +324,14 @@ impl GitHubAuthenticationRuntime {
             Err(unavailable())
         }
     }
+
+    // Zero keeps account-backed tools dormant until the first demand for a saved account.
+    fn account_observed(&self) {
+        self.account_revision.0.fetch_max(1, Ordering::Release);
+    }
+
     fn publish_accounts(&self) {
+        self.account_revision.0.fetch_add(1, Ordering::AcqRel);
         let subscribers = {
             let mut subscribers = self
                 .subscribers
@@ -372,6 +401,11 @@ impl GitHubAuthenticationProvider {
             active: Arc::new(Mutex::new(BTreeMap::new())),
         })
     }
+
+    pub(crate) fn account_revision(&self) -> Arc<GitHubAccountRevision> {
+        Arc::clone(&self.runtime.account_revision)
+    }
+
     pub(crate) fn runtime(&self) -> Arc<dyn ash_external_ext::BuiltInExtensionRuntime> {
         self.runtime.clone()
     }
@@ -402,6 +436,9 @@ impl InteractiveLoginDriver for GitHubAuthenticationProvider {
             .runtime
             .authentication(AuthenticationRequest::ReadAccounts)?
         {
+            if !accounts.is_empty() {
+                self.runtime.account_observed();
+            }
             Ok(accounts)
         } else {
             Err(unavailable())
@@ -658,6 +695,7 @@ impl GitHubAuthenticationProvider {
             GitHubAuthenticationRequest::Authorization { account_id },
             None,
         )? {
+            self.runtime.account_observed();
             Ok(grant)
         } else {
             Err(unavailable())
@@ -673,6 +711,9 @@ impl GitHubAccountManager for GitHubAuthenticationProvider {
             .runtime
             .call(GitHubAuthenticationRequest::Accounts, None)?
         {
+            if !accounts.is_empty() {
+                self.runtime.account_observed();
+            }
             Ok(accounts)
         } else {
             Err(unavailable())

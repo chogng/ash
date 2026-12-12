@@ -406,7 +406,7 @@ class SymbolStore:
         expected = [
             path.format(exe=".exe" if spec.is_windows else "")
             for component, path in package_binary_layout(metadata["components"]).items()
-            if component != "livekit"
+            if component not in {"livekit", "githubMcp"}
         ]
         if spec.is_windows:
             expected += [

@@ -252,18 +252,15 @@ pub(crate) fn is_issue_tool(name: &ToolName) -> bool {
 }
 
 /// Never transfer a saved grant to a different contribution with the same tool name.
-pub(crate) fn permission_binding(
+pub(crate) fn owns_native(
     contribution: &CapabilityToolContribution,
     definition: &ToolDefinition,
-) -> Option<&'static str> {
-    if contribution.executor().tool_set() != Some(TOOL_SET) {
-        return None;
-    }
-    let operation = Operation::ALL
-        .into_iter()
-        .find(|op| op.signature().0 == definition.name().as_str())?;
-    (operation.authority() == *contribution.authority() && operation.definition() == *definition)
-        .then_some(super::ID)
+) -> bool {
+    Operation::ALL.into_iter().any(|operation| {
+        operation.signature().0 == definition.name().as_str()
+            && operation.authority() == *contribution.authority()
+            && operation.definition() == *definition
+    })
 }
 
 /// The permission editor also needs disabled tools, which are absent from the live catalog.

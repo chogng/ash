@@ -30,6 +30,7 @@ url = { workspace = true }
 zeroize = { workspace = true }
 ash-async-utils = { workspace = true }
 ash-config = { workspace = true }
+ash-connectors = { workspace = true }
 connectors = { workspace = true }
 ash-core = { workspace = true }
 ash-mcp = { workspace = true }

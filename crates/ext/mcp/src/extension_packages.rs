@@ -184,6 +184,8 @@ impl PackageContributions {
             package.servers.insert(
                 id,
                 ExtensionsMcpServer {
+                    tool_set: ash_connectors::PackageSource::Marketplace
+                        .tool_set(&source.package().id),
                     display_name: format!("{}: {}", source.package().id, source.id()),
                     transport,
                     capability: source.capability().clone(),
@@ -310,6 +312,7 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                     StandaloneMcpServer::new(definition).with_invocation_fence(Arc::new(
                         ExtensionsInvocationFence {
                             manager: Arc::clone(&self.manager),
+                            tool_set: server.tool_set.clone(),
                             capability: server.capability.clone(),
                             session_digest: server.session_digest.clone(),
                         },
@@ -328,6 +331,7 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
             .get(self.connector_servers.get(connector.id())?)?;
         Some(Arc::new(ExtensionsInvocationFence {
             manager: Arc::clone(&self.manager),
+            tool_set: server.tool_set.clone(),
             capability: server.capability.clone(),
             session_digest: server.session_digest.clone(),
         }))
@@ -335,6 +339,7 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
 }
 
 struct ExtensionsMcpServer {
+    tool_set: String,
     display_name: String,
     transport: ExtensionsMcpTransport,
     capability: CapabilityRef,
@@ -342,6 +347,7 @@ struct ExtensionsMcpServer {
 }
 
 struct ExtensionsInvocationFence {
+    tool_set: String,
     manager: Arc<ExtensionPackageManager>,
     capability: CapabilityRef,
     session_digest: Option<String>,
@@ -350,6 +356,10 @@ struct ExtensionsInvocationFence {
 impl RuntimeInvocationFence for ExtensionsInvocationFence {
     fn chat_session_digest(&self) -> Option<&str> {
         self.session_digest.as_deref()
+    }
+
+    fn package_tool_set(&self) -> Option<&str> {
+        Some(&self.tool_set)
     }
 
     fn authorizes(&self) -> bool {

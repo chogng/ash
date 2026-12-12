@@ -37,6 +37,17 @@ class LockedArtifact:
     url: str
 
 
+def resolve_github_mcp(spec: TargetSpec, root: Path) -> ExecutableResolution:
+    """Only the pinned product executable can receive an Ash GitHub grant."""
+    return resolve_executable(
+        spec,
+        root / "third_party/github-mcp-server/runtime-lock.json",
+        root / "third_party/.cache/github-mcp-server",
+        runtime="github-mcp-server",
+        executable_name="github-mcp-server" + spec.executable_suffix,
+    )
+
+
 def resolve_executable(
     spec: TargetSpec,
     lock_path: Path,

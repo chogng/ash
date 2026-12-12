@@ -1,3 +1,4 @@
+import { githubPluginIds } from './agentPluginEditor/agentPluginItems.js';
 import { setAgentPluginEnablement } from './agentPluginActions.js';
 import { registerAgentPluginCommands } from './agentPluginCommands.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -32,7 +33,8 @@ export function getMarketplaceConnectorId(packageId: string, capabilityId: strin
 
 /** A rejected package can still have an installed declaration or a stale server status. */
 export function getHiddenMcpServerIds(installations: readonly ExtensionsInstalledPackage[], catalog: ConnectorCatalogView | undefined): ReadonlySet<string> {
-	const hidden = new Set<string>();
+	// Account-backed GitHub runs under the built-in plugin even without an HTTP connector record.
+	const hidden = new Set<string>([githubPluginIds.mcpServer]);
 	for (const connector of catalog?.connectors ?? []) {
 		if (connector.mcpDeclarationId) { hidden.add(connector.mcpDeclarationId); }
 		if (connector.mcpServerId) { hidden.add(connector.mcpServerId); }

@@ -668,6 +668,7 @@ dependencies = [
  "ash-collab",
  "ash-computer-use-protocol",
  "ash-config",
+ "ash-connectors",
  "ash-connectors-extension",
  "ash-context-engine",
  "ash-core",
@@ -1368,6 +1369,20 @@ dependencies = [
  "ash-config",
  "schemars",
  "serde_json",
+]
+
+[[package]]
+name = "ash-connectors"
+version = "0.1.0"
+dependencies = [
+ "ash-action-policy",
+ "ash-core-plugins",
+ "ash-extension-api",
+ "ash-protocol",
+ "ash-tools",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -2649,6 +2664,7 @@ dependencies = [
  "ash-action-policy",
  "ash-async-utils",
  "ash-config",
+ "ash-connectors",
  "ash-connectors-extension",
  "ash-core",
  "ash-core-api",

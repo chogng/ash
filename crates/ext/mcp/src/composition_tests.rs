@@ -953,8 +953,11 @@ fn bundled_connector_projects_model_tools_and_respects_permissions_in_app_lists(
     assert_eq!(list().len(), 2);
     policy
         .set_tool_permission(
-            report.plugin_id,
-            &BTreeMap::from([(report.definition.name.to_string(), report.digest.clone())]),
+            report.binding.app_id,
+            &BTreeMap::from([(
+                report.definition.name.to_string(),
+                report.binding.digest.clone(),
+            )]),
             BuiltInToolPermission::Deny,
             policy.generation(),
         )
@@ -973,7 +976,7 @@ fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions()
     let definition = composition.tools.definitions().remove(0);
     let name = definition.name.to_string();
     let tool = &composition.plugin_tools[&name];
-    assert_eq!(tool.plugin_id, "ash.github");
+    assert_eq!(tool.binding.app_id, "ash.github");
     assert_eq!(tool.title, "write");
     assert!(!tool.read_only);
     assert_eq!(tool.definition.parameters["type"], "object");
@@ -996,7 +999,7 @@ fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions()
             .unwrap();
     };
     assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
-    set(BuiltInToolPermission::Allow, tool.digest.clone());
+    set(BuiltInToolPermission::Allow, tool.binding.digest.clone());
     let ExecutionDecision::RunUnsandboxed { grant_id } = decide() else {
         panic!("expected plugin grant");
     };
@@ -1005,14 +1008,14 @@ fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions()
     set(BuiltInToolPermission::Allow, "0".repeat(64));
     assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
     assert!(composition.tools.execute(&call, &grant, &token).is_err());
-    set(BuiltInToolPermission::Deny, tool.digest.clone());
+    set(BuiltInToolPermission::Deny, tool.binding.digest.clone());
     assert!(matches!(decide(), ExecutionDecision::Block(_)));
     assert!(composition.tools.definitions().is_empty());
     assert!(composition.tools.app_tool_definitions().is_empty());
     assert!(composition.tools.prepare(&call).is_err());
     assert!(composition.tools.execute(&call, &grant, &token).is_err());
     assert!(tool.is_current());
-    set(BuiltInToolPermission::Ask, tool.digest.clone());
+    set(BuiltInToolPermission::Ask, tool.binding.digest.clone());
     assert_eq!(composition.tools.definitions().len(), 1);
     assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
 }

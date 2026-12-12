@@ -120,14 +120,35 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
             .unwrap();
         let deadline = Instant::now() + WAIT;
         let name = loop {
-            let (catalog, _, _) = ports.capabilities_snapshot();
+            let (catalog, sets, _) = ports.capabilities_snapshot();
             if let Some(tool) = catalog.into_iter().find(|tool| {
                 tool.source_chain.iter().any(|source| {
                     matches!(source, ToolSourceProvenance::Mcp { remote_name, .. }
                         if remote_name == "revocation_probe")
                 })
             }) {
-                break ToolName::new(tool.name).unwrap();
+                let name = ToolName::new(tool.name).unwrap();
+                let app = sets
+                    .iter()
+                    .find(|set| set.id.starts_with("ash_apps.plugin.acme_revocation."))
+                    .expect("installed app has its own tool set");
+                assert_eq!(app.tools, [name.clone()]);
+                assert_eq!(
+                    ports
+                        .test_tool_service()
+                        .resolve_tool_scope(&ash_protocol::ToolScope {
+                            sets: vec![app.id.clone()],
+                            ..Default::default()
+                        })
+                        .unwrap(),
+                    [name.clone()]
+                );
+                assert!(
+                    !sets
+                        .iter()
+                        .any(|set| set.id == "core.github" && set.tools.contains(&name))
+                );
+                break name;
             }
             assert!(Instant::now() < deadline, "Connector tool was not loaded");
             thread::sleep(Duration::from_millis(10));
@@ -193,6 +214,13 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
             );
             thread::sleep(Duration::from_millis(10));
         }
+        assert!(
+            !ports
+                .capabilities_snapshot()
+                .1
+                .iter()
+                .any(|set| set.id.starts_with("ash_apps.plugin.acme_revocation."))
+        );
         assert_revoked(tools.as_ref(), &call);
         tools.finish_turn(&thread_id, &turn_id);
     }

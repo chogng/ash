@@ -45,6 +45,7 @@ from build.lib.node import (
 )
 from build.lib.ripgrep import load_lock, resolve_ripgrep
 from build.lib.executable import ExecutableResolution
+from build.lib import executable
 from build.lib.version import read_workspace_version
 from build.lib.package_test_support import (
     create_package_sources,
@@ -205,6 +206,10 @@ class PackageTests(unittest.TestCase):
                 patch("build.app_server.REPOSITORY_ROOT", self.package_sources),
                 patch(
                     "build.app_server.resolve_tgrep",
+                    return_value=test_tgrep_resolution(root),
+                ),
+                patch(
+                    "build.app_server.resolve_github_mcp",
                     return_value=test_tgrep_resolution(root),
                 ),
                 patch("build.lib.package_binaries.cargo_environment", return_value={}),
@@ -485,6 +490,17 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(64, len(artifact["sha256"]))
             self.assertIn(artifact["format"], ("tar.gz", "zip"))
 
+        github_lock = executable.load_lock(
+            REPOSITORY_ROOT / "third_party/github-mcp-server/runtime-lock.json",
+            "github-mcp-server",
+        )
+        self.assertEqual(set(TARGETS), set(github_lock["packageTargets"]))
+        for target, spec in TARGETS.items():
+            artifact = executable.artifact_for_target(github_lock, target)
+            self.assertEqual(
+                "github-mcp-server" + spec.executable_suffix, artifact.executable_member
+            )
+
         node_lock = load_node_lock(PRODUCTION_NODE_LOCK)
         self.assertEqual(
             set(TARGETS),
@@ -571,6 +587,9 @@ class PackageTests(unittest.TestCase):
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
                 ),
+                github_mcp_binary=executable_file(
+                    root / "github-mcp-server", b"github-mcp"
+                ),
                 github_extension_binary=executable_file(
                     root / "github-extension", b"github-extension"
                 ),
@@ -622,7 +641,12 @@ class PackageTests(unittest.TestCase):
                     (REPOSITORY_ROOT / "crates" / "uds" / name).read_bytes(),
                     (output / "ash-resources" / "licenses" / "uds" / name).read_bytes(),
                 )
-            for component in ("plugin-host", "plugin-archive-verification"):
+            for component in (
+                "environment-id",
+                "execpolicy-rules",
+                "plugin-host",
+                "plugin-archive-verification",
+            ):
                 self.assertEqual(
                     (REPOSITORY_ROOT / "crates" / component / "NOTICE").read_bytes(),
                     (
@@ -676,6 +700,12 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(
                 b"github-authentication",
                 (output / "bin" / "ash-github-authentication").read_bytes(),
+            )
+            self.assertEqual(
+                b"github-mcp", (output / "bin/github-mcp-server").read_bytes()
+            )
+            self.assertTrue(
+                (output / "ash-resources/licenses/github-mcp-server/LICENSE").is_file()
             )
             github_extension = output / "ash-resources" / "extensions" / "github"
             github_manifest = json.loads(
@@ -931,6 +961,9 @@ class PackageTests(unittest.TestCase):
                 ),
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
+                ),
+                github_mcp_binary=executable_file(
+                    root / "github-mcp-server", b"github-mcp"
                 ),
                 github_extension_binary=executable_file(
                     root / "github-extension", b"github-extension"
@@ -1260,6 +1293,9 @@ class PackageTests(unittest.TestCase):
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
                 ),
+                github_mcp_binary=executable_file(
+                    root / "github-mcp-server", b"github-mcp"
+                ),
                 github_extension_binary=executable_file(
                     root / "github-extension", b"github-extension"
                 ),
@@ -1358,6 +1394,9 @@ class PackageTests(unittest.TestCase):
                 ),
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
+                ),
+                github_mcp_binary=executable_file(
+                    root / "github-mcp-server", b"github-mcp"
                 ),
                 github_extension_binary=executable_file(
                     root / "github-extension", b"github-extension"

@@ -87,10 +87,13 @@ flowchart TD
 
 ## 2. 所有权边界
 
+[App Server 的 `ash_apps`](../crates/app-server/src/ash_apps.rs) 把内置应用和宿主提供的登录方式注册到 [`ash-connectors`](../crates/connectors/src/lib.rs)。注册表按配置档共享，每个工作目录按当前账号版本加载可用的 MCP 服务。原生和 MCP 工具使用同一份应用权限，保存授权时校验工具定义，调用时重新核对授权。账号凭据和 MCP 会话由各自的适配器管理。
+
 | Owner                                | 拥有                                                                                          | 明确不拥有                                     |
 | ------------------------------------ | --------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | `ash-plugin`                         | Plugin manifest 与 `ConnectorContribution` 定义                                               | 安装、启用、外部账号、OAuth、MCP session       |
 | `ash-core-plugins`                   | package artifact/install/update/uninstall、enable/grant provenance、exact capability 与 lease | 外部账号、OAuth、MCP session                   |
+| `ash-connectors`                     | 应用注册、登录方式选择、工具集归属、工具目录与权限校验                                        | 凭据、MCP 会话、工具执行                       |
 | `ash-connectors-extension`           | 身份、定义、连接状态、目录发现、SQLite authority、API-token/OAuth 编排                        | secret backend、MCP session、Tool execution    |
 | Connector auth adapter（同一 crate） | provider 授权协议、凭据交换、刷新与撤销                                                       | Plugin package、连接状态持久化、Tool execution |
 | `ash-mcp-extension`                  | ready declaration 到 live MCP tools runtime 的 host integration                               | Connector account authority                    |

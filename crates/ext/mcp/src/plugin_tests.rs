@@ -155,6 +155,15 @@ fn activation_materializes_package_rooted_stdio_with_exact_permission() {
     let connector = connector(&activation);
     let provider = PluginConnectorMcpRuntimeProvider::from_activation(&activation).unwrap();
 
+    let fence = provider.invocation_fence(&connector).unwrap();
+    assert_eq!(fence.chat_session_digest(), None);
+    assert!(fence.acquire().is_some());
+    assert!(
+        fence
+            .package_tool_set()
+            .unwrap()
+            .starts_with("ash_apps.plugin.acme_review.")
+    );
     let transport = provider
         .materialize(&connector, SecretValue::new(b"secret-token".to_vec()))
         .unwrap();
@@ -188,7 +197,16 @@ fn activation_materializes_connector_free_plugin_mcp_as_standalone() {
         servers[0].definition().id().as_str(),
         "plugin:acme/local-tools:mcp:local"
     );
-    let McpServerTransport::Stdio(command) = servers[0].definition().transport() else {
+    let (definition, fence) = servers.into_iter().next().unwrap().into_parts();
+    let fence = fence.unwrap();
+    assert!(
+        fence
+            .package_tool_set()
+            .unwrap()
+            .starts_with("ash_apps.plugin.acme_local-tools.")
+    );
+    assert!(fence.built_in_connector().is_none());
+    let McpServerTransport::Stdio(command) = definition.transport() else {
         panic!("expected stdio transport");
     };
     assert!(
@@ -208,6 +226,13 @@ fn live_authority_fences_old_connector_runtime_after_disable() {
             .unwrap();
     let fence = provider.invocation_fence(&connector).unwrap();
     assert!(fence.authorizes());
+    assert!(fence.chat_session_digest().is_some());
+    assert!(
+        fence
+            .package_tool_set()
+            .unwrap()
+            .starts_with("ash_apps.plugin.acme_review.")
+    );
 
     authority
         .apply(PluginAuthorityCommandRequest {

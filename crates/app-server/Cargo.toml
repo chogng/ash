@@ -98,6 +98,7 @@ ash-codebase-store = { workspace = true }
 ash-cloud-codebase = { workspace = true }
 ash-chatgpt = { workspace = true }
 ash-config = { workspace = true }
+ash-connectors = { workspace = true }
 connectors = { workspace = true }
 ash-core = { workspace = true, features = ["code-mode"] }
 ash-turn-milestones.workspace = true

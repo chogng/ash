@@ -37,6 +37,41 @@ test('per-action extension sources share their capability group while MCP server
 	assert.deepEqual(mcp.groups.map(group => group.label), servers);
 });
 
+test('app groups combine native and MCP tools without claiming a manual server or an issue subset', async () => {
+	const providers = [
+		['native', 'native'],
+		['search', 'builtin:ash.github:mcp:github'],
+		['manual', 'github'],
+		['notes_read', 'marketplace:marketplace.notes@acme:mcp:read'],
+		['notes_write', 'marketplace:marketplace.notes@acme:mcp:write'],
+	] as const;
+	using service = createTestLanguageModelToolsService({
+		isAvailable: true, read: async () => ({
+			tools: providers.map(([name, server]) => ({
+				name, description: name, source: name === 'native' ? 'extension' as const : 'mcp' as const,
+				sourceDetails: [server], exposure: 'deferred' as const, authority: 'providerDefined' as const,
+			})),
+			sourceGroups: providers.map(([name, server]) => ({
+				id: server, source: name === 'native' ? 'extension' as const : 'mcp' as const, sourceId: server, tools: [name],
+			})),
+			toolSets: [
+				{ id: 'core.github.issues', tools: ['native'] },
+				{ id: 'core.github', tools: ['native', 'search'] },
+				{ id: 'ash_apps.marketplace.notes_acme.hash', tools: ['notes_read', 'notes_write'] },
+			],
+		}),
+	});
+	await service.refresh();
+	for (const includeHidden of [true, false]) {
+		const [extensions, mcp] = groupChatTools(service, includeHidden);
+		assert.deepEqual(extensions.groups.map(group => [group.label, group.tools.map(tool => tool.id)]), [
+			['GitHub', ['native', 'search']], ['notes@acme', ['notes_read', 'notes_write']],
+		]);
+		assert.deepEqual(mcp.groups.map(group => group.tools.map(tool => tool.id)), [['manual']]);
+		assert.equal(extensions.groups[0].tools[1].source, 'mcp');
+	}
+});
+
 test('browser group selection uses available built-in names without disabling a similarly named MCP tool', async () => {
 	using resources = new DisposableStore();
 	const container = document.createElement('div');

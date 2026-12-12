@@ -22,6 +22,7 @@ from build.lib.aws_lc import configured_manifest as aws_lc_manifest
 from build.lib.cargo import read_source_layout
 from build.lib.targets import TARGETS, TargetSpec, default_target
 from build.lib.bubblewrap import BubblewrapResolution, load_vendored_source
+from build.lib.executable import resolve_github_mcp
 from build.lib.package_binaries import build_binaries
 from build.lib.package import (
     EXTENSION_HOST_RESOURCES,
@@ -485,6 +486,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         root / "third_party/ripgrep/runtime-lock.json",
         root / "third_party/.cache/ripgrep",
     )
+    github_mcp = resolve_github_mcp(spec, root)
     tgrep = resolve_tgrep(
         spec,
         root / "third_party/tgrep/runtime-lock.json",
@@ -532,6 +534,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         livekit_binary,
         ripgrep.executable,
         tgrep.executable,
+        github_mcp.executable,
     ]
     if node:
         package_paths += [node.executable, node.license_file]
@@ -554,6 +557,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             "protocol": protocol,
             "ripgrep": ripgrep.__dict__,
             "tgrep": tgrep.__dict__,
+            "githubMcp": github_mcp.__dict__,
             "node": node.__dict__ if node else None,
             "remoteRuntimeRelease": remote_release,
         },
@@ -593,6 +597,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             markdown_extension_binary=binaries["ash-markdown-language-features"],
             github_authentication_binary=binaries["ash-github-authentication"],
             github_extension_binary=binaries["ash-github-extension"],
+            github_mcp_binary=github_mcp.executable,
             remote_ssh_extension_binary=binaries["ash-remote-ssh-extension"],
             dev_container_provider_binary=binaries["ash-dev-container-provider"],
             lldb_extension_binary=binaries["ash-debug-lldb"],

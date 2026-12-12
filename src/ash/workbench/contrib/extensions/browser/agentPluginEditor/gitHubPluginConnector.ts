@@ -73,16 +73,22 @@ export class GitHubPluginConnector extends Disposable {
 		}));
 
 		this.signIn = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
-		const route = provider.connectorId === undefined ? connector
-			: connector.mcp?.connectorId === provider.connectorId ? connector.mcp : undefined;
-		const address = h(doc, 'dd', { className: 'extension-connector-address' });
-		if (route) {
-			address.append(h(doc, 'span', route.url));
-			this.addCopyButton(address, route.url);
+		if (provider.connectorId === undefined) {
+			this.addAddress(details, connector.url,
+				localize({ bundle: 'ash.extensions', key: 'pluginConnectorUrl' }, 'Connector URL'),
+				localize({ bundle: 'ash.extensions', key: 'pluginCopyUrl' }, 'Copy connector URL'));
+		}
+		const mcp = connector.mcp;
+		if (mcp && (provider.connectorId === undefined || provider.connectorId === mcp.connectorId)) {
+			this.addAddress(details, mcp.url,
+				localize({ bundle: 'ash.extensions', key: 'pluginMcpUrl' }, 'MCP URL'),
+				localize({ bundle: 'ash.extensions', key: 'pluginCopyMcpUrl' }, 'Copy MCP URL'),
+				provider.connectorId === undefined
+					? localize({ bundle: 'ash.extensions', key: 'pluginRemoteMcpUrl' }, 'Public GitHub MCP address for other clients. Ash runs GitHub MCP locally.')
+					: undefined);
 		}
 		const names = h(doc, 'dd', { className: 'extension-connector-tools' });
 		details.append(
-			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'pluginConnectorUrl' }, 'Connector URL')), address,
 			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools')), names,
 			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'pluginSignIn' }, 'Sign-in')),
 			this.signIn,
@@ -99,7 +105,7 @@ export class GitHubPluginConnector extends Disposable {
 			void this.refreshAccount();
 		} else {
 			this.signIn.textContent = localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
-			if (provider.enabled && route) { void this.showCatalogConnection(provider.connectorId); }
+			if (provider.enabled && provider.connectorId === mcp?.connectorId) { void this.showCatalogConnection(provider.connectorId); }
 		}
 	}
 
@@ -161,8 +167,16 @@ export class GitHubPluginConnector extends Disposable {
 		void this.tools.refresh().catch(() => { if (!this.isDisposed) { container.textContent = unavailable; } });
 	}
 
-	private addCopyButton(parent: HTMLElement, url: string): void {
-		const label = localize({ bundle: 'ash.extensions', key: 'pluginCopyUrl' }, 'Copy connector URL');
+	private addAddress(details: HTMLElement, url: string, heading: string, label: string, hint?: string): void {
+		const doc = details.ownerDocument;
+		const parent = h(doc, 'dd', { className: 'extension-connector-address' });
+		const address = h(doc, 'span', url);
+		if (hint) {
+			address.title = hint;
+			address.setAttribute('aria-description', hint);
+		}
+		parent.append(address);
+		details.append(h(doc, 'dt', heading), parent);
 		const copy = this._register(new Button(parent, {
 			...defaultButtonStyles, iconOnly: true, icon: Lxicon.copy, label, title: label,
 		}));
@@ -175,13 +189,13 @@ export class GitHubPluginConnector extends Disposable {
 			try {
 				await this.clipboard.writeText(url);
 				if (this.isDisposed) { return; }
-				const copied = localize({ bundle: 'ash.extensions', key: 'pluginUrlCopied' }, 'Connector URL copied');
+				const copied = localize({ bundle: 'ash.extensions', key: 'pluginUrlCopied' }, '{0} copied', heading);
 				copy.icon = Lxicon.check;
 				copy.label = copied;
 				copy.setTitle(copied);
 				reset.schedule();
 			} catch {
-				this.notifications.error(localize({ bundle: 'ash.extensions', key: 'pluginCopyFailed' }, 'Could not copy the connector URL.'));
+				this.notifications.error(localize({ bundle: 'ash.extensions', key: 'pluginCopyFailed' }, 'Could not copy {0}.', heading));
 			}
 		}));
 	}

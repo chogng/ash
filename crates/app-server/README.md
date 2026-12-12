@@ -43,6 +43,14 @@
 
 工作区配置文件采用独立 revocable proof，继承原目录权限与路径限制，再限制到准确相对文件。`ExactFileSystem` 只提供文件 stat/read/atomic write；即使文件被换成目录，也不能递归删除、列举或移动它。watch 只发布该准确文件，overflow 也不暴露父目录或兄弟名称。关闭 Web 启动租约撤销这些 proof；页面恢复先完成 sessionStorage 中记录的操作结果，再启动编辑器。权限和会话 proof 不跨 App Server 进程退出持久化。
 
+## 应用工具与连接器
+
+[ash_apps](src/ash_apps.rs) 在 App Server 进程内装配产品适配器。[ash-connectors](../connectors) 按 profile 注册应用并选择登录方式，按目录汇集原生和 MCP 工具，校验权限归属。通用连接使用 `ash-connectors-extension` 认证，产品账号使用宿主提供的认证服务。MCP 发现和调用由 `ash-mcp-extension` 执行。这个流程无需部署单独的 MCP 网关。
+
+- 普通插件通过包声明贡献本地 stdio 或远程 HTTP MCP 服务。包加载器按来源和包 ID 为同一包的服务生成一个稳定的 `ash_apps.*` 工具集。调用方从当前工具目录读取工具集 ID，按需传入 `ToolScope.sets`。工具集只决定选择范围，调用时仍需有效的包授权、连接和审批。
+- 内置应用可以通过产品适配器注册原生工具和账号。GitHub 在提供产品账号的宿主中通过同一个登录使用原生 API 和随产品分发的本地 MCP，二者共用 `core.github` 工具集。仅提供远程连接的宿主使用声明的 MCP 地址。退出账号不会自动切换登录方式。
+- 手动配置的服务保留自己的身份。同名服务和其他来源的同名插件不能继承内置应用的账号或权限。接入已支持的 MCP 传输和认证方式只需插件包，新增产品账号或原生能力需要相应的宿主适配器。
+
 ## 请求执行与容量
 
 直接连接与 Agents 网关的本地请求共用 `server/request_dispatch.rs`。`server/request_processing.rs` 负责参数边界、取消登记和响应收尾；领域处理器负责 DTO 转换和调用所属领域服务。共享进程不要求全部操作使用同一种执行方式。

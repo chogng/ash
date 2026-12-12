@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use ash_action_policy::ActionReviewRequest;
 use ash_action_policy::ApprovalRequest;
-use ash_action_policy::BlockReason;
 use ash_action_policy::ExecutionDecision;
 use ash_action_policy::GrantId;
 use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationToken;
+use ash_connectors::ToolPermissionBinding;
 use ash_core::ToolAuthorization;
 use ash_core_plugins::BuiltInToolPermission;
 use ash_core_plugins::EditorExtensionPolicy;
@@ -49,6 +49,15 @@ pub(crate) fn compose_extension_tools(
     let capability_tools = registry
         .contribute_capability_tools()
         .map_err(|error| ExtensionToolCompositionError(error.to_string()))?;
+    if read_only_executors.iter().any(|executor| {
+        executor
+            .tool_set()
+            .is_some_and(|id| crate::ash_apps::CATALOG.reserved_tool_set(id))
+    }) {
+        return Err(ExtensionToolCompositionError(
+            "app tools require a registered capability authority".into(),
+        ));
+    }
     let mut registrations = read_only_executors
         .iter()
         .map(|executor| {
@@ -70,16 +79,23 @@ pub(crate) fn compose_extension_tools(
     let mut executors = read_only_executors;
     for contribution in capability_tools {
         let definition = contribution.executor().definition();
-        let permission = profile.and_then(|policy| {
-            crate::github_extension::agent_tools::permission_binding(&contribution, &definition)
-                .map(|id| ToolPermissionBinding {
-                    policy: policy.clone(),
-                    id,
-                    digest: definition.digest().to_string(),
-                })
+        let owner = crate::ash_apps::CATALOG.native_owner(&contribution, &definition);
+        if owner.is_none()
+            && contribution
+                .executor()
+                .tool_set()
+                .is_some_and(|id| crate::ash_apps::CATALOG.reserved_tool_set(id))
+        {
+            return Err(ExtensionToolCompositionError(format!(
+                "unregistered app tool contribution: {}",
+                definition.name()
+            )));
+        }
+        let permission = profile.zip(owner).map(|(policy, id)| {
+            ToolPermissionBinding::new(id, definition.digest().to_string(), policy.clone())
         });
         if permission.as_ref().is_some_and(|binding| {
-            binding.current(definition.name()) == BuiltInToolPermission::Deny
+            binding.current(definition.name().as_str()) == BuiltInToolPermission::Deny
         }) {
             continue;
         }
@@ -133,12 +149,17 @@ impl ToolExecutorReviewer for ExtensionToolReviewer {
             .get(&call.name)
             .and_then(|entry| entry.permission.as_ref())
         {
-            let allowed = match binding.current(&call.name) {
-                BuiltInToolPermission::Allow => true,
-                BuiltInToolPermission::Ask => {
-                    matches!(authorization, ToolAuthorization::ApprovedOnce(_))
+            let allowed = match authorization {
+                ToolAuthorization::ApprovedOnce(_) => {
+                    binding.current(call.name.as_str()) != BuiltInToolPermission::Deny
                 }
-                BuiltInToolPermission::Deny => false,
+                ToolAuthorization::UnsandboxedGrant { grant_id } => {
+                    binding.allows_saved_grant(call.name.as_str(), grant_id)
+                }
+                ToolAuthorization::Sandboxed(_)
+                | ToolAuthorization::AutoReviewed(_)
+                | ToolAuthorization::ExecPolicyGranted(_)
+                | ToolAuthorization::PermissionBypassed(_) => false,
             };
             if !allowed {
                 return Err(CoreError::Policy(
@@ -241,28 +262,7 @@ impl ActionPolicyService for ExtensionToolPolicy {
         }
         let registration = registration.expect("validated extension registration");
         if let Some(binding) = &registration.permission {
-            return Ok(match binding.current(registration.definition.name()) {
-                BuiltInToolPermission::Deny => {
-                    ExecutionDecision::Block(BlockReason::DeterministicRule {
-                        source: None,
-                        reason: "tool disabled in plugin permissions".into(),
-                    })
-                }
-                BuiltInToolPermission::Allow => ExecutionDecision::RunUnsandboxed {
-                    grant_id: GrantId::new(format!(
-                        "plugin-tool:{}:{}",
-                        binding.id, binding.digest
-                    )),
-                },
-                BuiltInToolPermission::Ask => ExecutionDecision::AskUser(
-                    ApprovalRequest::new(
-                        request.action().digest().clone(),
-                        request.action().required_capabilities().clone(),
-                        "plugin tool requires confirmation for each invocation",
-                    )
-                    .require_explicit_confirmation(),
-                ),
-            });
+            return Ok(binding.decide(registration.definition.name().as_str(), request));
         }
         match &registration.authority {
             RegisteredExtensionAuthority::Capability(
@@ -288,24 +288,6 @@ impl ActionPolicyService for ExtensionToolPolicy {
                 request.action().required_capabilities().clone(),
                 "extension tool requires exact one-time external access approval",
             ))),
-        }
-    }
-}
-
-#[derive(Clone)]
-struct ToolPermissionBinding {
-    policy: Arc<EditorExtensionPolicy>,
-    id: &'static str,
-    digest: String,
-}
-
-impl ToolPermissionBinding {
-    fn current(&self, name: &ToolName) -> BuiltInToolPermission {
-        if self.policy.is_extension_enabled(self.id) {
-            self.policy
-                .tool_permission(self.id, name.as_str(), &self.digest)
-        } else {
-            BuiltInToolPermission::Deny
         }
     }
 }

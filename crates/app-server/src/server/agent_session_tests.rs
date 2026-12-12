@@ -935,6 +935,10 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     let combined = compose_test_tools(vec![
         ToolSource::local(Arc::new(CatalogTools), Arc::new(UnusedPolicy)).unwrap(),
         ToolSource::from_mcp(McpToolComposition {
+            package_tool_sets: std::collections::BTreeMap::from([(
+                "lookalike".into(),
+                "ash_apps.plugin.other_github".into(),
+            )]),
             plugin_tools: Default::default(),
             chat_providers: Default::default(),
             tools: Arc::new(IssueMcpTools),
@@ -963,6 +967,33 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     ])
     .unwrap()
     .unwrap();
+    let other_app = combined
+        .tools
+        .tool_sets()
+        .into_iter()
+        .find(|set| set.id == "ash_apps.plugin.other_github")
+        .unwrap();
+    assert_eq!(other_app.tools.len(), 15);
+    assert!(
+        other_app
+            .tools
+            .iter()
+            .all(|name| name.as_str().starts_with("lookalike__"))
+    );
+    // Resolving a deferred set also adds discovery and dispatch tools.
+    let scope = combined
+        .tools
+        .resolve_tool_scope(&ash_protocol::ToolScope {
+            sets: vec![other_app.id],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(other_app.tools.iter().all(|name| scope.contains(name)));
+    assert!(
+        !scope
+            .iter()
+            .any(|name| name.as_str().starts_with("copilot__"))
+    );
     let mut server = AppServer::new(
         threads.clone(),
         Arc::new(IssueModel {

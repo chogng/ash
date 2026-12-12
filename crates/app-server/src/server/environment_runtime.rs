@@ -1476,8 +1476,8 @@ impl EnvironmentToolRuntime {
             // Denied tools can change without affecting the live agent catalog.
             plugin_tools_changed = !inventory(&state.mcp)
                 .values()
-                .map(|tool| &tool.digest)
-                .eq(inventory(&mcp).values().map(|tool| &tool.digest));
+                .map(|tool| &tool.binding.digest)
+                .eq(inventory(&mcp).values().map(|tool| &tool.binding.digest));
             state.mcp = mcp;
             state.search = search.options;
             state.search_status = search.status;

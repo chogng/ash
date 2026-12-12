@@ -12,6 +12,7 @@ export const githubPluginIds = {
 	builtIn: 'ash.github',
 	registry: 'marketplace.github@ash',
 	connector: 'builtin:ash.github:connector:github',
+	mcpServer: 'builtin:ash.github:mcp:github',
 } as const;
 
 export interface BuiltInPluginConnector {

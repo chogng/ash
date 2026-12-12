@@ -23,6 +23,7 @@ Agent 能力由 `ext/` 中的 crate 拥有；Core 提交 Thread/Turn 事实并�
 | `ext/git-attribution`                          | 按宿主策略贡献 Git 提交署名和 PR 说明；不授权提交、推送或创建 PR                                  |
 | `ext/sleep`                                    | 模型侧计时等待，复用运行时的截止与取消机制                                                        |
 | `ext/items`                                    | 文本、搜索来源、图片路径和等待结果的结构化数据与边界校验                                          |
+| [`connectors`](../connectors)                  | 应用注册、账号路由、原生与 MCP 工具归属、工具集和应用权限判断                                     |
 | `ext/connectors`                               | 外部账号连接、认证、目录与声明加载；通过所属执行环境的文件接口读取声明                            |
 | `ext/mcp`                                      | MCP 会话、工具、生命周期，以及 Extensions Connector/MCP 的绑定与调用租约                          |
 | `ext/skills`、`ext/memories`、`ext/web-search` | Skill 激活、记忆访问和网络搜索；搜索同时发布结构化来源                                            |
@@ -49,7 +50,6 @@ TUI 将连续的读取、搜索、列出合并展示为 Explore，单次调用�
 | 旧路径                                                         | 当前归属                                                                   |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `ext/clock`                                                    | `ext/sleep` 的 `sleep` 工具；后台命令和子任务使用各自的完成条件            |
-| `crates/connectors`                                            | `ext/connectors`                                                           |
 | `crates/queue`                                                 | `ext/queue`，包括原 App Server `QueueExtension`                            |
 | `crates/auto-review`                                           | `ext/guardian-reviewer`                                                    |
 | `app-server/src/review.rs`                                     | 模型适配归 `ext/guardian-v2`；授权模式判断归 `core/src/turn_policy.rs`     |

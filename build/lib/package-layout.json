@@ -14,6 +14,7 @@
     "markdownMath": "bin/ash-markdown-math{exe}",
     "markdownExtension": "bin/ash-markdown-language-features{exe}",
     "githubAuthentication": "bin/ash-github-authentication{exe}",
+    "githubMcp": "bin/github-mcp-server{exe}",
     "githubExtension": "bin/ash-github-extension{exe}",
     "remoteSshExtension": "bin/ash-remote-ssh-extension{exe}",
     "collaborationServer": "bin/ash-collab-server{exe}",
@@ -33,6 +34,10 @@
     "computerUse": "bin/ash-computer-use{exe}"
   },
   "licenses": [
+    {
+      "source": "third_party/github-mcp-server/LICENSE",
+      "destination": "ash-resources/licenses/github-mcp-server/LICENSE"
+    },
     {
       "source": "third_party/ripgrep/LICENSE-MIT",
       "destination": "ash-resources/licenses/ripgrep/LICENSE-MIT"
@@ -56,6 +61,14 @@
     {
       "source": "crates/uds/NOTICE",
       "destination": "ash-resources/licenses/uds/NOTICE"
+    },
+    {
+      "source": "crates/environment-id/NOTICE",
+      "destination": "ash-resources/licenses/environment-id/NOTICE"
+    },
+    {
+      "source": "crates/execpolicy-rules/NOTICE",
+      "destination": "ash-resources/licenses/execpolicy-rules/NOTICE"
     },
     {
       "source": "crates/plugin-host/NOTICE",

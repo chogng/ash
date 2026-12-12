@@ -472,6 +472,7 @@ class PrepareTests(unittest.TestCase):
                     ),
                 ),
                 patch.object(prepare, "resolve_ripgrep", return_value=runtime),
+                patch.object(prepare, "resolve_github_mcp", return_value=runtime),
                 patch.object(prepare, "resolve_tgrep", return_value=runtime),
                 patch.object(prepare, "load_vendored_source", return_value=source),
                 patch.object(prepare, "package_input_digest", return_value="digest"),

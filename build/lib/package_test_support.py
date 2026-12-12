@@ -274,6 +274,7 @@ def create_runtime_package(
         markdown_math_binary=executable("ash-markdown-math"),
         markdown_extension_binary=executable("ash-markdown-language-features"),
         github_authentication_binary=executable("ash-github-authentication"),
+        github_mcp_binary=executable("github-mcp-server"),
         github_extension_binary=executable("ash-github-extension"),
         windows_sandbox_binary=executable("ash-windows-sandbox")
         if spec.is_windows

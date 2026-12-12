@@ -109,6 +109,13 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
     let fence = provider.invocation_fence(connector).unwrap();
     assert!(fence.authorizes());
     assert_eq!(fence.chat_session_digest(), None);
+    assert!(fence.built_in_connector().is_none());
+    assert!(
+        fence
+            .package_tool_set()
+            .unwrap()
+            .starts_with("ash_apps.marketplace.marketplace.github_test.")
+    );
     let lease = fence.acquire().unwrap();
     manager
         .uninstall(UninstallPackageRequest {
@@ -160,6 +167,15 @@ fn word_application_connector_is_leased_separately_from_its_read_only_server() {
         servers[0].definition().id().as_str(),
         "marketplace:marketplace.docs@ash:mcp:docs"
     );
+    let (_, fence) = servers.into_iter().next().unwrap().into_parts();
+    let fence = fence.unwrap();
+    assert!(
+        fence
+            .package_tool_set()
+            .unwrap()
+            .starts_with("ash_apps.marketplace.marketplace.docs_ash.")
+    );
+    assert!(fence.built_in_connector().is_none());
     let capability = manager
         .acquire_capability(AcquireCapabilityRequest {
             capability: package.capabilities[0].reference.clone(),
@@ -510,7 +526,7 @@ impl ExtensionPackagePayload for Payload {
             #[cfg(unix)]
             if *path == "server/docs.py" {
                 use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&file, fs::Permissions::from_mode(0o755))
+                fs::set_permissions(file, fs::Permissions::from_mode(0o700))
                     .map_err(|_| ExtensionsClientError::storage())?;
             }
         }

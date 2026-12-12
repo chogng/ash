@@ -260,6 +260,22 @@ impl ToolService for FakeTools {
 }
 
 #[test]
+fn ash_apps_membership_cannot_be_declared_by_a_configured_mcp_service() {
+    for id in [
+        "core.github",
+        "core.github.issues",
+        "ash_apps.plugin.github",
+    ] {
+        let mut service = FakeTools::new("github_issue_read", ActionSource::McpServer, "github");
+        service.tool_set = Some(id);
+        let source = ToolSource::mcp(Arc::new(service), Arc::new(AskPolicy)).unwrap();
+        let composed = compose_test_tools(vec![source]).unwrap().unwrap();
+        assert_eq!(composed.tools.definitions().len(), 1);
+        assert!(composed.tools.tool_sets().is_empty());
+    }
+}
+
+#[test]
 fn small_mcp_catalog_is_exposed_directly() {
     let combined = compose_test_tools(vec![
         ToolSource::local(

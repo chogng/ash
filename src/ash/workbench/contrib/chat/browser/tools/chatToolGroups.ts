@@ -1,7 +1,22 @@
 import { localize } from '../../../../../nls.js';
 import type { ILanguageModelToolCatalog, IToolData, IToolSet, ToolSource } from '../../common/tools/languageModelToolsService.js';
 
+function isAppSet(set: IToolSet): boolean {
+	return set.kind === 'capability' && (set.id === 'core.github' || set.id.startsWith('ash_apps.'));
+}
+
 export function toolSetLabel(set: IToolSet): string {
+	if (isAppSet(set)) {
+		if (set.id === 'core.github') return 'GitHub';
+		// Membership comes from the catalog. Use provenance only to label the package,
+		// retaining its publisher or marketplace rather than displaying the scope digest.
+		for (const tool of set.getTools()) {
+			for (const detail of tool.sourceDetails) {
+				const match = /^(?:marketplace:marketplace\.|plugin:)([^:]+):mcp:[^:]+$/.exec(detail);
+				if (match) return match[1];
+			}
+		}
+	}
 	if (set.kind === 'capability') {
 		return set.id === 'core.browser' ? localize('chat.tools.browser', 'Browser tools') : set.referenceName;
 	}
@@ -74,7 +89,6 @@ export function groupChatTools(catalog: ILanguageModelToolCatalog, includeHidden
 	const extensionSets = new Map([
 		['agent.collaboration', localize({ bundle: 'ash.settings', key: 'toolCatalog.collaboration' }, 'Agent collaboration')],
 		['agent.control', localize({ bundle: 'ash.settings', key: 'toolCatalog.control' }, 'Agent control')],
-		['core.github', 'GitHub'],
 		['core.memory', categories.memory],
 		['core.skills', categories.skills],
 	]);
@@ -82,24 +96,27 @@ export function groupChatTools(catalog: ILanguageModelToolCatalog, includeHidden
 	const capabilities = new Map<string, IToolSet>();
 	for (const set of catalog.toolSets.get()) {
 		const index = set.kind === 'capability' ? capabilities : owners;
-		for (const tool of set.getTools()) if (!index.has(tool.id)) index.set(tool.id, set);
+		for (const tool of set.getTools()) {
+			if (isAppSet(set) || !index.has(tool.id)) index.set(tool.id, set);
+		}
 	}
 	const sections = new Map<ToolSource, Map<string, ToolGroup>>();
 	for (const tool of catalog.getAllToolsIncludingDisabled()) {
 		if (!includeHidden && tool.exposure === 'hidden') continue;
-		const source = tool.source === 'host' ? 'local' : tool.source;
+		const set = capabilities.get(tool.id);
+		const app = set && isAppSet(set) ? set : undefined;
+		const source = app ? 'extension' : tool.source === 'host' ? 'local' : tool.source;
 		const groups = sections.get(source) ?? new Map<string, ToolGroup>();
 		sections.set(source, groups);
 		const external = source === 'mcp' || source === 'extension' || source === 'dynamic';
 		const owner = owners.get(tool.id)?.sourceId;
-		const set = capabilities.get(tool.id);
 		// Bundled extensions can identify each action as its own source. Prefer
 		// their declared capability in that case, keeping real providers distinct.
-		const useCapability = source === 'extension' && owner === tool.id && set;
+		const useCapability = app || (source === 'extension' && owner === tool.id && set);
 		const provider = external && !useCapability ? owner || tool.sourceDetails.find(id => id !== tool.id) : undefined;
 		const category = external ? undefined : tool.category;
 		const key = provider ?? category ?? set?.id ?? owner;
-		const id = source + '.' + encodeURIComponent(key || 'other');
+		const id = app ? 'app.' + app.id : source + '.' + encodeURIComponent(key || 'other');
 		let group = groups.get(id);
 		if (!group) {
 			const fallback = owner && owner !== tool.id && owner !== 'ash-app-server' ? owner : localize({ bundle: 'ash.settings', key: 'toolCatalog.other' }, 'Other tools');

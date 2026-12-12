@@ -262,7 +262,9 @@ impl ToolSource {
             )?);
         }
         for contribution in &mut source.contributions {
-            if contribution.tool_set == Some(github_tools::ISSUE_TOOL_SET) {
+            if contribution.tool_set.is_some_and(|id| {
+                id == github_tools::ISSUE_TOOL_SET || crate::ash_apps::CATALOG.reserved_tool_set(id)
+            }) {
                 contribution.tool_set = None;
             }
         }
@@ -573,16 +575,21 @@ pub(crate) fn compose_tool_generation(
     let mut tool_sets = BTreeMap::<String, Vec<ToolName>>::new();
     for collected in &definitions {
         let name = collected.contribution.definition.name();
-        // Only the bundled connector contributes to the whole plugin. An independent
-        // GitHub server may still contribute verified tools to the narrower Issue role.
         if collected.kind == ToolSourceKind::Mcp
-            && mcp_runtime
-                .as_ref()
-                .and_then(|runtime| runtime.plugin_tools.get(name.as_str()))
-                .is_some_and(|tool| tool.plugin_id == crate::github_extension::ID)
+            && collected.contribution.exposure != ToolExposure::Hidden
+            && let Some(set) = mcp_runtime.as_ref().and_then(|runtime| {
+                crate::ash_apps::CATALOG.mcp_tool_set(
+                    runtime
+                        .plugin_tools
+                        .get(name.as_str())
+                        .map(|tool| tool.binding.app_id),
+                    &runtime.package_tool_sets,
+                    &collected.contribution.source_chain,
+                )
+            })
         {
             tool_sets
-                .entry(github_tools::TOOL_SET.into())
+                .entry(set.to_owned())
                 .or_default()
                 .push(name.clone());
         }

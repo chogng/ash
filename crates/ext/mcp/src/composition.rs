@@ -45,6 +45,7 @@ use serde_json::json;
 use crate::auth::project_runtime_credential;
 use crate::connector::ConnectorMcpRuntimeProvider;
 use crate::connector::RuntimeInvocationFence;
+use crate::connector::StandaloneMcpServer;
 use crate::connector::materialize_connector_servers;
 use crate::plugin_tools::PluginTool;
 use crate::runtime::McpPreparedCall;
@@ -122,9 +123,13 @@ impl crate::connector::RuntimeInvocationLease for ash_rmcp_client::HttpCredentia
 pub struct McpAuthentication {
     pub secrets: Arc<dyn SecretStore>,
     pub oauth: Arc<crate::auth::McpOAuthService>,
+    /// Contributions already authenticated by a product account provider.
+    pub account_servers: Vec<StandaloneMcpServer>,
 }
 
 pub struct McpToolComposition {
+    /// Exact running server IDs mapped to the owning package's tool scope.
+    pub package_tool_sets: BTreeMap<String, String>,
     pub plugin_tools: Arc<BTreeMap<String, PluginTool>>,
     pub chat_providers: crate::McpChatProviders,
     pub tools: Arc<dyn ToolService>,
@@ -242,7 +247,12 @@ pub fn compose_mcp_tools_with_connectors(
     }
     let (mut definitions, mut authorities) =
         materialize_servers(config, Some(secrets.as_ref()), &BTreeMap::new(), None)?;
-    materialize_standalone_plugin_servers(provider.as_ref(), &mut definitions, &mut authorities)?;
+    materialize_standalone_plugin_servers(
+        provider.as_ref(),
+        Vec::new(),
+        &mut definitions,
+        &mut authorities,
+    )?;
     let connectors =
         materialize_connector_servers(connector_authority, secrets.as_ref(), provider.as_ref())?;
     for server in connectors.authorities.keys() {
@@ -276,7 +286,12 @@ pub fn compose_mcp_tools_with_connectors_and_updates(
     }
     let (mut definitions, mut authorities) =
         materialize_servers(config, Some(secrets.as_ref()), &BTreeMap::new(), None)?;
-    materialize_standalone_plugin_servers(provider.as_ref(), &mut definitions, &mut authorities)?;
+    materialize_standalone_plugin_servers(
+        provider.as_ref(),
+        Vec::new(),
+        &mut definitions,
+        &mut authorities,
+    )?;
     let connectors =
         materialize_connector_servers(connector_authority, secrets.as_ref(), provider.as_ref())?;
     for server in connectors.authorities.keys() {
@@ -323,7 +338,12 @@ pub fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
         runtime_intents,
         Some(&authentication.oauth),
     )?;
-    materialize_standalone_plugin_servers(provider.as_ref(), &mut definitions, &mut authorities)?;
+    materialize_standalone_plugin_servers(
+        provider.as_ref(),
+        authentication.account_servers,
+        &mut definitions,
+        &mut authorities,
+    )?;
     let connectors =
         materialize_connector_servers(connector_authority, secrets.as_ref(), provider.as_ref())?;
     for server in connectors.authorities.keys() {
@@ -350,12 +370,15 @@ pub fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
 
 fn materialize_standalone_plugin_servers(
     provider: &dyn ConnectorMcpRuntimeProvider,
+    account_servers: Vec<StandaloneMcpServer>,
     definitions: &mut Vec<McpServerDefinition>,
     authorities: &mut BTreeMap<McpServerId, McpInvocationAuthority>,
 ) -> Result<(), McpToolCompositionError> {
     for standalone in provider
         .standalone_servers()
         .map_err(|error| McpToolCompositionError::new(error.to_string()))?
+        .into_iter()
+        .chain(account_servers)
     {
         let (definition, runtime_fence) = standalone.into_parts();
         let server_id = definition.id().clone();
@@ -443,7 +466,15 @@ fn start_mcp_tools_with_updates(
         })
         .collect();
     let plugin_tools = Arc::new(PluginTool::collect(&owner, &authorities));
+    let package_tool_sets = authorities
+        .iter()
+        .filter_map(|(server, authority)| {
+            let set = authority.runtime_fence.as_ref()?.package_tool_set()?;
+            Some((server.to_string(), set.to_owned()))
+        })
+        .collect();
     Ok(McpToolComposition {
+        package_tool_sets,
         plugin_tools: Arc::clone(&plugin_tools),
         chat_providers: crate::McpChatProviders::discover(&owner, &authorities),
         status: owner.status().clone(),

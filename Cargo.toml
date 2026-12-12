@@ -132,6 +132,7 @@ members = [
     "crates/sprite",
     "crates/terminal-detection",
     "crates/config",
+    "crates/connectors",
     "crates/context-engine",
     "crates/context-fragments",
     "crates/core",
@@ -574,6 +575,7 @@ ash-client = { path = "crates/ash-client" }
 ash-otel = { path = "crates/otel" }
 otel-trace-websocket = { package = "ash-otel-trace-websocket", path = "crates/otel-trace-websocket" }
 ash-config = { path = "crates/config" }
+ash-connectors = { path = "crates/connectors" }
 ash-context-engine = { path = "crates/context-engine" }
 ash-context-fragments = { path = "crates/context-fragments" }
 ash-core = { path = "crates/core" }

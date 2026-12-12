@@ -200,6 +200,11 @@ class RemotePackageTests(unittest.TestCase):
                     return_value=executable("livekit-server"),
                 ) as hosting_build,
                 patch.object(app_server, "resolve_ripgrep", return_value=tool("rg")),
+                patch.object(
+                    app_server,
+                    "resolve_github_mcp",
+                    return_value=tool("github-mcp-server"),
+                ),
                 patch.object(app_server, "resolve_tgrep", return_value=tool("tgrep")),
                 patch.object(
                     app_server,

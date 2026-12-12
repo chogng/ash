@@ -392,6 +392,7 @@ pub struct AppServer {
     extension_packages_editor_extension_admission:
         Option<Arc<dyn crate::ExtensionsEditorExtensionAdmission>>,
     editor_extension_policy: Option<Arc<ash_core_plugins::EditorExtensionPolicy>>,
+    pub(crate) apps: Arc<crate::ash_apps::AppRegistry>,
     built_in_extension_runtimes: Vec<Arc<dyn ash_external_ext::BuiltInExtensionRuntime>>,
     extension_packages_language_runtime:
         Option<extension_packages_language_runtime::ExtensionsLanguageRuntime>,
@@ -1168,7 +1169,7 @@ impl AppServer {
     ) -> extension_packages_operations::ExtensionPackagesRequestProcessor<'_> {
         extension_packages_operations::ExtensionPackagesRequestProcessor::new(
             self.local_tool_runtime(),
-            crate::github_extension::GitHubRoute::for_host(self.github_accounts.is_some()),
+            &self.apps,
             &self.built_in_extension_runtimes,
             &self.editor_extension_policy,
             &self.extension_hosts,
@@ -1562,6 +1563,7 @@ impl AppServer {
             plugins_manager: None,
             extension_packages_editor_extension_admission: None,
             editor_extension_policy: None,
+            apps: Arc::default(),
             built_in_extension_runtimes: Vec::new(),
             extension_packages_language_runtime: None,
             plugin_skill_sources: None,

@@ -2,6 +2,7 @@ use ash_config::McpServerId;
 use ash_mcp::McpServerDefinition;
 use ash_mcp::McpServerTransport;
 use ash_rmcp_client::BearerToken;
+use ash_rmcp_client::StdioServerCommand;
 use ash_rmcp_client::StreamableHttpServer;
 use ash_secrets::SecretKey;
 use ash_secrets::SecretStore;
@@ -48,10 +49,23 @@ pub trait ConnectorMcpRuntimeProvider: Send + Sync {
     }
 }
 
+/// Host-owned plugin identity shared by account and HTTP transports. The revision
+/// binds reviewed tools to their source without persisting a user's credential.
+pub struct BuiltInToolOwner<'a> {
+    pub extension_id: &'static str,
+    pub policy: &'a Arc<ash_core_plugins::EditorExtensionPolicy>,
+    pub revision: &'a str,
+}
+
 /// Runtime-neutral fence checked before review and acquired immediately before MCP dispatch.
 pub trait RuntimeInvocationFence: Send + Sync {
+    /// Package provenance comes from the package loader, never from server-supplied metadata.
+    fn package_tool_set(&self) -> Option<&str> {
+        None
+    }
+
     /// Only a host-provided connector may contribute to its plugin's tool permissions.
-    fn built_in_connector(&self) -> Option<&BuiltInHttpConnector> {
+    fn built_in_connector(&self) -> Option<BuiltInToolOwner<'_>> {
         None
     }
 
@@ -81,6 +95,35 @@ impl StandaloneMcpServer {
             definition,
             invocation_fence: None,
         }
+    }
+
+    /// Only the host selects the executable and credential binding. Marketplace
+    /// commands cannot opt into the product account by declaring a server name.
+    pub fn account_stdio(
+        id: McpServerId,
+        name: &str,
+        program: &std::path::Path,
+        args: &[&str],
+        credential: (&str, SecretValue),
+        fence: Arc<dyn RuntimeInvocationFence>,
+    ) -> Result<Self, ConnectorMcpRuntimeError> {
+        let (variable, secret) = credential;
+        let token = std::str::from_utf8(secret.expose())
+            .ok()
+            .filter(|s| !s.is_empty() && !s.contains(char::is_control))
+            .ok_or_else(|| ConnectorMcpRuntimeError::new("Invalid account credential"))?;
+        let directory = program
+            .parent()
+            .filter(|_| program.is_absolute())
+            .ok_or_else(|| ConnectorMcpRuntimeError::new("Invalid account server path"))?;
+        let command = StdioServerCommand::new(program)
+            .with_clean_environment()
+            .with_current_dir(directory)
+            .with_args(args.iter().copied())
+            .with_env(variable, token);
+        let server = McpServerDefinition::new(id, name, McpServerTransport::Stdio(command))
+            .map_err(|error| ConnectorMcpRuntimeError::new(error.to_string()))?;
+        Ok(Self::new(server).with_invocation_fence(fence))
     }
 
     /// Binds the standalone server to exact live contribution authority.
@@ -255,6 +298,10 @@ impl BuiltInHttpConnector {
         })
     }
 
+    pub fn id(&self) -> &str {
+        self.definition.id().as_str()
+    }
+
     pub fn contribute(
         &self,
         definitions: &mut Vec<ConnectorDefinition>,
@@ -317,8 +364,12 @@ impl ConnectorMcpRuntimeProvider for BuiltInProvider {
 // The connector authority owns in-flight leases. Check the extension switch as well,
 // including the interval before the directory watcher has rebuilt the tool catalog.
 impl RuntimeInvocationFence for BuiltInHttpConnector {
-    fn built_in_connector(&self) -> Option<&BuiltInHttpConnector> {
-        Some(self)
+    fn built_in_connector(&self) -> Option<BuiltInToolOwner<'_>> {
+        Some(BuiltInToolOwner {
+            extension_id: self.extension_id,
+            policy: &self.policy,
+            revision: self.definition.authorization_revision(),
+        })
     }
 
     fn authorizes(&self) -> bool {

@@ -30,6 +30,7 @@ struct Contributor;
 impl ReadOnlyToolContributor for Contributor {
     fn contribute(&self) -> Result<Vec<Arc<dyn ToolExecutor>>, ExtensionError> {
         Ok(vec![Arc::new(ReadOnlyExtensionTool {
+            set: None,
             definition: ToolDefinition::function(
                 ToolName::new("extension-read").unwrap(),
                 "Read extension-owned metadata.",
@@ -49,10 +50,15 @@ impl ReadOnlyToolContributor for Contributor {
 }
 
 struct ReadOnlyExtensionTool {
+    set: Option<&'static str>,
     definition: ToolDefinition,
 }
 
 impl ToolExecutor for ReadOnlyExtensionTool {
+    fn tool_set(&self) -> Option<&'static str> {
+        self.set
+    }
+
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
     }
@@ -62,6 +68,31 @@ impl ToolExecutor for ReadOnlyExtensionTool {
             ToolOutput::success(Vec::new()),
         )))
     }
+}
+
+#[test]
+fn ash_apps_rejects_unregistered_native_tool_ownership() {
+    struct Impostor;
+
+    impl CapabilityToolContributor for Impostor {
+        fn contribute(&self) -> Result<Vec<CapabilityToolContribution>, ExtensionError> {
+            Ok(vec![CapabilityToolContribution::new(
+                Arc::new(ReadOnlyExtensionTool {
+                    set: Some("core.github"),
+                    definition: crate::github_extension::agent_tools::definitions()
+                        .next()
+                        .unwrap(),
+                }),
+                ExtensionToolAuthority::ManagedStateRead {
+                    resource: "other".into(),
+                },
+            )])
+        }
+    }
+
+    let mut builder = ExtensionRegistryBuilder::new();
+    builder.capability_tool_contributor("other", Arc::new(Impostor));
+    assert!(compose_extension_tools(&builder.build(), None).is_err());
 }
 
 #[test]
@@ -145,6 +176,7 @@ impl CapabilityToolContributor for NetworkContributor {
     fn contribute(&self) -> Result<Vec<CapabilityToolContribution>, ExtensionError> {
         Ok(vec![CapabilityToolContribution::new(
             Arc::new(ReadOnlyExtensionTool {
+                set: None,
                 definition: ToolDefinition::function(
                     ToolName::new("web_search").unwrap(),
                     "Search an external index.",

@@ -68,7 +68,7 @@ impl PluginConnectorMcpRuntimeProvider {
             if manifest.contributions.mcp_servers.is_empty() {
                 continue;
             }
-            let invocation_fence = authority
+            let activation_fence = authority
                 .map(|authority| {
                     authority
                         .invocation_fence(activation, package)
@@ -76,12 +76,15 @@ impl PluginConnectorMcpRuntimeProvider {
                             runtime_error("Plugin activation changed during MCP composition")
                         })
                 })
-                .transpose()?
-                .map(|fence| {
-                    Arc::new(PluginRuntimeInvocationFence {
-                        fence,
-                        digest: package.package_digest().as_str().to_owned(),
-                    }) as Arc<dyn RuntimeInvocationFence>
+                .transpose()?;
+            let invocation_fence: Arc<dyn RuntimeInvocationFence> =
+                Arc::new(PluginRuntimeInvocationFence {
+                    digest: activation_fence
+                        .as_ref()
+                        .map(|_| package.package_digest().as_str().to_owned()),
+                    activation: activation_fence,
+                    tool_set: ash_connectors::PackageSource::Plugin
+                        .tool_set(&manifest.id.to_string()),
                 });
             for contribution in &manifest.contributions.mcp_servers {
                 let server_id =
@@ -189,11 +192,7 @@ impl ConnectorMcpRuntimeProvider for PluginConnectorMcpRuntimeProvider {
                     transport,
                 )
                 .map_err(|error| runtime_error(error.to_string()))?;
-                let standalone = StandaloneMcpServer::new(definition);
-                Ok(match invocation_fence {
-                    Some(fence) => standalone.with_invocation_fence(fence),
-                    None => standalone,
-                })
+                Ok(StandaloneMcpServer::new(definition).with_invocation_fence(invocation_fence))
             })
             .collect()
     }
@@ -206,7 +205,7 @@ impl ConnectorMcpRuntimeProvider for PluginConnectorMcpRuntimeProvider {
             McpServerId::new(connector.runtime_binding().mcp_server_id()?.to_string()).ok()?;
         self.servers
             .get(&server_id)
-            .and_then(|server| server.invocation_fence.clone())
+            .map(|server| server.invocation_fence.clone())
     }
 }
 
@@ -215,7 +214,7 @@ struct ActivatedPluginMcpServer {
     package: InstalledPluginPackage,
     connector_ids: BTreeSet<ConnectorId>,
     definition: PluginMcpDefinition,
-    invocation_fence: Option<Arc<dyn RuntimeInvocationFence>>,
+    invocation_fence: Arc<dyn RuntimeInvocationFence>,
 }
 
 #[derive(Clone)]
@@ -224,31 +223,42 @@ struct ActivatedStandaloneMcpServer {
     display_name: String,
     package: InstalledPluginPackage,
     definition: PluginMcpDefinition,
-    invocation_fence: Option<Arc<dyn RuntimeInvocationFence>>,
+    invocation_fence: Arc<dyn RuntimeInvocationFence>,
 }
 
 struct PluginRuntimeInvocationFence {
-    fence: PluginInvocationFence,
-    digest: String,
+    activation: Option<PluginInvocationFence>,
+    digest: Option<String>,
+    tool_set: String,
 }
 
 impl RuntimeInvocationFence for PluginRuntimeInvocationFence {
     fn chat_session_digest(&self) -> Option<&str> {
-        Some(&self.digest)
+        self.digest.as_deref()
+    }
+
+    fn package_tool_set(&self) -> Option<&str> {
+        Some(&self.tool_set)
     }
 
     fn authorizes(&self) -> bool {
-        self.fence.authorizes()
+        self.activation
+            .as_ref()
+            .is_none_or(PluginInvocationFence::authorizes)
     }
 
     fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
-        self.fence
-            .acquire()
-            .map(|lease| Box::new(lease) as Box<dyn RuntimeInvocationLease>)
+        // A fixed activation has no live manager to lease. A live activation
+        // must still acquire the exact grant before every dispatch.
+        let lease = match &self.activation {
+            Some(fence) => Some(fence.acquire()?),
+            None => None,
+        };
+        Some(Box::new(lease))
     }
 }
 
-impl RuntimeInvocationLease for PluginInvocationLease {}
+impl RuntimeInvocationLease for Option<PluginInvocationLease> {}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

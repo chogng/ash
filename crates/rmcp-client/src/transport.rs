@@ -16,12 +16,23 @@ use tokio::process::ChildStdin;
 use tokio::process::ChildStdout;
 
 /// Local child-process command used by the stdio convenience connector.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct StdioServerCommand {
     program: OsString,
     args: Vec<OsString>,
     env: BTreeMap<OsString, OsString>,
     current_dir: Option<PathBuf>,
+    clear_env: bool,
+}
+
+// A trusted account-bound process can receive a credential in its environment.
+impl std::fmt::Debug for StdioServerCommand {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.debug_struct("StdioServerCommand")
+            .field("program", &self.program)
+            .field("current_dir", &self.current_dir)
+            .finish_non_exhaustive()
+    }
 }
 
 impl StdioServerCommand {
@@ -31,6 +42,7 @@ impl StdioServerCommand {
             args: Vec::new(),
             env: BTreeMap::new(),
             current_dir: None,
+            clear_env: false,
         }
     }
 
@@ -48,6 +60,12 @@ impl StdioServerCommand {
         self
     }
 
+    /// Ignore ambient service addresses, credentials and options for product-managed servers.
+    pub fn with_clean_environment(mut self) -> Self {
+        self.clear_env = true;
+        self
+    }
+
     pub fn with_env(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.env.insert(name.into(), value.into());
         self
@@ -60,6 +78,9 @@ impl StdioServerCommand {
 
     fn into_command(self) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(self.program);
+        if self.clear_env {
+            command.env_clear();
+        }
         command.args(self.args).envs(self.env).kill_on_drop(true);
         if let Some(current_dir) = self.current_dir {
             command.current_dir(current_dir);

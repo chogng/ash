@@ -268,10 +268,11 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connect).toHaveCSS('padding', '2px 8px');
 		await expect(connect).toHaveCSS('min-height', '28px');
 		await expect(connect).toHaveCSS('border-radius', '8px');
-		await expect(connector.locator('dt')).toHaveText(['连接器 URL', '工具', '登录']);
+		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '登录']);
 		await expect(connector.getByRole('button', { name: '使用 API 令牌连接' })).toHaveCount(0);
-		await expect(connector).not.toContainText('api.githubcopilot.com');
-		await expect(connector.locator('.extension-connector-address')).toContainText('https://api.github.com');
+		await expect(connector.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com', 'https://api.githubcopilot.com/mcp/']);
+		const copyMcp = connector.getByRole('button', { name: '复制 MCP URL' });
+		await expect(copyMcp).toBeEnabled();
 		const copy = connector.getByRole('button', { name: '复制连接器 URL' });
 		await expect(copy).toBeEnabled();
 		await copy.hover();
@@ -327,6 +328,8 @@ test.describe('Built-in Agent plugins', () => {
 			await expect(connect).toHaveCSS('background-color', restingBackground);
 		}
 		await copy.press('Tab');
+		await expect(copyMcp).toBeFocused();
+		await copyMcp.press('Tab');
 		await expect(toolCount).toBeFocused();
 		await expect(toolCount).toHaveCSS('outline-style', 'solid');
 		await toolCount.click();
@@ -410,7 +413,7 @@ test.describe('Built-in Agent plugins', () => {
 		await toggle.press('Space');
 		await expect(toggle).not.toBeChecked();
 		await expect(connector.locator('.extension-connector-tools')).toHaveText('启用插件后即可使用工具。');
-		await expect(connector.locator('dt')).toHaveText(['连接器 URL', '工具', '登录']);
+		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '登录']);
 		await page.getByRole('button', { name: '返回插件' }).click();
 		await expect(row).toBeFocused();
 		await expect(row).not.toContainText('已禁用');

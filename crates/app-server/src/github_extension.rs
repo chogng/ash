@@ -1,8 +1,10 @@
+mod account_mcp;
 pub(crate) mod agent_tools;
 mod runtime;
 
 use std::path::PathBuf;
 
+pub(crate) use account_mcp::GitHubAccountMcp;
 pub(crate) use runtime::GitHubExtensionRuntime;
 pub(crate) use runtime::ID;
 
@@ -20,33 +22,16 @@ pub(crate) fn product_executable() -> Option<PathBuf> {
     )
 }
 
-pub(crate) const MARKETPLACE_ID: &str = "marketplace.github@ash";
+pub(crate) const APP: ash_connectors::App = ash_connectors::App {
+    id: ID,
+    package: "marketplace.github@ash",
+    tool_set: agent_tools::TOOL_SET,
+    native_tools: || agent_tools::permission_tools().collect(),
+    owns_native: agent_tools::owns_native,
+};
+
+const SERVER_ID: &str = "builtin:ash.github:mcp:github";
 const CONNECTOR_ID: &str = "builtin:ash.github:connector:github";
-
-/// A host with GitHub account support owns sign-in, including while signed out.
-/// Never turn a revoked account or a disabled provider into another login route.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum GitHubRoute {
-    Account,
-    Mcp,
-}
-
-impl GitHubRoute {
-    pub(crate) fn for_host(has_account_provider: bool) -> Self {
-        if has_account_provider {
-            Self::Account
-        } else {
-            Self::Mcp
-        }
-    }
-
-    pub(crate) fn connector_id(self) -> Option<&'static str> {
-        match self {
-            Self::Account => None,
-            Self::Mcp => Some(CONNECTOR_ID),
-        }
-    }
-}
 
 pub(crate) fn mcp_connector(
     policy: std::sync::Arc<ash_core_plugins::EditorExtensionPolicy>,
@@ -66,7 +51,7 @@ pub(crate) fn mcp_connector(
         connectors::ConnectorId::new(id).map_err(|error| error.to_string())?,
         "GitHub",
         url,
-        connectors::ConnectorRuntimeBinding::mcp_server("builtin:ash.github:mcp:github")
+        connectors::ConnectorRuntimeBinding::mcp_server(SERVER_ID)
             .map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;

@@ -15,7 +15,14 @@ import { IGitHubConnectionService } from '../../../../services/accounts/common/g
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
 import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createTestLanguageModelToolsService } from '../../../chat/test/common/tools/testLanguageModelToolsService.js';
+import { getHiddenMcpServerIds } from '../../browser/extensionsActions.js';
 import { GitHubPluginConnector } from '../../browser/agentPluginEditor/gitHubPluginConnector.js';
+
+test('the account-backed GitHub server has no second connection entry', () => {
+	const hidden = getHiddenMcpServerIds([], undefined);
+	assert.ok(hidden.has('builtin:ash.github:mcp:github'));
+	assert.ok(!hidden.has('user:mcp:github'));
+});
 
 test('GitHub plugin connector tracks GitHub.com accounts, login actions and its own tool set', async () => {
 	const { window } = new JSDOM();
@@ -95,7 +102,7 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	const tools = parent.querySelector('.extension-connector-tools')!;
 	const toolDetails = tools.querySelector('details')!;
 	const toolSummary = toolDetails.querySelector('summary')!;
-	const chevron = toolSummary.querySelector<HTMLElement>('.ash-icon-chevron-right')!;
+	const chevron = toolSummary.querySelector<HTMLElement>('.ash-icon-chevron-right-compact')!;
 	assert.equal(toolSummary.textContent, '2 tools');
 	assert.equal(toolSummary.lastElementChild, chevron);
 	assert.equal(chevron.getAttribute('aria-hidden'), 'true');
@@ -159,13 +166,17 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	await setImmediate();
 	assert.equal(signIn.textContent, 'Required');
 	assert.equal(signIn.querySelector('img'), null);
-	parent.querySelector<HTMLButtonElement>('.extension-connector-address button')!.click();
+	assert.equal(parent.querySelectorAll('.extension-connector').length, 1);
+	assert.deepEqual(Array.from(parent.querySelectorAll('dt'), item => item.textContent), ['Connector URL', 'MCP URL', 'Tools', 'Sign-in']);
+	const copies = parent.querySelectorAll<HTMLButtonElement>('.extension-connector-address button');
+	copies[0].click();
 	await setImmediate();
-	assert.deepEqual(actions, ['connect', 'cancel', 'connect', 'github', user.id, connector.url]);
+	copies[1].click();
+	await setImmediate();
+	assert.deepEqual(actions, ['connect', 'cancel', 'connect', 'github', user.id, connector.url, mcp.url]);
 	assert.equal(action.textContent, 'Connect');
 	assert.equal(parent.querySelector('dl')?.hidden, false);
-	assert.equal(parent.querySelectorAll('dt').length, 3);
-	assert.equal(parent.textContent.includes(mcp.url), false);
+	assert.deepEqual(Array.from(parent.querySelectorAll('.extension-connector-address > span'), item => item.textContent), [connector.url, mcp.url]);
 	assert.equal(catalogReads, 0);
 	card.dispose();
 	const lastRead = reads;

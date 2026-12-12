@@ -1,30 +1,31 @@
-//! Plugin ownership and decisions for tools discovered on a bundled connector.
+//! Application ownership and decisions for discovered MCP tools.
 //! A single immutable catalog is shared by discovery, the permission editor and dispatch.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ash_action_policy::{
-    ActionReviewRequest, ApprovalRequest, BlockReason, ExecutionDecision, GrantId,
-};
+use ash_action_policy::ActionReviewRequest;
+use ash_action_policy::BlockReason;
+use ash_action_policy::ExecutionDecision;
 use ash_config::McpServerId;
+use ash_connectors::ConnectedTool;
+use ash_connectors::ToolPermissionBinding;
 use ash_core::ToolAuthorization;
-use ash_core_plugins::{BuiltInToolPermission, EditorExtensionPolicy};
-use ash_protocol::{ActionDigest, ToolDefinition};
+use ash_core_plugins::BuiltInToolPermission;
+use ash_protocol::ActionDigest;
+use ash_protocol::ToolDefinition;
 use core_api::CoreError;
 
-use crate::composition::{ConnectorInvocationFence, McpInvocationAuthority};
+use crate::composition::McpInvocationAuthority;
 use crate::runtime::McpRuntimeOwner;
 
 pub struct PluginTool {
-    pub plugin_id: &'static str,
+    pub binding: ToolPermissionBinding,
     pub definition: ToolDefinition,
     pub title: String,
     pub read_only: bool,
-    pub digest: String,
     pub(crate) server: McpServerId,
-    policy: Arc<EditorExtensionPolicy>,
-    connector: Arc<ConnectorInvocationFence>,
+    authority: McpInvocationAuthority,
 }
 
 impl PluginTool {
@@ -39,7 +40,6 @@ impl PluginTool {
                 let binding = owner.resolve(&definition.name)?;
                 let server = binding.remote().server();
                 let authority = authorities.get(server)?;
-                let connector = authority.connector_fence.as_ref()?;
                 let plugin = authority.runtime_fence.as_ref()?.built_in_connector()?;
                 let title = binding.title().unwrap_or(binding.remote().remote_name());
                 let read_only = binding.read_only_hint();
@@ -47,7 +47,12 @@ impl PluginTool {
                 // schema, description or presentation requires a new decision.
                 let digest = ActionDigest::from_canonical_bytes(
                     serde_json::to_vec(&(
-                        connector.definition_digest.as_str(),
+                        authority
+                            .connector_fence
+                            .as_ref()
+                            .map_or(plugin.revision, |connector| {
+                                connector.definition_digest.as_str()
+                            }),
                         binding.remote().remote_name(),
                         binding.definition_digest().as_str(),
                         title,
@@ -59,14 +64,16 @@ impl PluginTool {
                 Some((
                     definition.name.to_string(),
                     Self {
-                        plugin_id: plugin.extension_id,
+                        binding: ToolPermissionBinding::new(
+                            plugin.extension_id,
+                            digest,
+                            Arc::clone(plugin.policy),
+                        ),
                         definition: definition.clone(),
                         title: title.to_owned(),
                         read_only,
-                        digest,
                         server: server.clone(),
-                        policy: plugin.policy.clone(),
-                        connector: connector.clone(),
+                        authority: authority.clone(),
                     },
                 ))
             })
@@ -74,62 +81,72 @@ impl PluginTool {
     }
 
     pub fn is_current(&self) -> bool {
-        self.policy.is_extension_enabled(self.plugin_id)
-            && self.connector.authority.authorizes(
-                &self.connector.connector_id,
-                self.connector.connection_generation,
-                &self.connector.definition_digest,
-            )
+        self.binding.enabled()
+            && self
+                .authority
+                .runtime_fence
+                .as_ref()
+                .is_some_and(|fence| fence.authorizes())
+            && self
+                .authority
+                .connector_fence
+                .as_ref()
+                .is_none_or(|connector| {
+                    connector.authority.authorizes(
+                        &connector.connector_id,
+                        connector.connection_generation,
+                        &connector.definition_digest,
+                    )
+                })
     }
 
     pub(crate) fn permission(&self) -> BuiltInToolPermission {
         if !self.is_current() {
             return BuiltInToolPermission::Deny;
         }
-        self.policy
-            .tool_permission(self.plugin_id, self.definition.name.as_str(), &self.digest)
+        self.binding.current(self.definition.name.as_str())
     }
 
-    fn grant_id(&self) -> GrantId {
-        GrantId::new(format!("plugin-tool:{}:{}", self.plugin_id, self.digest))
+    pub fn connected_tool(&self) -> Option<ConnectedTool<'_>> {
+        self.is_current().then_some(ConnectedTool {
+            app_id: self.binding.app_id,
+            definition: &self.definition,
+            title: &self.title,
+            read_only: self.read_only,
+            digest: &self.binding.digest,
+        })
     }
 
     pub(crate) fn decide(&self, request: &ActionReviewRequest) -> ExecutionDecision {
-        match self.permission() {
-            BuiltInToolPermission::Deny => {
-                ExecutionDecision::Block(BlockReason::DeterministicRule {
-                    source: None,
-                    reason: "tool disabled in plugin permissions".into(),
-                })
-            }
-            BuiltInToolPermission::Allow => ExecutionDecision::RunUnsandboxed {
-                grant_id: self.grant_id(),
-            },
-            BuiltInToolPermission::Ask => ExecutionDecision::AskUser(
-                ApprovalRequest::new(
-                    request.action().digest().clone(),
-                    request.action().required_capabilities().clone(),
-                    "plugin tool requires confirmation for each invocation",
-                )
-                .require_explicit_confirmation(),
-            ),
+        if !self.is_current() {
+            return ExecutionDecision::Block(BlockReason::DeterministicRule {
+                source: None,
+                reason: "plugin connection is no longer authorized".into(),
+            });
         }
+        self.binding.decide(self.definition.name.as_str(), request)
     }
 
     pub(crate) fn validate(&self, authorization: &ToolAuthorization) -> Result<(), CoreError> {
-        let permission = self.permission();
-        match authorization {
-            ToolAuthorization::ApprovedOnce(_) if permission != BuiltInToolPermission::Deny => {
-                Ok(())
-            }
-            ToolAuthorization::UnsandboxedGrant { grant_id }
-                if permission == BuiltInToolPermission::Allow && grant_id == &self.grant_id() =>
-            {
-                Ok(())
-            }
-            _ => Err(CoreError::Policy(
+        let name = self.definition.name.as_str();
+        let allowed = self.is_current()
+            && match authorization {
+                ToolAuthorization::ApprovedOnce(_) => {
+                    self.binding.current(name) != BuiltInToolPermission::Deny
+                }
+                ToolAuthorization::UnsandboxedGrant { grant_id } => {
+                    self.binding.allows_saved_grant(name, grant_id)
+                }
+                ToolAuthorization::Sandboxed(_)
+                | ToolAuthorization::AutoReviewed(_)
+                | ToolAuthorization::ExecPolicyGranted(_)
+                | ToolAuthorization::PermissionBypassed(_) => false,
+            };
+        if !allowed {
+            return Err(CoreError::Policy(
                 "plugin tool requires a current grant".into(),
-            )),
+            ));
         }
+        Ok(())
     }
 }

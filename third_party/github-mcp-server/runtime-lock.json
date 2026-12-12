@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "runtime": "github-mcp-server",
+  "version": "2.3.0",
+  "source": {
+    "repository": "https://github.com/github/github-mcp-server",
+    "release": "v2.3.0"
+  },
+  "packageTargets": {
+    "aarch64-apple-darwin": "Darwin_arm64",
+    "x86_64-apple-darwin": "Darwin_x86_64",
+    "aarch64-pc-windows-msvc": "Windows_arm64",
+    "x86_64-pc-windows-msvc": "Windows_x86_64",
+    "aarch64-unknown-linux-gnu": "Linux_arm64",
+    "aarch64-unknown-linux-musl": "Linux_arm64",
+    "x86_64-unknown-linux-gnu": "Linux_x86_64",
+    "x86_64-unknown-linux-musl": "Linux_x86_64"
+  },
+  "artifacts": {
+    "Darwin_arm64": {
+      "archive": "github-mcp-server_Darwin_arm64.tar.gz",
+      "size": 9229218,
+      "sha256": "dbe8322b27ab50af8e378e0ceebabb98512ac481e498bd5d239d95a8c2a8a93e",
+      "format": "tar.gz",
+      "executable": "github-mcp-server"
+    },
+    "Darwin_x86_64": {
+      "archive": "github-mcp-server_Darwin_x86_64.tar.gz",
+      "size": 9844834,
+      "sha256": "38acb7d9794fde8e0bfe808ac2e6e3c99cd5d8191b7704758da7f9e6a476edf4",
+      "format": "tar.gz",
+      "executable": "github-mcp-server"
+    },
+    "Windows_arm64": {
+      "archive": "github-mcp-server_Windows_arm64.zip",
+      "size": 8874240,
+      "sha256": "0476af53024a9d9256737592b1e4b70cfb7bd815fd9d43cec4213b6b74856abf",
+      "format": "zip",
+      "executable": "github-mcp-server.exe"
+    },
+    "Windows_x86_64": {
+      "archive": "github-mcp-server_Windows_x86_64.zip",
+      "size": 9844592,
+      "sha256": "15b658171f82622975f9d72037c7ad1ce8a5124cd1d516925c19c908a5b646d8",
+      "format": "zip",
+      "executable": "github-mcp-server.exe"
+    },
+    "Linux_arm64": {
+      "archive": "github-mcp-server_Linux_arm64.tar.gz",
+      "size": 8764561,
+      "sha256": "6f79d97406ab6ac5a19f418f25ad5eca2a739f8d651d3b59595cbb90c0b8b648",
+      "format": "tar.gz",
+      "executable": "github-mcp-server"
+    },
+    "Linux_x86_64": {
+      "archive": "github-mcp-server_Linux_x86_64.tar.gz",
+      "size": 9608158,
+      "sha256": "c420926e6a59bf29b18eb80c36f0f48fafb733c3c008bb1d487c294f4d3c6fd7",
+      "format": "tar.gz",
+      "executable": "github-mcp-server"
+    }
+  }
+}

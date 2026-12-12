@@ -41,6 +41,7 @@ pub use composition::compose_mcp_tools_with_connectors_and_runtime_intents_and_u
 pub use composition::compose_mcp_tools_with_connectors_and_updates;
 pub use composition::compose_mcp_tools_with_updates;
 pub use connector::BuiltInHttpConnector;
+pub use connector::BuiltInToolOwner;
 pub use connector::ConnectorMcpRuntimeError;
 pub use connector::ConnectorMcpRuntimeProvider;
 pub use connector::RuntimeInvocationFence;
