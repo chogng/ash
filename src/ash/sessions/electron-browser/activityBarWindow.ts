@@ -49,11 +49,12 @@ export class ActivityBarWindow extends Disposable implements IExternalActivityBa
 				}
 				chrome.classList.add('ash-sessions-external-activity-bar');
 				root.dataset.interfaceFont = source.dataset.interfaceFont;
+				root.toggleAttribute('data-font-smoothing', source.hasAttribute('data-font-smoothing'));
 				document.documentElement.lang = source.ownerDocument.documentElement.lang;
 			};
 			sync();
 			this._register(observeMutations(sourceChrome, sync, { attributes: true, attributeFilter: attributes }));
-			this._register(observeMutations(source, sync, { attributes: true, attributeFilter: ['data-interface-font'] }));
+			this._register(observeMutations(source, sync, { attributes: true, attributeFilter: ['data-interface-font', 'data-font-smoothing'] }));
 			const styles = this._register(cloneDocumentStyles(source.ownerDocument, document));
 			const resize = this._register(new MutableDisposable());
 			let currentHost: HTMLElement | undefined;

@@ -54,7 +54,7 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable, DisposableMap } from '../../../../base/common/lifecycle.js';
-import { environment, isNative, isWindows } from '../../../../base/common/platform.js';
+import { environment, isMacintosh, isNative, isWindows } from '../../../../base/common/platform.js';
 import { computerUseAccess } from '../../../../workbench/services/chat/common/computerUse.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
@@ -823,6 +823,7 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [
 				defaults.get(SessionsConfiguration.interfaceFontFamily),
+				...isMacintosh ? [defaults.get(SessionsConfiguration.macOSFontSmoothing)] : [],
 				{
 					...defaults.get(ChatConfiguration.FontFamily),
 					title: localize('sessions.settings.messageFontFamily', 'Message body font'),

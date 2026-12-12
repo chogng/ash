@@ -44,7 +44,8 @@
 	--ash-font-family: var(--ash-system-font-family);
 }
 
-.ash-workbench[data-os="mac"]:not(.ash-high-contrast) .ash-sessions-window {
+.ash-workbench[data-os="mac"]:not(.ash-high-contrast)
+	.ash-sessions-window[data-font-smoothing] {
 	-webkit-font-smoothing: antialiased;
 
 	/* Keep editor text and the terminal's own font rendering setting independent. */

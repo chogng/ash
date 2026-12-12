@@ -134,6 +134,22 @@ export const SessionsConfiguration = Object.freeze({
 			},
 		},
 	}),
+	macOSFontSmoothing: configurationRegistry.registerConfiguration<boolean>({
+		key: 'sessions.macOSFontSmoothing',
+		defaultValue: true,
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'boolean' },
+		parse(value: unknown): boolean {
+			if (typeof value !== 'boolean') throw new TypeError(localize('sessions.macOSFontSmoothing.invalid', 'Choose whether to use font smoothing on macOS.'));
+			return value;
+		},
+		setting: {
+			included: false,
+			valueType: 'boolean',
+			get title() { return localize('sessions.macOSFontSmoothing.title', 'macOS font smoothing'); },
+			get description() { return localize('sessions.macOSFontSmoothing.description', 'Use grayscale antialiasing for interface text. Turning this off or using a high contrast theme restores the system default.'); },
+		},
+	}),
 	backgroundColor: configurationRegistry.registerConfiguration<SessionsBackgroundColor>({
 		key: 'sessions.backgroundColor',
 		defaultValue: 'warm',

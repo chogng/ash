@@ -1004,10 +1004,11 @@ export abstract class Workbench extends Disposable {
 		}, true));
 		const applyInterfaceFont = () => {
 			domNode.dataset.interfaceFont = this.configurationService.getValue<string>(SessionsConfiguration.interfaceFontFamily);
+			domNode.toggleAttribute('data-font-smoothing', this.configurationService.getValue<boolean>(SessionsConfiguration.macOSFontSmoothing));
 		};
 		applyInterfaceFont();
 		this._register(this.configurationService.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(SessionsConfiguration.interfaceFontFamily)) applyInterfaceFont();
+			if (event.affectsConfiguration(SessionsConfiguration.interfaceFontFamily) || event.affectsConfiguration(SessionsConfiguration.macOSFontSmoothing)) applyInterfaceFont();
 		}));
 		this._register(bindSashFeedbackPresentation(domNode, 'handle'));
 		domNode.setAttribute('aria-busy', 'true');

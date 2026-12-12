@@ -2964,12 +2964,26 @@ suite('sessions browser component', () => {
 		for (const name of chinese ? ['布局', '字体', '聊天', '编辑器'] : ['Layout', 'Font', 'Chat', 'Editor']) {
 			await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 		}
-		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:chat.input.fontSize');
+		const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
+		const smoothing = settings.locator('[data-settings-item-id="sessions.macOSFontSmoothing"]');
+		if (mac) {
+			const toggle = smoothing.getByRole('switch', { name: chinese ? 'macOS 字体平滑' : 'macOS font smoothing', exact: true });
+			await expect(toggle).toBeChecked();
+			await expect(sessionsWindow).toHaveCSS('-webkit-font-smoothing', 'antialiased');
+			await smoothing.locator('.ash-switch-track').click();
+			await expect(sessionsWindow).toHaveCSS('-webkit-font-smoothing', 'auto');
+			await search.fill('@modified @id:sessions.macOSFontSmoothing');
+			await expect(toggle).not.toBeChecked();
+			await toggle.press('Space');
+			await expect(sessionsWindow).toHaveCSS('-webkit-font-smoothing', 'antialiased');
+		} else {
+			await expect(smoothing).toHaveCount(0);
+		}
+		await search.fill('@id:chat.input.fontSize');
 		const fontSize = settings.locator('[data-settings-item-id="chat.input.fontSize"]').getByRole('spinbutton');
 		await expect(fontSize).toHaveValue('14');
 		await fontSize.fill('18');
 		await fontSize.press('Tab');
-		const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
 		await search.fill('');
 		await search.press('Escape');
 		await expect(settings).toBeHidden();
