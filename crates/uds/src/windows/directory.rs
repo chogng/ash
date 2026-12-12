@@ -1,132 +1,55 @@
-// Adapted from OpenAI Codex (dafb6781ee), Apache-2.0. See ../../NOTICE and ../../LICENSE-APACHE.
-//! Read-only validation of Windows daemon rendezvous directories. Pin the
-//! validated directory while connecting; never repair an untrusted listener's ACL.
+//! Open the final component without following a reparse point. A directory
+//! that fails validation must remain untouched, even when it belongs to us.
 
+use super::security;
+use ash_utils_process::windows_security::wide;
+use std::fs::File;
+use std::fs::OpenOptions;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::FromRawHandle;
-use std::os::windows::io::OwnedHandle;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::path::PathBuf;
-use std::ptr;
-use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-use windows_sys::Win32::Foundation::LocalFree;
-use windows_sys::Win32::Security::ACCESS_ALLOWED_ACE;
-use windows_sys::Win32::Security::ACE_HEADER;
-use windows_sys::Win32::Security::Authorization::GetSecurityInfo;
-use windows_sys::Win32::Security::Authorization::SE_FILE_OBJECT;
-use windows_sys::Win32::Security::CONTAINER_INHERIT_ACE;
-use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
-use windows_sys::Win32::Security::EqualSid;
-use windows_sys::Win32::Security::GetAce;
-use windows_sys::Win32::Security::GetSecurityDescriptorControl;
-use windows_sys::Win32::Security::OBJECT_INHERIT_ACE;
-use windows_sys::Win32::Security::OWNER_SECURITY_INFORMATION;
-use windows_sys::Win32::Security::SE_DACL_PROTECTED;
-use windows_sys::Win32::Security::TOKEN_USER;
-use windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION;
-use windows_sys::Win32::Storage::FileSystem::CreateFileW;
-use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
-use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
-use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 use windows_sys::Win32::Storage::FileSystem::FILE_LIST_DIRECTORY;
-use windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_WRITE;
-use windows_sys::Win32::Storage::FileSystem::GetFileInformationByHandle;
-use windows_sys::Win32::Storage::FileSystem::OPEN_EXISTING;
 use windows_sys::Win32::Storage::FileSystem::READ_CONTROL;
-use windows_sys::Win32::System::SystemServices::ACCESS_ALLOWED_ACE_TYPE;
 
-pub(crate) fn open_private_directory(directory: &Path) -> io::Result<(PathBuf, std::fs::File)> {
-    let parent = directory.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let directory_name = directory.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-    let directory = std::fs::canonicalize(parent)?.join(directory_name);
-    let path_wide: Vec<u16> = directory.as_os_str().encode_wide().chain(Some(0)).collect();
-    if path_wide[..path_wide.len() - 1].contains(&0) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "socket directory path contains NUL",
-        ));
-    }
-    // Metadata-only access does not enforce sharing restrictions on Windows.
-    // Directory listing access makes omission of FILE_SHARE_DELETE pin the path.
-    let handle = unsafe {
-        CreateFileW(
-            path_wide.as_ptr(),
-            READ_CONTROL | FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            ptr::null(),
-            OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-            /*htemplatefile*/ 0,
-        )
+fn endpoint(path: &Path) -> io::Result<PathBuf> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "missing IPC directory name");
+    let leaf = path.file_name().ok_or_else(invalid)?;
+    let parent = path.parent().ok_or_else(invalid)?;
+    let base = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
     };
-    if handle == INVALID_HANDLE_VALUE {
-        return Err(io::Error::last_os_error());
+    Ok(base.canonicalize()?.join(leaf))
+}
+
+pub(crate) fn create_private_directory(path: &Path) -> io::Result<()> {
+    let path = wide(endpoint(path)?);
+    if path[..path.len() - 1].contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
     }
-    let guard = unsafe { OwnedHandle::from_raw_handle(handle as _) };
-    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-    if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
-        || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "untrusted socket directory",
-        ));
-    }
-    let user = super::security::current_user()?;
-    let user_sid = unsafe { (*(user.as_ptr().cast::<TOKEN_USER>())).User.Sid };
-    let mut owner = ptr::null_mut();
-    let mut dacl = ptr::null_mut();
-    let mut descriptor = ptr::null_mut();
-    let status = unsafe {
-        GetSecurityInfo(
-            handle,
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-            &mut owner,
-            ptr::null_mut(),
-            &mut dacl,
-            ptr::null_mut(),
-            &mut descriptor,
-        )
-    };
-    if status != 0 {
-        return Err(io::Error::from_raw_os_error(status as i32));
-    }
-    // Accept exactly the protected, inheritable user-only ACL set at daemon bind.
-    let trusted = unsafe {
-        let mut control = 0;
-        let mut revision = 0;
-        let mut ace = ptr::null_mut();
-        !owner.is_null()
-            && EqualSid(owner, user_sid) != 0
-            && GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) != 0
-            && control & SE_DACL_PROTECTED != 0
-            && !dacl.is_null()
-            && (*dacl).AceCount == 1
-            && GetAce(dacl, /*dwaceindex*/ 0, &mut ace) != 0
-            && (*ace.cast::<ACE_HEADER>()).AceType == ACCESS_ALLOWED_ACE_TYPE as u8
-            && (*ace.cast::<ACE_HEADER>()).AceFlags
-                == (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) as u8
-            && (*ace.cast::<ACCESS_ALLOWED_ACE>()).Mask == FILE_ALL_ACCESS
-            && EqualSid(
-                ptr::addr_of_mut!((*ace.cast::<ACCESS_ALLOWED_ACE>()).SidStart).cast(),
-                user_sid,
-            ) != 0
-    };
-    unsafe { LocalFree(descriptor as _) };
-    if !trusted {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "socket directory is not private to the current user",
-        ));
-    }
-    Ok((directory, guard.into()))
+    security::with_private_acl(security::Resource::Directory, |attributes| {
+        if unsafe { CreateDirectoryW(path.as_ptr(), attributes) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn open_private_directory(path: &Path) -> io::Result<(PathBuf, File)> {
+    let path = endpoint(path)?;
+    // A metadata-only handle would not enforce the no-delete sharing mode.
+    let guard = OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY | READ_CONTROL)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&path)?;
+    security::validate_directory(&guard)?;
+    Ok((path, guard))
 }

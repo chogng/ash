@@ -1,18 +1,22 @@
-use core::fmt;
-use std::io;
-use std::sync::Arc;
-use std::sync::Mutex as StdMutex;
-use std::sync::atomic::AtomicBool;
-
-use anyhow::anyhow;
+use crate::TerminalSize;
+#[cfg(unix)]
+use ash_utils_process::process_group;
+use portable_pty::Child;
 use portable_pty::MasterPty;
-use portable_pty::PtySize;
-use portable_pty::SlavePty;
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use sysinfo::Pid;
+use sysinfo::ProcessRefreshKind;
+use sysinfo::ProcessesToUpdate;
+use sysinfo::System;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
+use tokio::task::AbortHandle;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProcessSignal {
     Interrupt,
     Terminate,
@@ -20,281 +24,231 @@ pub enum ProcessSignal {
     Hangup,
 }
 
-impl ProcessSignal {
+/// A PTY delivers merged output on stdout_rx. The status channel may complete
+/// before the last bytes become visible to the reader.
+#[derive(Debug)]
+pub struct SpawnedProcess {
+    pub session: ProcessHandle,
+    pub stdout_rx: mpsc::Receiver<Vec<u8>>,
+    pub stderr_rx: mpsc::Receiver<Vec<u8>>,
+    pub exit_rx: oneshot::Receiver<i32>,
+}
+
+enum State {
     #[cfg(unix)]
-    pub(crate) fn unix_number(self) -> libc::c_int {
-        match self {
-            Self::Interrupt => libc::SIGINT,
-            Self::Terminate => libc::SIGTERM,
-            Self::Kill => libc::SIGKILL,
-            Self::Hangup => libc::SIGHUP,
+    Running(u32),
+    #[cfg(windows)]
+    Running(Box<dyn portable_pty::ChildKiller + Send + Sync>),
+    Terminating,
+    Exited(i32),
+}
+
+impl State {
+    fn stop(&mut self) {
+        if let Self::Running(target) = self {
+            #[cfg(unix)]
+            let _ = process_group::kill_process_session(*target);
+            #[cfg(windows)]
+            let _ = target.kill();
+            *self = Self::Terminating;
         }
     }
 }
 
-pub(crate) fn unsupported_signal(signal: ProcessSignal) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        format!("process signal {signal:?} is not supported by this process backend"),
-    )
-}
-
-pub(crate) trait ChildTerminator: Send + Sync {
-    fn signal(&mut self, signal: ProcessSignal) -> io::Result<()>;
-
-    fn kill(&mut self) -> io::Result<()>;
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TerminalSize {
-    pub rows: u16,
-    pub cols: u16,
-}
-
-impl Default for TerminalSize {
-    fn default() -> Self {
-        Self { rows: 24, cols: 80 }
-    }
-}
-
-impl From<TerminalSize> for PtySize {
-    fn from(value: TerminalSize) -> Self {
-        Self {
-            rows: value.rows,
-            cols: value.cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        }
-    }
-}
-
-pub struct PtyHandles {
-    pub _slave: Option<Box<dyn SlavePty + Send>>,
-    pub(crate) _master: Box<dyn MasterPty + Send>,
-}
-
-impl fmt::Debug for PtyHandles {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PtyHandles").finish()
-    }
-}
-
-/// Handle for driving an interactive process (PTY or pipe).
 pub struct ProcessHandle {
-    process_id: Option<u32>,
-    writer_tx: StdMutex<Option<mpsc::Sender<Vec<u8>>>>,
-    killer: StdMutex<Option<Box<dyn ChildTerminator>>>,
-    reader_handle: StdMutex<Option<JoinHandle<()>>>,
-    writer_handle: StdMutex<Option<JoinHandle<()>>>,
-    wait_handle: StdMutex<Option<JoinHandle<()>>>,
-    exit_status: Arc<AtomicBool>,
-    exit_code: Arc<StdMutex<Option<i32>>>,
-    // PtyHandles must be preserved because the process will receive Control+C if the
-    // slave is closed
-    _pty_handles: StdMutex<Option<PtyHandles>>,
+    pid: Option<u32>,
+    state: Arc<Mutex<State>>,
+    console: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    input: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+    streams: [AbortHandle; 2],
 }
 
 impl fmt::Debug for ProcessHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ProcessHandle").finish()
+        f.debug_struct("ProcessHandle")
+            .field("pid", &self.pid)
+            .finish_non_exhaustive()
     }
 }
 
 impl ProcessHandle {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        process_id: Option<u32>,
-        writer_tx: mpsc::Sender<Vec<u8>>,
-        killer: Box<dyn ChildTerminator>,
-        reader_handle: JoinHandle<()>,
-        writer_handle: JoinHandle<()>,
-        wait_handle: JoinHandle<()>,
-        exit_status: Arc<AtomicBool>,
-        exit_code: Arc<StdMutex<Option<i32>>>,
-        pty_handles: Option<PtyHandles>,
-    ) -> Self {
-        Self {
-            process_id,
-            writer_tx: StdMutex::new(Some(writer_tx)),
-            killer: StdMutex::new(Some(killer)),
-            reader_handle: StdMutex::new(Some(reader_handle)),
-            writer_handle: StdMutex::new(Some(writer_handle)),
-            wait_handle: StdMutex::new(Some(wait_handle)),
-            exit_status,
-            exit_code,
-            _pty_handles: StdMutex::new(pty_handles),
-        }
+    pub(super) fn supervise(
+        mut child: Box<dyn Child + Send + Sync>,
+        console: Box<dyn MasterPty + Send>,
+        input: mpsc::Sender<Vec<u8>>,
+        streams: [AbortHandle; 2],
+    ) -> (Self, oneshot::Receiver<i32>) {
+        let pid = child.process_id();
+        #[cfg(unix)]
+        let running = State::Running(pid.expect("Unix PTY child has a session leader"));
+        #[cfg(windows)]
+        let running = State::Running(child.clone_killer());
+
+        let state = Arc::new(Mutex::new(running));
+        let terminal = Self {
+            pid,
+            state: state.clone(),
+            console: Mutex::new(Some(console)),
+            input: Mutex::new(Some(input)),
+            streams,
+        };
+
+        // Only the waiter owns the child. Cancelling stream tasks, including
+        // while the waiter is still queued, must never cancel reaping.
+        let (notify, exit) = oneshot::channel();
+        tokio::task::spawn_blocking(move || {
+            #[cfg(unix)]
+            if process_group::wait_for_child_exit(pid.unwrap()).is_ok() {
+                // The leader is still waitable. No other process can take its
+                // session ID until this sweep finishes and wait() reaps it.
+                state.lock().unwrap().stop();
+            }
+            let status = child.wait().map_or(-1, |status| status.exit_code() as i32);
+            *state.lock().unwrap() = State::Exited(status);
+            let _ = notify.send(status);
+        });
+        (terminal, exit)
     }
 
-    /// OS identity captured at spawn, before the child is moved into its reaper.
     pub fn process_id(&self) -> Option<u32> {
-        self.process_id
+        self.pid
     }
 
-    /// Queries the OS process tree at the point of a destructive user action.
-    /// Unknown identity is distinct from an idle shell; callers can protect it conservatively.
-    pub fn has_child_processes(&self) -> Option<bool> {
-        if self.has_exited() {
-            return Some(false);
+    pub fn exit_code(&self) -> Option<i32> {
+        match *self.state.lock().unwrap() {
+            State::Running(_) | State::Terminating => None,
+            State::Exited(code) => Some(code),
         }
-        let pid = sysinfo::Pid::from_u32(self.process_id?);
-        let mut system = sysinfo::System::new();
+    }
+
+    pub fn has_exited(&self) -> bool {
+        self.exit_code().is_some()
+    }
+
+    /// Consult the live process table only when the terminal service asks
+    /// for close protection. Do not track an independent child registry.
+    pub fn has_child_processes(&self) -> Option<bool> {
+        let pid = Pid::from_u32(self.pid?);
+        if self.has_exited() {
+            return None;
+        }
+        let mut system = System::new();
         system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::All,
+            ProcessesToUpdate::All,
             true,
-            sysinfo::ProcessRefreshKind::nothing(),
+            ProcessRefreshKind::nothing().without_tasks(),
         );
         system.process(pid)?;
-        Some(
-            system
-                .processes()
-                .values()
-                .any(|child| child.parent() == Some(pid)),
-        )
+        let has_children = system
+            .processes()
+            .values()
+            .any(|entry| entry.parent() == Some(pid));
+        (!self.has_exited()).then_some(has_children)
     }
 
-    /// Queries the root child's current directory, without substituting its launch directory.
-    /// A platform without a process-directory API, or an exited child, returns `None`.
-    pub fn current_working_directory(&self) -> io::Result<Option<std::path::PathBuf>> {
-        if self.has_exited() {
-            return Ok(None);
+    pub fn current_working_directory(&self) -> io::Result<Option<PathBuf>> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(id) = self.pid
+            && !self.has_exited()
+        {
+            let pid = Pid::from_u32(id);
+            let mut system = System::new();
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                true,
+                ProcessRefreshKind::nothing()
+                    .without_tasks()
+                    .with_cwd(sysinfo::UpdateKind::Always),
+            );
+            if !self.has_exited() {
+                return Ok(system
+                    .process(pid)
+                    .and_then(|process| process.cwd())
+                    .map(PathBuf::from));
+            }
         }
-        let Some(process_id) = self.process_id else {
-            return Ok(None);
-        };
-        process_working_directory(process_id)
+        Ok(None)
     }
 
-    /// Returns a channel sender for writing raw bytes to the child stdin.
     pub fn writer_sender(&self) -> mpsc::Sender<Vec<u8>> {
-        if let Ok(writer_tx) = self.writer_tx.lock()
-            && let Some(writer_tx) = writer_tx.as_ref()
-        {
-            return writer_tx.clone();
-        }
-
-        let (writer_tx, writer_rx) = mpsc::channel(1);
-        drop(writer_rx);
-        writer_tx
+        self.input
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| mpsc::channel(1).0)
     }
 
-    /// True if the child process has exited.
-    pub fn has_exited(&self) -> bool {
-        self.exit_status.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// Returns the exit code if known.
-    pub fn exit_code(&self) -> Option<i32> {
-        self.exit_code.lock().ok().and_then(|guard| *guard)
-    }
-
-    /// Releases parent-held PTY handles after the child has authoritatively exited.
-    ///
-    /// Windows with `ReleasePseudoConsole` closes output after its last client exits,
-    /// so the console handle remains owned by this session until disposal. On older
-    /// Windows, releasing the console after root exit lets readers drain and observe EOF.
-    pub fn release_pty_handles_after_exit(&self) {
-        if !self.has_exited() {
-            return;
-        }
-        // Newer Windows closes output when the last console client exits.
-        // Closing HPCON on root exit would terminate surviving descendants.
-        #[cfg(windows)]
-        if crate::win::supports_client_lifetime() {
-            return;
-        }
-        if let Ok(mut handles) = self._pty_handles.lock() {
-            handles.take();
-        }
-    }
-
-    /// Resize the PTY in character cells.
-    pub fn resize(&self, size: TerminalSize) -> anyhow::Result<()> {
-        {
-            let handles = self
-                ._pty_handles
-                .lock()
-                .map_err(|_| anyhow!("failed to lock PTY handles"))?;
-            if let Some(handles) = handles.as_ref() {
-                return handles._master.resize(size.into());
-            }
-        }
-
-        Err(anyhow!("process is not attached to a PTY"))
-    }
-
-    /// Close the child's stdin channel.
+    /// Closing the last writer drains already accepted input before EOF.
     pub fn close_stdin(&self) {
-        if let Ok(mut writer_tx) = self.writer_tx.lock() {
-            writer_tx.take();
-        }
+        self.input.lock().unwrap().take();
     }
 
-    /// Attempts to kill the child while leaving the reader/writer tasks alive
-    /// so callers can still drain output until EOF.
-    pub fn request_terminate(&self) {
-        if let Ok(mut killer_opt) = self.killer.lock()
-            && let Some(mut killer) = killer_opt.take()
-        {
-            let _ = killer.kill();
-        }
+    pub fn resize(&self, size: TerminalSize) -> anyhow::Result<()> {
+        let console = self.console.lock().unwrap();
+        let master = console
+            .as_ref()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        master.resize(size.into())
     }
 
+    #[cfg(unix)]
     pub fn signal(&self, signal: ProcessSignal) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            let handles = self
-                ._pty_handles
-                .lock()
-                .map_err(|_| io::Error::other("PTY handle lock poisoned"))?;
-            if let Some(handles) = handles.as_ref() {
-                let fd = handles
-                    ._master
-                    .as_raw_fd()
-                    .ok_or_else(|| unsupported_signal(signal))?;
-                // Interactive shells move each foreground job to a separate group. The
-                // PTY, rather than the shell's cached group, identifies the current target.
-                let group = unsafe { libc::tcgetpgrp(fd) };
-                if group <= 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                let number = signal.unix_number();
-                if unsafe { libc::kill(-group, number) } == -1 {
-                    return Err(io::Error::last_os_error());
-                }
-                return Ok(());
-            }
+        let number = match signal {
+            ProcessSignal::Interrupt => libc::SIGINT,
+            ProcessSignal::Terminate => libc::SIGTERM,
+            ProcessSignal::Kill => libc::SIGKILL,
+            ProcessSignal::Hangup => libc::SIGHUP,
+        };
+        let state = self.state.lock().unwrap();
+        if !matches!(*state, State::Running(_)) {
+            return Err(io::ErrorKind::NotFound.into());
         }
-        let Ok(mut killer_opt) = self.killer.lock() else {
-            return Ok(());
-        };
-        let Some(killer) = killer_opt.as_mut() else {
-            return Ok(());
-        };
-
-        killer.signal(signal)
+        // A shell changes the controlling group on every foreground job.
+        let group = self
+            .console
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|console| console.process_group_leader())
+            .filter(|group| *group > 1)
+            .ok_or(io::ErrorKind::NotFound)?;
+        if !process_group::signal_process_group_id(group, number)? {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(())
     }
 
-    /// Kills the child and cancels I/O while its waiter completes reaping and reports exit.
+    #[cfg(windows)]
+    pub fn signal(&self, signal: ProcessSignal) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("ConPTY does not support {signal:?}"),
+        ))
+    }
+
+    /// Stop the process tree without losing buffered output.
+    pub fn request_terminate(&self) {
+        self.state.lock().unwrap().stop();
+    }
+
+    /// Older pseudoconsoles need explicit closure after their root exits.
+    /// Newer consoles may still be serving attached descendant clients.
+    pub fn release_pty_handles_after_exit(&self) {
+        #[cfg(windows)]
+        if self.has_exited() && !crate::conpty::supports_client_lifetime() {
+            self.console.lock().unwrap().take();
+        }
+    }
+
+    /// Abandon both directions, including blocked writes and backpressured
+    /// output. Use request_terminate when the caller intends to keep reading.
     pub fn terminate(&self) {
         self.request_terminate();
-
-        if let Ok(mut h) = self.reader_handle.lock()
-            && let Some(handle) = h.take()
-        {
-            handle.abort();
+        for stream in &self.streams {
+            stream.abort();
         }
-        if let Ok(mut h) = self.writer_handle.lock()
-            && let Some(handle) = h.take()
-        {
-            handle.abort();
-        }
-        if let Ok(mut h) = self.wait_handle.lock()
-            && let Some(handle) = h.take()
-        {
-            // A queued blocking waiter must still run to reap the terminated child.
-            drop(handle);
-        }
+        self.close_stdin();
+        self.console.lock().unwrap().take();
     }
 }
 
@@ -302,53 +256,4 @@ impl Drop for ProcessHandle {
     fn drop(&mut self) {
         self.terminate();
     }
-}
-
-#[cfg(target_os = "linux")]
-fn process_working_directory(process_id: u32) -> io::Result<Option<std::path::PathBuf>> {
-    std::fs::read_link(format!("/proc/{process_id}/cwd")).map(Some)
-}
-
-#[cfg(target_os = "macos")]
-fn process_working_directory(process_id: u32) -> io::Result<Option<std::path::PathBuf>> {
-    use std::os::unix::ffi::OsStringExt;
-    let mut info = std::mem::MaybeUninit::<libc::proc_vnodepathinfo>::uninit();
-    let size = std::mem::size_of::<libc::proc_vnodepathinfo>();
-    // proc_pidinfo writes this fixed-size structure only on a complete successful query.
-    let written = unsafe {
-        libc::proc_pidinfo(
-            process_id as i32,
-            libc::PROC_PIDVNODEPATHINFO,
-            0,
-            info.as_mut_ptr().cast(),
-            size as i32,
-        )
-    };
-    if written != size as i32 {
-        return Err(io::Error::last_os_error());
-    }
-    let info = unsafe { info.assume_init() };
-    let bytes = info
-        .pvi_cdir
-        .vip_path
-        .into_iter()
-        .flatten()
-        .take_while(|byte| *byte != 0)
-        .map(|byte| byte as u8)
-        .collect();
-    Ok(Some(std::ffi::OsString::from_vec(bytes).into()))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn process_working_directory(_process_id: u32) -> io::Result<Option<std::path::PathBuf>> {
-    Ok(None)
-}
-
-/// A PTY process and its input, output, and exit channels.
-#[derive(Debug)]
-pub struct SpawnedProcess {
-    pub session: ProcessHandle,
-    pub stdout_rx: mpsc::Receiver<Vec<u8>>,
-    pub stderr_rx: mpsc::Receiver<Vec<u8>>,
-    pub exit_rx: oneshot::Receiver<i32>,
 }

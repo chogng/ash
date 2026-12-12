@@ -109,7 +109,7 @@ impl ExecPolicySnapshot {
         mut layers: Vec<ExecPolicyLayer>,
     ) -> Result<Self, ExecPolicyError> {
         for layer in &mut layers {
-            layer.canonicalize();
+            layer.canonicalize()?;
         }
         validate(&default, &layers)?;
         layers.sort_by_key(|layer| (layer.kind(), layer.id().clone()));

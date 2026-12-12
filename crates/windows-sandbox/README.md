@@ -18,7 +18,7 @@ JS 进程锁定由 [`sandboxing`](../../docs/sandboxing.md#js-进程隔离) 拥�
 
 运行器更新先独占安装锁及全部账户租约，再记录新程序摘要并替换文件，保留账户和 WFP 对象。中断后执行保持拒绝；新的明确更新或删除请求处理记录中的程序。版本 3 的旧账户目录不被版本 4 服务接管，升级前须用原 helper 的明确删除命令移除旧安装。
 
-`FileSystemIsolation::WindowsAccount` 使用 Codex 的兼容令牌和有预算限制的可写路径审计，不承诺整个宿主只读。要求 `Strict` 时在启动前拒绝；未获授权的宿主审计修正不会自动执行。
+`FileSystemIsolation::WindowsAccount` 使用限制令牌和有预算限制的可写路径审计，不承诺整个宿主只读。要求 `Strict` 时在启动前拒绝；未获授权的宿主审计修正不会自动执行。
 
 审计检查工作目录、Grant、临时目录、用户目录、PATH 和系统目录的候选路径及直接子项。每目录最多 1000 项，总计最多 50000 项、2 秒；重解析路径不纳入审计，读取失败和截断会报告。范围外的 Everyone 可写路径会阻止启动；范围内的只读和隐藏项使用明确拒绝 ACE。
 
@@ -60,6 +60,6 @@ just test ash-app-server-runtime --lib windows_shell_turn_enforces_account_isola
 ./scripts/test-windows-sandbox.ps1 -Target x86_64-pc-windows-msvc -NetworkDnsServer '[2606:4700:4700::1111]:53' -NetworkPublicIpv6Http '[2606:4700:4700::1111]:80'
 ```
 
-网络连接进程归属实现参考 Codex `da20788df913189878ebca7f4963d8a363ee6bf2`；对应许可与归属保存在 `LICENSE-APACHE` 和 `NOTICE`。文件 ACL 日志通过 `mxc-sdk` 的 `v1::filesystem_acl` 接入，不引入 Codex 的协议或产品配置。
+代理从已接受的 IPv4 回环连接反查唯一客户端进程，在读取令牌期间持有进程句柄，并再次核对连接归属。文件 ACL 日志通过 `mxc-sdk` 的 `v1::filesystem_acl` 接入。
 
 服务管理协议版本 3 提供 `ash-windows-sandbox metrics`，读取当前服务进程内 setup/update/remove 的累计次数、失败类别和耗时。测量包围认证后的真实管理 dispatch，安装校验失败也计数；plan、status 和 metrics 读取不计为安装操作。标签只包含固定模式、结果和错误类别，不采集账户、审批摘要、路径或错误正文。服务重启后重新计数；读取要求服务已运行，不触发安装操作。

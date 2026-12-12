@@ -162,11 +162,8 @@ def create_package_sources(root: Path) -> Path:
                 encoding="utf-8",
             )
     prepare_builtin_fixture(root)
-    notices = [item["source"] for item in LAYOUT["licenses"]] + [
-        "crates/windows-sandbox/LICENSE-APACHE",
-        "crates/windows-sandbox/NOTICE",
-    ]
-    for name in notices:
+    for item in LAYOUT["licenses"]:
+        name = item["source"]
         destination = root / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPOSITORY_ROOT / name, destination)

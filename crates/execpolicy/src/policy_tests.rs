@@ -313,3 +313,101 @@ fn dir_layer_cannot_grant_unsandboxed_execution() {
         Err(ExecPolicyError::DirectoryRuleMayNotAllow(_))
     ));
 }
+
+#[test]
+fn alternatives_are_sets_and_do_not_imply_basename_or_caseless_matching() {
+    let selector: ExecPolicySelector = serde_json::from_value(serde_json::json!({
+        "kind":"command_prefix",
+        "pattern":[
+            {"kind":"one_of","value":["git","gh","git"]},
+            {"kind":"literal","value":"status"}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        selector,
+        ExecPolicySelector::command_prefix([
+            ExecPolicyToken::one_of(["gh".into(), "git".into()]),
+            ExecPolicyToken::literal("status")
+        ])
+    );
+    let snapshot = ExecPolicySnapshot::new(
+        ExecPolicyDefault::Continue,
+        vec![layer(
+            ExecPolicyLayerKind::User,
+            vec![ExecPolicyRule::new(
+                ExecPolicyRuleId::new("status"),
+                selector,
+                ExecPolicyEffect::AllowUnsandboxed,
+            )],
+        )],
+    )
+    .unwrap();
+    for (program, arg, matches) in [
+        ("git", "status", true),
+        ("gh", "status", true),
+        ("git", "STATUS", false),
+        ("GIT", "status", false),
+        ("/other/git", "status", false),
+        ("gh", "status-extra", false),
+    ] {
+        let command = ExecPolicyCommand::new(program, [arg.into()]);
+        assert_eq!(
+            snapshot.evaluate(&subject(Some(&command), None)).effect()
+                == &ExecPolicyEffect::AllowUnsandboxed,
+            matches,
+            "{program} {arg}"
+        );
+    }
+}
+
+#[test]
+fn network_aliases_and_embedded_ports_have_one_semantic_revision() {
+    let make_snapshot = |protocol: &str, host: &str, port| {
+        let rule = ExecPolicyRule::new(
+            ExecPolicyRuleId::new("managed"),
+            ExecPolicySelector::all([
+                ExecPolicySelector::source(None, Some("shell-command".into())),
+                ExecPolicySelector::Network {
+                    protocol: Some(protocol.into()),
+                    host: HostMatcher::exact(host),
+                    port,
+                },
+            ]),
+            ExecPolicyEffect::Deny("blocked".into()),
+        );
+        ExecPolicySnapshot::new(
+            ExecPolicyDefault::Continue,
+            vec![layer(ExecPolicyLayerKind::Organization, vec![rule])],
+        )
+    };
+    let snapshot = make_snapshot("HTTP-CONNECT", "[2001:DB8::1]:443", None).unwrap();
+    let canonical = make_snapshot("https", "2001:db8::1", Some(443)).unwrap();
+    assert_eq!(snapshot, canonical);
+    assert_eq!(
+        ExecPolicyNetworkTarget::new("https_connect", "[2001:DB8::1]:443", None),
+        ExecPolicyNetworkTarget::new("https", "2001:db8::1", Some(443)),
+    );
+    for (protocol, port, denied) in [
+        ("https_connect", 443, true),
+        ("https", 443, true),
+        ("https_connect", 444, false),
+        ("http", 443, false),
+    ] {
+        let network = ExecPolicyNetworkTarget::new(protocol, "2001:db8::1", Some(port));
+        let result = snapshot.evaluate(&subject(None, Some(&network)));
+        assert_eq!(matches!(result.effect(), ExecPolicyEffect::Deny(_)), denied);
+    }
+    for (protocol, host, port) in [
+        ("https", "example.test:443", Some(444)),
+        ("https", "*.test", None),
+        ("https", "https://example.test", None),
+        ("https", "example.test", Some(0)),
+        ("ftp", "example.test", None),
+    ] {
+        assert!(matches!(
+            make_snapshot(protocol, host, port),
+            Err(ExecPolicyError::InvalidRule(_))
+        ));
+    }
+}

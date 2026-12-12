@@ -55,30 +55,6 @@
       "destination": "ash-resources/licenses/mxc/LICENSE.md"
     },
     {
-      "source": "crates/uds/LICENSE-APACHE",
-      "destination": "ash-resources/licenses/uds/LICENSE-APACHE"
-    },
-    {
-      "source": "crates/uds/NOTICE",
-      "destination": "ash-resources/licenses/uds/NOTICE"
-    },
-    {
-      "source": "crates/environment-id/NOTICE",
-      "destination": "ash-resources/licenses/environment-id/NOTICE"
-    },
-    {
-      "source": "crates/execpolicy-rules/NOTICE",
-      "destination": "ash-resources/licenses/execpolicy-rules/NOTICE"
-    },
-    {
-      "source": "crates/plugin-host/NOTICE",
-      "destination": "ash-resources/licenses/plugin-host/NOTICE"
-    },
-    {
-      "source": "crates/plugin-archive-verification/NOTICE",
-      "destination": "ash-resources/licenses/plugin-archive-verification/NOTICE"
-    },
-    {
       "source": "third_party/tgrep/LICENSE",
       "destination": "ash-resources/licenses/tgrep/LICENSE"
     },

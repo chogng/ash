@@ -57,7 +57,7 @@ client.close().await?;
 - DNS/QUIC 握手和每次 CONNECT 分别受截止时间约束。默认各为十秒，可通过 `ProxyConfig::with_timeouts` 指定。多地址解析依序尝试；总体截止时间覆盖整个连接过程。
 - 回环转发只允许 loopback 监听，单个连接的失败通过 `ForwardEvent` 报告，不终止监听。事件通道有界，落后订阅者会收到 `Lagged`。连接状态可通过 `ProxyClient::subscribe` 观察。
 
-接口定义和调用约束见 [lib.rs](src/lib.rs)、[config.rs](src/config.rs)、[forward.rs](src/forward.rs)。HTTP/3 CONNECT 的字节流与半关闭语义依据 [RFC 9114 §4.4](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.4)。HTTP/3 依赖固定到支持 CONNECT 与 GOAWAY 的提交；Cargo 和 Bazel 构建入口均包含此 crate。来源归属保留在 `LICENSE` 和 `NOTICE`。
+[连接管理](src/lib.rs) 负责启动和关闭[HTTP/3 传输](src/transport.rs)、[字节流](src/stream.rs)和[回环监听](src/forward.rs)。[配置](src/config.rs) 校验代理来源、目标和凭据。HTTP/3 CONNECT 的字节流与半关闭语义依据 [RFC 9114 §4.4](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.4)。HTTP/3 依赖固定到支持 CONNECT 与 GOAWAY 的提交；Cargo 和 Bazel 构建入口均包含此 crate。
 
 ## 验证
 

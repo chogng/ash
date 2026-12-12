@@ -1,496 +1,414 @@
-// Adapted for Ash from OpenAI Codex (Apache-2.0). See crates/plugin-host/NOTICE.
-//! Exercises the child protocol without the parent supervisor or session APIs.
+//! Exercise the shipped plugin entry point, including its real process and pipes.
 
 use anyhow::Context;
+use anyhow::Result;
+use ash_plugin_host::MAX_INSTANCES;
 use ash_plugin_host::PluginProcess;
+use ash_plugin_host::protocol::ErrorCode;
+use ash_plugin_host::protocol::HostMessage;
+use ash_plugin_host::protocol::MAX_METHOD;
 use ash_plugin_host::protocol::MAX_PENDING_PROMISES;
+use ash_plugin_host::protocol::MAX_RESULT;
 use ash_plugin_host::protocol::MAX_SCRIPT_ERROR_BYTES;
+use ash_plugin_host::protocol::MAX_SOURCE;
 use ash_plugin_host::protocol::Packet;
+use ash_plugin_host::protocol::PluginScriptError;
+use ash_plugin_host::protocol::ReturnMode;
+use ash_plugin_host::protocol::RuntimeMessage;
 use futures::SinkExt;
 use futures::StreamExt;
-use serde_json::json;
+use std::collections::BTreeSet;
 use std::time::Duration;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-async fn with_plugin(
-    test: impl AsyncFnOnce(&mut PluginProcess) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    tokio::time::timeout(Duration::from_secs(20), async {
-        let program = cargo_bin::cargo_bin!("ash-code-mode-host")?;
-        let mut child = PluginProcess::spawn(&program, &CancellationToken::new()).await?;
-        let result = test(&mut child).await;
-        let exit = child.close().await?;
-        result.with_context(|| format!("plugin helper exited with {exit:?}"))
-    })
-    .await?
-}
+const DEADLINE: Duration = Duration::from_secs(8);
 
-#[tokio::test]
-async fn child_initializes_invokes_and_closes_an_isolate() -> anyhow::Result<()> {
-    with_plugin(async |child| {
-        let source = format!("/*{}*/ export default () => 'x'.repeat(5000);", "p".repeat(40 * 1024));
-        for (message, expected) in [
-            (json!({"type": "initialize", "source": source}), json!({"type": "initialized"})),
-            (json!({"type": "dispatch", "id": 0, "export": "default", "returnMode": "maybeAsync"}), json!({"type": "reply", "id": 0, "value": "x".repeat(5000)})),
-            (json!({"type": "close"}), json!({"type": "closed"})),
-        ] {
-            send(child, 7, message).await?;
-            assert_eq!(receive(child).await?, (7, expected));
-        }
+struct Client(PluginProcess);
+
+impl Client {
+    async fn start() -> Result<Self> {
+        let binary = cargo_bin::cargo_bin!("ash-code-mode-host")?;
+        let token = CancellationToken::new();
+        Ok(Self(
+            timeout(DEADLINE, PluginProcess::spawn(&binary, &token)).await??,
+        ))
+    }
+
+    async fn send(&mut self, instance: u64, message: HostMessage) -> Result<()> {
+        let data = serde_json::to_vec(&Packet { instance, message })?;
+        timeout(DEADLINE, self.0.pipes().0.send(data.into())).await??;
         Ok(())
-    })
-    .await
-}
+    }
 
-async fn send(
-    child: &mut PluginProcess,
-    instance: u64,
-    message: serde_json::Value,
-) -> anyhow::Result<()> {
-    let (input, _) = child.pipes();
-    input
-        .send(serde_json::to_vec(&Packet { instance, message })?.into())
-        .await?;
-    Ok(())
-}
+    async fn next(&mut self, expected: u64) -> Result<RuntimeMessage> {
+        let frame = timeout(DEADLINE, self.0.pipes().1.next())
+            .await?
+            .context("plugin disconnected")??;
+        let packet: Packet<RuntimeMessage> = serde_json::from_slice(&frame)?;
+        assert_eq!(packet.instance, expected);
+        Ok(packet.message)
+    }
 
-async fn receive(child: &mut PluginProcess) -> anyhow::Result<(u64, serde_json::Value)> {
-    let (_, output) = child.pipes();
-    let packet: Packet<serde_json::Value> = serde_json::from_slice(
-        &output
-            .next()
-            .await
-            .context("plugin child closed stdout")??,
-    )?;
-    Ok((packet.instance, packet.message))
-}
-
-#[tokio::test]
-async fn promise_errors_close_the_isolate_in_both_return_modes() -> anyhow::Result<()> {
-    with_plugin(async |child| {
-        let source = r#"
-            export function run() {
-                const promise = Promise.reject(Error('tracked failure'));
-                promise.catch(() => {});
-                return promise;
-            }
-        "#;
-        for (instance, return_mode, code) in [
-            (1, "sync", "invalid_result"),
-            (2, "maybeAsync", "execution_failed"),
-        ] {
-            send(
-                child,
-                instance,
-                json!({"type": "initialize", "source": source}),
-            )
-            .await?;
-            assert_eq!(
-                receive(child).await?,
-                (instance, json!({"type": "initialized"}))
-            );
-            send(
-                child,
-                instance,
-                json!({"type": "dispatch", "id": 0, "export": "run", "returnMode": return_mode}),
-            )
-            .await?;
-            let (id, error) = receive(child).await?;
-            assert_eq!(
-                (id, error["type"].as_str(), error["code"].as_str()),
-                (instance, Some("error"), Some(code))
-            );
-            if return_mode == "maybeAsync" {
-                assert!(
-                    error["scriptError"]["message"]
-                        .as_str()
-                        .is_some_and(|diagnostic| diagnostic.contains("tracked failure"))
-                );
-            }
-            assert_eq!(receive(child).await?, (instance, json!({"type": "closed"})));
-        }
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-async fn cancellation_closes_an_isolate_with_pending_work() -> anyhow::Result<()> {
-    with_plugin(async |child| {
-        let source = "export function run() { return new Promise(() => {}); }";
-        send(child, 1, json!({"type": "initialize", "source": source})).await?;
-        assert_eq!(receive(child).await?, (1, json!({"type": "initialized"})));
-        send(
-            child,
-            1,
-            json!({"type": "dispatch", "id": 0, "export": "run", "returnMode": "maybeAsync"}),
+    async fn load(&mut self, instance: u64, source: &str) -> Result<()> {
+        self.send(
+            instance,
+            HostMessage::Initialize {
+                source: source.into(),
+            },
         )
         .await?;
+        assert_eq!(self.next(instance).await?, RuntimeMessage::Initialized {});
+        Ok(())
+    }
+
+    async fn call(&mut self, instance: u64, id: u64, name: &str, mode: ReturnMode) -> Result<()> {
+        self.send(
+            instance,
+            HostMessage::Dispatch {
+                id,
+                export: name.into(),
+                return_mode: mode,
+            },
+        )
+        .await
+    }
+
+    async fn reply(&mut self, instance: u64, id: u64, expected: &str) -> Result<()> {
         assert_eq!(
-            receive(child).await?,
-            (1, json!({"type": "pending", "id": 0}))
-        );
-        send(child, 1, json!({"type": "close"})).await?;
-        assert_eq!(receive(child).await?, (1, json!({"type": "closed"})));
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-async fn sync_dispatch_settles_pending_invocations() -> anyhow::Result<()> {
-    with_plugin(async |child| {
-        let source = r#"
-            const resolvers = [];
-            export function wait() { return new Promise(resolve => resolvers.push(resolve)); }
-            export function finish() {
-                for (const resolve of resolvers) resolve('done');
-                return 'finished';
+            self.next(instance).await?,
+            RuntimeMessage::Reply {
+                id,
+                value: expected.into()
             }
-        "#;
-        send(child, 1, json!({"type": "initialize", "source": source})).await?;
-        assert_eq!(receive(child).await?, (1, json!({"type": "initialized"})));
-        let sync_id = MAX_PENDING_PROMISES as u64;
-        for id in 0..sync_id {
-            send(
-                child,
-                1,
-                json!({"type": "dispatch", "id": id, "export": "wait", "returnMode": "maybeAsync"}),
-            )
-            .await?;
-            assert_eq!(
-                receive(child).await?,
-                (1, json!({"type": "pending", "id": id}))
-            );
-        }
-        send(
-            child,
-            1,
-            json!({"type": "dispatch", "id": sync_id, "export": "finish", "returnMode": "sync"}),
-        )
-        .await?;
-        assert_eq!(
-            receive(child).await?,
-            (
-                1,
-                json!({"type": "reply", "id": sync_id, "value": "finished"})
-            )
-        );
-        let mut resolved = Vec::new();
-        for _ in 0..sync_id {
-            let (instance, reply) = receive(child).await?;
-            let id = reply["id"].as_u64().unwrap();
-            assert_eq!(
-                (instance, reply),
-                (1, json!({"type": "reply", "id": id, "value": "done"}))
-            );
-            resolved.push(id);
-        }
-        resolved.sort_unstable();
-        assert_eq!(resolved, (0..sync_id).collect::<Vec<_>>());
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-async fn syntax_and_execution_failures_preserve_bounded_script_errors() -> anyhow::Result<()> {
-    with_plugin(async |child| {
-        send(
-            child,
-            1,
-            json!({"type": "initialize", "source": "export default => ;"}),
-        )
-        .await?;
-        let (id, error) = receive(child).await?;
-        assert_eq!(id, 1);
-        assert_eq!(error["code"], "invalid_program");
-        assert_eq!(error["scriptError"]["line"], 1);
-        assert!(error["scriptError"]["column"].is_number());
-        assert_eq!(error["scriptError"]["truncated"], false);
-        assert_eq!(
-            receive(child).await?,
-            (1, json!({"type": "closed"}))
-        );
-
-        let source = format!(
-            r#"export function fail() {{ throw Error('xxx\u001b[31m' + 'x'.repeat({MAX_SCRIPT_ERROR_BYTES})); }}"#
-        );
-        send(
-            child,
-            2,
-            json!({"type": "initialize", "source": source}),
-        )
-        .await?;
-        assert_eq!(
-            receive(child).await?,
-            (2, json!({"type": "initialized"}))
-        );
-        send(
-            child,
-            2,
-            json!({"type": "dispatch", "id": 0, "export": "fail", "returnMode": "sync"}),
-        )
-        .await?;
-        let (id, error) = receive(child).await?;
-        assert_eq!(id, 2);
-        let message = error["scriptError"]["message"].as_str().unwrap();
-        assert!(message.contains("Error: xxx\u{001b}[31m"));
-        assert!(message.len() <= MAX_SCRIPT_ERROR_BYTES);
-        assert_eq!(error["scriptError"]["truncated"], true);
-        assert_eq!(
-            receive(child).await?,
-            (2, json!({"type": "closed"}))
         );
         Ok(())
-    })
-    .await
-}
+    }
 
-#[tokio::test]
-async fn loading_restrictions_close_the_isolate() -> anyhow::Result<()> {
-    with_plugin(async |child| {
-        let cases = [
-            (
-                "import 'forbidden';",
-                "invalid_program",
-                "module imports are unavailable",
-            ),
-            (
-                "await import('forbidden');",
-                "execution_failed",
-                "Not supported",
-            ),
-            ("tools;", "execution_failed", "tools is not defined"),
-            ("store;", "execution_failed", "store is not defined"),
-            ("eval('1 + 1');", "execution_failed", "EvalError"),
-            (
-                "new Function('return 1')();",
-                "execution_failed",
-                "EvalError",
-            ),
-            (
-                "WebAssembly;",
-                "execution_failed",
-                "WebAssembly is not defined",
-            ),
-            (
-                "new ArrayBuffer(1);",
-                "execution_failed",
-                "ArrayBuffer is not defined",
-            ),
-            (
-                "new Uint8Array(1);",
-                "execution_failed",
-                "Uint8Array is not defined",
-            ),
-        ];
-        for (instance, (source, code, diagnostic)) in (1_u64..).zip(cases) {
-            send(
-                child,
-                instance,
-                json!({"type": "initialize", "source": source}),
-            )
-            .await?;
-            let (id, error) = receive(child)
-                .await
-                .with_context(|| format!("loading {source}"))?;
-            assert_eq!(
-                (id, error["type"].as_str(), error["code"].as_str()),
-                (instance, Some("error"), Some(code)),
-                "{source}"
-            );
-            assert!(
-                error["scriptError"]["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains(diagnostic)),
-                "{source}: {error}"
-            );
-            assert_eq!(
-                receive(child).await?,
-                (instance, json!({"type": "closed"})),
-                "{source}"
-            );
-        }
-        Ok(())
-    })
-    .await
-}
+    async fn failed(
+        &mut self,
+        instance: u64,
+        expected: ErrorCode,
+    ) -> Result<Option<PluginScriptError>> {
+        let message = self.next(instance).await?;
+        let RuntimeMessage::Error { code, script_error } = message else {
+            anyhow::bail!("expected {expected:?} on instance {instance}, got {message:?}");
+        };
+        assert_eq!(code, expected, "instance {instance}");
+        assert_eq!(self.next(instance).await?, RuntimeMessage::Closed {});
+        Ok(script_error)
+    }
 
-#[tokio::test]
-async fn isolate_failures_do_not_affect_healthy_peers() -> anyhow::Result<()> {
-    const HEALTHY: u64 = 1;
-    const REJECTING: u64 = 2;
-    const LOOPING: u64 = 3;
-
-    with_plugin(async |child| {
-        let source = r#"
-            let n = 0;
-            export function count() { return String(++n); }
-            export function caught() {
-                const p = Promise.reject('handled');
-                p.catch(() => {});
-                return 'ok';
-            }
-            export function detached() {
-                Promise.resolve().then(() => { throw Error('detached failure'); });
-                return 'ok';
-            }
-        "#;
-        for instance in [HEALTHY, REJECTING] {
-            send(
-                child,
-                instance,
-                json!({"type": "initialize", "source": source}),
-            )
-            .await?;
-            assert_eq!(
-                receive(child).await?,
-                (instance, json!({"type": "initialized"}))
-            );
-        }
-        for (instance, export, expected) in [
-            (HEALTHY, "count", "1"),
-            (HEALTHY, "count", "2"),
-            (REJECTING, "caught", "ok"),
-            (REJECTING, "count", "1"),
-        ] {
-            send(
-                child,
-                instance,
-                json!({"type": "dispatch", "id": 0, "export": export, "returnMode": "maybeAsync"}),
-            )
-            .await?;
-            assert_eq!(
-                receive(child).await?,
-                (
-                    instance,
-                    json!({"type": "reply", "id": 0, "value": expected})
-                )
-            );
-        }
-
-        send(
-            child,
-            REJECTING,
-            json!({"type": "dispatch", "id": 0, "export": "detached", "returnMode": "maybeAsync"}),
-        )
-        .await?;
-        let (id, error) = receive(child).await?;
-        assert_eq!(id, REJECTING);
-        assert_eq!(error["code"], "execution_failed");
+    async fn finish(mut self) -> Result<()> {
+        let exit = timeout(DEADLINE, self.0.close()).await??;
         assert!(
-            error["scriptError"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("detached failure")
-        );
-        assert_eq!(
-            receive(child).await?,
-            (REJECTING, json!({"type": "closed"}))
-        );
-
-        let source = "export function loop() { while (true) {} }";
-        send(
-            child,
-            LOOPING,
-            json!({"type": "initialize", "source": source}),
-        )
-        .await?;
-        assert_eq!(
-            receive(child).await?,
-            (LOOPING, json!({"type": "initialized"}))
-        );
-        send(
-            child,
-            LOOPING,
-            json!({"type": "dispatch", "id": 0, "export": "loop", "returnMode": "maybeAsync"}),
-        )
-        .await?;
-        send(
-            child,
-            HEALTHY,
-            json!({"type": "dispatch", "id": 0, "export": "count", "returnMode": "maybeAsync"}),
-        )
-        .await?;
-        assert_eq!(
-            receive(child).await?,
-            (
-                LOOPING,
-                json!({"type": "error", "code": "execution_timed_out", "scriptError": null})
-            )
-        );
-        assert_eq!(receive(child).await?, (LOOPING, json!({"type": "closed"})));
-        assert_eq!(
-            receive(child).await?,
-            (HEALTHY, json!({"type": "reply", "id": 0, "value": "3"}))
+            exit.group_termination_error.is_none() && exit.stderr_read_error.is_none(),
+            "{exit:?}"
         );
         Ok(())
-    })
-    .await
+    }
 }
 
 #[tokio::test]
-async fn closed_instance_can_be_replaced_at_capacity() -> anyhow::Result<()> {
-    with_plugin(async |child| {
-        let limit = ash_plugin_host::MAX_INSTANCES as u64;
-        let initialize = json!({"type":"initialize", "source":"export default () => 'ok'"});
-        for instance in 0..limit {
-            send(child, instance, initialize.clone()).await?;
-            assert_eq!(
-                receive(child).await?,
-                (instance, json!({"type":"initialized"}))
-            );
+async fn module_state_only_changes_in_its_own_instance() -> Result<()> {
+    let mut app = Client::start().await?;
+    let code = "let history = ''; export default async () => history += '雪';";
+    for id in [0, 7, 19] {
+        app.load(id, code).await?;
+    }
+    for (id, expected) in [(7, "雪"), (7, "雪雪"), (0, "雪"), (19, "雪"), (7, "雪雪雪")] {
+        app.call(id, 0, "default", ReturnMode::MaybeAsync).await?;
+        app.reply(id, 0, expected).await?;
+    }
+    app.finish().await
+}
+
+#[tokio::test]
+async fn checkpoints_distinguish_caught_rejections_from_failed_calls() -> Result<()> {
+    let code = r#"
+        export function handled() {
+            const task = Promise.reject(Error("expected"));
+            Promise.resolve().then(() => task.catch(() => {}));
+            return "accepted";
         }
-        send(child, limit, initialize.clone()).await?;
-        assert_eq!(receive(child).await?, (limit, json!({"type":"closed"})));
-        send(child, 0, json!({"type":"close"})).await?;
-        assert_eq!(receive(child).await?, (0, json!({"type":"closed"})));
-        send(child, limit + 1, initialize).await?;
-        assert_eq!(
-            receive(child).await?,
-            (limit + 1, json!({"type":"initialized"}))
-        );
-        Ok(())
-    })
-    .await
+        export function rejected() {
+            const task = Promise.reject(new Error("no value"));
+            task.catch(() => {});
+            return task;
+        }
+        export function detached() {
+            void Promise.resolve().then(() => { throw Error("no value"); });
+            return "ignored";
+        }
+        export const nonString = () => ({ toString: () => "coerced" });
+    "#;
+    let mut app = Client::start().await?;
+    for (id, (method, mode, code_expected)) in [
+        (
+            "rejected",
+            ReturnMode::MaybeAsync,
+            ErrorCode::ExecutionFailed,
+        ),
+        ("rejected", ReturnMode::Sync, ErrorCode::InvalidResult),
+        ("detached", ReturnMode::Sync, ErrorCode::ExecutionFailed),
+        (
+            "nonString",
+            ReturnMode::MaybeAsync,
+            ErrorCode::InvalidResult,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = id as u64;
+        app.load(id, code).await?;
+        app.call(id, 44, "handled", ReturnMode::Sync).await?;
+        app.reply(id, 44, "accepted").await?;
+        app.call(id, 45, method, mode).await?;
+        let diagnostic = app.failed(id, code_expected).await?;
+        if code_expected == ErrorCode::ExecutionFailed {
+            assert!(diagnostic.unwrap().message.contains("no value"));
+        }
+    }
+    app.finish().await
 }
 
 #[tokio::test]
-async fn rejects_oversized_source_and_result_without_stopping_the_process() -> anyhow::Result<()> {
-    use ash_plugin_host::protocol::MAX_RESULT;
-    use ash_plugin_host::protocol::MAX_SOURCE;
-
-    with_plugin(async |child| {
-        let source = " ".repeat(MAX_SOURCE + 1);
-        send(child, 1, json!({"type":"initialize","source":source})).await?;
-        assert_eq!(
-            receive(child).await?,
-            (
-                1,
-                json!({"type":"error","code":"invalid_program","scriptError":null})
-            )
+async fn a_sync_dispatch_can_release_a_full_set_of_deferred_replies() -> Result<()> {
+    let mut app = Client::start().await?;
+    app.load(
+        31,
+        r#"
+        let publish;
+        const data = new Promise(accept => publish = accept);
+        export const subscribe = async () => (await data).toUpperCase();
+        export const send = () => { publish("red"); return "sent"; };
+    "#,
+    )
+    .await?;
+    let mut outstanding = (0..MAX_PENDING_PROMISES as u64).collect::<BTreeSet<_>>();
+    for &id in &outstanding {
+        app.call(31, id, "subscribe", ReturnMode::MaybeAsync)
+            .await?;
+        assert_eq!(app.next(31).await?, RuntimeMessage::Pending { id });
+    }
+    app.call(31, u64::MAX, "send", ReturnMode::Sync).await?;
+    app.reply(31, u64::MAX, "sent").await?;
+    while !outstanding.is_empty() {
+        let RuntimeMessage::Reply { id, value } = app.next(31).await? else {
+            anyhow::bail!("lost a deferred reply");
+        };
+        assert_eq!(value, "RED");
+        assert!(
+            outstanding.remove(&id),
+            "duplicate or unexpected reply {id}"
         );
-        assert_eq!(receive(child).await?, (1, json!({"type":"closed"})));
+    }
+    app.finish().await
+}
 
-        let source = format!("export default () => '字'.repeat({})", MAX_RESULT / 3 + 1);
-        send(child, 2, json!({"type":"initialize","source":source})).await?;
-        assert_eq!(receive(child).await?, (2, json!({"type":"initialized"})));
-        send(
-            child,
-            2,
-            json!({"type":"dispatch","id":0,"export":"default","returnMode":"sync"}),
+#[tokio::test]
+async fn releasing_a_slot_discards_unsettled_work_and_permits_a_new_id() -> Result<()> {
+    let mut app = Client::start().await?;
+    let module = "export const sleep = () => new Promise(() => {})";
+    let cap = MAX_INSTANCES as u64;
+    for id in 1..=cap {
+        app.load(id, module).await?;
+    }
+    app.call(3, 17, "sleep", ReturnMode::MaybeAsync).await?;
+    assert_eq!(app.next(3).await?, RuntimeMessage::Pending { id: 17 });
+    app.send(
+        cap + 1,
+        HostMessage::Initialize {
+            source: module.into(),
+        },
+    )
+    .await?;
+    assert_eq!(app.next(cap + 1).await?, RuntimeMessage::Closed {});
+    app.send(3, HostMessage::Close {}).await?;
+    assert_eq!(app.next(3).await?, RuntimeMessage::Closed {});
+    app.load(cap + 2, "export const wake = () => 'new'").await?;
+    app.call(cap + 2, 17, "wake", ReturnMode::Sync).await?;
+    app.reply(cap + 2, 17, "new").await?;
+    app.finish().await
+}
+
+#[tokio::test]
+async fn termination_interrupts_both_javascript_and_microtasks_before_the_next_turn() -> Result<()>
+{
+    let mut app = Client::start().await?;
+    app.load(
+        1,
+        "let count = 0; export const tick = () => String(++count)",
+    )
+    .await?;
+    for (id, body) in [
+        (2, "for (;;) {}"),
+        (
+            3,
+            "Promise.resolve().then(function spin() { Promise.resolve().then(spin) }); return 'early'",
+        ),
+    ] {
+        app.load(id, &format!("export function block() {{ {body} }}"))
+            .await?;
+        app.call(id, 0, "block", ReturnMode::Sync).await?;
+        app.call(1, id, "tick", ReturnMode::Sync).await?;
+        assert!(
+            app.failed(id, ErrorCode::ExecutionTimedOut)
+                .await?
+                .is_none()
+        );
+        app.reply(1, id, &(id - 1).to_string()).await?;
+    }
+    app.finish().await
+}
+
+#[tokio::test]
+async fn rejects_host_access_during_module_evaluation() -> Result<()> {
+    let mut app = Client::start().await?;
+    let mut cases = vec![
+        (
+            "export * from 'missing'".to_string(),
+            ErrorCode::InvalidProgram,
+            "module imports are unavailable",
+        ),
+        (
+            "await import('missing')".to_string(),
+            ErrorCode::ExecutionFailed,
+            "Not supported",
+        ),
+        (
+            "eval('false')".to_string(),
+            ErrorCode::ExecutionFailed,
+            "EvalError",
+        ),
+        (
+            "(function(){}).constructor('return 5')()".to_string(),
+            ErrorCode::ExecutionFailed,
+            "EvalError",
+        ),
+    ];
+    for global in [
+        "tools",
+        "store",
+        "exit",
+        "process",
+        "require",
+        "WebAssembly",
+        "Uint8Array",
+        "ArrayBuffer",
+        "SharedArrayBuffer",
+        "DataView",
+    ] {
+        cases.push((
+            format!("void {global}"),
+            ErrorCode::ExecutionFailed,
+            "is not defined",
+        ));
+    }
+    for (index, (source, code, expected)) in cases.into_iter().enumerate() {
+        let instance = index as u64;
+        app.send(
+            instance,
+            HostMessage::Initialize {
+                source: source.clone(),
+            },
         )
         .await?;
-        assert_eq!(
-            receive(child).await?,
-            (
-                2,
-                json!({"type":"error","code":"quota_exceeded","scriptError":null})
-            )
+        let error = app
+            .failed(instance, code)
+            .await?
+            .context("missing evaluation error")?;
+        assert!(
+            error.message.contains(expected),
+            "{source} did not report {expected}"
         );
-        assert_eq!(receive(child).await?, (2, json!({"type":"closed"})));
-        Ok(())
-    })
-    .await
+    }
+    app.finish().await
+}
+
+#[tokio::test]
+async fn diagnostics_include_source_positions_and_clip_at_utf8_boundaries() -> Result<()> {
+    let mut app = Client::start().await?;
+    app.send(
+        4,
+        HostMessage::Initialize {
+            source: "\nexport const = 7;".into(),
+        },
+    )
+    .await?;
+    let syntax = app.failed(4, ErrorCode::InvalidProgram).await?.unwrap();
+    assert_eq!(syntax.line, Some(2));
+    assert!(syntax.column.is_some_and(|pos| pos > 0));
+    assert!(!syntax.truncated);
+    app.load(
+        5,
+        r#"export function report() { throw Error("\u001b[2K" + "星".repeat(22000)); }"#,
+    )
+    .await?;
+    app.call(5, 34, "report", ReturnMode::Sync).await?;
+    let error = app.failed(5, ErrorCode::ExecutionFailed).await?.unwrap();
+    assert!(error.truncated);
+    assert!(error.message.contains("Error: \u{1b}[2K"));
+    assert!(error.message.ends_with('星'));
+    assert!((MAX_SCRIPT_ERROR_BYTES - 2..=MAX_SCRIPT_ERROR_BYTES).contains(&error.message.len()));
+    app.finish().await
+}
+
+#[tokio::test]
+async fn source_method_and_result_limits_count_encoded_bytes() -> Result<()> {
+    let mut app = Client::start().await?;
+    let valid = format!("export default () => '🪨'.repeat({});", MAX_RESULT / 4);
+    let padded = format!("{}{}", " ".repeat(MAX_SOURCE - valid.len()), valid);
+    app.load(6, &padded).await?;
+    app.call(6, 12, "default", ReturnMode::Sync).await?;
+    app.reply(6, 12, &"🪨".repeat(MAX_RESULT / 4)).await?;
+    app.send(
+        7,
+        HostMessage::Initialize {
+            source: padded + " ",
+        },
+    )
+    .await?;
+    assert!(app.failed(7, ErrorCode::InvalidProgram).await?.is_none());
+    app.load(
+        8,
+        &format!("export default () => '界'.repeat({})", MAX_RESULT / 3 + 1),
+    )
+    .await?;
+    app.call(8, 2, "default", ReturnMode::MaybeAsync).await?;
+    assert!(app.failed(8, ErrorCode::QuotaExceeded).await?.is_none());
+    app.call(6, 13, &"界".repeat(MAX_METHOD / 3 + 1), ReturnMode::Sync)
+        .await?;
+    assert!(app.failed(6, ErrorCode::QuotaExceeded).await?.is_none());
+    app.finish().await
+}
+
+#[tokio::test]
+async fn closing_an_active_module_discards_queued_work_and_leaves_the_peer_available() -> Result<()>
+{
+    let mut app = Client::start().await?;
+    app.load(5, "export const busy = () => { for (;;) {} }")
+        .await?;
+    app.load(9, "export const read = () => 'still here'")
+        .await?;
+    app.call(5, 10, "busy", ReturnMode::Sync).await?;
+    app.call(5, 11, "busy", ReturnMode::Sync).await?;
+    app.send(5, HostMessage::Close {}).await?;
+    app.call(9, 10, "read", ReturnMode::Sync).await?;
+    assert_eq!(app.next(5).await?, RuntimeMessage::Closed {});
+    app.reply(9, 10, "still here").await?;
+    app.finish().await
+}
+
+#[tokio::test]
+async fn a_pending_call_id_cannot_be_reused_until_the_promise_settles() -> Result<()> {
+    let mut app = Client::start().await?;
+    app.load(0, "export default async () => await new Promise(() => {})")
+        .await?;
+    app.call(0, 8, "default", ReturnMode::MaybeAsync).await?;
+    assert_eq!(app.next(0).await?, RuntimeMessage::Pending { id: 8 });
+    app.call(0, 8, "default", ReturnMode::MaybeAsync).await?;
+    assert!(app.failed(0, ErrorCode::InvalidResult).await?.is_none());
+    app.finish().await
 }

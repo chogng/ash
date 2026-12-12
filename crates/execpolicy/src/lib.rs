@@ -11,6 +11,7 @@ mod subject;
 
 pub use amendment::ExecPolicyAmendment;
 pub use amendment::ExecPolicyAmendmentError;
+pub use ash_execpolicy_rules::PatternToken as ExecPolicyToken;
 pub use policy::ExecPolicyError;
 pub use policy::ExecPolicyEvaluation;
 pub use policy::ExecPolicyMatchedRule;
@@ -25,7 +26,6 @@ pub use rule::ExecPolicyLayerKind;
 pub use rule::ExecPolicyRule;
 pub use rule::ExecPolicyRuleId;
 pub use rule::ExecPolicySelector;
-pub use rule::ExecPolicyToken;
 pub use rule::HostMatcher;
 pub use rule::ScopeMatcher;
 pub use subject::ExecPolicyActionKind;

@@ -1,47 +1,97 @@
-use crate::ArchiveVerificationFailure;
+use crate::Failure;
+use crate::PluginArchiveVerification;
+use crate::RemotePluginArchiveDownload;
 use crate::SigningKeyAccess;
 use crate::SigningKeyCache;
 use ash_http_client::CertificateBundle;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::HttpHeader;
 use ash_http_client::ProxyPolicy;
+use ash_http_client::RedirectPolicy;
 use ash_http_client::TlsPolicy;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use http_test_support::CA_DER;
 use http_test_support::Server;
+use http_test_support::response;
+use serde::Deserialize;
 use serde_json::Value;
-use std::future::Ready;
-use std::future::ready;
+use std::num::NonZeroU8;
 use url::Url;
 
-pub(super) fn fixture() -> Value {
-    serde_json::from_str(include_str!("../testdata/plugin_archive_signing_v1.json")).unwrap()
+#[derive(Deserialize)]
+pub(crate) struct Ink {
+    pub(crate) zip: String,
+    pub(crate) release: Value,
+    pub(crate) directory: Value,
 }
 
-pub(super) fn cache() -> SigningKeyCache {
-    let roots = CertificateBundle::from_der(vec![http_test_support::CA_DER.to_vec()]).unwrap();
+pub(crate) fn ink() -> Ink {
+    serde_json::from_str(include_str!("../testdata/ink.json")).unwrap()
+}
+
+pub(crate) fn registry_cache() -> SigningKeyCache {
+    let tls = TlsPolicy::CustomOnly(CertificateBundle::from_der(vec![CA_DER.to_vec()]).unwrap());
     SigningKeyCache::new(
-        HttpClientConfig::default()
+        HttpClientConfig::new()
+            .with_tls_policy(tls)
             .with_proxy_policy(ProxyPolicy::Direct)
-            .with_tls_policy(TlsPolicy::CustomOnly(roots)),
+            .with_redirect_policy(RedirectPolicy::Follow {
+                max_hops: NonZeroU8::new(3).unwrap(),
+            }),
     )
 }
 
-pub(super) fn base_url(server: &Server) -> Url {
-    Url::parse(&format!("{}/backend-api", server.url())).unwrap()
+pub(crate) fn registry(server: &Server) -> Url {
+    Url::parse(&format!("{}/catalog/ink", server.url())).unwrap()
 }
 
-pub(super) fn serve_keys(keys: &Value) -> Server {
-    Server::reply(http_test_support::response(200, &keys.to_string()))
+pub(crate) fn identity(user: &str) -> SigningKeyAccess {
+    SigningKeyAccess::Authenticated(vec![
+        HttpHeader::new("Authorization", "Bearer ink-test"),
+        HttpHeader::new("ChatGPT-Account-Id", user),
+    ])
 }
 
-pub(super) fn auth_headers(token: &str, account: &str) -> Vec<HttpHeader> {
-    vec![
-        HttpHeader::new("Authorization", format!("Bearer {token}")),
-        HttpHeader::new("chatgpt-account-id", account),
-    ]
-}
+impl Ink {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        STANDARD.decode(&self.zip).unwrap()
+    }
 
-pub(super) fn key_request(
-    headers: Vec<HttpHeader>,
-) -> impl FnOnce(Url) -> Ready<Result<SigningKeyAccess, ArchiveVerificationFailure>> {
-    move |_| ready(Ok(SigningKeyAccess::Authenticated(headers)))
+    pub(crate) fn metadata(&self) -> RemotePluginArchiveDownload {
+        serde_json::from_value(self.release.clone()).unwrap()
+    }
+
+    pub(crate) fn server(&self) -> Server {
+        Server::reply(response(200, &self.directory.to_string()))
+    }
+
+    pub(crate) async fn download(
+        &self,
+        server: &Server,
+        cache: &SigningKeyCache,
+        access: SigningKeyAccess,
+    ) -> Result<PluginArchiveVerification, Failure> {
+        let input = self.bytes();
+        let address = input.as_ptr() as usize;
+        let (output, status) = self
+            .metadata()
+            .verify(
+                input,
+                "marketplace",
+                &registry(server),
+                cache,
+                |url| async move {
+                    assert_eq!(
+                        url.as_str(),
+                        format!("{}/catalog/ink/ps/plugins/signing-keys", server.url())
+                    );
+                    Ok(access)
+                },
+            )
+            .await?;
+        assert_eq!(output.as_ptr() as usize, address);
+        assert_eq!(output, self.bytes());
+        Ok(status)
+    }
 }

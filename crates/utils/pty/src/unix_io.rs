@@ -1,97 +1,98 @@
+//! A single nonblocking master serves independent read and write tasks.
+//! Neither a full channel nor a process holding a slave open occupies a
+//! blocking thread when the terminal is released.
+
+use portable_pty::MasterPty;
+use rustix::fs;
+use rustix::termios;
 use std::fs::File;
 use std::io;
 use std::io::Read;
 use std::io::Write;
 use std::os::fd::BorrowedFd;
-use std::os::fd::RawFd;
 use std::sync::Arc;
-
-use rustix::fs::OFlags;
-use rustix::fs::fcntl_getfl;
-use rustix::fs::fcntl_setfl;
-use rustix::termios::SpecialCodeIndex;
-use rustix::termios::tcgetattr;
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
+use tokio::task::AbortHandle;
 
-pub(crate) struct PtyIo {
-    fd: Arc<AsyncFd<File>>,
-}
+pub(super) struct TerminalIo(AsyncFd<File>);
 
-impl PtyIo {
-    pub(crate) fn new(master_fd: RawFd) -> io::Result<Self> {
-        // The PTY owner remains alive while its descriptor is duplicated.
-        let fd = unsafe { BorrowedFd::borrow_raw(master_fd) }.try_clone_to_owned()?;
-        fcntl_setfl(&fd, fcntl_getfl(&fd)? | OFlags::NONBLOCK)?;
-        // Duplicates share O_NONBLOCK, so both reads and writes must use readiness.
-        // Async tasks can be aborted even when a detached child keeps the PTY open
-        // or the output channel is full; blocking read/send tasks cannot.
-        // AsyncFd panics if the current runtime has no I/O driver.
-        let fd = std::panic::catch_unwind(move || {
-            // SAFETY: The owned File keeps the descriptor open and unchanged until deregistration.
-            unsafe { AsyncFd::register(File::from(fd)) }
+impl TerminalIo {
+    pub(super) fn prepare(master: &dyn MasterPty) -> anyhow::Result<Self> {
+        let raw = master
+            .as_raw_fd()
+            .ok_or_else(|| anyhow::anyhow!("missing PTY descriptor"))?;
+        // SAFETY: the borrowed master stays alive through duplication. The
+        // Tokio registration owns its own close-on-exec descriptor.
+        let copy = unsafe { BorrowedFd::borrow_raw(raw) }.try_clone_to_owned()?;
+        fs::fcntl_setfl(&copy, fs::fcntl_getfl(&copy)? | fs::OFlags::NONBLOCK)?;
+        // Tokio panics on registration when the runtime lacks a reactor.
+        let registered = std::panic::catch_unwind(|| {
+            // SAFETY: File exclusively owns the duplicate for the entire
+            // registration. Neither stream can replace or close that file.
+            unsafe { AsyncFd::register(File::from(copy)) }
         })
-        .map_err(|_| io::Error::other("PTY I/O requires a Tokio runtime with I/O enabled"))??;
-        Ok(Self { fd: Arc::new(fd) })
+        .map_err(|_| anyhow::anyhow!("PTY I/O requires a Tokio runtime with I/O enabled"))??;
+        Ok(Self(registered))
     }
 
-    pub(crate) fn spawn(
+    pub(super) fn run(
         self,
-        stdout_tx: mpsc::Sender<Vec<u8>>,
-        mut writer_rx: mpsc::Receiver<Vec<u8>>,
-    ) -> (JoinHandle<()>, JoinHandle<()>) {
-        let fd = self.fd;
-        let reader = Arc::clone(&fd);
-        let reader_handle = tokio::spawn(async move {
-            let mut buf = [0u8; 8_192];
-            loop {
-                match reader
-                    .async_io(Interest::READABLE, |mut file| file.read(&mut buf))
-                    .await
-                {
-                    Ok(0) => break,
-                    Ok(count) => {
-                        // Output caps may close the receiver before the child exits.
-                        let _ = stdout_tx.send(buf[..count].to_vec()).await;
-                    }
-                    Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                    // Unix PTYs may report EIO rather than EOF when the slave closes.
-                    Err(_) => break,
-                }
-            }
-        });
-        let writer_handle = tokio::spawn(async move {
-            while let Some(bytes) = writer_rx.recv().await {
-                if write_all(&fd, &bytes).await.is_err() {
-                    return;
-                }
-            }
-            // Preserve portable-pty's newline + current VEOF on stdin close,
-            // including when the terminal input queue requires waiting.
-            if let Ok(termios) = tcgetattr(fd.get_ref()) {
-                let eof = termios.special_codes[SpecialCodeIndex::VEOF];
-                if eof != 0 {
-                    let _ = write_all(&fd, &[b'\n', eof]).await;
-                }
-            }
-        });
-        (reader_handle, writer_handle)
+        input: mpsc::Receiver<Vec<u8>>,
+        output: mpsc::Sender<Vec<u8>>,
+    ) -> [AbortHandle; 2] {
+        let io = Arc::new(self);
+        let reader = tokio::spawn(io.clone().read(output));
+        let writer = tokio::spawn(io.write(input));
+        [reader.abort_handle(), writer.abort_handle()]
     }
-}
 
-async fn write_all(fd: &AsyncFd<File>, mut bytes: &[u8]) -> io::Result<()> {
-    while !bytes.is_empty() {
-        match fd
-            .async_io(Interest::WRITABLE, |mut file| file.write(bytes))
-            .await
-        {
-            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-            Ok(count) => bytes = &bytes[count..],
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(err),
+    async fn read(self: Arc<Self>, output: mpsc::Sender<Vec<u8>>) {
+        let mut block = [0; 8192];
+        loop {
+            match self
+                .0
+                .async_io(Interest::READABLE, |mut file| file.read(&mut block))
+                .await
+            {
+                Ok(0) => break,
+                Ok(len) => {
+                    // Losing the observer must not stall the process on its next write.
+                    if !output.is_closed() {
+                        let _ = output.send(block[..len].to_vec()).await;
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => break, // Linux reports EIO when the final slave closes.
+            }
         }
     }
-    Ok(())
+
+    async fn write(self: Arc<Self>, mut input: mpsc::Receiver<Vec<u8>>) -> io::Result<()> {
+        while let Some(bytes) = input.recv().await {
+            self.send(&bytes).await?;
+        }
+        // Read the current line discipline only after all queued bytes are
+        // delivered. A child may remap VEOF between startup and close.
+        let settings = termios::tcgetattr(self.0.get_ref())?;
+        let eof = settings.special_codes[termios::SpecialCodeIndex::VEOF];
+        self.send(&[b'\n', eof]).await
+    }
+
+    async fn send(&self, mut pending: &[u8]) -> io::Result<()> {
+        while !pending.is_empty() {
+            match self
+                .0
+                .async_io(Interest::WRITABLE, |mut file| file.write(pending))
+                .await
+            {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) => pending = &pending[count..],
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
 }

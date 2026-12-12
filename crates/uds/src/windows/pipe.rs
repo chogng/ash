@@ -28,9 +28,9 @@ use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
 use windows_sys::Win32::System::IO::CancelIoEx;
 use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
 
+use super::identity;
 use super::readiness;
-use super::security::PrivateSecurity;
-use super::security::SecuredObject;
+use super::security;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Side {
@@ -216,7 +216,7 @@ impl IpcStream {
     pub(super) fn peer_identity(&self) -> io::Result<crate::PeerIdentity> {
         let pipe = self.0.pipe.lock().unwrap();
         let pipe = pipe.as_ref().ok_or_else(closed)?;
-        super::peer::peer_identity(pipe.as_raw_handle() as _, self.0.side)
+        identity::inspect(pipe.as_raw_handle(), self.0.side)
     }
 
     pub(super) async fn ready(&self, direction: Direction) -> io::Result<()> {
@@ -400,19 +400,17 @@ enum Instance {
 }
 
 fn create_instance(name: &str, instance: Instance) -> io::Result<Arc<NamedPipeServer>> {
-    let security = PrivateSecurity::new(SecuredObject::Pipe)?;
-    let mut attributes = security.attributes();
     let _runtime = readiness::enter()?;
     // The user-only security descriptor and attributes outlive this synchronous create call.
-    let pipe = unsafe {
+    let pipe = security::with_private_acl(security::Resource::Pipe, |attributes| unsafe {
         ServerOptions::new()
             .first_pipe_instance(matches!(instance, Instance::First))
             .pipe_mode(PipeMode::Message)
             .reject_remote_clients(true)
             .in_buffer_size(64 * 1024)
             .out_buffer_size(64 * 1024)
-            .create_with_security_attributes_raw(name, std::ptr::addr_of_mut!(attributes).cast())?
-    };
+            .create_with_security_attributes_raw(name, std::ptr::from_mut(attributes).cast())
+    })?;
     Ok(Arc::new(pipe))
 }
 

@@ -941,3 +941,42 @@ async fn close_joins_streams_stalled_on_application_backpressure() {
     );
     proxy.close().await;
 }
+
+#[tokio::test]
+async fn a_stalled_request_does_not_block_a_new_credential_snapshot() {
+    let mut proxy = ProxyFixture::start();
+    let target = EchoTarget::start().await;
+    let client = proxy.client().await;
+    client
+        .update_credentials(credentials("first", "stall"))
+        .unwrap();
+    let mut blocked =
+        Box::pin(client.open_stream(target.target(), CancellationSource::new().token()));
+    tokio::select! {
+        _ = &mut blocked => panic!("the first request has no response yet"),
+        first = wait(proxy.requests.recv()) => {
+            assert_eq!(first.unwrap().authorization, "Bearer first");
+        }
+    }
+
+    client
+        .update_credentials(credentials("second", "normal"))
+        .unwrap();
+    let mut independent = open(&client, &target).await;
+    assert_eq!(
+        wait(proxy.requests.recv()).await.unwrap().authorization,
+        "Bearer second"
+    );
+    roundtrip(&mut independent, b"new request").await;
+    wait(independent.shutdown()).await.unwrap();
+    wait(independent.close()).await.unwrap();
+
+    proxy.gate.notify_one();
+    let mut original = wait(blocked).await.unwrap();
+    roundtrip(&mut original, b"already submitted").await;
+    wait(original.close()).await.unwrap();
+    assert!(proxy.requests.try_recv().is_err());
+    wait(client.close()).await.unwrap();
+    target.close().await;
+    proxy.close().await;
+}

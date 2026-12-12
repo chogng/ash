@@ -14,8 +14,6 @@ daemon 保留目录对象管理端点。
 
 已有 Windows runtime 目录若只有继承 ACL，启动会返回权限错误；该目录中可能已有外部打开的句柄，修改 ACL 不能撤销这些句柄。
 
-Windows 安全辅助代码的来源和许可见 [NOTICE](NOTICE) 与 [LICENSE-APACHE](LICENSE-APACHE)。
-
 验证：
 
 ```text

@@ -5921,14 +5921,14 @@ fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
         serde_json::json!({
             "jsonrpc":"2.0","id":2,"method":"execPolicy/rule/upsert",
             "params":{
-                "commandId":"allow-git-status","expectedRevision":0,
+                "commandId":"allow-git-read","expectedRevision":0,
                 "rule":{
-                    "id":"allow-git-status",
+                    "id":"allow-git-read",
                     "selector":{
                         "type":"commandPrefix",
                         "pattern":[
                             {"type":"literal","value":"git"},
-                            {"type":"literal","value":"status"}
+                            {"type":"oneOf","value":["status","diff","status"]}
                         ]
                     },
                     "effect":{"type":"allowUnsandboxed"},
@@ -5947,12 +5947,12 @@ fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
     assert_eq!(
         read["result"]["execPolicyRules"],
         serde_json::json!([{
-            "id":"allow-git-status",
+            "id":"allow-git-read",
             "selector":{
                 "type":"commandPrefix",
                 "pattern":[
                     {"type":"literal","value":"git"},
-                    {"type":"literal","value":"status"}
+                    {"type":"oneOf","value":["diff","status"]}
                 ]
             },
             "effect":{"type":"allowUnsandboxed"},
@@ -5966,8 +5966,8 @@ fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
         serde_json::json!({
             "jsonrpc":"2.0","id":4,"method":"execPolicy/rule/remove",
             "params":{
-                "commandId":"remove-git-status","expectedRevision":1,
-                "ruleId":"allow-git-status"
+                "commandId":"remove-git-read","expectedRevision":1,
+                "ruleId":"allow-git-read"
             }
         }),
     );

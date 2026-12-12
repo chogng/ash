@@ -156,6 +156,7 @@ members = [
     "crates/secrets",
     "crates/exec",
     "crates/execpolicy",
+    "crates/execpolicy-rules",
     "crates/tool-executor",
     "crates/file-identity",
     "crates/file-search",
@@ -333,8 +334,6 @@ socket2 = { version = "0.6" }
 tinyjson = { version = "2.5.1" }
 winapi = { version = "0.3.9" }
 # Explicit SDK API version; consumers retain their existing ABI and feature selection.
-windows-sys-052 = { package = "windows-sys", version = "0.52" }
-# Explicit SDK API version; consumers retain their existing ABI and feature selection.
 windows-sys-061 = { package = "windows-sys", version = "0.61" }
 winreg = { version = "0.55" }
 async-io = "2.6.0"
@@ -467,6 +466,7 @@ serde_json = "1"
 serde-saphyr = { version = "2.0", default-features = false, features = ["deserialize"] }
 liquid = "=0.26.11"
 shell-words = "=1.1.1"
+shlex = "2"
 signal-hook = "0.3"
 syntect = { version = "5.3.0", default-features = false, features = ["default-fancy"] }
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
@@ -523,6 +523,7 @@ toml_edit = "0.25"
 ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
 tree-sitter = "0.26.11"
 ash-grammars = { git = "https://github.com/chogng/ash-grammars", rev = "1b0906dd92167820aad912a6c4a509e2b58bc661" }
+unicode-normalization = "0.1.25"
 unicode-segmentation = "1"
 yrs = "=0.26.0"
 wasm-bindgen = "=0.2.126"
@@ -597,6 +598,7 @@ ash-skills-extension = { path = "crates/ext/skills" }
 ash-web-search-extension = { path = "crates/ext/web-search" }
 ash-exec = { path = "crates/exec" }
 ash-execpolicy = { path = "crates/execpolicy" }
+ash-execpolicy-rules = { path = "crates/execpolicy-rules" }
 ash-tool-executor = { path = "crates/tool-executor" }
 ash-external-ext = { path = "crates/external-ext" }
 external-ext-protocol = { package = "ash-external-ext-protocol", path = "crates/external-ext-protocol" }

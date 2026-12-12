@@ -1,358 +1,289 @@
 use super::*;
-use crate::test_support::auth_headers;
-use crate::test_support::base_url;
-use crate::test_support::cache;
-use crate::test_support::fixture;
-use crate::test_support::key_request;
-use crate::test_support::serve_keys;
+use crate::test_support::Ink;
+use crate::test_support::identity;
+use crate::test_support::ink;
+use crate::test_support::registry_cache;
 use http_test_support::Server;
+use http_test_support::response;
 use serde_json::json;
 
-const SCOPE: &str = "marketplace";
-
-fn signed_fixture() -> (Vec<u8>, Value) {
-    let fixture = fixture();
-    let archive = STANDARD
-        .decode(fixture["archive_base64"].as_str().expect("archive base64"))
-        .expect("valid archive base64");
-    (archive, fixture)
-}
-
-fn download(signing: &Value) -> RemotePluginArchiveDownload {
-    serde_json::from_value(json!({"signing": signing})).unwrap()
-}
-
-async fn unexpected_key_request(url: Url) -> Result<SigningKeyAccess, ArchiveVerificationFailure> {
-    panic!("unexpected signing-key request to {url}");
+#[test]
+fn catalog_refresh_checks_the_record_but_discards_it_on_export() {
+    let mut sample = ink();
+    sample.release["bundle_download_url"] = json!("https://ink.invalid/signed-link");
+    let selected = sample.metadata();
+    assert_eq!(selected.id.as_deref(), Some("ash-ink_1"));
+    assert_eq!(
+        serde_json::to_value(&selected).unwrap(),
+        json!({"bundle_download_url":"https://ink.invalid/signed-link"})
+    );
+    let debug = format!("{selected:?}");
+    for private in [
+        "ink.invalid",
+        "ash-ink_1",
+        "ink-stable",
+        "signature",
+        "sha256",
+    ] {
+        assert!(!debug.contains(private));
+    }
+    for invalid in [
+        json!({"secret":true}),
+        json!("x?y"),
+        json!("z".repeat(129)),
+        json!(""),
+    ] {
+        sample.release["id"] = invalid;
+        let refreshed = sample.metadata();
+        assert!(refreshed.id.is_none());
+        assert!(selected.same_signing(&refreshed));
+    }
+    for field in ["algorithm", "sha256", "key_id", "signature"] {
+        let mut changed = ink();
+        changed.release["signing"][field] = json!("substitution");
+        assert!(!selected.same_signing(&changed.metadata()));
+    }
 }
 
 #[tokio::test]
-async fn verifies_production_compatible_archive_and_rejects_tampering() {
-    let cache = cache();
-    let (archive, fixture) = signed_fixture();
-    // An eval key in the public list cannot be used, even by an authenticated caller.
-    let mut keys = fixture["signing_keys_response"].clone();
-    let mut eval_key = keys["keys"][0].clone();
-    eval_key["key_id"] = json!("old-eval-key");
-    eval_key["purpose"] = json!("EVAL_PLUGIN_RELEASE_ARCHIVE_SIGNING");
-    keys["keys"].as_array_mut().unwrap().push(eval_key.clone());
-    eval_key["key_id"] = json!("scoped-eval-key");
-    keys["eval_keys"] = json!([eval_key]);
-    let server = serve_keys(&keys);
-    let base_url = base_url(&server);
-    let auth = auth_headers("user-token", "account");
-    let metadata = download(&fixture["signing"]);
+async fn only_missing_and_null_signatures_can_bypass_verification() {
+    let mut sample = ink();
+    let server = sample.server();
+    for record in [json!({}), json!({"signing":null})] {
+        sample.release = record;
+        assert_eq!(
+            sample
+                .download(&server, &registry_cache(), SigningKeyAccess::Public)
+                .await,
+            Ok(PluginArchiveVerification::NotRequired)
+        );
+        assert!(
+            sample
+                .metadata()
+                .same_signing(&RemotePluginArchiveDownload::default())
+        );
+    }
+    for invalid in [json!([]), json!(true), json!({}), json!("")] {
+        sample.release = json!({"signing":invalid});
+        assert_eq!(
+            sample
+                .download(&server, &registry_cache(), SigningKeyAccess::Public)
+                .await,
+            Err(Failure::MalformedMetadata)
+        );
+    }
+    server.assert_no_more_requests();
+}
 
-    assert_eq!(
-        metadata
+#[tokio::test]
+async fn reject_bad_records_and_altered_zip_before_resolving_identity() {
+    let base = Url::parse("https://ink.invalid/").unwrap();
+    let verify = async |sample: Ink| {
+        sample
+            .metadata()
             .verify(
-                archive.clone(),
-                SCOPE,
-                &base_url,
-                &cache,
-                key_request(auth.clone())
+                sample.bytes(),
+                "marketplace",
+                &base,
+                &registry_cache(),
+                |_| async { panic!("unexpected identity lookup") },
             )
-            .await,
-        Ok((archive.clone(), PluginArchiveVerification::Verified))
-    );
-    let request = server.request();
+            .await
+            .unwrap_err()
+    };
+    for (field, invalid) in [
+        ("key_id", json!("  ")),
+        ("key_id", json!("q".repeat(513))),
+        ("signature", json!("")),
+        ("signature", json!("?")),
+        ("signature", json!("A".repeat(2052))),
+        ("sha256", json!("A".repeat(64))),
+        ("sha256", json!("z".repeat(64))),
+        ("sha256", json!("aa")),
+        ("algorithm", json!(null)),
+    ] {
+        let mut sample = ink();
+        sample.release["signing"][field] = invalid;
+        assert_eq!(verify(sample).await, Failure::MalformedMetadata);
+    }
+    let mut unsupported = ink();
+    unsupported.release["signing"]["algorithm"] = json!("ECDSA");
     assert_eq!(
-        request.line,
-        "GET /backend-api/ps/plugins/signing-keys HTTP/1.1"
+        verify(unsupported).await,
+        Failure::UnsupportedArchiveAlgorithm
     );
-    assert_eq!(request.header("authorization"), "Bearer user-token");
-    assert_eq!(request.header("chatgpt-account-id"), "account");
-    let mut eval_signing = fixture["signing"].clone();
-    eval_signing["key_id"] = json!("old-eval-key");
+    let mut altered = ink();
+    altered.zip = STANDARD.encode(b"changed");
+    assert_eq!(verify(altered).await, Failure::DigestMismatch);
+}
+
+#[tokio::test]
+async fn publisher_signature_binds_the_zip_even_if_the_digest_is_replaced() {
+    let mut sample = ink();
+    sample.release["bundle_download_url"] = json!("https://ink.invalid/file");
+    sample.release["signing"]["url"] = json!("https://ink.invalid/keys");
+    let server = sample.server();
+    let cache = registry_cache();
     assert_eq!(
-        download(&eval_signing)
-            .verify(
-                archive.clone(),
-                SCOPE,
-                &base_url,
-                &cache,
-                key_request(auth.clone())
-            )
+        sample
+            .download(&server, &cache, SigningKeyAccess::Public)
             .await,
-        Err(ArchiveVerificationFailure::UnsupportedKeyPurpose)
+        Ok(PluginArchiveVerification::Verified)
     );
-    eval_signing["key_id"] = json!("scoped-eval-key");
+    let get = server.request();
     assert_eq!(
-        download(&eval_signing)
-            .verify(
-                archive.clone(),
-                SCOPE,
-                &base_url,
-                &cache,
-                key_request(auth.clone())
-            )
-            .await,
-        Ok((archive.clone(), PluginArchiveVerification::Verified))
+        get.line,
+        "GET /catalog/ink/ps/plugins/signing-keys HTTP/1.1"
     );
-    let mut altered_archive = archive.clone();
-    altered_archive[0] ^= 1;
+    assert!(!get.has_header("authorization"));
+    let mut bytes = sample.bytes();
+    bytes.push(0);
+    sample.zip = STANDARD.encode(&bytes);
+    sample.release["signing"]["sha256"] = json!(hex::encode(digest(&SHA256, &bytes)));
     assert_eq!(
-        metadata
-            .verify(
-                altered_archive.clone(),
-                SCOPE,
-                &base_url,
-                &cache,
-                unexpected_key_request
-            )
+        sample
+            .download(&server, &cache, SigningKeyAccess::Public)
             .await,
-        Err(ArchiveVerificationFailure::DigestMismatch)
-    );
-    let mut altered_signing = fixture["signing"].clone();
-    altered_signing["sha256"] = json!(hex::encode(digest(&SHA256, &altered_archive)));
-    assert_eq!(
-        download(&altered_signing)
-            .verify(
-                altered_archive,
-                SCOPE,
-                &base_url,
-                &cache,
-                key_request(auth.clone())
-            )
-            .await,
-        Err(ArchiveVerificationFailure::SignatureMismatch)
+        Err(Failure::SignatureMismatch)
     );
     server.assert_no_more_requests();
 }
 
 #[tokio::test]
-async fn rejects_malformed_and_unsupported_signing_metadata() {
-    let cache = cache();
-    let (archive, fixture) = signed_fixture();
-    for (field, value, failure) in [
-        (
-            "sha256",
-            json!("A".repeat(64)),
-            ArchiveVerificationFailure::MalformedMetadata,
-        ),
-        (
-            "signature",
-            json!("not base64"),
-            ArchiveVerificationFailure::MalformedMetadata,
-        ),
-        (
-            "signature",
-            json!(""),
-            ArchiveVerificationFailure::MalformedMetadata,
-        ),
-        (
-            "signature",
-            json!("A".repeat(MAX_SIGNATURE_BASE64_BYTES + 4)),
-            ArchiveVerificationFailure::MalformedMetadata,
-        ),
-        (
-            "key_id",
-            json!("x".repeat(MAX_KEY_ID_BYTES + 1)),
-            ArchiveVerificationFailure::MalformedMetadata,
-        ),
-        (
-            "key_id",
-            json!(""),
-            ArchiveVerificationFailure::MalformedMetadata,
-        ),
-        (
-            "algorithm",
-            json!("RSA_PSS_SHA256"),
-            ArchiveVerificationFailure::UnsupportedArchiveAlgorithm,
-        ),
-    ] {
-        let mut signing = fixture["signing"].clone();
-        signing[field] = value;
-        assert_eq!(
-            download(&signing)
-                .verify(
-                    archive.clone(),
-                    SCOPE,
-                    &Url::parse("https://example.test").unwrap(),
-                    &cache,
-                    unexpected_key_request
-                )
-                .await,
-            Err(failure)
-        );
-    }
+async fn evaluation_keys_need_both_the_account_collection_and_an_identity() {
+    let mut sample = ink();
+    let mut eval = sample.directory["keys"][0].clone();
+    eval["purpose"] = json!("EVAL_PLUGIN_RELEASE_ARCHIVE_SIGNING");
+    eval["key_id"] = json!("preview");
+    sample.directory["eval_keys"] = json!([eval]);
+    sample.directory["keys"][0]["purpose"] = eval["purpose"].clone();
+    let server = sample.server();
+    let cache = registry_cache();
+    assert_eq!(
+        sample.download(&server, &cache, identity("sam")).await,
+        Err(Failure::UnsupportedKeyPurpose)
+    );
+    sample.release["signing"]["key_id"] = json!("preview");
+    assert_eq!(
+        sample.download(&server, &cache, identity("sam")).await,
+        Ok(PluginArchiveVerification::Verified)
+    );
+    assert_eq!(
+        sample
+            .download(&server, &cache, SigningKeyAccess::Public)
+            .await,
+        Err(Failure::UnsupportedKeyPurpose)
+    );
+    let account = server.request();
+    assert_eq!(account.header("authorization"), "Bearer ink-test");
+    assert_eq!(account.header("chatgpt-account-id"), "sam");
+    assert!(!server.request().has_header("authorization"));
+    server.assert_no_more_requests();
 }
 
 #[tokio::test]
-async fn applies_release_signing_presence_at_download() {
-    let cache = cache();
-    let (archive, _) = signed_fixture();
-    for (raw, expected) in [
-        (
-            r#"{}"#,
-            Ok((archive.clone(), PluginArchiveVerification::NotRequired)),
-        ),
-        (
-            r#"{"signing":null}"#,
-            Ok((archive.clone(), PluginArchiveVerification::NotRequired)),
-        ),
-        (
-            r#"{"signing":{}}"#,
-            Err(ArchiveVerificationFailure::MalformedMetadata),
-        ),
-        (
-            r#"{"signing":true}"#,
-            Err(ArchiveVerificationFailure::MalformedMetadata),
-        ),
-    ] {
-        let download: RemotePluginArchiveDownload =
-            serde_json::from_str(raw).expect("verification failures are deferred until download");
-        assert_eq!(
-            download
-                .verify(
-                    archive.clone(),
-                    SCOPE,
-                    &Url::parse("https://example.test").unwrap(),
-                    &cache,
-                    unexpected_key_request
-                )
-                .await,
-            expected
-        );
-    }
-}
-
-#[tokio::test]
-async fn rejects_keys_with_unsupported_purpose_algorithm_or_invalid_material() {
-    let (archive, fixture) = signed_fixture();
-    let auth = auth_headers("user-token", "account");
+async fn key_policy_errors_are_local_to_the_selected_key() {
     for (field, value, failure) in [
+        ("purpose", "RELEASE_NOTES", Failure::UnsupportedKeyPurpose),
+        ("algorithm", "EC", Failure::UnsupportedKeyAlgorithm),
         (
-            "purpose",
-            "OTHER_PURPOSE",
-            ArchiveVerificationFailure::UnsupportedKeyPurpose,
-        ),
-        (
-            "algorithm",
-            "RSA_PSS_SHA256",
-            ArchiveVerificationFailure::UnsupportedKeyAlgorithm,
+            "public_key_spki_der_base64",
+            "??",
+            Failure::InvalidPublicKey,
         ),
         (
             "public_key_spki_der_base64",
-            "invalid",
-            ArchiveVerificationFailure::InvalidPublicKey,
+            "YWJj",
+            Failure::InvalidPublicKey,
         ),
     ] {
-        let mut keys = fixture["signing_keys_response"].clone();
-        keys["keys"][0][field] = json!(value);
-        let server = serve_keys(&keys);
-        let base_url = base_url(&server);
-        let cache = cache();
+        let mut sample = ink();
+        let mut other = sample.directory["keys"][0].clone();
+        other["key_id"] = json!("other");
+        other[field] = json!(value);
+        sample.directory["keys"].as_array_mut().unwrap().push(other);
+        let server = sample.server();
+        let cache = registry_cache();
         assert_eq!(
-            download(&fixture["signing"])
-                .verify(
-                    archive.clone(),
-                    SCOPE,
-                    &base_url,
-                    &cache,
-                    key_request(auth.clone())
-                )
-                .await,
+            sample.download(&server, &cache, identity("larry")).await,
+            Ok(PluginArchiveVerification::Verified)
+        );
+        sample.release["signing"]["key_id"] = json!("other");
+        assert_eq!(
+            sample.download(&server, &cache, identity("larry")).await,
             Err(failure)
         );
+        server.request();
+        server.assert_no_more_requests();
     }
 }
 
-#[test]
-fn retains_verification_metadata_only_for_download() {
-    let url = "https://example.com/archive";
-    let signing = json!({"sha256": "digest", "key_id": "key", "signature": "signature", "algorithm": "algorithm"});
-    let release_id = "pluginrel_0123456789abcdef0123456789abcdef";
-    let release = json!({"id": release_id, "bundle_download_url": url, "signing": signing});
-    let download: RemotePluginArchiveDownload = serde_json::from_value(release).unwrap();
-    assert_eq!(
-        download.release_id.as_ref(),
-        Some(&PluginReleaseId(release_id.to_owned()))
-    );
-    for sensitive in [url, "digest", "signature", "algorithm", "key_id"] {
-        assert!(!format!("{download:?}").contains(sensitive));
-    }
-    assert!(matches!(download.signing, ArchiveVerification::Present(_)));
-    assert_eq!(
-        serde_json::to_value(&download).unwrap(),
-        json!({"bundle_download_url": url})
-    );
-    let malformed: RemotePluginArchiveDownload =
-        serde_json::from_value(json!({"id": {"unexpected": "object"}, "signing": {}})).unwrap();
-    assert_eq!(malformed.release_id, None);
-    assert_eq!(malformed.signing, ArchiveVerification::Malformed);
-    let unsigned: RemotePluginArchiveDownload = serde_json::from_value(json!({})).unwrap();
-    assert_eq!(unsigned.release_id, None);
-    assert_eq!(unsigned.signing, ArchiveVerification::Absent);
-}
-
 #[tokio::test]
-async fn redirected_key_fetch_never_forwards_credentials() {
-    let (archive, fixture) = signed_fixture();
-    let target = serve_keys(&fixture["signing_keys_response"]);
-    let redirect = Server::reply(
-        format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: {}/ps/plugins/signing-keys\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", target.url()).into_bytes(),
-    );
-    assert_eq!(
-        download(&fixture["signing"])
-            .verify(
-                archive,
-                SCOPE,
-                &base_url(&redirect),
-                &cache(),
-                key_request(auth_headers("test", "account")),
-            )
-            .await,
-        Err(ArchiveVerificationFailure::SigningKeysUnavailable)
-    );
-    assert_eq!(
-        redirect.request().line,
-        "GET /backend-api/ps/plugins/signing-keys HTTP/1.1"
-    );
-    redirect.assert_no_more_requests();
-    target.assert_no_more_requests();
-}
-
-#[tokio::test]
-async fn public_download_cannot_use_an_eval_key_or_provide_a_key_url() {
-    let (archive, fixture) = signed_fixture();
-    let mut eval = fixture["signing_keys_response"]["keys"][0].clone();
-    eval["purpose"] = json!("EVAL_PLUGIN_RELEASE_ARCHIVE_SIGNING");
-    let server = serve_keys(&json!({"keys": [], "eval_keys": [eval], "cache_ttl_seconds": 600}));
-    let cache = cache();
-    let metadata: RemotePluginArchiveDownload = serde_json::from_value(json!({
-        "id": "pluginrel_test",
-        "bundle_download_url": "https://other.invalid/download",
-        "signing": fixture["signing"]
-    }))
-    .unwrap();
-    let url = base_url(&server);
-    let (verified, outcome) = metadata
-        .verify(
-            archive.clone(),
-            SCOPE,
-            &url,
-            &cache,
-            key_request(auth_headers("token", "test")),
-        )
-        .await
-        .unwrap();
-    assert_eq!(verified, archive);
-    assert_eq!(outcome, PluginArchiveVerification::Verified);
-    assert_eq!(
-        metadata
-            .verify(archive, SCOPE, &url, &cache, |_| async {
-                Ok(SigningKeyAccess::Public)
+async fn reject_untrusted_endpoints_and_redirects_even_if_the_transport_follows_them() {
+    let cache = registry_cache();
+    for input in [
+        "http://ink.invalid",
+        "file:///ink",
+        "https://u@ink.invalid",
+        "https://:pw@ink.invalid",
+        "https://ink.invalid?query",
+        "https://ink.invalid#fragment",
+    ] {
+        let failure = cache
+            .lookup(&Url::parse(input).unwrap(), "ink-stable", |_| async {
+                panic!("unexpected credential resolution")
             })
-            .await,
-        Err(ArchiveVerificationFailure::UnsupportedKeyPurpose)
-    );
-    assert!(server.request().has_header("authorization"));
-    let public = server.request();
+            .await
+            .err();
+        assert_eq!(failure, Some(Failure::SigningKeysUnavailable));
+    }
+    let sample = ink();
+    let destination = sample.server();
+    let redirect = Server::reply(format!("HTTP/1.1 302 Found\r\nLocation: {}/keys\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        destination.url()).into_bytes());
     assert_eq!(
-        public.line,
-        "GET /backend-api/ps/plugins/signing-keys HTTP/1.1"
+        sample.download(&redirect, &cache, identity("amy")).await,
+        Err(Failure::SigningKeysUnavailable)
     );
-    assert!(!public.has_header("authorization"));
-    server.assert_no_more_requests();
+    assert!(redirect.request().has_header("authorization"));
+    redirect.assert_no_more_requests();
+    destination.assert_no_more_requests();
+}
+
+#[tokio::test]
+async fn invalid_or_ambiguous_directory_rejects_the_whole_publication() {
+    let sample = ink();
+    let key = &sample.directory["keys"][0];
+    let mut huge = key.clone();
+    huge["public_key_spki_der_base64"] = json!("x".repeat(16385));
+    let many: Vec<_> = (0..65)
+        .map(|i| {
+            let mut entry = key.clone();
+            entry["key_id"] = json!(i.to_string());
+            entry
+        })
+        .collect();
+    for changes in [
+        json!({"keys":[]}),
+        json!({"keys":[key, key]}),
+        json!({"eval_keys":[key]}),
+        json!({"cache_ttl_seconds":-1}),
+        json!({"cache_ttl_seconds":u64::MAX}),
+        json!({"keys":[key, huge]}),
+        json!({"keys":many}),
+        json!({"padding":"p".repeat(131072)}),
+    ] {
+        let mut directory = sample.directory.clone();
+        directory
+            .as_object_mut()
+            .unwrap()
+            .extend(changes.as_object().unwrap().clone());
+        let server = Server::reply(response(200, &directory.to_string()));
+        assert_eq!(
+            sample
+                .download(&server, &registry_cache(), SigningKeyAccess::Public)
+                .await,
+            Err(Failure::InvalidSigningKeysResponse)
+        );
+    }
 }

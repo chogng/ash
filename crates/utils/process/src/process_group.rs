@@ -1,92 +1,69 @@
-//! Unix session ownership, exit observation, and process-group signalling.
+//! The owner retains either an unreaped leader or a live guard until cleanup.
+//! That pins the session number while foreground or background jobs change.
 
+use libc::pid_t;
 use std::io;
+use std::os::unix::process::CommandExt;
+use std::process::Command;
+use sysinfo::ProcessRefreshKind;
+use sysinfo::ProcessStatus;
+use sysinfo::ProcessesToUpdate;
+use sysinfo::System;
 
-/// Gives a pipe-backed capability process an owned session, including child-created groups.
-pub fn configure_command_session(command: &mut std::process::Command) {
-    use std::os::unix::process::CommandExt;
+#[cfg(test)]
+#[path = "process_group_tests.rs"]
+mod tests;
+
+pub fn configure_command_session(command: &mut Command) {
+    // SAFETY: setsid is async-signal-safe and changes only the forked child.
     unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
+        command.pre_exec(|| match libc::setsid() {
+            -1 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
         });
     }
 }
 
-/// Kills an owned session whose identity is pinned by an unreaped leader or a private guard member.
-pub fn kill_process_session(session_id: u32) -> io::Result<()> {
-    let session_id = session_id as libc::pid_t;
-    // Stop the leader first, so its children cannot be replenished during cleanup.
-    let group = kill_process_group(session_id as u32);
-    let mut system = sysinfo::System::new();
-    for _ in 0..3 {
-        system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::All,
-            true,
-            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
-        );
-        for pid in system.processes().keys() {
-            let pid = pid.as_u32() as libc::pid_t;
-            // A second kernel check avoids targeting a recycled PID from the inventory.
-            if unsafe { libc::getsid(pid) } == session_id {
-                unsafe { libc::kill(pid, libc::SIGKILL) };
-            }
-        }
+fn owned_id(id: u32) -> io::Result<pid_t> {
+    match pid_t::try_from(id) {
+        Ok(value) if value > 1 => Ok(value),
+        _ => Err(io::ErrorKind::InvalidInput.into()),
     }
-    group
 }
 
-/// Signals a group while the caller retains ownership of its process identity.
-pub fn signal_process_group_id(pgid: libc::pid_t, signal: libc::c_int) -> io::Result<bool> {
-    use std::io::ErrorKind;
-
-    let result = unsafe { libc::killpg(pgid, signal) };
-    if result == -1 {
-        let err = io::Error::last_os_error();
-        if err.kind() == ErrorKind::NotFound || err.raw_os_error() == Some(libc::ESRCH) {
-            return Ok(false);
-        }
-        #[cfg(target_os = "macos")]
-        if err.raw_os_error() == Some(libc::EPERM) && !group_has_live_members(pgid)? {
-            // See Apple xnu/bsd/kern/kern_sig.c killpg1: its group filter excludes SZOMB.
-            // Darwin excludes zombies from killpg's permission check, then returns EPERM
-            // when no signalable member remains. Preserve real permission failures.
-            return Ok(false);
-        }
-        return Err(err);
-    }
-
-    Ok(true)
-}
-
-/// Interrupt an owned group while its leader or session guard retains the identity.
-pub fn interrupt_process_group(process_group_id: u32) -> io::Result<()> {
-    signal_process_group_id(process_group_id as libc::pid_t, libc::SIGINT).map(|_| ())
-}
-
-/// Kill an owned group while its leader or session guard retains the identity.
-pub fn kill_process_group(process_group_id: u32) -> io::Result<()> {
-    signal_process_group_id(process_group_id as libc::pid_t, libc::SIGKILL).map(|_| ())
-}
-
-/// Checks for a child's terminal state without reaping it. The caller retains the PID until
-/// cleanup and wait complete; it must not concurrently wait on this child elsewhere.
+/// Observes exit without consuming the status or releasing the child's PID.
+/// The owner must serialize this operation with its final wait.
 pub fn child_has_exited(pid: u32) -> io::Result<bool> {
+    observe_exit(pid, Observation::Poll)
+}
+
+/// Blocks until the child exits while reserving its PID for tree cleanup.
+/// As with child_has_exited, the caller must subsequently reap the child.
+pub fn wait_for_child_exit(pid: u32) -> io::Result<()> {
+    observe_exit(pid, Observation::Wait).map(drop)
+}
+
+enum Observation {
+    Poll,
+    Wait,
+}
+
+fn observe_exit(pid: u32, mode: Observation) -> io::Result<bool> {
+    let target = owned_id(pid)?;
+    // A successful nonblocking wait can leave the output untouched.
+    // SAFETY: an all-zero siginfo_t is valid as the output buffer for waitid.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-    loop {
-        let result = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                pid,
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            )
+    let flags = libc::WNOWAIT
+        | libc::WEXITED
+        | match mode {
+            Observation::Poll => libc::WNOHANG,
+            Observation::Wait => 0,
         };
-        if result == 0 {
-            return Ok(unsafe { info.si_pid() } != 0);
+    loop {
+        // SAFETY: P_PID selects the named child and info is uniquely borrowed.
+        if unsafe { libc::waitid(libc::P_PID, target as libc::id_t, &mut info, flags) } == 0 {
+            // SAFETY: WEXITED selects the child-status layout.
+            return Ok(unsafe { info.si_pid() } == target);
         }
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
@@ -95,49 +72,91 @@ pub fn child_has_exited(pid: u32) -> io::Result<bool> {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn group_has_live_members(pgid: libc::pid_t) -> io::Result<bool> {
-    const PROC_PGRP_ONLY: u32 = 2;
-    let mut pids = vec![0_i32; 4096];
-    let capacity = std::mem::size_of_val(pids.as_slice());
-    let bytes = unsafe {
-        libc::proc_listpids(
-            PROC_PGRP_ONLY,
-            pgid as u32,
-            pids.as_mut_ptr().cast(),
-            capacity as i32,
-        )
-    };
-    if bytes <= 0 || bytes as usize >= capacity {
-        return Err(io::Error::other(
-            "could not enumerate the exiting process group",
-        ));
+pub fn interrupt_process_group(id: u32) -> io::Result<()> {
+    signal_process_group_id(owned_id(id)?, libc::SIGINT).map(drop)
+}
+
+pub fn kill_process_group(id: u32) -> io::Result<()> {
+    signal_process_group_id(owned_id(id)?, libc::SIGKILL).map(drop)
+}
+
+/// True means the kernel accepted the signal. A vanished group is a normal race
+/// between observing the child and sending a terminal signal.
+pub fn signal_process_group_id(pgid: pid_t, signal: libc::c_int) -> io::Result<bool> {
+    if pgid <= 1 {
+        return Err(io::ErrorKind::InvalidInput.into());
     }
-    for pid in pids
-        .into_iter()
-        .take(bytes as usize / std::mem::size_of::<i32>())
+    // SAFETY: pgid is positive and cannot denote the caller's group via zero.
+    if unsafe { libc::killpg(pgid, signal) } == 0 {
+        return Ok(true);
+    }
+    let failure = io::Error::last_os_error();
+    if failure.raw_os_error() == Some(libc::ESRCH) {
+        return Ok(false);
+    }
+    // Darwin can deny signalling a group whose last member is already a zombie.
+    #[cfg(target_os = "macos")]
+    if failure.kind() == io::ErrorKind::PermissionDenied
+        && !live_processes(&mut System::new()).any(|pid| unsafe { libc::getpgid(pid) == pgid })
     {
-        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-        let size = std::mem::size_of_val(&info) as i32;
-        let result = unsafe {
-            libc::proc_pidinfo(
-                pid,
-                libc::PROC_PIDTBSDINFO,
-                0,
-                (&mut info as *mut libc::proc_bsdinfo).cast(),
-                size,
-            )
-        };
-        if result != size {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::ESRCH) {
+        return Ok(false);
+    }
+    Err(failure)
+}
+
+fn live_processes(system: &mut System) -> impl Iterator<Item = pid_t> {
+    // In particular, do not enumerate Linux thread IDs. A guard running on a
+    // secondary thread must be able to exclude itself by process ID.
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
+    system.processes().values().filter_map(|process| {
+        if process.status() == ProcessStatus::Zombie {
+            return None;
+        }
+        owned_id(process.pid().as_u32()).ok()
+    })
+}
+
+/// Called from the owner or its private in-session guard. Always exclude this
+/// process so the guard can finish its sweep even if the leader is already gone.
+pub(super) fn kill_session_members(session: pid_t) -> io::Result<()> {
+    let mut system = System::new();
+    let mut failure = None;
+    // A process can fork between enumeration and delivery. Repeat with a fresh
+    // snapshot while there are still matching live processes.
+    for _ in 0..3 {
+        let mut found = false;
+        for pid in live_processes(&mut system) {
+            // SAFETY: both calls take a positive process ID. Query the current
+            // session at delivery time instead of trusting a cached parent PID.
+            if pid as u32 == std::process::id() || unsafe { libc::getsid(pid) } != session {
                 continue;
             }
-            return Err(error);
+            found = true;
+            if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    failure.get_or_insert(error);
+                }
+            }
         }
-        if info.pbi_pgid == pgid as u32 && info.pbi_status != libc::SZOMB {
-            return Ok(true);
+        if !found {
+            break;
         }
     }
-    Ok(false)
+    failure.map_or(Ok(()), Err)
+}
+
+pub fn kill_process_session(session_id: u32) -> io::Result<()> {
+    let session = owned_id(session_id)?;
+    // SAFETY: zero queries the calling process, which cannot own its own session as a child.
+    if unsafe { libc::getsid(0) } == session {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let foreground = kill_process_group(session_id);
+    let other_jobs = kill_session_members(session);
+    foreground.and(other_jobs)
 }

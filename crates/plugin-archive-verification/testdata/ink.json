@@ -1,0 +1,24 @@
+{
+  "description": "Ash Ink ZIP signed with an ephemeral RSA-3072 key using Python cryptography, PKCS#1 v1.5 and SHA-256. Only the public key is retained.",
+  "zip": "UEsDBBQAAAAAAAAAIQDrOQnGTAAAAEwAAAATAAAAc2tpbGxzL2luay9TS0lMTC5tZC0tLQpuYW1lOiBJbmsKZGVzY3JpcHRpb246IENoZWNrIHNwZWxsaW5nCi0tLQoKUmV2aWV3IHNwZWxsaW5nIGluIE1hcmtkb3duLgpQSwECFAMUAAAAAAAAACEA6zkJxkwAAABMAAAAEwAAAAAAAAAAAAAAgAEAAAAAc2tpbGxzL2luay9TS0lMTC5tZFBLBQYAAAAAAQABAEEAAAB9AAAAAAA=",
+  "release": {
+    "id": "ash-ink_1",
+    "signing": {
+      "algorithm": "RSA_PKCS1_SHA256",
+      "key_id": "ink-stable",
+      "sha256": "7f4ccc25db10211d81ce82621071710f6a5965840658e41c0329500e89eb58bc",
+      "signature": "ksScIUNXbxnUr2crorae0eOAgzHRVSdXNegPmnWx2y+6L5MCqoHPl3tV0SGkyqh8zPciNakGiqz7eOAmoAGChbVKV01Z3SDWbTkkAfUcSgH6TNNB+X0RnybElbccd1KtI8fEQO25y9j5Dhhp/6pDOH7Cmu6oeTk4EI5vIxyVPS7p8bcfsDf8sLomUTa68UWCoQByx8LG5lNvRnVsjpXoVAa1YJDj1CQlLmz4uLEikJyp9LpNenHTiZ3xmYmffruGfoYqrp8HgZioICqxiHlmykIstsvbZObDSQG9UkDcghAH1mzbj0Oyrgp08lZhTHle+LPE1FhLenjv964C3GS9nnD0W5nunhRbMJ6SrsCWq3S/7oZCt+45eRpGUEmvaXN/tKAlECKZOMZ7akb4F8NlBHoQWv3W2ip3l5COW3gM4AFPBKz14fH6tul+rCG96KIQcX87Hz9D2ZXTnpwCJ+tWnkvC78FgVG32ESPnyjY/Uut7qqnHKSiPxpneIJj5UaEf"
+    }
+  },
+  "directory": {
+    "cache_ttl_seconds": 300,
+    "keys": [
+      {
+        "key_id": "ink-stable",
+        "algorithm": "RSA_PKCS1_SHA256",
+        "public_key_spki_der_base64": "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAr/AptlgLNgIyq5Y3MUJLjwNxyYqaSwNMDNAbkK0zlC6FJSQ6jOUjaZRPnngOuTBkT2g0Ajn9chUrAPCD4xq5jFGjudU1LDC/VWuuteLL9vYYHnlFwb/fLeXqiyw+T9hPtIYg8pdllFsEotK1BYG+AFNe44EFkk8sU9u58zOv+mRjsmTb23ujT2CuTpWOrNV3LjwWG2H2WyvXJH6TRvRuLwY26FkHkDtv6OR9H/SmTCgeaFEzWglT7RWYEjK3RZPB/Sx0UoXQVSzuGY4CyXegDtzYDQb1A0JnwFUSdKuLNdYqGn0277I2DseSYTiQ4f9Zeab2db4+CwFVNSkZTgdoqrLc9UOroStpyNHTKKmOY1L6AfLucowA0CuNI1NkaZuQrDab4gu42Ro9+U+mF5+acDymOpPl5bsN2L7qwVRla7rMYywZZE41ZFR8J5LKOeJrUYdZB9Fer4vW71JDvPi84eVr6RMPyEmnvzYqhEl2LrPNA1cLRER2NOQTFLcwufz3AgMBAAE=",
+        "purpose": "PLUGIN_RELEASE_ARCHIVE_SIGNING"
+      }
+    ]
+  }
+}

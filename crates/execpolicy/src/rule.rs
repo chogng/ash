@@ -1,8 +1,11 @@
 use crate::ExecPolicyActionKind;
 use crate::ExecPolicySubject;
+use crate::ExecPolicyToken;
+use ash_execpolicy_rules::NetworkRuleProtocol;
+use ash_execpolicy_rules::matches_command_prefix;
+use ash_execpolicy_rules::parse_network_rule_host;
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::BTreeSet;
 
 /// Stable identity of one configuration layer participating in policy evaluation.
 #[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
@@ -47,41 +50,6 @@ pub enum ExecPolicyLayerKind {
     Directory,
 }
 
-/// One argument position in a command-prefix selector.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
-pub enum ExecPolicyToken {
-    Literal(String),
-    OneOf(BTreeSet<String>),
-}
-
-impl ExecPolicyToken {
-    pub fn literal(value: impl Into<String>) -> Self {
-        Self::Literal(value.into())
-    }
-
-    pub fn one_of(values: impl IntoIterator<Item = String>) -> Self {
-        Self::OneOf(values.into_iter().collect())
-    }
-
-    fn matches(&self, actual: &str) -> bool {
-        match self {
-            Self::Literal(expected) => expected == actual,
-            Self::OneOf(expected) => expected.contains(actual),
-        }
-    }
-
-    pub(crate) fn is_valid(&self) -> bool {
-        match self {
-            Self::Literal(value) => !value.is_empty(),
-            Self::OneOf(values) => {
-                !values.is_empty() && values.iter().all(|value| !value.is_empty())
-            }
-        }
-    }
-}
-
 /// Explicit network host matching semantics.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -101,11 +69,10 @@ impl HostMatcher {
     }
 
     fn matches(&self, actual: &str) -> bool {
-        let actual = normalize_host(actual.to_owned());
         match self {
-            Self::Exact(expected) => &actual == expected,
+            Self::Exact(expected) => actual == expected,
             Self::DomainSuffix(suffix) => {
-                actual == *suffix
+                actual == suffix
                     || actual
                         .strip_suffix(suffix)
                         .is_some_and(|prefix| prefix.ends_with('.'))
@@ -113,18 +80,19 @@ impl HostMatcher {
         }
     }
 
-    pub(crate) fn is_valid(&self) -> bool {
-        match self {
-            Self::Exact(value) | Self::DomainSuffix(value) => !value.is_empty(),
-        }
-    }
-
-    fn canonicalize(&mut self) {
-        match self {
-            Self::Exact(value) | Self::DomainSuffix(value) => {
-                *value = normalize_host(std::mem::take(value));
+    fn canonicalize(&mut self, port: &mut Option<u16>) -> ash_execpolicy_rules::Result<()> {
+        let (Self::Exact(value) | Self::DomainSuffix(value)) = self;
+        let (host, embedded_port) = parse_network_rule_host(value)?;
+        if let Some(embedded) = embedded_port {
+            if port.is_some_and(|explicit| explicit != embedded) {
+                return Err(ash_execpolicy_rules::Error::InvalidRule(
+                    "conflicting network rule ports".into(),
+                ));
             }
+            *port = Some(embedded);
         }
+        *value = host;
+        Ok(())
     }
 }
 
@@ -288,11 +256,7 @@ impl ExecPolicySelector {
             Self::CommandPrefix { pattern } => {
                 opaque_command
                     || command.is_some_and(|command| {
-                        pattern.iter().enumerate().all(|(index, expected)| {
-                            command
-                                .token(index)
-                                .is_some_and(|actual| expected.matches(actual))
-                        })
+                        matches_command_prefix(pattern, command.program(), command.arguments())
                     })
             }
             Self::Network {
@@ -302,7 +266,7 @@ impl ExecPolicySelector {
             } => subject.network_target().is_some_and(|target| {
                 protocol
                     .as_deref()
-                    .is_none_or(|value| value.eq_ignore_ascii_case(target.protocol()))
+                    .is_none_or(|value| value == target.protocol())
                     && host.matches(target.host())
                     && port.is_none_or(|value| Some(value) == target.port())
             }),
@@ -330,9 +294,7 @@ impl ExecPolicySelector {
             Self::CommandPrefix { pattern } => {
                 !pattern.is_empty() && pattern.iter().all(ExecPolicyToken::is_valid)
             }
-            Self::Network { protocol, host, .. } => {
-                protocol.as_ref().is_none_or(|value| !value.is_empty()) && host.is_valid()
-            }
+            Self::Network { port, .. } => *port != Some(0),
             Self::Capability {
                 capability_kind,
                 scope,
@@ -343,17 +305,23 @@ impl ExecPolicySelector {
         }
     }
 
-    fn canonicalize(&mut self) {
+    fn canonicalize(&mut self) -> ash_execpolicy_rules::Result<()> {
         match self {
-            Self::Network { protocol, host, .. } => {
+            Self::Network {
+                protocol,
+                host,
+                port,
+            } => {
                 if let Some(protocol) = protocol {
-                    protocol.make_ascii_lowercase();
+                    *protocol = NetworkRuleProtocol::parse(&protocol.to_ascii_lowercase())?
+                        .as_policy_string()
+                        .to_owned();
                 }
-                host.canonicalize();
+                host.canonicalize(port)?;
             }
             Self::All { selectors } => {
                 for selector in selectors {
-                    selector.canonicalize();
+                    selector.canonicalize()?;
                 }
             }
             Self::Any
@@ -363,6 +331,7 @@ impl ExecPolicySelector {
             | Self::CommandPrefix { .. }
             | Self::Capability { .. } => {}
         }
+        Ok(())
     }
 }
 
@@ -463,10 +432,6 @@ impl ExecPolicyRule {
                 .as_ref()
                 .is_none_or(|value| !value.trim().is_empty())
     }
-
-    fn canonicalize(&mut self) {
-        self.selector.canonicalize();
-    }
 }
 
 /// One ordered policy layer supplied by a trusted configuration adapter.
@@ -507,9 +472,12 @@ impl ExecPolicyLayer {
         &mut self.rules
     }
 
-    pub(crate) fn canonicalize(&mut self) {
+    pub(crate) fn canonicalize(&mut self) -> Result<(), crate::ExecPolicyError> {
         for rule in &mut self.rules {
-            rule.canonicalize();
+            rule.selector
+                .canonicalize()
+                .map_err(|_| crate::ExecPolicyError::InvalidRule(rule.id.clone()))?;
         }
+        Ok(())
     }
 }

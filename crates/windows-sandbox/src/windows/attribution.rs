@@ -1,372 +1,191 @@
-use std::ffi::c_void;
+//! Match a loopback proxy connection to its initiating process. Keep that
+//! process open across the token read and recheck ownership before returning.
+
+use super::win;
 use std::io;
 use std::mem::offset_of;
-use std::mem::size_of;
 use std::net::Ipv4Addr;
 use std::net::SocketAddr;
 use std::net::SocketAddrV4;
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::io::FromRawHandle;
-use std::os::windows::io::OwnedHandle;
-use std::os::windows::io::RawHandle;
-
+use std::ptr;
 use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
-use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Foundation::HANDLE;
-use windows_sys::Win32::Foundation::HLOCAL;
-use windows_sys::Win32::Foundation::LocalFree;
-use windows_sys::Win32::Foundation::NO_ERROR;
 use windows_sys::Win32::NetworkManagement::IpHelper::GetExtendedTcpTable;
 use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID;
 use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCPTABLE_OWNER_PID;
 use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_CONNECTIONS;
 use windows_sys::Win32::Networking::WinSock::AF_INET;
-use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::GetTokenInformation;
 use windows_sys::Win32::Security::SID_AND_ATTRIBUTES;
 use windows_sys::Win32::Security::TOKEN_GROUPS;
 use windows_sys::Win32::Security::TOKEN_QUERY;
-use windows_sys::Win32::Security::TOKEN_USER;
 use windows_sys::Win32::Security::TokenRestrictedSids;
-use windows_sys::Win32::Security::TokenUser;
 use windows_sys::Win32::System::Threading::OpenProcess;
 use windows_sys::Win32::System::Threading::OpenProcessToken;
 use windows_sys::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ConnectionIdentity {
     pub(crate) user_sid: String,
     pub(crate) restricting_sids: Vec<String>,
 }
 
-/// Returns the connection identity (Windows account SID and restricting SIDs) on the process
-/// that opened an accepted loopback connection.
-///
-/// `accepted_local_addr` and `accepted_peer_addr` must come from the accepted server socket. The
-/// owning-PID table describes the client side in the opposite direction, so the lookup matches the
-/// exact reversed four-tuple.
-pub(crate) fn connection_identity_for_tcp_connection(
-    accepted_local_addr: SocketAddr,
-    accepted_peer_addr: SocketAddr,
-) -> io::Result<ConnectionIdentity> {
-    let (SocketAddr::V4(accepted_local_addr), SocketAddr::V4(accepted_peer_addr)) =
-        (accepted_local_addr, accepted_peer_addr)
-    else {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Windows proxy connection attribution currently supports IPv4 only",
-        ));
-    };
+struct Connection {
+    client: SocketAddrV4,
+    proxy: SocketAddrV4,
+}
 
-    let process_id = owning_process_id(accepted_local_addr, accepted_peer_addr)?;
-    let (_process, identity) = attribution_for_process(process_id)?;
-    if owning_process_id(accepted_local_addr, accepted_peer_addr)? != process_id {
+impl Connection {
+    fn owner(&self) -> io::Result<u32> {
+        // The table may grow between calls. Bound retries so high connection
+        // churn cannot occupy the listener indefinitely.
+        let mut table = vec![0_u32; 1024];
+        for _ in 0..5 {
+            let mut size = size_of_val(table.as_slice()) as u32;
+            let status = unsafe {
+                GetExtendedTcpTable(
+                    table.as_mut_ptr().cast(),
+                    &mut size,
+                    0,
+                    u32::from(AF_INET),
+                    TCP_TABLE_OWNER_PID_CONNECTIONS,
+                    0,
+                )
+            };
+            match status {
+                0 => return self.find(&table, size as usize),
+                ERROR_INSUFFICIENT_BUFFER => table.resize((size as usize).div_ceil(4), 0),
+                code => return Err(io::Error::from_raw_os_error(code as i32)),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "TCP snapshot kept growing",
+        ))
+    }
+
+    fn find(&self, table: &[u32], bytes: usize) -> io::Result<u32> {
+        const START: usize = offset_of!(MIB_TCPTABLE_OWNER_PID, table);
+        const ROW: usize = size_of::<MIB_TCPROW_OWNER_PID>();
+        if bytes > size_of_val(table) || bytes < START || table[0] as usize > (bytes - START) / ROW
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "incomplete TCP snapshot",
+            ));
+        }
+        let endpoint = |address: u32, port: u32| {
+            SocketAddrV4::new(
+                Ipv4Addr::from(address.to_ne_bytes()),
+                u16::from_be(port as u16),
+            )
+        };
+        let mut found = None;
+        for index in 0..table[0] as usize {
+            // START and ROW come from the platform ABI. A row is integer
+            // fields only, and the count check above bounds every read.
+            let row = unsafe {
+                table
+                    .as_ptr()
+                    .cast::<u8>()
+                    .add(START + index * ROW)
+                    .cast::<MIB_TCPROW_OWNER_PID>()
+                    .read_unaligned()
+            };
+            if endpoint(row.dwLocalAddr, row.dwLocalPort) == self.client
+                && endpoint(row.dwRemoteAddr, row.dwRemotePort) == self.proxy
+                && found.replace(row.dwOwningPid).is_some()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "ambiguous TCP owner",
+                ));
+            }
+        }
+        found
+            .filter(|pid| *pid != 0)
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+}
+
+fn restrictions(token: HANDLE) -> io::Result<Vec<String>> {
+    let mut storage = vec![0_usize; 64];
+    let mut used = 0;
+    loop {
+        let capacity = u32::try_from(size_of_val(storage.as_slice())).map_err(io::Error::other)?;
+        if unsafe {
+            GetTokenInformation(
+                token,
+                TokenRestrictedSids,
+                storage.as_mut_ptr().cast(),
+                capacity,
+                &mut used,
+            )
+        } != 0
+        {
+            break;
+        }
+        let cause = io::Error::last_os_error();
+        if cause.raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER as i32) || used <= capacity {
+            return Err(cause);
+        }
+        storage.resize((used as usize).div_ceil(size_of::<usize>()), 0);
+    }
+    // An empty TOKEN_GROUPS may contain only GroupCount. Do not construct a
+    // reference to the flexible array member until we have checked its length.
+    let used = used as usize;
+    let raw = storage.as_ptr().cast::<u8>();
+    if used < size_of::<u32>() || used > size_of_val(storage.as_slice()) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let count = unsafe { raw.cast::<u32>().read() } as usize;
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let start = offset_of!(TOKEN_GROUPS, Groups);
+    if count > used.saturating_sub(start) / size_of::<SID_AND_ATTRIBUTES>() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let groups =
+        unsafe { std::slice::from_raw_parts(raw.add(start).cast::<SID_AND_ATTRIBUTES>(), count) };
+    groups
+        .iter()
+        .map(|g| win::sid_text(g.Sid).map_err(io::Error::other))
+        .collect()
+}
+
+pub(crate) fn connection_identity_for_tcp_connection(
+    local: SocketAddr,
+    peer: SocketAddr,
+) -> io::Result<ConnectionIdentity> {
+    let (SocketAddr::V4(proxy), SocketAddr::V4(client)) = (local, peer) else {
+        return Err(io::ErrorKind::Unsupported.into());
+    };
+    if !client.ip().is_loopback() || !proxy.ip().is_loopback() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let connection = Connection { client, proxy };
+    let pid = connection.owner()?;
+    let process = win::Handle::new(
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) },
+        "open proxy client",
+    )
+    .map_err(io::Error::other)?;
+    let mut raw = ptr::null_mut();
+    if unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut raw) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let token = win::Handle::new(raw, "query proxy identity").map_err(io::Error::other)?;
+    let identity = ConnectionIdentity {
+        user_sid: win::token_user(token.0).map_err(io::Error::other)?,
+        restricting_sids: restrictions(token.0)?,
+    };
+    if connection.owner()? != pid {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "proxy connection owner changed",
+            "proxy client changed during authentication",
         ));
     }
     Ok(identity)
-}
-
-fn owning_process_id(
-    accepted_local_addr: SocketAddrV4,
-    accepted_peer_addr: SocketAddrV4,
-) -> io::Result<u32> {
-    let mut byte_len = 0_u32;
-    let result = unsafe {
-        GetExtendedTcpTable(
-            std::ptr::null_mut(),
-            &mut byte_len,
-            0,
-            AF_INET as u32,
-            TCP_TABLE_OWNER_PID_CONNECTIONS,
-            0,
-        )
-    };
-    if result != ERROR_INSUFFICIENT_BUFFER {
-        return Err(win32_error("query IPv4 TCP owner table size", result));
-    }
-
-    let buffer = loop {
-        let mut buffer = aligned_buffer(byte_len as usize)?;
-        let result = unsafe {
-            GetExtendedTcpTable(
-                buffer.as_mut_ptr().cast::<c_void>(),
-                &mut byte_len,
-                0,
-                AF_INET as u32,
-                TCP_TABLE_OWNER_PID_CONNECTIONS,
-                0,
-            )
-        };
-        match result {
-            NO_ERROR => break buffer,
-            ERROR_INSUFFICIENT_BUFFER => continue,
-            _ => return Err(win32_error("read IPv4 TCP owner table", result)),
-        }
-    };
-
-    let rows = parse_tcp_owner_rows(&buffer, byte_len as usize)?;
-    unique_client_process_id(rows, accepted_local_addr, accepted_peer_addr)
-}
-
-fn parse_tcp_owner_rows(buffer: &[usize], byte_len: usize) -> io::Result<&[MIB_TCPROW_OWNER_PID]> {
-    let rows_offset = offset_of!(MIB_TCPTABLE_OWNER_PID, table);
-    if byte_len > size_of_val(buffer) || byte_len < rows_offset {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid IPv4 TCP owner table length",
-        ));
-    }
-
-    let row_count = unsafe { std::ptr::read_unaligned(buffer.as_ptr().cast::<u32>()) } as usize;
-    let rows_byte_len = row_count
-        .checked_mul(size_of::<MIB_TCPROW_OWNER_PID>())
-        .and_then(|len| rows_offset.checked_add(len))
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "IPv4 TCP owner table length overflow",
-            )
-        })?;
-    if rows_byte_len > byte_len {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "truncated IPv4 TCP owner table",
-        ));
-    }
-
-    let rows = unsafe {
-        let rows_ptr = buffer
-            .as_ptr()
-            .cast::<u8>()
-            .add(rows_offset)
-            .cast::<MIB_TCPROW_OWNER_PID>();
-        std::slice::from_raw_parts(rows_ptr, row_count)
-    };
-    Ok(rows)
-}
-
-fn unique_client_process_id(
-    rows: &[MIB_TCPROW_OWNER_PID],
-    accepted_local_addr: SocketAddrV4,
-    accepted_peer_addr: SocketAddrV4,
-) -> io::Result<u32> {
-    let mut matching_process_ids = rows
-        .iter()
-        .filter(|row| client_row_matches(row, accepted_local_addr, accepted_peer_addr))
-        .map(|row| row.dwOwningPid);
-    let process_id = matching_process_ids.next().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "accepted connection is absent from the IPv4 TCP owner table",
-        )
-    })?;
-    if matching_process_ids.next().is_some() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "accepted connection has multiple IPv4 TCP owner rows",
-        ));
-    }
-    Ok(process_id)
-}
-
-fn client_row_matches(
-    row: &MIB_TCPROW_OWNER_PID,
-    accepted_local_addr: SocketAddrV4,
-    accepted_peer_addr: SocketAddrV4,
-) -> bool {
-    ipv4_addr_matches(row.dwLocalAddr, *accepted_peer_addr.ip())
-        && tcp_port(row.dwLocalPort) == accepted_peer_addr.port()
-        && ipv4_addr_matches(row.dwRemoteAddr, *accepted_local_addr.ip())
-        && tcp_port(row.dwRemotePort) == accepted_local_addr.port()
-}
-
-fn ipv4_addr_matches(table_addr: u32, socket_addr: Ipv4Addr) -> bool {
-    table_addr.to_ne_bytes() == socket_addr.octets()
-}
-
-fn tcp_port(table_port: u32) -> u16 {
-    u16::from_be(table_port as u16)
-}
-
-fn attribution_for_process(process_id: u32) -> io::Result<(OwnedHandle, ConnectionIdentity)> {
-    let process_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
-    let process = owned_handle(process_handle, "open proxy client process")?;
-
-    let mut token_handle: HANDLE = std::ptr::null_mut();
-    let opened = unsafe {
-        OpenProcessToken(
-            process.as_raw_handle() as HANDLE,
-            TOKEN_QUERY,
-            &mut token_handle,
-        )
-    };
-    if opened == 0 {
-        return Err(last_error("open proxy client process token"));
-    }
-    let token = owned_handle(token_handle, "open proxy client process token")?;
-
-    let user_sid = token_user(token.as_raw_handle() as HANDLE)?;
-    let restricting_sids = restricting_sids_from_token(token.as_raw_handle() as HANDLE)?;
-    Ok((
-        process,
-        ConnectionIdentity {
-            user_sid,
-            restricting_sids,
-        },
-    ))
-}
-
-fn token_user(token: HANDLE) -> io::Result<String> {
-    let mut byte_len = 0_u32;
-    let queried =
-        unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut byte_len) };
-    if queried != 0 || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
-        return Err(last_error("query proxy client user SID buffer size"));
-    }
-
-    let mut buffer = aligned_buffer(byte_len as usize)?;
-    let queried = unsafe {
-        GetTokenInformation(
-            token,
-            TokenUser,
-            buffer.as_mut_ptr().cast::<c_void>(),
-            byte_len,
-            &mut byte_len,
-        )
-    };
-    if queried == 0 {
-        return Err(last_error("read proxy client user SID"));
-    }
-
-    if (byte_len as usize) < size_of::<TOKEN_USER>() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "truncated proxy client user SID buffer",
-        ));
-    }
-    let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
-    sid_to_string(user.User.Sid)
-}
-
-fn restricting_sids_from_token(token: HANDLE) -> io::Result<Vec<String>> {
-    let mut byte_len = 0_u32;
-    let queried = unsafe {
-        GetTokenInformation(
-            token,
-            TokenRestrictedSids,
-            std::ptr::null_mut(),
-            0,
-            &mut byte_len,
-        )
-    };
-    if queried != 0 || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
-        return Err(last_error("query proxy client restricting SID buffer size"));
-    }
-
-    let mut buffer = aligned_buffer(byte_len as usize)?;
-    let queried = unsafe {
-        GetTokenInformation(
-            token,
-            TokenRestrictedSids,
-            buffer.as_mut_ptr().cast::<c_void>(),
-            byte_len,
-            &mut byte_len,
-        )
-    };
-    if queried == 0 {
-        return Err(last_error("read proxy client restricting SIDs"));
-    }
-
-    parse_token_groups(&buffer, byte_len as usize)?
-        .iter()
-        .map(|entry| sid_to_string(entry.Sid))
-        .collect::<io::Result<Vec<_>>>()
-}
-
-fn parse_token_groups(buffer: &[usize], byte_len: usize) -> io::Result<&[SID_AND_ATTRIBUTES]> {
-    let groups_offset = offset_of!(TOKEN_GROUPS, Groups);
-    if byte_len > size_of_val(buffer) || byte_len < groups_offset {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid restricting SID buffer length",
-        ));
-    }
-
-    let group_count = unsafe { std::ptr::read_unaligned(buffer.as_ptr().cast::<u32>()) } as usize;
-    let groups_byte_len = group_count
-        .checked_mul(size_of::<SID_AND_ATTRIBUTES>())
-        .and_then(|len| groups_offset.checked_add(len))
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "restricting SID buffer length overflow",
-            )
-        })?;
-    if groups_byte_len > byte_len {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "truncated restricting SID buffer",
-        ));
-    }
-
-    let groups = unsafe {
-        let groups_ptr = buffer
-            .as_ptr()
-            .cast::<u8>()
-            .add(groups_offset)
-            .cast::<SID_AND_ATTRIBUTES>();
-        std::slice::from_raw_parts(groups_ptr, group_count)
-    };
-    Ok(groups)
-}
-
-fn sid_to_string(sid: *mut c_void) -> io::Result<String> {
-    let mut string_sid = std::ptr::null_mut();
-    if unsafe { ConvertSidToStringSidW(sid, &mut string_sid) } == 0 {
-        return Err(last_error("convert proxy client SID to string"));
-    }
-
-    let value = unsafe {
-        let mut len = 0;
-        while *string_sid.add(len) != 0 {
-            len += 1;
-        }
-        String::from_utf16_lossy(std::slice::from_raw_parts(string_sid, len))
-    };
-    unsafe {
-        LocalFree(string_sid as HLOCAL);
-    }
-    Ok(value)
-}
-
-fn aligned_buffer(byte_len: usize) -> io::Result<Vec<usize>> {
-    if byte_len == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Windows API returned an empty buffer length",
-        ));
-    }
-    Ok(vec![0; byte_len.div_ceil(size_of::<usize>())])
-}
-
-fn owned_handle(handle: HANDLE, operation: &str) -> io::Result<OwnedHandle> {
-    if handle.is_null() {
-        return Err(last_error(operation));
-    }
-    Ok(unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) })
-}
-
-fn win32_error(operation: &str, error_code: u32) -> io::Error {
-    let error = io::Error::from_raw_os_error(error_code as i32);
-    io::Error::new(error.kind(), format!("{operation}: {error}"))
-}
-
-fn last_error(operation: &str) -> io::Error {
-    let error = io::Error::last_os_error();
-    io::Error::new(error.kind(), format!("{operation}: {error}"))
 }
 
 #[cfg(test)]

@@ -30,6 +30,8 @@ Code Mode 继续在独立 Rust Host 中嵌入 V8，由 Rust 管理执行生命�
 
 [`ash-plugin-host`](../plugin-host/src/lib.rs) 通过 `--ash-ui-plugin-process` 启动专用的 `ash-code-mode-host` 进程。调用方提供绝对路径和启动取消信号，并负责设定握手期限。普通 Code Mode 仍使用无参数入口。插件进程使用禁用 JIT 的 V8，每个实例有独立的模块状态，无法访问 Code Mode 的工具、共享值或全局函数。
 
-插件进程先发送 `ash-ui-plugin-process/3` 就绪帧，随后双方按[插件协议](../plugin-host/src/protocol.rs)交换 JSON。每帧带 4 字节小端长度前缀，载荷上限为 1 MiB。初始化时实例编号必须严格递增。调用方通过调用编号匹配结果，异步调用可以先收到 `pending`，再由后续调用触发完成。收到 `closed` 后可用新编号创建替代实例。
+插件进程先发送 `ash-ui-plugin-process/3` 就绪帧，随后双方按[插件协议](../plugin-host/src/protocol.rs)交换 JSON。双方共用的[帧格式](../plugin-host/src/framing.rs)采用 4 字节小端长度前缀，载荷上限为 1 MiB。初始化时实例编号必须严格递增。调用方通过调用编号匹配结果，异步调用可以先收到 `pending`，再由后续调用触发完成。收到 `closed` 后可用新编号创建替代实例。
 
-每个进程最多保留 32 个实例，每个实例最多有 8 个进行中的请求和 1024 个待完成的 Promise。单次执行限时 100 毫秒。脚本异常、超时或队列过载会关闭对应实例。V8 堆耗尽可能导致整个插件进程退出。关闭进程时，宿主回收进程树并保留最后 16 KiB 的标准错误输出，显示诊断前须处理不可信文本。
+每个进程最多保留 32 个实例。每个实例在[专属工作线程](../code-mode-runtime/src/ui/worker.rs)上运行，[V8 引擎](../code-mode-runtime/src/ui/engine.rs)的堆预算为 64 MiB。[调度器](../code-mode-runtime/src/ui/dispatcher.rs)按请求顺序安排执行，每次只运行一个实例的脚本，单次执行限时 100 毫秒。
+
+每个实例最多有 8 个进行中的请求和 1024 个待完成的 Promise。脚本异常、超时或队列过载会关闭对应实例。V8 堆耗尽可能导致整个插件进程退出。关闭进程时，宿主回收进程树并保留最后 16 KiB 的标准错误输出，显示诊断前须处理不可信文本。

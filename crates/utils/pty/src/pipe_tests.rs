@@ -1,51 +1,62 @@
-#[test]
-fn closing_stops_waiting_for_output_while_a_pipe_writer_is_still_alive() {
-    use std::io::Read;
-    use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::Ordering;
-    use std::time::Duration;
+use crate::CancellablePipeReader;
+use ash_utils_process::background_command;
+use std::io::Read;
+use std::io::Write;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
+use std::time::Duration;
 
-    struct ChildGuard(std::process::Child);
-    impl Drop for ChildGuard {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-    let mut child = ChildGuard(
-        std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "[Console]::Write('ready'); Start-Sleep -Seconds 10",
-            ])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let closing = Arc::new(AtomicBool::new(false));
-    let mut output =
-        crate::CancellablePipeReader::new(child.0.stdout.take().unwrap(), closing.clone());
-    let (ready, received) = std::sync::mpsc::channel();
-    let (closed, completed) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        let mut bytes = [0; 5];
-        output.read_exact(&mut bytes).unwrap();
-        ready.send(bytes).unwrap();
-        let result = output.read(&mut bytes);
-        closed.send(result.unwrap()).unwrap();
+#[test]
+fn ordinary_eof_follows_the_last_available_byte() -> anyhow::Result<()> {
+    let mut process = background_command("cmd.exe")
+        .args(["/d", "/q", "/c", "echo terminal"])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut reader = CancellablePipeReader::new(process.stdout.take().unwrap(), Arc::default());
+    assert!(process.wait()?.success());
+    assert_eq!(reader.read(&mut [])?, 0);
+    let mut prefix = [0; 3];
+    reader.read_exact(&mut prefix)?;
+    assert_eq!(&prefix, b"ter");
+    let mut rest = Vec::new();
+    reader.read_to_end(&mut rest)?;
+    assert_eq!(rest, b"minal\r\n");
+    Ok(())
+}
+
+#[test]
+fn a_connection_can_disconnect_without_closing_the_writer() -> anyhow::Result<()> {
+    let mut process = background_command("cmd.exe")
+        .args(["/d", "/q", "/c", "echo waiting&set /p answer="])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut reader = CancellablePipeReader::new(process.stdout.take().unwrap(), stop.clone());
+    let (ready, started) = mpsc::channel();
+    let (result, end) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let mut message = [0; 9];
+        reader.read_exact(&mut message).unwrap();
+        ready.send(message).unwrap();
+        let _ = result.send(reader.read(&mut [0]));
     });
-    assert_eq!(
-        received.recv_timeout(Duration::from_secs(5)).unwrap(),
-        *b"ready"
-    );
-    closing.store(true, Ordering::Release);
-    assert_eq!(completed.recv_timeout(Duration::from_secs(2)).unwrap(), 0);
-    assert!(
-        child.0.try_wait().unwrap().is_none(),
-        "reader closes without waiting for the writer to exit"
-    );
-    reader.join().unwrap();
+    let limit = Duration::from_secs(3);
+    let marker = started.recv_timeout(limit);
+    stop.store(true, Ordering::Release);
+    let stopped = end.recv_timeout(limit);
+    let alive = process.try_wait()?.is_none();
+    if alive {
+        process.stdin.take().unwrap().write_all(b"done\r\n")?;
+    }
+    let status = process.wait()?;
+    thread.join().unwrap();
+    assert_eq!(&marker?, b"waiting\r\n");
+    assert_eq!(stopped??, 0);
+    assert!(alive);
+    assert!(status.success());
+    Ok(())
 }

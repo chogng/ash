@@ -185,22 +185,7 @@ pub fn run_process_guard() -> io::Result<()> {
             Err(_) => break,
         }
     }
-    let mut system = sysinfo::System::new();
-    for _ in 0..3 {
-        system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::All,
-            true,
-            // Linux exposes threads as tasks too. Signalling one of this guard's
-            // own TIDs would kill the guard before it finishes reclaiming children.
-            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
-        );
-        for pid in system.processes().keys().map(|pid| pid.as_u32()) {
-            if pid != own && unsafe { libc::getsid(pid as i32) } == session {
-                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-            }
-        }
-    }
-    Ok(())
+    crate::process_group::kill_session_members(session)
 }
 
 #[cfg(test)]

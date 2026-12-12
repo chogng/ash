@@ -1,29 +1,32 @@
-// Adapted for Ash from OpenAI Codex (Apache-2.0). See crates/plugin-host/NOTICE.
+//! The flag only selects a runtime once ordinary command-line parsing succeeds.
+
+use ash_utils_process::background_command;
+use std::process::Stdio;
+
 #[test]
-fn plugin_arguments_are_parsed_before_startup() -> Result<(), Box<dyn std::error::Error>> {
-    let program = cargo_bin::cargo_bin!("ash-code-mode-host")?;
-    for arguments in [
-        ["--help", "--ash-ui-plugin-process"],
-        ["--ash-ui-plugin-process", "--help"],
-    ] {
-        let output = ash_utils_process::background_command(&program)
-            .args(arguments)
-            .output()?;
-        assert!(output.status.success());
-        assert!(String::from_utf8(output.stdout)?.contains("Usage:"));
-    }
-    for arguments in [
-        ["--unknown", "--ash-ui-plugin-process"],
-        ["--ash-ui-plugin-process", "--unknown"],
-        ["--listen=stdio", "--ash-ui-plugin-process"],
-        ["--ash-ui-plugin-process", "--listen=stdio"],
-    ] {
-        let output = ash_utils_process::background_command(&program)
-            .args(arguments)
-            .output()?;
-        assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
-        assert!(String::from_utf8(output.stderr)?.contains("error:"));
+fn parsing_cannot_accidentally_start_the_plugin_pipe() -> Result<(), Box<dyn std::error::Error>> {
+    let host = cargo_bin::cargo_bin!("ash-code-mode-host")?;
+    let mode = "--ash-ui-plugin-process";
+    for argument in ["--listen=stdio", "--no-such-option", "--help"] {
+        for order in [[argument, mode], [mode, argument]] {
+            let output = background_command(&host)
+                .args(order)
+                .stdin(Stdio::null())
+                .output()?;
+            let stdout = String::from_utf8(output.stdout)?;
+            let stderr = String::from_utf8(output.stderr)?;
+            if argument == "--help" {
+                assert!(output.status.success() && stdout.contains("Usage:"));
+                assert!(!stdout.contains(mode), "internal mode was advertised");
+            } else {
+                assert!(!output.status.success());
+                assert!(stdout.is_empty(), "unexpected protocol data");
+                assert!(
+                    stderr.contains("error:")
+                        && stderr.contains(argument.split('=').next().unwrap())
+                );
+            }
+        }
     }
     Ok(())
 }

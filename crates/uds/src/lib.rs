@@ -2,7 +2,7 @@
 //! Windows delegates overlapped IO and readiness to a process-wide Tokio runtime.
 
 #[cfg(windows)]
-extern crate windows_sys_052 as windows_sys;
+extern crate windows_sys_061 as windows_sys;
 
 mod directory;
 #[cfg(unix)]

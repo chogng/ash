@@ -1,5 +1,10 @@
 use super::*;
 
+fn mask_allowed(path: &Path, principal: &str, rights: u32) -> Result<bool> {
+    let lookup = win::sid(principal)?;
+    Ok(granted(path, |sid| unsafe { EqualSid(lookup.as_ptr(), sid) != 0 })? & rights != 0)
+}
+
 fn sddl(path: &Path) -> String {
     use windows_sys::Win32::Security::Authorization::*;
     let mut descriptor = std::ptr::null_mut();
@@ -66,18 +71,18 @@ fn ancestor_traversal_does_not_grant_listing_or_inherit_to_children() {
     let mut acl =
         mxc_sdk::v1::filesystem_acl::DaclManager::in_directory(&temp.path().join("journal"))
             .unwrap();
-    assert!(!mask_allowed(temp.path(), &[sid], FILE_READ_ATTRIBUTES).unwrap());
+    assert!(!mask_allowed(temp.path(), sid, FILE_READ_ATTRIBUTES).unwrap());
     acl.grant_directory_traversal(sid, temp.path()).unwrap();
-    assert!(mask_allowed(temp.path(), &[sid], FILE_READ_ATTRIBUTES).unwrap());
-    assert!(!mask_allowed(temp.path(), &[sid], FILE_LIST_DIRECTORY | MUTATION).unwrap());
-    assert!(!mask_allowed(&child, &[sid], FILE_READ_ATTRIBUTES | FILE_READ_DATA).unwrap());
+    assert!(mask_allowed(temp.path(), sid, FILE_READ_ATTRIBUTES).unwrap());
+    assert!(!mask_allowed(temp.path(), sid, FILE_LIST_DIRECTORY | MUTATION).unwrap());
+    assert!(!mask_allowed(&child, sid, FILE_READ_ATTRIBUTES | FILE_READ_DATA).unwrap());
     assert_eq!(
         sddl(&child),
         child_before,
         "ancestor writes must not recalculate child ACLs"
     );
     acl.restore_strict().unwrap();
-    assert!(!mask_allowed(temp.path(), &[sid], FILE_READ_ATTRIBUTES).unwrap());
+    assert!(!mask_allowed(temp.path(), sid, FILE_READ_ATTRIBUTES).unwrap());
     assert_eq!(
         sddl(temp.path()),
         before,

@@ -23,5 +23,5 @@ ash-code-mode-protocol = { workspace = true }
 ash-protocol = { workspace = true }
 
 [lints.rust]
-# V8 callbacks and switching active plugin isolates require the runtime's FFI boundary.
+# V8 invokes the runtime's heap and promise callbacks across the FFI boundary.
 unsafe_code = "allow"

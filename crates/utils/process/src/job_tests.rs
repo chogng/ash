@@ -1,93 +1,77 @@
-use super::JobObject;
-use std::os::windows::io::FromRawHandle;
-use std::os::windows::io::IntoRawHandle;
-use std::os::windows::io::OwnedHandle;
-use std::sync::Mutex;
-use tokio::process::Command;
+use super::*;
+use std::process::Command;
+use std::process::Stdio;
 
-fn child_command() -> Command {
+fn probe() -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());
-    command.args(["--exact", "job::tests::child_fixture", "--nocapture"]);
+    command
+        .args(["--exact", "job::tests::inspect_job"])
+        .stdin(Stdio::null());
     command
 }
 
 #[test]
-fn child_fixture() {
-    if let Some(marker) = std::env::var_os("ASH_JOB_TEST_MARKER") {
-        std::fs::write(marker, "executed").unwrap();
+fn inspect_job() {
+    if let Some(path) = std::env::var_os("ASH_PROCESS_PROBE") {
+        std::fs::write(path, b"started").unwrap();
+    }
+    if let Ok(allowed) = std::env::var("ASH_PROCESS_EXPECT_BREAKAWAY") {
+        assert_eq!(
+            JobObject::current_allows_breakaway().unwrap(),
+            allowed == "yes"
+        );
     }
 }
 
 #[test]
-fn current_job_reports_explicit_breakaway_permission() {
-    const EXPECTED: &str = "ASH_TEST_JOB_BREAKAWAY_PERMISSION";
-    if let Ok(expected) = std::env::var(EXPECTED) {
-        assert_eq!(
-            JobObject::current_allows_breakaway().unwrap(),
-            expected == "allowed"
-        );
-        return;
+fn child_observes_explicit_breakaway_only() -> io::Result<()> {
+    for (extra, expected) in [(0, "no"), (winnt::JOB_OBJECT_LIMIT_BREAKAWAY_OK, "yes")] {
+        let holder = JobObject::create()?;
+        holder.limits(winnt::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | extra)?;
+        let mut child =
+            holder.spawn_contained_std(probe().env("ASH_PROCESS_EXPECT_BREAKAWAY", expected))?;
+        assert!(child.wait()?.success());
     }
-    for allowed in [false, true] {
-        use winapi::um::winnt::JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-        use winapi::um::winnt::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-
-        let job = JobObject::create().unwrap();
-        JobObject::set_limit_flags(
-            &job.handle,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-                | if allowed {
-                    JOB_OBJECT_LIMIT_BREAKAWAY_OK
-                } else {
-                    0
-                },
-        )
-        .unwrap();
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command
-            .args([
-                "--exact",
-                "job::tests::current_job_reports_explicit_breakaway_permission",
-                "--nocapture",
-            ])
-            .env(EXPECTED, if allowed { "allowed" } else { "restricted" });
-        let mut child = job.spawn_contained_std(&mut command).unwrap();
-        assert!(child.wait().unwrap().success());
-    }
+    Ok(())
 }
 
 #[tokio::test]
-async fn failed_assignment_does_not_execute_child_code() {
-    let marker = std::env::temp_dir().join(format!("ash-job-rejected-{}", std::process::id()));
+async fn rejected_membership_leaves_no_child_side_effects() -> io::Result<()> {
+    let marker = std::env::temp_dir().join(format!("ash-job-probe-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
-    let file = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
-    // A file is a valid owned kernel handle, but AssignProcessToJobObject must reject its type.
-    let job = JobObject {
-        handle: unsafe { OwnedHandle::from_raw_handle(file.into_raw_handle()) },
-        preserve_descendants: Mutex::new(false),
+    let file = std::fs::File::open(std::env::current_exe()?)?;
+    let invalid = JobObject {
+        job: file.into(),
+        phase: Mutex::new(Phase::Owning),
     };
-    let mut command = child_command();
-    command.env("ASH_JOB_TEST_MARKER", &marker);
-    assert!(job.spawn_contained(&mut command).is_err());
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    assert!(!marker.exists(), "unassigned child must never execute");
+    let mut cmd = probe();
+    cmd.env("ASH_PROCESS_PROBE", &marker);
+    assert!(invalid.spawn_contained_std(&mut cmd).is_err());
+    assert!(invalid.spawn_contained(&mut cmd.into()).is_err());
+    assert!(!marker.try_exists()?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn assigned_child_runs_and_released_jobs_reject_new_children() {
-    let job = JobObject::create().unwrap();
-    let mut child = job.spawn_contained(&mut child_command()).unwrap();
-    assert!(child.wait().await.unwrap().success());
-    job.preserve_descendants().unwrap();
-    assert!(job.spawn_contained(&mut child_command()).is_err());
+async fn completed_jobs_cannot_admit_new_processes() -> io::Result<()> {
+    let holder = JobObject::create()?;
+    let mut command = tokio::process::Command::from(probe());
+    let mut child = holder.spawn_contained(&mut command)?;
+    assert!(child.wait().await?.success());
+    holder.preserve_descendants()?;
+    holder.terminate()?;
+    assert!(holder.spawn_contained(&mut command).is_err());
+    let second = JobObject::create()?;
+    second.terminate()?;
+    assert!(second.spawn_contained_std(&mut probe()).is_err());
+    Ok(())
 }
 
 #[tokio::test]
-async fn missing_executable_returns_creation_error() {
-    let job = JobObject::create().unwrap();
-    let mut command = Command::new("ash-no-such-job-test-executable.exe");
-    assert_eq!(
-        job.spawn_contained(&mut command).unwrap_err().kind(),
-        std::io::ErrorKind::NotFound
-    );
+async fn failing_to_create_the_process_propagates_the_os_error() -> io::Result<()> {
+    let holder = JobObject::create()?;
+    let mut cmd = tokio::process::Command::new("missing-ash-child-fixture.exe");
+    let error = holder.spawn_contained(&mut cmd).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    Ok(())
 }

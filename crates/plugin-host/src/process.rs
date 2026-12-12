@@ -1,38 +1,205 @@
-// Adapted for Ash from OpenAI Codex (Apache-2.0). See crates/plugin-host/NOTICE.
-//! Owns the helper process group and preserves bounded diagnostics when it exits.
-
-use futures::Sink;
-use futures::Stream;
-use futures::StreamExt;
-use std::fmt;
-use std::io;
-use std::path::Path;
-use std::process::ExitStatus;
-use std::process::Stdio;
-use std::sync::Arc;
-use tokio::io::AsyncReadExt;
-use tokio::process::Child;
-use tokio::process::ChildStdin;
-use tokio::process::ChildStdout;
-use tokio_util::bytes::Bytes;
-use tokio_util::bytes::BytesMut;
-use tokio_util::codec::FramedRead;
-use tokio_util::codec::FramedWrite;
-use tokio_util::codec::LengthDelimitedCodec;
+//! The caller owns the framed pipes. A separate task drains diagnostics from
+//! launch to exit, even while the caller is waiting for the first frame.
 
 use crate::HELPER_ARGUMENT;
 use crate::READY;
 use crate::framing;
+use ash_utils_process::OwnedChild;
+use ash_utils_process::background_command;
+use futures::FutureExt;
+use futures::StreamExt;
+use futures::future::BoxFuture;
+use futures::future::Shared;
+use std::collections::VecDeque;
+use std::fmt;
+use std::io;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::pin::pin;
+use std::process::ExitStatus;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::AsyncReadExt;
+use tokio::process::ChildStderr;
+use tokio::process::ChildStdin;
+use tokio::process::ChildStdout;
+use tokio::sync::oneshot;
+use tokio::task::spawn_blocking;
+use tokio::time::timeout;
+use tokio_util::codec::FramedRead;
+use tokio_util::codec::FramedWrite;
+use tokio_util::codec::LengthDelimitedCodec;
+use tokio_util::sync::CancellationToken;
 
-const STDERR_TAIL_BYTES: usize = 16 * 1024;
+const LOG_BYTES: usize = 16 * 1024;
 
-/// Process diagnostics. Raw stderr is untrusted and deliberately omitted from Debug.
+type Requests = FramedWrite<ChildStdin, LengthDelimitedCodec>;
+type Responses = FramedRead<ChildStdout, LengthDelimitedCodec>;
+type Completion = Shared<BoxFuture<'static, Result<Arc<PluginExit>, Arc<io::Error>>>>;
+
+pub struct PluginProcess {
+    requests: Requests,
+    responses: Responses,
+    shutdown: Option<oneshot::Sender<()>>,
+    completion: Completion,
+}
+
+impl PluginProcess {
+    /// The caller sets the startup deadline. Cancellation after a successful
+    /// handshake has no effect on the running plugin.
+    pub async fn spawn(
+        program: &Path,
+        stop: &CancellationToken,
+    ) -> Result<Self, PluginProcessError> {
+        let mut plugin = Self::launch(program, stop)
+            .await
+            .map_err(PluginProcessError::Launch)?;
+        let greeting = tokio::select! {
+            biased;
+            _ = stop.cancelled() => Err(ErrorKind::Interrupted.into()),
+            frame = plugin.responses.next() => match frame {
+                Some(Ok(bytes)) if bytes == READY => Ok(()),
+                Some(Ok(_)) => Err(io::Error::new(ErrorKind::InvalidData, "unexpected UI plugin greeting")),
+                Some(Err(error)) => Err(error),
+                None => Err(ErrorKind::UnexpectedEof.into()),
+            }
+        };
+        match greeting {
+            Ok(()) => Ok(plugin),
+            Err(source) => Err(PluginProcessError::Handshake {
+                source,
+                close_result: plugin.close().await,
+            }),
+        }
+    }
+
+    async fn launch(program: &Path, stop: &CancellationToken) -> io::Result<Self> {
+        if !program.is_absolute() {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "UI plugin requires an absolute executable path",
+            ));
+        }
+        if stop.is_cancelled() {
+            return Err(ErrorKind::Interrupted.into());
+        }
+
+        let mut command = background_command(program);
+        command
+            .arg(HELPER_ARGUMENT)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        ash_utils_process::configure_command_descriptor_isolation(&mut command);
+
+        let token = stop.clone();
+        let mut child = spawn_blocking(move || {
+            if token.is_cancelled() {
+                return Err(ErrorKind::Interrupted.into());
+            }
+            OwnedChild::spawn(command)
+        })
+        .await
+        .map_err(io::Error::other)??;
+
+        let stdin = ChildStdin::from_std(child.take_stdin().ok_or(ErrorKind::BrokenPipe)?)?;
+        let stdout = ChildStdout::from_std(child.take_stdout().ok_or(ErrorKind::BrokenPipe)?)?;
+        let stderr = ChildStderr::from_std(child.take_stderr().ok_or(ErrorKind::BrokenPipe)?)?;
+        let (shutdown, signal) = oneshot::channel();
+        let completion = tokio::spawn(supervise(child, stderr, signal))
+            .map(|joined| {
+                joined
+                    .unwrap_or_else(|error| Err(io::Error::other(error)))
+                    .map(Arc::new)
+                    .map_err(Arc::new)
+            })
+            .boxed()
+            .shared();
+        Ok(Self {
+            requests: FramedWrite::new(stdin, framing::codec()),
+            responses: FramedRead::new(stdout, framing::codec()),
+            shutdown: Some(shutdown),
+            completion,
+        })
+    }
+
+    pub fn pipes(&mut self) -> (&mut Requests, &mut Responses) {
+        (&mut self.requests, &mut self.responses)
+    }
+
+    /// Closing continues if the wait is cancelled. A later wait observes the same exit.
+    pub async fn close(&mut self) -> io::Result<Arc<PluginExit>> {
+        if let Some(sender) = self.shutdown.take() {
+            let _ = sender.send(());
+        }
+        self.completion
+            .clone()
+            .await
+            .map_err(|error| io::Error::new(error.kind(), error))
+    }
+}
+
+async fn supervise(
+    mut child: OwnedChild,
+    stderr: ChildStderr,
+    signal: oneshot::Receiver<()>,
+) -> io::Result<PluginExit> {
+    let mut tail = VecDeque::with_capacity(LOG_BYTES);
+    let ((status, group_termination_error), read) = {
+        let mut drain = pin!(read_log(stderr, &mut tail));
+        let mut finish = pin!(async move {
+            // Dropping the process handle also disconnects this channel.
+            let _ = signal.await;
+            spawn_blocking(move || {
+                let error = child.close().err();
+                let status = child
+                    .try_wait()?
+                    .ok_or_else(|| io::Error::other("UI plugin did not exit"))?;
+                Ok::<_, io::Error>((status, error))
+            })
+            .await
+            .map_err(io::Error::other)?
+        });
+        tokio::select! {
+            result = &mut drain => (finish.await?, result),
+            result = &mut finish => {
+                // A leaked writer must not hold the caller past process cleanup.
+                let read = timeout(Duration::from_secs(1), drain).await
+                    .unwrap_or_else(|_| Err(ErrorKind::TimedOut.into()));
+                (result?, read)
+            }
+        }
+    };
+    Ok(PluginExit {
+        status,
+        group_termination_error,
+        stderr_tail: tail.into(),
+        stderr_read_error: read.err().map(|error| error.kind()),
+    })
+}
+
+async fn read_log(mut pipe: ChildStderr, tail: &mut VecDeque<u8>) -> io::Result<()> {
+    let mut scratch = [0; 4096];
+    loop {
+        let count = pipe.read(&mut scratch).await?;
+        if count == 0 {
+            return Ok(());
+        }
+        let discard = (tail.len() + count).saturating_sub(LOG_BYTES);
+        tail.drain(..discard);
+        tail.extend(&scratch[..count]);
+    }
+}
+
 pub struct PluginExit {
     pub status: ExitStatus,
     pub group_termination_error: Option<io::Error>,
-    /// At most the last 16 KiB, which may start mid-character or contain terminal escapes.
+    /// Raw, untrusted bytes. Escape control characters before displaying them.
     pub stderr_tail: Vec<u8>,
-    pub stderr_read_error: Option<io::ErrorKind>,
+    pub stderr_read_error: Option<ErrorKind>,
 }
 
 impl fmt::Debug for PluginExit {
@@ -40,13 +207,12 @@ impl fmt::Debug for PluginExit {
         f.debug_struct("PluginExit")
             .field("status", &self.status)
             .field("group_termination_error", &self.group_termination_error)
-            .field("stderr_tail_bytes", &self.stderr_tail.len())
             .field("stderr_read_error", &self.stderr_read_error)
+            .field("stderr_bytes", &self.stderr_tail.len())
             .finish()
     }
 }
 
-/// A launch failure, or a readiness failure together with the outcome of closing the helper.
 #[derive(Debug)]
 pub enum PluginProcessError {
     Launch(io::Error),
@@ -56,227 +222,20 @@ pub enum PluginProcessError {
     },
 }
 
-impl From<io::Error> for PluginProcessError {
-    fn from(error: io::Error) -> Self {
-        Self::Launch(error)
+impl std::error::Error for PluginProcessError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self {
+            Self::Launch(error) => error,
+            Self::Handshake { source, .. } => source,
+        })
     }
 }
 
 impl fmt::Display for PluginProcessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Launch(error) => fmt::Display::fmt(error, f),
-            Self::Handshake {
-                source,
-                close_result: Ok(exit),
-            } => {
-                write!(f, "{source} ({})", exit.status)?;
-                if let Some(error) = &exit.group_termination_error {
-                    write!(f, "; process-group cleanup failed: {error}")?;
-                }
-                Ok(())
-            }
-            Self::Handshake {
-                source,
-                close_result: Err(error),
-            } => write!(f, "{source}; process cleanup failed: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for PluginProcessError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Launch(source) | Self::Handshake { source, .. } => Some(source),
-        }
-    }
-}
-
-pub struct PluginProcess {
-    child: Child,
-    stderr: Option<tokio::task::JoinHandle<(Vec<u8>, Option<io::ErrorKind>)>>,
-    exit: Option<Arc<PluginExit>>,
-    #[cfg(windows)]
-    job: ash_utils_process::JobObject,
-    input: FramedWrite<ChildStdin, LengthDelimitedCodec>,
-    output: FramedRead<ChildStdout, LengthDelimitedCodec>,
-}
-
-impl PluginProcess {
-    /// Borrow both pipes so callers can drive reads and writes concurrently.
-    pub fn pipes(
-        &mut self,
-    ) -> (
-        &mut (impl Sink<Bytes, Error = io::Error> + Unpin),
-        &mut (impl Stream<Item = io::Result<BytesMut>> + Unpin),
-    ) {
-        (&mut self.input, &mut self.output)
-    }
-
-    /// Return a ready process, or reap it before returning a startup failure.
-    /// The caller owns the startup deadline.
-    /// Cancel through `stop` and await completion when teardown must finish before proceeding.
-    pub async fn spawn(
-        program: &Path,
-        stop: &tokio_util::sync::CancellationToken,
-    ) -> Result<Self, PluginProcessError> {
-        if !program.is_absolute() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "plugin helper must be absolute",
-            )
-            .into());
-        }
-        let program = std::fs::canonicalize(program)?;
-        let mut command = ash_utils_process::background_command(&program);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-            ash_utils_process::configure_command_descriptor_isolation(&mut command);
-        }
-        command
-            .arg(HELPER_ARGUMENT)
-            .env_clear()
-            .current_dir(
-                program
-                    .parent()
-                    .ok_or_else(|| io::Error::other("invalid helper path"))?,
-            )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut command = tokio::process::Command::from(command);
-        command.kill_on_drop(true);
-        let canceled = || io::Error::new(io::ErrorKind::Interrupted, "plugin startup canceled");
-        if stop.is_cancelled() {
-            return Err(canceled().into());
-        }
-        #[cfg(windows)]
-        let (mut child, job) = {
-            let job = ash_utils_process::JobObject::create()?;
-            let child = job.spawn_contained(&mut command)?;
-            (child, job)
-        };
-        #[cfg(not(windows))]
-        let mut child = command.spawn()?;
-        let input = child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("missing helper stdin"))?;
-        let output = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("missing helper stdout"))?;
-        let mut stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| io::Error::other("missing helper stderr"))?;
-        // Drain from startup so a full diagnostic pipe cannot block the handshake or exit.
-        let stderr = tokio::spawn(async move {
-            let mut tail = Vec::with_capacity(STDERR_TAIL_BYTES);
-            let mut buffer = [0; 4096];
-            loop {
-                match stderr.read(&mut buffer).await {
-                    Ok(0) => return (tail, None),
-                    Ok(length) => {
-                        let overflow = (tail.len() + length).saturating_sub(STDERR_TAIL_BYTES);
-                        tail.drain(..overflow);
-                        tail.extend_from_slice(&buffer[..length]);
-                    }
-                    Err(error) => return (tail, Some(error.kind())),
-                }
-            }
-        });
-        let mut input = FramedWrite::new(input, framing::codec());
-        // Keep only one accepted frame buffered when the child stops reading.
-        input.set_backpressure_boundary(1);
-        let mut process = Self {
-            child,
-            stderr: Some(stderr),
-            exit: None,
-            #[cfg(windows)]
-            job,
-            input,
-            output: FramedRead::new(output, framing::codec()),
-        };
-        let ready = async {
-            let bytes = process
-                .output
-                .next()
-                .await
-                .ok_or(io::ErrorKind::UnexpectedEof)??;
-            if bytes.as_ref() != READY {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid plugin handshake",
-                ));
-            }
-            Ok(())
-        };
-        let result = tokio::select! {
-            biased;
-            _ = stop.cancelled() => Err(canceled()),
-            result = ready => result,
-        };
-        if let Err(error) = result {
-            let close_result = process.close().await;
-            return Err(PluginProcessError::Handshake {
-                source: error,
-                close_result,
-            });
-        }
-        Ok(process)
-    }
-
-    /// Terminate the group, reap the child, and collect its exit status and diagnostic tail.
-    /// Group termination errors are retained in the report without losing the child's exit status.
-    /// The helper must not pass its stderr pipe to subprocesses; a surviving writer could make
-    /// diagnostic collection wait indefinitely after the helper exits.
-    /// Repeated calls after completion return the same report. A canceled call can be retried,
-    /// but the retry may lose a group-termination error from the canceled attempt.
-    pub async fn close(&mut self) -> io::Result<Arc<PluginExit>> {
-        if let Some(exit) = &self.exit {
-            return Ok(exit.clone());
-        }
-        let terminated = self.terminate_group();
-        self.child.start_kill()?;
-        let status = self.child.wait().await?;
-        // Borrow the task across await so canceling close does not detach the diagnostic owner.
-        let stderr = self
-            .stderr
-            .as_mut()
-            .ok_or_else(|| io::Error::other("missing stderr capture"))?;
-        let (stderr_tail, stderr_read_error) = stderr
-            .await
-            .unwrap_or_else(|_| (Vec::new(), Some(io::ErrorKind::Other)));
-        self.stderr.take();
-        let exit = Arc::new(PluginExit {
-            status,
-            group_termination_error: terminated.err(),
-            stderr_tail,
-            stderr_read_error,
-        });
-        self.exit = Some(exit.clone());
-        Ok(exit)
-    }
-
-    fn terminate_group(&self) -> io::Result<()> {
-        #[cfg(unix)]
-        if let Some(pid) = self.child.id() {
-            ash_utils_process::process_group::kill_process_group(pid)?;
-        }
-        #[cfg(windows)]
-        self.job.terminate()?;
-        Ok(())
-    }
-}
-
-impl Drop for PluginProcess {
-    fn drop(&mut self) {
-        let _ = self.terminate_group();
-        if let Some(stderr) = &self.stderr {
-            stderr.abort();
+            Self::Launch(error) => write!(f, "UI plugin launch failed: {error}"),
+            Self::Handshake { source, .. } => write!(f, "UI plugin handshake failed: {source}"),
         }
     }
 }

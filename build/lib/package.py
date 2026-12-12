@@ -48,23 +48,6 @@ EXTENSION_HOST_RESOURCES = (
 SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
-def copy_uds_notices(repository_root: Path, licenses: Path) -> None:
-    """Retain the notices for socket-security code linked into both product packages."""
-    destination = licenses / "uds"
-    destination.mkdir(parents=True)
-    for name in ("LICENSE-APACHE", "NOTICE"):
-        shutil.copyfile(repository_root / "crates" / "uds" / name, destination / name)
-
-
-def copy_windows_sandbox_notices(repository_root: Path, licenses: Path) -> None:
-    destination = licenses / "windows-sandbox"
-    destination.mkdir(parents=True)
-    for name in ("LICENSE-APACHE", "NOTICE"):
-        shutil.copyfile(
-            repository_root / "crates/windows-sandbox" / name, destination / name
-        )
-
-
 def build_package_directory(
     output: Path,
     repository_root: Path,
@@ -372,8 +355,6 @@ def assemble_package(staging: Path, inputs: dict) -> None:
         )
     for component, relative in binary_paths.items():
         copy_executable(Path(executables[component]), staging / relative, is_windows)
-    if is_windows:
-        copy_windows_sandbox_notices(source_root, resources / "licenses")
     ripgrep = inputs["ripgrep"]
     tgrep = inputs["tgrep"]
     copy_executable(

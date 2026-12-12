@@ -1,18 +1,49 @@
-// Adapted for Ash from OpenAI Codex (Apache-2.0). See crates/plugin-host/NOTICE.
-//! Lightweight UI isolates share one bounded executor in the plugin process.
-//! No ordinary CodeMode tools or globals.
-//! Script failures discard their isolate without affecting its peers.
+//! Dedicated UI plugin process. The dispatcher owns admission, deadlines and reply
+//! ordering. Only one isolate executes at a time, always on its own thread.
 
+mod dispatcher;
 mod engine;
-mod failures;
-mod transport;
-mod watchdog;
-mod workers;
+mod stdio;
+mod worker;
 
+use ash_plugin_host::protocol::ErrorCode;
+use ash_plugin_host::protocol::HostMessage;
+use ash_plugin_host::protocol::MAX_IN_FLIGHT_TURNS;
+use ash_plugin_host::protocol::Packet;
+use ash_plugin_host::protocol::PluginScriptError;
+use ash_plugin_host::protocol::RuntimeMessage;
+use dispatcher::Dispatcher;
 use std::io;
+use std::sync::mpsc;
+use v8_runtime::V8JitMode;
 
-/// Run the plugin protocol on stdio in a dedicated process. V8 must start with JIT disabled.
+#[derive(Debug)]
+struct Failure {
+    code: ErrorCode,
+    detail: Option<PluginScriptError>,
+}
+
+impl From<ErrorCode> for Failure {
+    fn from(code: ErrorCode) -> Self {
+        Self { code, detail: None }
+    }
+}
+
+type Response = Result<Vec<RuntimeMessage>, Failure>;
+
+enum Event {
+    Request(Packet<HostMessage>),
+    Complete(Response),
+    Stopped(io::Result<()>),
+}
+
+/// The executable selects this entry point before any other V8 user can enable JIT.
 pub fn run() -> io::Result<()> {
-    crate::initialize_v8(crate::V8JitMode::Disabled).map_err(io::Error::other)?;
-    workers::run()
+    v8_runtime::initialize_v8(V8JitMode::Disabled).map_err(io::Error::other)?;
+    let (sender, events) = mpsc::sync_channel(MAX_IN_FLIGHT_TURNS);
+    let (output, writer) = stdio::connect(sender.clone())?;
+    Dispatcher::new(sender, output).serve(events)?;
+    writer
+        .join()
+        .map_err(|_| io::Error::other("UI output thread failed"))?
 }

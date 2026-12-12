@@ -165,7 +165,7 @@ reason = "Current upstream API families: 0.10.9 via ash-action-policy, ash-agent
 [[multiple_versions]]
 name = "shlex"
 versions = ["1.3.0", "2.0.1"]
-reason = "Current upstream API families: 1.3.0 via bindgen; 2.0.1 via cc. Review the introducing packages together before changing this set."
+reason = "bindgen still requires 1.3.0. ash-execpolicy-rules uses 2.0.1 to quote command examples and shares it with cc."
 
 [[multiple_versions]]
 name = "signature"
@@ -220,7 +220,7 @@ reason = "0.26.11 remains locked for tokio-tungstenite 0.29's inactive optional 
 [[multiple_versions]]
 name = "windows-sys"
 versions = ["0.45.0", "0.52.0", "0.59.0", "0.60.2", "0.61.2"]
-reason = "0.45 via LiveKit jni 0.21; existing 0.52/0.59/0.60/0.61 API families remain required by platform consumers. No Windows handle types cross SDK boundaries."
+reason = "0.45 via LiveKit jni 0.21. ring and zbus retain 0.52. Platform dependencies still use 0.59 and 0.60. ash-uds and ash-utils-process share the 0.61 handle ABI."
 
 [[multiple_versions]]
 name = "windows-targets"

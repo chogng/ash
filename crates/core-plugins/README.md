@@ -4,9 +4,10 @@
 - Uses [Plugin Materialization](../plugin-materialization/README.md) to verify and store package contents.
 - Registers named Plugin providers, routes exact source IDs, and installs their verified packages.
 - Implements the HTTPS/TUF Extensions provider with independent trust and cache configuration for each source.
-- Checks optional [detached archive signatures](../plugin-archive-verification/src/lib.rs) on
-  the selected TUF target before extracting or caching its ZIP. The source owns the key cache
-  across catalog refreshes. Public registries receive no account credentials.
+- Checks optional [detached archive signatures](../plugin-archive-verification/src/archive_verification.rs)
+  on the selected TUF target before extracting or caching its ZIP. The source keeps its
+  [signing key cache](../plugin-archive-verification/src/archive_signing_keys.rs) across catalog
+  refreshes. Public registries receive no account credentials.
 - Supplies resolved Skill, MCP, Connector, Hook and Extension contributions to their runtime owners.
 
 Extensions JavaScript execution consent belongs to `EditorExtensionPolicy`. Enablement and grant are

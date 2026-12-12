@@ -1,7 +1,6 @@
-//! Each owner shares one bounded set of key lists and in-flight requests.
-//! Authentication is resolved before every lookup, including cache hits.
-
-use crate::ArchiveVerificationFailure;
+use crate::ALGORITHM;
+use crate::Failure;
+use crate::valid_key_id;
 use ash_http_client::HttpClient;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::HttpClientError;
@@ -11,50 +10,45 @@ use ash_http_client::HttpRequest;
 use ash_http_client::ResponseBodyLimit;
 use ash_http_client::UreqHttpClient;
 use aws_lc_rs::digest::Context;
+use aws_lc_rs::digest::Digest;
 use aws_lc_rs::digest::SHA256;
+use aws_lc_rs::encoding::AsDer;
+use aws_lc_rs::encoding::PublicKeyX509Der;
+use aws_lc_rs::signature::ParsedPublicKey;
+use aws_lc_rs::signature::RSA_PKCS1_2048_8192_SHA256;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::fmt;
-use std::future::Future;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
 use std::time::Duration;
 use std::time::Instant;
-use tokio::sync::Semaphore;
+use tokio::sync::OnceCell;
 use url::Url;
 
-const MARKETPLACE_ARCHIVE_PURPOSE: &str = "PLUGIN_RELEASE_ARCHIVE_SIGNING";
-const EVAL_ARCHIVE_PURPOSE: &str = "EVAL_PLUGIN_RELEASE_ARCHIVE_SIGNING";
-const MAX_CACHED_SCOPES: usize = 8;
-const MAX_SIGNING_KEYS: usize = 64;
-const MAX_SIGNING_KEYS_RESPONSE_BYTES: usize = 128 * 1024;
-const MAX_PUBLIC_KEY_BASE64_BYTES: usize = 16 * 1024;
-
-/// The owner chooses access independently of the archive or its catalog scope.
+/// Supplied by the trusted owner of a registry, independently on each lookup.
 pub enum SigningKeyAccess {
-    /// Public Extensions sources may publish release keys only.
     Public,
-    /// All identity headers for this request, including provider-specific proofs.
     Authenticated(Vec<HttpHeader>),
 }
 
-type SigningKeyCacheScope = (String, aws_lc_rs::digest::Digest);
+/// One cell represents one attempted refresh. Readers retain their own cell
+/// even when a subsequent lookup replaces an expired or incomplete directory.
+type Refresh = Arc<OnceCell<Result<Directory, Failure>>>;
 
-/// Keeps signing keys within one source's proxy, client identity and TLS policy.
 #[derive(Default)]
 pub struct SigningKeyCache {
     config: HttpClientConfig,
-    scopes: Mutex<VecDeque<(SigningKeyCacheScope, Arc<ScopedSigningKeyCache>)>>,
+    recent: Mutex<VecDeque<(Digest, Refresh)>>,
 }
 
 impl fmt::Debug for SigningKeyCache {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("SigningKeyCache")
-            .finish_non_exhaustive()
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SigningKeyCache").finish_non_exhaustive()
     }
 }
 
@@ -62,303 +56,272 @@ impl SigningKeyCache {
     pub fn new(config: HttpClientConfig) -> Self {
         Self {
             config,
-            ..Self::default()
+            recent: Mutex::default(),
         }
     }
 
-    fn scope(&self, request: &HttpRequest) -> Arc<ScopedSigningKeyCache> {
-        let headers = request.headers();
-        if !headers.is_empty()
-            && !headers.iter().any(|h| {
-                h.name().eq_ignore_ascii_case("authorization") && !h.value().trim().is_empty()
-            })
-        {
-            // Custom authentication schemes must be authorized again by the service.
-            return Arc::default();
-        }
-        // Validation rules for HttpRequest exclude delimiters from names and newlines
-        // from values. Preserve the order of repeated headers when hashing.
-        let mut fields: Vec<_> = headers
-            .iter()
-            .map(|h| (h.name().to_ascii_lowercase(), h.value()))
-            .collect();
-        fields.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut digest = Context::new(&SHA256);
-        for (name, value) in fields {
-            digest.update(name.as_bytes());
-            digest.update(b":");
-            digest.update(value.as_bytes());
-            digest.update(b"\n");
-        }
-        let fingerprint = digest.finish();
-        let mut scopes = self
-            .scopes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let entry = scopes
-            .iter()
-            .position(|((url, hash), _)| {
-                url == request.url() && hash.as_ref() == fingerprint.as_ref()
-            })
-            .and_then(|position| scopes.remove(position))
-            .unwrap_or_else(|| ((request.url().to_owned(), fingerprint), Arc::default()));
-        let scope = Arc::clone(&entry.1);
-        scopes.push_front(entry);
-        scopes.truncate(MAX_CACHED_SCOPES);
-        scope
-    }
-
-    pub(super) async fn key<Fut>(
+    pub(super) async fn lookup<F>(
         &self,
-        service_base_url: &Url,
-        key_id: &str,
-        key_request: impl FnOnce(Url) -> Fut,
-    ) -> Result<SigningKey, ArchiveVerificationFailure>
+        registry: &Url,
+        id: &str,
+        authorize: impl FnOnce(Url) -> F,
+    ) -> Result<Arc<Key>, Failure>
     where
-        Fut: Future<Output = Result<SigningKeyAccess, ArchiveVerificationFailure>>,
+        F: Future<Output = Result<SigningKeyAccess, Failure>>,
     {
-        if service_base_url.scheme() != "https"
-            || !service_base_url.username().is_empty()
-            || service_base_url.password().is_some()
-            || service_base_url.query().is_some()
-            || service_base_url.fragment().is_some()
-        {
-            return Err(ArchiveVerificationFailure::SigningKeysUnavailable);
-        }
-        let mut url = service_base_url.clone();
-        url.path_segments_mut()
-            .map_err(|_| ArchiveVerificationFailure::SigningKeysUnavailable)?
-            .pop_if_empty()
-            .extend(["ps", "plugins", "signing-keys"]);
-        let headers = match key_request(url.clone()).await? {
-            SigningKeyAccess::Public => Vec::new(),
+        let url = endpoint(registry)?;
+        let (audience, headers) = match authorize(url.clone()).await? {
+            SigningKeyAccess::Public => (Audience::Public, Vec::new()),
             SigningKeyAccess::Authenticated(headers) => {
                 if headers.iter().all(|h| h.value().trim().is_empty()) {
-                    return Err(ArchiveVerificationFailure::AuthenticationRequired);
+                    return Err(Failure::AuthenticationRequired);
                 }
-                headers
+                (Audience::Account, headers)
             }
         };
-        let request = HttpRequest::new(HttpMethod::Get, url.as_str(), headers, vec![])
-            .map_err(|_| ArchiveVerificationFailure::AuthenticationRequired)?
+        let request = HttpRequest::new(HttpMethod::Get, url, headers, Vec::new())
+            .map_err(|_| Failure::SigningKeysUnavailable)?
             .without_redirects();
-        self.scope(&request)
-            .key(&self.config, request, key_id)
-            .await
-    }
-}
 
-#[derive(Clone, PartialEq, Eq, Deserialize)]
-pub(crate) struct SigningKey {
-    key_id: String,
-    purpose: String,
-    pub(crate) algorithm: String,
-    pub(crate) public_key_spki_der_base64: String,
-}
-
-impl SigningKey {
-    pub(crate) fn archive_kind(&self) -> &'static str {
-        match self.purpose.as_str() {
-            MARKETPLACE_ARCHIVE_PURPOSE => "release",
-            EVAL_ARCHIVE_PURPOSE => "eval",
-            _ => "unknown",
-        }
-    }
-}
-
-impl fmt::Debug for SigningKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("SigningKey { material: redacted }")
-    }
-}
-
-#[derive(Deserialize)]
-struct SigningKeysResponse {
-    keys: Vec<SigningKey>,
-    #[serde(default)]
-    eval_keys: Vec<SigningKey>,
-    cache_ttl_seconds: u64,
-}
-
-struct CachedSigningKeys {
-    keys: HashMap<String, Result<SigningKey, ArchiveVerificationFailure>>,
-    expires_at: Instant,
-}
-
-impl CachedSigningKeys {
-    fn fresh_key(&self, key_id: &str) -> Option<&Result<SigningKey, ArchiveVerificationFailure>> {
-        if self.expires_at <= Instant::now() {
-            return None;
-        }
-        self.keys.get(key_id)
-    }
-
-    fn key(&self, key_id: &str) -> Result<SigningKey, ArchiveVerificationFailure> {
-        self.keys
-            .get(key_id)
-            .cloned()
-            .unwrap_or(Err(ArchiveVerificationFailure::UnknownSigningKey))
-    }
-}
-
-struct ScopedSigningKeyCache {
-    state: Mutex<SigningKeyCacheState>,
-    refresh: Semaphore,
-}
-
-#[derive(Default)]
-struct SigningKeyCacheState {
-    completed_fetches: u64,
-    last_fetch: Option<Result<CachedSigningKeys, ArchiveVerificationFailure>>,
-}
-
-impl Default for ScopedSigningKeyCache {
-    fn default() -> Self {
-        Self {
-            state: Mutex::default(),
-            refresh: Semaphore::new(/*permits*/ 1),
-        }
-    }
-}
-
-impl ScopedSigningKeyCache {
-    fn lock_state(&self) -> MutexGuard<'_, SigningKeyCacheState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    async fn key(
-        &self,
-        config: &HttpClientConfig,
-        request: HttpRequest,
-        key_id: &str,
-    ) -> Result<SigningKey, ArchiveVerificationFailure> {
-        let observed_fetches = {
-            let state = self.lock_state();
-            if let Some(Ok(keys)) = &state.last_fetch
-                && let Some(key) = keys.fresh_key(key_id)
-            {
-                return key.clone();
-            }
-            state.completed_fetches
+        // A one-off provider proof alone does not identify a reusable account.
+        let reusable = match audience {
+            Audience::Public => true,
+            Audience::Account => request.headers().iter().any(|h| {
+                h.name().eq_ignore_ascii_case("authorization") && !h.value().trim().is_empty()
+            }),
         };
-
-        // Keep refreshes ordered without locking the cached data during the request.
-        // Dropping the permit lets a waiter retry after a cancelled refresh.
-        let _permit = self
-            .refresh
-            .acquire()
+        let attempt = if reusable {
+            self.attempt(fingerprint(&request), id)
+        } else {
+            Refresh::default()
+        };
+        // If the owner is cancelled, OnceCell allows a waiting caller to
+        // initialize the same empty slot. A detached HTTP worker cannot publish.
+        let directory = attempt
+            .get_or_init(|| fetch(self.config.clone(), request, audience))
             .await
-            .map_err(|_| ArchiveVerificationFailure::SigningKeysUnavailable)?;
-        {
-            let mut state = self.lock_state();
-            // Lookups that overlapped a completed refresh share its result, even
-            // if the response has already expired or the key is absent.
-            if state.completed_fetches != observed_fetches
-                && let Some(result) = &state.last_fetch
-            {
-                return result.as_ref().map_err(Clone::clone)?.key(key_id);
-            }
-            // A failed refresh can mean that this caller has lost access to the published keys.
-            state.last_fetch = None;
-        }
-        let result = fetch_signing_keys(config, request).await;
-        let key = result
             .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|keys| keys.key(key_id));
-        let mut state = self.lock_state();
-        state.last_fetch = Some(result);
-        state.completed_fetches = state.completed_fetches.wrapping_add(1);
-        key
+            .map_err(|e| *e)?;
+        directory
+            .keys
+            .get(id)
+            .cloned()
+            .ok_or(Failure::UnknownSigningKey)
+    }
+
+    fn attempt(&self, scope: Digest, id: &str) -> Refresh {
+        let mut recent = self.recent.lock().expect("signing key index");
+        let refresh = recent
+            .iter()
+            .position(|(key, _)| key.as_ref() == scope.as_ref())
+            .and_then(|i| recent.remove(i))
+            .map(|(_, cell)| cell)
+            .filter(|cell| match cell.get() {
+                None => true,
+                Some(Err(_)) => false,
+                Some(Ok(dir)) => dir.expires > Instant::now() && dir.keys.contains_key(id),
+            })
+            .unwrap_or_default();
+        recent.push_front((scope, Arc::clone(&refresh)));
+        recent.truncate(8);
+        refresh
     }
 }
 
-async fn fetch_signing_keys(
-    config: &HttpClientConfig,
+fn endpoint(registry: &Url) -> Result<Url, Failure> {
+    if registry.scheme() != "https"
+        || !registry.has_host()
+        || !registry.username().is_empty()
+        || registry.password().is_some()
+        || registry.query().is_some()
+        || registry.fragment().is_some()
+    {
+        return Err(Failure::SigningKeysUnavailable);
+    }
+    let mut url = registry.clone();
+    url.path_segments_mut()
+        .map_err(|_| Failure::SigningKeysUnavailable)?
+        .pop_if_empty()
+        .extend(["ps", "plugins", "signing-keys"]);
+    Ok(url)
+}
+
+/// Keep credentials out of the cache. Length framing distinguishes arbitrary
+/// field boundaries. Stable sorting preserves duplicate-header value order.
+fn fingerprint(request: &HttpRequest) -> Digest {
+    let mut fields: Vec<_> = request
+        .headers()
+        .iter()
+        .map(|h| (h.name().to_ascii_lowercase(), h.value()))
+        .collect();
+    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut hash = Context::new(&SHA256);
+    let mut add = |part: &str| {
+        hash.update(&(part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    };
+    add(request.url());
+    for (name, value) in fields {
+        add(&name);
+        add(value);
+    }
+    hash.finish()
+}
+
+#[derive(Clone, Copy)]
+enum Audience {
+    Public,
+    Account,
+}
+
+struct Directory {
+    keys: BTreeMap<String, Arc<Key>>,
+    expires: Instant,
+}
+
+pub(super) struct Key {
+    pub(super) kind: &'static str,
+    parsed: Result<ParsedPublicKey, Failure>,
+}
+
+impl Key {
+    pub(super) fn verify_digest(&self, hash: &Digest, signature: &[u8]) -> Result<(), Failure> {
+        self.parsed
+            .as_ref()
+            .map_err(|e| *e)?
+            .verify_digest_sig(hash, signature)
+            .map_err(|_| Failure::SignatureMismatch)
+    }
+}
+
+async fn fetch(
+    config: HttpClientConfig,
     request: HttpRequest,
-) -> Result<CachedSigningKeys, ArchiveVerificationFailure> {
-    let started = Instant::now();
-    let config = config.clone();
+    audience: Audience,
+) -> Result<Directory, Failure> {
+    let start = Instant::now();
     let result = tokio::task::spawn_blocking(move || {
-        let limit =
-            ResponseBodyLimit::new(NonZeroUsize::new(MAX_SIGNING_KEYS_RESPONSE_BYTES).unwrap())
-                .map_err(|_| ArchiveVerificationFailure::SigningKeysUnavailable)?;
+        // Honor any stricter response bound set by the source.
+        let bytes = config
+            .response_body_limit()
+            .bytes()
+            .min(NonZeroUsize::new(128 * 1024).unwrap());
+        let limit = ResponseBodyLimit::new(bytes).expect("bounded directory response");
         let client = UreqHttpClient::with_config(config.with_response_body_limit(limit))
-            .map_err(|_| ArchiveVerificationFailure::SigningKeysUnavailable)?;
+            .map_err(|_| Failure::SigningKeysUnavailable)?;
         let response = client.execute(&request).map_err(|error| match error {
-            HttpClientError::ResponseTooLarge => {
-                ArchiveVerificationFailure::InvalidSigningKeysResponse
-            }
+            HttpClientError::ResponseTooLarge => Failure::InvalidSigningKeysResponse,
             HttpClientError::InvalidRequest(_)
             | HttpClientError::InvalidConfiguration(_)
             | HttpClientError::Transport(_)
             | HttpClientError::Connection(_)
-            | HttpClientError::RedirectLimitExceeded => {
-                ArchiveVerificationFailure::SigningKeysUnavailable
-            }
+            | HttpClientError::RedirectLimitExceeded => Failure::SigningKeysUnavailable,
         })?;
-        if !response.is_success() {
-            return Err(ArchiveVerificationFailure::SigningKeysUnavailable);
+        if response.status() != 200 {
+            return Err(Failure::SigningKeysUnavailable);
         }
-        parse_signing_keys(response.body(), request.headers())
+        Directory::read(response.body(), audience)
     })
     .await
-    .unwrap_or(Err(ArchiveVerificationFailure::SigningKeysUnavailable));
-    let outcome = match &result {
-        Ok(_) => "success",
-        Err(failure) => failure.as_str(),
-    };
+    .unwrap_or(Err(Failure::SigningKeysUnavailable));
     tracing::event!(
         name: "ash.plugins.archive_signing_keys.fetch",
         tracing::Level::INFO,
-        outcome,
-        duration_ms = started.elapsed().as_millis() as u64,
+        outcome = result.as_ref().map_or_else(|e| e.reason(), |_| "success"),
+        duration_ms = start.elapsed().as_millis() as u64,
     );
     result
 }
 
-fn parse_signing_keys(
-    body: &[u8],
-    headers: &[HttpHeader],
-) -> Result<CachedSigningKeys, ArchiveVerificationFailure> {
-    let response: SigningKeysResponse = serde_json::from_slice(body)
-        .map_err(|_| ArchiveVerificationFailure::InvalidSigningKeysResponse)?;
-    let key_count = response.keys.len() + response.eval_keys.len();
-    if key_count == 0 || key_count > MAX_SIGNING_KEYS {
-        return Err(ArchiveVerificationFailure::InvalidSigningKeysResponse);
-    }
-    let mut keys = HashMap::with_capacity(key_count);
-    // Eval keys require an authorized, separately scoped list. A misplaced
-    // key cannot confer its purpose on the rest of the list.
-    for (list, expected_purpose) in [
-        (response.keys, Some(MARKETPLACE_ARCHIVE_PURPOSE)),
-        (
-            response.eval_keys,
-            (!headers.is_empty()).then_some(EVAL_ARCHIVE_PURPOSE),
-        ),
-    ] {
-        for key in list {
-            if key.key_id.is_empty()
-                || key.public_key_spki_der_base64.len() > MAX_PUBLIC_KEY_BASE64_BYTES
-                || keys.contains_key(&key.key_id)
-            {
-                return Err(ArchiveVerificationFailure::InvalidSigningKeysResponse);
-            }
-            keys.insert(
-                key.key_id.clone(),
-                (Some(key.purpose.as_str()) == expected_purpose)
-                    .then_some(key)
-                    .ok_or(ArchiveVerificationFailure::UnsupportedKeyPurpose),
-            );
+#[derive(Deserialize)]
+struct Publication {
+    cache_ttl_seconds: u64,
+    keys: Vec<Entry>,
+    #[serde(default)]
+    eval_keys: Vec<Entry>,
+}
+
+#[derive(Deserialize)]
+enum Purpose {
+    #[serde(rename = "PLUGIN_RELEASE_ARCHIVE_SIGNING")]
+    Release,
+    #[serde(rename = "EVAL_PLUGIN_RELEASE_ARCHIVE_SIGNING")]
+    Evaluation,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    key_id: String,
+    purpose: Purpose,
+    algorithm: String,
+    public_key_spki_der_base64: String,
+}
+
+impl Directory {
+    fn read(bytes: &[u8], audience: Audience) -> Result<Self, Failure> {
+        let invalid = Failure::InvalidSigningKeysResponse;
+        let publication: Publication = serde_json::from_slice(bytes).map_err(|_| invalid)?;
+        if !(1..=64).contains(&(publication.keys.len() + publication.eval_keys.len())) {
+            return Err(invalid);
         }
+        let expires = Instant::now()
+            .checked_add(Duration::from_secs(publication.cache_ttl_seconds))
+            .ok_or(invalid)?;
+        let mut keys = BTreeMap::new();
+        for (collection, entries) in [
+            (Audience::Public, publication.keys),
+            (Audience::Account, publication.eval_keys),
+        ] {
+            for entry in entries {
+                if !valid_key_id(&entry.key_id)
+                    || !(1..=16 * 1024).contains(&entry.public_key_spki_der_base64.len())
+                    || keys.contains_key(&entry.key_id)
+                {
+                    return Err(invalid);
+                }
+                // An unrelated key with a different algorithm or purpose does
+                // not invalidate a usable key elsewhere in the same response.
+                let (kind, parsed) = match (&entry.purpose, collection, audience) {
+                    (Purpose::Release, Audience::Public, _) => ("release", entry.parse()),
+                    (Purpose::Evaluation, Audience::Account, Audience::Account) => {
+                        ("eval", entry.parse())
+                    }
+                    (Purpose::Release, Audience::Account, _) => {
+                        ("release", Err(Failure::UnsupportedKeyPurpose))
+                    }
+                    (Purpose::Evaluation, Audience::Public, _)
+                    | (Purpose::Evaluation, Audience::Account, Audience::Public) => {
+                        ("eval", Err(Failure::UnsupportedKeyPurpose))
+                    }
+                    (Purpose::Unknown, _, _) => ("unknown", Err(Failure::UnsupportedKeyPurpose)),
+                };
+                keys.insert(entry.key_id, Arc::new(Key { kind, parsed }));
+            }
+        }
+        Ok(Self { keys, expires })
     }
-    let now = Instant::now();
-    let expires_at = now
-        .checked_add(Duration::from_secs(response.cache_ttl_seconds))
-        .unwrap_or(now);
-    Ok(CachedSigningKeys { keys, expires_at })
+}
+
+impl Entry {
+    fn parse(&self) -> Result<ParsedPublicKey, Failure> {
+        if self.algorithm != ALGORITHM {
+            return Err(Failure::UnsupportedKeyAlgorithm);
+        }
+        let der = STANDARD
+            .decode(&self.public_key_spki_der_base64)
+            .map_err(|_| Failure::InvalidPublicKey)?;
+        let key = ParsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, &der)
+            .map_err(|_| Failure::InvalidPublicKey)?;
+        // The crypto API also accepts a bare PKCS#1 key. The registry wire
+        // format explicitly requires DER SubjectPublicKeyInfo.
+        let spki: PublicKeyX509Der<'_> = key.as_der().map_err(|_| Failure::InvalidPublicKey)?;
+        if spki.as_ref() != der {
+            return Err(Failure::InvalidPublicKey);
+        }
+        Ok(key)
+    }
 }
 
 #[cfg(test)]

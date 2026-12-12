@@ -1,0 +1,30 @@
+[package]
+name = "ash-execpolicy-rules"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+description = "In-memory execution policy rules and evaluation."
+
+[lib]
+doctest = false
+name = "ash_execpolicy_rules"
+path = "src/lib.rs"
+
+[features]
+schema = ["dep:schemars"]
+
+[dependencies]
+ash-utils-absolute-path.workspace = true
+caseless.workspace = true
+schemars = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"] }
+shlex.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -546,9 +546,8 @@ pub(super) fn restricted_token(owner: &str, account: &str, capability: &str) -> 
     {
         return Err(win::error("SetKernelObjectSecurity(restricted token)"));
     }
-    // Codex's capability + logon + Everyone token supports Windows CLR
-    // private namespaces. Filesystem ACLs and the preflight audit implement the
-    // account isolation contract; this token does not promise host-wide read-only.
+    // Windows CLR creates private namespaces with the default token DACL.
+    // Keep the logon and capability grants alongside Everyone for these objects.
     let default_sd = win::descriptor(&format!(
         "D:(A;;GA;;;WD)(A;;GA;;;{})(A;;GA;;;{})",
         win::logon_sid(base.0)?,

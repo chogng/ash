@@ -27,6 +27,7 @@ from build.app_server import main as build_main
 from build.app_server import parse_arguments as parse_build_arguments
 from build.lib.bubblewrap import load_vendored_source, resolve_bubblewrap
 from build.lib.package import (
+    LAYOUT,
     build_package_directory,
     copy_builtin_skills,
     file_sha256,
@@ -636,23 +637,12 @@ class PackageTests(unittest.TestCase):
             )
             self.assertEqual(b"ash-cli", (output / "bin" / "ash").read_bytes())
             self.assertEqual(b"ripgrep", (output / "ash-path" / "rg").read_bytes())
-            for name in ("LICENSE-APACHE", "NOTICE"):
-                self.assertEqual(
-                    (REPOSITORY_ROOT / "crates" / "uds" / name).read_bytes(),
-                    (output / "ash-resources" / "licenses" / "uds" / name).read_bytes(),
-                )
-            for component in (
-                "environment-id",
-                "execpolicy-rules",
-                "plugin-host",
-                "plugin-archive-verification",
-            ):
-                self.assertEqual(
-                    (REPOSITORY_ROOT / "crates" / component / "NOTICE").read_bytes(),
-                    (
-                        output / "ash-resources/licenses" / component / "NOTICE"
-                    ).read_bytes(),
-                )
+            for item in LAYOUT["licenses"]:
+                with self.subTest(license=item["source"]):
+                    self.assertEqual(
+                        (REPOSITORY_ROOT / item["source"]).read_bytes(),
+                        (output / item["destination"]).read_bytes(),
+                    )
             self.assertEqual(
                 b"node",
                 (output / "ash-resources" / "node" / "bin" / "node").read_bytes(),
@@ -1414,6 +1404,10 @@ class PackageTests(unittest.TestCase):
             )
 
             resources = output / "ash-resources"
+            self.assertEqual(
+                (REPOSITORY_ROOT / "third_party/mxc/LICENSE.md").read_bytes(),
+                (resources / "licenses/mxc/LICENSE.md").read_bytes(),
+            )
             self.assertEqual(
                 b"sandbox-service",
                 (output / "bin/ash-windows-sandbox-service.exe").read_bytes(),

@@ -1,3 +1,5 @@
+use ash_execpolicy_rules::NetworkRuleProtocol;
+use ash_execpolicy_rules::parse_network_rule_host;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -61,14 +63,6 @@ impl ExecPolicyCommand {
     pub fn arguments(&self) -> &[String] {
         &self.arguments
     }
-
-    pub(crate) fn token(&self, index: usize) -> Option<&str> {
-        if index == 0 {
-            Some(&self.program)
-        } else {
-            self.arguments.get(index - 1).map(String::as_str)
-        }
-    }
 }
 
 /// A normalized network destination exposed to deterministic policy matching.
@@ -81,10 +75,15 @@ pub struct ExecPolicyNetworkTarget {
 
 impl ExecPolicyNetworkTarget {
     pub fn new(protocol: impl Into<String>, host: impl Into<String>, port: Option<u16>) -> Self {
+        let protocol = protocol.into().to_ascii_lowercase();
+        let host = host.into();
+        let (host, embedded_port) = parse_network_rule_host(&host).unwrap_or((host, None));
         Self {
-            protocol: protocol.into().to_ascii_lowercase(),
-            host: host.into().trim_end_matches('.').to_ascii_lowercase(),
-            port,
+            protocol: NetworkRuleProtocol::parse(&protocol)
+                .map(|protocol| protocol.as_policy_string().to_owned())
+                .unwrap_or(protocol),
+            host,
+            port: port.or(embedded_port),
         }
     }
 

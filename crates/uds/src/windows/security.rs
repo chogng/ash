@@ -1,156 +1,115 @@
-// Adapted from OpenAI Codex (dafb6781ee), Apache-2.0. See ../../NOTICE and ../../LICENSE-APACHE.
-//! Protect Windows socket rendezvous directories with an inheritable user-only
-//! DACL at creation time. Reject unsafe existing directories instead of repairing them.
+//! Directory validation compares the existing permissions with the same
+//! user-only descriptor that we supply when creating the directory.
 
+use super::identity;
+use ash_utils_process::windows_security as security;
+use std::fs::File;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::FromRawHandle;
-use std::os::windows::io::OwnedHandle;
-use std::path::Path;
+use std::os::windows::fs::MetadataExt;
+use std::os::windows::io::AsRawHandle;
 use std::ptr;
-
-use windows_sys::Win32::Foundation::HANDLE;
-use windows_sys::Win32::Foundation::LocalFree;
-use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
-use windows_sys::Win32::Security::GetTokenInformation;
+use windows_sys::Win32::Security::ACE_HEADER;
+use windows_sys::Win32::Security::Authorization::GetSecurityInfo;
+use windows_sys::Win32::Security::Authorization::SE_FILE_OBJECT;
+use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+use windows_sys::Win32::Security::GetAce;
+use windows_sys::Win32::Security::GetSecurityDescriptorControl;
+use windows_sys::Win32::Security::GetSecurityDescriptorDacl;
+use windows_sys::Win32::Security::IsValidAcl;
+use windows_sys::Win32::Security::OWNER_SECURITY_INFORMATION;
+use windows_sys::Win32::Security::SE_DACL_PROTECTED;
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
-use windows_sys::Win32::Security::TOKEN_QUERY;
-use windows_sys::Win32::Security::TOKEN_USER;
-use windows_sys::Win32::Security::TokenUser;
-use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
-use windows_sys::Win32::System::Threading::OpenProcessToken;
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
-pub(crate) fn create_private_directory(path: &Path) -> io::Result<()> {
-    let security = PrivateSecurity::new(SecuredObject::Directory)?;
-    let result = (|| {
-        // Canonicalize only the parent: this supplies Win32's extended-length
-        // prefix without following a reparse point at the directory being secured.
-        let absolute = std::path::absolute(path)?;
-        let path = match (absolute.parent(), absolute.file_name()) {
-            (Some(parent), Some(name)) => std::fs::canonicalize(parent)?.join(name),
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "private directory must not be a filesystem root",
-                ));
-            }
-        };
-        let path_wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        if path_wide[..path_wide.len() - 1].contains(&0) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "socket directory path contains NUL",
-            ));
-        }
-        let attributes = security.attributes();
-        if unsafe { CreateDirectoryW(path_wide.as_ptr(), &attributes) } != 0 {
-            return Ok(());
-        }
-        Err(io::Error::last_os_error())
-    })();
-    result
+pub(super) enum Resource {
+    Pipe,
+    Directory,
 }
 
-// Keep the pointer-aligned buffer alive while using its TOKEN_USER SID.
-pub(super) fn current_user() -> io::Result<Vec<usize>> {
-    // Token information contains pointers, so allocate pointer-aligned storage.
-    let mut token = 0;
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let _token = unsafe { OwnedHandle::from_raw_handle(token as _) };
-    token_user(token)
+fn private_descriptor(user: &str, kind: Resource) -> io::Result<security::Local> {
+    let flags = match kind {
+        Resource::Pipe => "",
+        Resource::Directory => "OICI",
+    };
+    security::descriptor(&format!("O:{user}D:P(A;{flags};FA;;;{user})")).map_err(io::Error::other)
 }
 
-pub(super) fn token_user(token: HANDLE) -> io::Result<Vec<usize>> {
-    let mut length = 0;
+pub(super) fn with_private_acl<T>(
+    kind: Resource,
+    create: impl FnOnce(&mut SECURITY_ATTRIBUTES) -> io::Result<T>,
+) -> io::Result<T> {
+    let acl = private_descriptor(&identity::owner()?, kind)?;
+    let mut attributes = SECURITY_ATTRIBUTES {
+        lpSecurityDescriptor: acl.as_ptr(),
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        bInheritHandle: 0,
+    };
+    create(&mut attributes)
+}
+
+fn denied() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "expected a private IPC directory owned by the current user",
+    )
+}
+
+// Compare the complete ACE against the one generated by our creation policy.
+// This rejects extra rights, different inheritance flags and other ACE kinds.
+fn entry(descriptor: &security::Local) -> io::Result<&[u8]> {
+    let mut acl = ptr::null_mut();
+    let (mut present, mut defaulted) = (0, 0);
+    let (mut flags, mut revision) = (0, 0);
+    let mut ace = ptr::null_mut();
+    // Both descriptors come from Win32. The Local allocation owns the ACL
+    // and its validated entry for the entire lifetime of the returned slice.
     unsafe {
-        GetTokenInformation(
-            token,
-            TokenUser,
+        let sd = descriptor.as_ptr();
+        if GetSecurityDescriptorControl(sd, &mut flags, &mut revision) == 0
+            || flags & SE_DACL_PROTECTED == 0
+            || GetSecurityDescriptorDacl(sd, &mut present, &mut acl, &mut defaulted) == 0
+            || present == 0
+            || acl.is_null()
+            || IsValidAcl(acl) == 0
+            || (*acl).AceCount != 1
+            || GetAce(acl, 0, &mut ace) == 0
+        {
+            return Err(denied());
+        }
+        let length = (*ace.cast::<ACE_HEADER>()).AceSize;
+        Ok(std::slice::from_raw_parts(ace.cast(), usize::from(length)))
+    }
+}
+
+pub(super) fn validate_directory(handle: &File) -> io::Result<()> {
+    let info = handle.metadata()?;
+    if !info.is_dir() || info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(denied());
+    }
+    let mut owner = ptr::null_mut();
+    let mut raw = ptr::null_mut();
+    let status = unsafe {
+        GetSecurityInfo(
+            handle.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
             ptr::null_mut(),
-            /*tokeninformationlength*/ 0,
-            &mut length,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut raw,
         )
     };
-    if (length as usize) < std::mem::size_of::<TOKEN_USER>() {
-        return Err(io::Error::last_os_error());
+    if status != 0 {
+        return Err(io::Error::from_raw_os_error(status as i32));
     }
-    let mut user = vec![0usize; (length as usize).div_ceil(std::mem::size_of::<usize>())];
-    if unsafe {
-        GetTokenInformation(
-            token,
-            TokenUser,
-            user.as_mut_ptr().cast(),
-            length,
-            &mut length,
-        )
-    } == 0
+    let descriptor = unsafe { security::Local::from_raw(raw) };
+    let user = identity::owner()?;
+    if owner.is_null()
+        || unsafe { security::sid_text(owner) }.map_err(io::Error::other)? != user
+        || entry(&descriptor)? != entry(&private_descriptor(&user, Resource::Directory)?)?
     {
-        return Err(io::Error::last_os_error());
+        return Err(denied());
     }
-    Ok(user)
-}
-
-pub(super) enum SecuredObject {
-    Directory,
-    Pipe,
-}
-
-/// Owns the descriptor backing SECURITY_ATTRIBUTES through the object creation call.
-pub(super) struct PrivateSecurity(windows_sys::Win32::Security::PSECURITY_DESCRIPTOR);
-
-impl PrivateSecurity {
-    pub(super) fn new(object: SecuredObject) -> io::Result<Self> {
-        let user = current_user()?;
-        let user_sid = unsafe { (*(user.as_ptr().cast::<TOKEN_USER>())).User.Sid };
-        let mut sid_string = ptr::null_mut();
-        if unsafe { ConvertSidToStringSidW(user_sid, &mut sid_string) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let mut sid_length = 0;
-        while unsafe { *sid_string.add(sid_length) } != 0 {
-            sid_length += 1;
-        }
-        let sid =
-            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(sid_string, sid_length) });
-        unsafe { LocalFree(sid_string as _) };
-        let inheritance = match object {
-            SecuredObject::Directory => "OICI",
-            SecuredObject::Pipe => "",
-        };
-        let sddl: Vec<u16> = format!("O:{sid}D:P(A;{inheritance};FA;;;{sid})")
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
-        let mut descriptor = ptr::null_mut();
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                /*stringsdrevision*/ 1,
-                &mut descriptor,
-                ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-
-        Ok(Self(descriptor))
-    }
-    pub(super) fn attributes(&self) -> SECURITY_ATTRIBUTES {
-        SECURITY_ATTRIBUTES {
-            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: self.0,
-            bInheritHandle: 0,
-        }
-    }
-}
-
-impl Drop for PrivateSecurity {
-    fn drop(&mut self) {
-        unsafe { LocalFree(self.0 as _) };
-    }
+    Ok(())
 }

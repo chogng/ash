@@ -20,7 +20,7 @@ ash-utils-process = { workspace = true, features = ["process-tree"] }
 futures.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process"] }
-tokio-util = { workspace = true, features = ["codec", "compat", "rt"] }
+tokio-util = { workspace = true, features = ["codec", "rt"] }
 
 [dev-dependencies]
 cargo-bin.workspace = true

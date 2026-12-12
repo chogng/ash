@@ -1,66 +1,81 @@
-#[cfg(windows)]
+//! Synchronous Windows stdio for App Server Client. A remote process may
+//! retain a writer long after the client has closed the connection.
+
+use std::io;
+use std::io::Read;
+use std::os::windows::io::AsRawHandle;
+use std::process::ChildStdout;
+use std::ptr::null_mut;
 use std::sync::Arc;
-#[cfg(windows)]
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use winapi::shared::winerror::ERROR_BROKEN_PIPE;
+use winapi::shared::winerror::ERROR_NO_DATA;
+use winapi::shared::winerror::ERROR_PIPE_NOT_CONNECTED;
+use winapi::um::namedpipeapi::PeekNamedPipe;
 
-#[cfg(all(test, windows))]
-#[path = "pipe_tests.rs"]
-mod tests;
-
-#[cfg(windows)]
-/// A Windows pipe reader whose owner can stop reads even while another process holds a writer.
-/// Only this reader may consume bytes from the supplied pipe.
 pub struct CancellablePipeReader {
-    stdout: std::process::ChildStdout,
-    closing: Arc<AtomicBool>,
+    source: ChildStdout,
+    disconnected: Arc<AtomicBool>,
 }
 
-#[cfg(windows)]
 impl CancellablePipeReader {
-    /// Wraps one owned output pipe and the connection's shared closing flag.
-    pub fn new(stdout: std::process::ChildStdout, closing: Arc<AtomicBool>) -> Self {
-        Self { stdout, closing }
-    }
-}
-
-#[cfg(windows)]
-impl std::io::Read for CancellablePipeReader {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        use std::os::windows::io::AsRawHandle;
-        use winapi::um::namedpipeapi::PeekNamedPipe;
-
-        if buffer.is_empty() {
-            return Ok(0);
+    /// This must be the sole reader. Otherwise another consumer could take
+    /// the available bytes between the readiness query and the actual read.
+    pub fn new(source: ChildStdout, disconnected: Arc<AtomicBool>) -> Self {
+        Self {
+            source,
+            disconnected,
         }
-        loop {
-            if self.closing.load(std::sync::atomic::Ordering::Acquire) {
-                return Ok(0);
-            }
-            let mut available = 0;
-            // ChildStdout owns this readable pipe; this driver is its only reader.
+    }
+
+    fn next_chunk(&self) -> io::Result<usize> {
+        let mut delay = Duration::from_millis(1);
+        while !self.disconnected.load(Ordering::Acquire) {
+            let mut queued = 0;
+            // SAFETY: source owns this handle. Only the DWORD output is
+            // requested and no data buffer is provided to the kernel.
             let success = unsafe {
                 PeekNamedPipe(
-                    self.stdout.as_raw_handle().cast(),
-                    std::ptr::null_mut(),
+                    self.source.as_raw_handle().cast(),
+                    null_mut(),
                     0,
-                    std::ptr::null_mut(),
-                    &mut available,
-                    std::ptr::null_mut(),
+                    null_mut(),
+                    &mut queued,
+                    null_mut(),
                 )
             };
             if success == 0 {
-                let error = std::io::Error::last_os_error();
-                return if error.kind() == std::io::ErrorKind::BrokenPipe {
-                    Ok(0)
-                } else {
-                    Err(error)
+                let error = io::Error::last_os_error();
+                return match error.raw_os_error().map(|value| value as u32) {
+                    Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED) => Ok(0),
+                    _ => Err(error),
                 };
             }
-            if available > 0 {
-                let length = buffer.len().min(available as usize);
-                return self.stdout.read(&mut buffer[..length]);
+            if queued != 0 {
+                return Ok(queued as usize);
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_millis(10));
         }
+        Ok(0)
     }
 }
+
+impl Read for CancellablePipeReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let limit = self.next_chunk()?.min(buffer.len());
+        if limit == 0 {
+            return Ok(0);
+        }
+        self.source.read(&mut buffer[..limit])
+    }
+}
+
+#[cfg(test)]
+#[path = "pipe_tests.rs"]
+mod tests;

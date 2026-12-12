@@ -538,11 +538,6 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
     ]
     if node:
         package_paths += [node.executable, node.license_file]
-    if spec.is_windows:
-        package_paths += [
-            root / "crates/windows-sandbox/LICENSE-APACHE",
-            root / "crates/windows-sandbox/NOTICE",
-        ]
     if spec.is_linux:
         package_paths += [root / "crates/vendor/bubblewrap"]
     if args.remote_runtime_bundle:

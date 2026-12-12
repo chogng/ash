@@ -1,14 +1,17 @@
-// Adapted for Ash from OpenAI Codex (Apache-2.0). See crates/plugin-host/NOTICE.
-//! Shared wire-format configuration for both ends of the plugin pipes.
+//! Both endpoints use the same framing, including the initial non-JSON greeting.
 
 use tokio_util::codec::LengthDelimitedCodec;
 
-pub const MAX_FRAME: usize = 1024 * 1024;
+pub const MAX_FRAME: usize = 1 << 20;
 
 pub fn codec() -> LengthDelimitedCodec {
     LengthDelimitedCodec::builder()
+        .length_field_type::<u32>()
         .little_endian()
-        .length_field_length(4)
         .max_frame_length(MAX_FRAME)
         .new_codec()
 }
+
+#[cfg(test)]
+#[path = "framing_tests.rs"]
+mod tests;

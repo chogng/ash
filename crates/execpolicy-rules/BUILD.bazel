@@ -1,0 +1,7 @@
+load("//:defs.bzl", "ash_rust_crate")
+
+ash_rust_crate(
+    name = "execpolicy-rules",
+    crate_features = ["schema"],
+    crate_name = "ash_execpolicy_rules",
+)

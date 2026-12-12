@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use async_utils::CancelOnDrop;
 use async_utils::CancellationSource;
@@ -10,8 +11,8 @@ use tokio::task::JoinSet;
 
 use crate::ConnectTarget;
 use crate::Error;
-use crate::Requests;
 use crate::Result;
+use crate::client::Session;
 
 /// Failure of an individual accepted socket; the listener continues accepting.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -31,20 +32,34 @@ pub struct LocalForward {
 }
 
 impl LocalForward {
-    pub(super) fn new(
+    pub(super) async fn bind(
+        session: &Arc<Session>,
+        target: ConnectTarget,
         address: SocketAddr,
-        source: CancellationSource,
-        guard: CancelOnDrop,
-        events: broadcast::Sender<ForwardEvent>,
-        finished: oneshot::Receiver<Result<()>>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        if !address.ip().is_loopback() {
+            return Err(Error::InvalidInput("listener must be loopback"));
+        }
+        let listener = TcpListener::bind(address)
+            .await
+            .map_err(|_| Error::LocalIo)?;
+        let address = listener.local_addr().map_err(|_| Error::LocalIo)?;
+        let source = session.lifetime.child_source();
+        let token = source.token();
+        let guard = source.cancel_on_drop();
+        let (events, _) = broadcast::channel(64);
+        let (done, finished) = oneshot::channel();
+        let service = serve(listener, target, Arc::clone(session), token, events.clone());
+        session.launch(async move {
+            let _ = done.send(service.await);
+        })?;
+        Ok(Self {
             address,
             source,
             events,
             finished,
             _cancel_on_drop: guard,
-        }
+        })
     }
 
     /// Listening readiness only; target readiness is gated by each socket's CONNECT.
@@ -63,10 +78,10 @@ impl LocalForward {
     }
 }
 
-pub(super) async fn serve(
+async fn serve(
     listener: TcpListener,
     target: ConnectTarget,
-    requests: Requests,
+    session: Arc<Session>,
     cancellation: CancellationToken,
     events: broadcast::Sender<ForwardEvent>,
 ) -> Result<()> {
@@ -86,11 +101,11 @@ pub(super) async fn serve(
                     Ok(accepted) => accepted,
                     Err(_) => break Err(Error::LocalIo),
                 };
-                let requests = requests.clone();
+                let session = Arc::clone(&session);
                 let target = target.clone();
                 let token = sockets_source.token();
                 sockets.spawn(async move {
-                    let mut stream = requests.open(target, token.clone()).await.map_err(ForwardEvent::ConnectFailed)?;
+                    let mut stream = session.open(target, token.clone()).await.map_err(ForwardEvent::ConnectFailed)?;
                     let result = tokio::select! {
                         biased;
                         _ = token.cancelled() => Ok(()),

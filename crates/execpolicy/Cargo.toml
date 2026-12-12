@@ -12,9 +12,10 @@ name = "ash_execpolicy"
 path = "src/lib.rs"
 
 [features]
-schema = ["dep:schemars"]
+schema = ["dep:schemars", "ash-execpolicy-rules/schema"]
 
 [dependencies]
+ash-execpolicy-rules.workspace = true
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

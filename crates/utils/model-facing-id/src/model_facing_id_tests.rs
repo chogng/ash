@@ -1,30 +1,48 @@
 use super::*;
+use std::collections::BTreeSet;
 
 #[test]
-fn v1_matches_codex_at_pool_boundaries_and_after_cycle_walking() {
-    assert_eq!(derive_seed(42, "environment"), 0xc9b5_d0ac_9722_ea42);
-    let seed = 0x1234_5678_9abc_def0;
-    for (ordinal, expected) in [
-        (0, "895"),
-        (999, "553"),
-        (1_000, "661326"),
-        (1_605, "765577"),
-        (999_999, "753874"),
-        (1_000_000, "286136338"),
-        (1_000_000_000_000_000_000, "012827849051678362461"),
-    ] {
-        assert_eq!(ModelFacingId(permute(seed, ordinal)).to_string(), expected);
-    }
+fn a_session_uses_every_short_code_once() {
+    let sequence = AliasSequence(123);
+    let labels = (0..1000)
+        .map(|i| sequence.at(i).to_string())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(labels, (0..1000).map(|n| format!("{n:03}")).collect());
+    assert_eq!(sequence.at(1000).to_string().len(), 6);
+    assert_ne!(sequence.at(0), AliasSequence(124).at(0));
 }
 
 #[test]
-fn exhausts_every_three_digit_alias_before_allocating_six_digits() {
-    let mut values = (0..1_000)
-        .map(|ordinal| permute(42, ordinal))
-        .collect::<Vec<_>>();
-    values.sort_unstable();
-    assert_eq!(values, (0..1_000).collect::<Vec<_>>());
-    assert_eq!(ModelFacingId(0).to_string(), "000");
-    assert_eq!(ModelFacingId(1_000).to_string(), "001000");
-    assert!((1_000..1_000_000).contains(&permute(42, 1_000)));
+fn persisted_positions_are_random_access_and_stable() {
+    // Same seed as the persisted environment record in the consumer test.
+    // Position 999999 leaves its block on the first permutation.
+    let session = AliasSequence(42);
+    let positions = [u64::MAX, 8080, 999_999, 1000, 999, 1_000_000, 0];
+    assert_eq!(
+        positions.map(|index| session.at(index).to_string()),
+        [
+            "010340202346279504919",
+            "685009",
+            "325050",
+            "071405",
+            "297",
+            "330365577",
+            "097"
+        ]
+    );
+}
+
+#[test]
+fn every_display_width_is_disjoint_including_the_last_partial_block() {
+    let sequence = AliasSequence(u64::MAX);
+    let mut lower = 0;
+    for width in (3..=21).step_by(3) {
+        let upper = 10_u64.checked_pow(width).map_or(u64::MAX, |n| n - 1);
+        for index in [lower, lower + 1, upper - 1, upper] {
+            let code = sequence.at(index);
+            assert!((lower..=upper).contains(&code.0));
+            assert_eq!(code.to_string().len(), width as usize);
+        }
+        lower = upper.saturating_add(1);
+    }
 }

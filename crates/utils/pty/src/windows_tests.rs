@@ -1,22 +1,15 @@
-use super::collect_output_until_exit;
-use super::combine_spawned_output;
+use super::DEADLINE;
 use super::find_python;
-use super::wait_for_output_contains;
+use super::finish;
+use super::launch;
+use super::until;
 use crate::TerminalSize;
 use crate::spawn_pty_process;
-use std::collections::HashMap;
+use anyhow::Context;
 use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
-
-const READY_MARKER: &str = "__CODEX_CHILD_READY__";
-const VALUE_MARKER: &str = "__CODEX_CHILD_VALUE__";
-
-struct WindowsShell {
-    name: &'static str,
-    program: String,
-    args: Vec<String>,
-    child_command: String,
-}
+use tokio::time::timeout;
 
 fn find_powershell() -> Option<String> {
     // A Store alias can pass a normal process probe but fail direct ConPTY
@@ -31,217 +24,143 @@ fn find_powershell() -> Option<String> {
         .and_then(|_| program.to_str().map(str::to_owned))
 }
 
-fn utf8_hex(value: &str) -> String {
-    value
-        .as_bytes()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<Vec<_>>()
-        .join("")
-}
+struct Probe(PathBuf);
 
-async fn wait_for_path(path: &Path, timeout: Duration) -> bool {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        if path.exists() {
-            return true;
-        }
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            return false;
-        }
-        tokio::time::sleep(remaining.min(Duration::from_millis(25))).await;
+impl Drop for Probe {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
-async fn assert_terminate_kills_descendant(
-    backend: &str,
-    python: &str,
-    env: &HashMap<String, String>,
-) -> anyhow::Result<()> {
-    let marker = std::env::temp_dir().join(format!(
-        "codex-job-descendant-{backend}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    let child_code = format!(
-        "import pathlib,time; print('{READY_MARKER}',flush=True); time.sleep(1); pathlib.Path(bytes.fromhex('{}').decode()).write_text('survived')",
-        utf8_hex(&marker.to_string_lossy())
-    );
-    // Spawn the descendant immediately: containment must precede user code.
-    let code = format!(
-        "import subprocess,sys,time; code=bytes.fromhex('{}').decode(); subprocess.Popen([sys.executable,'-u','-c',code]); time.sleep(60)",
-        utf8_hex(&child_code)
-    );
-    let args = vec!["-u".to_string(), "-c".to_string(), code];
-    let spawned = {
-        spawn_pty_process(
-            python,
-            &args,
-            Path::new("."),
-            env,
-            /*arg0*/ &None,
-            TerminalSize::default(),
-        )
-        .await?
-    };
-    let (session, mut output_rx, exit_rx) = combine_spawned_output(spawned);
-    wait_for_output_contains(&mut output_rx, READY_MARKER, /*timeout_ms*/ 10_000).await?;
-    session.request_terminate();
-    let (_, exit_code) = collect_output_until_exit(output_rx, exit_rx, /*timeout_ms*/ 10_000).await;
-    assert_ne!(
-        exit_code, -1,
-        "{backend} root did not exit after termination"
-    );
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    let survived = marker.exists();
-    if survived {
-        std::fs::remove_file(&marker)?;
+impl Probe {
+    async fn wait(&self, file: &str) -> anyhow::Result<()> {
+        timeout(DEADLINE, async {
+            while !self.0.join(file).is_file() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .with_context(|| format!("missing descendant marker {file}"))?;
+        Ok(())
     }
-    assert!(!survived, "{backend} descendant survived termination");
+}
+
+enum Exit {
+    Terminate,
+    Natural,
+}
+
+async fn exercise_job(exit: Exit) -> anyhow::Result<()> {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ash-console-{}-{unique}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let probe = Probe(dir);
+
+    let interpreter = find_python().context("ConPTY tests require Python")?;
+    // The second process deliberately has no console. Only the Job can stop
+    // it, and normal root exit must leave it able to observe our release file.
+    let program = r#"
+import subprocess,sys
+code = '''
+import pathlib,time,os
+root = pathlib.Path.cwd()
+(root / 'tmp').write_text(str(os.getpid()))
+(root / 'tmp').rename(root / 'pid')
+for _ in range(750):
+    if (root / 'release').exists():
+        (root / 'finished').touch()
+        break
+    time.sleep(.02)
+'''
+subprocess.Popen([sys.executable, '-c', code], creationflags=subprocess.DETACHED_PROCESS,
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print('launched')
+input()
+"#;
+    let mut child = spawn_pty_process(
+        &interpreter,
+        &["-u".into(), "-c".into(), program.into()],
+        &probe.0,
+        &std::env::vars().collect(),
+        &None,
+        TerminalSize::default(),
+    )
+    .await?;
+    until(&mut child, "launched").await?;
+    probe.wait("pid").await?;
+    let pid = sysinfo::Pid::from_u32(std::fs::read_to_string(probe.0.join("pid"))?.parse()?);
+    match exit {
+        Exit::Terminate => child.session.request_terminate(),
+        Exit::Natural => child.session.writer_sender().send(b"ok\n".to_vec()).await?,
+    }
+    let (status, _) = finish(child).await?;
+    std::fs::write(probe.0.join("release"), b"")?;
+    match exit {
+        Exit::Terminate => {
+            assert_ne!(status, -1);
+            assert_ne!(status, 0);
+            let mut system = sysinfo::System::new();
+            timeout(DEADLINE, async {
+                while system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true) != 0
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?;
+            assert!(!probe.0.join("finished").exists());
+        }
+        Exit::Natural => {
+            assert_eq!(status, 0);
+            probe.wait("finished").await?;
+        }
+    }
     Ok(())
 }
 
-async fn assert_normal_exit_preserves_descendant(
-    backend: &str,
-    python: &str,
-    env: &HashMap<String, String>,
-) -> anyhow::Result<()> {
-    let marker_base = std::env::temp_dir().join(format!(
-        "codex-job-natural-exit-{backend}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    let ready_marker = marker_base.with_extension("ready");
-    let survival_marker = marker_base.with_extension("survived");
-    let child_code = format!(
-        "import pathlib,time; pathlib.Path(bytes.fromhex('{}').decode()).write_text('ready'); time.sleep(1); pathlib.Path(bytes.fromhex('{}').decode()).write_text('survived')",
-        utf8_hex(&ready_marker.to_string_lossy()),
-        utf8_hex(&survival_marker.to_string_lossy())
-    );
-    let code = format!(
-        "import pathlib,subprocess,sys,time; code=bytes.fromhex('{}').decode(); ready=pathlib.Path(bytes.fromhex('{}').decode()); subprocess.Popen([sys.executable,'-u','-c',code],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP); deadline=time.time()+10\nwhile not ready.exists() and time.time()<deadline: time.sleep(.05)\nsys.exit(0 if ready.exists() else 2)",
-        utf8_hex(&child_code),
-        utf8_hex(&ready_marker.to_string_lossy())
-    );
-    let args = vec!["-u".to_string(), "-c".to_string(), code];
-    let spawned = {
-        spawn_pty_process(
-            python,
-            &args,
-            Path::new("."),
-            env,
-            /*arg0*/ &None,
-            TerminalSize::default(),
-        )
-        .await?
-    };
-    let (session, output_rx, exit_rx) = combine_spawned_output(spawned);
-    let (_, exit_code) = collect_output_until_exit(output_rx, exit_rx, /*timeout_ms*/ 10_000).await;
-    assert_eq!(exit_code, 0, "{backend} root did not exit normally");
-    drop(session);
-
-    let survived = wait_for_path(&survival_marker, Duration::from_secs(10)).await;
-    let _ = std::fs::remove_file(ready_marker);
-    let _ = std::fs::remove_file(survival_marker);
-    assert!(survived, "{backend} descendant did not survive normal exit");
-    Ok(())
+#[tokio::test]
+async fn terminating_a_job_stops_detached_descendants() -> anyhow::Result<()> {
+    exercise_job(Exit::Terminate).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn terminate_kills_immediate_descendants_for_conpty() -> anyhow::Result<()> {
-    let Some(python) = find_python() else {
-        eprintln!("python not found; skipping Windows process-tree termination test");
-        return Ok(());
-    };
-    let env: HashMap<String, String> = std::env::vars().collect();
-    assert_terminate_kills_descendant("ConPTY", &python, &env).await
+#[tokio::test]
+async fn natural_exit_leaves_detached_descendants_running() -> anyhow::Result<()> {
+    exercise_job(Exit::Natural).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn normal_exit_preserves_descendants_for_conpty() -> anyhow::Result<()> {
-    let Some(python) = find_python() else {
-        eprintln!("python not found; skipping Windows process-tree natural-exit test");
-        return Ok(());
-    };
-    let env: HashMap<String, String> = std::env::vars().collect();
-    assert_normal_exit_preserves_descendant("ConPTY", &python, &env).await
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn conpty_delivers_input_to_foreground_children() -> anyhow::Result<()> {
-    let Some(python) = find_python() else {
-        eprintln!("python not found; skipping ConPTY input test");
-        return Ok(());
-    };
-    let code = format!(
-        "print('__CODEX_CHILD_'+'READY__', flush=True); value=input(); print('{VALUE_MARKER}'+value.encode('utf-8').hex(), flush=True)"
-    );
-    let expected = "cafeé 漢字";
-    let expected_marker = format!("{VALUE_MARKER}{}", utf8_hex(expected));
-    let mut shells = vec![WindowsShell {
-        name: "cmd",
-        program: std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string()),
-        args: vec!["/D".to_string(), "/Q".to_string()],
-        child_command: format!("\"{}\" -u -c \"{code}\"", python.replace('"', "\"\"")),
-    }];
-    if let Some(program) = find_powershell() {
-        shells.push(WindowsShell {
-            name: "PowerShell",
-            program,
-            args: vec!["-NoLogo".to_string(), "-NoProfile".to_string()],
-            child_command: format!("& '{}' -u -c \"{code}\"", python.replace('\'', "''")),
-        });
+#[tokio::test]
+async fn foreground_input_reaches_both_windows_shells() -> anyhow::Result<()> {
+    let interpreter = find_python().context("ConPTY tests require Python")?;
+    let cmd = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
+    let mut shells = vec![(cmd, vec!["/D", "/Q"], format!(r#""{interpreter}""#))];
+    if let Some(shell) = find_powershell() {
+        shells.push((
+            shell,
+            vec!["-NoProfile", "-NoLogo"],
+            format!("& '{}'", interpreter.replace('\'', "''")),
+        ));
     }
-    let env: HashMap<String, String> = std::env::vars().collect();
-
-    for shell in shells {
-        let spawned = spawn_pty_process(
-            &shell.program,
-            &shell.args,
-            Path::new("."),
-            &env,
-            /*arg0*/ &None,
-            TerminalSize::default(),
-        )
-        .await?;
-        let (session, mut output_rx, exit_rx) = combine_spawned_output(spawned);
-        let writer = session.writer_sender();
-        writer
-            .send(format!("{}\n", shell.child_command).into_bytes())
-            .await?;
-        wait_for_output_contains(&mut output_rx, READY_MARKER, /*timeout_ms*/ 10_000)
-            .await
-            .map_err(|err| anyhow::anyhow!("{} child did not become ready: {err}", shell.name))?;
-
-        writer
-            .send(format!("{expected}X\u{8}\n").into_bytes())
-            .await?;
-        let mut output =
-            wait_for_output_contains(&mut output_rx, &expected_marker, /*timeout_ms*/ 10_000)
-                .await
-                .map_err(|err| {
-                    anyhow::anyhow!("{} child received incorrect input: {err}", shell.name)
-                })?;
-
-        writer.send(b"exit 0\n".to_vec()).await?;
-        let (remaining, exit_code) =
-            collect_output_until_exit(output_rx, exit_rx, /*timeout_ms*/ 10_000).await;
-        output.extend_from_slice(&remaining);
-
-        assert_eq!(
-            exit_code,
-            0,
-            "{} did not exit cleanly: {:?}",
-            shell.name,
-            String::from_utf8_lossy(&output)
+    for (program, args, invoke) in shells {
+        let mut shell = launch(&program, &args).await?;
+        let input = shell.session.writer_sender();
+        let run = format!(
+            r#"{invoke} -u -c "print('shell'+'-listening'); print(input().encode().hex())""#
         );
+        input.send(format!("{run}\n").into_bytes()).await?;
+        until(&mut shell, "shell-listening").await?;
+        let expected = "élève 漢字";
+        input
+            .send(format!("{expected}!\x08\n").into_bytes())
+            .await?;
+        let hex = expected
+            .bytes()
+            .map(|n| format!("{n:02x}"))
+            .collect::<String>();
+        until(&mut shell, &hex).await?;
+        input.send(b"exit 0\n".to_vec()).await?;
+        assert_eq!(finish(shell).await?.0, 0);
     }
-
     Ok(())
 }
 
@@ -270,57 +189,33 @@ async fn conpty_ctrl_c_interrupts_powershell_foreground_child() -> anyhow::Resul
     let Some(program) = find_powershell() else {
         return Ok(());
     };
-    let startup = "Write-Output '__ASH_SHELL_READY__'";
-    let args = vec![
-        "-NoLogo".to_string(),
-        "-NoProfile".to_string(),
-        // The test drives native commands through ConPTY and needs no PowerShell prompts.
-        "-NonInteractive".to_string(),
-        "-NoExit".to_string(),
-        "-Command".to_string(),
-        startup.to_string(),
-    ];
-    let env: HashMap<String, String> = std::env::vars().collect();
-    let spawned = spawn_pty_process(
+    let mut shell = launch(
         &program,
-        &args,
-        Path::new("."),
-        &env,
-        /*arg0*/ &None,
-        TerminalSize::default(),
+        &[
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-NoExit",
+            "-Command",
+            "Write-Output '__ASH_SHELL_READY__'",
+        ],
     )
     .await?;
-    let (session, mut output_rx, exit_rx) = combine_spawned_output(spawned);
-    let writer = session.writer_sender();
-    wait_for_output_contains(
-        &mut output_rx,
-        "__ASH_SHELL_READY__",
-        /*timeout_ms*/ 10_000,
-    )
-    .await?;
+    until(&mut shell, "__ASH_SHELL_READY__").await?;
+    let writer = shell.session.writer_sender();
     writer.send(b"ping.exe -4 -t localhost\n".to_vec()).await?;
-    wait_for_output_contains(&mut output_rx, "127.0.0.1", /*timeout_ms*/ 10_000).await?;
-
-    writer.send(vec![0x03]).await?;
-    tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-    writer.send(b"cmd.exe /D /C ver\n".to_vec()).await?;
-    let mut output = wait_for_output_contains(
-        &mut output_rx,
-        "Microsoft Windows",
-        /*timeout_ms*/ 10_000,
-    )
+    until(&mut shell, "127.0.0.1").await?;
+    writer.send(vec![3]).await?;
+    timeout(DEADLINE, async {
+        while shell.session.has_child_processes() == Some(true) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
     .await?;
-
+    writer.send(b"cmd.exe /D /C ver\n".to_vec()).await?;
+    until(&mut shell, "Microsoft Windows").await?;
     writer.send(b"exit 0\n".to_vec()).await?;
-    let (remaining, exit_code) =
-        collect_output_until_exit(output_rx, exit_rx, /*timeout_ms*/ 10_000).await;
-    output.extend_from_slice(&remaining);
-    assert_eq!(
-        exit_code,
-        0,
-        "PowerShell did not resume after Ctrl-C: {:?}",
-        String::from_utf8_lossy(&output)
-    );
+    assert_eq!(finish(shell).await?.0, 0);
     Ok(())
 }
 
@@ -339,10 +234,8 @@ async fn conpty_preserves_raw_shell_command_line_and_exit_code() -> anyhow::Resu
         TerminalSize::default(),
     )
     .await?;
-    let (_session, output, exit) = combine_spawned_output(spawned);
-    let (output, code) = collect_output_until_exit(output, exit, 10_000).await;
+    let (code, text) = finish(spawned).await?;
     assert_eq!(code, 7);
-    let text = String::from_utf8_lossy(&output);
     assert!(text.contains("RAW:two words"), "{text}");
     assert!(text.contains("RAW:second"), "{text}");
     Ok(())
