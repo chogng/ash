@@ -1,5 +1,5 @@
 use crate::InvalidIdentifier;
-use crate::ids::validate_identifier;
+use ash_utils_string::validate_identifier;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Deserializer;

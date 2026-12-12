@@ -1204,6 +1204,7 @@ name = "ash-code-mode-protocol"
 version = "0.1.0"
 dependencies = [
  "ash-protocol",
+ "ash-tool-call-id",
  "ash-utils-string",
  "schemars",
  "serde",
@@ -2990,6 +2991,8 @@ dependencies = [
 name = "ash-protocol"
 version = "0.1.0"
 dependencies = [
+ "ash-tool-call-id",
+ "ash-utils-string",
  "schemars",
  "serde",
  "serde_json",
@@ -3648,6 +3651,17 @@ name = "ash-thread-transcript"
 version = "0.1.0"
 dependencies = [
  "ash-protocol",
+ "ash-utils-string",
+ "schemars",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
+name = "ash-tool-call-id"
+version = "0.1.0"
+dependencies = [
  "ash-utils-string",
  "schemars",
  "serde",

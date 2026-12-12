@@ -1,7 +1,8 @@
 //! Stable execution and interaction identifiers with shared boundary validation.
 //! Provider, model, and connection identities are defined separately in `model/identity.rs`.
 
-use std::fmt;
+use ash_utils_string::InvalidIdentifier;
+use ash_utils_string::validate_identifier;
 
 macro_rules! identifier {
     ($(#[$attribute:meta])* $name:ident, $label:literal) => {
@@ -139,44 +140,7 @@ identifier!(
 );
 
 identifier!(
-    /// Stable identity for one model-requested tool call and its eventual result.
-    ToolCallId,
-    "tool call ID"
-);
-
-identifier!(
     /// Stable identity for one user-intent-driven Agent execution within a Thread.
     TurnId,
     "turn ID"
 );
-
-/// Rejection reason returned when an externally supplied protocol identity is invalid.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct InvalidIdentifier {
-    kind: &'static str,
-}
-
-impl InvalidIdentifier {
-    fn empty(kind: &'static str) -> Self {
-        Self { kind }
-    }
-}
-
-impl fmt::Display for InvalidIdentifier {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{} must not be empty", self.kind)
-    }
-}
-
-impl std::error::Error for InvalidIdentifier {}
-
-pub(crate) fn validate_identifier(
-    value: impl Into<String>,
-    kind: &'static str,
-) -> Result<String, InvalidIdentifier> {
-    let value = value.into();
-    if value.trim().is_empty() {
-        return Err(InvalidIdentifier::empty(kind));
-    }
-    Ok(value)
-}

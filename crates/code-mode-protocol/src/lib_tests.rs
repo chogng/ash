@@ -113,7 +113,7 @@ fn tagged_host_messages_round_trip_newtype_payloads() {
     let session_id = CodeModeSessionId::new("session-1").unwrap();
     let execute = ClientToHost::Execute(ExecuteRequest {
         session_id: session_id.clone(),
-        tool_call_id: "tool-1".into(),
+        tool_call_id: ToolCallId::new("tool-1").unwrap(),
         source: "text('ok');".into(),
         enabled_tools: Vec::new(),
         yield_time_ms: 1,
@@ -121,6 +121,7 @@ fn tagged_host_messages_round_trip_newtype_payloads() {
     });
     let execute_json = serde_json::to_value(&execute).unwrap();
     assert_eq!(execute_json["type"], "execute");
+    assert_eq!(execute_json["toolCallId"], "tool-1");
     assert_eq!(
         serde_json::from_value::<ClientToHost>(execute_json).unwrap(),
         execute
@@ -138,6 +139,29 @@ fn tagged_host_messages_round_trip_newtype_payloads() {
         serde_json::from_value::<HostToClient>(response_json).unwrap(),
         response
     );
+}
+
+#[test]
+fn host_messages_reject_blank_durable_call_ids() {
+    let execute = serde_json::json!({
+        "type": "execute", "sessionId": "session", "toolCallId": " ",
+        "source": "text('ok')", "enabledTools": []
+    });
+    let call = serde_json::json!({
+        "type": "toolCall", "cellId": "cell", "parentToolCallId": "",
+        "runtimeToolCallId": "tool-1", "globalName": "echo", "toolName": "echo",
+        "kind": "function"
+    });
+    let notification = serde_json::json!({
+        "type": "notification", "cellId": "cell", "toolCallId": "\n", "text": "ready"
+    });
+    for error in [
+        serde_json::from_value::<ClientToHost>(execute).unwrap_err(),
+        serde_json::from_value::<HostToClient>(call).unwrap_err(),
+        serde_json::from_value::<HostToClient>(notification).unwrap_err(),
+    ] {
+        assert_eq!(error.to_string(), "tool call ID must not be empty");
+    }
 }
 
 #[test]

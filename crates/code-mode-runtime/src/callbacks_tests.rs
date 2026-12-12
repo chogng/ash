@@ -6,6 +6,7 @@ use ash_code_mode_protocol::EnabledTool;
 use ash_code_mode_protocol::NestedToolCall;
 use ash_code_mode_protocol::OutputItem;
 use ash_code_mode_protocol::RuntimeNotification;
+use ash_code_mode_protocol::ToolCallId;
 use ash_code_mode_protocol::ToolInvoker;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -67,7 +68,7 @@ fn callbacks_admit_no_effects_after_exit_including_during_value_conversion() {
         scope.set_slot(RuntimeState {
             invoker: invoker.clone(),
             cell_id: CellId::from_internal("guards"),
-            tool_call_id: "outer".into(),
+            tool_call_id: ToolCallId::new("outer").unwrap(),
             enabled_tools: vec![EnabledTool {
                 global_name: "echo".into(),
                 tool_name: "echo".into(),

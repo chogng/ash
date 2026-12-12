@@ -17,7 +17,6 @@ use ash_code_mode_protocol::NestedToolCall;
 use ash_protocol::ThreadItem;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolCallCaller;
-use ash_protocol::ToolCallId;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -53,8 +52,7 @@ impl CodeModeBrokerInner {
         }
         let snapshot = self.threads.read_thread(&thread_id)?;
         let mut published_sequence = snapshot.sequence;
-        let parent_tool_call_id = ToolCallId::new(call.parent_tool_call_id.clone())
-            .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        let parent_tool_call_id = call.parent_tool_call_id;
         let cell_call = self
             .cell_calls
             .lock()
@@ -121,11 +119,7 @@ impl CodeModeBrokerInner {
                 "Code Mode nested Tool projection does not match its frozen definition".into(),
             ));
         }
-        let nested_id = ToolCallId::new(format!(
-            "code-{}-{}",
-            parent_tool_call_id, call.runtime_tool_call_id
-        ))
-        .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        let nested_id = parent_tool_call_id.code_mode_child(&call.runtime_tool_call_id);
         let nested_call = ToolCall {
             id: nested_id.clone(),
             name: call.tool_name,

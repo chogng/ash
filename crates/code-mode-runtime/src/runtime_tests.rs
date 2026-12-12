@@ -1,4 +1,5 @@
 use super::*;
+use ash_code_mode_protocol::ToolCallId;
 use ash_code_mode_protocol::{
     CellId, CodeModeLimits, CodeModeSessionId, CodeModeToolKind, EnabledTool, ExecuteRequest,
     NestedToolCall, OutputItem, RuntimeNotification, RuntimeResponse, WaitOutcome, WaitRequest,
@@ -27,7 +28,7 @@ impl ToolInvoker for RecordingInvoker {
 fn request(session_id: &CodeModeSessionId, source: &str) -> ExecuteRequest {
     ExecuteRequest {
         session_id: session_id.clone(),
-        tool_call_id: "outer-call".into(),
+        tool_call_id: ToolCallId::new("outer-call").unwrap(),
         source: source.into(),
         enabled_tools: vec![EnabledTool {
             global_name: "echo".into(),

@@ -15,6 +15,7 @@ use v8_runtime::ensure_v8_initialized;
 mod cell;
 mod store;
 use ash_code_mode_protocol::RuntimeError;
+use ash_code_mode_protocol::ToolCallId;
 use ash_code_mode_protocol::ToolInvoker;
 pub use store::CodeModeStore;
 
@@ -61,7 +62,7 @@ enum CellCommand {
 pub(super) struct RuntimeState {
     pub(super) invoker: Arc<dyn ToolInvoker>,
     pub(super) cell_id: CellId,
-    pub(super) tool_call_id: String,
+    pub(super) tool_call_id: ToolCallId,
     pub(super) enabled_tools: Vec<EnabledTool>,
     pub(super) stored_values: BTreeMap<String, Value>,
     pub(super) stored_value_writes: BTreeMap<String, Option<Value>>,

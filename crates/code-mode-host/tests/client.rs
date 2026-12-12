@@ -10,6 +10,7 @@ use ash_code_mode_protocol::ExecuteRequest;
 use ash_code_mode_protocol::NestedToolCall;
 use ash_code_mode_protocol::OutputItem;
 use ash_code_mode_protocol::RuntimeResponse;
+use ash_code_mode_protocol::ToolCallId;
 use ash_code_mode_protocol::WaitOutcome;
 use ash_code_mode_protocol::WaitRequest;
 use std::sync::Arc;
@@ -48,7 +49,7 @@ fn host() -> CodeModeHost {
 fn request(id: &CodeModeSessionId, source: &str) -> ExecuteRequest {
     ExecuteRequest {
         session_id: id.clone(),
-        tool_call_id: "parent".into(),
+        tool_call_id: ToolCallId::new("parent").unwrap(),
         source: source.into(),
         enabled_tools: vec![EnabledTool {
             global_name: "echo".into(),

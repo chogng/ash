@@ -325,11 +325,7 @@ impl TurnExecutor {
         arguments: serde_json::Value,
     ) -> Result<ash_protocol::ToolCallId, CoreError> {
         let runtime_call_id = runtime_call_id.into();
-        let call_id = ash_protocol::ToolCallId::new(format!(
-            "code-{}-{}",
-            parent_tool_call_id, runtime_call_id
-        ))
-        .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        let call_id = parent_tool_call_id.code_mode_child(&runtime_call_id);
         let call = ToolCall {
             id: call_id.clone(),
             name: name.clone(),

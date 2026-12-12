@@ -10,7 +10,6 @@ use ash_code_mode_protocol::RuntimeNotification;
 use ash_protocol::StreamCursor;
 use ash_protocol::ThreadUpdate;
 use ash_protocol::ThreadUpdateEnvelope;
-use ash_protocol::ToolCallId;
 use ash_protocol::ToolOutputStream;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -103,8 +102,6 @@ impl ToolInvoker for BrokerToolInvoker {
             .upgrade()
             .ok_or_else(|| "Code Mode broker has been closed".to_string())?;
         let thread_id = self.key.thread_id().map_err(|error| error.to_string())?;
-        let call_id = ToolCallId::new(notification.tool_call_id.clone())
-            .map_err(|error| error.to_string())?;
         let snapshot = broker
             .threads
             .read_thread(&thread_id)
@@ -124,7 +121,7 @@ impl ToolInvoker for BrokerToolInvoker {
             }),
             update: ThreadUpdate::ToolOutputDelta {
                 turn_id: self.key.turn_id().map_err(|error| error.to_string())?,
-                tool_call_id: call_id,
+                tool_call_id: notification.tool_call_id,
                 stream: ToolOutputStream::Stdout,
                 text: notification.text,
             },

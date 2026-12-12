@@ -7,6 +7,7 @@ use ash_code_mode_protocol::HostFrame;
 use ash_code_mode_protocol::HostToClient;
 use ash_code_mode_protocol::OutputItem;
 use ash_code_mode_protocol::RuntimeResponse;
+use ash_code_mode_protocol::ToolCallId;
 use ash_code_mode_protocol::WaitRequest;
 use ash_code_mode_protocol::read_frame;
 use std::collections::BTreeMap;
@@ -102,7 +103,7 @@ fn host_preserves_store_deletions_and_bounds_each_observation() {
             &mut host.writer,
             &ClientToHost::Execute(ExecuteRequest {
                 session_id: session_id.clone(),
-                tool_call_id: format!("exec-{index}"),
+                tool_call_id: ToolCallId::new(format!("exec-{index}")).unwrap(),
                 source: (*source).into(),
                 enabled_tools: Vec::new(),
                 yield_time_ms: 1000,
@@ -176,8 +177,8 @@ fn host_preserves_store_deletions_and_bounds_each_observation() {
         &mut host.writer,
         &ClientToHost::Execute(ExecuteRequest {
             session_id: session_id.clone(),
-            tool_call_id: "timeout".into(),
-            source: "await tools.blocking({});".into(),
+            tool_call_id: ToolCallId::new("timeout").unwrap(),
+            source: "notify('starting'); await tools.blocking({});".into(),
             enabled_tools: vec![ash_code_mode_protocol::EnabledTool {
                 global_name: "blocking".into(),
                 tool_name: "blocking".into(),
@@ -205,11 +206,20 @@ fn host_preserves_store_deletions_and_bounds_each_observation() {
     .unwrap();
     // Never complete the tool and never send another wait. The host must cancel the
     // parent callback on timeout without requiring an observer to poll the cell.
+    let mut notified = None;
     let mut invoked = None;
     loop {
         match host.receive() {
+            HostToClient::Notification(notification) => {
+                assert_eq!(notification.cell_id, started.cell_id);
+                assert_eq!(notification.text, "starting");
+                notified = Some(notification.tool_call_id);
+            }
             HostToClient::ToolCall(call) => {
                 assert_eq!(call.cell_id, started.cell_id);
+                assert_eq!(call.parent_tool_call_id.as_str(), "timeout");
+                assert_eq!(notified.as_ref(), Some(&call.parent_tool_call_id));
+                assert_eq!(call.runtime_tool_call_id, "tool-1");
                 invoked = Some(call.runtime_tool_call_id);
             }
             HostToClient::CancelCellTools { cell_id } => {
@@ -240,7 +250,7 @@ fn host_preserves_store_deletions_and_bounds_each_observation() {
         &mut host.writer,
         &ClientToHost::Execute(ExecuteRequest {
             session_id,
-            tool_call_id: "after-cancel".into(),
+            tool_call_id: ToolCallId::new("after-cancel").unwrap(),
             source: "text('alive');".into(),
             enabled_tools: Vec::new(),
             yield_time_ms: 1000,
@@ -263,7 +273,7 @@ fn concurrent_cells_publish_monotonic_snapshots_and_complete_result_batches() {
                 &mut host.writer,
                 &ClientToHost::Execute(ExecuteRequest {
                     session_id: session_id.clone(),
-                    tool_call_id: format!("exec-{index}"),
+                    tool_call_id: ToolCallId::new(format!("exec-{index}")).unwrap(),
                     source: format!("store('key-{index}', 'x'.repeat(4096));"),
                     enabled_tools: Vec::new(),
                     yield_time_ms: 1000,
@@ -328,7 +338,7 @@ fn exit_and_timeout_preserve_output_through_the_host() {
         "text('before'); while (true) {}",
     ].iter().enumerate() {
         write_frame(&mut host.writer, &ClientToHost::Execute(ExecuteRequest {
-            session_id: session_id.clone(), tool_call_id: format!("exec-{index}"),
+            session_id: session_id.clone(), tool_call_id: ToolCallId::new(format!("exec-{index}")).unwrap(),
             source: (*source).into(), enabled_tools: Vec::new(),
             yield_time_ms: 2000, max_output_tokens: None,
         })).unwrap();

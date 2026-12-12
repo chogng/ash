@@ -1,4 +1,5 @@
 use ash_code_mode::{CodeModeHost, ToolInvoker};
+use ash_code_mode_protocol::ToolCallId;
 use ash_code_mode_protocol::{
     CodeModeLimits, CodeModeSessionId, ExecuteRequest, NestedToolCall, RuntimeResponse,
     WaitOutcome, WaitRequest,
@@ -56,7 +57,7 @@ fn host_eof_marks_the_cell_unknown_without_restarting_it() {
         .execute(
             ExecuteRequest {
                 session_id: session_id.clone(),
-                tool_call_id: "outer-call".into(),
+                tool_call_id: ToolCallId::new("outer-call").unwrap(),
                 source: "text('never returned')".into(),
                 enabled_tools: Vec::new(),
                 yield_time_ms: 100,
@@ -101,7 +102,7 @@ fn host_eof_marks_the_cell_unknown_without_restarting_it() {
 fn request(session_id: CodeModeSessionId) -> ExecuteRequest {
     ExecuteRequest {
         session_id,
-        tool_call_id: "call".into(),
+        tool_call_id: ToolCallId::new("call").unwrap(),
         source: "text(1)".into(),
         enabled_tools: Vec::new(),
         yield_time_ms: 100,

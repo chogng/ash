@@ -434,7 +434,7 @@ impl CodeModeBroker {
             .execute(
                 ExecuteRequest {
                     session_id: key.session_id()?,
-                    tool_call_id: call.id.to_string(),
+                    tool_call_id: call.id.clone(),
                     source: parsed_source.source,
                     enabled_tools: projected,
                     yield_time_ms,

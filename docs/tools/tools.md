@@ -88,7 +88,8 @@ Core durable Tool Call / Tool Result lifecycle
 
 当前已有可复用地基：
 
-- `ash-protocol` 已定义 `ToolName`、`ToolCallId`、`ToolDefinition`、`ToolCall`、`ToolResult`、
+- `ash-tool-call-id` 定义 `ToolCallId`，由 `ash-protocol` 和 `ash-code-mode-protocol` 共同导出。
+- `ash-protocol` 已定义 `ToolName`、`ToolDefinition`、`ToolCall`、`ToolResult`、
   `ContentPart`、`ImageDetail` 和 durable `ThreadItem::ToolCall/ToolResult`；
 - `ash-protocol` 已定义 `DynamicToolSpec`、`DynamicToolCall`、`DynamicToolResponse` 和对应
   Agent interaction；
@@ -145,15 +146,15 @@ provider wire 继续属于 `ash-api`，durable scheduling/recovery 继续属于 
 
 工具系统固定分为三层：
 
-| 层                         | Owner          | 典型类型                                                            | 生命周期                         |
-| -------------------------- | -------------- | ------------------------------------------------------------------- | -------------------------------- |
-| Canonical product contract | `ash-protocol` | `ToolName`、`ToolCallId`、durable Tool Item、dynamic interaction    | 可序列化、可持久化               |
-| Host tool contract         | `ash-tools`    | `ToolDefinition`、`ToolSpec`、binding、invocation、output、executor | process-local 或 snapshot-scoped |
-| Execution orchestration    | `ash-core`     | `ToolScheduler`、`ToolService` port、approval、retry、recovery      | Turn/operation-scoped            |
+| 层                         | Owner                              | 典型类型                                                            | 生命周期                         |
+| -------------------------- | ---------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
+| Canonical product contract | `ash-protocol`、`ash-tool-call-id` | `ToolName`、`ToolCallId`、durable Tool Item、dynamic interaction    | 可序列化、可持久化               |
+| Host tool contract         | `ash-tools`                        | `ToolDefinition`、`ToolSpec`、binding、invocation、output、executor | process-local 或 snapshot-scoped |
+| Execution orchestration    | `ash-core`                         | `ToolScheduler`、`ToolService` port、approval、retry、recovery      | Turn/operation-scoped            |
 
 ### 3.1 `ash-protocol` 继续拥有
 
-- 所有跨进程和 durable identity；
+- 跨进程和持久化记录中的 ID 引用及配对关系；
 - model output 中 canonical `ToolCall` 的语义；
 - Thread transcript 中 Tool Call/Result 事实；
 - dynamic tool 的 Agent request/response envelope；
@@ -221,6 +222,7 @@ Core 的 `ToolService` 是 consumer-owned port；它可以由外层 `ToolRegistr
 
 允许：
 
+- `ash-protocol` 和 `ash-code-mode-protocol` 都依赖 `ash-tool-call-id`。
 - `ash-tools → ash-protocol`；
 - `ash-core → ash-tools + ash-protocol`；
 - `ash-mcp → ash-tools`；

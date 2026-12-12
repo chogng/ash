@@ -15,6 +15,7 @@ members = [
     "crates/ext/advisor",
     "crates/ext/agent",
     "crates/ext/app-tools",
+    "crates/tool-call-id",
     "crates/tool-catalog",
     "crates/ext/agent-message-board",
     "crates/agent-message-board-client",
@@ -332,6 +333,7 @@ image-generation = { package = "ash-image-generation", path = "crates/ext/image-
 history-notes = { package = "ash-history-notes", path = "crates/ext/history-notes" }
 goal = { package = "ash-goal", path = "crates/ext/goal" }
 app-tools = { package = "ash-app-tools", path = "crates/ext/app-tools" }
+ash-tool-call-id = { path = "crates/tool-call-id" }
 ash-tool-catalog = { path = "crates/tool-catalog" }
 advisor = { package = "ash-advisor", path = "crates/ext/advisor" }
 agent = { package = "ash-agent", path = "crates/ext/agent" }

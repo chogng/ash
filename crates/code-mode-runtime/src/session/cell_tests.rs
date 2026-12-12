@@ -3,6 +3,7 @@ use super::apply_tool_completion;
 use crate::session::ToolCompletion;
 use crate::tests::RecordingInvoker;
 use ash_code_mode_protocol::CellId;
+use ash_code_mode_protocol::ToolCallId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -28,7 +29,7 @@ fn discarded_tool_response_is_collectible_before_cell_ends() {
     scope.set_slot(RuntimeState {
         invoker: Arc::new(RecordingInvoker::default()),
         cell_id: CellId::from_internal("collect-response"),
-        tool_call_id: "outer".into(),
+        tool_call_id: ToolCallId::new("outer").unwrap(),
         enabled_tools: Vec::new(),
         stored_values: BTreeMap::new(),
         stored_value_writes: BTreeMap::new(),

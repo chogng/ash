@@ -4,6 +4,7 @@
 //! is safe to use from the embedded adapter and from the standalone stdio Host alike.
 
 use ash_protocol::ToolName;
+pub use ash_tool_call_id::ToolCallId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -244,7 +245,7 @@ impl Default for CodeModeLimits {
 #[serde(rename_all = "camelCase")]
 pub struct ExecuteRequest {
     pub session_id: CodeModeSessionId,
-    pub tool_call_id: String,
+    pub tool_call_id: ToolCallId,
     pub source: String,
     pub enabled_tools: Vec<EnabledTool>,
     #[serde(default = "default_exec_yield_time_ms")]
@@ -373,7 +374,8 @@ pub struct StartedCell {
 #[serde(rename_all = "camelCase")]
 pub struct NestedToolCall {
     pub cell_id: CellId,
-    pub parent_tool_call_id: String,
+    pub parent_tool_call_id: ToolCallId,
+    /// Local to this cell. Core derives a durable ID from the parent and this value.
     pub runtime_tool_call_id: String,
     pub global_name: String,
     pub tool_name: ToolName,
@@ -388,7 +390,7 @@ pub struct NestedToolCall {
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeNotification {
     pub cell_id: CellId,
-    pub tool_call_id: String,
+    pub tool_call_id: ToolCallId,
     pub text: String,
 }
 

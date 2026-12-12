@@ -11,6 +11,8 @@ name = "ash_protocol"
 path = "src/lib.rs"
 
 [dependencies]
+ash-tool-call-id.workspace = true
+ash-utils-string.workspace = true
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

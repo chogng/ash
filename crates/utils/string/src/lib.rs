@@ -1,10 +1,13 @@
 //! String operations shared across domains, without presentation or budget policy.
 
+mod identifier;
 mod json;
 mod location;
 mod metric;
 mod truncate;
 
+pub use identifier::InvalidIdentifier;
+pub use identifier::validate_identifier;
 pub use json::serialized_json_bytes;
 pub use json::to_ascii_json_string;
 pub use json::to_json_string_bounded;
