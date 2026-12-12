@@ -47,3 +47,5 @@
 
 - 替换未发布的实现前，确认旧契约无外部消费者且无须保留持久数据。确认后同批切换调用方，删除退役接口、服务、配置和测试夹具，不为旧开发版本保留兼容层或迁移代码。
 - 受管 Windows 会话的 `exec_command` 使用 `shell: "C:\\Windows\\System32\\cmd.exe"` 和 `login: false`。需要 PowerShell 时从该 shell 调用系统 Windows PowerShell。Node 子进程报 `EPERM` 时，用同一可执行文件分别验证 `stdio: 'inherit'` 和 `stdio: 'pipe'`，区分启动与管道 IPC 故障。
+
+- 当前repo状态：开发中，无需保留任何旧兼容
