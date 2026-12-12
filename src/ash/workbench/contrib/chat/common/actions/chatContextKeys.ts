@@ -26,7 +26,6 @@ export namespace ChatContextKeys {
 	/** The popup presentation uses thumbnails for sent images and opens images in place. */
 	export const imagePreviewPresentation = new RawContextKey<'editor' | 'popup'>('chatImagePreviewPresentation', 'editor');
 	export const requestCanEdit = new RawContextKey<boolean>('chatRequestCanEdit', false);
-	export const requestHasVersions = new RawContextKey<boolean>('chatRequestHasVersions', false);
 	export const responseHasFeedbackSurvey = new RawContextKey<boolean>('chatSessionResponseHasFeedbackSurvey', false);
 	export const responseVote = new RawContextKey<ChatResponseVote | undefined>('chatResponseVote', undefined);
 	export const responseHasLoadedSkills = new RawContextKey<boolean>('chatResponseHasLoadedSkills', false);
@@ -36,7 +35,6 @@ export namespace ChatContextKeys {
 	export const responseCanCompareResults = new RawContextKey<boolean>('chatResponseCanCompareResults', false);
 	export const requestCanRunAnotherVersion = new RawContextKey<boolean>('chatRequestCanRunAnotherVersion', false);
 	export const requestCanForkBefore = new RawContextKey<boolean>('chatRequestCanForkBefore', false);
-	export const responseUsesNativeSpeech = new RawContextKey<boolean>('chatResponseUsesNativeSpeech', false);
 	export const responseCanRead = new RawContextKey<boolean>('chatResponseCanRead', false);
 	export const responseIsReadingAloud = new RawContextKey<boolean>('chatResponseIsReadingAloud', false);
 	export const inputCursorAtTop = new RawContextKey<boolean>('chatCursorAtTop', false);

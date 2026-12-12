@@ -260,13 +260,6 @@
 	min-inline-size: 0;
 	overflow-wrap: anywhere;
 }
-.ash-chat-rich-image > :is(img, .ash-chat-media-preview-trigger),
-.ash-chat-rich-image > .ash-chat-media-preview-trigger > img {
-	display: block;
-	inline-size: 100%;
-	block-size: auto;
-	max-block-size: none;
-}
 .ash-chat-inline-image {
 	display: inline-block;
 	max-inline-size: 100%;
@@ -308,10 +301,6 @@
 	max-width: 100%;
 	white-space: normal;
 	overflow-wrap: anywhere;
-}
-.ash-chat-rich-row:has(> .ash-chat-image-gallery.compact)
-	> .ash-chat-rich-box:not(.flex-1) {
-	flex: 1 1 16rem;
 }
 .ash-chat-rich-grid {
 	--ash-chat-rich-columns: 1;

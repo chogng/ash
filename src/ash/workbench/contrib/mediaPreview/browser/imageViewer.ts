@@ -4,7 +4,6 @@ import { GlobalPointerMoveMonitor } from '../../../../base/browser/globalPointer
 import { StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { ZoomAnchor } from '../../../../base/browser/ui/zoom/zoomAnchor.js';
-import { animateElement } from '../../../../base/browser/ui/animations/animations.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -27,13 +26,11 @@ export interface IImageViewerViewState {
 	readonly scrollTop: number;
 }
 
-export interface IImageViewerSourceOptions {
+interface IImageViewerSourceOptions {
 	readonly alt: string;
 	readonly viewState?: IImageViewerViewState;
 	readonly data?: { readonly mimeType: string; read(): Promise<Uint8Array>; };
 	readonly validateDecodedDimensions?: (width: number, height: number) => void;
-	/** Side from which the decoded image enters during gallery navigation. */
-	readonly slideFrom?: 'left' | 'right';
 }
 
 const zoomLevels = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.5, 2, 3, 4, 5, 7, 10, 15, 20];
@@ -45,7 +42,6 @@ export class ImageViewer extends Disposable {
 	private readonly imageDomNode: HTMLImageElement;
 	private readonly media: HTMLElement;
 	private readonly pending = this._register(new MutableDisposable());
-	private readonly sourceTransition = this._register(new MutableDisposable());
 	private readonly wheelZoomFrame: AnimationFrameScheduler;
 	private readonly wheelZoomIdle = this._register(new RunOnceScheduler(() => this.finishWheelZoom(), 120));
 	private wheelZoom: { readonly baseScale: number; readonly x: ZoomAnchor; readonly y: ZoomAnchor; scale: number; } | undefined;
@@ -210,14 +206,6 @@ export class ImageViewer extends Disposable {
 			this.pendingScrollPosition = options.viewState ?? { scrollLeft: 0, scrollTop: 0 };
 			this.domNode.classList.add('ready');
 			this.layout();
-			if (options.slideFrom) {
-				const offset = options.slideFrom === 'left' ? -10 : 10;
-				const animation = animateElement(this.imageDomNode, [
-					{ transform: `translateX(${offset}px)`, opacity: 0.88 },
-					{ transform: 'translateX(0)', opacity: 1 },
-				], { fill: 'none' });
-				if (animation) this.sourceTransition.value = toDisposable(() => animation.cancel());
-			}
 			this.scaleChanged.fire(this.scale);
 			return true;
 		} finally {
@@ -228,7 +216,6 @@ export class ImageViewer extends Disposable {
 	public cancelPendingSource(): void {
 		this.generation++;
 		this.pending.clear();
-		this.sourceTransition.clear();
 	}
 
 	public clear(): void {

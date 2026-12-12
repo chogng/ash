@@ -19,10 +19,8 @@ import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/brows
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ChatWelcomeTitle } from './chatWelcomeTitle.js';
 import { ChatPromptStarters, getChatPromptStartersHelp } from './chatPromptStarters.js';
-import { IChatEntityDetails, type ChatEntityDetailsSource } from './chatEntityDetails.js';
 import { IChatParagraphSources } from './chatParagraphSources.js';
 import type { IChatWidgetViewOptions } from '../../../../workbench/contrib/chat/browser/chat.js';
-import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { ReplyChatInputFactory, type ReplyChatDraftPicker } from './replyChatInput.js';
 import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
 import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
@@ -40,7 +38,6 @@ export function getChatBrowserAccessibilityHelp(): string {
 }
 
 export interface ICompactChatModel extends IChatWidgetModel, ChatCreationModel {
-	getEntityDetailsSource?(item: IChatListItem): ChatEntityDetailsSource | undefined;
 	newChat(): void;
 	readWelcomeDraft(reader: IReader): { readonly id: string; readonly revision: number; } | undefined;
 }
@@ -140,7 +137,6 @@ class CompactChatWidgetFactory {
 			const instantiation = owner.add(this.instantiation.createChild(services));
 			const model = instantiation.createInstance(options.model);
 			try {
-				const entityDetails = model.getEntityDetailsSource && instantiation.getOptional(IChatEntityDetails);
 				const paragraphSources = instantiation.getOptional(IChatParagraphSources);
 				const createDraftPicker = options.createDraftPicker;
 				const inputFactory = instantiation.createInstance(ReplyChatInputFactory);
@@ -179,10 +175,6 @@ class CompactChatWidgetFactory {
 						return input;
 					}, {
 						showPromptTimeline: true,
-						inspectResponseEntity: entityDetails && (async (item, entity, anchor) => {
-							const source = model.getEntityDetailsSource?.(item);
-							if (source) await entityDetails.open(source, entity, anchor);
-						}),
 						welcomeTitle: welcome.title,
 						codeBlockPresentation: 'card',
 						messageActionSurface: 'chat',

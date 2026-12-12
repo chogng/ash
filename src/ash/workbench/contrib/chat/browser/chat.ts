@@ -20,7 +20,6 @@ import type { IChatCopiedInlinePrompt } from './attachments/chatVariables.js';
 import type { Selection } from '../../../../editor/common/core/selection.js';
 import type { ChatListWidget } from './widget/chatListWidget.js';
 import type { ChatWidget } from './widget/chatWidget.js';
-import type { ChatMarkdownEntity } from '../common/model/chatMarkdownRichContent.js';
 import type { IChatListItem } from '../common/model/chatViewModel.js';
 import type { ChatEditorInput } from './widgetHosts/editor/chatEditorInput.js';
 
@@ -57,17 +56,10 @@ export class ChatRequestActionContext extends ChatMessageActionContext {
 	constructor(
 		item: IChatListItem, actions: HTMLElement, isVisible: () => boolean,
 		readonly startEditing: (requestId: string) => void | Promise<void>,
-		readonly getVersions?: (item: IChatListItem) => Promise<readonly ChatRequestVersion[]>,
 		surface?: IChatWidgetViewOptions['messageActionSurface'],
 	) {
 		super(item, actions, isVisible, surface);
 	}
-}
-
-export interface ChatRequestVersion {
-	readonly text: string;
-	readonly selected: boolean;
-	select(): Promise<void>;
 }
 
 /** Binds reply actions and playback to the row's lifetime. */
@@ -78,15 +70,12 @@ export class ChatResponseActionContext extends ChatMessageActionContext {
 	constructor(
 		item: IChatListItem,
 		actions: HTMLElement,
-		readonly window: Window & typeof globalThis,
 		isVisible: () => boolean,
 		private readonly setReading: (reading: boolean) => void,
-		private readonly getFork?: () => (() => Promise<void>) | undefined,
 		surface?: IChatWidgetViewOptions['messageActionSurface'],
 	) { super(item, actions, isVisible, surface); }
 
 	get isReading(): boolean { return !!this.playback; }
-	get fork(): (() => Promise<void>) | undefined { return this.visible ? this.getFork?.() : undefined; }
 
 	override update(item: IChatListItem): void {
 		const previous = this.item;
@@ -195,7 +184,6 @@ export interface IChatWidgetViewOptions {
 		/** Only hosts that own a window workspace may supply its change summary. */
 		readonly readWorkspace?: ChatInputDelegate['readWorkspaceChanges'];
 	};
-	readonly inspectResponseEntity?: (item: IChatListItem, entity: ChatMarkdownEntity, anchor: HTMLElement) => Promise<void>;
 	readonly messagePresentation?: ChatMessagePresentation;
 	/** Retained with the transcript even when its window switches workspaces. */
 	readonly messageActionSurface?: 'chat' | 'code';

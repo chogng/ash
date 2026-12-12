@@ -88,9 +88,9 @@ test('the checkpoint menu forks the exact Code request and rejects a retired or 
 		requestSource: { sessionId: 'source', threadId: 'original', turnId: 'second-turn', itemId: 'second-request' },
 	};
 	const actions = document.createElement('div');
-	using chat = new ChatRequestActionContext(item, actions, () => true, () => { }, undefined, 'chat');
-	using retired = new ChatRequestActionContext(item, actions, () => false, () => { }, undefined, 'code');
-	using code = new ChatRequestActionContext(item, actions, () => true, () => { }, undefined, 'code');
+	using chat = new ChatRequestActionContext(item, actions, () => true, () => { }, 'chat');
+	using retired = new ChatRequestActionContext(item, actions, () => false, () => { }, 'code');
+	using code = new ChatRequestActionContext(item, actions, () => true, () => { }, 'code');
 	await f.run(ForkConversationActionId, chat);
 	await f.run(ForkConversationActionId, retired);
 	assert.deepEqual(f.requests, []);

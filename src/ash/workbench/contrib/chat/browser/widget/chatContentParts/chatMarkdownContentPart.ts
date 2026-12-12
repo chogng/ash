@@ -29,7 +29,7 @@ import { serializeChatMarkdownTableCsv, serializeChatMarkdownTableTsv } from './
 import { MarkedKatexExtension } from '../../../../markdown/common/markedKatexExtension.js';
 import { ChatContentMarkdownRenderer, getChatMarkdownRenderOptions } from '../chatContentMarkdownRenderer.js';
 import { CopyActionViewItem } from '../copyActionViewItem.js';
-import { CHAT_RESPONSE_IMAGE_SCHEME, chatMarkdownRichContentExtension } from '../chatMarkdownRichContent.js';
+import { chatMarkdownRichContentExtension } from '../chatMarkdownRichContent.js';
 import { IncrementalDOMMorpher, markdownFrameThreshold } from './chatIncrementalRendering/chatIncrementalRendering.js';
 import type { FileSearchDirectory } from '../../../../../../platform/search/common/fileSearch.js';
 import { ChatMarkdownFileReferences, isMarkdownFileReference } from './chatMarkdownFileReferences.js';
@@ -44,9 +44,7 @@ import type { ChatMarkdownRichContent } from '../../../common/model/chatMarkdown
 import type { IChatContentPart } from './chatContentParts.js';
 import type { IChatCodeBlockInfo } from '../../chat.js';
 import { createUuid } from '../../../../../../base/common/uuid.js';
-import { ChatImageGallery } from './chatImageGallery.js';
 import { ChatMermaidRenderer, isClosedMermaidFence } from './chatMermaidRenderer.js';
-import { URI } from '../../../../../../base/common/uri.js';
 import { ImagePreviewPopup } from '../../../../mediaPreview/browser/imagePreviewPopup.js';
 import { localize } from '../../../../../../nls.js';
 
@@ -110,7 +108,6 @@ interface MarkdownFragment {
 
 interface ChatMarkdownContentPartOptions extends MarkdownRenderOptions {
 	readonly getChatItem?: () => IChatListItem | undefined;
-	readonly readResponseImage?: (uri: URI, signal: AbortSignal) => Promise<Blob>;
 	readonly ownerDocument: Document;
 	readonly codeBlockPresentation?: 'card';
 	readonly fileReferenceDirectory?: FileSearchDirectory;
@@ -140,8 +137,6 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 	private readonly plainLexer = new Marked();
 	private readonly codeBlocks = this._register(new DisposableMap<number, CodeBlockPart | MarkdownDiffBlockPart>());
 	private readonly images = new Map<string, Promise<Blob>>();
-	private readonly responseImageController?: AbortController;
-	private readonly galleries = new Set<ChatImageGallery>();
 	private mermaid: ChatMermaidRenderer | undefined;
 	private readonly inlineImagePreview = this._register(new MutableDisposable<DisposableStore & { readonly anchor: HTMLButtonElement; }>());
 	private readonly tables = this._register(new DisposableMap<HTMLTableElement, DisposableStore>());
@@ -169,10 +164,6 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 	) {
 		super();
-		if (options.readResponseImage) {
-			const controller = this.responseImageController = new AbortController();
-			this._register(toDisposable(() => controller.abort()));
-		}
 		this.markdownRenderer = this._register(instantiation.createInstance(ChatContentMarkdownRenderer));
 		this.domNode = h(options.ownerDocument, 'div');
 		this.domNode.className = 'ash-chat-markdown-part ash-markdown';
@@ -246,7 +237,6 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		for (const [, block] of this.codeBlocks) if (!this.deferredCodeBlocks.has(block)) block.setVisible(visible && this.viewportVisible);
 		if (!visible) {
 			this.inlineImagePreview.clear();
-			for (const gallery of this.galleries) gallery.closePreviews();
 		}
 	}
 
@@ -430,38 +420,19 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		const code: { readonly languageId: string; readonly text: string; readonly placeholder: HTMLElement; readonly diagram: boolean; readonly diff?: IMarkdownDiffBlockData; }[] = [];
 		const images = new Set<string>();
 		try {
-			const parts = markdown.richContent?.parts;
-			const readResponseImage = this.options.readResponseImage;
-			const hasInlineImages = !!readResponseImage && parts?.some(part => part.kind === 'image');
-			const resolveResponseImage = (resource: URI) => {
-				if (resource.authority || resource.query || resource.fragment || !/^(?:0|[1-9]\d*)$/u.test(resource.path)) return undefined;
-				const part = parts?.[Number(resource.path)];
-				return part?.kind === 'image' ? part : undefined;
-			};
-			const sanitizer = this.options.sanitizerConfig;
+			const { sanitizerConfig, imageResourceLoader } = this.options;
 			const options: MarkdownRenderOptions = {
 				...this.options, fillInIncompleteTokens: incomplete,
 				markedExtensions: markdown.richContent ? [chatMarkdownRichContentExtension(markdown.richContent), ...(this.options.markedExtensions ?? [])] : this.options.markedExtensions,
-				sanitizerConfig: hasInlineImages || this.fileReferences ? {
-					...sanitizer,
-					...(this.fileReferences && { deferLink: isMarkdownFileReference }),
-					...(hasInlineImages && {
-						allowedMediaSchemes: { augment: [...sanitizer?.allowedMediaSchemes?.augment ?? [], CHAT_RESPONSE_IMAGE_SCHEME] },
-						remoteImageIsAllowed: (resource: URI) => resource.scheme === CHAT_RESPONSE_IMAGE_SCHEME
-							? !!resolveResponseImage(resource) : sanitizer?.remoteImageIsAllowed?.(resource) ?? true,
-					}),
-				} : sanitizer,
+				sanitizerConfig: this.fileReferences ? { ...sanitizerConfig, deferLink: isMarkdownFileReference } : sanitizerConfig,
 				actionHandler: this.options.actionHandler ? href => this.options.actionHandler!(href, this.codeElement) : undefined,
 				asyncRenderCallback: () => { this.options.asyncRenderCallback?.(); this.changedHeight.fire(); },
-				imageResourceLoader: hasInlineImages || this.options.imageResourceLoader ? resource => {
-					const responseImage = resource.scheme === CHAT_RESPONSE_IMAGE_SCHEME ? resolveResponseImage(resource) : undefined;
-					const key = responseImage?.uri ?? resource.toString();
+				imageResourceLoader: imageResourceLoader ? resource => {
+					const key = resource.toString();
 					images.add(key);
 					let request = this.images.get(key);
 					if (!request) {
-						request = responseImage && readResponseImage
-							? readResponseImage(URI.parse(responseImage.uri), this.responseImageController!.signal)
-							: this.options.imageResourceLoader?.(resource) ?? Promise.reject(new Error('Unknown response image'));
+						request = imageResourceLoader(resource);
 						this.images.set(key, request);
 					}
 					return request;
@@ -500,7 +471,6 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 			}
 			if (!patch) {
 				this.enableInlineImagePreviews(element, lifetime);
-				this.renderImageGalleries(element, lifetime, markdown.richContent);
 				for (const rich of element.querySelectorAll<HTMLElement>('.ash-chat-rich')) {
 					for (const variant of rich.classList) {
 						const color = /^(background|border)-rgba-(\d{1,3})-(\d{1,3})-(\d{1,3})-([01](?:p\d+)?)$/u.exec(variant);
@@ -801,19 +771,6 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		}));
 		toolbar.setActions([...(options.leadingActions ?? []), action]);
 		return { toolbar, download: action };
-	}
-
-	private renderImageGalleries(element: HTMLElement, lifetime: DisposableStore, content: ChatMarkdownRichContent | undefined): void {
-		const readImage = this.options.readResponseImage;
-		if (!readImage) return;
-		const parts = (content ?? this.options.getChatItem?.()?.markdown?.richContent)?.parts;
-		for (const gallery of element.querySelectorAll<HTMLElement>('.ash-chat-image-gallery[data-ash-chat-gallery-index]')) {
-			const part = parts?.[Number(gallery.dataset.ashChatGalleryIndex)];
-			if (part?.kind !== 'imageGallery') continue;
-			const widget = lifetime.add(this.instantiation.createInstance(ChatImageGallery, gallery, part.images, readImage, () => this.changedHeight.fire()));
-			this.galleries.add(widget);
-			lifetime.add(toDisposable(() => this.galleries.delete(widget)));
-		}
 	}
 
 	/** Reuse sanitized children only within a fragment rendered with the same Markdown metadata and options. */

@@ -1,15 +1,12 @@
-import { resourceFileName, saveResourceAs } from '../../../../browser/download.js';
 import { ChatResourcePill } from '../../../../browser/chatResourcePill.js';
 import { createChatPillButton } from '../../../../browser/chatPills.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { allowedMarkdownHtmlAttributes } from '../../../../../base/browser/markdownRenderer.js';
 import { isPortableLinkTarget } from '../../../../../base/common/htmlContent.js';
 import { equals } from '../../../../../base/common/objects.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { openLinkFromMarkdown } from '../../../../../platform/markdown/browser/markdownRenderer.js';
-import { CHAT_RESPONSE_DOWNLOAD_SCHEME, CHAT_RESPONSE_ENTITY_SCHEME, CHAT_RESPONSE_WRITING_SCHEME, renderChatRichContentHtml } from './chatMarkdownRichContent.js';
+import { CHAT_RESPONSE_WRITING_SCHEME, renderChatRichContentHtml } from './chatMarkdownRichContent.js';
 import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../common/model/chatMarkdownRichContent.js';
-import type { ChatMarkdownEntity } from '../../common/model/chatMarkdownRichContent.js';
 import { ChatErrorContentPart } from './chatContentParts/chatErrorContentPart.js';
 import { ChatQuotaExceededPart } from './chatContentParts/chatQuotaExceededPart.js';
 import { parseInlineFileReference } from '../../common/widget/annotations.js';
@@ -27,12 +24,11 @@ import { createActionViewItem } from '../../../../../platform/actions/browser/me
 import { IMenuService, MenuId } from '../../../../../platform/actions/common/actions.js';
 import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
-import { getMediaMime } from '../../../../../base/common/mime.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ChatResourceGroupWidget } from './chatContentParts/chatResourceGroupWidget.js';
 import { DefaultChatAttachmentWidget } from '../attachments/chatAttachmentWidgets.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { ChatAttachmentsContentPart, type IChatAttachmentResource } from './chatContentParts/chatAttachmentsContentPart.js';
+import { ChatAttachmentsContentPart } from './chatContentParts/chatAttachmentsContentPart.js';
 import { addDisposableListener, getWindow, getWindowId, h } from '../../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
@@ -79,14 +75,6 @@ import { IQuickInputService } from '../../../../../platform/quickinput/common/qu
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 
-/** The conversation model supplies row-scoped menu capabilities. */
-export interface ChatResponseActions {
-	/** Context keys that are true for this row. Reuse the array while the capabilities are unchanged. */
-	readonly menuContext?: readonly string[];
-	/** Forks the conversation through this reply using its provider. */
-	readonly fork?: () => Promise<void>;
-}
-
 interface ChatListItemRendererOptions {
 	readonly classPrefix: string;
 	readonly messagePresentation?: import('../chat.js').ChatMessagePresentation;
@@ -94,7 +82,6 @@ interface ChatListItemRendererOptions {
 	readonly onDidRequestEdit: (requestId: string) => void | Promise<void>;
 	readonly canEditRequest: () => boolean;
 	readonly submitRequestEdit?: (item: IChatListItem, text: string, commandId: string) => Promise<void>;
-	readonly getRequestVersions?: (item: IChatListItem) => Promise<readonly import('../chat.js').ChatRequestVersion[]>;
 	readonly cancelRequestEdit: () => boolean;
 	readonly refreshRequestAfterEdit: () => void;
 	readonly deferCodeBlockModels: boolean;
@@ -120,9 +107,6 @@ interface ChatListItemRendererOptions {
 	readonly onDidRequestLink?: (target: string) => void;
 	readonly openWebLink?: (resource: URI) => Promise<void>;
 	readonly openParagraphSources?: import('./chatContentParts/chatMarkdownDecorationsRenderer.js').ChatParagraphSourcesOpener;
-	readonly readResponseResource?: (item: IChatListItem, resource: URI, signal: AbortSignal) => Promise<Blob>;
-	readonly inspectResponseEntity?: (item: IChatListItem, entity: ChatMarkdownEntity, anchor: HTMLElement) => Promise<void>;
-	readonly getResponseActions?: (item: IChatListItem) => ChatResponseActions | undefined;
 	readonly imageResourceLoader?: (resource: URI) => Promise<Blob>;
 	readonly referenceInlineFollowUp?: (source: NonNullable<IChatListItem['inlineFollowUp']>, itemId: string, text: string) => void;
 }
@@ -139,7 +123,7 @@ export class ChatListItemRenderer extends Disposable {
 	private openRequestEditor: (() => void) | undefined;
 	private deferredRequestUpdate = false;
 	private responseActionContext: ChatResponseActionContext | undefined;
-	private updateResponseActions: ((beforeLayout?: () => void) => boolean) | undefined;
+	private updateResponseActions: (() => void) | undefined;
 	private updateTurnChanges: ((beforeLayout?: () => void) => boolean) | undefined;
 	private updateReferences: ((beforeLayout?: () => void) => boolean) | undefined;
 	private updateCitations: ((beforeLayout?: () => void) => boolean) | undefined;
@@ -206,19 +190,12 @@ export class ChatListItemRenderer extends Disposable {
 			const turnChangesChanged = this.updateTurnChanges?.(beforeLayout) === true;
 			const referencesChanged = this.updateReferences?.(beforeLayout) === true;
 			const citationsChanged = this.updateCitations?.(beforeLayout) === true;
-			// Providers can gain or lose response actions without changing the transcript.
-			if (this.options.getResponseActions) {
-				if (this.updateResponseActions?.(beforeLayout)) return 'updated';
-			} else {
-				this.responseActionContext?.update(item);
-			}
+			this.responseActionContext?.update(item);
 			return timeChanged || turnChangesChanged || referencesChanged || citationsChanged ? 'updated' : 'unchanged';
 		}
 		const source = this.item.requestSource;
-		const sameRequest = source
-			? item.requestSource?.sessionId === source.sessionId && item.requestSource.threadId === source.threadId
-			&& item.requestSource.turnId === source.turnId && item.requestSource.itemId === source.itemId
-			: item.requestEdit && this.item.requestEdit && item.id === this.item.id;
+		const sameRequest = source && item.requestSource?.sessionId === source.sessionId && item.requestSource.threadId === source.threadId
+			&& item.requestSource.turnId === source.turnId && item.requestSource.itemId === source.itemId;
 		if (this.edit.value && item.type === 'userMessage' && sameRequest) {
 			// Keep the editor mounted across presentation updates to the same request.
 			this.deferredRequestUpdate = true;
@@ -268,7 +245,7 @@ export class ChatListItemRenderer extends Disposable {
 		const previous = this.item;
 		// Keep controls and attachments on the synchronous path when their inputs change.
 		if (!this.markdownPart || item.type !== 'agentMessage' || !previous.transient || !item.transient || !previous.text || previous.text === item.text
-			|| previous.resources?.length || item.resources?.length || this.responseActionContext?.isReading || this.options.getResponseActions
+			|| this.responseActionContext?.isReading
 			|| !equals(previous.citations, item.citations)
 			|| previous.content?.some(part => part.type !== 'text') || item.content?.some(part => part.type !== 'text')
 			|| this.options.onDidRequestMemoryReference && (this.memoryReferences.size || item.text.includes('memory:'))
@@ -278,22 +255,15 @@ export class ChatListItemRenderer extends Disposable {
 		return true;
 	}
 
-	private richActions(item: IChatListItem) {
-		const parts = item.markdown?.richContent?.parts;
-		return {
-			canDownload: !!this.options.readResponseResource && !!parts?.some(part => part.kind === 'resource' && part.uri),
-			canInspect: !!this.options.inspectResponseEntity && !!parts?.some(part => part.kind === 'entity'),
-			canReadGallery: !!this.options.readResponseResource && !!parts?.some(part => part.kind === 'imageGallery'),
-			canEditWriting: item.type === 'agentMessage' && !!parts?.some(part => part.kind === 'writing'),
-			canReadInlineImage: !!this.options.readResponseResource && !!parts?.some(part => part.kind === 'image'),
-		};
+	private canEditWriting(item: IChatListItem): boolean {
+		return item.type === 'agentMessage' && !!item.markdown?.richContent?.parts.some(part => part.kind === 'writing');
 	}
 
 	private sameMarkdownPolicy(item: IChatListItem): boolean {
 		const previous = this.item.markdown;
 		const next = item.markdown;
 		return previous === next || previous?.supportHtml === next?.supportHtml && previous?.linkPolicy === next?.linkPolicy
-			&& equals(this.richActions(this.item), this.richActions(item));
+			&& this.canEditWriting(this.item) === this.canEditWriting(item);
 	}
 
 	private updateState(): void {
@@ -346,26 +316,16 @@ export class ChatListItemRenderer extends Disposable {
 		this.renderPublishedFiles(this.attachments);
 		const content = this.item.content ?? [];
 		const changed = () => { this.options.onDidChangeHeight(); this.options.onDidChangeContent(); };
-		const useImagePopup = this.contextKeys.getValue(ChatContextKeys.imagePreviewPresentation.key) === 'popup';
-		const richParts = this.item.markdown?.richContent?.parts;
-		const resources: IChatAttachmentResource[] = (this.item.resources ?? []).flatMap(resource => {
-			if (resource.presentation === 'download' && richParts?.some(part => part.kind === 'resource' && part.uri === resource.uri)) return [];
-			const mimeType = useImagePopup && (!resource.mimeType || resource.mimeType === 'application/octet-stream') ? getMediaMime(resource.name) : resource.mimeType;
-			const presentation = resource.presentation ?? (useImagePopup && resource.kind === 'document' && mimeType?.startsWith('image/') ? 'image' : resource.kind);
-			return [{ type: 'resource', resource: URI.parse(resource.uri), name: resource.name, presentation, mimeType, frameOrigin: resource.frameOrigin }];
-		});
-		const mediaContent = [...content, ...resources];
-		if (resources.length || content.some(part => part.type !== 'text' && part.type !== 'artifact')) {
+		if (content.some(part => part.type !== 'text' && part.type !== 'artifact')) {
 			if (!this.media.value) {
 				const media = this.instantiationService.createInstance(ChatAttachmentsContentPart, {
-					ownerDocument: this.element.ownerDocument, variables: mediaContent, source: this.item.attachmentSource,
+					ownerDocument: this.element.ownerDocument, variables: content, source: this.item.attachmentSource,
 					thumbnailImages: this.item.type === 'userMessage' || this.item.type === 'userImage' || this.item.type === 'userImageAttachment',
-					readResource: this.options.readResponseResource ? (resource: URI, signal: AbortSignal) => this.options.readResponseResource!(this.item, resource, signal) : undefined
 				});
 				this.media.value = media;
 				this.attachments.prepend(media.domNode);
 				this.mediaChanges.value = media.onDidChangeHeight(changed);
-			} else this.media.value.updateVariables(mediaContent, this.item.attachmentSource);
+			} else this.media.value.updateVariables(content, this.item.attachmentSource);
 		} else { this.mediaChanges.clear(); this.media.clear(); }
 		if (content.some(part => part.type === 'artifact')) {
 			if (!this.resources.value) {
@@ -508,12 +468,11 @@ export class ChatListItemRenderer extends Disposable {
 		const actions = this.createMessageActions();
 		const context = lifetime.add(this.contextKeys.createScoped(actions));
 		ChatContextKeys.requestHasText.bindTo(context).set(!!this.item.text);
-		const editable = !!this.item.requestSource || !!(this.item.requestEdit && this.options.submitRequestEdit);
+		const editable = !!this.item.requestSource;
 		ChatContextKeys.requestCanEdit.bindTo(context).set(editable);
-		ChatContextKeys.requestHasVersions.bindTo(context).set(!!(this.item.requestHasVersions && this.options.getRequestVersions));
 		const toolbar = this.createMessageToolbar(actions, MenuId.ChatMessageTitle, localize('chat.request.actions', 'Message actions'), context, lifetime);
 		toolbar.context = this.requestActionContext = lifetime.add(new ChatRequestActionContext(this.item, actions, this.options.isVisible,
-			this.options.onDidRequestEdit, this.options.getRequestVersions, this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key)));
+			this.options.onDidRequestEdit, this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key)));
 		if (editable) {
 			this.installRequestEditor(requestText, lifetime, actions, () => {
 				toolbar.element.querySelector<HTMLButtonElement>(`[data-action-id="${EditChatRequestActionId}"] > button`)?.focus({ preventScroll: true });
@@ -539,8 +498,8 @@ export class ChatListItemRenderer extends Disposable {
 		const hasLoadedSkills = ChatContextKeys.responseHasLoadedSkills.bindTo(context);
 		const canFork = ChatContextKeys.responseCanFork.bindTo(context);
 		const canCompareResults = ChatContextKeys.responseCanCompareResults.bindTo(context);
-		const vote = this.contextKeys.getValue<boolean>(IsSessionsWindowContext.key) && !this.options.getResponseActions
-			? ChatContextKeys.responseVote.bindTo(context) : undefined;
+		const inSessions = this.contextKeys.getValue<boolean>(IsSessionsWindowContext.key);
+		const vote = inSessions ? ChatContextKeys.responseVote.bindTo(context) : undefined;
 		const updateVote = () => {
 			const source = !this.item.transient && !this.item.isError ? this.item.feedbackSource : undefined;
 			vote?.set(source ? getResponseVote(this.storageService, source) : undefined);
@@ -549,13 +508,11 @@ export class ChatListItemRenderer extends Disposable {
 			if (event.scope === StorageScope.PROFILE && event.key.startsWith(ChatResponseFeedbackStoragePrefix)) updateVote();
 		}));
 		const canRead = ChatContextKeys.responseCanRead.bindTo(context);
-		ChatContextKeys.responseUsesNativeSpeech.bindTo(context).set(!this.options.getResponseActions);
 		const reading = ChatContextKeys.responseIsReadingAloud.bindTo(context);
 		const targetWindow = getWindow(this.element);
-		const getActions = () => this.options.getResponseActions?.(this.item);
 		let footer: MenuWorkbenchToolBar | undefined;
 		const response = this.responseActionContext = lifetime.add(new ChatResponseActionContext(
-			this.item, actions, targetWindow, this.options.isVisible, value => {
+			this.item, actions, this.options.isVisible, value => {
 				const toolbar = footer;
 				const active = actions.ownerDocument.activeElement;
 				const focusedAction = toolbar && active instanceof targetWindow.HTMLElement ? toolbar.getItemAction(active) : undefined;
@@ -566,12 +523,9 @@ export class ChatListItemRenderer extends Disposable {
 				// Read and Stop share a slot but have separate command IDs.
 				if (toolbar && index >= 0 && toolbar.getItemAction(index)?.id !== focusedAction?.id) toolbar.focus(index);
 			},
-			this.options.getResponseActions && (() => getActions()?.fork),
 			this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key),
 		));
-		let menuContext: readonly string[] | undefined;
-		let canProviderFork = false;
-		const updateMenuContext = (available?: ChatResponseActions) => {
+		const updateMenuContext = () => {
 			hasText.set(!!this.item.text);
 			canRead.set(!this.item.transient && !!this.item.text);
 			const hasCompletedSource = !!this.item.feedbackSource && !this.item.transient && !this.item.isError;
@@ -579,19 +533,11 @@ export class ChatListItemRenderer extends Disposable {
 			hasConversationLink.set(hasCompletedSource);
 			requestClientId.set(hasCompletedSource ? this.item.requestClientId ?? '' : '');
 			hasLoadedSkills.set(!this.contextKeys.getValue(ChatContextKeys.replyOnlyInput.key) && !!this.item.loadedSkills?.length);
-			canProviderFork = !!available?.fork;
-			canFork.set(canProviderFork || (hasCompletedSource && this.item.canForkAfterResponse === true));
+			canFork.set(hasCompletedSource && this.item.canForkAfterResponse === true);
 			canCompareResults.set(hasCompletedSource && this.item.canCompareResults === true);
 			updateVote();
-			const nextMenuContext = available?.menuContext;
-			if (nextMenuContext === menuContext) return;
-			for (const key of menuContext ?? []) {
-				if (!nextMenuContext?.includes(key)) context.removeContext(key);
-			}
-			for (const key of nextMenuContext ?? []) context.setContext(key, true);
-			menuContext = nextMenuContext;
 		};
-		updateMenuContext(getActions());
+		updateMenuContext();
 		const toolbar = footer = this.createMessageToolbar(actions, MenuId.ChatMessageFooter, localize('chat.message.actions', 'Response actions'), context, lifetime);
 		toolbar.context = response;
 		actions.prepend(toolbar.element);
@@ -618,30 +564,23 @@ export class ChatListItemRenderer extends Disposable {
 			return citations?.render(sources, beforeLayout) === true;
 		};
 		let trailing: readonly IAction[] = [];
-		const update = (beforeLayout?: () => void): boolean => {
-			if (this.isDisposed) return false;
-			const available = getActions();
-			const menuChanged = available?.menuContext !== menuContext || !!available?.fork !== canProviderFork;
+		const update = () => {
+			if (this.isDisposed) return;
 			const previousSkillCount = response.item.loadedSkills?.length;
 			const skillCount = this.item.loadedSkills?.length;
 			const refreshSkillCount = !!previousSkillCount && !!skillCount && previousSkillCount !== skillCount;
-			if (menuChanged || refreshSkillCount) beforeLayout?.();
 			context.bufferChangeEvents(() => {
 				response.update(this.item);
-				updateMenuContext(available);
-				if (menuChanged) response.stop();
+				updateMenuContext();
 			});
 			if (refreshSkillCount) toolbar.refresh();
 			const helpful = getHelpful?.();
 			const next = helpful ? [helpful] : [];
-			if (next.length === trailing.length && next.every((action, index) => trailing[index] === action)) return menuChanged || refreshSkillCount;
-			beforeLayout?.();
+			if (next.length === trailing.length && next.every((action, index) => trailing[index] === action)) return;
 			trailing = next;
 			toolbar.setTrailingActions(next);
-			return true;
 		};
-		const getHelpful = this.options.getResponseActions || this.contextKeys.getValue<boolean>(IsSessionsWindowContext.key)
-			? undefined : this.createHelpfulAction(actions, lifetime, update);
+		const getHelpful = inSessions ? undefined : this.createHelpfulAction(actions, lifetime, update);
 		this.updateResponseActions = update;
 		lifetime.add(addDisposableListener(this.element, 'keydown', event => {
 			if (event.key !== 'Escape' || !response.stop()) return;
@@ -811,16 +750,16 @@ export class ChatListItemRenderer extends Disposable {
 			const item = this.item;
 			const source = item.requestSource;
 			const submit = this.options.submitRequestEdit;
-			if (!source && !(item.requestEdit && submit)) return;
+			if (!source) return;
 			const store = new DisposableStore();
 			const document = this.element.ownerDocument;
 			const input = h(document, 'textarea', { className: 'ash-chat-request-editor' });
-			input.value = item.requestEdit?.text ?? item.text;
+			input.value = item.text;
 			input.setAttribute('aria-label', localize('chat.edit.input', 'Edit request'));
 			const explanation = h(document, 'span');
 			explanation.id = createUuid();
 			explanation.hidden = true;
-			explanation.textContent = item.requestEdit?.description ?? localize('chat.edit.description', 'Sending creates a new chat from before this request. Its context and attachments are kept; the original chat and draft stay available.');
+			explanation.textContent = localize('chat.edit.description', 'Sending creates a new chat from before this request. Its context and attachments are kept; the original chat and draft stay available.');
 			input.setAttribute('aria-describedby', explanation.id);
 			const feedback = h(document, 'div', { className: 'ash-chat-request-edit-feedback' });
 			feedback.setAttribute('role', 'status');
@@ -951,26 +890,6 @@ export class ChatListItemRenderer extends Disposable {
 				if (part.resource) await this.opener.open(URI.parse(part.resource), { fromUserGesture: true });
 				else await this.commands.executeCommand(EDIT_CHAT_WRITING_COMMAND_ID, renderChatRichContentHtml(part.markdown, content), part.title);
 			}
-			return;
-		}
-		if (target.startsWith(CHAT_RESPONSE_ENTITY_SCHEME + ':')) {
-			const index = target.slice(CHAT_RESPONSE_ENTITY_SCHEME.length + 1);
-			if (!/^\d+$/u.test(index) || signal.aborted) return;
-			const item = this.item;
-			const part = item.markdown?.richContent?.parts[Number(index)];
-			const anchor = this.element.querySelector<HTMLAnchorElement>(`a[href="${target}"]`);
-			if (part?.kind === 'entity' && anchor) await this.options.inspectResponseEntity?.(item, part.entity, anchor);
-			return;
-		}
-		if (target.startsWith(CHAT_RESPONSE_DOWNLOAD_SCHEME + ':')) {
-			const item = this.item;
-			const index = target.slice(CHAT_RESPONSE_DOWNLOAD_SCHEME.length + 1);
-			if (!/^\d+$/u.test(index)) return;
-			const part = item.markdown?.richContent?.parts[Number(index)];
-			const resource = part?.kind === 'resource' && item.resources?.find(resource => resource.uri === part.uri);
-			if (!resource || !this.options.readResponseResource || signal.aborted) return;
-			const blob = await this.options.readResponseResource(item, URI.parse(resource.uri), signal);
-			await this.instantiationService.invokeFunction(saveResourceAs, blob, resourceFileName(resource.name, ''), this.element.ownerDocument, { download: true, signal });
 			return;
 		}
 		if (externalLinks) {
@@ -1113,16 +1032,14 @@ export class ChatListItemRenderer extends Disposable {
 			part.render(item.plan);
 			body.append(part.domNode);
 		} else if (item.type === 'agentMessage' || item.type === 'reasoning' || item.type === 'plan' || item.type === 'advisor') {
-			const { canDownload, canInspect, canReadGallery, canReadInlineImage, canEditWriting } = this.richActions(item);
+			const canEditWriting = this.canEditWriting(item);
 			const linkPolicy = item.markdown?.linkPolicy;
 			const externalLinks = linkPolicy === 'external';
-			const linkLifetime = canDownload || canInspect || canEditWriting || externalLinks ? new AbortController() : undefined;
+			const linkLifetime = canEditWriting || externalLinks ? new AbortController() : undefined;
 			if (linkLifetime) disposables.add(toDisposable(() => linkLifetime.abort()));
 			const markdown = disposables.add(this.instantiationService.createInstance(ChatMarkdownContentPart, {
 				ownerDocument: this.element.ownerDocument,
 				getChatItem: () => this.item,
-				readResponseImage: canReadGallery || canReadInlineImage
-					? (uri: URI, signal: AbortSignal) => this.options.readResponseResource!(this.item, uri, signal) : undefined,
 				codeBlockPresentation: item.type === 'agentMessage' ? this.options.codeBlockPresentation : undefined,
 				visible: this.options.isVisible() && (item.type === 'reasoning' ? this.options.thinkingExpansion.get(item.id) === true
 					: item.type === 'advisor' ? this.options.advisorExpansion.get(item.id) !== false : true),
@@ -1144,20 +1061,9 @@ export class ChatListItemRenderer extends Disposable {
 					}
 					: this.options.onDidRequestLink,
 				sanitizerConfig: {
-					allowedAttributes: canReadGallery ? {
-						override: [...allowedMarkdownHtmlAttributes, {
-							attributeName: 'data-ash-chat-gallery-index',
-							shouldKeep: (element: Element, attribute: { readonly attrValue: string; }) => element.classList.contains('ash-chat-image-gallery') && /^\d+$/u.test(attribute.attrValue),
-						}, {
-							attributeName: 'role',
-							shouldKeep: (element: Element, attribute: { readonly attrValue: string; }) => element.classList.contains('ash-chat-image-gallery') && attribute.attrValue === 'group',
-						}]
-					} : undefined,
 					allowedLinkSchemes: {
 						augment: [
 							...(externalLinks ? [] : [OPEN_SESSION_LINK_SCHEME, 'ash', 'ash-artifact']),
-							...(canDownload ? [CHAT_RESPONSE_DOWNLOAD_SCHEME] : []),
-							...(canInspect ? [CHAT_RESPONSE_ENTITY_SCHEME] : []),
 							...(canEditWriting ? [CHAT_RESPONSE_WRITING_SCHEME] : []),
 						],
 						accepts: (resource: URI) => resource.scheme !== 'ash' && resource.scheme !== 'ash-artifact' || !!parseArtifactLink(resource),
@@ -1339,14 +1245,12 @@ function sameItemPresentation(left: IChatListItem, right: IChatListItem): boolea
 		&& left.turnChanges?.deletions === right.turnChanges?.deletions
 		&& left.requestSource?.sessionId === right.requestSource?.sessionId && left.requestSource?.threadId === right.requestSource?.threadId
 		&& left.requestSource?.turnId === right.requestSource?.turnId && left.requestSource?.itemId === right.requestSource?.itemId
-		&& left.requestEdit?.text === right.requestEdit?.text && left.requestEdit?.description === right.requestEdit?.description
-		&& left.requestHasVersions === right.requestHasVersions
 		&& left.canForkBeforeRequest === right.canForkBeforeRequest
 		&& left.loadedSkills?.length === right.loadedSkills?.length
 		&& (left.loadedSkills?.every((skill, index) => skill === right.loadedSkills?.[index]) ?? true)
 		&& left.hookPart?.run === right.hookPart?.run
 		&& sameFileReferenceDirectory(left, right)
-		&& left.resources === right.resources && equals(left.files, right.files) && equals(left.markdown, right.markdown)
+		&& equals(left.files, right.files) && equals(left.markdown, right.markdown)
 		&& left.contextEntries === right.contextEntries
 		&& left.conversationLink?.sessionId === right.conversationLink?.sessionId
 		&& left.conversationLink?.threadId === right.conversationLink?.threadId

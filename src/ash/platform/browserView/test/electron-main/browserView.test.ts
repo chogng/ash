@@ -221,29 +221,6 @@ suite('Browser view ownership and operations', () => {
 		assert.equal(page.webContents.listenerCount('devtools-closed'), 0);
 	});
 
-	test('rendering rules cross validated IPC, reach only the main frame and survive document replacement', async () => {
-		using f = fixture(); await f.create();
-		const sent: unknown[] = [];
-		const frame = { detached: false, framesInSubtree: [] as unknown[], send: (_channel: string, message: unknown) => sent.push(message) };
-		const child = { detached: false, send: () => { throw new Error('A rule must not enter a subframe'); } };
-		frame.framesInSubtree.push(frame, child);
-		Object.assign(f.contents, { mainFrame: frame });
-		const channel = browserViewChannel(f.manager, { call: async () => null, listen: () => Event.None } as unknown as import('../../../../base/parts/ipc/common/ipc.js').IChannel);
-		const rule = { origin: 'https://chatgpt.com', selector: '[data-talvt-turn-state="complete"]' };
-		await channel.call('window:1', 'setContentVisibility', [id, rule]);
-		for (const senderFrame of [child, frame]) {
-			f.contents.emit('ipc-message', { senderFrame }, 'ash:browserView:preload', { type: 'ready', frameToken: 'frame-one' });
-		}
-		assert.deepEqual(sent, [{ command: 'contentVisibility', data: rule }]);
-		f.contents.emit('did-start-navigation', {}, 'https://chatgpt.com/c/next', false, true);
-		f.contents.emit('ipc-message', { senderFrame: frame }, 'ash:browserView:preload', { type: 'ready', frameToken: 'frame-two' });
-		await channel.call('window:1', 'setContentVisibility', [id, null]);
-		assert.deepEqual(sent, [{ command: 'contentVisibility', data: rule }, { command: 'contentVisibility', data: rule }, { command: 'contentVisibility', data: undefined }]);
-		for (const invalid of [{ ...rule, origin: 'https://chatgpt.com/path' }, { ...rule, origin: 'http://chatgpt.com' }, { ...rule, selector: '' }, { ...rule, extra: true }]) {
-			await assert.rejects(channel.call('window:1', 'setContentVisibility', [id, invalid]), /rendering rule/);
-		}
-	});
-
 	test('console capture is bounded, isolated to one page and reset at a document navigation', async () => {
 		using f = fixture(); await f.create();
 		f.contents.emit('console-message', { level: 'info', message: 'captured message' });

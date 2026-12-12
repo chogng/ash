@@ -295,16 +295,6 @@ export class BrowserView extends Disposable {
 	private selectionMode: 'element' | 'area' | undefined;
 	private deviceEmulation: IBrowserDeviceProfile | undefined;
 	private originalUserAgent: string | undefined;
-	private contentVisibilityRule: import('../common/browserView.js').IBrowserContentVisibilityRule | undefined;
-
-	public setContentVisibility(rule: import('../common/browserView.js').IBrowserContentVisibilityRule | undefined): void {
-		if (rule?.origin === this.contentVisibilityRule?.origin && rule?.selector === this.contentVisibilityRule?.selector) { return; }
-		this.contentVisibilityRule = rule;
-		// Only the top-level document receives the rule. The sandbox checks its own origin again.
-		if (this.preloadFrames.has(this.webContents.mainFrame)) {
-			this.sendPreload(this.webContents.mainFrame, 'contentVisibility', rule);
-		}
-	}
 
 	public setBrowserZoomIndex(index: number): void {
 		this.webContents.setZoomFactor(browserZoomFactors[index]!);
@@ -547,9 +537,6 @@ export class BrowserView extends Disposable {
 		if (message.type === 'ready') {
 			this.preloadFrames.set(frame, message.frameToken);
 			this.watchDocument(frame);
-			if (frame === this.webContents.mainFrame && this.contentVisibilityRule) {
-				this.sendPreload(frame, 'contentVisibility', this.contentVisibilityRule);
-			}
 			if (this.preloadConfiguration) {
 				this.sendPreload(frame, 'configure', this.preloadConfiguration);
 			}

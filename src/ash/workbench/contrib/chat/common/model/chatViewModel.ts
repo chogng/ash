@@ -62,9 +62,6 @@ export interface IChatListItem {
 	readonly historyRedoTarget?: { readonly sessionId: string; readonly threadId: string; readonly expectedSequence: number; };
 	/** Initial accepted request identity; presentation entry IDs are not backend item IDs. */
 	readonly requestSource?: { readonly sessionId: string; readonly threadId: string; readonly turnId: string; readonly itemId: string; };
-	/** Editable text supplied by a conversation model that owns its own submission route. */
-	readonly requestEdit?: { readonly text: string; readonly description: string; };
-	readonly requestHasVersions?: boolean;
 	readonly canForkBeforeRequest?: boolean;
 	readonly canRunAnotherVersion?: boolean;
 	readonly canCompareResults?: boolean;
@@ -74,16 +71,6 @@ export interface IChatListItem {
 	readonly content?: readonly ChatContentPart[];
 	/** Published files opened through the host's resource opener. */
 	readonly files?: readonly { readonly resource: string; readonly label: string; }[];
-	/** Resources whose bytes are supplied by the conversation's resource reader. */
-	readonly resources?: readonly {
-		readonly uri: string;
-		readonly name: string;
-		readonly kind: 'image' | 'audio' | 'video' | 'document' | 'html' | 'chart';
-		/** Offer the file for download and read its bytes on activation. */
-		readonly presentation?: 'download';
-		readonly mimeType?: string;
-		readonly frameOrigin?: string;
-	}[];
 	readonly markdown?: { readonly supportHtml: boolean; readonly richContent?: ChatMarkdownRichContent; readonly linkPolicy?: 'external'; };
 	readonly attachmentSource?: { readonly sessionId: string; readonly threadId: string; readonly itemId: string; readonly kind: 'item' | 'toolResult'; };
 	readonly hookPart?: IChatHookPart;

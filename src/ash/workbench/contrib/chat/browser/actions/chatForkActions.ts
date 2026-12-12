@@ -67,14 +67,8 @@ export class ForkConversationAction extends Action2 {
 			const request = context.item.requestSource;
 			if (!context.visible || context.surface !== 'code' || !context.item.canForkBeforeRequest || !isChatResponseFeedbackTarget(request)) return;
 			context = { sessionId: request.sessionId, threadId: request.threadId, beforeItemId: request.itemId, toSide: false } satisfies IForkConversationOptions;
-		} else if (context instanceof ChatResponseActionContext) {
-			if (!context.visible) {
-				return;
-			}
-			const fork = context.fork;
-			if (fork) {
-				return fork();
-			}
+		} else if (context instanceof ChatResponseActionContext && !context.visible) {
+			return;
 		}
 		context = unwrapChatResponseActionContext(context);
 		const navigation = accessor.get(IChatSessionNavigationService);

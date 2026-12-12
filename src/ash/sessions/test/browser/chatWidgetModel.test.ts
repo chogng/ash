@@ -1407,7 +1407,9 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		const f = fixture(kind); using resources = f.resources; await f.model.initialize();
 		f.threadApi.read = async () => { throw new Error('Latest read failed'); };
 		await f.model.send('Acknowledged input');
-		assert.equal(f.starts.length, 1); assert.equal(f.model.state, 'error'); assert.equal(f.model.error, 'Could not refresh this session: Error: Latest read failed');
+		assert.equal(f.starts.length, 1);
+		assert.equal(f.model.state, 'error');
+		assert.equal(f.model.error, 'Could not refresh this session: Error: Latest read failed');
 	});
 }
 

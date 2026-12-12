@@ -12,10 +12,7 @@ import { getBuiltinFileIcon } from '../../../../common/fileIcons.js';
 import type { ChatMarkdownRichContent, ChatMarkdownRichPart, ChatMarkdownRichStyle } from '../../common/model/chatMarkdownRichContent.js';
 import { getChatMarkdownExtensions } from './chatCjkMarkdown.js';
 
-export const CHAT_RESPONSE_DOWNLOAD_SCHEME = 'chat-response-download';
-export const CHAT_RESPONSE_ENTITY_SCHEME = 'chat-response-entity';
 export const CHAT_RESPONSE_WRITING_SCHEME = 'chat-response-writing';
-export const CHAT_RESPONSE_IMAGE_SCHEME = 'chat-response-image';
 export const chatSourcePreviewClass = 'ash-chat-source-preview';
 export const chatCitationLinkClass = 'ash-chat-citation-link';
 export const chatCitationClass = 'ash-chat-citation';
@@ -99,21 +96,10 @@ function renderPart(part: ChatMarkdownRichPart, index: number, body: string, inL
 			return `<div>${body}${link(`${CHAT_RESPONSE_WRITING_SCHEME}:${index}`, label)}</div>`;
 		}
 		case 'textLiteral': return escapeHTML(part.label);
-		case 'entity': return textOnly || inLink ? escapeHTML(part.entity.label) : link(`${CHAT_RESPONSE_ENTITY_SCHEME}:${index}`, part.entity.label);
 		case 'image': {
 			const clipboardSource = clipboardImages?.get(part.uri);
 			if (clipboardSource) return `<img src="${escapeHTML(clipboardSource)}" alt="${escapeHTML(part.label)}">`;
-			if (textOnly || inLink) return escapeHTML(part.label);
-			const image = `<img src="${CHAT_RESPONSE_IMAGE_SCHEME}:${index}" alt="${escapeHTML(part.label)}">`;
-			return part.block ? `<div class="ash-chat-rich-image">${image}</div>` : image;
-		}
-		case 'imageGallery': {
-			const label = localize('chat.imageGallery.label', 'Image gallery');
-			if (textOnly || inLink) {
-				const description = part.images.map(image => image.source && !inLink ? link(image.source, image.label) : escapeHTML(image.label)).join('<br>');
-				return `<span>${escapeHTML(label)}<br>${description}</span>`;
-			}
-			return `<div class="ash-chat-image-gallery${part.compact ? ' compact' : ''}" data-ash-chat-gallery-index="${index}" role="group" aria-label="${escapeHTML(label)}"></div>`;
+			return escapeHTML(part.label);
 		}
 		case 'link': {
 			const rendered = inLink ? escapeHTML(part.link.label) : link(part.link.href, part.link.label, textOnly ? undefined : part.title, !textOnly && part.external);
@@ -122,11 +108,10 @@ function renderPart(part: ChatMarkdownRichPart, index: number, body: string, inL
 		case 'resource': {
 			const label = body || escapeHTML(part.label);
 			if (textOnly) return `<span>${label}</span>${part.data ? `<pre>${escapeHTML(part.data)}</pre>` : ''}`;
-			if (inLink || !part.uri) return label;
-			const href = CHAT_RESPONSE_DOWNLOAD_SCHEME + ':' + index;
+			if (inLink) return label;
 			const title = part.title ? ` title="${escapeHTML(part.title)}"` : '';
 			const icon = getBuiltinFileIcon(part.label);
-			return `<a href="${href}"${title}><span class="ash-chat-file-link-icon">$(${icon.id})</span>${label}</a>`;
+			return `<span${title}><span class="ash-chat-file-link-icon">$(${icon.id})</span>${label}</span>`;
 		}
 		case 'box':
 		case 'row':

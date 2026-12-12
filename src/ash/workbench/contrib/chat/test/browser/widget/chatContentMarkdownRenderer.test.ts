@@ -34,7 +34,7 @@ import { ISessionSummaryHoverService, SessionSummaryHoverService } from '../../.
 import { ChatMarkdownContentPart } from '../../../browser/widget/chatContentParts/chatMarkdownContentPart.js';
 import { IncrementalDOMMorpher } from '../../../browser/widget/chatContentParts/chatIncrementalRendering/chatIncrementalRendering.js';
 import { ChatContentMarkdownRenderer } from '../../../browser/widget/chatContentMarkdownRenderer.js';
-import { CHAT_RESPONSE_DOWNLOAD_SCHEME, chatMarkdownRichContentExtension, expandChatRichContentForCopy, renderChatRichContentText } from '../../../browser/widget/chatMarkdownRichContent.js';
+import { chatMarkdownRichContentExtension, expandChatRichContentForCopy, renderChatRichContentText } from '../../../browser/widget/chatMarkdownRichContent.js';
 import { ChatMarkdownRichContentBuilder } from '../../../common/model/chatMarkdownRichContent.js';
 import { getChatFindTextParts } from '../../../browser/widget/chatFind/chatFindContent.js';
 
@@ -154,31 +154,30 @@ suite('Shared chat Markdown rendering', () => {
 			['report.xlsx', 'xls-green'], ['report.XLS', 'xls-green'], ['report.csv', 'csv-green'],
 			['report.doc', 'docx-blue'], ['report.docx', 'docx-blue'], ['report.pdf', 'pdf-red'], ['report.zip', 'archive'],
 		] as const;
-		const links = files.map(([label]) => builder.add({ kind: 'resource', label, uri: 'fixture:/' + label, block: false, markdown: '' }));
+		const labels = files.map(([label]) => builder.add({ kind: 'resource', label, block: false, markdown: '' }));
 		const details = builder.add({ kind: 'details', label: 'Framework', markdown: '', block: false, data: 'First line\nSecond | line' });
-		const value = `**文件：**${links.join(' · ')}\n\n| Framework | Note |\n| --- | --- |\n| ${details} | Same row |`;
+		const value = `**文件：**${labels.join(' · ')}\n\n| Framework | Note |\n| --- | --- |\n| ${details} | Same row |`;
 		const richContent = builder.content!;
 		using scope = services();
 		using renderer = scope.createInstance(ChatContentMarkdownRenderer);
 		using result = renderer.render({ value, supportThemeIcons: true }, {
 			markedExtensions: [chatMarkdownRichContentExtension(richContent)],
-			sanitizerConfig: { allowedLinkSchemes: { augment: [CHAT_RESPONSE_DOWNLOAD_SCHEME] } },
 		});
 		assert.equal(result.element.querySelector('strong')?.textContent, '文件：');
-		const anchors = [...result.element.querySelectorAll('a')];
-		assert.deepEqual(anchors.map(anchor => [
-			anchor.textContent, anchor.querySelector<HTMLElement>('.ash-chat-file-link-icon .ash-icon[aria-hidden="true"]')?.dataset.ashIconId,
+		assert.equal(result.element.querySelector('a'), null);
+		const icons = [...result.element.querySelectorAll('.ash-chat-file-link-icon')];
+		assert.deepEqual(icons.map(icon => [
+			icon.parentElement?.textContent, icon.querySelector<HTMLElement>('.ash-icon[aria-hidden="true"]')?.dataset.ashIconId,
 		]), files);
-		assert.deepEqual(anchors.map(anchor => anchor.getAttribute('href')), files.map((_, index) => CHAT_RESPONSE_DOWNLOAD_SCHEME + ':' + index));
 		assert.equal(result.element.querySelectorAll('tbody tr').length, 1);
 		assert.equal(result.element.querySelector('td details pre')?.textContent, 'First line\nSecond | line');
 		assert.equal(result.element.querySelector('td:last-child')?.textContent, 'Same row');
 		const text = renderChatRichContentText(value, richContent);
 		assert.match(text, /report\.xlsx[\s\S]*Second \| line/u);
-		assert.doesNotMatch(text, /ash-rich|chat-response-download|fixture:\/|\$\(/u);
+		assert.doesNotMatch(text, /ash-rich|\$\(/u);
 		const copied = expandChatRichContentForCopy(value, richContent);
 		assert.match(copied, /\*\*文件：\*\*<span>report\.xlsx<\/span>/u);
-		assert.doesNotMatch(copied, /ash-rich:|chat-response-download|fixture:\/|\$\(/u);
+		assert.doesNotMatch(copied, /ash-rich:|\$\(/u);
 		const found = getChatFindTextParts({ id: 'reply', type: 'agentMessage', text: value, transient: false, markdown: { supportHtml: true, richContent } });
 		assert.ok(found.some(part => part.text.includes('Second | line')));
 	});

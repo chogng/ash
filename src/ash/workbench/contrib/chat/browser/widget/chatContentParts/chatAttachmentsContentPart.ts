@@ -31,7 +31,7 @@ import { getBuiltinFileIcon } from '../../../../../common/fileIcons.js';
 import { renderChatChartDocument } from './chatChartDocument.js';
 
 /** A provider-owned resource; only its reader knows authentication or protocol coordinates. */
-export interface IChatAttachmentResource {
+interface IChatAttachmentResource {
 	readonly type: 'resource';
 	readonly resource: URI;
 	readonly name: string;

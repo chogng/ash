@@ -1,5 +1,4 @@
 import type { MemoryNamespace } from '../../../../../platform/memories/common/memoriesService.js';
-import type { ChatResponseActions } from './chatListRenderer.js';
 import { ChatGoalBannerWidget } from './input/chatGoalBannerWidget.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -111,10 +110,7 @@ export interface IChatWidgetModel extends IDisposable {
 		start(window: Window & typeof globalThis): Promise<void>;
 		stop(): Promise<void>;
 	};
-	readResponseResource?(item: IChatListItem, resource: URI, signal: AbortSignal): Promise<Blob>;
-	getResponseActions?(item: IChatListItem): ChatResponseActions | undefined;
 	submitRequestEdit?(item: IChatListItem, text: string, commandId: string): Promise<void>;
-	getRequestVersions?(item: IChatListItem): Promise<readonly import('../chat.js').ChatRequestVersion[]>;
 	readonly historyStatus?: IChatSessionHistoryStatus;
 	readonly canRestoreArchivedSession?: boolean;
 	readonly readOnlyNotice?: ChatReadOnlyNotice;
@@ -338,16 +334,12 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			},
 			canEditRequest: () => !this.isTranscriptProgressActive,
 			submitRequestEdit: model.submitRequestEdit?.bind(model),
-			getRequestVersions: model.getRequestVersions?.bind(model),
 			promptTimelineChanges: this.viewOptions?.promptTimelineChanges,
 			getTurnChanges: this.viewOptions?.getTurnChanges,
 			messagePresentation: this.viewOptions?.messagePresentation,
 			codeBlockPresentation: this.viewOptions?.codeBlockPresentation,
 			showPromptTimeline: this.viewOptions?.showPromptTimeline,
 			virtualizeHistoryFrom: this.viewOptions?.virtualizeHistoryFrom,
-			readResponseResource: model.readResponseResource?.bind(model),
-			inspectResponseEntity: this.viewOptions?.inspectResponseEntity,
-			getResponseActions: model.getResponseActions?.bind(model),
 			openTurnChanges,
 			imageResourceLoader,
 			mcpAppDelegate: {

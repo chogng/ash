@@ -33,10 +33,6 @@ export class StartVoiceChatAction extends Action2 {
 
 // This is command admission per window, not media state. The provider still owns synthesis.
 const readingWindows = new WeakMap<ISpeechService, CancellationTokenSource>();
-const nativeReadAvailable = ContextKeyExpr.and(
-	ChatContextKeys.responseUsesNativeSpeech.isEqualTo(true),
-	ChatContextKeys.responseIsReadingAloud.isEqualTo(false),
-);
 
 export class ReadChatResponseAloud extends Action2 {
 	static readonly ID = 'workbench.action.chat.readChatResponseAloud';
@@ -49,7 +45,7 @@ export class ReadChatResponseAloud extends Action2 {
 			precondition: ContextKeyExpr.and(HasSpeechProvider.isEqualTo(true), ChatContextKeys.responseCanRead.isEqualTo(true), ContextKeyExpr.not(TextToSpeechInProgress.key)),
 			menu: {
 				id: MenuId.ChatMessageFooter, group: 'navigation', order: 2,
-				when: ContextKeyExpr.and(nativeReadAvailable, HasSpeechProvider.isEqualTo(true)),
+				when: ContextKeyExpr.and(ChatContextKeys.responseIsReadingAloud.isEqualTo(false), HasSpeechProvider.isEqualTo(true)),
 			},
 		});
 	}
@@ -122,7 +118,7 @@ export class StopReadChatItemAloud extends Action2 {
 			icon: Lxicon.mute,
 			menu: {
 				id: MenuId.ChatMessageFooter, group: 'navigation', order: 2,
-				when: ContextKeyExpr.and(ChatContextKeys.responseUsesNativeSpeech.isEqualTo(true), ChatContextKeys.responseIsReadingAloud.isEqualTo(true)),
+				when: ChatContextKeys.responseIsReadingAloud.isEqualTo(true),
 			},
 		});
 	}
@@ -149,7 +145,7 @@ MenusRegistry.appendMenuItem(MenuId.ChatMessageFooter, {
 	},
 	group: 'navigation',
 	order: 2,
-	when: ContextKeyExpr.and(nativeReadAvailable, ChatContextKeys.responseHasConversationLink.isEqualTo(true), ContextKeyExpr.not(HasSpeechProvider.key)),
+	when: ContextKeyExpr.and(ChatContextKeys.responseIsReadingAloud.isEqualTo(false), ChatContextKeys.responseHasConversationLink.isEqualTo(true), ContextKeyExpr.not(HasSpeechProvider.key)),
 });
 registerAction2(StartVoiceChatAction);
 registerAction2(StopReadAloud);

@@ -586,7 +586,7 @@ window.ashChangesIntegration = {
 		const entries = items.map(item => ({ type: 'item', entryId: item.itemId, turnId: item.turnId, transient: false, item })) as readonly ThreadTranscriptEntry[];
 		const reply = chatTranscriptListItems(entries, 'review-turn', [{ turnId: 'review-turn', status: 'completed', items } as unknown as Turn],
 			{ sessionId, threadId: request.threadId }).find(item => item.type === 'agentMessage');
-		using context = new ChatResponseActionContext(reply!, reviewHost!, window, () => true, () => { }, undefined, 'code');
+		using context = new ChatResponseActionContext(reply!, reviewHost!, () => true, () => { }, 'code');
 		await CommandsRegistry.getCommand('sessions.openResponseCodeReview')!(reviewServices!, context);
 	},
 	activeTurn: value => { activeTurn = value; },

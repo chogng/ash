@@ -60,5 +60,5 @@ function estimateHeight(item: IChatListItem): number {
 		lineStart = end + 1;
 	}
 	lines += Math.floor((item.text.length - lineStart) / 82);
-	return (item.type === 'userMessage' ? 50 : 66) + 21 * lines + 180 * (item.resources?.length ?? 0);
+	return (item.type === 'userMessage' ? 50 : 66) + 21 * lines;
 }

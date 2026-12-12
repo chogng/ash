@@ -1,5 +1,4 @@
 import type { MemoryNamespace } from '../../../../../platform/memories/common/memoriesService.js';
-import type { ChatMarkdownEntity } from '../../common/model/chatMarkdownRichContent.js';
 import { ChatContextMenuActionContext, type ChatTurnChangesOpener } from '../chat.js';
 import { PromptTimelineModel } from '../promptTimeline/promptTimelineModel.js';
 import type { ChatResponseFileChangesPresentation } from '../chatResponseFileChangesService.js';
@@ -8,7 +7,7 @@ import { PromptTimelineWidgetContrib } from '../promptTimeline/promptTimelineWid
 import { getImageGenerationBatches } from './chatContentParts/toolInvocationParts/chatToolPartUtilities.js';
 import { ChatImageGenerationBatchPart } from './chatContentParts/chatImageGenerationBatchPart.js';
 import type { IChatContentPart } from './chatContentParts/chatContentParts.js';
-import { ChatListItemRenderer, type ChatResponseActions } from './chatListRenderer.js';
+import { ChatListItemRenderer } from './chatListRenderer.js';
 import { ChatPendingDragController } from './chatPendingDragAndDrop.js';
 import { cloneVisibleSelection, sanitizeChatClipboardFragment } from './chatClipboard.js';
 import { ChatLayoutTrace } from './chatLayoutTrace.js';
@@ -73,15 +72,11 @@ interface ChatListWidgetOptions {
 	readonly referenceInlineFollowUp?: (source: NonNullable<IChatListItem['inlineFollowUp']>, itemId: string, text: string) => void;
 	readonly canEditRequest?: () => boolean;
 	readonly submitRequestEdit?: (item: IChatListItem, text: string, commandId: string) => Promise<void>;
-	readonly getRequestVersions?: (item: IChatListItem) => Promise<readonly import('../chat.js').ChatRequestVersion[]>;
 	readonly promptTimelineChanges?: ChatResponseFileChangesPresentation['getChangesForPrompt'];
 	readonly getTurnChanges?: ChatResponseFileChangesPresentation['getChangesForResponse'];
 	readonly showPromptTimeline?: boolean;
 	readonly virtualizeHistoryFrom?: IObservable<number | undefined>;
-	readonly readResponseResource?: (item: IChatListItem, resource: URI, signal: AbortSignal) => Promise<Blob>;
-	readonly inspectResponseEntity?: (item: IChatListItem, entity: ChatMarkdownEntity, anchor: HTMLElement) => Promise<void>;
 	readonly openParagraphSources?: import('./chatContentParts/chatMarkdownDecorationsRenderer.js').ChatParagraphSourcesOpener;
-	readonly getResponseActions?: (item: IChatListItem) => ChatResponseActions | undefined;
 	readonly openTurnChanges?: ChatTurnChangesOpener;
 	/** The host owns its transcript layout; content parts keep their shared styles. */
 	readonly classPrefix?: string;
@@ -762,7 +757,7 @@ export class ChatListWidget extends DomWidget {
 		const focusedRow = this.lastFocusedItemId ? this.renderedItems.get(this.lastFocusedItemId) : undefined;
 		const focusedReferenceId = isHTMLElement(active) ? active.dataset.chatReferenceId : undefined;
 		const focusedActionRowId = focusedRow?.element.contains(active)
-			&& (focusedReferenceId || focusedRow.item.requestSource || focusedRow.item.requestEdit || focusedRow.item.requestHasVersions
+			&& (focusedReferenceId || focusedRow.item.requestSource
 				|| focusedRow.item.queueTarget || focusedRow.item.historyRedoTarget || focusedRow.item.turnChanges)
 			? focusedRow.item.id : undefined;
 		const focusedActionId = focusedActionRowId ? active?.closest<HTMLElement>('[data-action-id]')?.dataset.actionId : undefined;

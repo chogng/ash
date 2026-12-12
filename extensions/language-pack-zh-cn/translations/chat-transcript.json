@@ -1,11 +1,5 @@
 {
   "ash": {
-    "chat.imageGallery.label": "图集",
-    "chat.imageGallery.navigation": "图片导航",
-    "chat.imageGallery.next": "下一张图片",
-    "chat.imageGallery.position": "{0} / {1}",
-    "chat.imageGallery.previous": "上一张图片",
-    "chat.imageGallery.source": "{0} 的图片来源",
     "chat.code.applyHelp": "在已完成的回复中使用“应用到编辑器”，让该回复的模型将代码块合并到打开的文本文件中。这会创建旁支聊天，并保留原聊天和草稿。更改显示在现有文件审阅控件中，可接受或拒绝。在进度通知中取消可停止接收编辑；已收到的更改仍可审阅。编辑或关闭目标文件会停止后续编辑。",
     "chat.code.apply": "应用到编辑器",
     "chat.code.cardHelp": "按 Tab 聚焦代码块的“复制”按钮，再按 Enter 或空格复制代码。",

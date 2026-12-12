@@ -303,8 +303,6 @@ export interface IBrowserViewService {
 	respondToPasswordSave(id: string, requestId: string, save: boolean): Promise<void>;
 	respondToPasswordFill(id: string, requestId: string, accountId: string | null): Promise<void>;
 	respondToAuthentication(id: string, requestId: string, credentials: { readonly username: string; readonly password: string; readonly remember: boolean; } | null): Promise<void>;
-	/** Defer rendering matching elements on one HTTPS or bundled-page origin; undefined restores page-owned styles. */
-	setContentVisibility(id: string, rule: IBrowserContentVisibilityRule | undefined): Promise<void>;
 	setPermissions(id: string, origin: string, grants: readonly IPermissionCategoryState[]): Promise<void>;
 	respondToFileRequest(id: string, requestId: string, data: string | null): Promise<void>;
 	toggleDevTools(id: string): Promise<void>;
@@ -347,11 +345,6 @@ export interface IBrowserViewService {
 	focus(id: string): Promise<void>;
 	destroyBrowserView(id: string): Promise<void>;
 	onDidEvent(listener: (event: BrowserViewEvent) => void): IDisposable;
-}
-
-export interface IBrowserContentVisibilityRule {
-	readonly origin: string;
-	readonly selector: string;
 }
 
 /** Parameters for observations of the page currently owned by this view. */
