@@ -18,7 +18,7 @@ description: Develop or change Ash extensions through the public SDK, from packa
 | 独立 Rust Provider | [`sdk/rust`](../../../sdk/rust/README.md)；使用公开能力契约和现有监管入口 |
 | 已准入的 Rust 编辑器客户端 | [独立开发 SDK](../../../sdk/docs/development.md)；`ash:editor/*` 只适用于该客户端契约，不能拿来替代普通扩展 SDK |
 
-在实现前梳理“用户动作 → 扩展调用 → 已有 SDK 能力 → 宿主 owner → 可观察结果”，说明能力缺口与拟修改层即可，不生成阶段记录。变更业务归属、Provider scope、认证或抽取核心功能时使用 [extension-architecture](../extension-architecture/SKILL.md) 决定 owner。
+在实现前梳理“用户动作 → 扩展调用 → 已有 SDK 能力 → 宿主 owner → 可观察结果”，说明能力缺口与拟修改层即可。变更业务归属、Provider scope、认证或抽取核心功能时使用 [extension-architecture](../extension-architecture/SKILL.md) 决定 owner。
 
 ## SDK 足够就直接开发，缺少时补完整调用链
 
