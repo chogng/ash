@@ -143,12 +143,12 @@ Workbench 持有编辑器、文档模型和界面对象。Agent Window 提供会
 
 [当前产品组合](../../crates/app-server/src/tool_composition.rs)使用带前缀的集合 ID。实际成员由已注册的服务或执行器声明。例如文件和搜索工具的归属见 [`LocalToolSuite::tool_set`](../../crates/app-server/src/local_tools/suite.rs)，Tasks 的归属见 [App Tools 领域映射](../../crates/ext/app-tools/src/tools/catalog_contract.rs)。
 
-| 当前运行时                             | 对选择的影响                                                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `core.execution`                       | 同时包括命令、环境与工作台 Tasks。只需要任务状态时可以指定精确工具名。                             |
-| `core.github`                          | 已列入 `code`。内置 GitHub 查询使用延迟加载。MCP 的 `core.github.issues` 是另一组，未列入 `code`。 |
-| `core.computer-use`、`app.artifacts`   | 当前未列入 `code`。即使宿主已注册，显式指定该 Profile 也会排除它们。                               |
-| `request_permissions`、`remote_task_*` | 当前没有对应的独立集合，显式指定 `code` 时不会因填写精确名称而越过组合限制。                       |
+| 当前运行时                             | 对选择的影响                                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `core.execution`                       | 同时包括命令、环境与工作台 Tasks。只需要任务状态时可以指定精确工具名。                                                               |
+| `core.github`                          | 已列入 `code`。内置 GitHub 读写工具按需加载。Issue 角色的 `core.github.issues` 包含其中七个工具，也可接入单独授权的官方 GitHub MCP。 |
+| `core.computer-use`、`app.artifacts`   | 当前未列入 `code`。即使宿主已注册，显式指定该 Profile 也会排除它们。                                                                 |
+| `request_permissions`、`remote_task_*` | 当前没有对应的独立集合，显式指定 `code` 时不会因填写精确名称而越过组合限制。                                                         |
 
 [目标 ToolSet](tool-catalog.md#目标-toolset) 中的 `files`、`tasks` 等无前缀名称属于规划。当前协议不会自动将它们映射成 `core.files`、`core.execution`。现有 `tool_set()` 为每个工具至多返回一个集合，分类字段仍参与筛选。迁移规则见[产品组合规划](#18-产品组合规划)。
 

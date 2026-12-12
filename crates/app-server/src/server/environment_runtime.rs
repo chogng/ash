@@ -1413,7 +1413,7 @@ impl EnvironmentToolRuntime {
         })
     }
 
-    fn replace_extension(
+    pub(crate) fn replace_extension(
         &self,
         extension: Option<ToolSource>,
     ) -> Result<(), EnvironmentRuntimeError> {

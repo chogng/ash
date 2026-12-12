@@ -4,8 +4,19 @@
     "ide",
     "agents"
   ],
+  "ashAgentPlugin": {
+    "icon": "github",
+    "overview": "%overview%",
+    "connector": {
+      "accountProvider": "github",
+      "url": "https://api.github.com",
+      "toolSet": "core.github"
+    },
+    "updatedAt": "2026-12-12"
+  },
   "publisher": "ash",
-  "version": "1.0.0",
+  "author": "Ash",
+  "version": "0.1.0",
   "displayName": "%displayName%",
   "description": "%description%",
   "engines": {

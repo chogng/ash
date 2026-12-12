@@ -1,0 +1,8 @@
+{
+  "package": "marketplace/github",
+  "version": "0.1.0",
+  "sha256": {
+    "SKILL.md": "f391ed798ecf4efff97e289a15b7d61c58043417c2758608b82d46786e461e24",
+    "LICENSE": "a9c84613b57eb25f55682da8e6a36cb7f648f51db72ab7277ac3e5e8e2ec5d7c"
+  }
+}

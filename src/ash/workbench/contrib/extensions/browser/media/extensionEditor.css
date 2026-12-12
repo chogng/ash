@@ -258,7 +258,7 @@
 
 /* A full-page detail surface shares content and actions with the editor presentation. */
 .ash-extension-editor.page {
-	padding: 0 var(--ash-spacing-size320) var(--ash-spacing-size320);
+	padding: 0 var(--ash-spacing-size160) var(--ash-spacing-size320);
 }
 
 .ash-extension-editor.page .extension-detail-header {
@@ -289,6 +289,10 @@
 	font-size: var(--ash-fontSize-heading2);
 }
 
+.ash-extension-editor.page .extension-summary {
+	font-size: var(--ash-fontSize-body1);
+}
+
 .ash-extension-editor.page .extension-actions {
 	margin-top: 0;
 }
@@ -315,12 +319,12 @@
 	background: var(--ash-sideBar-background);
 }
 
-.ash-extension-editor.page dl {
+.ash-extension-editor.page .extension-detail-info dl {
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--ash-spacing-size40);
 }
 
-.ash-extension-editor.page dd + dt {
+.ash-extension-editor.page .extension-detail-info dd + dt {
 	margin-top: var(--ash-spacing-size120);
 }
 
@@ -344,9 +348,101 @@
 }
 
 .ash-extension-editor.page.compact {
-	padding: 0 var(--ash-spacing-size200) var(--ash-spacing-size200);
+	padding-bottom: var(--ash-spacing-size200);
 }
 
 .ash-extension-editor.page.compact .extension-detail-body {
 	grid-template-columns: minmax(0, 1fr);
+}
+
+.ash-extension-editor .extension-plugin-connectors {
+	margin-top: var(--ash-spacing-size320);
+	container-type: inline-size;
+}
+
+.ash-extension-editor .extension-plugin-connectors h2 {
+	margin-bottom: var(--ash-spacing-size120);
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-extension-editor .extension-connector {
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: var(--ash-sideBar-background);
+}
+
+.ash-extension-editor .extension-connector-row,
+.ash-extension-editor .extension-connector-address {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-extension-editor .extension-connector-row {
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+	cursor: pointer;
+}
+
+.ash-extension-editor.page .extension-connector-address > .ash-button {
+	/* Inset the hover background by 2px within the standard button. */
+	padding: calc(var(--ash-spacing-size20) - var(--ash-strokeThickness));
+	background-clip: content-box;
+}
+
+.ash-extension-editor.page
+	.extension-connector-address
+	> .ash-button
+	.ash-icon {
+	font-size: var(--ash-lxiconFontSize);
+	width: 1em;
+	height: 1em;
+}
+
+.ash-extension-editor .extension-connector dt:last-of-type,
+.ash-extension-editor .extension-connector-account {
+	align-self: center;
+}
+
+.ash-extension-editor .extension-connector-account {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-extension-editor .extension-connector-account img {
+	flex: none;
+	width: var(--ash-spacing-size200);
+	height: var(--ash-spacing-size200);
+	border-radius: var(--ash-cornerRadius-circle);
+}
+
+.ash-extension-editor .extension-connector-name {
+	margin-inline-end: auto;
+}
+
+.ash-extension-editor .extension-connector dl {
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: baseline;
+	gap: var(--ash-spacing-size120) var(--ash-spacing-size240);
+	margin: var(--ash-spacing-size40) var(--ash-spacing-size160)
+		var(--ash-spacing-size160) var(--ash-spacing-size400);
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-extension-editor .extension-connector dl[hidden] {
+	display: none;
+}
+
+@container (width < 400px) {
+	.ash-extension-editor .extension-connector dl {
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--ash-spacing-size40);
+		margin-left: var(--ash-spacing-size160);
+	}
+
+	.ash-extension-editor .extension-connector dd + dt {
+		margin-top: var(--ash-spacing-size80);
+	}
 }

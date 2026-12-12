@@ -1,4 +1,5 @@
 {
   "displayName": "GitHub",
-  "description": "GitHub repositories, pull requests, issues, reviews and notifications."
+  "description": "Manage issues and pull requests, and check CI status.",
+  "overview": "Share a pull request link in chat to see code changes, review feedback, and failed checks. You can also create or update issues, post comments, and open pull requests."
 }

@@ -1,7 +1,7 @@
 load("//:defs.bzl", "ash_rust_crate", "ash_tool_catalog_build_script")
 
 ash_tool_catalog_build_script(
-    data = glob(["tools/*/tools.yaml"]) + ["//crates/chatgpt:web_marker"],
+    data = glob(["tools/*/tools.yaml"]) + ["//crates/chatgpt:web_marker", "//extensions/github:agent/tools.yaml"],
     build_script_env = {
         "ASH_BAZEL_CHATGPT_WEB_SOURCE": "$(execpath //crates/chatgpt:web_marker)",
     },

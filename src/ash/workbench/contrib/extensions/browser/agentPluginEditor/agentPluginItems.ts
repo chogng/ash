@@ -1,7 +1,56 @@
+import { getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import type { Icon } from '../../../../../base/common/icon.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { isRecord } from '../../../../../base/common/types.js';
 import { localize } from '../../../../../nls.js';
+import { ExtensionUiTarget } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginPackageView } from '../../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { AgentPluginEditorInput } from '../../common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
+
+export interface BuiltInPluginConnector {
+	readonly accountProvider: 'github';
+	readonly url: string;
+	readonly toolSet: string;
+}
+
+interface BuiltInAgentPlugin {
+	readonly icon: Icon;
+	readonly updatedAt?: string;
+	readonly overview?: string;
+	readonly connector?: BuiltInPluginConnector;
+}
+
+/** Built-in providers opt into Customize separately from window support. Enablement stays with the host. */
+export function getBuiltInAgentPlugin(manifest: unknown, document: Document): BuiltInAgentPlugin | undefined {
+	if (!isRecord(manifest) || !isRecord(manifest.ashAgentPlugin)
+		|| !Array.isArray(manifest.ashUiTargets) || !manifest.ashUiTargets.includes(ExtensionUiTarget.Agents)) {
+		return undefined;
+	}
+	const { icon, updatedAt, overview, connector } = manifest.ashAgentPlugin;
+	return {
+		icon: (typeof icon === 'string' ? getRegisteredIcon(icon, document) : undefined) ?? Lxicon.extensions,
+		updatedAt: pluginUpdateDate(updatedAt),
+		overview: typeof overview === 'string' && !overview.startsWith('%') ? overview.trim() || undefined : undefined,
+		connector: pluginConnector(connector),
+	};
+}
+
+// A connector describes the public service URL. Login destinations remain owned by the account service.
+function pluginConnector(value: unknown): BuiltInPluginConnector | undefined {
+	if (!isRecord(value) || value.accountProvider !== 'github' || typeof value.url !== 'string'
+		|| typeof value.toolSet !== 'string' || !/^core\.[a-z0-9.-]+$/u.test(value.toolSet)) { return undefined; }
+	const url = URL.parse(value.url);
+	if (url?.protocol !== 'https:' || !url.hostname || url.username || url.password || url.search || url.hash) { return undefined; }
+	return { accountProvider: value.accountProvider, url: value.url, toolSet: value.toolSet };
+}
+
+// A release date is a calendar day and must stay the same across time zones.
+function pluginUpdateDate(value: unknown): string | undefined {
+	if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return undefined;
+	const date = new Date(value);
+	return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined;
+}
 
 export function localAgentPluginItem(plugin: PluginPackageView) {
 	return {

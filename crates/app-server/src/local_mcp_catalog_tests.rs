@@ -430,6 +430,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
     .unwrap();
     let intents = Arc::clone(&server.mcp_runtime);
     let _watcher = ToolConfigWatcher::start(ToolConfigWatcherInputs {
+        built_in_tools: None,
         config: config.clone(),
         network,
         network_policy,

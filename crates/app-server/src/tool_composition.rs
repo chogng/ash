@@ -36,6 +36,7 @@ mod reloadable;
 mod router;
 pub(crate) mod search;
 
+use crate::github_extension::agent_tools as github_tools;
 use mcp_exposure::McpMetaToolService;
 use mcp_exposure::should_defer_mcp_catalog;
 use policy::ToolPolicyRouter;
@@ -258,7 +259,7 @@ impl ToolSource {
             )?);
         }
         for contribution in &mut source.contributions {
-            if contribution.tool_set == Some(mcp_exposure::GITHUB_ISSUE_TOOL_SET) {
+            if contribution.tool_set == Some(github_tools::ISSUE_TOOL_SET) {
                 contribution.tool_set = None;
             }
         }
@@ -274,7 +275,7 @@ impl ToolSource {
                     &composition.status,
                 )
             {
-                contribution.tool_set = Some(mcp_exposure::GITHUB_ISSUE_TOOL_SET);
+                contribution.tool_set = Some(github_tools::ISSUE_TOOL_SET);
             }
         }
         Ok(source)
@@ -558,13 +559,24 @@ pub(crate) fn compose_tool_generation(
         .collect::<Vec<_>>();
     let mut tool_sets = BTreeMap::<String, Vec<ToolName>>::new();
     for collected in &definitions {
-        if let Some(id) = collected.contribution.tool_set
-            && (id != mcp_exposure::GITHUB_ISSUE_TOOL_SET || collected.kind == ToolSourceKind::Mcp)
-        {
-            tool_sets
-                .entry(id.into())
-                .or_default()
-                .push(collected.contribution.definition.name().clone());
+        if let Some(id) = collected.contribution.tool_set {
+            // Only MCP membership verified in from_mcp can declare this reserved set.
+            if id == github_tools::ISSUE_TOOL_SET && collected.kind != ToolSourceKind::Mcp {
+                continue;
+            }
+            let name = collected.contribution.definition.name();
+            tool_sets.entry(id.into()).or_default().push(name.clone());
+            // Code keeps all native GitHub tools. The Issue role also sees this subset
+            // without admitting the optional MCP integration to the Code profile.
+            if id == github_tools::TOOL_SET
+                && collected.kind == ToolSourceKind::Extension
+                && github_tools::is_issue_tool(name)
+            {
+                tool_sets
+                    .entry(github_tools::ISSUE_TOOL_SET.into())
+                    .or_default()
+                    .push(name.clone());
+            }
         }
     }
     let tool_sets = tool_sets
@@ -793,7 +805,7 @@ pub(crate) fn product_tool_profiles() -> Vec<ash_protocol::ToolProductProfile> {
                 "core.execution",
                 "core.browser",
                 "core.web",
-                "core.github",
+                github_tools::TOOL_SET,
                 "core.memory",
                 "core.skills",
                 "core.images",

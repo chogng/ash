@@ -28,6 +28,7 @@ from build.app_server import parse_arguments as parse_build_arguments
 from build.lib.bubblewrap import load_vendored_source, resolve_bubblewrap
 from build.lib.package import (
     build_package_directory,
+    copy_builtin_skills,
     file_sha256,
     load_protocol_metadata,
     validate_product_services,
@@ -82,6 +83,21 @@ class PackageTests(unittest.TestCase):
         )
         boundary.start()
         self.addCleanup(boundary.stop)
+
+    def test_bundled_github_workflow_matches_extensions_release(self) -> None:
+        lock = json.loads(
+            (REPOSITORY_ROOT / "crates/skills/github-workflow.lock.json").read_bytes()
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            skills = Path(temporary) / "skills"
+            copy_builtin_skills(REPOSITORY_ROOT, skills)
+            workflow = skills / "github-workflow"
+            self.assertEqual(
+                {path.name: file_sha256(path) for path in workflow.iterdir()},
+                lock["sha256"],
+                f"Reimport {lock['package']}@{lock['version']} with "
+                "build/builtin/sync_github_workflow.py",
+            )
 
     def test_typescript_index_keeps_manifest_and_digest_without_resource_body(
         self,

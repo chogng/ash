@@ -251,6 +251,10 @@ suite('Customize page', () => {
 		await registryPlugin.press('Enter');
 		const details = root.locator('.ash-extension-editor');
 		await expect(details).toContainText('Plugin connections');
+		await expect(details.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(details.getByRole('tabpanel').getByRole('heading', { name: 'About' })).toHaveCount(0);
+		const info = details.getByRole('complementary');
+		await expect(info.locator('dt').filter({ hasText: /^(Source|Last updated)$/ })).toHaveCount(0);
 		await expect(details).toContainText('Team library');
 		await expect(details).toContainText('Disconnected');
 		await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();
@@ -444,6 +448,7 @@ suite('Customize page', () => {
 	for (const locale of ['en', 'zh-CN']) {
 		test(`renders page details with responsive layout and localized return navigation in ${locale}`, async () => {
 			const { page } = browser;
+			await page.setViewportSize({ width: 1618, height: 900 });
 			const chinese = locale === 'zh-CN';
 			if (chinese) {
 				await page.goto('/sessions.html?customize&locale=zh-CN');
@@ -477,6 +482,18 @@ suite('Customize page', () => {
 			);
 			const back = root.getByRole('button', { name: chinese ? '返回技能' : 'Back to Skills', exact: true });
 			await expect(back).toBeVisible();
+			const checkColumn = async () => {
+				const host = (await root.boundingBox())!;
+				const column = (await detail.boundingBox())!;
+				const header = (await detail.locator('.extension-detail-header').boundingBox())!;
+				expect(column.width).toBe(Math.min(host.width, 820));
+				expect(column.x).toBeCloseTo(host.x + (host.width - column.width) / 2);
+				expect(header.width).toBe(column.width - 32);
+				expect((await back.boundingBox())!.x).toBe(header.x);
+				expect((await detail.locator('.extension-detail-body').boundingBox())!.width).toBe(header.width);
+			};
+			await expect(detail).toHaveCSS('width', '820px');
+			await checkColumn();
 			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 				await expect(detail.locator('.extension-detail-info')).not.toHaveCSS(
@@ -494,6 +511,7 @@ suite('Customize page', () => {
 			await page.screenshot({ path: browser.info.outputPath(`customize-detail-${locale}.png`) });
 			await page.setViewportSize({ width: 760, height: 900 });
 			await expect(detail).toHaveClass(/compact/);
+			await checkColumn();
 			const content = (await detail.locator('.extension-detail-content').boundingBox())!;
 			const info = (await detail.locator('.extension-detail-info').boundingBox())!;
 			expect(info.y).toBeGreaterThanOrEqual(content.y + content.height);

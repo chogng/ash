@@ -2,6 +2,7 @@ import { h } from '../../../../../base/browser/dom.js';
 import type { ObjectTreeElement } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { ObjectTreeElementCollapseState } from '../../../../../base/browser/ui/tree/tree.js';
 import { Event } from '../../../../../base/common/event.js';
+import type { Icon } from '../../../../../base/common/icon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
@@ -25,6 +26,7 @@ type NavigationItem = {
 	readonly label: string;
 } | {
 	readonly kind: 'resource';
+	readonly icon?: Icon;
 	readonly id: string;
 	readonly category: ResourceGroup;
 	readonly resourceId: string;
@@ -59,11 +61,12 @@ export class CustomizeView extends ViewPane {
 			configurationService,
 			ariaLabel: title,
 			getId: item => item.id,
-			equalElements: (left, right) => left.label === right.label,
+			equalElements: (left, right) => left.label === right.label
+				&& (left.kind !== 'resource' || right.kind !== 'resource' || left.icon?.id === right.icon?.id),
 			getLabel: item => item.label,
 			getRowKind: item => item.kind === 'resource' ? 'child' : item.id === 'discover' ? undefined : 'group',
 			getIcon: item => item.kind === 'resource'
-				? item.category === 'skills' ? Lxicon.skill : Lxicon.extensions
+				? item.icon ?? (item.category === 'skills' ? Lxicon.skill : Lxicon.extensions)
 				: item.id === 'discover' ? Lxicon.telescope : undefined,
 			getAction: item => () => {
 				const editor = activePane();
@@ -104,7 +107,7 @@ export class CustomizeView extends ViewPane {
 				collapsed: storage.getBoolean(collapseKey(id), StorageScope.PROFILE, false)
 					? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded,
 				children: [...installed[id]].sort((left, right) => left.name.localeCompare(right.name)).map(item => ({
-					element: { kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name },
+					element: { kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name, icon: item.icon },
 				})),
 			}));
 			this.tree.updateRows([discover, ...branches, connections]);

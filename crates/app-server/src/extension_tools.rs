@@ -269,11 +269,13 @@ fn extension_capabilities(
                         .iter()
                         .map(|key| Capability::new(CapabilityKind::CredentialUse, key)),
                 )
-                .chain([
-                    Capability::new(CapabilityKind::ExternalMutation, service),
-                    Capability::new(CapabilityKind::FileWrite, artifact_root),
-                    Capability::new(CapabilityKind::FileRead, artifact_root),
-                ]),
+                .chain([Capability::new(CapabilityKind::ExternalMutation, service)])
+                .chain(artifact_root.iter().flat_map(|root| {
+                    [
+                        Capability::new(CapabilityKind::FileWrite, root),
+                        Capability::new(CapabilityKind::FileRead, root),
+                    ]
+                })),
         ),
         RegisteredExtensionAuthority::Capability(ExtensionToolAuthority::ExternalRead {
             network_scopes,

@@ -1,4 +1,12 @@
-# GitHub Rust 扩展
+# GitHub
+
+GitHub 随 Ash 桌面端提供，默认启用。打开 **自定义 → 插件 → GitHub**，可用右上角的开关停用或重新启用。Ash 会记住这项选择。
+
+连接 GitHub 账号后，可以在 Ash 中查看仓库、处理议题、创建拉取请求和检查 CI。Agent 使用同一账号，访问仓库时仍需授权。无需另外安装 GitHub CLI 或连接 MCP。
+
+停用插件后，GitHub 仍会留在插件列表中。账号保持连接，本地 Git 操作不受影响。
+
+## 扩展职责
 
 Git 与 GitHub 分别拥有独立能力。`ash-git` 负责本地仓库、提交、分支、差异及 fetch/pull/push，支持不同托管平台；本扩展拥有 Issue、PR 等 REST／GraphQL API 实现；账号／grant 与领域类型由共享 `ash-github` 契约提供，认证由独立的 `github-authentication` 扩展拥有。Git 的 SSH/HTTPS 凭据不等同于 GitHub API 授权，两者没有相互依赖。
 
@@ -10,7 +18,7 @@ REST／GraphQL 业务由 `ash-github-extension` 独立程序执行，App Server 
 - 保留 GitHub 参数与返回值校验，不拥有 Agent、Thread、工作目录或模型调用。
 - 仓库操作返回结构化 `Error`，区分输入、认证、权限、限流、资源缺失、冲突、不可用、超时、取消、响应格式、执行失败和提交结果不确定。分类依据 HTTP 状态、响应头与 GraphQL 机器可读类型；远端错误正文和凭据供应商诊断不进入公开错误。
 - 不维护 Issue Workflow、assignment、领取租约、执行阶段或交付状态机。
-- Issue 浏览缓存由 `ash-state` 维护；执行通过通用 Session/Agent API，Agent 使用获准的 Plugin 工具处理外部操作。
+- Issue 浏览缓存由 `ash-state` 维护；执行通过通用 Session/Agent API，Agent 通过获准的 GitHub 工具处理外部操作。
 
 共享消费者的 `GitHub::for_selected_account` 接收明确账号、选定的 API Provider 和请求取消令牌，捕获供应商验证过的主机、账号与授权身份。每次请求重新核对授权，并通过 Authorization 头发送对应主机的 token。登出、重新登录或 token 替换后，旧对象不能发起请求，读取结果也会被丢弃。已经确认的写入结果仍表示已完成的修改。GitHub.com 与 Enterprise Server 的同名账号分别保存，主机不匹配时不会发送凭据；登录由 `ash-login` 经认证能力代理调用独立 Rust Provider，密钥通过核心 `ash-secrets` 服务保存。浏览器登录使用配置的 GitHub App 或 OAuth App；个人访问令牌连接不要求浏览器授权服务配置，通过目标主机的 `/user` 验证账号后保存。
 
@@ -50,12 +58,18 @@ App Server 在 `issue/list` 与 `issue/read` 中用 Git origin 关联 GitHub 仓
 
 产品问题报告使用 `GitHubIssueReporter` 和共享 HTTP 客户端。报告仓库由产品配置的 `reportIssueUrl` 指定，只支持 GitHub.com；不会从当前工作区推断目标。`issueReporter/read` 提供目标与系统诊断，`issueReporter/search` 匿名搜索该仓库的相似问题，搜索取消使用连接内的 `operationId` 并等待原请求结束。`issueReporter/submit` 使用 Ash 当前授权直接创建 Issue，令牌不进入协议。创建只发送一次；响应丢失或服务端错误返回“提交结果不确定”，调用方保留草稿并提示先查看仓库。OAuth App 授权需要 `repo` scope，用户本身也必须有目标仓库的 Issue 写权限；使用 GitHub App 的发行配置另需 Issues 写权限。配置步骤见 [授权服务说明](../../services/github-auth/README.md)。
 
-## 运行与生命周期
+## Agent 工具
 
-配置 GitHub Provider 的产品通过 `tool_search` 提供三个延迟加载的只读 Agent 工具。
-`github_pr_read` 返回 PR 内容、账号 ID 和 head SHA，`github_pr_checks` 按提交列出 CI 检查，
-`github_pr_check_details` 返回指定检查的限长输出和分页注解。工具仅接受 github.com，外部读取沿用扩展工具审批。
-后续检查沿用 PR 读取返回的账号 ID。详情读取校验 PR 当前 head 和检查所属提交。
+GitHub 工作流在 Extensions 仓库的 `marketplace/github` 插件中维护，随 Ash 分发的副本按[同步步骤](../../docs/skills.md#2-当前仓库状态)更新。该插件还提供可选的 Connector 和 MCP 配置。原生 API、工具声明和默认启用状态由 Ash 维护。
+
+App 随产品提供 GitHub 扩展。选用 GitHub API 和认证扩展的宿主通过 `tool_search` 按需加载 [16 个工具](agent/tools.yaml)。它们复用 Ash 已连接的 GitHub.com 账号，无需安装 `gh` 或额外连接 GitHub MCP。扩展实现 API，App Server 负责模型参数与领域请求之间的转换、审批和工具目录。工具发现不启动扩展进程。
+
+- `core.github` 属于 Code。它包含仓库查询、Issue 列表与搜索、详情、讨论、标签、负责人、创建与更新，以及 PR 列表、详情、文件、评审记录、CI 检查与创建。创建 PR 前需推送源分支。合并和提交评审仍通过产品界面操作。
+- Issue 角色使用内置 [github-workflow](../../crates/skills/assets/github-workflow/SKILL.md) 和 `core.github.issues`。本扩展向该集合贡献七个工具，限于查询 Issue、读取讨论、列出标签和负责人、更新已有 Issue 和发表评论。用户另行授权的官方 GitHub MCP 可以独立向该集合提供工具。
+- 首次读取可用主账号。写入与 CI 请求必须明确提供读取返回的 `account_id`。CI 使用 PR 的 `head_sha`，检查详情会复核当前 head 和检查所属提交。外部读写按调用审批，工具无本地文件权限。写入结果不确定时先检查远端状态。
+- 停用 `ash.github` 会移除各目录中的原生工具。已经拿到工具的会话在执行时仍须通过可用性与账号检查。重新启用后，工具重新进入目录。内置工作流本身不授予访问权限。
+
+## 运行与生命周期
 
 公开 typed DataChannel 为 `github.api.v2`，消息由 `ash-github::{GitHubInvocation, GitHubRequest, GitHubResponse}` 定义。仓库、Issue、PR、分享、分支保护和问题报告使用同一独立程序。共享 `crates/github` 只保留领域类型、错误、授权契约与消费者代理；App Server 的生产依赖不链接本扩展实现。`vscode/extensions/github` 是扩展分工和可观察行为参照；仓库发布、搜索、分享和分支保护通过此 Provider 与现有 Git 扩展接入。
 

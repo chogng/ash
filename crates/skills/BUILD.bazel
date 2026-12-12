@@ -2,7 +2,10 @@ load("//:defs.bzl", "ash_rust_crate")
 
 filegroup(
     name = "built-in-skills",
-    srcs = glob(["assets/*/SKILL.md"]),
+    srcs = glob([
+        "assets/*/LICENSE",
+        "assets/*/SKILL.md",
+    ]),
     visibility = ["//visibility:public"],
 )
 

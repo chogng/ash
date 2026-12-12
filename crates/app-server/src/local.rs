@@ -2106,6 +2106,10 @@ pub fn open_app_server_with_codebase_providers(
     } else {
         None
     };
+    // Subscribe before the initial tool snapshot so a policy change while opening
+    // a directory cannot be lost. Each directory reuses its existing config watcher.
+    let built_in_tool_changes = (github_extension.is_some() && github_oauth.is_some())
+        .then(|| editor_extension_policy.subscribe());
     let github_api = github_extension.as_ref().map(|runtime| {
         runtime.provider(
             github_oauth
@@ -2626,7 +2630,12 @@ pub fn open_app_server_with_codebase_providers(
     let environment_runtime = server
         .environment_runtime_control()
         .ok_or_else(|| OpenAppServerError("local Directory runtime is unavailable".into()))?;
+    let built_in_tools = built_in_tool_changes.map(|changes| BuiltInToolUpdates {
+        changes,
+        registry: server.agent_extension_registry(),
+    });
     server = server.with_tool_config_watcher(ToolConfigWatcher::start(ToolConfigWatcherInputs {
+        built_in_tools,
         config,
         network_policy,
         network,
@@ -2679,7 +2688,13 @@ pub(crate) struct ToolConfigWatcher {
     thread: Option<JoinHandle<()>>,
 }
 
+struct BuiltInToolUpdates {
+    changes: std::sync::mpsc::Receiver<u64>,
+    registry: Arc<ash_extension_api::ExtensionRegistry>,
+}
+
 struct ToolConfigWatcherInputs {
+    built_in_tools: Option<BuiltInToolUpdates>,
     config: Arc<ConfigStore>,
     network: ash_http_client::OutboundNetworkSnapshot,
     network_policy: OutboundNetworkPolicy,
@@ -2697,6 +2712,7 @@ struct ToolConfigWatcherInputs {
 impl ToolConfigWatcher {
     fn start(inputs: ToolConfigWatcherInputs) -> Self {
         let ToolConfigWatcherInputs {
+            built_in_tools,
             config,
             network_policy,
             network,
@@ -2761,6 +2777,22 @@ impl ToolConfigWatcher {
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
                         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     };
+                    if let Some(updates) = &built_in_tools
+                        && updates.changes.try_recv().is_ok()
+                    {
+                        while updates.changes.try_recv().is_ok() {}
+                        let refreshed =
+                            crate::extension_tools::compose_extension_tools(&updates.registry)
+                                .map_err(|error| error.to_string())
+                                .and_then(|source| {
+                                    environment_tools
+                                        .replace_extension(source)
+                                        .map_err(|error| error.to_string())
+                                });
+                        if let Err(error) = refreshed {
+                            environment_tools.record_reconcile_failure(error);
+                        }
+                    }
                     config_dirty |= config_changed;
                     environment_config_dirty |= config_changed;
                     catalog_dirty |= config_changed;

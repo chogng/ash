@@ -1,0 +1,55 @@
+tools:
+  github_pr_read:
+    input_schema: github_pr_read
+    description: >-
+      Read a github.com pull request by repository and PR number. Returns its account_id and exact head_sha for
+      subsequent GitHub CI queries.
+  github_pr_checks:
+    input_schema: github_pr_checks
+    description: >-
+      List GitHub CI check runs and commit statuses for the head_sha and account_id returned by github_pr_read.
+      Start at page 1 and use checks.next_page if needed.
+  github_pr_check_details:
+    input_schema: github_pr_check_details
+    description: >-
+      Read a CI check failure summary, output text and paged annotations using the check_id from github_pr_checks.
+      Start at page 1. The check must belong to the current PR head.
+  github_repository_read:
+    input_schema: github_repository_read
+    description: Read a github.com repository's identity, default branch and merge settings. Returns the account_id for follow-up requests.
+  github_issue_list:
+    input_schema: github_issue_list
+    description: List github.com Issues by state, optionally filtered by a search query. Use null for no search. Start at page 1 and follow next_page.
+  github_issue_read:
+    input_schema: github_issue_read
+    description: Read one github.com Issue, including its body, state, labels and assignees. Use github_issue_comments for the discussion. Keep the returned account_id for edits.
+  github_issue_comments:
+    input_schema: github_issue_comments
+    description: Read a page of discussion comments on a github.com Issue or pull request. Start at page 1 and follow next_page.
+  github_issue_labels:
+    input_schema: github_issue_labels
+    description: List available label names in a github.com repository before changing Issue labels. Start at page 1 and follow next_page.
+  github_issue_assignees:
+    input_schema: github_issue_assignees
+    description: List assignable logins in a github.com repository before changing Issue assignees. Start at page 1 and follow next_page.
+  github_issue_create:
+    input_schema: github_issue_create
+    description: Create a new github.com Issue using the account_id from a repository read. Use empty lists for no labels or assignees. Check the remote result before retrying an uncertain write.
+  github_issue_update:
+    input_schema: github_issue_update
+    description: Update an existing github.com Issue after reading it. Null leaves a field unchanged. Labels and assignees replace the complete list, including clearing it with an empty list. Verify the result before retrying.
+  github_issue_comment:
+    input_schema: github_issue_comment
+    description: Post a discussion comment on a github.com Issue or pull request. Use the account_id from the read. Check existing comments before retrying an uncertain write.
+  github_pr_list:
+    input_schema: github_pr_list
+    description: List github.com pull requests by state. Use owner:branch for head or null for all branches. Start at page 1 and follow next_page.
+  github_pr_files:
+    input_schema: github_pr_files
+    description: List changed file paths and change counts for a github.com pull request. Start at page 1 and follow next_page. Limit reached indicates possible truncation.
+  github_pr_reviews:
+    input_schema: github_pr_reviews
+    description: Read submitted reviews on a github.com pull request, including commit IDs and review state. Start at page 1 and follow next_page.
+  github_pr_create:
+    input_schema: github_pr_create
+    description: Open a github.com pull request from an already pushed head branch to the named base branch. Use the account_id from a repository read. Check for an existing pull request before retrying.

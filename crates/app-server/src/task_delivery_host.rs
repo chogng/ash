@@ -142,7 +142,7 @@ impl CapabilityToolContributor for Contribution {
                             service: "ssh-task-delivery".into(),
                             network_scopes: vec!["ssh:saved-connections".into()],
                             credential_reference: None,
-                            artifact_root: "task-delivery-code-snapshot".into(),
+                            artifact_root: Some("task-delivery-code-snapshot".into()),
                         },
                     },
                 )

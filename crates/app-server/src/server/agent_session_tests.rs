@@ -912,9 +912,9 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     use ash_mcp_extension::McpToolComposition;
 
     let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir(root.path().join("github")).unwrap();
-    let skill_path = root.path().join("github/SKILL.md");
-    std::fs::write(&skill_path, "---\nname: github\ndescription: Read selected GitHub issues.\n---\nUse the connected GitHub tools.\n").unwrap();
+    std::fs::create_dir(root.path().join("github-workflow")).unwrap();
+    let skill_path = root.path().join("github-workflow/SKILL.md");
+    std::fs::write(&skill_path, "---\nname: github-workflow\ndescription: Read selected GitHub issues.\n---\nUse the connected GitHub tools.\n").unwrap();
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = Arc::new(ThreadController::with_store(store.clone()));
     let (tx, rx) = mpsc::channel();
@@ -1028,7 +1028,7 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     );
     assert_eq!(
         configuration.capability_scope.skills[0].id.name.as_str(),
-        "github"
+        "github-workflow"
     );
     let started = call(
         &server,

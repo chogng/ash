@@ -1,0 +1,191 @@
+import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import { RunOnceScheduler } from '../../../../../base/common/async.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { localize } from '../../../../../nls.js';
+import { IAccountService } from '../../../../../platform/accounts/common/accountService.js';
+import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IGitHubService, type GitHubAccount } from '../../../../../platform/github/common/githubService.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { IGitHubConnectionService } from '../../../../services/accounts/common/gitHubConnectionService.js';
+import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
+import type { BuiltInPluginConnector } from './agentPluginItems.js';
+
+/** The native GitHub tools share Ash's GitHub.com login, independently of plugin enablement. */
+export class GitHubPluginConnector extends Disposable {
+	private readonly button: Button;
+	private accountRequest = 0;
+	private readonly signIn: HTMLElement;
+	private readonly avatarListener = this._register(new MutableDisposable());
+	private action: 'connect' | 'cancel' | 'retry' | GitHubAccount = 'connect';
+
+	constructor(
+		parent: HTMLElement, connector: BuiltInPluginConnector, enabled: boolean,
+		@IAccountService private readonly accounts: IAccountService,
+		@IGitHubService private readonly github: IGitHubService,
+		@IGitHubConnectionService private readonly connection: IGitHubConnectionService,
+		@IDialogService private readonly dialogs: IDialogService,
+		@ILanguageModelToolsService private readonly tools: ILanguageModelToolsService,
+		@IClipboardService private readonly clipboard: IClipboardService,
+		@INotificationService private readonly notifications: INotificationService,
+	) {
+		super();
+		const doc = parent.ownerDocument;
+		const section = h(doc, 'section', { className: 'extension-plugin-connectors' });
+		const card = h(doc, 'div', { className: 'extension-connector' });
+		const row = h(doc, 'div', { className: 'extension-connector-row' });
+		const details = h(doc, 'dl');
+		section.append(h(doc, 'h2', localize({ bundle: 'ash.extensions', key: 'pluginConnectors' }, 'Connectors')), card);
+		card.append(row, details);
+		parent.append(section);
+		this._register(toDisposable(() => section.remove()));
+
+		appendIcon(Lxicon.github, row);
+		row.append(h(doc, 'span', { className: 'extension-connector-name' }, 'GitHub'));
+		this.button = this._register(new Button(row, {
+			...defaultButtonStyles, presentation: 'secondary', enabled: false,
+			label: localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect'),
+			onClick: () => void this.activate(),
+		}));
+		const toggleLabel = localize({ bundle: 'ash.extensions', key: 'pluginConnectorDetails' }, '{0} connector details', 'GitHub');
+		const toggle = this._register(new Button(row, {
+			...defaultButtonStyles, iconOnly: true, icon: Lxicon.chevronDown, label: toggleLabel, title: toggleLabel,
+		}));
+		toggle.element.setAttribute('aria-expanded', 'true');
+		this._register(toggle.onDidClick(() => {
+			details.hidden = !details.hidden;
+			toggle.element.setAttribute('aria-expanded', String(!details.hidden));
+			toggle.icon = details.hidden ? Lxicon.chevronRight : Lxicon.chevronDown;
+		}));
+
+		this._register(addDisposableListener(row, 'click', event => {
+			const path = event.composedPath();
+			if (!path.includes(this.button.element) && !path.includes(toggle.element)) {
+				toggle.element.click();
+			}
+		}));
+
+		this.signIn = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
+		const address = h(doc, 'dd', { className: 'extension-connector-address' }, h(doc, 'span', connector.url));
+		this.addCopyButton(address, connector.url);
+		const names = h(doc, 'dd', { className: 'extension-connector-tools' });
+		details.append(
+			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'pluginConnectorUrl' }, 'Connector URL')), address,
+			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools')), names,
+			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'pluginSignIn' }, 'Sign-in')),
+			this.signIn,
+		);
+		if (enabled) {
+			this.showTools(names, connector.toolSet);
+		} else {
+			names.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsDisabled' }, 'Enable the plugin to use its tools.');
+		}
+
+		this._register(accounts.onDidChangeAccounts(() => void this.refreshAccount()));
+		void this.refreshAccount();
+	}
+
+	private showTools(container: HTMLElement, toolSet: string): void {
+		const unavailable = localize({ bundle: 'ash.extensions', key: 'pluginToolsUnavailable' }, 'Tools unavailable');
+		const render = () => {
+			const set = [...this.tools.toolSets.get()].find(set => set.kind === 'capability' && set.id === toolSet);
+			const names = set ? [...set.getTools()].map(tool => tool.id) : [];
+			container.textContent = names.length ? names.join(', ') : unavailable;
+		};
+		this._register(this.tools.onDidChangeTools(render));
+		if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
+		container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
+		void this.tools.refresh().catch(() => { if (!this.isDisposed) { container.textContent = unavailable; } });
+	}
+
+	private addCopyButton(parent: HTMLElement, url: string): void {
+		const label = localize({ bundle: 'ash.extensions', key: 'pluginCopyUrl' }, 'Copy connector URL');
+		const copy = this._register(new Button(parent, {
+			...defaultButtonStyles, iconOnly: true, icon: Lxicon.copy, label, title: label,
+		}));
+		const reset = this._register(new RunOnceScheduler(() => {
+			copy.icon = Lxicon.copy;
+			copy.label = label;
+			copy.setTitle(label);
+		}, 1800));
+		this._register(copy.onDidClick(async () => {
+			try {
+				await this.clipboard.writeText(url);
+				if (this.isDisposed) { return; }
+				const copied = localize({ bundle: 'ash.extensions', key: 'pluginUrlCopied' }, 'Connector URL copied');
+				copy.icon = Lxicon.check;
+				copy.label = copied;
+				copy.setTitle(copied);
+				reset.schedule();
+			} catch {
+				this.notifications.error(localize({ bundle: 'ash.extensions', key: 'pluginCopyFailed' }, 'Could not copy the connector URL.'));
+			}
+		}));
+	}
+
+	private async refreshAccount(): Promise<void> {
+		const request = ++this.accountRequest;
+		if (this.connection.isConnecting) {
+			this.setAction('cancel', localize({ bundle: 'ash.extensions', key: 'pluginCancel' }, 'Cancel'));
+			return;
+		}
+		const accounts = await this.github.listAccounts().catch(() => undefined);
+		if (this.isDisposed || request !== this.accountRequest) { return; }
+		const account = accounts?.find(account => account.host === 'github.com');
+		if (!accounts || account?.status === 'unavailable') {
+			this.setAction('retry', localize({ bundle: 'ash.extensions', key: 'pluginRetry' }, 'Retry'));
+		} else if (account?.status === 'ready') {
+			this.setAction(account, localize({ bundle: 'ash.extensions', key: 'pluginDisconnect' }, 'Disconnect'));
+		} else if (account?.status === 'reauthenticationRequired') {
+			this.setAction('connect', localize({ bundle: 'ash.extensions', key: 'pluginReconnect' }, 'Reconnect'));
+		} else {
+			this.setAction('connect', localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect'));
+		}
+	}
+
+	private setAction(action: typeof this.action, label: string): void {
+		if (typeof action === 'string' || typeof this.action === 'string' || action.id !== this.action.id || action.login !== this.action.login) {
+			this.avatarListener.clear();
+			this.signIn.textContent = typeof action === 'string' ? localize({ bundle: 'ash.extensions', key: 'pluginSignInRequired' }, 'Required') : action.login;
+			if (typeof action !== 'string' && /^[1-9]\d*$/u.test(action.id)) {
+				const avatar = h(this.signIn.ownerDocument, 'img', { attributes: { alt: '', referrerpolicy: 'no-referrer', crossorigin: 'anonymous' } });
+				this.avatarListener.value = addDisposableListener(avatar, 'error', () => avatar.remove());
+				avatar.src = `https://avatars.githubusercontent.com/u/${action.id}?s=40&v=4`;
+				this.signIn.prepend(avatar);
+			}
+		}
+		this.action = action;
+		this.button.label = label;
+		this.button.enabled = true;
+	}
+
+	private async activate(): Promise<void> {
+		++this.accountRequest;
+		this.button.enabled = false;
+		try {
+			switch (this.action) {
+				case 'retry': break;
+				case 'cancel': await this.connection.cancel(); break;
+				case 'connect': await this.connection.connect(); break;
+				default: {
+					const account = this.action;
+					const review = await this.dialogs.confirm({
+						message: localize({ bundle: 'ash.extensions', key: 'pluginDisconnectAccount' }, 'Disconnect {0} from GitHub?', account.login),
+						detail: localize({ bundle: 'ash.extensions', key: 'pluginDisconnectScope' }, 'This signs this account out of GitHub across all Ash windows in this profile.'),
+						primaryButton: localize({ bundle: 'ash.extensions', key: 'pluginDisconnect' }, 'Disconnect'),
+					});
+					if (review.confirmed && !this.isDisposed && this.action === account) {
+						await this.accounts.logout('github', account.id);
+					}
+				}
+			}
+		} catch {
+			this.notifications.error(localize({ bundle: 'ash.extensions', key: 'pluginAccountFailed' }, 'Could not update the GitHub connection.'));
+		}
+		if (!this.isDisposed) { await this.refreshAccount(); }
+	}
+}

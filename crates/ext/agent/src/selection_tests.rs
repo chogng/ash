@@ -416,8 +416,8 @@ fn missing_required_tool_rejects_the_role_before_spawn() {
 fn built_in_issue_role_freezes_github_and_coordination_capabilities() {
     let github = FrozenSkillActivation {
         id: SkillId::new(
-            SkillSourceId::new("plugin:skill-source:github").unwrap(),
-            SkillName::new("github").unwrap(),
+            SkillSourceId::new("builtin:skill-source:ash-release").unwrap(),
+            SkillName::new("github-workflow").unwrap(),
         ),
         content_digest: ContentDigest::sha256(b"github skill"),
         catalog_generation: 1,
@@ -448,7 +448,7 @@ fn built_in_issue_role_freezes_github_and_coordination_capabilities() {
     let frozen = selected.role.as_ref().unwrap().definition.clone().unwrap();
     assert_eq!(frozen.name, "issue");
     assert_eq!(frozen.source, AgentRoleSource::BuiltIn);
-    assert_eq!(frozen.version, Some(5));
+    assert_eq!(frozen.version, Some(6));
     assert_eq!(
         selected
             .capability_scope
@@ -539,7 +539,7 @@ fn built_in_issue_role_requires_the_github_skill() {
     assert!(
         error
             .to_string()
-            .contains("requires inactive Skill 'github'")
+            .contains("requires inactive Skill 'builtin:skill-source:ash-release/github-workflow'")
     );
 }
 

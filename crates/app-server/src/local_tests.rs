@@ -4667,6 +4667,7 @@ fn directory_edit_before_watcher_start_is_applied_without_another_event() {
     let mcp_updates = McpCatalogUpdates::default();
     let intents = Arc::clone(&server.mcp_runtime);
     let _watcher = ToolConfigWatcher::start(ToolConfigWatcherInputs {
+        built_in_tools: None,
         config,
         network,
         network_policy,
@@ -6793,6 +6794,81 @@ fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
     let default_options = AppServerOptions::new(profile.path());
     assert!(default_options.github_extension.is_none());
     assert!(default_options.github_authentication_extension.is_none());
+}
+
+#[test]
+fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers() {
+    use ash_core_plugins::EditorExtensionPolicyAction;
+    use ash_external_ext::BuiltInExtensionRuntime;
+
+    let profile = tempfile::tempdir().unwrap();
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let executable = std::env::current_exe().unwrap();
+    let open = |dir: &Path| {
+        open_app_server(
+            AppServerOptions::new(profile.path())
+                .with_profile_runtime(runtime.clone())
+                .with_dir_root(dir)
+                .with_github_extension(&executable)
+                .with_github_authentication_extension(&executable)
+                .without_built_in_skills(),
+            ash_app_server_diff::compute,
+        )
+        .unwrap()
+    };
+    let policy = &runtime.editor_extension_policy;
+    let toggle = |action| {
+        policy
+            .set_built_in_enablement("ash.github", action, policy.generation())
+            .unwrap();
+    };
+    let has_issue_tools = |server: &AppServer| {
+        let (tools, sets, _) = server.local_tool_runtime().unwrap().capabilities_snapshot();
+        let has_read = tools.iter().any(|tool| tool.name == "github_issue_read");
+        assert_eq!(
+            has_read,
+            sets.iter().any(|set| set.id == "core.github.issues")
+        );
+        has_read
+    };
+    let first_dir = tempfile::tempdir().unwrap();
+    let second_dir = tempfile::tempdir().unwrap();
+    let first = open(first_dir.path());
+    assert!(has_issue_tools(&first));
+    toggle(EditorExtensionPolicyAction::Disable);
+    let second = open(second_dir.path());
+    assert!(!has_issue_tools(&second));
+    let wait_for_both = |enabled| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while has_issue_tools(&first) != enabled || has_issue_tools(&second) != enabled {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "catalog enablement did not converge"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait_for_both(false);
+    toggle(EditorExtensionPolicyAction::Enable);
+    wait_for_both(true);
+    assert!(
+        !runtime
+            .github_extension
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .is_running()
+    );
+    assert!(
+        !runtime
+            .github_authentication
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .is_running()
+    );
 }
 
 #[test]

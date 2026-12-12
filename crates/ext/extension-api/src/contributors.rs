@@ -170,12 +170,12 @@ pub trait ReadOnlyToolContributor: Send + Sync {
 /// Exact authority declared by a capability-bearing extension tool.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtensionToolAuthority {
-    /// A reviewed remote mutation with writes restricted to an extension artifact directory.
+    /// A reviewed remote mutation. Local artifact access requires an explicit directory.
     ExternalWrite {
         service: String,
         network_scopes: Vec<String>,
         credential_reference: Option<String>,
-        artifact_root: String,
+        artifact_root: Option<String>,
     },
     /// Reads extension-owned records through their domain owner. The host selects storage
     /// and owns its transport and credentials; the caller gains only scoped record access.

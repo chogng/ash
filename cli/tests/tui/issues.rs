@@ -1,4 +1,5 @@
 use crate::issue_server::IssueServer;
+use crate::scenario_http::HttpResponse;
 use crate::scenario_http::ScenarioServer;
 use crate::tui_process::Fixture;
 use std::fs;
@@ -107,9 +108,25 @@ fn actual_tui_issue_browser_searches_refreshes_and_restores_cached_results() {
 }
 
 #[test]
-fn actual_tui_issue_start_checks_role_dependencies_before_creating_a_session() {
+fn actual_tui_issue_start_uses_the_selected_github_provider_without_a_marketplace_plugin() {
     let fixture = Fixture::new();
-    let server = ScenarioServer::start([]);
+    let server = ScenarioServer::start([
+        HttpResponse::tool_call(
+            "find-issue",
+            "tool_search",
+            serde_json::json!({
+                "query": "^github_issue_read$", "strategy": "regex", "limit": 1,
+            }),
+        ),
+        HttpResponse::tool_call(
+            "read-issue",
+            "github_issue_read",
+            serde_json::json!({
+                "owner":"team", "repository":"repo", "number":3, "account_id":null,
+            }),
+        ),
+        HttpResponse::streaming(["Received both selected issues."], None),
+    ]);
     fixture.write_config(&server.base_url());
     prepare_repository(&fixture);
     fs::write(fixture.workspace().join("tracked.txt"), "keep my changes\n").unwrap();
@@ -124,13 +141,30 @@ fn actual_tui_issue_start_checks_role_dependencies_before_creating_a_session() {
     process.space();
     process.wait_for_screen("2 selected");
     process.type_text("d");
-    process.wait_for_screen("Agent requires unavailable Skill 'github'");
-    assert!(issue_server.sessions().is_empty());
+    process.wait_for_stable_screen("> Allow once");
+    process.enter();
+    process.wait_for_screen("Received both selected issues.");
+    assert_eq!(issue_server.sessions().len(), 1);
+    let requests = server.request_bodies();
+    assert_eq!(requests.len(), 3);
+    let rendered = &requests[0];
+    assert!(rendered.contains("Issue coordinator"));
+    assert!(rendered.contains(
+        r#"<skill-instructions source=\"builtin:skill-source:ash-release\" name=\"github-workflow\""#,
+    ));
+    assert!(rendered.contains("team/repo/issues/3"));
+    assert!(rendered.contains("team/repo/issues/5"));
+    assert!(requests[1].contains("github_issue_read"));
+    assert!(requests[2].contains("First requirement"));
+    assert!(
+        requests
+            .iter()
+            .all(|body| !body.contains("fixture-only-token"))
+    );
     assert_eq!(
         fs::read_to_string(fixture.workspace().join("tracked.txt")).unwrap(),
         "keep my changes\n"
     );
-    assert!(server.request_bodies().is_empty());
-    process.escape();
+
     process.quit();
 }

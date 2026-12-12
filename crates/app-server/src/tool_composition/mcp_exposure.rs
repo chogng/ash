@@ -37,7 +37,6 @@ use sha2::Sha256;
 
 pub(super) const MCP_SEARCH_TOOLS_NAME: &str = "search_tools";
 pub(super) const MCP_CALL_TOOL_NAME: &str = "call_mcp_tool";
-pub(super) const GITHUB_ISSUE_TOOL_SET: &str = "core.github.issues";
 const MCP_DIRECT_TOOL_LIMIT: usize = 15;
 const MCP_DIRECT_TOKEN_LIMIT: usize = 5_000;
 const MCP_SEARCH_RESULT_LIMIT: usize = 5;

@@ -13,7 +13,7 @@ fn built_in_roles_are_packaged_as_validated_definitions() {
         .unwrap();
     assert_eq!(role.name(), "issue");
     assert_eq!(role.source(), &AgentRoleSource::BuiltIn);
-    assert_eq!(role.version(), Some(5));
+    assert_eq!(role.version(), Some(6));
     assert_eq!(
         role.tools().unwrap(),
         ["spawn_agent", "send_agent_message", "wait_agent"]
@@ -28,7 +28,10 @@ fn built_in_roles_are_packaged_as_validated_definitions() {
     assert!(role.disallowed_delegation_tools().is_empty());
     assert!(role.required_delegation_tools().is_empty());
     assert_eq!(role.skills(), None);
-    assert_eq!(role.required_skills(), ["github"]);
+    assert_eq!(
+        role.required_skills(),
+        ["builtin:skill-source:ash-release/github-workflow"]
+    );
     assert!(role.role_instructions().contains("[issue #"));
     assert!(role.content_digest().starts_with("sha256:"));
     assert!(

@@ -2253,11 +2253,20 @@ impl AppServer {
     ) -> Result<Self, String> {
         request_dispatch::runtime().map_err(|error| error.to_string())?;
         let mut server = self.with_github_credentials(credentials.clone());
-        server.github_processor = Some(Arc::new(github_processor::GitHubRequestProcessor::new(
+        let processor = Arc::new(github_processor::GitHubRequestProcessor::new(
             credentials,
             provider,
-        )));
-        Ok(server)
+        ));
+        server.github_processor = Some(processor.clone());
+        // Product startup installs GitHub in with_agent_capabilities. Only a live
+        // directory needs a refresh here. Standalone hosts own their tool service.
+        if server.local_environment_host.is_none() {
+            return Ok(server);
+        }
+        let mut builder =
+            ash_extension_api::ExtensionRegistryBuilder::from_registry(&server.agent_extensions);
+        processor.install_agent_tools(&mut builder);
+        server.with_agent_extensions(builder)
     }
 
     fn bind_extension_credentials(&self, runtime: &extension_host_runtime::ExtensionHostRuntime) {
@@ -2687,6 +2696,17 @@ impl AppServer {
                 )),
             )?;
         }
+        self.notes = Some(notes);
+        self.message_board = Some(message_board);
+        self.with_agent_extensions(builder)
+    }
+
+    /// Publish the same extension snapshot to turns and tools, including providers
+    /// attached by an embedded host after the initial directory composition.
+    fn with_agent_extensions(
+        mut self,
+        builder: ash_extension_api::ExtensionRegistryBuilder,
+    ) -> Result<Self, String> {
         let registry = Arc::new(builder.build());
         let port = crate::extension_tools::compose_extension_tools(&registry)
             .map_err(|e| e.to_string())?;
@@ -2699,8 +2719,6 @@ impl AppServer {
         self.turn_backend.install_executor(executor.clone());
         self.environment_runtime_mut().turn_executor = executor;
         self.agent_extensions = registry;
-        self.notes = Some(notes);
-        self.message_board = Some(message_board);
         self.update_extension_config_watcher();
         self.with_extension_tool_source(port)
             .map_err(|e| e.to_string())
@@ -2733,26 +2751,9 @@ impl AppServer {
         if let Some(backend) = web_search_backend {
             ash_web_search_extension::install(&mut builder, backend);
         }
-        let agent_extensions = Arc::new(builder.build());
-        let extension_tool_source =
-            crate::extension_tools::compose_extension_tools(agent_extensions.as_ref())
-                .map_err(|error| error.to_string())?;
-        self.threads
-            .install_extensions(Arc::clone(&agent_extensions))
-            .map_err(|error| error.to_string())?;
         self._skill_watcher = Some(runtime.start_watching());
-        let executor = self
-            .turn_executor_snapshot()
-            .with_extensions(Arc::clone(&agent_extensions));
-        self.turn_backend.install_executor(executor.clone());
-        self.environment_runtime_mut().turn_executor = executor;
-        self.agent_extensions = agent_extensions;
-        self.update_extension_config_watcher();
-        self = self
-            .with_extension_tool_source(extension_tool_source)
-            .map_err(|error| error.to_string())?;
         self.skills = Some(runtime);
-        Ok(self)
+        self.with_agent_extensions(builder)
     }
 
     #[cfg(test)]

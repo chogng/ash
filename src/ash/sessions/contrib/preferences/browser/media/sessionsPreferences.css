@@ -120,7 +120,7 @@
 }
 
 .ash-sessions-settings-page-content {
-	max-width: 820px;
+	max-width: var(--ash-sessions-page-max-width);
 	margin-inline: auto;
 	padding-block: var(--ash-spacing-size120);
 	padding-inline: var(--ash-spacing-size160);

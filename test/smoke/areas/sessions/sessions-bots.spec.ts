@@ -79,7 +79,9 @@ const test = base.extend<{ reviewModelUrl: string; }>({
 						: followUp.includes('Explain the inline marker') ? 'The inline marker is local.' : followUp.includes('Explore a separate topic') ? 'A separate reply.' : undefined;
 			const applyPatch = !applied && hasPrompt('Source-only prompt');
 			const review = messages.some(message => message.role === 'system' && JSON.stringify(message.content).includes('You are an independent code reviewer.'));
-			const answer = followUpAnswer ?? (hasPrompt('Check concurrent edits') || review ? JSON.stringify({
+			const githubWorkflow = JSON.stringify('<skill-instructions source="builtin:skill-source:ash-release" name="github-workflow"').slice(1, -1);
+			const issueAnswer = hasPrompt('Prove issue routing') && body.includes('Issue coordinator') && body.includes(githubWorkflow) ? 'Issue coordinator received the GitHub workflow.' : undefined;
+			const answer = followUpAnswer ?? issueAnswer ?? (hasPrompt('Check concurrent edits') || review ? JSON.stringify({
 				findings: [], overall_correctness: 'patch is correct',
 				overall_explanation: 'Independent review completed.', overall_confidence_score: 1,
 			}) : hasPrompt('Use the personal role instructions') && body.includes('Revised helper fixture instructions')
@@ -887,8 +889,8 @@ test.describe('Localized Bots', () => {
 			await expect(bots).toBeHidden();
 			await expect(page.getByText('智能体：issue', { exact: true })).toBeVisible();
 			await submit('Prove issue routing');
-			// This profile has no GitHub connector or skill. The role must reach its launch gate.
-			await expect(page.locator('.ash-notification-host').getByText("CoreOperationFailed: Agent requires unavailable Skill 'github'", { exact: true })).toBeVisible();
+			// No Marketplace connector or GitHub account is configured. Launch is local and does not access a repository.
+			await expect(chat.getByRole('log')).toContainText('Issue coordinator received the GitHub workflow.');
 		} finally { await connection.close(); }
 	});
 });

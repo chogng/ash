@@ -157,12 +157,12 @@ fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
         .unwrap()
     };
     assert!(matches!(
-        tool.read(args("old-account"), &cancellation.token()),
+        tool.invoke(args("old-account"), &cancellation.token()),
         Err(github::Error::AuthenticationRequired)
     ));
     assert!(provider.0.lock().unwrap().is_empty());
     let output = tool
-        .read(args("active-account"), &cancellation.token())
+        .invoke(args("active-account"), &cancellation.token())
         .unwrap();
     assert_eq!(output["account_id"], "active-account");
     assert_eq!(output["head_sha"], HEAD_SHA);
@@ -174,4 +174,231 @@ fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
         [GitHubRequest::CheckDetails {repository, number: 12, commit, check_id: 34, page: 1}]
             if repository.host == HOST && commit == HEAD_SHA
     ));
+}
+
+#[test]
+fn github_issue_role_only_receives_its_own_operations_and_writes_need_no_local_access() {
+    use ash_protocol::Capability;
+    use ash_protocol::CapabilityKind;
+    use ash_protocol::CapabilitySet;
+
+    let mut builder = ExtensionRegistryBuilder::new();
+    let provider = Arc::new(Provider::default());
+    install(&mut builder, Arc::new(Credentials), provider.clone());
+    let port = crate::extension_tools::compose_extension_tools(&builder.build())
+        .unwrap()
+        .unwrap();
+    let combined = crate::tool_composition::compose_test_tools(vec![port])
+        .unwrap()
+        .unwrap();
+    let catalog = combined.tools.agent_tool_catalog();
+    let github = catalog.sets.iter().find(|set| set.id == TOOL_SET).unwrap();
+    assert_eq!(github.tools.len(), Operation::ALL.len());
+    let issues = catalog
+        .sets
+        .iter()
+        .find(|set| set.id == ISSUE_TOOL_SET)
+        .unwrap();
+    let mut actual: Vec<_> = issues.tools.iter().map(ToolName::as_str).collect();
+    actual.sort_unstable();
+    assert_eq!(
+        actual,
+        [
+            "github_issue_assignees",
+            "github_issue_comment",
+            "github_issue_comments",
+            "github_issue_labels",
+            "github_issue_list",
+            "github_issue_read",
+            "github_issue_update",
+        ]
+    );
+    let mut call = ToolCall {
+        id: ToolCallId::new("update-issue").unwrap(),
+        name: ToolName::new("github_issue_update").unwrap(),
+        arguments: json!({"owner":"ash","repository":"app","account_id":"active-account","number":12,"title":null,"body":null,"state":"closed","labels":null,"assignees":null}),
+    };
+    let review = combined.tools.prepare(&call).unwrap();
+    assert_eq!(
+        review.action().kind(),
+        &ash_protocol::ActionKind::ExternalServiceMutation
+    );
+    assert_eq!(
+        review.action().required_capabilities(),
+        &CapabilitySet::new([
+            Capability::new(CapabilityKind::Network, "https://api.github.com"),
+            Capability::new(CapabilityKind::CredentialUse, "github"),
+            Capability::new(CapabilityKind::ExternalMutation, "github.com"),
+        ])
+    );
+    let token = CancellationSource::new();
+    assert!(matches!(
+        combined.policy.decide(&review, &token.token()),
+        Ok(ExecutionDecision::AskUser(_))
+    ));
+    call.arguments["number"] = 13.into();
+    assert_ne!(
+        review.action().digest(),
+        combined.tools.prepare(&call).unwrap().action().digest()
+    );
+    assert!(provider.0.lock().unwrap().is_empty());
+}
+
+#[derive(Default)]
+struct IssueProvider {
+    calls: Mutex<Vec<GitHubRequest>>,
+    disabled: std::sync::atomic::AtomicBool,
+}
+
+impl GitHubProvider for IssueProvider {
+    fn check_available(&self) -> github::Result<()> {
+        if self.disabled.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(github::Error::Unavailable("disabled".into()));
+        }
+        Ok(())
+    }
+
+    fn call(
+        &self,
+        grant: Option<GitHubAuthorization>,
+        request: GitHubRequest,
+        _: &CancellationToken,
+    ) -> github::Result<GitHubResponse> {
+        assert_eq!(grant.unwrap().account_id, "active-account");
+        let response = match &request {
+            GitHubRequest::IssueMetadata { repository, number } => {
+                assert_eq!(repository.name, "app");
+                assert_eq!(*number, 12);
+                Ok(GitHubResponse::IssueMetadata(serde_json::from_value(json!({
+                    "number": 12, "title": "A task", "body": "details", "node_id":"node",
+                    "html_url":"https://github.com/ash/app/issues/12", "state":"open", "updated_at":"now",
+                    "assignees":[{"login":"contributor"}]
+                })).unwrap()))
+            }
+            GitHubRequest::UpdateIssue { update, .. } => {
+                assert_eq!(update.labels.as_deref(), Some([].as_slice()));
+                assert!(
+                    update.assignees.is_none() && update.state.is_none() && update.title.is_none()
+                );
+                Err(github::Error::SubmissionUncertain)
+            }
+            _ => panic!("unexpected request"),
+        };
+        self.calls.lock().unwrap().push(request);
+        response
+    }
+}
+
+#[test]
+fn github_issue_reads_bind_mutations_to_the_account_and_never_replay_uncertain_writes() {
+    let provider = Arc::new(IssueProvider::default());
+    let source = CancellationSource::new();
+    let invoke = |operation: Operation, input: &Value| {
+        let tool = GitHubTool {
+            operation,
+            definition: operation.definition(),
+            credentials: Arc::new(Credentials),
+            provider: provider.clone(),
+        };
+        tool.invoke(operation.parse(input)?, &source.token())
+    };
+    let read = json!({"owner":"ash","repository":"app","number":12,"account_id":null});
+    let result = invoke(Operation::Issue, &read).unwrap();
+    assert_eq!(result["account_id"], "active-account");
+    assert_eq!(result["assignees"], json!(["contributor"]));
+    assert!(!result.to_string().contains("current-grant"));
+    let mut update = read.clone();
+    update["labels"] = json!([]);
+    assert!(invoke(Operation::Issue, &update).is_err());
+    assert!(invoke(Operation::UpdateIssue, &update).is_err());
+    update["account_id"] = json!("other-account");
+    assert!(matches!(
+        invoke(Operation::UpdateIssue, &update),
+        Err(github::Error::AuthenticationRequired)
+    ));
+    assert_eq!(provider.calls.lock().unwrap().len(), 1);
+    update["account_id"] = result["account_id"].clone();
+    assert!(matches!(
+        invoke(Operation::UpdateIssue, &update),
+        Err(github::Error::SubmissionUncertain)
+    ));
+    provider
+        .disabled
+        .store(true, std::sync::atomic::Ordering::Release);
+    assert!(matches!(
+        invoke(Operation::Issue, &read),
+        Err(github::Error::Unavailable(_))
+    ));
+    assert!(matches!(
+        invoke(Operation::UpdateIssue, &update),
+        Err(github::Error::Unavailable(_))
+    ));
+    provider
+        .disabled
+        .store(false, std::sync::atomic::Ordering::Release);
+    source.cancel();
+    assert!(matches!(
+        invoke(Operation::UpdateIssue, &update),
+        Err(github::Error::Cancelled)
+    ));
+    assert_eq!(provider.calls.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn github_tool_signatures_dispatch_only_the_declared_provider_operations() {
+    let fields = json!({
+        "number": 12, "page": 1, "head_sha": HEAD_SHA, "check_id": 34,
+        "state": "open", "query": null, "title": "Title", "body": "Body",
+        "labels": ["bug"], "assignees": ["tester"], "head": "team:fix",
+        "base": "main", "draft": true,
+    });
+    for operation in Operation::ALL {
+        let (name, _, parameters) = operation.signature();
+        let mut input =
+            json!({"owner": "ash", "repository": "app", "account_id": "active-account"});
+        for &parameter in parameters {
+            input[parameter] = fields.get(parameter).unwrap().clone();
+        }
+        let dispatch = |input: &Value| {
+            let arguments = operation.parse(input).unwrap();
+            let request = operation.request(&arguments).unwrap();
+            assert_eq!(
+                request.is_write(),
+                matches!(
+                    operation.authority(),
+                    ExtensionToolAuthority::ExternalWrite { .. }
+                )
+            );
+            let value = serde_json::to_value(request).unwrap();
+            assert_eq!(
+                value["params"]["repository"],
+                json!({"host":"github.com","owner":"ash","name":"app"})
+            );
+            value["operation"].clone()
+        };
+        let expected = match name {
+            "github_repository_read" => "repository",
+            "github_issue_list" => "issues",
+            "github_issue_read" => "issueMetadata",
+            "github_issue_comments" => "comments",
+            "github_issue_labels" => "issueLabels",
+            "github_issue_assignees" => "issueAssignees",
+            "github_issue_create" => "createIssue",
+            "github_issue_update" => "updateIssue",
+            "github_issue_comment" => "createComment",
+            "github_pr_list" => "pullRequests",
+            "github_pr_read" => "pullRequest",
+            "github_pr_files" => "pullRequestFiles",
+            "github_pr_reviews" => "pullRequestReviews",
+            "github_pr_create" => "createPullRequest",
+            "github_pr_checks" => "checks",
+            "github_pr_check_details" => "checkDetails",
+            _ => panic!("unexpected GitHub tool {name}"),
+        };
+        assert_eq!(dispatch(&input), expected, "{name}");
+        if operation == Operation::Issues {
+            input["query"] = json!("login");
+            assert_eq!(dispatch(&input), "searchIssues");
+        }
+    }
 }

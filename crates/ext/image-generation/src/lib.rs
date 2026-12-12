@@ -61,7 +61,7 @@ impl CapabilityToolContributor for ImageExtension {
                 service: self.backend.service_name().into(),
                 network_scopes: scopes,
                 credential_reference: self.backend.credential_reference(),
-                artifact_root: self.artifacts.root().to_string_lossy().into_owned(),
+                artifact_root: Some(self.artifacts.root().to_string_lossy().into_owned()),
             },
         )])
     }

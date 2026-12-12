@@ -22,8 +22,16 @@
 	min-height: 0;
 }
 
+/* Keep the scrollable viewport full width and align its content with Back. */
+.ash-customize-detail-navigation,
+.ash-customize-detail-host .ash-extension-editor.page {
+	width: 100%;
+	max-width: var(--ash-sessions-page-max-width);
+	margin-inline: auto;
+}
+
 .ash-customize-detail-navigation {
-	padding: var(--ash-spacing-size320) var(--ash-spacing-size320)
+	padding: var(--ash-spacing-size320) var(--ash-spacing-size160)
 		var(--ash-spacing-size240);
 }
 
@@ -315,9 +323,12 @@
 	background: var(--ash-editor-background);
 }
 
-.ash-customize.narrow .ash-customize-catalog,
-.ash-customize.narrow .ash-customize-detail-navigation {
+.ash-customize.narrow .ash-customize-catalog {
 	padding: var(--ash-spacing-size200);
+}
+
+.ash-customize.narrow .ash-customize-detail-navigation {
+	padding-block: var(--ash-spacing-size200);
 }
 
 .ash-customize.narrow .ash-customize-grid {

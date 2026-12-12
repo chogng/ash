@@ -1,3 +1,4 @@
+import { getBuiltInAgentPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
@@ -13,6 +14,7 @@ import { raceCancellationError, RunOnceScheduler } from '../../../../base/common
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { derived, observableValue } from '../../../../base/common/observable.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -37,8 +39,9 @@ import {
 	type ICustomizationMarketplaceResource,
 } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
+import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IMcpServerManagementService } from '../../../../platform/mcp/common/mcpServerManagementService.js';
@@ -48,6 +51,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
@@ -68,6 +72,7 @@ import {
 import {
 	ExtensionsCapabilityInput,
 	ExtensionsInput,
+	ExtensionsInputSource,
 } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
@@ -84,6 +89,7 @@ type InstalledSelection = { readonly category: InstalledCategory; readonly id: s
 export const CUSTOMIZE_NAVIGATION_CONTAINER = 'sessions.customize.navigation';
 export const CUSTOMIZE_NAVIGATION_VIEW = CUSTOMIZE_NAVIGATION_CONTAINER + '.view';
 interface Card {
+	readonly icon?: Icon;
 	readonly id: string;
 	readonly name: string;
 	readonly description: string;
@@ -173,6 +179,7 @@ export class CustomizeEditorPane extends EditorPane {
 		@IPromptsService private readonly prompts: IPromptsService,
 		@ICustomizationMarketplaceService private readonly marketplace: ICustomizationMarketplaceService,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
+		@IExtensionApi private readonly extensionCatalog: IExtensionApi,
 		@IPluginManagementService private readonly plugins: IPluginManagementService,
 		@IConnectorService private readonly connectors: IConnectorService,
 		@IMcpServerManagementService private readonly mcp: IMcpServerManagementService,
@@ -834,7 +841,14 @@ export class CustomizeEditorPane extends EditorPane {
 				note: snapshot.diagnostics.map(diagnostic => diagnostic.message).join('\n'),
 			};
 		}
-		const [installed, local] = await Promise.all([this.extensions.listInstalled(), this.plugins.list()]);
+		// Built-in providers, registry installations and local packages have independent owners.
+		const [builtIn, registry, local] = await Promise.allSettled([
+			this.readBuiltInPlugins(),
+			this.extensions.listInstalled(),
+			this.plugins.list(),
+		]);
+		const installed = registry.status === 'fulfilled' ? registry.value : [];
+		const localPlugins = local.status === 'fulfilled' ? local.value.packages : [];
 		const registryPlugins = await Promise.all(installed.map(async installation => {
 			if (isAcademyExtension(installation.package.id)) return installation;
 			if (!installation.capabilities.some(capability => capability.kind === 'editorExtension')) return installation;
@@ -843,7 +857,11 @@ export class CustomizeEditorPane extends EditorPane {
 			return details?.packageType === 'plugin' ? installation : undefined;
 		}));
 		return {
+			note: [builtIn, registry, local]
+				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
+				.join('\n'),
 			cards: [
+				...(builtIn.status === 'fulfilled' ? builtIn.value : []),
 				...registryPlugins.filter(installation => installation !== undefined).map(installation => ({
 					id: installation.installationId,
 					name: installation.package.id,
@@ -866,7 +884,7 @@ export class CustomizeEditorPane extends EditorPane {
 							),
 						),
 				})),
-				...local.packages.map(plugin => ({
+				...localPlugins.map(plugin => ({
 					id: `local/${plugin.id}/${plugin.digest}`,
 					name: plugin.displayName,
 					description: localize('customize.localPlugin', 'Local plugin'),
@@ -886,6 +904,39 @@ export class CustomizeEditorPane extends EditorPane {
 				})),
 			],
 		};
+	}
+
+	private async readBuiltInPlugins(): Promise<Card[]> {
+		const catalog = await this.extensionCatalog.list('cached', { includeDisabled: true });
+		const candidates = catalog.extensions.flatMap(extension => {
+			if (extension.sourceKind !== 'builtIn') return [];
+			const icon = getBuiltInAgentPlugin(JSON.parse(extension.manifestJson), this.root.ownerDocument)?.icon;
+			return icon ? [{ extension, icon }] : [];
+		});
+		if (!candidates.length) return [];
+		const { providers } = await this.extensions.listBuiltInProviders();
+		const localization = this.instantiationService.createInstance(MainThreadLocalization);
+		const cards: Card[] = [];
+		for (const { extension, icon } of candidates) {
+			if (!providers.some(item => item.id === extension.id)) continue;
+			const manifest = JSON.parse(await localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
+			const summary: ExtensionsPackageSummary = {
+				id: extension.id,
+				version: extension.version,
+				packageType: 'editorExtension',
+				displayName: typeof manifest.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : extension.name,
+				description: typeof manifest.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : '',
+				uiTargets: manifest.ashUiTargets,
+			};
+			cards.push({
+				id: `builtIn/${extension.id}`,
+				icon,
+				name: summary.displayName,
+				description: summary.description,
+				open: () => this.openInput(new ExtensionsInput(summary, undefined, ExtensionsInputSource.BuiltIn)),
+			});
+		}
+		return cards;
 	}
 
 	private async readConnections(): Promise<Catalog> {
@@ -1008,7 +1059,7 @@ export class CustomizeEditorPane extends EditorPane {
 					? Lxicon.skill
 					: this.category === 'connectors'
 						? Lxicon.connectors
-						: Lxicon.extensions,
+						: card.icon ?? Lxicon.extensions,
 				icon,
 			);
 			const content = h(this.grid.ownerDocument, 'div', { className: 'ash-customize-card-content' });
@@ -1110,7 +1161,7 @@ export class CustomizeEditorPane extends EditorPane {
 			onClick: () => this.openCard(plugin),
 		})).element;
 		row.classList.add('ash-customize-plugin-row');
-		appendIcon(Lxicon.extensions, row).classList.add('ash-customize-plugin-icon');
+		appendIcon(plugin.icon ?? Lxicon.extensions, row).classList.add('ash-customize-plugin-icon');
 
 		const descriptions = [plugin.description, plugin.metadata].filter((value): value is string => !!value);
 		row.append(h(document, 'span', { className: 'ash-customize-plugin-text' },

@@ -128,6 +128,104 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	expect(failures).toEqual([]);
 });
 
+test.describe('Built-in Agent plugins', () => {
+	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	test('GitHub starts enabled in Customize and retains explicit disablement after restart', { tag: ['@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }) => {
+		const openPlugins = async (page: Page) => {
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const navigation = page.getByRole('navigation', { name: '自定义', exact: true });
+			const group = navigation.getByRole('treeitem', { name: '插件', exact: true });
+			await group.click();
+			await group.press('ArrowRight');
+			const item = navigation.getByRole('treeitem', { name: 'GitHub', exact: true });
+			await expect(item.locator('[data-ash-icon-id="github"]')).toBeVisible();
+			const plugins = page.getByRole('region', { name: '你的插件', exact: true });
+			const row = plugins.getByRole('button', { name: 'GitHub', exact: true });
+			await expect(row).toHaveAccessibleDescription(/拉取请求/);
+			await expect(row).toHaveCSS('padding', '12px');
+			await expect(row).toHaveCSS('gap', '12px');
+			await expect(page.locator('.ash-customize-count')).toHaveText(String(await plugins.locator('.ash-customize-plugin-row').count()));
+			const icon = row.locator('[data-ash-icon-id="github"]');
+			await expect(icon).toHaveCSS('width', '32px');
+			await expect(icon).toHaveCSS('height', '32px');
+			await expect(row).not.toContainText(/已启用|已禁用/);
+			await expect(plugins.locator('[data-resource-id="builtIn/ash.github-authentication"]')).toHaveCount(0);
+			return row;
+		};
+		let page = await workbench.openAgentsWindow(target.kind);
+		const row = await openPlugins(page);
+		await row.click();
+		let toggle = page.getByRole('switch', { name: '启用扩展' });
+		await expect(toggle).toBeChecked();
+		await expect(page.locator('.extension-detail-icon [data-ash-icon-id="github"]')).toBeVisible();
+		const detail = page.locator('.ash-extension-editor');
+		await expect(detail.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(1);
+		await expect(detail.locator('.extension-metadata')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
+		const info = detail.getByRole('complementary');
+		await expect(info).toContainText('ash.github');
+		await expect(info.locator('dt')).toHaveText(['标识符', '版本', '更新日期']);
+		await expect(info.locator('dd').last()).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+		await expect(info).not.toContainText('内置');
+		await expect(info.getByRole('link', { name: 'README.md' })).toHaveCount(0);
+		await expect(info.getByRole('heading', { name: '资源' })).toHaveCount(0);
+		await expect(detail.getByRole('tab')).toHaveText(['概览', '功能']);
+		const overview = detail.getByRole('tabpanel', { name: '概览' });
+		await expect(overview).toContainText('在对话中粘贴拉取请求链接');
+		await expect(overview).not.toContainText('处理议题和拉取请求，查看 CI 状态。');
+		const connector = overview.locator('.extension-connector');
+		await expect(connector.locator('.extension-connector-row')).not.toContainText('未连接');
+		await expect(connector.getByRole('button', { name: '连接', exact: true })).toBeEnabled();
+		await expect(connector.locator('dt')).toHaveText(['连接器 URL', '工具', '登录']);
+		await expect(connector.locator('.extension-connector-address')).toContainText('https://api.github.com');
+		const copy = connector.getByRole('button', { name: '复制连接器 URL' });
+		await expect(copy).toBeEnabled();
+		await copy.hover();
+		await expect(copy).toHaveCSS('width', '28px');
+		await expect(copy).toHaveCSS('height', '28px');
+		await expect(copy).toHaveCSS('background-clip', 'content-box');
+		const hoverSize = await copy.evaluate(button => {
+			const style = getComputedStyle(button);
+			return {
+				width: button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+				height: button.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+			};
+		});
+		expect(hoverSize).toEqual({ width: 24, height: 24 });
+		await expect(copy.locator('[data-ash-icon-id="copy"]')).toHaveCSS('font-size', '16px');
+		await expect(connector.locator('.extension-connector-tools')).toContainText('github_pr_checks');
+		await expect(connector.locator('.extension-connector-tools')).toContainText('github_issue_create');
+		await expect(connector).toContainText('需要登录');
+		const disclosure = connector.getByRole('button', { name: 'GitHub 连接器详情' });
+		await connector.getByText('GitHub', { exact: true }).click();
+		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+		await expect(connector.locator('dl')).toBeHidden();
+		await disclosure.press('Space');
+		await expect(connector.locator('dl')).toBeVisible();
+		await detail.getByRole('tab', { name: '功能' }).press('Enter');
+		await expect(detail.getByRole('tabpanel')).toContainText('github.api.v2');
+		await detail.getByRole('tab', { name: '概览' }).click();
+		await expect(overview).toBeVisible();
+		await toggle.press('Space');
+		await expect(toggle).not.toBeChecked();
+		await expect(connector.locator('.extension-connector-tools')).toHaveText('启用插件后即可使用工具。');
+		await page.getByRole('button', { name: '返回插件' }).click();
+		await expect(row).toBeFocused();
+		await expect(row).not.toContainText('已禁用');
+
+		const restarted = await reloadWorkbench('quit');
+		page = await restarted.workbench.openAgentsWindow(target.kind);
+		const restartedRow = await openPlugins(page);
+		await page.getByRole('treeitem', { name: 'GitHub', exact: true }).click();
+		toggle = page.getByRole('switch', { name: '启用扩展' });
+		await expect(toggle).not.toBeChecked();
+		await toggle.press('Space');
+		await expect(toggle).toBeChecked();
+		await page.getByRole('button', { name: '返回插件' }).click();
+		await expect(restartedRow).toBeVisible();
+	});
+});
+
 test('Sessions Settings uses Chinese labels and localized Hooks controls', async ({ target, workbench, restartWorkbench }) => {
 	if (target.kind === 'electron' && process.platform === 'darwin') await useCustomMenus(workbench.page);
 	let originalPage = workbench.page;

@@ -1,5 +1,6 @@
 import { getAgentPluginEditorDetails } from './agentPluginEditor/agentPluginEditor.js';
-import { findInstalledPlugin } from './agentPluginEditor/agentPluginItems.js';
+import { GitHubPluginConnector } from './agentPluginEditor/gitHubPluginConnector.js';
+import { findInstalledPlugin, getBuiltInAgentPlugin } from './agentPluginEditor/agentPluginItems.js';
 import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
 import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
 import { extensionUiTargetsLabel } from '../../../../platform/extensionManagement/common/extensionNls.js';
@@ -57,7 +58,7 @@ enum DetailTab { Details = 'details', Features = 'features', Instructions = 'ins
 
 interface DetailInfoSection {
 	readonly label: string;
-	readonly rows: readonly { readonly label: string; readonly value: string; }[];
+	readonly rows: readonly { readonly label: string; readonly value: string; readonly editorOnly?: boolean; }[];
 }
 
 interface ExtensionEditorOptions {
@@ -161,7 +162,6 @@ export class ExtensionEditor extends EditorPane {
 	private readonly tabPrefix = generateUuid();
 	private selectedTab = DetailTab.Details;
 	private featuresLabel = '';
-	private hasInstructions = false;
 	private readonly panels = new Map<DetailTab, HTMLElement>();
 	private overviewHeading!: HTMLElement;
 	private overview!: HTMLElement;
@@ -197,7 +197,7 @@ export class ExtensionEditor extends EditorPane {
 		@IMarkdownRendererService private readonly markdownRenderer: IMarkdownRendererService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
-		@IInstantiationService instantiation: IInstantiationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IThemeService theme: IThemeService, @IStorageService storage: IStorageService) {
 		super('ash.extensions.editor', theme, storage);
 		this.localization = instantiation.createInstance(MainThreadLocalization);
@@ -259,7 +259,7 @@ export class ExtensionEditor extends EditorPane {
 				getProvider: () => {
 					const focused = mainWindow.document.activeElement;
 					if (!this.currentInput || !(focused instanceof HTMLElement) || !this.domNode.contains(focused)) { return undefined; }
-					return new AccessibleContentProvider(AccessibleViewProviderId.Extensions, { type }, () => type === AccessibleViewType.View ? this.domNode.innerText : localize({ bundle: 'ash.extensions', key: 'detailsHelp' }, 'These are the selected plugin, skill, service account or MCP server details. The header contains identity, publisher and actions. Use Tab to reach the tabs, then Left and Right to move and Enter to select. Details shows the description or README; other tabs show features, permissions, tools or skill instructions and diagnostics. Additional information moves below the content in a narrow editor. Open package opens the owning package for installation and permissions. The switch at the right of the header identity enables or disables the selected resource. Press Space to toggle it. For a service account, the switch connects or disconnects while preserving authorization and credentials. Service account details offer sign-in, API token connection, disconnect or sign-out according to the service. Associated MCP status appears in the account details; Open MCP server details shows its tools and diagnostics. Disconnect keeps the package installed. MCP server details show runtime status and diagnostics, with Edit, Connect, Disconnect and Remove for independent servers; the header switch controls saved enablement. Enablement is saved; connection actions control the running instance. Operations refresh the owning service state. Escape cancels a dialog.') + (this.options.accessibilityHelp ? `\n\n${this.options.accessibilityHelp}` : ''), () => focused.focus(), AccessibilityVerbositySettingId.Extensions);
+					return new AccessibleContentProvider(AccessibleViewProviderId.Extensions, { type }, () => type === AccessibleViewType.View ? this.domNode.innerText : localize({ bundle: 'ash.extensions', key: 'detailsHelp' }, 'These are the selected plugin, skill, service account or MCP server details. The header contains identity, publisher and actions. Use Tab to reach the tabs, then Left and Right to move and Enter to select. The first tab shows a summary or README. Other tabs show features, permissions, tools or skill instructions and diagnostics. Additional information moves below the content in a narrow editor. Open package opens the owning package for installation and permissions. The switch at the right of the header identity enables or disables the selected resource. Press Space to toggle it. For a service account, the switch connects or disconnects while preserving authorization and credentials. Service account details offer sign-in, API token connection, disconnect or sign-out according to the service. Associated MCP status appears in the account details; Open MCP server details shows its tools and diagnostics. Disconnect keeps the package installed. MCP server details show runtime status and diagnostics, with Edit, Connect, Disconnect and Remove for independent servers; the header switch controls saved enablement. Enablement is saved; connection actions control the running instance. Operations refresh the owning service state. Escape cancels a dialog.') + (this.options.accessibilityHelp ? `\n\n${this.options.accessibilityHelp}` : ''), () => focused.focus(), AccessibilityVerbositySettingId.Extensions);
 				},
 			}));
 		}
@@ -282,17 +282,18 @@ export class ExtensionEditor extends EditorPane {
 			if (icon instanceof URI) { this.header.iconImage.src = icon.toString(); }
 		} else { this.header.iconText.textContent = [...input.getName()].slice(0, 2).join('').toUpperCase(); }
 		this.header.attribution.textContent = ''; this.header.attribution.hidden = true;
+		this.header.metadata.classList.remove('extension-summary');
 		this.header.metadata.textContent = input instanceof ExtensionsInput ? `${input.summary.id} · ${input.summary.version}` : '';
 		this.header.description.textContent = input instanceof ExtensionsInput ? input.summary.description : '';
 		this.renderOverview();
 		this.featuresLabel = input instanceof ExtensionsCapabilityInput ? input.target.kind === 'connector' ? localize({ bundle: 'ash.extensions', key: 'connectionAccount' }, 'Service account') : input.target.kind === 'skill' ? localize({ bundle: 'ash.extensions', key: 'detailDiagnostics' }, 'Diagnostics') : localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools') : input.source === ExtensionsInputSource.Local ? localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions') : localize({ bundle: 'ash.extensions', key: 'detailFeatures' }, 'Features');
-		this.hasInstructions = input instanceof ExtensionsCapabilityInput && input.target.kind === 'skill'; this.renderTabs();
+		this.renderTabs();
 		this.renderInfo([{
 			label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'), rows: input instanceof ExtensionsInput ? [
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), value: input.summary.id },
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailVersion' }, 'Version'), value: input.summary.version },
-				{ label: localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), value: extensionUiTargetsLabel(input.summary.uiTargets) },
-				{ label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: input.source === ExtensionsInputSource.BuiltIn ? localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') : input.source === ExtensionsInputSource.Local ? localize({ bundle: 'ash.extensions', key: 'localPlugin' }, 'Local plugin') : localize({ bundle: 'ash.extensions', key: 'detailRegistry' }, 'Extensions registry') },
+				{ editorOnly: true, label: localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), value: extensionUiTargetsLabel(input.summary.uiTargets) },
+				{ editorOnly: true, label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: input.source === ExtensionsInputSource.BuiltIn ? localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') : input.source === ExtensionsInputSource.Local ? localize({ bundle: 'ash.extensions', key: 'localPlugin' }, 'Local plugin') : localize({ bundle: 'ash.extensions', key: 'detailRegistry' }, 'Extensions registry') },
 			] : [{ label: localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), value: input.getName() }]
 		}]);
 		this.capabilities.textContent = '';
@@ -423,14 +424,7 @@ export class ExtensionEditor extends EditorPane {
 				this.header.description.textContent = skill.description;
 				this.renderOverview();
 				this.header.description.textContent = getSkillSummary(skill);
-				const author = skill.metadata?.author;
-				const skillVersion = skill.metadata?.version;
-				const updated = skill.metadata?.['updated-at'];
-				this.header.metadata.textContent = [
-					author ? localize({ bundle: 'ash.extensions', key: 'detailDeveloper' }, 'Developer: {0}', author) : '',
-					skillVersion ? localize({ bundle: 'ash.extensions', key: 'detailVersionValue' }, 'Version: {0}', skillVersion) : '',
-					updated ? localize({ bundle: 'ash.extensions', key: 'detailUpdated' }, 'Updated: {0}', updated) : '',
-				].filter(Boolean).join(' · ');
+				this.renderMetadata(skill.metadata?.author, skill.metadata?.version, skill.metadata?.['updated-at']);
 				this.renderInfo([{
 					label: localize({ bundle: 'ash.extensions', key: 'skillDetails' }, 'Skill details'), rows: [
 						{ label: localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), value: skill.id.name },
@@ -607,12 +601,21 @@ export class ExtensionEditor extends EditorPane {
 			const extension = catalog.extensions.find(value => value.sourceKind === 'builtIn' && value.id === input.summary.id);
 			if (!extension) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
 			const manifest = JSON.parse(extension.manifestJson);
+			const plugin = this.isPackagePage ? getBuiltInAgentPlugin(manifest, this.header.icon.ownerDocument) : undefined;
+			if (plugin) {
+				this.header.iconImage.removeAttribute('src');
+				this.header.iconImage.hidden = true;
+				this.header.iconText.hidden = false;
+				this.header.iconText.replaceChildren();
+				appendLabelIcon(this.header.iconText, plugin.icon);
+			}
 			this.renderInfo([{
 				label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'), rows: [
 					{ label: localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), value: extension.id },
 					{ label: localize({ bundle: 'ash.extensions', key: 'detailVersion' }, 'Version'), value: extension.version },
-					{ label: localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), value: extensionUiTargetsLabel(manifest.ashUiTargets) },
-					{ label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') },
+					{ editorOnly: true, label: localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), value: extensionUiTargetsLabel(manifest.ashUiTargets) },
+					{ label: localize({ bundle: 'ash.extensions', key: 'detailUpdateDate' }, 'Last updated'), value: plugin?.updatedAt ?? '' },
+					{ editorOnly: true, label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') },
 				]
 			}]);
 			this.header.status.textContent = '';
@@ -622,6 +625,9 @@ export class ExtensionEditor extends EditorPane {
 				if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
 				const provider = catalog.providers.find(value => value.id === extension.id);
 				if (!provider) { this.header.status.textContent = localize({ bundle: 'ash.extensions', key: 'backendUnavailable' }, 'This provider is unavailable on the connected backend.'); return; }
+				if (plugin?.connector?.accountProvider === 'github') {
+					this.documentResources.add(this.instantiation.createInstance(GitHubPluginConnector, this.panels.get(DetailTab.Details)!, plugin.connector, provider.enabled));
+				}
 				this.capabilities.textContent = (manifest.ashRuntime?.capabilities ?? manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id) ?? []).join('\n');
 				if (!catalog.canChangeEnablement) {
 					this.header.status.textContent = localize({ bundle: 'ash.extensions', key: 'providerEnablementReadOnly' }, 'This connection cannot enable or disable backend providers. Use an authorized desktop or remote host to manage this provider.');
@@ -682,9 +688,9 @@ export class ExtensionEditor extends EditorPane {
 			label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'), rows: [
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), value: input.summary.id },
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailVersion' }, 'Version'), value: input.summary.version },
-				{ label: localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), value: extensionUiTargetsLabel(details ? details.uiTargets : input.summary.uiTargets) },
+				{ editorOnly: true, label: localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), value: extensionUiTargetsLabel(details ? details.uiTargets : input.summary.uiTargets) },
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailLicense' }, 'License'), value: details?.license ?? '' },
-				{ label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: details ? details.source === 'official' ? localize({ bundle: 'ash.extensions', key: 'official' }, 'Official package') : localize({ bundle: 'ash.extensions', key: 'thirdParty' }, 'Third-party package') : '' },
+				{ editorOnly: true, label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: details ? details.source === 'official' ? localize({ bundle: 'ash.extensions', key: 'official' }, 'Official package') : localize({ bundle: 'ash.extensions', key: 'thirdParty' }, 'Third-party package') : '' },
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: installation?.package.digest ?? '' },
 			]
 		}];
@@ -832,15 +838,34 @@ export class ExtensionEditor extends EditorPane {
 		}
 	}
 
-	private renderOverview(): void {
-		this.overviewHeading.hidden = false; this.overview.hidden = false;
+	private renderMetadata(author: string | undefined, version: string | undefined, updated?: string): void {
+		this.header.metadata.textContent = [
+			author ? localize({ bundle: 'ash.extensions', key: 'detailDeveloper' }, 'Developer: {0}', author) : '',
+			version ? localize({ bundle: 'ash.extensions', key: 'detailVersionValue' }, 'Version: {0}', version) : '',
+			updated ? localize({ bundle: 'ash.extensions', key: 'detailUpdated' }, 'Updated: {0}', updated) : '',
+		].filter(Boolean).join(' · ');
+	}
+
+	private get isPackagePage(): boolean {
+		return this.options.presentation === 'page' && this.currentInput instanceof ExtensionsInput;
+	}
+
+	private renderOverview(overview?: string): void {
+		this.overviewHeading.hidden = this.isPackagePage;
+		this.overview.hidden = false;
 		this.overviewHeading.textContent = localize({ bundle: 'ash.extensions', key: 'detailAbout' }, 'About');
-		this.overview.textContent = this.header.description.textContent;
+		this.overview.textContent = overview ?? this.header.description.textContent;
 	}
 
 	private renderTabs(): void {
-		const tabs = [{ id: DetailTab.Details, label: localize({ bundle: 'ash.extensions', key: 'detailDetails' }, 'Details') }, { id: DetailTab.Features, label: this.featuresLabel }];
-		if (this.hasInstructions) { tabs.splice(1, 0, { id: DetailTab.Instructions, label: localize({ bundle: 'ash.extensions', key: 'detailInstructions' }, 'Instructions') }); }
+		const label = this.isPackagePage
+			? localize({ bundle: 'ash.extensions', key: 'detailOverview' }, 'Overview')
+			: localize({ bundle: 'ash.extensions', key: 'detailDetails' }, 'Details');
+		const tabs = [{ id: DetailTab.Details, label }];
+		if (this.currentInput instanceof ExtensionsCapabilityInput && this.currentInput.target.kind === 'skill') {
+			tabs.push({ id: DetailTab.Instructions, label: localize({ bundle: 'ash.extensions', key: 'detailInstructions' }, 'Instructions') });
+		}
+		tabs.push({ id: DetailTab.Features, label: this.featuresLabel });
 		if (!tabs.some(tab => tab.id === this.selectedTab)) { this.selectedTab = DetailTab.Details; }
 		this.tabs.setTabs(tabs.map(tab => ({ ...tab, value: tab.id, tabId: `${this.tabPrefix}-${tab.id}-tab`, panelId: `${this.tabPrefix}-${tab.id}-panel`, ariaDescription: this.configuration.getValue<boolean>(AccessibilityVerbositySettingId.Extensions) ? localize({ bundle: 'ash.extensions', key: 'focusHint' }, 'Extensions. Use Tab to navigate and Alt+F1 for help.') : undefined })), this.selectedTab);
 		for (const [tab, panel] of this.panels) { panel.hidden = tab !== this.selectedTab; }
@@ -860,7 +885,8 @@ export class ExtensionEditor extends EditorPane {
 			const container = h(mainWindow.document, 'section'); container.className = 'extension-info-section';
 			const heading = h(mainWindow.document, 'h2'); heading.textContent = section.label;
 			const list = h(mainWindow.document, 'dl');
-			for (const row of section.rows.filter(row => row.value)) {
+			for (const row of section.rows) {
+				if (!row.value || (row.editorOnly && this.isPackagePage)) continue;
 				const term = h(mainWindow.document, 'dt'); term.textContent = row.label;
 				const value = h(mainWindow.document, 'dd'); value.textContent = row.value;
 				list.append(term, value);
@@ -871,10 +897,10 @@ export class ExtensionEditor extends EditorPane {
 	}
 
 	private addResourceLink(label: string, action: () => Promise<void>): void {
-		if (this.links.hidden) {
-			this.links.hidden = false;
+		if (this.links.hidden && !this.isPackagePage) {
 			const heading = h(mainWindow.document, 'h2'); heading.textContent = localize({ bundle: 'ash.extensions', key: 'detailResources' }, 'Resources'); this.links.append(heading);
 		}
+		this.links.hidden = false;
 		const link = h(mainWindow.document, 'a'); link.href = '#'; link.textContent = label; this.links.append(link);
 		this.documentResources.add(addDisposableListener(link, 'click', event => {
 			event.preventDefault();
@@ -913,10 +939,22 @@ export class ExtensionEditor extends EditorPane {
 			if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) { return; }
 		} catch { return; }
 		if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
-		const attribution = getExtensionAttribution(manifest);
-		this.header.attribution.textContent = attribution; this.header.attribution.hidden = !attribution;
 		if (typeof manifest.displayName === 'string' && !manifest.displayName.startsWith('%')) { this.header.title.textContent = manifest.displayName; }
-		if (typeof manifest.description === 'string' && !manifest.description.startsWith('%')) { this.header.description.textContent = manifest.description; }
+		if (typeof manifest.description === 'string' && !manifest.description.startsWith('%')) {
+			this.header.description.textContent = manifest.description;
+		}
+		const plugin = this.isPackagePage && descriptor.sourceKind === 'builtIn' ? getBuiltInAgentPlugin(manifest, this.header.icon.ownerDocument) : undefined;
+		if (plugin?.overview) {
+			this.header.metadata.classList.add('extension-summary');
+			this.header.metadata.textContent = this.header.description.textContent;
+		} else if (this.isPackagePage) {
+			this.renderMetadata(getExtensionAttribution(manifest), input.summary.version);
+		} else {
+			const attribution = getExtensionAttribution(manifest);
+			this.header.attribution.textContent = attribution;
+			this.header.attribution.hidden = !attribution;
+		}
+		this.renderOverview(plugin?.overview);
 		if (Array.isArray(manifest.categories) && manifest.categories.length && manifest.categories.every(category => typeof category === 'string')) {
 			const section = h(mainWindow.document, 'section'); section.className = 'extension-info-section';
 			const heading = h(mainWindow.document, 'h2'); heading.textContent = localize({ bundle: 'ash.extensions', key: 'detailCategories' }, 'Categories');
@@ -929,13 +967,16 @@ export class ExtensionEditor extends EditorPane {
 			this.addResourceLink(localize({ bundle: 'ash.extensions', key: 'detailHomepage' }, 'Homepage'), async () => { await this.opener.open(homepage, { openExternal: true, allowCommands: false, fromUserGesture: true }); });
 		}
 		const readme = async (): Promise<void> => {
+			if (this.isPackagePage) { return; }
 			for (const path of ['README.md', 'readme.md']) {
 				try {
 					const resource = await resourceFor(path);
 					if (!resource || signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
 					const markdown = await api.resources.readExtensionResource(resource);
 					if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
-					this.renderDocument(this.readme, markdown, { resource, api }); this.overviewHeading.hidden = true; this.overview.hidden = true;
+					this.renderDocument(this.readme, markdown, { resource, api });
+					this.overviewHeading.hidden = true;
+					this.overview.hidden = true;
 					this.addResourceLink('README.md', () => this.editors.openEditor({ resource, initialText: markdown, languageId: 'markdown', label: `${input.summary.displayName}/README.md`, readOnly: true, showBreadcrumbs: false }, { pinned: true }));
 					return;
 				} catch { /* A package without a README uses its catalog description. */ }

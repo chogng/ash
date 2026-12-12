@@ -602,6 +602,7 @@
 		"--ash-sessions-files-icon-gap",
 		"--ash-sessions-inverse-zoom-factor",
 		"--ash-sessions-leading-region-width",
+		"--ash-sessions-page-max-width",
 		"--ash-sessions-sidebar-hover-background",
 		"--ash-sessions-sidebar-item-inset",
 		"--ash-sessions-sidebar-row-height",
