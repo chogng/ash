@@ -10,7 +10,7 @@ import { githubRepository, issueColumn, projectIssues, pullSources, SymphonyServ
 
 const workflow = (id: string, directory: string, builtin = false): SymphonyWorkflow => ({
 	id, directory, planFirst: false, path: builtin ? directory : `${directory}/${id}.md`, builtin, tracker: 'local',
-	enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
+	customAutomation: false, enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
 });
 const conversation = (id: string, workflowId = 'workflow'): SymphonyConversation => ({
 	id, workflowId, identifier: id, title: id, status: 'running', stage: 'inProgress',
@@ -21,7 +21,7 @@ const projectRecord = (id: string, name: string, ...directories: string[]): Symp
 	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: directories.map(URI.file),
 });
 function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBackend['messages'], projects?: Partial<ISymphonyProjectCatalog>, onDidChange = Event.None): ISymphonyBackend {
-	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, configure: async () => { }, submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, pull: async () => { } };
+	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, configure: async () => { }, submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, updateIssueSetting: async () => { }, pull: async () => { } };
 }
 
 suite('Built-in Symphony presentation', () => {

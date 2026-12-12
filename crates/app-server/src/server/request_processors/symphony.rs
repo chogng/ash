@@ -5,6 +5,7 @@ use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::symphony::SymphonyConfigureParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyControlParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyEnableParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyIssueSettingsUpdateParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyMessagesParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyPullParams;
 use ash_app_server_protocol::protocol::symphony::SymphonySubmitParams;
@@ -53,7 +54,11 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
 impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor<'ctx, C> {
     pub(super) fn symphony_read(&self) -> Result<Value, RpcError> {
         let store = self.symphony_store()?;
-        let ash_symphony::BoardSnapshot { jobs, workflows } = store.board().map_err(error)?;
+        let ash_symphony::BoardSnapshot {
+            jobs,
+            workflows,
+            issue_settings,
+        } = store.board().map_err(error)?;
         let mut ids: Vec<_> = jobs
             .iter()
             .filter_map(|(job, _)| job.session_id.clone())
@@ -81,6 +86,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             })
             .collect();
         result(&SymphonySnapshot {
+            issue_settings,
             workflows,
             conversations,
         })
@@ -165,6 +171,21 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         Ok(Value::Null)
     }
 
+    pub(super) fn symphony_update_issue_settings(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyIssueSettingsUpdateParams = decode(params)?;
+        self.projects
+            .validate_settings_change(connection, &params.change)?;
+        self.symphony_store()?
+            .update_issue_settings(&params.command_id, params.change)
+            .map_err(error)?;
+        self.updates.publish_symphony_changed();
+        Ok(Value::Null)
+    }
+
     pub(super) fn symphony_enable(
         &self,
         connection: &super::ConnectionState,
@@ -173,7 +194,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         let params: SymphonyEnableParams = decode(params)?;
         let store = self.symphony_store()?;
         match (&params.project_id, &params.automation) {
-            (Some(project), Some(options)) => {
+            (Some(project), options) => {
                 self.projects
                     .validate_dispatch_owner(connection, Some(project))?;
                 store.configure_automation(
@@ -181,7 +202,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                     project,
                     &params.workflow_id,
                     params.enabled,
-                    options,
+                    options.as_ref(),
                 )
             }
             (None, None) => {

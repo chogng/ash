@@ -363,6 +363,13 @@
 	display: none;
 }
 
+@container sessions-settings-page (width > 420px) {
+	.ash-sessions-settings-page
+		[data-settings-item-id="sessions.symphony.teamId"] {
+		grid-template-columns: minmax(0, 1fr) minmax(0, min(45%, 18em));
+	}
+}
+
 @container sessions-settings-page (max-width: 420px) {
 	.ash-sessions-settings-page
 		.ash-configuration-setting:not(.ash-configuration-toggle-setting) {

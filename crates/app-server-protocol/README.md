@@ -328,28 +328,31 @@ Ash JS 扩展在等待时以 `dormant` 返回，无 incarnation、输出或 prov
 
 ## 内置 Symphony
 
-初始化契约 `symphony.version = 1` 表示当前 profile 提供内置调度域。
+初始化契约 `symphony.version = 2` 表示当前 profile 提供内置调度域。
 所有窗口复用既有连接；不创建 Elixir 服务或第二个 Agent App Server。
 
-| 方法                 | 行为                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `symphony/read`      | 工作流与对话监控快照；累计用量和时长直接读取 Core                                                                               |
-| `symphony/configure` | 按绝对路径导入 Markdown 工作流，重新导入保留暂停状态                                                                            |
-| `symphony/pull`      | 按 `workflowId` 刷新已有来源，或按 `directory` 和 `repository`（`owner/repo`）拉取 GitHub Issue。内置来源按需创建，默认手动派发 |
-| `symphony/submit`    | 创建手动任务；返回对话身份                                                                                                      |
-| `symphony/control`   | 保存运行、暂停或完成意图；控制执行使用 Core 的持久命令身份                                                                      |
-| `symphony/enable`    | 启停工作流后续派发；不停止当前对话                                                                                              |
-| `symphony/messages`  | 当前对话最近的用户与助手消息                                                                                                    |
-| `symphony/changed`   | 无载荷的失效通知；客户端先订阅，再重新读取快照                                                                                  |
+| 方法                 | 行为                                                                                                                                            |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `symphony/read`      | 返回 `issueSettings`、工作流和对话快照。累计用量和时长直接读取 Core                                                                             |
+| `symphony/configure` | 按绝对路径导入 Markdown 工作流，重新导入保留暂停状态                                                                                            |
+| `symphony/pull`      | 按 `workflowId` 刷新已有来源，或按 `directory` 和 `repository`（`owner/repo`）拉取 GitHub Issue。项目关联的内置来源首次拉取即应用同步和派发设置 |
+| `symphony/submit`    | 创建手动任务；返回对话身份                                                                                                                      |
+| `symphony/control`   | 保存运行、暂停或完成意图；控制执行使用 Core 的持久命令身份                                                                                      |
+| `symphony/enable`    | 启停工作流后续派发；不停止当前对话                                                                                                              |
+| `symphony/messages`  | 当前对话最近的用户与助手消息                                                                                                                    |
+| `symphony/changed`   | 无载荷的失效通知；客户端先订阅，再重新读取快照                                                                                                  |
 
 `symphonyProjects.version = 5` 支持在创建和编辑项目时指定 `issueTeamId`。
-编辑时省略该字段会恢复项目的默认 Bot 团队，未设置 Bot 时使用默认智能体。
+编辑时省略该字段会恢复项目的默认 Bot 团队。没有指定团队或 Bot 时，内置工作流使用 `issueSettings.teamId`，未选团队时使用默认智能体。
 `symphony/submit`、`symphony/configure` 和 `symphony/pull` 接受可选的 `projectId`。
 对话快照返回已记录的项目 ID。首次派发时创建的团队任务与 Issue 共用会话，重试沿用原成员快照。
 
+产品宿主可在创建项目前调用 `symphony/issueSettings/update`，传入 `commandId` 和单项变更 `change`（`type` 和 `value`）。
+同一 profile 的窗口和内置工作流共享设置，保存后通过 `symphony/changed` 通知其他窗口。文件工作流沿用文件内的配置。
+
 `symphony/submit` 使用 `directory` 和可选的 `template`（`maintenance` 或 `development`），或单独使用已导入的 `workflowId`。
-`symphony/read` 中的工作流携带 `projectId`、`planFirst`，内置 GitHub 来源还返回 `automation`。
-`symphony/enable` 可同时传入所属 `projectId` 和完整的 `automation`，原子保存启停、同步间隔、自动派发、标签及并发数。省略 `intervalMinutes` 关闭定时同步。
+`symphony/read` 中的工作流携带 `projectId`、`planFirst`，内置 GitHub 来源还返回当前生效的 `automation`，`customAutomation` 标识是否单独配置。
+`symphony/enable` 可同时传入所属 `projectId` 和完整的 `automation`，原子保存启停、同步间隔、自动派发、标签及并发数。在自定义配置中省略 `intervalMinutes` 关闭定时同步。只传所属 `projectId` 而省略 `automation` 可恢复使用共享设置。两者都省略时只更改启停状态。
 计划待批准时，对话返回 `pendingPlanTurnId`。`symphony/control` 发送 `run` 和对应的 `planTurnId` 后才能开始实施。省略轮次会重新规划。旧轮次或已变化的任务范围返回 `SymphonyConflict`。
 
 携带 `commandId` 的变更方法在重复请求时核对完整输入指纹。

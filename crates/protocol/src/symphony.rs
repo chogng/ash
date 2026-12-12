@@ -66,6 +66,57 @@ pub struct SymphonyAutomation {
     pub max_concurrent_agents: u32,
 }
 
+/// Shared defaults for the built-in issue workflows, independent of the tracker.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyIssueSettings {
+    pub auto_sync: bool,
+    pub interval_minutes: u32,
+    pub required_labels: Vec<String>,
+    pub auto_dispatch: bool,
+    pub team_id: Option<crate::TeamId>,
+    pub max_concurrent_agents: u32,
+    pub independent_review: bool,
+    pub merge_after_tests: bool,
+    pub confirm_before_merge: bool,
+}
+
+impl Default for SymphonyIssueSettings {
+    fn default() -> Self {
+        Self {
+            auto_sync: true,
+            interval_minutes: 5,
+            required_labels: vec!["ready".into(), "bug".into()],
+            auto_dispatch: true,
+            team_id: Some(crate::TeamId::new("team:builtin:software-development").unwrap()),
+            max_concurrent_agents: 3,
+            independent_review: true,
+            merge_after_tests: true,
+            confirm_before_merge: true,
+        }
+    }
+}
+
+/// An edit changes one field so concurrent windows cannot overwrite unrelated preferences.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    content = "value",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum SymphonyIssueSettingChange {
+    AutoSync(bool),
+    IntervalMinutes(u32),
+    RequiredLabels(Vec<String>),
+    AutoDispatch(bool),
+    TeamId(Option<crate::TeamId>),
+    MaxConcurrentAgents(u32),
+    IndependentReview(bool),
+    MergeAfterTests(bool),
+    ConfirmBeforeMerge(bool),
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SymphonyWorkflow {
@@ -76,6 +127,7 @@ pub struct SymphonyWorkflow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub automation: Option<SymphonyAutomation>,
+    pub custom_automation: bool,
     pub id: String,
     pub path: String,
     pub directory: String,
@@ -128,6 +180,7 @@ pub struct SymphonyConversation {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SymphonySnapshot {
+    pub issue_settings: SymphonyIssueSettings,
     pub workflows: Vec<SymphonyWorkflow>,
     pub conversations: Vec<SymphonyConversation>,
 }

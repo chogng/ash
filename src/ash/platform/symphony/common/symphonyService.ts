@@ -38,6 +38,22 @@ export type SymphonyBoardStage = 'todo' | 'inProgress' | 'attention' | 'inReview
 export type SymphonySubmitMode = 'queue' | 'backlog';
 export type SymphonyPullTarget = { readonly workflowId: string; } | { readonly repository: string; readonly directory: string; };
 export type SymphonyTaskTarget = { readonly directory: string; readonly template: 'maintenance' | 'development'; } | { readonly workflowId: string; };
+export interface SymphonyIssueSettings {
+	readonly autoSync: boolean;
+	readonly intervalMinutes: number;
+	readonly requiredLabels: readonly string[];
+	readonly autoDispatch: boolean;
+	readonly teamId: string | null;
+	readonly maxConcurrentAgents: number;
+	readonly independentReview: boolean;
+	readonly mergeAfterTests: boolean;
+	readonly confirmBeforeMerge: boolean;
+}
+
+export type SymphonyIssueSettingChange = {
+	[K in keyof SymphonyIssueSettings]: { readonly type: K; readonly value: SymphonyIssueSettings[K]; }
+}[keyof SymphonyIssueSettings];
+
 export interface SymphonyAutomation {
 	readonly intervalMinutes?: number;
 	readonly autoDispatch: boolean;
@@ -48,6 +64,7 @@ export interface SymphonyWorkflow {
 	readonly projectId?: string;
 	readonly planFirst: boolean;
 	readonly automation?: SymphonyAutomation;
+	readonly customAutomation: boolean;
 	readonly id: string;
 	readonly path: string;
 	readonly directory: string;
@@ -80,7 +97,7 @@ export interface SymphonyConversation {
 	readonly error: string | undefined;
 }
 export interface SymphonyMessage { readonly id: string; readonly role: 'user' | 'assistant'; readonly text: string; }
-export interface SymphonySnapshot { readonly workflows: readonly SymphonyWorkflow[]; readonly conversations: readonly SymphonyConversation[]; }
+export interface SymphonySnapshot { readonly issueSettings?: SymphonyIssueSettings; readonly workflows: readonly SymphonyWorkflow[]; readonly conversations: readonly SymphonyConversation[]; }
 
 /** Profile-owned scheduling exposed through the window's existing App Server connection. */
 export interface ISymphonyBackend {
@@ -90,7 +107,8 @@ export interface ISymphonyBackend {
 	configure(projectId: string, path: string): Promise<void>;
 	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation>;
 	control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void>;
-	enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation: SymphonyAutomation; }): Promise<void>;
+	updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void>;
+	enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation?: SymphonyAutomation; }): Promise<void>;
 	pull(target: SymphonyPullTarget, projectId?: string): Promise<void>;
 	messages(id: string): Promise<{ readonly conversation: SymphonyConversation; readonly description: string; readonly messages: readonly SymphonyMessage[]; }>;
 }

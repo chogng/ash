@@ -8,13 +8,154 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IPathService } from '../../../../platform/path/common/pathService.js';
 import { createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
-import type { SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyIssueSettingChange, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import type { SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { IAppServerRemoteAgentService } from '../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
+import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { SymphonyDialogs } from './symphonyDialogs.js';
-import { configurableWorkflows, ISymphonyService, sourceName, type SymphonyProject, type SymphonyViewState } from './symphonyService.js';
+import { configurableWorkflows, ISymphonyService, sourceName, type SymphonyProject } from './symphonyService.js';
+
+const issueGroups = {
+	sync: localize('symphony.issueSync', 'Issue sync'),
+	dispatch: localize('symphony.taskDispatch', 'Task dispatch'),
+	review: localize('symphony.reviewAndMerge', 'Review and merge'),
+};
+
+class IssueSettingsModel extends Disposable implements ManagementFormModel {
+	readonly categoryId = 'symphony';
+	readonly groupId = null;
+	readonly description = '';
+	readonly keywords = ['Symphony', 'Issue', localize('symphony.title', 'Symphony')];
+	readonly help = localize('symphony.issueSettingsHelp', 'Use Tab to move between settings and Space to change a switch. Press Enter to save labels or the task limit. Sync applies to connected sources. Project assignments and custom workflows take precedence.');
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private readonly watching = this._register(new MutableDisposable<DisposableStore>());
+	private validation: { value: string; message: string; } | undefined;
+
+	constructor(
+		private readonly group: keyof typeof issueGroups,
+		@ISymphonyService private readonly symphony: ISymphonyService,
+		@ITeamsManagementService private readonly teams: ITeamsManagementService,
+		@INotificationService private readonly notifications: INotificationService,
+	) { super(); }
+
+	get itemId(): string { return 'sessions.symphony.' + this.group; }
+	get title(): string { return issueGroups[this.group]; }
+
+	setVisible(visible: boolean): void {
+		if (!visible) { this.watching.clear(); return; }
+		if (this.watching.value || !this.symphony.available) return;
+		const store = this.watching.value = new DisposableStore();
+		let previous = this.symphony.state.get();
+		store.add(this.symphony.state.onDidChange(state => {
+			const changed = previous.loaded !== state.loaded || previous.error !== state.error || previous.canCreateProject !== state.canCreateProject
+				|| !structuralEquals(previous.issueSettings, state.issueSettings);
+			previous = state;
+			if (changed) this.changed.fire();
+		}));
+		if (this.group === 'dispatch') {
+			store.add(this.teams.teams.onDidChange(() => this.changed.fire()));
+			void this.teams.refresh().catch(() => {
+				if (!store.isDisposed && this.symphony.state.get().canCreateProject) this.notifications.error(localize('symphony.teamsUnavailable', 'Could not refresh teams.'));
+			});
+		}
+		store.add(this.symphony.watch());
+	}
+
+	private save(change: SymphonyIssueSettingChange): void {
+		if (change.type === 'requiredLabels' || change.type === 'maxConcurrentAgents') this.validation = undefined;
+		void this.symphony.updateIssueSetting(change).catch(error => {
+			if (!isCancellationError(error)) this.notifications.error(error);
+		}).finally(() => { if (!this.isDisposed) this.changed.fire(); });
+	}
+
+	get fields(): readonly ManagementFormField[] {
+		const state = this.symphony.state.get();
+		const settings = state.issueSettings;
+		const enabled = !!settings && state.canCreateProject;
+		const toggle = (type: 'autoSync' | 'autoDispatch' | 'independentReview' | 'mergeAfterTests' | 'confirmBeforeMerge', label: string, description?: string): ManagementFormField => ({
+			id: type, nodeId: 'sessions.symphony.' + type, kind: 'boolean', label, description,
+			enabled: enabled && (type !== 'confirmBeforeMerge' || !!settings?.mergeAfterTests),
+			value: settings?.[type] ?? false, setValue: value => this.save({ type, value }),
+		});
+
+		switch (this.group) {
+			case 'sync': {
+				const interval = settings?.intervalMinutes;
+				const status = !this.symphony.available ? localize('symphony.backendUnavailable', 'This host does not support the built-in Symphony scheduler.')
+					: state.error ?? (!state.loaded ? localize('symphony.loadingSettings', 'Loading issue settings…')
+						: !state.canCreateProject ? localize('symphony.projectsUnavailable', 'Symphony projects are unavailable on this connection.') : '');
+				return [
+					toggle('autoSync', localize('symphony.autoSync', 'Automatic sync'), localize('symphony.syncHint', 'Sync issues from connected sources.')),
+					{
+						id: 'intervalMinutes', nodeId: 'sessions.symphony.intervalMinutes', kind: 'select', label: localize('symphony.syncInterval', 'Sync interval'),
+						enabled: enabled && !!settings?.autoSync, value: interval?.toString(),
+						options: [...new Set([5, 10, 15, 30, 60, ...(interval ? [interval] : [])])].sort((a, b) => a - b)
+							.map(minutes => ({ value: String(minutes), label: localize('symphony.syncMinutes', 'Every {0} minutes', minutes) })),
+						setValue: value => this.save({ type: 'intervalMinutes', value: Number(value) }),
+					},
+					{
+						id: 'requiredLabels', nodeId: 'sessions.symphony.requiredLabels', kind: 'text', label: localize('symphony.filterLabels', 'Filter by labels'),
+						description: localize('symphony.filterHint', 'Issues must have all listed labels. Leave blank to include all issues.'),
+						enabled, placeholder: 'ready, bug', commitOnChange: true, value: this.validation?.value ?? settings?.requiredLabels.join(', ') ?? '',
+						validationMessage: this.validation?.message,
+						setValue: value => {
+							const labels = value.split(/[,，]/u).map(label => label.trim()).filter(Boolean);
+							if (labels.length > 32 || labels.some(label => new TextEncoder().encode(label).length > 128)) {
+								this.validation = { value, message: localize('symphony.invalidLabels', 'Enter up to 32 labels of at most 128 bytes each.') };
+								this.changed.fire();
+							} else this.save({ type: 'requiredLabels', value: labels });
+						},
+					},
+					{ id: 'status', kind: 'status', text: status, error: !!state.error },
+				];
+			}
+			case 'dispatch': {
+				const teamId = settings?.teamId ?? '';
+				const options = this.teams.teams.get().filter(team => team.status === 'active').map(team => ({ value: team.teamId, label: team.name }));
+				if (teamId && !options.some(option => option.value === teamId)) options.push({ value: teamId, label: localize('symphony.teamUnavailable', 'Unavailable team') });
+				return [
+					toggle('autoDispatch', localize('symphony.autoDispatch', 'Dispatch automatically'), localize('symphony.dispatchHint', 'Start work on matching issues when they sync.')),
+					{
+						id: 'teamId', nodeId: 'sessions.symphony.teamId', kind: 'select', label: localize('symphony.executionTeam', 'Execution team'),
+						description: localize('symphony.teamHint', 'Used when the project has no team or Bots assigned.'),
+						enabled, value: teamId, options: [{ value: '', label: localize('symphony.defaultAgent', 'Default agent') }, ...options],
+						setValue: value => this.save({ type: 'teamId', value: value || null }),
+					},
+					{
+						id: 'maxConcurrentAgents', nodeId: 'sessions.symphony.maxConcurrentAgents', kind: 'text', label: localize('symphony.maxTasks', 'Maximum concurrent tasks'),
+						enabled, inputType: 'number', placeholder: '1–32', commitOnChange: true, validationMessage: this.validation?.message,
+						value: this.validation?.value ?? settings?.maxConcurrentAgents.toString() ?? '',
+						setValue: value => {
+							const limit = Number(value);
+							if (!Number.isInteger(limit) || limit < 1 || limit > 32) {
+								this.validation = { value, message: localize('symphony.invalidLimit', 'Enter a whole number from 1 to 32.') };
+								this.changed.fire();
+							} else this.save({ type: 'maxConcurrentAgents', value: limit });
+						},
+					},
+				];
+			}
+			case 'review':
+				return [
+					toggle('independentReview', localize('symphony.independentReview', 'Independent code review')),
+					toggle('mergeAfterTests', localize('symphony.mergeAfterTests', 'Allow merging after tests pass'), localize('symphony.mergeHint', 'Built-in workflows instruct the agent to wait for passing tests. When off, only a person may merge.')),
+					toggle('confirmBeforeMerge', localize('symphony.confirmBeforeMerge', 'Require human confirmation before merging')),
+				];
+		}
+	}
+}
+
+for (const group of ['sync', 'dispatch', 'review'] as const) {
+	registerSettingsSection({
+		id: 'sessions.symphony.' + group, categoryId: 'symphony', host: 'sessions',
+		accessibleViewProviderId: AccessibleViewProviderId.Symphony,
+		accessibilityVerbositySettingId: AccessibilityVerbositySettingId.Symphony,
+		createForm: (instantiation, _context, owner) => owner.add(instantiation.createInstance(IssueSettingsModel, group)),
+	});
+}
 
 class SymphonySettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'symphony';
@@ -24,8 +165,8 @@ class SymphonySettingsModel extends Disposable implements ManagementFormModel {
 	readonly loadForSearch = true;
 	readonly title = localize('symphony.projectWorkflows', 'Project workflows');
 	readonly description = '';
-	readonly keywords = ['Symphony', 'GitHub', 'WORKFLOW.md', localize('symphony.title', 'Symphony')];
-	readonly help = localize('symphony.settingsHelp', 'Choose the initial workflow for new issues. Use Tab to reach each project. Add a Markdown file or configure dispatch. Pull issues on the project board first to configure GitHub sync.');
+	readonly keywords = ['Symphony', 'WORKFLOW.md', localize('symphony.title', 'Symphony')];
+	readonly help = localize('symphony.settingsHelp', 'Use Tab to reach each project. Add a Markdown file or customize sync and dispatch for a source.');
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly watching = this._register(new MutableDisposable<DisposableStore>());
@@ -60,23 +201,10 @@ class SymphonySettingsModel extends Disposable implements ManagementFormModel {
 		const state = this.symphony.state.get();
 		return [
 			{
-				id: 'refresh', nodeId: this.itemId, kind: 'action', presentation: 'setting', label: this.title, description: this.status(state),
-				actionLabel: localize('symphony.refreshWorkflows', 'Refresh'), enabled: this.symphony.available && !state.loading, run: () => this.symphony.refresh()
-			},
-			{
 				id: 'projects', kind: 'list', label: this.title, projectRows: true, actionsEnabled: !state.loading,
 				rows: state.projects.flatMap(project => this.rows(project))
 			},
 		];
-	}
-
-	private status(state: SymphonyViewState): string {
-		if (!this.symphony.available) return localize('symphony.backendUnavailable', 'This host does not support the built-in Symphony scheduler.');
-		if (state.error) return state.error;
-		if (!state.loaded) return localize('symphony.loadingProjects', 'Loading projects…');
-		if (!state.canCreateProject) return localize('symphony.projectsUnavailable', 'Symphony projects are unavailable on this connection.');
-		if (!state.projects.length) return localize('symphony.noWorkflowProjects', 'Create a project in Symphony to add workflow files and manage GitHub sync.');
-		return localize('symphony.workflowSources', 'Add Markdown files here. GitHub sync settings appear after the first pull on the project board.');
 	}
 
 	private get forms(): SymphonyDialogs {

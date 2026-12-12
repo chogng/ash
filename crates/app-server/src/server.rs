@@ -4237,6 +4237,9 @@ impl AppServer {
             Some(ClientMethod::SymphonyControl) => {
                 self.symphony_processor().symphony_control(&request.params)
             }
+            Some(ClientMethod::SymphonyIssueSettingsUpdate) => self
+                .symphony_processor()
+                .symphony_update_issue_settings(connection, &request.params),
             Some(ClientMethod::SymphonyEnable) => self
                 .symphony_processor()
                 .symphony_enable(connection, &request.params),

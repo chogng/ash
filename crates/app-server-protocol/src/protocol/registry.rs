@@ -290,6 +290,8 @@ use crate::protocol::symphony::SymphonyControlParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyEnableParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyIssueSettingsUpdateParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyMessagesParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyProjectBotRemoveParams;
@@ -4086,6 +4088,7 @@ client_methods! {
     SymphonyConfigure => "symphony/configure" { params: SymphonyConfigureParams, response: SymphonySnapshot, serialization: None, },
     SymphonySubmit => "symphony/submit" { params: SymphonySubmitParams, response: SymphonyConversation, serialization: None, },
     SymphonyControl => "symphony/control" { params: SymphonyControlParams, response: (), serialization: None, },
+    SymphonyIssueSettingsUpdate => "symphony/issueSettings/update" { params: SymphonyIssueSettingsUpdateParams, response: (), serialization: GlobalExclusive, },
     SymphonyEnable => "symphony/enable" { params: SymphonyEnableParams, response: (), serialization: None, },
     SymphonyPull => "symphony/pull" { params: SymphonyPullParams, response: (), serialization: None, },
     SymphonyMessages => "symphony/messages" { params: SymphonyMessagesParams, response: SymphonyMessages, serialization: None, },
@@ -8087,6 +8090,9 @@ typescript_bindings! {
     SymphonySubmitParams,
     SymphonyControlParams,
     SymphonyEnableParams,
+    SymphonyIssueSettingsUpdateParams,
+    ash_protocol::SymphonyIssueSettingChange,
+    ash_protocol::SymphonyIssueSettings,
     SymphonyPullParams,
     SymphonyMessagesParams,
     SymphonySnapshot,

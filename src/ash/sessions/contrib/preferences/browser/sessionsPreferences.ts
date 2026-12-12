@@ -103,7 +103,6 @@ import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { defaultWorkflowSetting } from '../../symphony/browser/symphonyConfiguration.js';
 import '../../symphony/browser/symphonySettingsModel.js';
 import './agentToolsSettingsModel.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
@@ -601,7 +600,7 @@ export class SessionsPreferences extends Disposable {
 				showEditor: this.showEditor, runAfterClose: handoff,
 				requestItemReveal: request => renderer.requestItemReveal(request),
 				hideInnerTitle: categoryId === 'execution-trace' ? true : undefined,
-				rowPresentation: ['agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats', 'computer-use', 'screenshot'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
+				rowPresentation: ['symphony', 'agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats', 'computer-use', 'screenshot'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
 			};
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
@@ -913,7 +912,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: MODELS_SETTINGS_SECTION, title: modelsTitle(), icon: Lxicon.sparkle, settings: [], hidePageTitle: true },
 				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
-				{ id: 'symphony', title: localize('symphony.title', 'Symphony'), icon: Lxicon.kanban, settings: [defaults.get(defaultWorkflowSetting)] },
+				{ id: 'symphony', title: localize('symphony.title', 'Symphony'), icon: Lxicon.kanban, settings: [] },
 				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [] },
 				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [] },
 			],

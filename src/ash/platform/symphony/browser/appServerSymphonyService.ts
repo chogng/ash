@@ -6,7 +6,7 @@ import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
-import type { SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
+import type { SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
 	private readonly changed = this._register(new Emitter<void>());
@@ -39,10 +39,21 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		}));
 	}
 	public async control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, planTurnId, commandId: generateUuid() }).catch(explain); }
-	public async enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation: SymphonyAutomation; }): Promise<void> {
+	public async updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void> {
+		await this.client.request(APP_SERVER_METHODS['symphony/issueSettings/update'], {
+			commandId: generateUuid(),
+			change: change.type === 'requiredLabels' ? { type: change.type, value: [...change.value] } : change,
+		}).catch(error => {
+			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
+				throw new Error(localize('symphony.invalidSetting', 'Check the issue setting and try again.'));
+			}
+			return explain(error);
+		});
+	}
+	public async enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation?: SymphonyAutomation; }): Promise<void> {
 		await this.client.request(APP_SERVER_METHODS['symphony/enable'], {
 			workflowId, enabled, commandId: generateUuid(), projectId: settings?.projectId,
-			automation: settings && { ...settings.automation, requiredLabels: [...settings.automation.requiredLabels] },
+			automation: settings?.automation && { ...settings.automation, requiredLabels: [...settings.automation.requiredLabels] },
 		}).catch(explain);
 	}
 	public async pull(target: SymphonyPullTarget, projectId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/pull'], { ...target, projectId }).catch(explain); }
@@ -135,7 +146,7 @@ function snapshot(value: SnapshotDto): SymphonySnapshot {
 	}
 	const workflowIds = new Set(workflows.map(workflow => workflow.id));
 	return {
-		workflows,
+		issueSettings: value.issueSettings, workflows,
 		conversations: value.conversations.filter(item => workflowIds.has(item.workflowId)).map(conversation),
 	};
 }

@@ -6,6 +6,7 @@ use crate::Workflow;
 use crate::store::WorkflowReload;
 use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyControl;
+use ash_protocol::SymphonyIssueSettingChange as Change;
 use ash_protocol::SymphonySubmitMode;
 use ash_protocol::SymphonyTaskStatus;
 use std::collections::BTreeMap;
@@ -280,6 +281,15 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
     let root = tempfile::tempdir().unwrap();
     let db = root.path().join("state.db");
     let store = Store::open(&db).unwrap();
+    store
+        .update_issue_settings("manual", Change::AutoSync(false))
+        .unwrap();
+    store
+        .update_issue_settings("hold", Change::AutoDispatch(false))
+        .unwrap();
+    store
+        .update_issue_settings("all", Change::RequiredLabels(vec![]))
+        .unwrap();
     for invalid in [
         "..",
         "owner/..",
@@ -1527,11 +1537,11 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
     };
     let other = ash_protocol::SymphonyProjectId::new("two").unwrap();
     assert!(matches!(
-        store.configure_automation("wrong", &other, &id, true, &settings),
+        store.configure_automation("wrong", &other, &id, true, Some(&settings)),
         Err(Error::Conflict)
     ));
     store
-        .configure_automation("sync", &owner, &id, true, &settings)
+        .configure_automation("sync", &owner, &id, true, Some(&settings))
         .unwrap();
     store
         .ingest(&manual, vec![issue("stale", "open", 1)], 10)
@@ -1560,7 +1570,7 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
     settings.auto_dispatch = true;
     settings.interval_minutes = None;
     store
-        .configure_automation("dispatch", &owner, &id, true, &settings)
+        .configure_automation("dispatch", &owner, &id, true, Some(&settings))
         .unwrap();
     assert!(!store.needs_host().unwrap());
     let workflow = store.workflow(&id).unwrap();
@@ -1571,7 +1581,173 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
     assert!(store.reserve(300104).unwrap().is_empty());
     settings.interval_minutes = Some(0);
     assert!(matches!(
-        store.configure_automation("bad", &owner, &id, true, &settings),
+        store.configure_automation("bad", &owner, &id, true, Some(&settings)),
         Err(Error::Invalid(_))
     ));
+}
+
+#[test]
+fn issue_defaults_apply_before_first_sync_and_keep_explicit_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("settings.db");
+    let store = Store::open(&db).unwrap();
+    let other = Store::open(&db).unwrap();
+    let owner = ash_protocol::SymphonyProjectId::new("one").unwrap();
+    store
+        .update_issue_settings("off", Change::AutoSync(false))
+        .unwrap();
+    other
+        .update_issue_settings("minutes", Change::IntervalMinutes(15))
+        .unwrap();
+    store
+        .update_issue_settings(
+            "filter",
+            Change::RequiredLabels(vec![" ready ".into(), "bug".into(), "READY".into()]),
+        )
+        .unwrap();
+    store
+        .request_repository_pull(root.path(), "owner/issues", Some(&owner))
+        .unwrap();
+    let board = other.board().unwrap();
+    let id = &board.workflows[0].id;
+    assert_eq!(board.issue_settings.interval_minutes, 15);
+    assert_eq!(board.issue_settings.required_labels, ["ready", "bug"]);
+    assert_eq!(
+        board.workflows[0]
+            .automation
+            .as_ref()
+            .unwrap()
+            .interval_minutes,
+        None
+    );
+    other
+        .update_issue_settings("on", Change::AutoSync(true))
+        .unwrap();
+    store
+        .update_issue_settings("off", Change::AutoSync(false))
+        .unwrap();
+    assert!(matches!(
+        store.update_issue_settings("off", Change::AutoSync(true)),
+        Err(Error::Conflict)
+    ));
+    let workflow = store.workflow(id).unwrap();
+    assert_eq!(workflow.poll_interval_ms, 900_000);
+    let mut all = issue("a", "open", 1);
+    all.labels = vec!["Ready".into(), "bug".into()];
+    let mut partial = issue("b", "open", 2);
+    partial.labels = vec!["bug".into()];
+    store
+        .ingest(&workflow, vec![all.clone(), partial], 1)
+        .unwrap();
+    let jobs = store.jobs().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].status, SymphonyTaskStatus::Pending);
+    store
+        .control("pause", &jobs[0].id, SymphonyControl::Pause)
+        .unwrap();
+    let mut custom = workflow.automation().unwrap();
+    custom.interval_minutes = Some(30);
+    store
+        .configure_automation("custom", &owner, id, true, Some(&custom))
+        .unwrap();
+    other
+        .update_issue_settings("another", Change::IntervalMinutes(60))
+        .unwrap();
+    assert_eq!(store.workflow(id).unwrap().poll_interval_ms, 1_800_000);
+    store
+        .configure_automation("inherit", &owner, id, true, None)
+        .unwrap();
+    let inherited = store.workflow(id).unwrap();
+    assert_eq!(inherited.poll_interval_ms, 3_600_000);
+    store.ingest(&inherited, vec![all], 2).unwrap();
+    assert!(store.reserve(3).unwrap().is_empty());
+}
+
+#[test]
+fn a_one_off_pull_inherits_issue_settings_when_connected_to_a_project() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("issues.db")).unwrap();
+    store
+        .request_repository_pull(root.path(), "owner/repo", None)
+        .unwrap();
+    let source = store.board().unwrap().workflows.remove(0);
+    assert!(!source.auto_dispatch);
+    let manual = store.workflow(&source.id).unwrap();
+    assert!(!manual.periodic);
+    let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    store.request_pull(&source.id, Some(&project)).unwrap();
+    let connected = store.workflow(&source.id).unwrap();
+    assert!(connected.periodic && connected.auto_dispatch);
+    assert_eq!(connected.required_labels, ["ready", "bug"]);
+    store
+        .ingest(&manual, vec![issue("stale", "open", 1)], 10)
+        .unwrap();
+    assert!(store.jobs().unwrap().is_empty());
+}
+
+#[test]
+fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("settings.db");
+    let store = Store::open(&db).unwrap();
+    for (command, change) in [
+        ("interval", Change::IntervalMinutes(0)),
+        ("limit", Change::MaxConcurrentAgents(33)),
+        ("labels", Change::RequiredLabels(vec![" ".into()])),
+    ] {
+        assert!(matches!(
+            store.update_issue_settings(command, change),
+            Err(Error::Invalid(_))
+        ));
+    }
+    for child in ["one", "two"] {
+        let folder = root.path().join(child);
+        std::fs::create_dir(&folder).unwrap();
+        store
+            .submit_builtin(
+                child,
+                None,
+                &folder,
+                "Fix",
+                "Check",
+                SymphonySubmitMode::Queue,
+            )
+            .unwrap();
+    }
+    store
+        .update_issue_settings("limit", Change::MaxConcurrentAgents(1))
+        .unwrap();
+    let jobs = store.reserve(1).unwrap();
+    assert_eq!(jobs.len(), 1);
+    let first = &jobs[0];
+    let original = first.invocation.as_ref().unwrap();
+    assert!(original.prompt.contains("other than the implementer"));
+    assert!(
+        original
+            .prompt
+            .contains("Missing, pending or failed tests block merging")
+    );
+    assert!(original.prompt.contains("explicit human confirmation"));
+    store
+        .update_issue_settings("review", Change::IndependentReview(false))
+        .unwrap();
+    store
+        .update_issue_settings("merge", Change::MergeAfterTests(false))
+        .unwrap();
+    store
+        .update_issue_settings("agent", Change::TeamId(None))
+        .unwrap();
+    let reopened = Store::open(&db).unwrap();
+    assert_eq!(
+        reopened.job(&first.id).unwrap().invocation.as_ref(),
+        Some(original)
+    );
+    assert!(reopened.reserve(2).unwrap().is_empty());
+    reopened
+        .observe(first, observation(SymphonyTaskStatus::Completed), 3)
+        .unwrap();
+    let next = reopened.reserve(4).unwrap().remove(0).invocation.unwrap();
+    assert!(!next.prompt.contains("other than the implementer"));
+    assert!(next.prompt.contains("Leave merging to the user"));
+    assert_eq!(next.issue_settings.unwrap().team_id, None);
 }

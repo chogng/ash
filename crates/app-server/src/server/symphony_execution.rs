@@ -54,7 +54,17 @@ impl AppServer {
         if project.archived {
             return Err("The Symphony project is archived".into());
         }
-        let Some(id) = project.details.issue_team_id.or(project.default_team_id) else {
+        let default_team = job
+            .invocation
+            .as_ref()
+            .and_then(|input| input.issue_settings.as_ref())
+            .and_then(|settings| settings.team_id.clone());
+        let Some(id) = project
+            .details
+            .issue_team_id
+            .or(project.default_team_id)
+            .or(default_team)
+        else {
             return Ok(Assignment::Individual);
         };
         let team = teams.read(&id).map_err(|error| error.to_string())?;

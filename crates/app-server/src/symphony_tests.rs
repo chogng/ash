@@ -11,6 +11,69 @@ use std::time::Duration;
 use std::time::Instant;
 
 #[test]
+fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creation() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
+    let catalog =
+        ash_symphony::project_catalog::Catalog::open(&profile.path().join("projects.db")).unwrap();
+    let server = super::directory_test_server(profile.path(), root.path())
+        .with_symphony_store(store)
+        .with_symphony_projects(Arc::new(catalog));
+    let mut first = server.product_host_connection();
+    let mut second = server.product_host_connection();
+    let mut limited = server.connection();
+    for connection in [&mut first, &mut second, &mut limited] {
+        super::initialize_directory_test_connection(&server, connection);
+    }
+    let update = |id, field, value| {
+        json!({
+            "jsonrpc":"2.0", "id":id, "method":"symphony/issueSettings/update",
+            "params":{"commandId":format!("update-{id}"), "change":{"type":field,"value":value}}
+        })
+    };
+    assert!(
+        call(&server, &mut limited, update(2, "autoSync", json!(false)))
+            .get("error")
+            .is_some()
+    );
+    assert!(
+        call(&server, &mut first, update(3, "teamId", json!("missing")))
+            .get("error")
+            .is_some()
+    );
+    assert!(
+        call(
+            &server,
+            &mut first,
+            update(4, "maxConcurrentAgents", json!(0))
+        )
+        .get("error")
+        .is_some()
+    );
+    let interval = call(&server, &mut first, update(5, "intervalMinutes", json!(15)));
+    assert!(interval.get("error").is_none(), "{interval}");
+    let paused = call(
+        &server,
+        &mut second,
+        update(6, "autoDispatch", json!(false)),
+    );
+    assert!(paused.get("error").is_none(), "{paused}");
+    let read = call(
+        &server,
+        &mut first,
+        json!({"jsonrpc":"2.0","id":7,"method":"symphony/read","params":{}}),
+    );
+    let settings = &read["result"]["issueSettings"];
+    assert_eq!(settings["autoSync"], true);
+    assert_eq!(settings["intervalMinutes"], 15);
+    assert_eq!(settings["autoDispatch"], false);
+    assert_eq!(settings["maxConcurrentAgents"], 3);
+    assert_eq!(settings["teamId"], "team:builtin:software-development");
+    assert_eq!(read["result"]["workflows"], json!([]));
+}
+
+#[test]
 fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();

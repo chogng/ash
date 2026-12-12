@@ -87,7 +87,7 @@ export async function connectWebRendererApi(transport: AppServerTransport, conne
 		const memories = connection.capabilities?.memories ? new AppServerMemoriesService(connection) : undefined;
 		const channels = connection.capabilities?.contracts.channels?.version === 1 ? new AppServerChannelService(connection) : undefined;
 		const calls = connection.capabilities?.contracts.calls?.version === 1 ? new AppServerCallService(connection, false) : undefined;
-		const symphony = connection.capabilities?.contracts.symphony?.version === 1 ? new AppServerSymphonyService(connection) : undefined;
+		const symphony = connection.capabilities?.contracts.symphony?.version === 2 ? new AppServerSymphonyService(connection) : undefined;
 		const automation = connection.capabilities?.contracts.automation?.version === 1 ? new AppServerAutomationService(connection) : undefined;
 		const api = { ...createRendererHost(connection, connectorHostServices, contributions, undefined, recovery), channels, calls, automation, symphony, memoryDiagnostics, memories };
 		return {

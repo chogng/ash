@@ -2,6 +2,7 @@ use crate::Error;
 use ash_protocol::ApprovalMode;
 use ash_protocol::ContentDigest;
 use ash_protocol::SymphonyAutomation;
+use ash_protocol::SymphonyIssueSettings;
 use ash_protocol::SymphonyTemplate;
 use serde::Deserialize;
 use serde::Serialize;
@@ -305,6 +306,10 @@ impl Workflow {
             SymphonyTemplate::Development => include_str!("../workflows/development.md"),
         };
         let mut workflow = Self::parse(source, &directory, &directory, true)?;
+        workflow.prompt.push_str("\n\n");
+        workflow
+            .prompt
+            .push_str(include_str!("../workflows/review.md"));
         if template == SymphonyTemplate::Development {
             workflow.id = identity(&format!("builtin-development:{}", workflow.directory));
         }
@@ -340,21 +345,16 @@ impl Workflow {
     }
 
     pub(crate) fn set_automation(&mut self, options: &SymphonyAutomation) -> Result<(), Error> {
-        if self.automation().is_none()
-            || options
-                .interval_minutes
-                .is_some_and(|n| !(1..=1440).contains(&n))
-            || !(1..=32).contains(&options.max_concurrent_agents)
-            || options.required_labels.len() > 32
-            || options
-                .required_labels
-                .iter()
-                .any(|s| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control))
-        {
+        if self.automation().is_none() {
             return Err(Error::Invalid(
-                "invalid repository automation settings".into(),
+                "a built-in repository workflow is required".into(),
             ));
         }
+        validate_automation(
+            options.interval_minutes,
+            options.max_concurrent_agents,
+            &options.required_labels,
+        )?;
         self.periodic = options.interval_minutes.is_some();
         self.poll_interval_ms = options
             .interval_minutes
@@ -512,7 +512,7 @@ impl Workflow {
     }
 
     pub fn render(&self, issue: &Issue, attempt: Option<u32>) -> Result<String, Error> {
-        self.render_stage(issue, attempt, false)
+        self.render_stage(issue, attempt, false, &SymphonyIssueSettings::default())
     }
 
     pub(crate) fn render_stage(
@@ -520,6 +520,7 @@ impl Workflow {
         issue: &Issue,
         attempt: Option<u32>,
         planning: bool,
+        settings: &SymphonyIssueSettings,
     ) -> Result<String, Error> {
         let template = liquid::ParserBuilder::with_stdlib()
             .build()
@@ -535,14 +536,35 @@ impl Workflow {
                 .map(|(id, state)| serde_json::json!({"id": id, "state": state}))
                 .collect::<Vec<_>>(),
         )?;
-        let globals = liquid::to_object(
-            &serde_json::json!({"issue":issue,"attempt":attempt,"planning":planning}),
-        )
-        .map_err(|_| Error::Invalid("workflow template context is invalid".into()))?;
+        let mut context = serde_json::json!({"issue":issue,"attempt":attempt,"planning":planning});
+        if self.builtin {
+            context["independent_review"] = settings.independent_review.into();
+            context["merge_after_tests"] = settings.merge_after_tests.into();
+            context["confirm_before_merge"] = settings.confirm_before_merge.into();
+        }
+        let globals = liquid::to_object(&context)
+            .map_err(|_| Error::Invalid("workflow template context is invalid".into()))?;
         template
             .render(&globals)
             .map_err(|_| Error::Invalid("workflow template references an unknown variable".into()))
     }
+}
+
+pub(crate) fn validate_automation(
+    interval: Option<u32>,
+    limit: u32,
+    labels: &[String],
+) -> Result<(), Error> {
+    if interval.is_some_and(|n| !(1..=1440).contains(&n))
+        || !(1..=32).contains(&limit)
+        || labels.len() > 32
+        || labels
+            .iter()
+            .any(|s| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control))
+    {
+        return Err(Error::Invalid("invalid issue automation settings".into()));
+    }
+    Ok(())
 }
 
 fn resolve_root(value: &str, directory: &Path) -> Result<String, Error> {

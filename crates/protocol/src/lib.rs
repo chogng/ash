@@ -285,6 +285,8 @@ pub use symphony::SymphonyAutomation;
 pub use symphony::SymphonyBoardStage;
 pub use symphony::SymphonyControl;
 pub use symphony::SymphonyConversation;
+pub use symphony::SymphonyIssueSettingChange;
+pub use symphony::SymphonyIssueSettings;
 pub use symphony::SymphonyMessage;
 pub use symphony::SymphonyMessageRole;
 pub use symphony::SymphonyMessages;

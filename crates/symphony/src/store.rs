@@ -6,6 +6,8 @@ use ash_protocol::SessionId;
 use ash_protocol::SymphonyAutomation;
 use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyControl;
+use ash_protocol::SymphonyIssueSettingChange;
+use ash_protocol::SymphonyIssueSettings;
 use ash_protocol::SymphonyProjectId;
 use ash_protocol::SymphonySubmitMode;
 use ash_protocol::SymphonyTaskStatus;
@@ -93,6 +95,9 @@ enum TaskPlan {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Invocation {
+    /// Keep team selection and review instructions stable across preflight and replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_settings: Option<SymphonyIssueSettings>,
     pub workflow: Workflow,
     pub prompt: String,
     pub prepared: bool,
@@ -116,6 +121,8 @@ pub(crate) struct Plan {
     pub error: Option<String>,
     #[serde(default)]
     pub reload_error: Option<String>,
+    #[serde(default)]
+    custom_automation: bool,
     pub polled_at: u64,
     #[serde(default)]
     pub pull_requested: bool,
@@ -123,6 +130,8 @@ pub(crate) struct Plan {
 
 #[derive(Default, Deserialize, Serialize)]
 struct State {
+    #[serde(default)]
+    issue_settings: SymphonyIssueSettings,
     workflows: BTreeMap<String, Plan>,
     jobs: BTreeMap<String, Job>,
     commands: BTreeMap<String, (String, String)>,
@@ -131,6 +140,7 @@ struct State {
 /// Workflows and jobs observed together in the same persisted revision.
 #[derive(PartialEq)]
 pub struct BoardSnapshot {
+    pub issue_settings: SymphonyIssueSettings,
     pub workflows: Vec<SymphonyWorkflow>,
     pub jobs: Vec<(Job, SymphonyBoardStage)>,
 }
@@ -175,7 +185,11 @@ pub(crate) enum WorkflowReload {
 }
 
 impl Plan {
-    fn request_pull(&mut self, project_id: Option<&SymphonyProjectId>) -> Result<(), Error> {
+    fn request_pull(
+        &mut self,
+        project_id: Option<&SymphonyProjectId>,
+        settings: &SymphonyIssueSettings,
+    ) -> Result<(), Error> {
         if !matches!(self.workflow.tracker, crate::Tracker::Github { .. }) {
             return Err(Error::Invalid(
                 "a GitHub workflow is required to pull issues".into(),
@@ -186,14 +200,24 @@ impl Plan {
             if self.project_id.as_ref().is_some_and(|id| id != owner) {
                 return Err(Error::Conflict);
             }
+            // A one-off pull becomes a connected source when a project claims it.
+            if self.project_id.is_none() && self.workflow.builtin {
+                self.workflow
+                    .set_automation(&default_automation(settings))?;
+            }
             self.project_id = Some(owner.clone());
         }
         self.pull_requested = true;
         Ok(())
     }
 
-    // A repository pull should not keep the host polling after the user leaves.
-    // Running jobs still revalidate their tracker state.
+    // The profile limit covers all workflows inheriting it, including other projects.
+    // Files and sources with an explicit limit continue to manage their own slots.
+    fn slot_pool(&self) -> Option<&str> {
+        (!self.workflow.builtin || self.custom_automation).then_some(&self.workflow.id)
+    }
+
+    // A manual source still revalidates its running jobs.
     fn poll_when_idle(&self) -> bool {
         self.pull_requested || (self.enabled && (!self.workflow.builtin || self.workflow.periodic))
     }
@@ -396,6 +420,78 @@ impl Store {
         })
     }
 
+    pub fn update_issue_settings(
+        &self,
+        command: &str,
+        change: SymphonyIssueSettingChange,
+    ) -> Result<(), Error> {
+        self.mutate(|state| {
+            let fingerprint = identity(&serde_json::to_string(&("issue-settings", &change))?);
+            if receipt(state, command, &fingerprint)?.is_some() {
+                return Ok(());
+            }
+            let settings = &mut state.issue_settings;
+            match change {
+                SymphonyIssueSettingChange::AutoSync(value) => settings.auto_sync = value,
+                SymphonyIssueSettingChange::IntervalMinutes(value) => {
+                    settings.interval_minutes = value
+                }
+                SymphonyIssueSettingChange::RequiredLabels(value) => {
+                    settings.required_labels = value
+                }
+                SymphonyIssueSettingChange::AutoDispatch(value) => settings.auto_dispatch = value,
+                SymphonyIssueSettingChange::TeamId(value) => settings.team_id = value,
+                SymphonyIssueSettingChange::MaxConcurrentAgents(value) => {
+                    settings.max_concurrent_agents = value
+                }
+                SymphonyIssueSettingChange::IndependentReview(value) => {
+                    settings.independent_review = value
+                }
+                SymphonyIssueSettingChange::MergeAfterTests(value) => {
+                    settings.merge_after_tests = value
+                }
+                SymphonyIssueSettingChange::ConfirmBeforeMerge(value) => {
+                    settings.confirm_before_merge = value
+                }
+            }
+            // Validate even with no projects, including the saved interval while sync is off.
+            crate::workflow::validate_automation(
+                Some(settings.interval_minutes),
+                settings.max_concurrent_agents,
+                &settings.required_labels,
+            )?;
+            let mut seen = std::collections::BTreeSet::new();
+            settings.required_labels = settings
+                .required_labels
+                .iter()
+                .map(|label| label.trim().to_owned())
+                .filter(|label| seen.insert(label.to_ascii_lowercase()))
+                .collect();
+            let options = default_automation(settings);
+            for plan in state.workflows.values_mut() {
+                if !plan.workflow.builtin || plan.custom_automation {
+                    continue;
+                }
+                if let Some(current) = plan
+                    .workflow
+                    .automation()
+                    .filter(|_| plan.project_id.is_some())
+                {
+                    if current != options {
+                        plan.workflow.set_automation(&options)?;
+                        plan.polled_at = 0;
+                    }
+                } else {
+                    plan.workflow.max_concurrent_agents = settings.max_concurrent_agents;
+                }
+            }
+            state
+                .commands
+                .insert(command.into(), (fingerprint, String::new()));
+            Ok(())
+        })
+    }
+
     /// File workflows own their settings on disk. Only a project's built-in GitHub
     /// source can receive an inline policy, in the same transaction as dispatch.
     pub fn configure_automation(
@@ -404,7 +500,7 @@ impl Store {
         project_id: &SymphonyProjectId,
         id: &str,
         enabled: bool,
-        options: &SymphonyAutomation,
+        options: Option<&SymphonyAutomation>,
     ) -> Result<(), Error> {
         self.mutate(|state| {
             let fingerprint =
@@ -416,7 +512,9 @@ impl Store {
             if plan.project_id.as_ref() != Some(project_id) {
                 return Err(Error::Conflict);
             }
-            plan.workflow.set_automation(options)?;
+            plan.custom_automation = options.is_some();
+            let defaults = default_automation(&state.issue_settings);
+            plan.workflow.set_automation(options.unwrap_or(&defaults))?;
             plan.enabled = enabled;
             plan.polled_at = 0;
             state
@@ -437,7 +535,7 @@ impl Store {
                 .workflows
                 .get_mut(workflow_id)
                 .ok_or(Error::NotFound)?
-                .request_pull(project_id)
+                .request_pull(project_id, &state.issue_settings)
         })
     }
 
@@ -451,13 +549,14 @@ impl Store {
         self.mutate(|state| {
             let id = workflow.id.clone();
             if !state.workflows.contains_key(&id) {
-                save_workflow(state, workflow, project_id)?;
+                // First and subsequent pulls claim the source through the same path.
+                save_workflow(state, workflow, None)?;
             }
             state
                 .workflows
                 .get_mut(&id)
                 .ok_or(Error::NotFound)?
-                .request_pull(project_id)
+                .request_pull(project_id, &state.issue_settings)
         })
     }
 
@@ -685,6 +784,7 @@ impl Store {
             .map(|plan| SymphonyWorkflow {
                 project_id: plan.project_id,
                 automation: plan.workflow.automation(),
+                custom_automation: plan.custom_automation,
                 plan_first: plan.workflow.plan_first,
                 id: plan.workflow.id,
                 path: plan.workflow.path,
@@ -706,7 +806,11 @@ impl Store {
                 error: plan.reload_error.or(plan.error),
             })
             .collect();
-        Ok(BoardSnapshot { workflows, jobs })
+        Ok(BoardSnapshot {
+            issue_settings: state.issue_settings,
+            workflows,
+            jobs,
+        })
     }
 
     pub fn board_job(&self, id: &str) -> Result<(Job, SymphonyBoardStage), Error> {
@@ -903,6 +1007,7 @@ impl Store {
                         &job.issue,
                         (job.retry_attempt > 0).then_some(job.retry_attempt),
                         matches!(job.plan, TaskPlan::Planning { .. }),
+                        invocation.issue_settings.as_ref().unwrap_or(&state.issue_settings),
                     )?;
                 }
             }
@@ -936,14 +1041,15 @@ impl Store {
         self.mutate(|state| {
             // Count occupancy once per transaction, including continuations that
             // still own their slot while waiting for the next Turn.
-            let mut slots = BTreeMap::<String, Occupancy>::new();
+            let mut slots = BTreeMap::<Option<&str>, Occupancy>::new();
             let mut candidates = Vec::new();
             for job in state.jobs.values_mut() {
                 if job.holds_slot() {
-                    slots
-                        .entry(job.workflow_id.clone())
-                        .or_default()
-                        .occupy(job);
+                    let plan = state
+                        .workflows
+                        .get(&job.workflow_id)
+                        .ok_or(Error::NotFound)?;
+                    slots.entry(plan.slot_pool()).or_default().occupy(job);
                 }
                 if matches!(
                     job.status,
@@ -978,7 +1084,7 @@ impl Store {
                 {
                     continue;
                 }
-                let occupied = slots.entry(job.workflow_id.clone()).or_default();
+                let occupied = slots.entry(plan.slot_pool()).or_default();
                 if !occupied.can_admit(job, &plan.workflow) {
                     if job.status == SymphonyTaskStatus::Retrying {
                         job.schedule_retry(
@@ -990,7 +1096,7 @@ impl Store {
                     continue;
                 }
                 let held = job.holds_slot();
-                job.prepare_attempt(&plan.workflow, now)?;
+                job.prepare_attempt(&plan.workflow, &state.issue_settings, now)?;
                 if job.status == SymphonyTaskStatus::Starting {
                     if !held {
                         occupied.occupy(job);
@@ -1276,7 +1382,12 @@ impl Job {
                 && self.turn_number > 0)
     }
 
-    fn prepare_attempt(&mut self, workflow: &Workflow, now: u64) -> Result<(), Error> {
+    fn prepare_attempt(
+        &mut self,
+        workflow: &Workflow,
+        settings: &SymphonyIssueSettings,
+        now: u64,
+    ) -> Result<(), Error> {
         let next_turn = self
             .turn_number
             .checked_add(1)
@@ -1299,6 +1410,7 @@ impl Job {
                 &self.issue,
                 (self.retry_attempt > 0).then_some(self.retry_attempt),
                 self.planning(),
+                settings,
             ) {
                 Ok(prompt) => prompt,
                 Err(error) => {
@@ -1315,6 +1427,7 @@ impl Job {
         self.timing_out = false;
         self.turn_id = None;
         self.invocation = Some(Invocation {
+            issue_settings: workflow.builtin.then(|| settings.clone()),
             workflow: workflow.clone(),
             prompt,
             prepared: false,
@@ -1383,13 +1496,25 @@ fn board_stage(workflows: &BTreeMap<String, Plan>, job: &Job) -> SymphonyBoardSt
     }
 }
 
+fn default_automation(settings: &SymphonyIssueSettings) -> SymphonyAutomation {
+    SymphonyAutomation {
+        interval_minutes: settings.auto_sync.then_some(settings.interval_minutes),
+        auto_dispatch: settings.auto_dispatch,
+        required_labels: settings.required_labels.clone(),
+        max_concurrent_agents: settings.max_concurrent_agents,
+    }
+}
+
 fn save_workflow(
     state: &mut State,
-    workflow: Workflow,
+    mut workflow: Workflow,
     project_id: Option<&SymphonyProjectId>,
 ) -> Result<(), Error> {
     if state.workflows.len() >= 100 && !state.workflows.contains_key(&workflow.id) {
         return Err(Error::Invalid("too many workflows".into()));
+    }
+    if workflow.builtin {
+        workflow.max_concurrent_agents = state.issue_settings.max_concurrent_agents;
     }
     state.workflows.insert(
         workflow.id.clone(),
@@ -1399,6 +1524,7 @@ fn save_workflow(
             enabled: true,
             error: None,
             reload_error: None,
+            custom_automation: false,
             polled_at: 0,
             pull_requested: false,
         },

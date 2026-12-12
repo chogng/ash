@@ -49,6 +49,7 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { selectionFromWorkspace } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { Menus } from '../../../browser/menus.js';
 import { SidebarTree } from '../../../browser/parts/sidebar/sidebarTree.js';
 import { SymphonyDialogs } from './symphonyDialogs.js';
@@ -303,6 +304,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ISessionsService private readonly sessions: ISessionsService,
+		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 		@ISessionsManagementService private readonly sessionCatalog: ISessionsManagementService,
 		@IGitHubService private readonly github: IGitHubService,
 		@IEditorService private readonly editors: IEditorService,
@@ -736,6 +738,8 @@ export class SymphonyMonitorEditor extends EditorPane {
 	}
 	public override async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
+		// The Teams catalog creates the localized built-in team on its first refresh.
+		if (this.symphony.projectCatalog) void this.teams.refresh().catch(error => this.reportError(error));
 		this.inputActive.set(true);
 		this.updateWatching();
 	}

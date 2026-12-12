@@ -90,8 +90,10 @@ must also match one of the project's GitHub repository URLs.
 ### Issue teams
 
 At first dispatch the App Server uses the project's selected issue team,
-falling back to the project's own Bot roster if present. With neither,
-the default agent handles the issue. An archived team blocks a new run until
+falling back to the project's own Bot roster if present. When neither is
+assigned, built-in workflows use the execution team from Symphony settings.
+The initial choice is the software development team. Selecting Default agent
+leaves the work with the individual agent. An archived team blocks a new run until
 it is restored or the project selects a different team.
 
 The coordinator opens the issue's Session and receives the workflow prompt
@@ -105,19 +107,30 @@ working directory, hooks, approvals, scheduling and issue lifecycle.
 New issue uses the built-in local scheduler. Pull issues uses a linked GitHub
 repository or asks for one. Both use the project's working directory, prompting
 when it is missing or ambiguous. Neither requires a workflow file. Direct
-GitHub pulls are coalesced by repository and canonical directory. By default they
-refresh on request and during execution. After the first pull, **Workflows → repository**
-can enable periodic sync, automatic dispatch, required labels and a concurrency limit.
-Periodic sync and dispatch are independent. Automatic dispatch also applies to matching
-waiting issues on the next pull. Pausing dispatch stops idle polling. Neither workflow
-merges a pull request automatically. A successful run waits for review until the
-issue is closed on GitHub and refreshed. Local results wait for human acceptance.
+GitHub pulls are coalesced by repository and canonical directory. A project's
+first pull connects the source. By default, it syncs every five minutes and
+automatically dispatches open issues with both `ready` and `bug` labels.
+Clearing the filter includes every open issue. Manual pulls use the same filter.
+Turning off automatic sync retains the selected interval. Pausing dispatch for
+a source stops idle polling. Individually paused issues stay paused.
+
+Built-in workflows share three execution slots by default. Changes to this limit
+affect future reservations. **Customize for this source** gives an individual
+source its own schedule, labels, dispatch choice and pool of slots.
+**Use Symphony settings** restores inheritance.
+
+The built-in templates include the [review instructions](workflows/review.md)
+on implementation turns. They request independent review, passing tests for the
+current revision and explicit human confirmation by default. Disabling merge
+permission leaves the merge to the user. These instructions provide no additional
+tool permissions. The scheduler never submits a merge by itself. Tracker issues
+reach Done after closure and a successful sync. Local results wait for acceptance.
 
 File-backed sources configured through the scheduler API retain their execution
 rules. GitHub sources of this kind poll periodically. Pull issues can refresh a
 configured tracker even while its dispatch is paused.
 
-Newly pulled issues wait for dispatch by default. Set `tracker.auto_dispatch: true`
+File-backed workflows wait for dispatch by default. Set `tracker.auto_dispatch: true`
 to enqueue eligible issues automatically. Pausing a workflow prevents its queued
 issues from starting. An individually paused issue stays paused after a pull.
 The managed profile host remains alive while enabled trackers or runnable tasks

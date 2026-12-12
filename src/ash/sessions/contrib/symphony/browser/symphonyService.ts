@@ -8,7 +8,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import type { SymphonyProjectDetails, SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog } from '../../../../platform/symphony/common/symphonyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { SymphonyAutomation, SymphonyTaskTarget, SymphonyBoardStage, SymphonyControl, SymphonyConversation, SymphonyMessage, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, SymphonyBoardStage, SymphonyControl, SymphonyConversation, SymphonyMessage, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 
 export const SymphonyNavigationId = 'sessions.navigation.symphony';
 export const SymphonyProjectsViewId = SymphonyNavigationId + '.view';
@@ -63,7 +63,8 @@ export interface ISymphonyService {
 	configure(projectId: string, path: string): Promise<boolean>;
 	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean>;
 	control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void>;
-	enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation: SymphonyAutomation; }): Promise<boolean>;
+	updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void>;
+	enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation?: SymphonyAutomation; }): Promise<boolean>;
 	pull(project: SymphonyProjectRecord, target: SymphonyPullTarget): Promise<boolean>;
 }
 export const ISymphonyService = createServiceIdentifier<ISymphonyService>('symphonyService');
@@ -351,7 +352,14 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		return submitted;
 	}
 	public async control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void> { await this.mutate(() => this.backend!.control(id, control, planTurnId)); }
-	public async enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation: SymphonyAutomation; }): Promise<boolean> {
+	public async updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void> {
+		if (!this.backend || this.isDisposed) return;
+		// The server commits one field at a time. A blur followed by a toggle must save both.
+		await this.backend.updateIssueSetting(change);
+		await this.refreshing;
+		if (!this.isDisposed) await this.refresh();
+	}
+	public async enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation?: SymphonyAutomation; }): Promise<boolean> {
 		return this.mutate(() => this.backend!.enable(workflowId, enabled, settings));
 	}
 	public async pull(project: SymphonyProjectRecord, target: SymphonyPullTarget): Promise<boolean> {

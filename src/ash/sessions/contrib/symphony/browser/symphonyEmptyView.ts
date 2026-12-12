@@ -27,7 +27,7 @@ import { ISymphonyService } from './symphonyService.js';
 import './media/symphonyEmptyView.css';
 
 export function symphonyWelcomeHelp(): string {
-	return localize('symphony.welcomeHelp', 'Name the project and choose a lead Bot or a team. With a Bot, you can add individual members. Use Space to change Pin to sidebar. Press Enter in the name field to create the project.');
+	return localize('symphony.welcomeHelp', 'Name the project. Use the team from Symphony settings or choose a team or Bots for this project. Adding individual members creates a project team. Use Space to change Pin to sidebar. Press Enter in the name field to create the project.');
 }
 
 /** Owns only the first-project draft. A scheduler refresh must not recreate the form. */
@@ -59,7 +59,7 @@ export class SymphonyEmptyView extends Disposable {
 		const heading = h(document, 'header', { className: 'ash-symphony-start-heading' },
 			projectIllustration(document),
 			h(document, 'h1', localize('symphony.welcomeTitle', 'Create your first project')),
-			h(document, 'p', localize('symphony.welcomeDescription', 'Create issues or pull them from GitHub, then assign them to agents.')));
+			h(document, 'p', localize('symphony.welcomeDescription', 'Create issues or sync them from an external source, then assign them to agents.')));
 		const nameLabel = localize('symphony.projectName', 'Project name');
 		const nameField = h(document, 'label', { className: 'ash-symphony-start-field' }, h(document, 'span', nameLabel));
 		const name = this._register(new InputBox(nameField, {
@@ -133,17 +133,22 @@ export class SymphonyEmptyView extends Disposable {
 		return button;
 	}
 
+	private get defaultLead(): string {
+		return this.members.size ? this.ash : localize('symphony.followSettings', 'Use Symphony settings');
+	}
+
 	private updateLabels(lead: Button, members: Button): void {
 		// A saved team supplies its own roster. Keep the individual picks for switching back.
 		members.element.parentElement!.hidden = !!this.issueTeam;
-		lead.label = this.issueTeam?.name ?? this.coordinator?.name ?? this.ash;
+		lead.label = this.issueTeam?.name ?? this.coordinator?.name ?? this.defaultLead;
 		lead.icon = this.issueTeam || this.coordinator ? Lxicon.bot : Lxicon.ashMark;
 		const selected = [...this.members.values()].map(bot => bot.name).join(', ');
 		members.label = selected || localize('symphony.addMembers', 'Add members');
 		members.icon = selected ? Lxicon.bot : Lxicon.add;
 		members.element.classList.toggle('unselected', !selected);
 		for (const [button, label] of [
-			[lead, this.issueTeam ? localize('symphony.chosenTeam', 'Issue team, {0}', lead.label) : localize('symphony.defaultBot', 'Default Bot, {0}', lead.label)],
+			[lead, this.issueTeam ? localize('symphony.chosenTeam', 'Issue team, {0}', lead.label)
+				: this.coordinator || this.members.size ? localize('symphony.defaultBot', 'Default Bot, {0}', lead.label) : lead.label],
 			[members, localize('symphony.projectMembers', 'Project members, {0}', members.label)],
 		] as const) {
 			button.element.setAttribute('aria-label', label);
@@ -165,7 +170,7 @@ export class SymphonyEmptyView extends Disposable {
 			const choices: IAction[] = [];
 			if (choosingLead) {
 				choices.push({
-					id: 'ash', label: this.ash, tooltip: '', checked: !this.issueTeam && !this.coordinator, enabled: true,
+					id: 'default', label: this.defaultLead, tooltip: '', checked: !this.issueTeam && !this.coordinator, enabled: true,
 					run: () => { this.issueTeam = undefined; this.coordinator = undefined; this.updateLabels(lead, members); },
 				});
 			}

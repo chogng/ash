@@ -51,6 +51,18 @@ impl SymphonyProjectProcessor<'_> {
         Ok(())
     }
 
+    pub(super) fn validate_settings_change(
+        &self,
+        connection: &ConnectionState,
+        change: &ash_protocol::SymphonyIssueSettingChange,
+    ) -> Result<(), RpcError> {
+        self.catalog(connection)?;
+        if let ash_protocol::SymphonyIssueSettingChange::TeamId(id) = change {
+            self.validate_issue_team(connection, id.as_ref())?;
+        }
+        Ok(())
+    }
+
     fn validate_issue_team(
         &self,
         connection: &ConnectionState,

@@ -56,6 +56,13 @@ pub struct SymphonyControlParams {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyIssueSettingsUpdateParams {
+    pub command_id: String,
+    pub change: ash_protocol::SymphonyIssueSettingChange,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonyEnableParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

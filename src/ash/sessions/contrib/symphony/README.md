@@ -4,7 +4,8 @@ This Sessions page monitors the built-in Rust scheduler in
 [`crates/symphony`](../../../../../crates/symphony/README.md). The Activity Bar
 entry opens the board and task details in the stable `ash-symphony:/monitor` editor.
 
-For a first project, enter a project name and choose **Lead or team**. A single
+For a first project, enter a name. **Lead or team** follows Symphony settings until
+a team, lead or members are selected for this project. A single
 Bot can work with selected **Members**. Choosing **Software development team** or
 another active team hides the member picker. Switching back to a Bot before creation
 restores those picks. **Pin to sidebar** starts checked. Press Enter in the name
@@ -12,7 +13,7 @@ field to create the project.
 
 For an existing project, choose **Edit → Issue team**.
 Selecting a team keeps the project's Bot roster intact. Returning to **Project Bots**
-uses that roster, or **Default agent** when the project has no Bots. The choice
+uses that roster. Projects without Bots can choose **Use Symphony settings**. The choice
 applies when an issue first runs. A retry keeps the original team and conversation.
 
 **New issue** offers Project maintenance, Feature development and imported Markdown
@@ -20,27 +21,30 @@ workflows. Development starts in read-only Plan mode. Human review offers **Revi
 or **Approve plan and start**. The second action starts implementation in the same
 conversation. **Complete** accepts the implementation separately.
 
-**Settings → Development → Symphony** sets the initial selection for **New issue**.
-The application preference `sessions.symphony.defaultWorkflow` defaults to `maintenance`
-and also accepts `development`. The selection can be changed for each issue. Existing
-tasks and direct GitHub pulls keep their own workflow.
+**Settings → Development → Symphony** works before the first project is created.
+**Issue sync** sets the polling interval and required labels for connected sources.
+**Task dispatch** controls automatic scheduling of synced issues, the default team
+and the shared task limit. **Review and merge** sets the independent review,
+testing and confirmation instructions in the built-in workflows. Creating an
+issue locally still offers both **Add to backlog** and **Create and dispatch**.
 
 **Workflows → Symphony settings** opens the same page from the board. Project rows
 use the board's scheduler and dialogs to import Markdown files and configure dispatch
-or GitHub sync. Local and SSH files can be opened in the editor from their rows.
+or issue sync. Local and SSH files can be opened in the editor from their rows.
 
 **Workflows** lists repository settings and file-backed workflows. **Add workflow file**
 imports a file into this project and uses the file's parent as its working directory.
 A GitHub workflow also accepts local tasks. The project can use multiple files in the
 same directory. Change instructions and file-backed schedules in the Markdown file.
-After the first direct GitHub pull, choose that source in **Workflows** to adjust idle
-sync, labels, concurrency and automatic dispatch independently.
+To override the schedule for one source, open it in **Workflows** and select
+**Customize for this source**. Select **Use Symphony settings** to follow the
+profile defaults again.
 
 For a built-in task, Ash fills the project folder when the
 window has one local root and otherwise asks for an execution folder. The first
 local issue saves the workflow to the profile without writing a `WORKFLOW.md` file.
-Pull issues refreshes the selected GitHub repository. Pulled issues stay in
-To do until dispatched, with an automatic mode available through `tracker.auto_dispatch`.
+Pull issues refreshes the selected GitHub repository. When automatic dispatch is off,
+synced issues stay in To do until dispatched.
 The sidebar lists issues by source and reveals the selected issue on the board.
 Select a card to see the source, instructions,
 execution history, and linked GitHub pull requests. Pull-request associations
