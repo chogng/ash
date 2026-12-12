@@ -16,6 +16,7 @@ import { getConnectorActionLabel } from '../../../chat/browser/aiCustomization/c
 import { CopyActionViewItem } from '../../../chat/browser/widget/copyActionViewItem.js';
 import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
 import { getConnectorActions } from '../extensionsActions.js';
+import { setRegistryIcon } from '../registryIcon.js';
 
 export interface PluginAccount {
 	readonly status: string;
@@ -35,6 +36,7 @@ export interface PluginConnector {
 	readonly tools?: PluginToolSource;
 	readonly enabled: boolean;
 	readonly account?:
+	| { readonly kind: 'preview'; readonly status: string; }
 	| { readonly kind: 'catalog'; readonly connector: ConnectorView; readonly generation: number; }
 	| ({ readonly kind: 'local'; } & PluginAccount)
 	| { readonly kind: 'provider'; bind(update: (account: PluginAccount) => void): IDisposable; };
@@ -50,24 +52,30 @@ export class PluginConnectors extends Disposable {
 		@INotificationService private readonly notifications: INotificationService,
 	) { super(); }
 
-	public mount(parent: HTMLElement, items: readonly PluginConnector[]): this {
+	public mount(parent: HTMLElement, items: readonly PluginConnector[], artwork?: Promise<string | undefined>): this {
 		const doc = parent.ownerDocument;
 		const section = h(doc, 'section', { className: 'extension-plugin-connectors' });
 		section.append(h(doc, 'h2', localize({ bundle: 'ash.extensions', key: 'pluginConnectors' }, 'Connectors')));
 		this._register(toDisposable(() => section.remove()));
-		for (const item of items) { this.addCard(section, item); }
+		for (const item of items) { this.addCard(section, item, artwork); }
 		parent.append(section);
 		return this;
 	}
 
-	private addCard(section: HTMLElement, item: PluginConnector): void {
+	private addCard(section: HTMLElement, item: PluginConnector, artwork?: Promise<string | undefined>): void {
 		const doc = section.ownerDocument;
 		const card = h(doc, 'div', { className: 'extension-connector' });
 		const row = h(doc, 'div', { className: 'extension-connector-row' });
 		const details = h(doc, 'dl');
 		card.append(row, details);
 		section.append(card);
-		appendIcon(item.icon, row);
+		const fallback = appendIcon(item.icon, row);
+		void artwork?.then(src => {
+			if (!src || this.isDisposed) { return; }
+			const image = h(doc, 'img', { attributes: { alt: '', draggable: 'false' } });
+			this._register(addDisposableListener(image, 'load', () => fallback.replaceWith(image)));
+			setRegistryIcon(image, src);
+		});
 		row.append(h(doc, 'span', { className: 'extension-connector-name' }, item.name));
 		const button = this._register(new Button(row, {
 			...defaultButtonStyles, presentation: 'secondary', size: 'small', enabled: false,
@@ -111,9 +119,13 @@ export class PluginConnectors extends Disposable {
 			}
 		}
 		const signIn = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
-		const heading = item.account?.kind === 'local' ? localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status')
+		const heading = item.account?.kind === 'local' || item.account?.kind === 'preview' ? localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status')
 			: localize({ bundle: 'ash.extensions', key: 'pluginSignIn' }, 'Sign-in');
 		details.append(h(doc, 'dt', heading), signIn);
+		if (item.account?.kind === 'preview') {
+			signIn.textContent = item.account.status;
+			return;
+		}
 		signIn.textContent = localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
 		const avatarListener = this._register(new MutableDisposable());
 		let action: PluginAccount['run'];

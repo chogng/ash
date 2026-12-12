@@ -340,6 +340,69 @@ test('a local connector claims only its bound MCP server and ignores stale provi
 	assert.equal(reads, 1);
 });
 
+test('declared connectors keep their order and only exact installed bindings supply actions', async () => {
+	const { window } = new JSDOM();
+	using cleanup = { [Symbol.dispose]: () => window.close() };
+	using services = new InstantiationService();
+	using notifications = new TestNotificationService();
+	using tools = createTestLanguageModelToolsService();
+	const released: string[] = [];
+	let reads = 0;
+	let localReads = 0;
+	registerLocalPluginConnection('test-offline', async () => { localReads++; throw new Error('Offline'); });
+	const entry: ExtensionsInstalledPackage = {
+		...installation,
+		capabilities: [...installation.capabilities, {
+			kind: 'connector', id: 'test-offline', reference: { id: 'offline' }, contractVersion: '1', permissions: [], authenticationProvider: null,
+		}],
+	};
+	const connectors = {
+		list: async () => {
+			if (++reads === 2) { throw new Error('Offline'); }
+			return {
+				generation: 1, packageIssues: new Map(), connectors: [
+					{ ...team, id: 'marketplace:ash.linear@other:connector:other' }, team,
+				]
+			};
+		},
+	} as Partial<IConnectorService> as IConnectorService;
+	services.registerInstance(IConnectorService, connectors);
+	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IClipboardService, {} as IClipboardService);
+	services.registerInstance(INotificationService, notifications);
+	services.registerInstance(ILanguageModelToolsService, tools);
+	const reader = { ...extensionReader(released, 'https://mcp.linear.app/mcp'), getPackageIcon: async () => undefined };
+	const connections = new PluginConnections(services, reader, connectors, { isAvailable: false } as IMcpServerStatusService);
+	const summary = { ...installation.package, packageType: 'plugin', displayName: 'Linear', description: '' };
+	using input = new ExtensionsInput(summary);
+	const details = { ...summary, package: entry.package, license: '', source: 'official' as const, upstream: null, capabilities: entry.capabilities };
+	const parent = window.document.body;
+	const render = async (installed?: ExtensionsInstalledPackage, enabled = true) => {
+		const feature = await connections.resolve({ source: ExtensionsInputSource.Registry, installation: installed, details, enabled }, input, {
+			target: ExtensionUiTarget.Agents, sessionId: undefined, signal: new AbortController().signal,
+			isCurrent: () => true, open: async () => { }, refresh: async () => { },
+		});
+		assert.ok(feature?.overview);
+		using panel = feature.overview.mount(parent);
+		return [...parent.querySelectorAll('.extension-connector')].map(card => [
+			card.querySelector('.extension-connector-name')?.textContent,
+			card.querySelector('.extension-connector-account')?.textContent,
+			card.querySelector<HTMLButtonElement>('.extension-connector-row button')?.disabled,
+		]);
+	};
+	const inactive = (status: string) => ['team', 'other', 'test-offline'].map(id => [id, status, true]);
+	assert.deepEqual(await render(), inactive('Install the plugin to connect.'));
+	assert.deepEqual(await render({ ...entry, state: 'pendingRemoval' }), inactive('Removal pending'));
+	assert.deepEqual(await render(entry, false), inactive('Disabled'));
+	assert.equal(reads, 0);
+	assert.equal(localReads, 0);
+	assert.deepEqual(released, []);
+	assert.deepEqual(await render(entry), [['Team', 'Disconnected', false], ['other', 'Unavailable', true], ['test-offline', 'Unavailable', true]]);
+	assert.equal(localReads, 1);
+	assert.deepEqual(await render(entry), inactive('Unavailable'));
+	assert.deepEqual(released, ['lease']);
+});
+
 test('marketplace cards share a heading and declaration, with independent account actions and exact MCP tool groups', async () => {
 	const { window } = new JSDOM();
 	using cleanup = { [Symbol.dispose]: () => window.close() };

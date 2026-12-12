@@ -313,7 +313,12 @@ suite('Customize page', () => {
 			await nav.getByRole('treeitem', { name: 'fixture.package-0', exact: true }).click();
 			const message = variant === 'native' ? 'Team library' : 'The required service is unavailable in this version of Ash.';
 			await expect(root.locator(variant === 'native' ? '.extension-connector' : '.extension-detail-info')).toContainText(message);
-			await expect(root.locator('.extension-connector')).toHaveCount(variant === 'native' ? 1 : 0);
+			const card = root.locator('.extension-connector');
+			await expect(card).toHaveCount(1);
+			if (variant === 'broken') {
+				await expect(card.locator('.extension-connector-account')).toHaveText('Unavailable');
+				await expect(card.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
+			}
 			await expect(root.locator('.extension-connector-address')).toHaveCount(0);
 			await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();
 			await expect(root).toContainText(message);

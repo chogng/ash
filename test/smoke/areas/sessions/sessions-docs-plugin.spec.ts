@@ -30,6 +30,12 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	const row = root.locator(`[data-resource-id="${registry.packageId}/${docsVersion}"]`);
 	await expect(row.locator('.ash-customize-row-name')).toHaveText('Docs');
 	await expect(row.locator('img')).toBeVisible();
+	await row.locator('.ash-customize-row-name').click();
+	const card = root.getByRole('tabpanel', { name: '概览' }).locator('.extension-connector');
+	await expect(card.locator('.extension-connector-name')).toHaveText('Docs');
+	await expect(card.locator('.extension-connector-account')).toHaveText('安装插件后才能连接。');
+	await expect(card.getByRole('button', { name: '连接', exact: true })).toBeDisabled();
+	await root.getByRole('button', { name: '返回插件' }).click();
 	await row.getByRole('button', { name: '安装 Docs', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
 	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: docsVersion }, state: 'installed' }]);
@@ -47,7 +53,7 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(info.getByText('扩展市场', { exact: true })).toBeVisible();
 	await expect(info.getByText('2026-12-12', { exact: true })).toBeVisible();
 	await expect(info.getByRole('term').filter({ hasText: /: docs$/ })).toBeVisible();
-	await expect(root.locator('.extension-connector-name')).toHaveText('Microsoft Word');
+	await expect(card.locator('.extension-connector-name')).toHaveText('Microsoft Word');
 	await expect(info.getByRole('term').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await root.getByRole('tab', { name: '技能', exact: true }).click();
 	await root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: 'docs', exact: true }).click();

@@ -258,15 +258,47 @@ test.describe('Signed Agent plugins', () => {
 		};
 		for (const [name, id] of [['Linear', 'ash.linear'], ['Docs', 'ash.docs']]) {
 			await openPlugin(name, id);
+			const overview = details.getByRole('tabpanel', { name: 'Overview' });
+			await expect(overview.getByRole('heading', { name: 'Connectors' })).toBeVisible();
+			const card = overview.locator('.extension-connector');
+			await expect(card.locator('.extension-connector-name')).toHaveText(name);
+			await expect(card.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
+			await expect(card.locator('.extension-connector-account')).toHaveText('Install the plugin to connect.');
+			await expect(details.locator('.extension-detail-icon img')).toBeVisible();
+			await expect(card.locator('.extension-connector-row > img')).toHaveAttribute('src', (await details.locator('.extension-detail-icon img').getAttribute('src'))!);
+			await details.screenshot({ path: test.info().outputPath(`${id}-overview.png`) });
 			await root.getByRole('button', { name: /^Back to / }).click();
 		}
 		await openPlugin('ChatGPT Web', 'ash.chatgpt-web');
+		await expect(details.locator('.extension-plugin-connectors')).toHaveCount(0);
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '1.1.1' }, state: 'installed' }]);
 		await details.getByRole('button', { name: 'Uninstall', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
 		await expect(details.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+	});
+
+	test('Linear replaces the connector preview after installation and restores it on removal', { tag: '@electron-app-server' }, async ({ target, workbench }, testInfo) => {
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('button', { name: 'Linear', exact: true }).click();
+		const details = root.locator('.ash-customize-resource-details:visible');
+		const card = details.locator('.extension-connector');
+		const connect = card.getByRole('button', { name: /^Connect( with API token)?$/u });
+		await expect(connect).toBeDisabled();
+		await details.getByRole('button', { name: 'Install', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
+		await expect(card.locator('.extension-connector-address > span')).toHaveText('https://mcp.linear.app/mcp');
+		await expect(connect).toBeEnabled();
+		await expect(card.locator('.extension-connector-account')).toHaveText('Disconnected');
+		await details.screenshot({ path: testInfo.outputPath('linear-installed.png') });
+		await details.getByRole('button', { name: 'Uninstall', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
+		await expect(card.locator('.extension-connector-account')).toHaveText('Install the plugin to connect.');
+		await expect(connect).toBeDisabled();
+		await expect(card.locator('.extension-connector-address')).toHaveCount(0);
 	});
 });
 

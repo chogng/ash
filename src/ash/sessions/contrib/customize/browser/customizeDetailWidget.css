@@ -294,6 +294,12 @@
 	cursor: pointer;
 }
 
+.ash-customize-resource-details .extension-connector-row > img {
+	width: var(--ash-lxiconFontSize);
+	height: var(--ash-lxiconFontSize);
+	object-fit: contain;
+}
+
 .ash-workbench:where([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-customize-resource-details
 	.extension-connector-row
