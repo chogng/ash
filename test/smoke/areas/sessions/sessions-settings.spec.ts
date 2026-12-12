@@ -75,15 +75,54 @@ test('Agent Window download history opens from Browser settings and returns keyb
 
 test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+	test('Desktop tool settings open from Computer Use and persist the window capture choice', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
+		const page = await workbench.openAgentsWindow(target.kind);
+		await page.keyboard.press('ControlOrMeta+,');
+		const settings = page.getByRole('region', { name: '设置', exact: true });
+		const navigation = sessionsSettingsNavigation(settings);
+		const tools = navigation.getByRole('group', { name: '工具', exact: true });
+		await tools.getByRole('button', { name: '电脑操控', exact: true }).click();
+		const access = settings.getByRole('combobox', { name: '窗口访问权限' });
+		if (process.platform === 'win32' && process.arch === 'x64') {
+			await expect(access).toHaveText('查看与操作');
+			await access.click();
+			await page.getByRole('option', { name: '仅查看', exact: true }).click();
+			await expect.poll(async () => JSON.parse((await readUserSettings(page)).content)['chat.computerUse.access']).toBe('view');
+		} else {
+			await expect(settings.getByText('此设备暂不支持电脑操控', { exact: true })).toBeVisible();
+			await expect(access).toHaveCount(0);
+		}
+		await expect(settings.getByRole('heading', { name: '电脑操控', exact: true })).toHaveCount(1);
+		await settings.getByRole('button', { name: '打开应用快照', exact: true }).click();
+		const snapshots = tools.getByRole('button', { name: '应用快照', exact: true });
+		await expect(snapshots).toHaveAttribute('aria-current', 'page');
+		const windowTarget = settings.getByRole('combobox', { name: '截取窗口', exact: true });
+		await expect(windowTarget).toHaveText('最前面的窗口');
+		await windowTarget.click();
+		await page.getByRole('option', { name: '每次选择', exact: true }).click();
+		await settings.getByRole('switch', { name: '在其他应用中使用快捷键' }).press('Space');
+		await expect.poll(async () => JSON.parse((await readUserSettings(page)).content)).toMatchObject({
+			'chat.appWindowScreenshots.target': 'pick',
+			'chat.appWindowScreenshots.globalShortcut': false,
+		});
+		await navigation.getByRole('searchbox').fill('@id:chat.appWindowScreenshots.target');
+		await expect(windowTarget).toHaveText('每次选择');
+		await navigation.getByRole('button', { name: '通用', exact: true }).click();
+		await new QuickAccess(page).runCommand('sessions.manage.app-snapshots');
+		await expect(windowTarget).toHaveText('每次选择');
+		await settings.getByRole('button', { name: '修改快捷键', exact: true }).click();
+		await expect(page.locator('.ash-keybindings-editor')).toBeVisible();
+	});
+
 	test('Settings combines Git preferences and instructions and contains the model catalog', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
-		await navigation.getByRole('button', { name: '桌面应用', exact: true }).click();
-		const projectFiles = settings.locator('[data-settings-item-id="sessions.projects.localFilesLocation"]');
+		await navigation.getByRole('button', { name: '设备存储', exact: true }).click();
+		const projectFiles = settings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
 		await expect(projectFiles).toHaveCount(1);
-		await expect(projectFiles.getByRole('button', { name: '更改', exact: true })).toBeVisible();
+		await expect(projectFiles.getByRole('button', { name: '更改项目文件副本目录', exact: true })).toBeVisible();
 		await navigation.getByRole('button', { name: 'Git', exact: true }).click();
 		await expect(settings.getByRole('textbox', { name: '提交指令', exact: true })).toBeVisible();
 		await expect(settings.getByRole('textbox', { name: 'Pull Request 指令', exact: true })).toBeVisible();
@@ -92,8 +131,8 @@ test.describe('Settings in Simplified Chinese', () => {
 		const search = navigation.getByRole('searchbox');
 		await search.fill('提交指令');
 		await expect(settings.getByRole('textbox', { name: '提交指令', exact: true })).toBeVisible();
-		await search.fill('审查结果呈现方式');
-		await expect(settings.getByRole('combobox', { name: '审查结果呈现方式', exact: true })).toBeVisible();
+		await search.fill('审阅评论样式');
+		await expect(settings.getByRole('combobox', { name: '审阅评论样式', exact: true })).toBeVisible();
 		await search.press('Escape');
 		await expect(settings.getByRole('heading', { name: 'Git', exact: true, level: 1 })).toBeVisible();
 		await navigation.getByRole('button', { name: '你的 Ash', exact: true }).click();
@@ -103,10 +142,10 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(defaultsDialog.getByRole('combobox', { name: '个人默认模型', exact: true })).toBeVisible();
 		await defaultsDialog.getByRole('button', { name: '取消', exact: true }).click();
 		await expect(codeDefaults).toBeFocused();
-		const models = navigation.getByRole('button', { name: '语言模型', exact: true });
+		const models = navigation.getByRole('group', { name: '开发', exact: true }).getByRole('button', { name: '模型', exact: true });
 		await models.press('Enter');
 		await expect(models).toHaveAttribute('aria-current', 'page');
-		await expect(settings.getByRole('heading', { name: '语言模型', exact: true, level: 1 })).toHaveCount(0);
+		await expect(settings.getByRole('heading', { name: '模型', exact: true, level: 1 })).toHaveCount(0);
 		const catalog = settings.locator('.ash-chat-models-catalog');
 		await expect(catalog.locator(':scope > .ash-settings-card')).toHaveCSS('outline-style', 'solid');
 		await expect(catalog.locator('.ash-chat-models-list')).toHaveCSS('outline-style', 'none');
@@ -623,7 +662,7 @@ test('Sessions General settings switch the interface language after restart', { 
 	await sessionsSettingsNavigation(chineseSettings).getByRole('button', { name: '设备存储', exact: true }).click();
 	const projectFiles = chineseSettings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
 	await expect(projectFiles.getByText('项目文件', { exact: true })).toBeVisible();
-	await expect(projectFiles.getByRole('button', { name: '更改', exact: true })).toBeEnabled();
+	await expect(projectFiles.getByRole('button', { name: '更改项目文件副本目录', exact: true })).toBeEnabled();
 });
 
 test('Sessions Settings command queries reuse search and restore saved values after reopening', async ({ application, target, workbench, runningApplication }, testInfo) => {

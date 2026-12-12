@@ -108,7 +108,7 @@ const test = base.extend<{ taskScenario: TaskScenario; taskKind: 'process' | 'sh
 			await workbench.quickaccess.runCommand('workbench.action.openSettings2');
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const settingsNavigation = sessionsSettingsNavigation(settings);
-			await settingsNavigation.getByRole('button', { name: 'Language Models', exact: true }).click();
+			await settingsNavigation.getByRole('button', { name: 'Models', exact: true }).click();
 			const provider = settings.locator(`[data-settings-tree-item-id="models.providers.${taskModel.provider}"] .ash-settings-field-disclosure`);
 			await provider.locator('summary').click();
 			const enabled = provider.getByRole('switch', { name: `Enable ${taskModel.model}`, exact: true });

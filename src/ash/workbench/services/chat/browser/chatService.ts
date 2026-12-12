@@ -1,4 +1,5 @@
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { withComputerUseAccess } from '../common/computerUse.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import type { AskInlineOptions, ChatContextUsage, IChatRequestSubmittedEvent, RewriteChatRequestOptions, StartReviewOptions } from '../common/chatService.js';
 import { getAcceptedChatRequest, isTaskSlashCommand } from '../common/chatService.js';
@@ -204,6 +205,7 @@ export class ChatService extends Disposable implements IChatService {
 			const firstText = input.findIndex(item => item.type === 'text');
 			input.splice(firstText, 1, ...messageInput(options.text, options.contexts));
 		}
+		applyToolScope(input, withComputerUseAccess(this.configuration));
 		const commandInterpretation = options.text === undefined ? 'accepted'
 			: isTaskSlashCommand(options.text) ? 'product' : options.commandInterpretation;
 		if (this.isDisposed || epoch !== this.connectionEpoch) throw canceled();
@@ -310,7 +312,7 @@ export class ChatService extends Disposable implements IChatService {
 		this.assertAIEnabled();
 		this.requireSubmissionOwner(options);
 		const epoch = this.connectionEpoch;
-		const input = turnInput(options);
+		const input = turnInput(options, this.configuration);
 		await this.turnApi.start({ commandId: options.commandId ?? commandId('turn'), sessionId: options.sessionId, threadId: options.threadId, expectedSequence: options.expectedSequence, commandInterpretation: options.commandInterpretation, toolMode: options.toolMode, approvalMode: options.approvalMode, model: options.model, ...(options.modelRouting && { modelRouting: options.modelRouting }), reasoningEffort: options.reasoningEffort, input }, options.signal);
 		if (!this.isDisposed && epoch === this.connectionEpoch) this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: options.isNewSession === true, requestSequence: options.expectedSequence });
 	}
@@ -321,7 +323,7 @@ export class ChatService extends Disposable implements IChatService {
 		return this.turnApi.askInline({
 			commandId: options.commandId ?? commandId('inlineQuestion'), sessionId: options.sessionId, threadId: options.threadId,
 			sourceTurnId: options.sourceTurnId, followUpThreadId: options.followUpThreadId, selection: options.selection, approvalMode: options.approvalMode,
-			model: options.model, modelRouting: options.modelRouting, reasoningEffort: options.reasoningEffort, input: turnInput(options),
+			model: options.model, modelRouting: options.modelRouting, reasoningEffort: options.reasoningEffort, input: turnInput(options, this.configuration),
 		}, options.signal);
 	}
 
@@ -339,7 +341,7 @@ export class ChatService extends Disposable implements IChatService {
 		this.requireSubmissionOwner(options);
 		const epoch = this.connectionEpoch;
 		const generation = this.appServerApi.connectionGeneration;
-		await this.turnApi.enqueue({ commandId: options.commandId ?? commandId('queued-turn'), sessionId: options.sessionId, threadId: options.threadId, commandInterpretation: options.commandInterpretation, toolMode: options.toolMode, model: options.model, ...(options.modelRouting && { modelRouting: options.modelRouting }), reasoningEffort: options.reasoningEffort, input: turnInput(options), approvalMode: options.approvalMode }, options.signal);
+		await this.turnApi.enqueue({ commandId: options.commandId ?? commandId('queued-turn'), sessionId: options.sessionId, threadId: options.threadId, commandInterpretation: options.commandInterpretation, toolMode: options.toolMode, model: options.model, ...(options.modelRouting && { modelRouting: options.modelRouting }), reasoningEffort: options.reasoningEffort, input: turnInput(options, this.configuration), approvalMode: options.approvalMode }, options.signal);
 		if (this.isDisposed || epoch !== this.connectionEpoch || generation !== this.appServerApi.connectionGeneration) throw canceled();
 		this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: false, requestSequence: options.expectedSequence });
 	}
@@ -546,9 +548,13 @@ function toContextInput(context: ResolvedChatContext): AgentInput {
 	return { type: 'context', name: context.name, content: context.content, ...(context.sourceUrl ? { sourceUrl: context.sourceUrl } : {}) };
 }
 
-function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts' | 'toolScope'>): AgentInput[] {
+function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts' | 'toolScope'>, configuration: IConfigurationService): AgentInput[] {
 	const input = messageInput(options.text, options.contexts);
-	const scope = options.toolScope;
+	applyToolScope(input, withComputerUseAccess(configuration, options.toolScope));
+	return [...(options.skills ?? []).map(skill => ({ type: 'skill' as const, skill })), ...input];
+}
+
+function applyToolScope(input: AgentInput[], scope: StartTurnOptions['toolScope']): void {
 	if (scope) {
 		const index = input.findIndex(item => item.type === 'toolSelection');
 		const previous = input[index];
@@ -559,7 +565,6 @@ function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts
 		};
 		input.splice(index < 0 ? 0 : index, index < 0 ? 0 : 1, scoped);
 	}
-	return [...(options.skills ?? []).map(skill => ({ type: 'skill' as const, skill })), ...input];
 }
 
 function messageInput(text: string, contexts: readonly ResolvedChatContext[] = []): AgentInput[] {

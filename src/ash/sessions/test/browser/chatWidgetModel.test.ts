@@ -837,6 +837,29 @@ test('legacy contexts retain prefix placement and adjacent inline attachments om
 	]);
 });
 
+for (const kind of ['Code', 'Cowork'] as const) {
+	test(`${kind} computer use limits apply to new and queued messages alongside other tool choices`, async () => {
+		const f = fixture(kind);
+		using resources = f.resources;
+		await f.model.initialize();
+		const id = 'chat.computerUse.access';
+		assert.equal(f.configuration.getValue(id), 'control');
+		await assert.rejects(f.configuration.updateValue(id, 'always'));
+		await f.configuration.updateValue(id, 'view');
+		const view = [...unboundArtifactToolSelection.disabled, 'computer_use_act'];
+		assert.deepEqual(f.model.toolScope?.disabled, view);
+		await f.model.send('Inspect a window', undefined, [{ kind: 'toolSelection', name: 'Tools', content: '["canvas_list","computer_use_act"]' }]);
+		assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: ['canvas_list', 'computer_use_act', ...unboundArtifactToolSelection.disabled] });
+		await f.configuration.updateValue(id, 'off');
+		const off = [...view, 'computer_use_select_window', 'computer_use_observe', 'computer_use_release'];
+		assert.deepEqual(f.model.toolScope?.disabled, off);
+		await f.chat.queueTurn({ sessionId: 'session', threadId: 'A', expectedSequence: 2, text: 'Next', toolScope: { allowed: ['read_file'] } });
+		assert.deepEqual(f.queues[0].input[0], { type: 'toolSelection', disabled: off.slice(unboundArtifactToolSelection.disabled.length), allowed: ['read_file'] });
+		await f.configuration.updateValue(id, 'control');
+		assert.deepEqual(f.model.toolScope?.disabled, unboundArtifactToolSelection.disabled);
+	});
+}
+
 test('An artifact Tool scope narrows start and queued Turns while preserving user-disabled tools', async () => {
 	const f = fixture('Code');
 	using resources = f.resources;

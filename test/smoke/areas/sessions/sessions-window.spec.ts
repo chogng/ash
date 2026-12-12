@@ -2554,10 +2554,10 @@ test(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]'),
 		).toHaveCount(0);
 		await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
-		await navigation.getByRole('button', { name: 'Language Models', exact: true }).click();
-		await expect(settings.getByRole('heading', { name: 'Language Models', exact: true })).toBeVisible();
+		await navigation.getByRole('group', { name: 'Development', exact: true }).getByRole('button', { name: 'Models', exact: true }).click();
+		await expect(settings.getByRole('heading', { name: 'Models', exact: true, level: 1 })).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
-		await expect(settings.getByRole('combobox', { name: 'Search models', exact: true })).toBeVisible();
+		await expect(settings.locator('.ash-chat-models-catalog')).toBeVisible();
 		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 		await expect(settings.getByRole('heading', { name: /^API keys/u })).toBeVisible();
 		if (target.appServerMode === 'required') {

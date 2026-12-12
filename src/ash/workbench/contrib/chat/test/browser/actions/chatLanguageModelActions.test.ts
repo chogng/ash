@@ -88,8 +88,8 @@ suite('Manage model connection access', () => {
 	test('a subscription connection uses the language models editor without direct-key actions', async () => {
 		using f = new Fixture(); f.providers = [{ ...direct, connection: 'subscription', displayName: 'Subscription', access: 'subscription', apiKeyPolicy: 'unsupported' }];
 		const operation = f.run(); await f.select('Subscription'); await Promise.resolve();
-		assert.deepEqual((f.quick.currentQuickInput as IQuickPick<IQuickPickItem>).items.map(item => item.label), ['Open Language Models']);
-		await f.select('Open Language Models'); await operation;
+		assert.deepEqual((f.quick.currentQuickInput as IQuickPick<IQuickPickItem>).items.map(item => item.label), ['Open Models']);
+		await f.select('Open Models'); await operation;
 		assert.deepEqual(f.calls, [['list'], [MANAGE_CHAT_COMMAND_ID, 'subscription']]);
 	});
 
@@ -126,6 +126,6 @@ suite('Manage model connection access', () => {
 	test('the registered command has a Chinese palette label', () => {
 		const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
 		assert.ok(item && 'command' in item);
-		assert.equal(commandActionLabel(item.command.title), '管理语言模型访问…');
+		assert.equal(commandActionLabel(item.command.title), '管理模型访问…');
 	});
 });

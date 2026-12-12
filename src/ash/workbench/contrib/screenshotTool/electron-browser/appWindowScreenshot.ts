@@ -80,11 +80,14 @@ export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 		if (result.kind === 'permissionRequired') {
 			return { kind: 'permissionRequired', target };
 		}
-		if (!result.windows.length) {
+		// A global shortcut can start a capture while another app has focus.
+		if (!result.windows.length || options.pick) {
 			await this.native.focusWindow();
 			if (signal.aborted) {
 				return { kind: 'cancelled', target };
 			}
+		}
+		if (!result.windows.length) {
 			this.notifications.info(localize('appWindowScreenshot.noWindow', 'No other app has a window to capture.'));
 			return { kind: 'noWindow', target };
 		}

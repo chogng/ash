@@ -910,7 +910,7 @@ function toTurnInteraction(interaction: import('../../../../../.build/protocol/t
 									...question,
 									...(question.id === 'ash.computerUse.window' && !question.allowFreeForm ? {
 										header: localize('chat.computerUse.windowHeader', 'Computer Use'),
-										question: localize('chat.computerUse.windowQuestion', 'Select a window to let the agent read and operate it for this turn.'),
+										question: localize('chat.computerUse.windowQuestion', 'Select a window for this turn. Depending on the window access setting, the agent can view or control it.'),
 									} : undefined),
 									required: question.required ?? true,
 									options: question.options?.map(option => ({ ...option })),

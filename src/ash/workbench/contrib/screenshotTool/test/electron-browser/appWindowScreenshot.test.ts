@@ -68,7 +68,7 @@ suite('App window screenshot acquisition', () => {
 		assert.deepEqual(getScreenshotToolImageData(result.image).data.buffer, image.buffer);
 		assert.deepEqual(f.calls, ['list', 'capture']);
 	});
-	test('a picked capture uses the selected window and releases its picker', async () => {
+	test('a picked capture brings the picker to the foreground and captures the selected window', async () => {
 		using lifetime = new DisposableStore(); const f = fixture(lifetime);
 		const shown = new Promise<void>(resolve => lifetime.add(f.shown.event(resolve)));
 		const pending = f.service.capture({ pick: true });
@@ -76,7 +76,7 @@ suite('App window screenshot acquisition', () => {
 		f.state.selected = [f.state.items[0]];
 		f.accepted.fire();
 		assert.equal((await pending).kind, 'captured');
-		assert.deepEqual(f.calls, ['list', 'pick', 'capture']);
+		assert.deepEqual(f.calls, ['list', 'focus', 'pick', 'capture']);
 		assert.equal(f.state.disposed, true);
 	});
 	test('permission and empty-window results never acquire pixels or open an editor', async () => {
@@ -94,7 +94,7 @@ suite('App window screenshot acquisition', () => {
 		const pending = f.service.capture({ pick: true, signal: controller.signal });
 		await shown; controller.abort();
 		assert.equal((await pending).kind, 'cancelled');
-		assert.deepEqual(f.calls, ['list', 'pick']);
+		assert.deepEqual(f.calls, ['list', 'focus', 'pick']);
 		assert.equal(f.state.disposed, true);
 	});
 	test('retiring a draft during native capture prevents a late image editor', async () => {

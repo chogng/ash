@@ -800,6 +800,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const categoryButton = (id: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-category-id="${id}"]`)!;
 	assert.equal(categoryButton('worktree'), null, 'unsupported worktree management is not offered as an empty page');
 	assert.ok(categoryButton('archived-chats'));
+	assert.equal(categoryButton('models').textContent, 'Models');
+	assert.equal(categoryButton('models').closest('[role="group"]')?.getAttribute('aria-label'), 'Development');
+	assert.equal(categoryButton('models').nextElementSibling, categoryButton('agents'));
+	for (const id of ['computer-use', 'app-snapshots', 'design', 'browser']) {
+		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
+	}
 	assert.equal(categoryButton('projects'), null);
 	assert.equal(categoryButton('keyboard-shortcuts'), null);
 	assert.ok(categoryButton('storage'));
@@ -842,7 +848,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await commands.executeCommand('sessions.manage.hooks');
 	assert.equal(settingsPage(), unifiedPage, 'the Hooks command navigates inside the open Settings page');
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
-	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Coding');
+	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Code & Projects');
 	assert.equal(categoryButton('hooks').querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'hook');
 	assert.equal(window.document.querySelectorAll('.ash-sessions-settings [data-settings-tree-group-id^="sessions.hooks."]:not([data-settings-tree-group-id="sessions.hooks.group"])').length, 33);
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -877,7 +883,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsToolbar.querySelector('[aria-selected="true"]'), scopeTabs[1]);
 	await preferences.open({ section: 'git' });
 	assert.equal(settingsToolbar.childElementCount, 0);
-	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
+	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Code & Projects');
 	const instructionField = (label: string) => {
 		const field = window.document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
 		assert.ok(field);
@@ -942,13 +948,6 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsSearch.value, '');
 	assert.equal(window.document.activeElement, settingsSearch);
 	assert.ok(settingsPage(), 'clearing a search keeps the page open');
-	categoryButton('general').focus();
-	categoryButton('general').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
-	assert.ok(window.document.activeElement?.hasAttribute('data-settings-category-id'));
-	window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-	assert.equal(window.document.activeElement, categoryButton('models'));
-	window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-	assert.equal(window.document.activeElement, categoryButton('general'));
 	await preferences.open({ section: 'general' });
 	const openCopyMenu = (category = 'Design', copyLabel = 'Copy Setting as JSON') => {
 		const settings = settingsPage()!;
@@ -979,7 +978,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.activeElement, cancelledMenu.control);
 	assert.equal([...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Tools'), false);
 	await preferences.open({ section: 'chat-usage' });
-	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page', 'old Usage links open Language Models');
+	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page', 'old Usage links open Models');
 	assert.equal(window.document.querySelector('[data-settings-category-id="account"]'), null);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const usage = (provider: string) => window.document.querySelector<HTMLDetailsElement>(`[data-settings-tree-item-id="models.subscriptions.${provider}"] details`)!;
@@ -1629,6 +1628,21 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(configuration.getValue('dictation.inputDevice'), 'iphone');
 		assert.equal(window.document.querySelector('[data-settings-item-id="dictation.language"]'), null);
 		assert.equal(window.document.querySelector('[data-settings-item-id="accessibility.verbosity.dictationModels"]'), null);
+		await preferences.open({ section: 'computer-use' });
+		assert.equal(categoryButton('computer-use').textContent, '电脑操控');
+		assert.equal(categoryButton('computer-use').getAttribute('aria-current'), 'page');
+		assert.ok(settingsPage()?.textContent?.includes('打开应用快照'));
+		await preferences.open({ section: 'app-snapshots' });
+		assert.equal(categoryButton('app-snapshots').textContent, '应用快照');
+		const captureKey = 'chat.appWindowScreenshots.enabled';
+		const capture = () => settingsPage()!.querySelector<HTMLInputElement>(`[data-configuration-key="${captureKey}"][role="switch"]`)!;
+		assert.equal(capture().checked, true);
+		capture().click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(configuration.getValue(captureKey), false);
+		await preferences.open({ query: `@id:${captureKey}` });
+		assert.equal(capture().checked, false);
+		assert.equal(settingsPage()?.querySelectorAll(`[data-configuration-key="${captureKey}"]`).length, 1);
 		await preferences.open({ section: 'design' });
 		const translatedDesign = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === '设计');
 		assert.ok(translatedDesign);
@@ -1781,6 +1795,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
 		await preferences.open({ query: `@id:${projectFilesItemId}` });
 		assert.equal(settingsPage()?.querySelector(projectFilesItem)?.querySelector('.ash-configuration-setting-title')?.textContent, '项目文件副本');
+		await preferences.open({ section: 'general' });
+		categoryButton('general').focus();
+		categoryButton('general').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+		assert.equal(window.document.activeElement, categoryButton('storage'));
+		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+		assert.equal(window.document.activeElement, categoryButton('general'));
+		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+		assert.equal(window.document.activeElement, categoryButton('appearance'));
 		await preferences.open({ section: 'memory' });
 		assert.equal(archiveTabs.isConnected, false);
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');

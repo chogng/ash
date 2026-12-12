@@ -135,7 +135,8 @@ function registerAppWindowScreenshotActions(): DisposableStore {
 			});
 		}
 		public override run(accessor: ServicesAccessor, args?: unknown): Promise<void> {
-			return attachAppWindowScreenshot(accessor, false, args);
+			const pick = accessor.get(IConfigurationService).getValue(ChatConfiguration.AppWindowScreenshotTarget) === 'pick';
+			return attachAppWindowScreenshot(accessor, pick, args);
 		}
 	}));
 	store.add(registerAction2(class PickAppWindowScreenshotAction extends Action2 {
@@ -235,7 +236,8 @@ export class AppWindowScreenshotContribution extends Disposable {
 				}
 				const binding = keybindings.lookupKeybinding(ATTACH_APP_WINDOW_SCREENSHOT_COMMAND_ID);
 				const accelerator = binding ? toElectronAccelerator(binding) : undefined;
-				const global = contextKeys.contextMatchesRules(enabled) && !!accelerator;
+				const global = contextKeys.contextMatchesRules(enabled) && !!accelerator
+					&& configuration.getValue<boolean>(ChatConfiguration.AppWindowScreenshotGlobalShortcut);
 				const result = validateGlobalKeybindingResult(await invoke(GLOBAL_KEYBINDING_UPDATE_CHANNEL, {
 					...lease, accelerator: accelerator ?? '', label: binding ? getKeybindingLabel(binding) : '', global,
 				}));
@@ -253,7 +255,7 @@ export class AppWindowScreenshotContribution extends Disposable {
 			if (!event || typeof event !== 'object' || Object.keys(event).join(',') !== 'id' || !('id' in event)) {
 				return;
 			}
-			if (event.id === lease.id) {
+			if (event.id === lease.id && configuration.getValue<boolean>(ChatConfiguration.AppWindowScreenshotGlobalShortcut)) {
 				void commands.executeCommand(lease.commandId).catch(error => notifications.error(String(error)));
 			}
 		});
@@ -273,6 +275,8 @@ export class AppWindowScreenshotContribution extends Disposable {
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatConfiguration.AppWindowScreenshotsEnabled) || event.affectsConfiguration('chat.disableAIFeatures')) {
 				update();
+			} else if (event.affectsConfiguration(ChatConfiguration.AppWindowScreenshotGlobalShortcut)) {
+				syncShortcut();
 			}
 		}));
 		this._register(contextKeys.onDidChangeContext(event => { if (event.affectsSome(new Set([ChatContextKeys.enabled.key]))) update(); }));

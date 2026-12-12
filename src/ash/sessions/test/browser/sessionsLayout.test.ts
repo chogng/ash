@@ -929,6 +929,8 @@ suite('sessions browser component', () => {
 			await expect(basics.getByRole('button', { name: 'Archived', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Device Storage', exact: true })).toHaveCount(0);
 			await basics.getByRole('button', { name: 'Voice', exact: true }).press('ArrowDown');
+			await expect(navigation.getByRole('button', { name: 'Models', exact: true })).toBeFocused();
+			await page.keyboard.press('End');
 			await expect(archive).toBeFocused();
 			await expect(archive).toHaveAttribute('aria-current', 'page');
 			await expect(settings.getByRole('heading', { name: 'Archived', exact: true, level: 1 })).toBeVisible();
@@ -947,15 +949,17 @@ suite('sessions browser component', () => {
 			}
 			for (const [section, categories] of [
 				['Basics', ['General', 'Appearance', 'Voice']],
-				['Development', ['Agents', 'Design', 'Browser']],
-				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
+				['Development', ['Models', 'Agents']],
+				['Tools', ['Design', 'Browser']],
+				['Code & Projects', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
 				for (const category of categories) {
 					await expect(group.getByRole('button', { name: category, exact: true }).locator('.ash-icon')).toHaveCount(1);
 				}
 			}
-			await expect(navigation.getByRole('button', { name: 'Language Models', exact: true }).locator('.ash-icon')).toHaveCount(1);
+			await expect(navigation.getByRole('button', { name: 'Computer Use', exact: true })).toHaveCount(0);
+			await expect(navigation.getByRole('button', { name: 'App Snapshots', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Account', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Tab', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Customize', exact: true })).toHaveCount(0);

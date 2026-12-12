@@ -67,7 +67,7 @@ export class TabbedModelPicker extends Disposable {
 		return buildModelPickerDestinations(this.delegate.getModels(), this.providers,
 			this.providers.filter(provider => provider.configured && !provider.ready).map(provider => ({
 				vendor: provider.connection, label: provider.displayName,
-				message: localize('chat.modelPicker.providerNotReady', 'This connection is not ready. Check its configuration in Language Models.'),
+				message: localize('chat.modelPicker.providerNotReady', 'This connection is not ready. Check its configuration in Models.'),
 				action: { label: manageModels.label, run: () => { this.hide(); void manageModels.run(); } },
 			})));
 	}
@@ -454,8 +454,8 @@ export class TabbedModelPicker extends Disposable {
 							? this.delegate.useWorkbenchModelManagement === false
 								? localize('chat.modelPicker.hostCatalogHelp', 'Type to filter this chat’s models. Use Up and Down Arrow to browse, Enter to select, and Right Arrow to open model details. Tab to the action for starting a separate chat when available. Escape closes the picker.')
 								: configureInMenu
-									? localize('chat.modelPicker.menuHelp', 'Model picker. Type to filter models. Use Up and Down Arrow to browse, Enter to select, and Right Arrow on a model to open its details. If the current model is outside the available choices, it appears checked and disabled. Tab to the Effort submenu and press Right Arrow to choose a level. Tab to Fast Mode and press Space to toggle it, or use Right Arrow on Speed when several levels are available. Auto enables automatic model selection. More Models opens Language Models management. Escape closes the current menu.')
-									: localize('chat.modelPicker.help', 'Model picker. All enabled models appear in one list. Type in search to filter models across all providers. Up and Down Arrow browse models and Enter selects one. Right Arrow opens model information and supported thinking, context and speed settings. Tab moves between controls; arrow keys change a focused option group. Applying settings selects that model. Back to models or Alt+Left Arrow returns to the retained list and search. Auto enables automatic model selection. Escape closes the picker. Add Models opens Language Models management.')
+									? localize('chat.modelPicker.menuHelp', 'Model picker. Type to filter models. Use Up and Down Arrow to browse, Enter to select, and Right Arrow on a model to open its details. If the current model is outside the available choices, it appears checked and disabled. Tab to the Effort submenu and press Right Arrow to choose a level. Tab to Fast Mode and press Space to toggle it, or use Right Arrow on Speed when several levels are available. Auto enables automatic model selection. More Models opens Models settings. Escape closes the current menu.')
+									: localize('chat.modelPicker.help', 'Model picker. All enabled models appear in one list. Type in search to filter models across all providers. Up and Down Arrow browse models and Enter selects one. Right Arrow opens model information and supported thinking, context and speed settings. Tab moves between controls; arrow keys change a focused option group. Applying settings selects that model. Back to models or Alt+Left Arrow returns to the retained list and search. Auto enables automatic model selection. Escape closes the picker. Add Models opens Models settings.')
 							: root.innerText,
 						() => { if (active.isConnected) { active.focus(); } }, AccessibilityVerbositySettingId.ChatModelConfiguration);
 				},

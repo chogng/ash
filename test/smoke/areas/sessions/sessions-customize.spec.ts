@@ -64,14 +64,14 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 	await expect(navigation.getByRole('button', { name: 'Personalization', exact: true })).toHaveCount(0);
 	await expect(navigation.getByRole('button', { name: 'Extensions', exact: true })).toHaveCount(0);
-	for (const name of ['General', 'Appearance', 'Language Models']) await expect(navigation.getByRole('button', { name, exact: true })).toBeVisible();
+	for (const name of ['General', 'Appearance', 'Models']) await expect(navigation.getByRole('button', { name, exact: true })).toBeVisible();
 	await navigation.getByRole('button', { name: 'Agents', exact: true }).click();
 	const advisor = settings.getByRole('group', { name: 'Advisor', exact: true });
 	const advisorModel = advisor.getByRole('button', { name: advisorModelLabel });
 	await expect(advisorModel).toBeVisible();
 	if (target.appServerMode === 'required') {
 		await expect(advisorModel).toHaveAccessibleName('Advisor model: Sol 6.1 High');
-		await navigation.getByRole('button', { name: 'Language Models', exact: true }).click();
+		await navigation.getByRole('button', { name: 'Models', exact: true }).click();
 		const visibility = settings.getByRole('switch', { name: 'Show Sol 6.1 in model picker', exact: true });
 		const modelSearch = settings.getByRole('combobox', { name: 'Search models', exact: true });
 		await expect(visibility).toBeChecked();
@@ -84,7 +84,7 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 		await advisorModel.click();
 		await expect(page.getByRole('menuitem', { name: 'Sol 6.1 High', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
-		await navigation.getByRole('button', { name: 'Language Models', exact: true }).click();
+		await navigation.getByRole('button', { name: 'Models', exact: true }).click();
 		await modelSearch.fill('Sol 6.1');
 		await expect(visibility).not.toBeChecked();
 		await visibility.press('Space');

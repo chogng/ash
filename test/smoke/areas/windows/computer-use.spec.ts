@@ -106,7 +106,7 @@ test('Windows Computer Use authorizes a window only for the current Ash turn', {
 		};
 		await send('Select and observe the synthetic window.');
 		const form = chat.locator('.ash-chat-interaction-form');
-		await expect(form.getByText('Select a window to let the agent read and operate it for this turn.')).toBeVisible();
+		await expect(form.getByText('Select a window for this turn. Depending on the window access setting, the agent can view or control it.')).toBeVisible();
 		await form.locator('select[name="ash.computerUse.window"]').selectOption(`1. ${title}`);
 		await form.getByRole('button', { name: 'Submit answers', exact: true }).click();
 		await expect(chat.getByText('Selected window observed.')).toBeVisible();

@@ -676,7 +676,7 @@ test('Workbench and Sessions Models share model visibility', { tag: ['@electron-
 	await sessionsPage.getByRole('menuitem', { name: 'Settings' }).click();
 	const sessionsSettings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
 	const sessionNavigation = sessionsSettingsNavigation(sessionsSettings);
-	await sessionNavigation.getByRole('button', { name: 'Language Models', exact: true }).click();
+	await sessionNavigation.getByRole('button', { name: 'Models', exact: true }).click();
 	await sessionNavigation.getByRole('searchbox', { name: 'Search settings' }).fill(`@id:${modelId}`);
 	const sessionSwitch = sessionsSettings.getByRole('switch', { name: modelLabel });
 	await expect(sessionSwitch).toHaveAttribute('aria-checked', String(!initiallyVisible));

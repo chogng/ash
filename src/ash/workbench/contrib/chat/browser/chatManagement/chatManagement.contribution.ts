@@ -36,7 +36,7 @@ for (const keybinding of [Keybinding.single(logicalKey('a', { primaryKey: true }
 
 registerAction2(class ManageLanguageModels extends Action2 {
 	constructor() {
-		super({ id: MANAGE_CHAT_COMMAND_ID, title: localize2('openAiManagement', 'Manage Language Models'), f1: true });
+		super({ id: MANAGE_CHAT_COMMAND_ID, title: localize2('openAiManagement', 'Manage Models'), f1: true });
 	}
 
 	public override async run(accessor: ServicesAccessor, searchQuery?: unknown): Promise<void> {
@@ -228,7 +228,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		if (!panel) return children;
 		return [{
 			kind: 'group',
-			group: { kind: 'group', id: 'models.providerPanel', title: localize('sessions.settings.languageModels', 'Language Models'), description: '' },
+			group: { kind: 'group', id: 'models.providerPanel', title: localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models'), description: '' },
 			frame: { outer: panel, items: panel },
 			children,
 		}];

@@ -28,7 +28,7 @@ class ManageLanguageModelAuthenticationAction extends Action2 {
 	constructor() {
 		super({
 			id: 'workbench.action.chat.manageLanguageModelAuthentication', category: CHAT_CATEGORY,
-			title: localize2('chat.models.manageAccess', 'Manage Language Model Access...'),
+			title: localize2('chat.models.manageAccess', 'Manage Model Access...'),
 			f1: true, precondition: ChatContextKeys.enabled.isEqualTo(true),
 		});
 	}
@@ -57,7 +57,7 @@ class ManageLanguageModelAuthenticationAction extends Action2 {
 			actions.push({ action: 'update', label: localize('chat.models.updateKey', 'Set API Key...') });
 			if (provider.apiKeyConfigured) actions.push({ action: 'remove', label: localize('chat.models.removeKey', 'Remove API Key...') });
 		}
-		actions.push({ action: 'settings', label: localize('chat.models.accessSettings', 'Open Language Models') });
+		actions.push({ action: 'settings', label: localize('chat.models.accessSettings', 'Open Models') });
 		const action = await choose(input, provider.displayName, actions);
 		if (!action || configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		if (action.action === 'settings') {

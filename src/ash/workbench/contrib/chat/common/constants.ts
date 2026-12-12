@@ -9,6 +9,8 @@ export const MODELS_SETTINGS_SECTION = 'models';
 
 export enum ChatConfiguration {
 	AppWindowScreenshotsEnabled = 'chat.appWindowScreenshots.enabled',
+	AppWindowScreenshotTarget = 'chat.appWindowScreenshots.target',
+	AppWindowScreenshotGlobalShortcut = 'chat.appWindowScreenshots.globalShortcut',
 	NotifyWindowOnConfirmation = 'chat.notifyWindowOnConfirmation',
 	NotifyWindowOnResponseReceived = 'chat.notifyWindowOnResponseReceived',
 	ChatViewSessionsOrientation = 'chat.viewSessions.orientation',
