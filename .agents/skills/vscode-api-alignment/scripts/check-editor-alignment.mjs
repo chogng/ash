@@ -1,23 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { resolveEditorRoots } from './editor-sources.mjs';
 
-const repositoryRoot = resolve(import.meta.dirname, '../../../..');
 const full = process.argv.includes('--full');
 const structureOnly = process.argv.includes('--structure-only');
-const testArgument = process.argv.slice(2).find(argument => argument.startsWith('--test='));
-const testMode = testArgument?.slice('--test='.length);
+const testArguments = process.argv.slice(2).filter(argument => argument.startsWith('--test='));
+const testMode = testArguments[0]?.slice('--test='.length);
 const knownArguments = new Set(['--full', '--structure-only', '--help']);
 const unknownArguments = process.argv.slice(2).filter(argument => !knownArguments.has(argument) && !argument.startsWith('--test='));
-const knownTestModes = new Set(['unit', 'browser', 'all']);
+const testScripts = new Map([
+	['unit', 'test:editor:unit'],
+	['browser', 'test:editor:browser'],
+	['all', 'test:editor'],
+]);
 
 if (process.argv.includes('--help')) {
-	process.stdout.write(`Usage: node .agents/skills/vscode-api-alignment/scripts/check-editor-alignment.mjs [--full] [--structure-only]\n\n`);
+	process.stdout.write(`Usage: node .agents/skills/vscode-api-alignment/scripts/check-editor-alignment.mjs [--full] [--structure-only | --test=unit|browser|all]\n\n`);
 	process.stdout.write(`  --full            Print complete file-set and CSS ownership reports.\n`);
 	process.stdout.write(`  --structure-only  Skip repository typecheck and behavior tests.\n`);
 	process.stdout.write(`  --test=unit       Run Editor unit tests.\n`);
 	process.stdout.write(`  --test=browser    Run Editor browser behavior tests.\n`);
-	process.stdout.write(`  --test=all        Run both Editor test groups.\n`);
+	process.stdout.write(`  --test=all        Run Editor unit, browser and Stanza tests.\n`);
 	process.exit(0);
 }
 
@@ -26,11 +30,17 @@ if (unknownArguments.length > 0) {
 	process.exit(2);
 }
 
-if (testMode && !knownTestModes.has(testMode)) {
-	process.stderr.write(`Unknown test mode: ${testMode}\n`);
+if (structureOnly && testArguments.length > 0) {
+	process.stderr.write('--structure-only cannot be combined with --test.\n');
 	process.exit(2);
 }
 
+if (testArguments.length > 1 || (testMode !== undefined && !testScripts.has(testMode))) {
+	process.stderr.write('Select one test mode: --test=unit, --test=browser or --test=all.\n');
+	process.exit(2);
+}
+
+const { repositoryRoot } = resolveEditorRoots();
 const initialJavaScript = readUntrackedJavaScript();
 let failed = false;
 
@@ -110,11 +120,7 @@ function runTypecheck() {
 }
 
 function runBehaviorTests() {
-	const script = {
-		unit: 'test:editor:unit',
-		browser: 'test:editor:browser',
-		all: 'test:editor',
-	}[testMode];
+	const script = testScripts.get(testMode);
 	process.stdout.write(`\n[behavior tests: ${testMode}]\n`);
 	const result = process.platform === 'win32'
 		? run(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `pnpm run ${script}`])

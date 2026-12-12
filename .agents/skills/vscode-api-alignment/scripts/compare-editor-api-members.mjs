@@ -1,13 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from '../../../../node_modules/typescript/lib/typescript.js';
+import { resolveEditorRoots } from './editor-sources.mjs';
 
-const repositoryRoot = resolve(import.meta.dirname, '../../../..');
-const ashEditorRoot = resolve(repositoryRoot, 'src/ash/editor');
-const vscodeEditorRoot = resolve(repositoryRoot, '../vscode/src/vs/editor');
 const sourceCache = new Map();
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+
+if (import.meta.main) {
 	const targets = process.argv.slice(2);
 	if (targets.length === 0 || targets.includes('--help')) {
 		process.stdout.write('Usage: node compare-editor-api-members.mjs <editor-relative-file.ts>::<declaration> [...]\n');
@@ -23,56 +21,45 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
 		}
 		return { file, declaration };
 	});
-	const results = declarations.map(({ file, declaration }) => compareDeclaration(file, declaration)).sort((left, right) => {
-		const difference = value => value.missing.length + value.extra.length;
-		return difference(left) - difference(right) || left.file.localeCompare(right.file) || left.declaration.localeCompare(right.declaration);
-	});
-
-	for (const result of results) {
+	const roots = resolveEditorRoots();
+	for (const { file, declaration } of declarations) {
+		const result = compareDeclaration(file, declaration, roots);
+		if (result.missing === undefined) {
+			process.stdout.write(`  - ${file}::${declaration} [${result.kind}]\n`);
+			continue;
+		}
 		const differenceCount = result.missing.length + result.extra.length;
-		process.stdout.write(`${String(differenceCount).padStart(3)} ${result.file}::${result.declaration} [${result.kind}]\n`);
+		process.stdout.write(`${String(differenceCount).padStart(3)} ${file}::${declaration} [${result.kind}]\n`);
 		if (result.missing.length > 0) process.stdout.write(`    missing: ${result.missing.join(', ')}\n`);
 		if (result.extra.length > 0) process.stdout.write(`    extra:   ${result.extra.join(', ')}\n`);
 	}
 }
 
-function compareDeclaration(file, declaration) {
-	const localFile = resolve(ashEditorRoot, file);
-	const upstreamFile = resolve(vscodeEditorRoot, file);
-	if (!existsSync(localFile) || !existsSync(upstreamFile)) {
-		return {
-			file,
-			declaration,
-			kind: !existsSync(localFile) ? 'missing-local-file' : 'missing-upstream-file',
-			missing: [],
-			extra: [],
-		};
-	}
-	const local = readDeclaration(localFile, declaration, ashEditorRoot);
-	const upstream = readDeclaration(upstreamFile, declaration, vscodeEditorRoot);
-	if (!local || !upstream) {
-		return {
-			file,
-			declaration,
-			kind: !local ? 'missing-local-declaration' : 'missing-upstream-declaration',
-			missing: [],
-			extra: [],
-		};
-	}
+function compareDeclaration(file, declaration, { localRoot, upstreamRoot }) {
+	const localFile = resolve(localRoot, file);
+	const upstreamFile = resolve(upstreamRoot, file);
+	if (!existsSync(localFile)) return { kind: 'missing-local-file' };
+	if (!existsSync(upstreamFile)) return { kind: 'missing-upstream-file' };
+	const local = readDeclaration(localFile, declaration, localRoot);
+	const upstream = readDeclaration(upstreamFile, declaration, upstreamRoot);
+	if (!local) return { kind: 'missing-local-declaration' };
+	if (!upstream) return { kind: 'missing-upstream-declaration' };
 	const missing = upstream.declaredMembers.filter(member => !local.members.includes(member));
 	const extra = local.declaredMembers.filter(member => !upstream.declaredMembers.includes(member));
-	return { file, declaration, kind: `${local.kind}/${upstream.kind}`, missing, extra };
+	return { kind: `${local.kind}/${upstream.kind}`, missing, extra };
 }
 
 export function readDeclaration(file, declarationName, editorRoot = dirname(file)) {
 	const source = readSource(file);
 	const declarations = source.statements
+		.flatMap(statement => ts.isVariableStatement(statement) ? statement.declarationList.declarations : [statement])
 		.filter(node => hasName(node, declarationName))
 		.map(node => ({
 			kind: ts.SyntaxKind[node.kind],
 			declaredMembers: readDeclaredMembers(node),
 			members: readMembers(node, file, source, editorRoot, new Set([`${file}::${declarationName}`])),
 		}));
+	// A service identifier can share its name with the interface that defines the contract.
 	const preferred = declarations.filter(declaration => declaration.kind !== 'VariableDeclaration');
 	const candidates = preferred.length > 0 ? preferred : declarations;
 	if (candidates.length !== 1) return undefined;
@@ -176,6 +163,10 @@ function hasModifier(node, kind) {
 }
 
 function readObjectMembers(initializer) {
+	while (initializer && (ts.isParenthesizedExpression(initializer) || ts.isAsExpression(initializer)
+		|| ts.isTypeAssertionExpression(initializer) || ts.isSatisfiesExpression(initializer))) {
+		initializer = initializer.expression;
+	}
 	if (!initializer || !ts.isObjectLiteralExpression(initializer)) return [];
 	return initializer.properties.map(memberName).filter(Boolean).sort();
 }

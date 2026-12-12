@@ -1,12 +1,8 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { readProductionFiles, resolveEditorRoots, sourceExtension } from './editor-sources.mjs';
 
-const repositoryRoot = resolve(import.meta.dirname, '../../../..');
-const localRoot = resolve(repositoryRoot, 'src/ash/editor');
-const upstreamRoot = resolve(repositoryRoot, '../vscode/src/vs/editor');
-const sourceExtension = /\.(?:css|js|ts|tsx)$/u;
 const upstreamBrand = /(?:\bmonaco-[a-z0-9_-]+\b|--vscode-[a-z0-9_-]+)/giu;
 const upstreamProductRoot = /\bmonaco-editor\b/gu;
 const gitOutputBuffer = 64 * 1024 * 1024;
@@ -66,10 +62,8 @@ export function findChangedPaths(diff) {
 }
 
 export function auditEditorCssOwnership(options = {}) {
-	const resolvedRepositoryRoot = options.repositoryRoot ?? repositoryRoot;
-	const resolvedLocalRoot = options.localRoot ?? resolve(resolvedRepositoryRoot, 'src/ash/editor');
-	const resolvedUpstreamRoot = options.upstreamRoot ?? resolve(resolvedRepositoryRoot, '../vscode/src/vs/editor');
-	const productionFiles = readProductionFiles(resolvedLocalRoot);
+	const { repositoryRoot, localRoot, upstreamRoot } = resolveEditorRoots(options);
+	const productionFiles = readProductionFiles(localRoot);
 	const cssFiles = productionFiles.filter(file => file.endsWith('.css'));
 	const exactCopies = [];
 	const brandingEquivalent = [];
@@ -77,7 +71,7 @@ export function auditEditorCssOwnership(options = {}) {
 	const productRoots = [];
 
 	for (const file of productionFiles) {
-		const path = normalizePath(relative(resolvedLocalRoot, file));
+		const path = normalizePath(relative(localRoot, file));
 		const source = readFileSync(file, 'utf8');
 		const matches = findUpstreamBrandLines(source, path);
 		brandReferences.push(...matches);
@@ -86,26 +80,26 @@ export function auditEditorCssOwnership(options = {}) {
 			upstreamProductRoot.lastIndex = 0;
 		}
 		if (!file.endsWith('.css')) continue;
-		const upstreamFile = resolve(resolvedUpstreamRoot, path);
+		const upstreamFile = resolve(upstreamRoot, path);
 		if (!existsSync(upstreamFile)) continue;
 		const classification = classifyCssPair(source, readFileSync(upstreamFile, 'utf8'));
 		if (classification === 'upstream-identical') exactCopies.push(path);
 		else if (classification === 'upstream-equivalent after branding') brandingEquivalent.push(path);
 	}
 
-	const localScope = normalizePath(relative(resolvedRepositoryRoot, resolvedLocalRoot));
-	const diff = options.diff ?? runGit(resolvedRepositoryRoot, ['diff', 'HEAD', '--unified=0', '--no-ext-diff', '--', localScope]);
-	const untrackedFiles = options.untrackedFiles ?? readUntrackedProductionFiles(resolvedRepositoryRoot, resolvedLocalRoot);
+	const localScope = normalizePath(relative(repositoryRoot, localRoot));
+	const diff = options.diff ?? runGit(repositoryRoot, ['diff', 'HEAD', '--unified=0', '--no-ext-diff', '--', localScope]);
+	const untrackedFiles = options.untrackedFiles ?? readUntrackedProductionFiles(repositoryRoot, localRoot);
 	const introducedBrandReferences = findAddedUpstreamBrandLines(diff);
 	for (const file of untrackedFiles) {
-		const path = normalizePath(relative(resolvedRepositoryRoot, file));
+		const path = normalizePath(relative(repositoryRoot, file));
 		introducedBrandReferences.push(...findUpstreamBrandLines(readFileSync(file, 'utf8'), path));
 	}
 	const changedLocalPaths = new Set([
 		...findChangedPaths(diff)
 			.filter(path => path.startsWith(`${localScope}/`))
 			.map(path => path.slice(localScope.length + 1)),
-		...untrackedFiles.map(file => normalizePath(relative(resolvedLocalRoot, file))),
+		...untrackedFiles.map(file => normalizePath(relative(localRoot, file))),
 	]);
 	const changedBrandingEquivalent = brandingEquivalent.filter(path => changedLocalPaths.has(path));
 
@@ -120,27 +114,13 @@ export function auditEditorCssOwnership(options = {}) {
 	};
 }
 
-function readProductionFiles(root) {
-	if (!existsSync(root)) return [];
-	const result = [];
-	for (const entry of readdirSync(root, { withFileTypes: true })) {
-		const path = resolve(root, entry.name);
-		if (entry.isDirectory()) {
-			if (entry.name !== 'test') result.push(...readProductionFiles(path));
-		} else if (entry.isFile() && sourceExtension.test(entry.name)) {
-			result.push(path);
-		}
-	}
-	return result.sort();
-}
-
-function readUntrackedProductionFiles(resolvedRepositoryRoot, resolvedLocalRoot) {
-	const output = runGit(resolvedRepositoryRoot, ['status', '--porcelain=v1', '--untracked-files=all', '--', normalizePath(relative(resolvedRepositoryRoot, resolvedLocalRoot))]);
+function readUntrackedProductionFiles(repositoryRoot, localRoot) {
+	const output = runGit(repositoryRoot, ['status', '--porcelain=v1', '--untracked-files=all', '--', normalizePath(relative(repositoryRoot, localRoot))]);
 	return output
 		.split(/\r?\n/u)
 		.filter(line => line.startsWith('?? '))
-		.map(line => resolve(resolvedRepositoryRoot, line.slice(3)))
-		.filter(file => sourceExtension.test(file) && !normalizePath(relative(resolvedLocalRoot, file)).split('/').includes('test'));
+		.map(line => resolve(repositoryRoot, line.slice(3)))
+		.filter(file => sourceExtension.test(file) && !normalizePath(relative(localRoot, file)).split('/').includes('test'));
 }
 
 function runGit(cwd, args) {
@@ -169,7 +149,7 @@ function printEntries(label, entries) {
 	}
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (import.meta.main) {
 	const full = process.argv.includes('--full');
 	const unknown = process.argv.slice(2).filter(argument => argument !== '--full');
 	if (unknown.length > 0) {

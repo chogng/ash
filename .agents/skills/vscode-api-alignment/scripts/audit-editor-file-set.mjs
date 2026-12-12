@@ -1,13 +1,20 @@
-import { existsSync, readdirSync } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { readProductionFiles, resolveEditorRoots } from './editor-sources.mjs';
 
-const repositoryRoot = resolve(import.meta.dirname, '../../../..');
-const localRoot = resolve(repositoryRoot, 'src/ash/editor');
-const upstreamRoot = resolve(repositoryRoot, '../vscode/src/vs/editor');
+const { localRoot, upstreamRoot } = resolveEditorRoots();
 const scope = normalizeScope(process.argv[2] ?? '');
 
-const localFiles = readProductionFiles(localRoot, scope);
-const upstreamFiles = readProductionFiles(upstreamRoot, scope);
+// A one-sided scope is a real difference. A scope absent from both trees cannot be audited.
+const localDirectory = resolve(localRoot, scope);
+const upstreamDirectory = resolve(upstreamRoot, scope);
+const hasLocal = existsSync(localDirectory);
+const hasUpstream = existsSync(upstreamDirectory);
+if (!hasLocal && !hasUpstream) {
+	throw new Error(`Editor directory not found in either checkout: ${scope}`);
+}
+const localFiles = hasLocal ? relativeFiles(localRoot, localDirectory) : [];
+const upstreamFiles = hasUpstream ? relativeFiles(upstreamRoot, upstreamDirectory) : [];
 const localByFoldedPath = indexByFoldedPath(localFiles);
 const upstreamByFoldedPath = indexByFoldedPath(upstreamFiles);
 const foldedPaths = [...new Set([...localByFoldedPath.keys(), ...upstreamByFoldedPath.keys()])].sort();
@@ -26,30 +33,8 @@ for (const status of ['same-path', 'case-mismatch', 'local-only', 'upstream-only
 process.stdout.write(`local production files: ${localFiles.length}\n`);
 process.stdout.write(`upstream production files: ${upstreamFiles.length}\n`);
 
-function readProductionFiles(root, requestedScope) {
-	const start = requestedScope ? resolve(root, requestedScope) : root;
-	if (!existsSync(start)) return [];
-	return walk(start)
-		.filter(isProductionSource)
-		.map(file => normalizePath(relative(root, file)))
-		.sort();
-}
-
-function walk(directory) {
-	const result = [];
-	for (const entry of readdirSync(directory, { withFileTypes: true })) {
-		const path = resolve(directory, entry.name);
-		if (entry.isDirectory()) {
-			if (entry.name !== 'test') result.push(...walk(path));
-		} else if (entry.isFile()) {
-			result.push(path);
-		}
-	}
-	return result;
-}
-
-function isProductionSource(file) {
-	return /\.(?:css|js|ts|tsx)$/u.test(file);
+function relativeFiles(root, directory) {
+	return readProductionFiles(directory).map(file => normalizePath(relative(root, file)));
 }
 
 function indexByFoldedPath(files) {
@@ -69,9 +54,10 @@ function classify(local, upstream) {
 }
 
 function normalizeScope(value) {
-	const normalized = normalizePath(value).replace(/^\/+|\/+$/gu, '');
-	if (normalized === '..' || normalized.startsWith('../')) throw new Error(`Scope must stay inside editor: ${value}`);
-	return normalized;
+	if (isAbsolute(value) || value.split(/[\\/]/u).includes('..')) {
+		throw new Error(`Scope must stay inside editor: ${value}`);
+	}
+	return normalizePath(value);
 }
 
 function normalizePath(value) {

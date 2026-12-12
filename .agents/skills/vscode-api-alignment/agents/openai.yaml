@@ -1,4 +1,4 @@
 interface:
   display_name: "VS Code API Alignment"
-  short_description: "Align Ash TypeScript APIs, CSS behavior, and ownership"
-  default_prompt: "Use $vscode-api-alignment to align Ash TypeScript APIs and owned CSS behavior with VS Code without copying upstream implementation or product branding."
+  short_description: "Audit or align Ash TypeScript APIs and CSS with VS Code"
+  default_prompt: "Use $vscode-api-alignment to align the selected Ash TypeScript APIs and CSS behavior with VS Code and verify the affected user flow."
