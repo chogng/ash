@@ -1093,8 +1093,12 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
         Ok(())
     }
 
-    fn session_views(&self) -> Result<Vec<ash_protocol::Session>, super::RpcError> {
-        self.agent_processor().session_views()
+    fn list_sessions_page(
+        &self,
+        query: &thread_store::SessionCatalogQuery,
+    ) -> Result<thread_store::SessionCatalogPage, core_api::CoreError> {
+        use core_api::AgentRuntime;
+        self.agent_runtime().list_sessions_page(query)
     }
 
     fn archive_session_request(

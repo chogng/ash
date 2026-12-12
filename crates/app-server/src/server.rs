@@ -118,9 +118,7 @@ mod codebase_runtime;
 #[path = "server/request_processors/collaboration.rs"]
 mod collaboration_operations;
 mod collaboration_runtime;
-#[cfg(all(windows, target_arch = "x86_64"))]
 mod computer_use;
-mod computer_use_catalog;
 #[path = "server/request_processors/configuration.rs"]
 mod config_operations;
 pub(crate) mod config_runtime;
@@ -4288,20 +4286,20 @@ impl AppServer {
             }
             Some(ClientMethod::AutomationDelete) => self
                 .automation_processor
-                .automation_delete(&request.params, connection.automation_scope()),
+                .automation_delete(decode(&request.params)?, connection.automation_scope()),
             Some(ClientMethod::AutomationRun) => self
                 .automation_processor
-                .automation_run(&request.params, connection.automation_scope()),
+                .automation_run(decode(&request.params)?, connection.automation_scope()),
             Some(ClientMethod::AutomationRunRead) => self
                 .automation_processor
                 .automation_run_read(&request.params, connection.automation_scope()),
             Some(ClientMethod::AutomationRuns) => self
                 .automation_processor
-                .automation_runs(&request.params, connection.automation_scope()),
+                .automation_runs(decode(&request.params)?, connection.automation_scope()),
             Some(ClientMethod::AutomationStop) => {
                 let response = self
                     .automation_processor
-                    .automation_stop(&request.params, connection.automation_scope())?;
+                    .automation_stop(decode(&request.params)?, connection.automation_scope())?;
                 self.advance_stopping_automations()?;
                 Ok(response)
             }

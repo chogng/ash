@@ -5,4 +5,5 @@ tools:
     description: >-
       Generate an image from a prompt, or edit up to five attached or previously generated images in this Thread.
       reference_images accepts attachment IDs from the input image catalog or saved_path values returned by this
-      tool; use an empty array for a new image.
+      tool; use an empty array for a new image. If publication_error is present, the image was saved but its
+      preview could not be published. Reuse saved_path without regenerating it.

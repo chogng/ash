@@ -15,10 +15,6 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use ash_action_policy::ActionReviewRequest;
-use ash_action_policy::ExecutionDecision;
-use ash_action_policy::GrantId;
-use ash_action_policy::ResolvedAction;
-use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationToken;
 use ash_computer_use_protocol::Action;
 use ash_computer_use_protocol::BINARY;
@@ -37,16 +33,7 @@ use ash_core::ToolService;
 use ash_core::ToolUserInputOutcome;
 use ash_external_ext::ExtensionHostSupervisor;
 use ash_external_ext::ExtensionInvocation;
-use ash_install_context::InstallContext;
-use ash_protocol::ActionDigest;
-use ash_protocol::ActionKind;
-use ash_protocol::ActionPolicyRevision;
-use ash_protocol::ActionProvenance;
-use ash_protocol::ActionReviewPhase;
-use ash_protocol::ActionSource;
-use ash_protocol::Capability;
-use ash_protocol::CapabilityKind;
-use ash_protocol::CapabilitySet;
+use ash_http_client::OutboundNetworkPolicy;
 use ash_protocol::ContentPart;
 use ash_protocol::ImageDetail;
 use ash_protocol::RequestUserInput;
@@ -59,61 +46,23 @@ use ash_protocol::ToolSourceProvenance;
 use ash_protocol::TurnId;
 use ash_protocol::UserInputOption;
 use ash_protocol::UserInputQuestion;
-use core_api::ActionPolicyService;
 use core_api::CoreError;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 
-use super::desktop_capabilities;
+use super::PACKAGE;
+use super::policy;
+use super::spec::Tool;
 use crate::client_host::ClientHost;
+use crate::server::desktop_capabilities;
 use crate::tool_composition::ToolSource;
-use ash_http_client::OutboundNetworkPolicy;
 
-pub(super) const PACKAGE: &str = "desktop-computer-use";
-const REVISION: &str = "desktop-computer-use-window-grant-v1";
-use super::computer_use_catalog::ACT;
-use super::computer_use_catalog::OBSERVE;
-use super::computer_use_catalog::RELEASE;
-use super::computer_use_catalog::SELECT;
 const WINDOW_QUESTION: &str = "ash.computerUse.window";
 const MAX_PAYLOAD: usize = 12 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(super) fn tool_source(
-    clients: Arc<ClientHost>,
-    network_policy: OutboundNetworkPolicy,
-    home: Option<&ash_home::AshHome>,
-) -> Option<ToolSource> {
-    let context = InstallContext::current();
-    let source = if desktop_capabilities::is_declared(PACKAGE) {
-        Source::Download {
-            home: home?.root().to_owned(),
-            network_policy,
-        }
-    } else {
-        // The fixed development package and the live generation both own a bin directory.
-        let executable = context.package_layout()?.binary_directory().join(BINARY);
-        if !executable.symlink_metadata().ok()?.is_file() {
-            return None;
-        }
-        Source::Bundled(executable)
-    };
-    Some(
-        ToolSource::host(
-            Arc::new(ComputerUseTools {
-                clients,
-                source,
-                next_observation: AtomicU32::new(1),
-                sessions: Mutex::default(),
-            }),
-            Arc::new(ComputerUsePolicy),
-        )
-        .expect("static Computer Use definitions are valid"),
-    )
-}
-
-enum Source {
+pub(super) enum Source {
     Bundled(PathBuf),
     Download {
         home: PathBuf,
@@ -122,6 +71,19 @@ enum Source {
 }
 
 impl Source {
+    pub(super) fn bind(self, clients: Arc<ClientHost>) -> ToolSource {
+        ToolSource::host(
+            Arc::new(ComputerUseTools {
+                clients,
+                source: self,
+                next_observation: AtomicU32::new(1),
+                sessions: Mutex::default(),
+            }),
+            Arc::new(policy::ComputerUsePolicy),
+        )
+        .expect("static Computer Use definitions are valid")
+    }
+
     fn start(&self) -> Result<Provider, CoreError> {
         let installed;
         let executable = match self {
@@ -474,8 +436,10 @@ fn parse(call: &ToolCall) -> Result<Command, CoreError> {
         serde_json::from_value(call.arguments.clone())
             .map_err(|_| CoreError::Policy("Invalid Computer Use arguments".into()))
     }
-    match call.name.as_str() {
-        SELECT => {
+    let tool = Tool::from_name(call.name.as_str())
+        .ok_or_else(|| CoreError::Policy("Unknown Computer Use tool".into()))?;
+    match tool {
+        Tool::SelectWindow => {
             let args: SelectArguments = decode(call)?;
             if args
                 .query
@@ -486,14 +450,14 @@ fn parse(call: &ToolCall) -> Result<Command, CoreError> {
             }
             Ok(Command::Select { query: args.query })
         }
-        RELEASE => {
+        Tool::Release => {
             let _: Empty = decode(call)?;
             Ok(Command::Release)
         }
-        OBSERVE => Ok(Command::Observe(
+        Tool::Observe => Ok(Command::Observe(
             decode::<ObserveArguments>(call)?.screenshot,
         )),
-        ACT => {
+        Tool::Act => {
             let args: ActionArguments = decode(call)?;
             let action = match (args.action.as_str(), args.value) {
                 ("invoke", None) => Action::Invoke,
@@ -516,20 +480,12 @@ fn parse(call: &ToolCall) -> Result<Command, CoreError> {
                 action,
             })
         }
-        _ => Err(CoreError::Policy("Unknown Computer Use tool".into())),
     }
-}
-
-fn capability() -> CapabilitySet {
-    CapabilitySet::new([Capability::new(
-        CapabilityKind::UserInterface,
-        "selected-windows-desktop-window",
-    )])
 }
 
 impl ToolService for ComputerUseTools {
     fn definitions(&self) -> Vec<ToolDefinition> {
-        super::computer_use_catalog::definitions()
+        super::definitions()
     }
 
     fn tool_set(&self, _: &ToolName) -> Option<&'static str> {
@@ -548,21 +504,7 @@ impl ToolService for ComputerUseTools {
 
     fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
         parse(call)?;
-        let canonical = serde_json::to_vec(&json!([call.name, call.arguments]))
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::SystemOperation,
-                "operate the selected Windows app window",
-                capability(),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, call.name.to_string()),
-            SandboxCompatibility::NotApplicable {
-                reason: "the Windows provider binds an exact window before access".into(),
-            },
-            ActionPolicyRevision::new(REVISION),
-        ))
+        policy::review(call)
     }
 
     fn execute(
@@ -603,44 +545,5 @@ impl ToolService for ComputerUseTools {
             cancellation,
             interactions.as_ref(),
         )
-    }
-}
-
-struct ComputerUsePolicy;
-
-impl ActionPolicyService for ComputerUsePolicy {
-    fn revision(&self) -> String {
-        REVISION.into()
-    }
-
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let name = request.provenance().source_id();
-        if request.action_policy_revision().as_str() != REVISION
-            || request.provenance().source() != &ActionSource::BuiltInTool
-            || !super::computer_use_catalog::contains(name)
-            || request.action().kind() != &ActionKind::SystemOperation
-            || request.action().required_capabilities() != &capability()
-            || !matches!(request.phase(), ActionReviewPhase::Initial)
-            || !matches!(
-                request.sandbox(),
-                SandboxCompatibility::NotApplicable { .. }
-            )
-        {
-            return Err(CoreError::Policy(
-                "Computer Use action does not match its registered authority".into(),
-            ));
-        }
-        // Authority to dispatch is distinct from the user-selected window grant. The provider
-        // cannot observe or modify any UI until the originating client answers the selection.
-        Ok(ExecutionDecision::RunUnsandboxed {
-            grant_id: GrantId::new(format!("ash-computer-use:{name}")),
-        })
     }
 }

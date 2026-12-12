@@ -6,7 +6,6 @@ use ash_extension_api::CapabilityToolContributor;
 use ash_extension_api::ExtensionError;
 use ash_extension_api::ExtensionRegistryBuilder;
 use ash_extension_api::ExtensionToolAuthority;
-use ash_tools::ToolConcurrency;
 use ash_tools::ToolContent;
 use ash_tools::ToolDefinition;
 use ash_tools::ToolExecutionFuture;
@@ -114,10 +113,6 @@ impl ToolExecutor for GitHubTool {
 
     fn exposure(&self) -> ToolExposure {
         ToolExposure::Deferred
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {

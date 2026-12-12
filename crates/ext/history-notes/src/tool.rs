@@ -1,10 +1,10 @@
 use crate::NotesStore;
 use ash_core::ThreadController;
+use async_utils::CancellationToken;
 use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 use std::sync::Weak;
-use tools::ToolConcurrency;
 use tools::ToolContent;
 use tools::ToolDefinition;
 use tools::ToolExecutionFuture;
@@ -19,6 +19,11 @@ use tools::ToolOutputSchema;
 use tools::ToolPayload;
 use tools::ToolSchemaMode;
 use tools::ToolStartFailure;
+
+const MAX_QUERY_BYTES: usize = 2048;
+const LIST_LIMIT: usize = 100;
+const SEARCH_LIMIT: usize = 50;
+const EXCERPT_CHARS: usize = 1000;
 
 pub(crate) struct HistoryTool {
     name: &'static str,
@@ -65,10 +70,9 @@ impl HistoryTool {
             .as_object()
             .ok_or("History arguments must be an object")?;
         let allowed: &[&str] = match self.name {
-            "history_list" => &["offset"],
+            "history_list" | "notes_list" => &["offset"],
             "history_read" => &["item_id", "offset"],
-            "history_search" | "notes_search" => &["query"],
-            "notes_list" => &[],
+            "history_search" | "notes_search" => &["query", "offset"],
             "notes_read" => &["path", "offset"],
             "notes_write" => &["path", "body", "expected_revision"],
             _ => return Err("Unknown history operation".into()),
@@ -91,23 +95,21 @@ impl HistoryTool {
             .map_err(|_| "offset exceeds the platform limit")?,
             None => 0,
         };
+        let query = || {
+            let query = string("query")?;
+            if query.len() > MAX_QUERY_BYTES {
+                return Err(format!("query exceeds {MAX_QUERY_BYTES} bytes"));
+            }
+            Ok(query)
+        };
         let result = match self.name {
             "history_list" => {
-                let offset = match args.get("offset") {
-                    Some(value) => value
-                        .as_u64()
-                        .ok_or("offset must be a non-negative integer")?,
-                    None => 0,
-                };
-                let offset = usize::try_from(offset).map_err(|_| "offset is too large")?;
-                let items = snapshot
-                    .items
-                    .iter()
-                    .skip(offset)
-                    .take(100)
-                    .map(|item| json!({"item_id":item.item_id(),"turn_id":item.turn_id()}))
-                    .collect::<Vec<_>>();
-                json!({"items":items,"next_offset":(offset.saturating_add(100)<snapshot.items.len()).then_some(offset.saturating_add(100))})
+                let (items, next_offset) = list_page(
+                    &snapshot.items,
+                    offset,
+                    |item| json!({"item_id":item.item_id(),"turn_id":item.turn_id()}),
+                );
+                json!({"items":items,"next_offset":next_offset})
             }
             "history_read" => {
                 let id = string("item_id")?;
@@ -122,21 +124,20 @@ impl HistoryTool {
                 )?
             }
             "history_search" => {
-                let query = string("query")?;
-                if query.len() > 2048 {
-                    return Err("query exceeds 2048 bytes".into());
-                }
-                let mut items = Vec::new();
-                for item in &snapshot.items {
-                    let text = serde_json::to_string(item).map_err(|e| e.to_string())?;
-                    if text.contains(query) {
-                        items.push(json!({"item_id":item.item_id(),"excerpt":text.chars().take(1000).collect::<String>()}));
-                        if items.len() == 50 {
-                            break;
-                        }
-                    }
-                }
-                json!({"items":items})
+                let query = query()?;
+                let (items, next_offset) =
+                    search_page(&snapshot.items, offset, cancellation, |item| {
+                        let text = serde_json::to_string(item).map_err(|e| e.to_string())?;
+                        let Some((start, excerpt)) = match_excerpt(&text, query) else {
+                            return Ok(None);
+                        };
+                        Ok(Some(json!({
+                            "item_id": item.item_id(),
+                            "excerpt": excerpt,
+                            "excerpt_offset": start,
+                        })))
+                    })?;
+                json!({"items":items,"next_offset":next_offset})
             }
             "notes_write" => {
                 let note = self.notes.write(
@@ -149,13 +150,19 @@ impl HistoryTool {
                         .ok_or("expected_revision must be a non-negative integer")?,
                     cancellation,
                 )?;
-                json!({"path":note.path,"revision":note.revision})
+                // The transaction has committed. A late cancellation cannot undo this revision.
+                return Ok(json!({"path":note.path,"revision":note.revision}));
             }
             name => {
                 let notes = self.notes.list(session, thread)?;
                 match name {
                     "notes_list" => {
-                        json!({"notes":notes.iter().map(|note|json!({"path":note.path,"revision":note.revision})).collect::<Vec<_>>()})
+                        let (notes, next_offset) = list_page(
+                            &notes,
+                            offset,
+                            |note| json!({"path":note.path,"revision":note.revision}),
+                        );
+                        json!({"notes":notes,"next_offset":next_offset})
                     }
                     "notes_read" => {
                         let path = string("path")?;
@@ -166,11 +173,12 @@ impl HistoryTool {
                         json!({"path":note.path,"revision":note.revision,"page":page(&note.body,offset)?})
                     }
                     "notes_search" => {
-                        let query = string("query")?;
-                        if query.len() > 2048 {
-                            return Err("query exceeds 2048 bytes".into());
-                        }
-                        json!({"notes":notes.iter().filter(|note|note.body.contains(query)||note.path.contains(query)).take(50).map(|note|json!({"path":note.path,"revision":note.revision,"excerpt":note.body.chars().take(1000).collect::<String>()})).collect::<Vec<_>>()})
+                        let query = query()?;
+                        let (notes, next_offset) =
+                            search_page(&notes, offset, cancellation, |note| {
+                                Ok(note_hit(note, query))
+                            })?;
+                        json!({"notes":notes,"next_offset":next_offset})
                     }
                     _ => return Err("Unknown note operation".into()),
                 }
@@ -180,7 +188,7 @@ impl HistoryTool {
         if serde_json::to_vec(&result)
             .map_err(|e| e.to_string())?
             .len()
-            > 1_100_000
+            > tools::DEFAULT_TOOL_OUTPUT_MAX_BYTES
         {
             return Err("History result exceeds its read limit".into());
         }
@@ -235,21 +243,23 @@ impl ToolExecutor for HistoryTool {
             "notes_write" => crate::tool_descriptions::NOTES_WRITE,
             _ => unreachable!("registered history and note tool"),
         };
+        let offset = json!({"type":"integer","minimum":0});
+        let path = json!({"type":"string","minLength":1,"maxLength":256});
         let properties = match self.name {
-            "history_list" => json!({"offset":{"type":"integer","minimum":0}}),
+            "history_list" | "notes_list" => json!({"offset":offset}),
             "history_read" => {
-                json!({"item_id":{"type":"string"},"offset":{"type":"integer","minimum":0}})
+                json!({"item_id":{"type":"string","minLength":1},"offset":offset})
             }
             "history_search" | "notes_search" => {
-                json!({"query":{"type":"string","maxLength":2048}})
+                json!({"query":{"type":"string","minLength":1,"maxLength":MAX_QUERY_BYTES},"offset":offset})
             }
             "notes_read" => {
-                json!({"path":{"type":"string"},"offset":{"type":"integer","minimum":0}})
+                json!({"path":path,"offset":offset})
             }
             "notes_write" => {
-                json!({"path":{"type":"string"},"body":{"type":"string"},"expected_revision":{"type":"integer","minimum":0}})
+                json!({"path":path,"body":{"type":"string","minLength":1},"expected_revision":{"type":"integer","minimum":0}})
             }
-            _ => json!({}),
+            _ => unreachable!("registered history and note tool"),
         };
         let required = properties
             .as_object()
@@ -257,10 +267,18 @@ impl ToolExecutor for HistoryTool {
             .keys()
             .cloned()
             .collect::<Vec<_>>();
-        ToolDefinition::function(ToolName::new(self.name).unwrap(),description,ToolInputSchema::parse(json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})).unwrap(),ToolOutputSchema::Unspecified,ToolSchemaMode::Strict,ToolLoading::Eager).expect("valid history tool definition")
-    }
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
+        let schema = json!({
+            "type":"object", "properties":properties, "required":required, "additionalProperties":false
+        });
+        ToolDefinition::function(
+            ToolName::new(self.name).unwrap(),
+            description,
+            ToolInputSchema::parse(schema).unwrap(),
+            ToolOutputSchema::Unspecified,
+            ToolSchemaMode::Strict,
+            ToolLoading::Eager,
+        )
+        .expect("valid history tool definition")
     }
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
         Box::pin(async move {
@@ -294,3 +312,72 @@ fn page(text: &str, offset: usize) -> Result<Value, String> {
     let next = offset + content.chars().count();
     Ok(json!({"content":content,"next_offset":(next<count).then_some(next)}))
 }
+
+fn list_page<T>(
+    entries: &[T],
+    offset: usize,
+    summary: impl Fn(&T) -> Value,
+) -> (Vec<Value>, Option<usize>) {
+    let items = entries
+        .iter()
+        .skip(offset)
+        .take(LIST_LIMIT)
+        .map(summary)
+        .collect();
+    let next = offset.saturating_add(LIST_LIMIT);
+    (items, (next < entries.len()).then_some(next))
+}
+
+// Resume at the first unreturned matching source entry. A sparse search can skip
+// earlier items without serializing them again, and a full final page has no cursor.
+fn search_page<T>(
+    entries: &[T],
+    offset: usize,
+    cancellation: &CancellationToken,
+    hit: impl Fn(&T) -> Result<Option<Value>, String>,
+) -> Result<(Vec<Value>, Option<usize>), String> {
+    let mut results = Vec::new();
+    for (index, entry) in entries.iter().enumerate().skip(offset) {
+        cancellation.check().map_err(|e| e.reason().to_string())?;
+        if let Some(value) = hit(entry)? {
+            if results.len() == SEARCH_LIMIT {
+                return Ok((results, Some(index)));
+            }
+            results.push(value);
+        }
+    }
+    Ok((results, None))
+}
+
+// The search and read tools share Unicode scalar offsets. Keep the complete
+// match even when a long query leaves no space for surrounding text.
+fn match_excerpt(text: &str, query: &str) -> Option<(usize, String)> {
+    let hit = text.find(query)?;
+    let length = query.chars().count();
+    let before = EXCERPT_CHARS.saturating_sub(length) / 2;
+    let start = text[..hit].chars().count().saturating_sub(before);
+    let excerpt = text
+        .chars()
+        .skip(start)
+        .take(EXCERPT_CHARS.max(length))
+        .collect();
+    Some((start, excerpt))
+}
+
+fn note_hit(note: &crate::Note, query: &str) -> Option<Value> {
+    if let Some((start, excerpt)) = match_excerpt(&note.body, query) {
+        Some(
+            json!({"path":note.path,"revision":note.revision,"matched_in":"body",
+            "excerpt":excerpt,"excerpt_offset":start}),
+        )
+    } else {
+        note.path.contains(query).then(|| {
+            json!({"path":note.path,"revision":note.revision,
+            "matched_in":"path","excerpt":note.path})
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "tool_tests.rs"]
+mod tests;

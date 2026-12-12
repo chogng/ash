@@ -5034,6 +5034,10 @@ fn invoke_text(model: &dyn ModelService, prompt: &str) -> String {
 }
 
 fn test_provider_registry() -> ProviderConfigRegistry {
+    test_provider_registry_for(ApiProfile::OpenAiChatCompletions)
+}
+
+fn test_provider_registry_for(api: ApiProfile) -> ProviderConfigRegistry {
     // ConfigStore accepts registered vendor identities. GLM has no same-named built-in
     // connection, so capturing config preserves this isolated synthetic catalog.
     let mut registry = ProviderConfigRegistry::new();
@@ -5043,7 +5047,7 @@ fn test_provider_registry() -> ProviderConfigRegistry {
                 ProviderId::new("glm").unwrap(),
                 "Test",
                 ProviderAdapter::OpenAiCompatible,
-                ApiProfile::OpenAiChatCompletions,
+                api,
                 EndpointPolicy::ConfiguredOnly,
                 ModelCatalogPolicy::AllowUnlisted,
             )
@@ -5071,6 +5075,69 @@ fn test_provider_registry() -> ProviderConfigRegistry {
         )
         .unwrap();
     product_registry
+}
+
+#[test]
+fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
+    struct CatalogClient;
+    impl OperationClient for CatalogClient {
+        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
+            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
+            let chat = request.url().ends_with("/chat/completions");
+            let tools = body["tools"].as_array().unwrap();
+            for name in ["call_mcp_tool", "web_search", "read_file"] {
+                let tool = tools
+                    .iter()
+                    .map(|tool| if chat { &tool["function"] } else { tool })
+                    .find(|tool| tool["name"] == name)
+                    .unwrap_or_else(|| panic!("missing {name}"));
+                assert_eq!(tool["strict"], name == "read_file", "{name}");
+            }
+            let response = if chat {
+                serde_json::json!({"id":"test","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]})
+            } else {
+                assert!(request.url().ends_with("/responses"));
+                serde_json::json!({"id":"test","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]})
+            };
+            Ok(ClientResponse::new(
+                200,
+                vec![],
+                response.to_string().into_bytes(),
+            ))
+        }
+    }
+
+    let profile = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let server = open_app_server(
+        AppServerOptions::new(profile.path())
+            .with_dir_root(workspace.path())
+            .with_codex_home(profile.path().join("codex"))
+            .with_web_search_backend(Arc::new(UnusedSearchBackend)),
+        ash_app_server_diff::compute,
+    )
+    .unwrap();
+    let mut request = ModelRequest::text("check the tool definitions");
+    request.tools = server.tool_catalog_for_export();
+    for api in [
+        ApiProfile::OpenAiResponses,
+        ApiProfile::OpenAiChatCompletions,
+    ] {
+        let runtime = ModelProviderRuntime::with_client(
+            test_provider_registry_for(api),
+            Arc::new(CatalogClient),
+        );
+        let provider = ProviderId::new("glm").unwrap();
+        let mut config = ModelProviderConfig::new(provider.clone());
+        config.base_url = Some("https://example.test/v1".into());
+        let model = runtime
+            .runtime(ModelRuntimeRequest::new(
+                ModelRef::new(provider, ModelId::new("before-update").unwrap()),
+                config,
+            ))
+            .unwrap();
+        assert_eq!(model.invoke(&request).unwrap().text(), "ok");
+    }
 }
 
 #[test]

@@ -21,6 +21,7 @@ use std::time::Instant;
 
 struct ApplicationModel {
     calls: AtomicUsize,
+    scope: Option<&'static [&'static str]>,
     output: Mutex<Vec<Value>>,
     tools: Vec<(&'static str, Value)>,
 }
@@ -35,12 +36,17 @@ impl ModelService for ApplicationModel {
             .lock()
             .unwrap()
             .push(serde_json::to_value(&request.input).unwrap());
-        assert!(
-            request
-                .tools
-                .iter()
-                .any(|tool| tool.name.as_str() == "create_thread")
-        );
+        let names: Vec<_> = request
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect();
+        if let Some(scope) = self.scope {
+            assert_eq!(names.len(), scope.len(), "{names:?}");
+            assert!(scope.iter().all(|name| names.contains(name)), "{names:?}");
+        } else {
+            assert!(names.contains(&"create_thread"));
+        }
         let index = self.calls.fetch_add(1, Ordering::Relaxed);
         let output = if let Some((name, arguments)) = self.tools.get(index) {
             vec![ResponseItem::ToolCall(ToolCall {
@@ -64,6 +70,14 @@ impl ModelService for ApplicationModel {
     }
 }
 fn start(server: &AppServer, owner: &mut ConnectionState) -> (String, String) {
+    start_with_scope(server, owner, None)
+}
+
+fn start_with_scope(
+    server: &AppServer,
+    owner: &mut ConnectionState,
+    scope: Option<&[&str]>,
+) -> (String, String) {
     let session = super::create_session(server, owner, 2, "app-test-session");
     let session_id = session["result"]["session"]["sessionId"]
         .as_str()
@@ -74,20 +88,206 @@ fn start(server: &AppServer, owner: &mut ConnectionState) -> (String, String) {
         .as_str()
         .unwrap()
         .to_string();
+    let mut input = vec![json!({"type":"text","text":"Create a separate task and organize it"})];
+    if let Some(tools) = scope {
+        input.push(json!({"type":"toolSelection","disabled":[],"scope":{"tools":tools}}));
+    }
     let result = super::call(
         server,
         owner,
-        json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"app-test-turn","sessionId":session_id,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"Create a separate task and organize it"}]}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"app-test-turn","sessionId":session_id,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":input}}}),
     );
     assert!(result.get("error").is_none(), "{result}");
     (session_id, thread_id)
 }
 fn model(tools: Vec<(&'static str, Value)>) -> Arc<ApplicationModel> {
+    scoped_model(tools, None)
+}
+
+fn scoped_model(
+    tools: Vec<(&'static str, Value)>,
+    scope: Option<&'static [&'static str]>,
+) -> Arc<ApplicationModel> {
     Arc::new(ApplicationModel {
+        scope,
         calls: AtomicUsize::new(0),
         output: Mutex::new(Vec::new()),
         tools,
     })
+}
+
+#[test]
+fn read_only_automation_selection_reads_plans_and_runs_through_the_model() {
+    let root = tempfile::tempdir().unwrap();
+    let store =
+        Arc::new(ash_automation::AutomationStore::open(&root.path().join("state.db")).unwrap());
+    let now = ash_automation::now().unwrap();
+    let plan = store
+        .write(
+            &serde_json::from_value(json!({
+                "command_id":"create","id":"test","expected_revision":0,"status":"paused",
+                "definition":{"title":"Test","prompt":"Say hello","directory":root.path(),
+                    "session":{"type":"new"},"schedule":{"type":"interval","anchor":0,"minutes":60}}
+            }))
+            .unwrap(),
+            now,
+        )
+        .unwrap();
+    let run = store.run_now("test", "manual", now).unwrap();
+    let scope = Some(["automation_list", "automation_view", "automation_runs"].as_slice());
+    let model = scoped_model(
+        vec![
+            ("automation_list", json!({})),
+            ("automation_view", json!({"id":"test"})),
+            ("automation_runs", json!({"id":"test"})),
+        ],
+        scope,
+    );
+    let server = super::server_with_model(model)
+        .with_automation_store(store.clone())
+        .into_shared();
+    let mut owner = server.connection();
+    super::initialize(&server, &mut owner);
+    let (_, thread) = start_with_scope(&server, &mut owner, scope);
+    super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed);
+    let snapshot = server
+        .threads()
+        .read_thread(&ThreadId::new(thread).unwrap())
+        .unwrap();
+    let results: Vec<Value> = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::ToolResult { is_error, text, .. } => {
+                assert!(!is_error, "{text}");
+                Some(serde_json::from_str(text).unwrap())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[0]["automations"][0], results[1]);
+    assert_eq!(results[1]["revision"], plan.revision);
+    assert_eq!(results[2]["runs"][0]["id"], run.id);
+    assert_eq!(store.runs("test", 20).unwrap().len(), 1);
+}
+
+fn app_tool_caller(server: &AppServer, owner: &mut ConnectionState) -> app_tools::AppToolContext {
+    let (session, thread) = start(server, owner);
+    super::wait_for_latest_turn(server, &thread, TurnStatus::Completed);
+    let thread_id = ThreadId::new(thread).unwrap();
+    let caller = server.threads().read_thread(&thread_id).unwrap();
+    app_tools::AppToolContext {
+        session_id: ash_protocol::SessionId::new(session).unwrap(),
+        thread_id,
+        turn_id: caller.turns[0].turn_id.clone(),
+        call_id: ash_protocol::ToolCallId::new("test-call").unwrap(),
+    }
+}
+
+#[test]
+fn automation_mutations_preserve_grants_revisions_and_replay_identity() {
+    use app_tools::AppToolOperation;
+    let root = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let store =
+        Arc::new(ash_automation::AutomationStore::open(&profile.path().join("test.db")).unwrap());
+    let server =
+        super::directory_test_server_with_model(profile.path(), root.path(), model(vec![]))
+            .with_automation_store(store.clone())
+            .into_shared();
+    let mut owner = server.connection();
+    super::initialize_directory_test_connection(&server, &mut owner);
+    let caller = app_tool_caller(&server, &mut owner);
+    let execute = |call_id: &str, operation| {
+        let context = app_tools::AppToolContext {
+            call_id: ash_protocol::ToolCallId::new(call_id).unwrap(),
+            ..caller.clone()
+        };
+        app_tools::AppToolHost::execute(
+            server.as_ref(),
+            operation,
+            &context,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+    };
+    let save = |id: &str, directory: &std::path::Path| AppToolOperation::AutomationSave {
+        id: id.into(),
+        expected_revision: 0,
+        status: ash_protocol::AutomationStatus::Paused,
+        definition: serde_json::from_value(json!({
+            "title":"Test","prompt":"Say hello","directory":directory,"session":{"type":"new"},
+            "schedule":{"type":"interval","anchor":0,"minutes":60}
+        }))
+        .unwrap(),
+    };
+    assert!(execute("denied", save("test", profile.path())).is_err());
+    assert!(store.get("test").unwrap().is_none());
+    let plan = execute("save", save("test", root.path())).unwrap();
+    assert_eq!(execute("save", save("test", root.path())).unwrap(), plan);
+    assert!(execute("stale", save("test", root.path())).is_err());
+
+    let run = || AppToolOperation::AutomationRun { id: "test".into() };
+    let long_id = "provider/call.".repeat(20);
+    let started = execute(&long_id, run()).unwrap();
+    assert_eq!(execute(&long_id, run()).unwrap(), started);
+    assert_eq!(store.runs("test", 20).unwrap().len(), 1);
+    let run_id = started["id"].as_str().unwrap();
+    let stopped = execute(
+        "stop",
+        AppToolOperation::AutomationStop {
+            run_id: run_id.into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(stopped["status"], "stopping");
+
+    execute("create-other", save("other", root.path())).unwrap();
+    let delete = |expected_revision| AppToolOperation::AutomationDelete {
+        id: "other".into(),
+        expected_revision,
+    };
+    assert!(execute("bad-revision", delete(2)).is_err());
+    assert!(store.get("other").unwrap().is_some());
+    execute("delete", delete(1)).unwrap();
+    assert!(store.get("other").unwrap().is_none());
+    assert!(store.get("test").unwrap().is_some());
+}
+
+#[test]
+fn list_threads_keeps_archive_filter_and_resumes_at_the_catalog_cursor() {
+    let server = super::server_with_model(model(vec![])).into_shared();
+    let mut owner = server.connection();
+    super::initialize(&server, &mut owner);
+    let context = app_tool_caller(&server, &mut owner);
+    super::create_session(&server, &mut owner, 5, "second-session");
+    let list = |archived, cursor| {
+        app_tools::AppToolHost::execute(
+            server.as_ref(),
+            app_tools::AppToolOperation::ListThreads {
+                archived,
+                cursor,
+                limit: std::num::NonZeroU32::MIN,
+            },
+            &context,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .unwrap()
+    };
+    let first = list(false, None);
+    assert_eq!(first["sessions"].as_array().unwrap().len(), 1);
+    assert!(first["next_cursor"].is_object());
+    let second = list(
+        false,
+        serde_json::from_value(first["next_cursor"].clone()).unwrap(),
+    );
+    assert_eq!(second["sessions"].as_array().unwrap().len(), 1);
+    assert_ne!(
+        first["sessions"][0]["sessionId"],
+        second["sessions"][0]["sessionId"]
+    );
+    assert!(second["next_cursor"].is_null());
+    assert_eq!(list(true, None), json!({"sessions":[],"next_cursor":null}));
 }
 
 #[test]
@@ -98,10 +298,7 @@ fn application_tools_execute_from_model_through_core_and_existing_session_owner(
             json!({"title":"Created by application tool"}),
         ),
         ("list_threads", json!({"archived":false})),
-        (
-            "automation_update",
-            json!({"mode":"list","id":null,"expected_revision":null,"definition":null,"status":null,"run_id":null}),
-        ),
+        ("automation_list", json!({})),
     ]);
     let server = super::server_with_model(model.clone()).into_shared();
     let mut owner = server.connection();

@@ -10,6 +10,7 @@ use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationSource;
 use ash_core::ToolAuthorization;
 use ash_core::ToolOutputSink;
+use ash_core::ToolService;
 use ash_file_access::Dir;
 use ash_file_access::Grant;
 use ash_file_access::GrantSource;
@@ -63,6 +64,44 @@ pub(crate) fn prepared_shell_parts(
         ash_shell_command::ShellCommandRequest::from_arguments(&prepared.payload).unwrap(),
         prepared.dir_authorizations,
     )
+}
+
+#[cfg(unix)]
+impl ToolExecutorRuntime {
+    pub(crate) fn execute_test_call(
+        &self,
+        call: &ToolCall,
+        authorization: &ToolAuthorization,
+    ) -> Result<ToolExecutionOutput, CoreError> {
+        let definition = self.executor().definition();
+        let binding = ToolBinding::new(
+            ToolRegistryGeneration::new(1),
+            ToolBindingId::new("local-test").unwrap(),
+            definition.name().clone(),
+            definition.digest(),
+            ToolRuntimeKey::new("local-test").unwrap(),
+        );
+        let prepared = self.reviewer.prepare(call)?;
+        let review = prepared.review.clone();
+        let scope = ash_action_policy::ToolCallScope {
+            thread_id: ash_protocol::ThreadId::new("local-thread").unwrap(),
+            turn_id: TurnId::new("local-turn").unwrap(),
+            call_id: call.id.clone(),
+        };
+        self.store_prepared(scope.clone(), prepared);
+        self.execute_for_turn(
+            &binding,
+            call,
+            authorization,
+            &CancellationSource::new().token(),
+            &ash_protocol::SessionId::new("local-session").unwrap(),
+            &scope.thread_id,
+            &scope.turn_id,
+            Some((review.action().digest(), review.file_write())),
+            None,
+            &mut RecordingSink::default(),
+        )
+    }
 }
 
 struct RecordingExecutor {
@@ -354,8 +393,7 @@ fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
         Arc::new(SchemaExecutor(definition.clone())),
         EnvironmentId::local(),
         Arc::new(UnusedReviewer),
-    )
-    .unwrap();
+    );
     let combined = crate::tool_composition::compose_test_tools(vec![port])
         .unwrap()
         .unwrap();

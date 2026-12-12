@@ -8,7 +8,6 @@ use ash_protocol::SkillRef;
 use ash_protocol::SkillSourceId;
 use ash_skills::SkillResourceKind;
 use ash_skills::SkillResourcePath;
-use ash_tools::ToolConcurrency;
 use ash_tools::ToolContent;
 use ash_tools::ToolDefinition;
 use ash_tools::ToolExecutionFuture;
@@ -206,10 +205,6 @@ impl ToolExecutor for SkillReadTool {
 
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {

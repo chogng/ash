@@ -2,9 +2,9 @@
 
 use ash_file_system::{FileSystem, FileType};
 use ash_tools::{
-    ToolConcurrency, ToolDefinition, ToolExecutionFuture, ToolExecutionOutcome, ToolExecutor,
-    ToolInputSchema, ToolInvocation, ToolLoading, ToolName, ToolOutput, ToolOutputSchema,
-    ToolPayload, ToolSchemaMode, ToolStartFailure,
+    ToolDefinition, ToolExecutionFuture, ToolExecutionOutcome, ToolExecutor, ToolInputSchema,
+    ToolInvocation, ToolLoading, ToolName, ToolOutput, ToolOutputSchema, ToolPayload,
+    ToolSchemaMode, ToolStartFailure,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -205,10 +205,6 @@ impl ToolExecutor for FileSystemTool {
 
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {

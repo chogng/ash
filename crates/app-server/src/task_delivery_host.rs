@@ -8,7 +8,6 @@ use ash_extension_api::ExtensionRegistryBuilder;
 use ash_extension_api::ExtensionToolAuthority;
 use ash_remote::SshTarget;
 use ash_remote_profile_store::RemoteConnectionProfileStore;
-use ash_tools::ToolConcurrency;
 use ash_tools::ToolContent;
 use ash_tools::ToolDefinition;
 use ash_tools::ToolExecutionFuture;
@@ -22,6 +21,8 @@ use ash_tools::ToolOutput;
 use ash_tools::ToolOutputSchema;
 use ash_tools::ToolPayload;
 use ash_tools::ToolSchemaMode;
+use ash_tools::ToolStartFailure;
+use ash_tools::ToolUncertainOutcome;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
@@ -204,19 +205,28 @@ impl ToolExecutor for TaskTool {
         )
         .expect("task tool definition")
     }
-    fn concurrency(&self) -> ToolConcurrency {
-        match self.access {
-            Access::Send => ToolConcurrency::Exclusive,
-            Access::Targets | Access::List | Access::Read => ToolConcurrency::ParallelSafe,
-        }
-    }
     fn execute(&self, call: ToolInvocation) -> ToolExecutionFuture<'_> {
         Box::pin(async move {
-            let result = self.execute_call(&call).await;
-            ToolExecutionOutcome::Returned(match result {
-                Ok(value) => ToolOutput::success(vec![ToolContent::Text(value.to_string())]),
-                Err(error) => ToolOutput::error(vec![ToolContent::Text(error.to_string())]),
-            })
+            match self.execute_call(&call).await {
+                Ok(value) => {
+                    ToolExecutionOutcome::Returned(ToolOutput::success(vec![ToolContent::Text(
+                        value.to_string(),
+                    )]))
+                }
+                Err(error @ task_delivery::Error::ReceiptUnconfirmed { .. }) => {
+                    ToolExecutionOutcome::OutcomeUncertain(ToolUncertainOutcome::new(format!(
+                        "{error} Check remote_task_read first. Retry only with the same delivery_id and identical arguments."
+                    )))
+                }
+                Err(error) if matches!(self.access, Access::Send) => {
+                    ToolExecutionOutcome::NotStarted(ToolStartFailure::new(error.to_string()))
+                }
+                Err(error) => {
+                    ToolExecutionOutcome::Returned(ToolOutput::error(vec![ToolContent::Text(
+                        error.to_string(),
+                    )]))
+                }
+            }
         })
     }
 }

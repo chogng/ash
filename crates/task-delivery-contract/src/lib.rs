@@ -81,6 +81,13 @@ pub struct TaskReceipt {
     pub tree: String,
 }
 
+impl TaskReceipt {
+    /// Progress queries can verify the saved link without loading the Git pack.
+    pub fn matches_link(&self, delivery_id: &ContentDigest, owner: &ThreadId) -> bool {
+        &self.delivery_id == delivery_id && &self.source.thread_id == owner
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TaskReadParams {
@@ -113,6 +120,11 @@ pub fn digest(bytes: &[u8]) -> ContentDigest {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Unconfirmed task delivery_id={delivery_id}. {reason}")]
+    ReceiptUnconfirmed {
+        delivery_id: ContentDigest,
+        reason: String,
+    },
     #[error("{0}")]
     Runtime(String),
     #[error("{0}")]
@@ -127,3 +139,7 @@ pub enum Error {
     Encoding(#[from] serde_json::Error),
 }
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;

@@ -21,9 +21,9 @@ use ash_tools::{
     TextDocumentChange, TextDocumentEditor, TextDocumentEditorProvider, TextDocumentError,
 };
 use ash_tools::{
-    ToolConcurrency, ToolConflictClass, ToolDefinition, ToolExecutionFuture, ToolExecutionOutcome,
-    ToolExecutor, ToolInputSchema, ToolInvocation, ToolLoading, ToolName, ToolOutput,
-    ToolOutputSchema, ToolPayload, ToolSchemaMode, ToolStartFailure, ToolUncertainOutcome,
+    ToolDefinition, ToolExecutionFuture, ToolExecutionOutcome, ToolExecutor, ToolInputSchema,
+    ToolInvocation, ToolLoading, ToolName, ToolOutput, ToolOutputSchema, ToolPayload,
+    ToolSchemaMode, ToolStartFailure, ToolUncertainOutcome,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -361,12 +361,6 @@ impl ToolExecutor for ApplyPatchTool {
 
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ConflictClass(
-            ToolConflictClass::new("dir-write").expect("constant conflict class is valid"),
-        )
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {

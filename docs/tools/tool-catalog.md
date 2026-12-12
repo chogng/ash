@@ -1,9 +1,8 @@
 # Ash 工具目录与业务分组
 
-所有目标 ToolSet ID 统一使用小写字母与下划线组成的无前缀业务名称，不再维护独立分类列。
-下表记录目标业务分组。完整工具清单由定义导出，MCP、外部扩展和客户端 dynamic 工具按实际运行时目录枚举。
+本文记录目标业务分组。目标 ToolSet ID 使用小写字母和下划线，省略来源前缀。内置定义以[目录导出](#内置工具说明维护)为准，当前实例已注册的工具见[运行时目录](tools.md#174-查看工具目录与范围诊断)。
 
-当前协议使用带前缀的集合 ID。命名、成员、旧输入和运行时目录的迁移见[当前实现与迁移边界](tools.md#67-当前实现与迁移边界)。
+当前协议仍使用带前缀的集合 ID，成员也与目标表有差异。例如 [Computer Use](tools.md#computer-use-的窗口授权) 已有四个操作，尚未列入目标表。配置本轮范围时参照[当前实现与迁移边界](tools.md#67-当前实现与迁移边界)。
 
 ## 内置工具说明维护
 
@@ -34,7 +33,7 @@
 | `permissions`    |    1 | `request_permissions`                                                                                                                                                                                                                                                                       |
 | `sessions`       |   12 | `list_threads`、`read_thread`、`create_thread`、`fork_thread`、`set_thread_archived`、`navigate_to_ash_page`、`list_sidebar_sections`、`create_sidebar_section`、`rename_sidebar_section`、`delete_sidebar_section`、`move_thread_to_sidebar_section`、`reorder_section`                    |
 | `projects`       |    1 | `list_projects`                                                                                                                                                                                                                                                                             |
-| `automations`    |    1 | `automation_update`                                                                                                                                                                                                                                                                         |
+| `automations`    |    7 | `automation_list`、`automation_view`、`automation_runs`、`automation_save`、`automation_delete`、`automation_run`、`automation_stop`                                                                                                                                                        |
 | `workbench`      |    1 | `open_in_ash`                                                                                                                                                                                                                                                                               |
 | `artifacts`      |    4 | `read_bound_artifact`、`edit_bound_document`、`edit_bound_table`、`edit_bound_canvas`                                                                                                                                                                                                       |
 | `application`    |    2 | `check_app_update`、`fire_confetti`                                                                                                                                                                                                                                                         |
@@ -146,7 +145,7 @@ ToolSet：`web`（目标）。
 ToolSet：`images`（目标）。
 
 定义：[图像生成](../../crates/ext/image-generation/src/tool.rs)。
-工具仅在提供 backend 与产物目录后安装；接口实现不等于当前实例已配置服务商。
+工具仅在提供生成服务与产物目录后安装。图片保存后，即使预览发布失败，结果仍包含 `saved_path` 和图片内容。`publication_error` 说明发布失败的原因，后续编辑可直接引用已保存的文件。
 
 | 工具       | 用途／主要操作                             | ToolSet（目标） | 执行归属与条件                                                      |
 | ---------- | ------------------------------------------ | --------------- | ------------------------------------------------------------------- |
@@ -171,13 +170,13 @@ ToolSet：`memory`（目标）。
 ToolSet：`history`（目标）。
 
 定义：[History tools](../../crates/ext/history-notes/src/tool.rs)；[注册](../../crates/ext/history-notes/src/lib.rs)。
-仅访问当前授权 Thread 的会话历史，不因启用本组取得长期记忆或任务笔记权限。
+仅访问当前授权 Thread 的会话历史。历史与笔记列表每页最多 100 条，搜索每页最多 50 条。列表和搜索从 `offset=0` 开始，使用返回的 `next_offset` 续页，空值表示结束。搜索摘录的 `excerpt_offset` 是原文的 Unicode 字符偏移，供读取工具定位。
 
-| 工具             | 用途／主要操作                  | ToolSet（目标） | 执行归属与条件                  |
-| ---------------- | ------------------------------- | --------------- | ------------------------------- |
-| `history_list`   | 分页列出当前 Thread 的历史条目  | `history`       | 现有 Thread store；授权身份绑定 |
-| `history_read`   | 按 item_id、offset 读取历史条目 | `history`       | 当前 Thread；有界字符分页       |
-| `history_search` | 搜索当前 Thread 的历史          | `history`       | 当前 Thread 的历史检索          |
+| 工具             | 用途／主要操作                  | ToolSet（目标） | 执行归属与条件                       |
+| ---------------- | ------------------------------- | --------------- | ------------------------------------ |
+| `history_list`   | 分页列出当前 Thread 的历史条目  | `history`       | 现有 Thread store；授权身份绑定      |
+| `history_read`   | 按 item_id、offset 读取历史条目 | `history`       | 当前 Thread；有界字符分页            |
+| `history_search` | 搜索当前 Thread 的历史          | `history`       | 按序列化条目匹配，返回首次命中的摘录 |
 
 ### 10. 任务笔记（4）
 
@@ -186,12 +185,12 @@ ToolSet：`notes`（目标）。
 定义：[Notes tools](../../crates/ext/history-notes/src/tool.rs)；[注册](../../crates/ext/history-notes/src/lib.rs)。
 任务笔记由当前 Thread 的 NotesStore 管理；虚拟路径与版本条件不授予任意磁盘写入。
 
-| 工具           | 用途／主要操作              | ToolSet（目标） | 执行归属与条件                                         |
-| -------------- | --------------------------- | --------------- | ------------------------------------------------------ |
-| `notes_list`   | 列出当前 Thread 的任务笔记  | `notes`         | NotesStore；虚拟相对路径                               |
-| `notes_read`   | 按路径、offset 读取任务笔记 | `notes`         | 当前 Thread 的笔记；有界字符分页                       |
-| `notes_search` | 搜索任务笔记                | `notes`         | 当前 Thread 的 NotesStore                              |
-| `notes_write`  | 创建或更新任务笔记          | `notes`         | 先读后改；expected_revision=0 创建；不写入任意磁盘路径 |
+| 工具           | 用途／主要操作                 | ToolSet（目标） | 执行归属与条件                                         |
+| -------------- | ------------------------------ | --------------- | ------------------------------------------------------ |
+| `notes_list`   | 分页列出当前 Thread 的任务笔记 | `notes`         | NotesStore；虚拟相对路径                               |
+| `notes_read`   | 按路径、offset 读取任务笔记    | `notes`         | 当前 Thread 的笔记；有界字符分页                       |
+| `notes_search` | 搜索任务笔记                   | `notes`         | 按正文和路径检索。仅路径命中时返回路径，正文从 0 读取  |
+| `notes_write`  | 创建或更新任务笔记             | `notes`         | 先读后改；expected_revision=0 创建；不写入任意磁盘路径 |
 
 ### 11. Skills（1）
 
@@ -284,20 +283,20 @@ ToolSet：`sessions`（目标）。
 定义：[App Tools](../../crates/ext/app-tools/src/tool.rs)；执行分发：[共享服务与窗口路由](../../crates/app-server/src/server/request_processors/app_tools.rs)。
 共享会话业务由后端服务持有，导航和侧栏行为通过精确客户端绑定执行。
 
-| 工具                             | 用途／主要操作                                    | ToolSet（目标） | 执行归属与条件                                           |
-| -------------------------------- | ------------------------------------------------- | --------------- | -------------------------------------------------------- |
-| `list_threads`                   | 列出任务及稳定 Session／Thread ID，可包含归档任务 | `sessions`      | 共享会话服务                                             |
-| `read_thread`                    | 读取指定任务                                      | `sessions`      | 共享会话服务；精确 Session／Thread ID                    |
-| `create_thread`                  | 创建独立的空任务；不发送 prompt                   | `sessions`      | 共享会话服务；工具说明要求用户明确请求新任务             |
-| `fork_thread`                    | 从选定任务创建独立分支任务                        | `sessions`      | 共享会话服务；精确来源身份及用户请求                     |
-| `set_thread_archived`            | 归档或恢复任务                                    | `sessions`      | 共享会话服务；归档停止运行工作；不可归档执行本调用的任务 |
-| `navigate_to_ash_page`           | 在调用方 Agents 窗口打开任务                      | `sessions`      | 发起窗口；Session／Thread ID；有效客户端连接             |
-| `list_sidebar_sections`          | 读取侧栏分组及任务归属                            | `sessions`      | 发起 Agents 窗口的 Sessions 服务                         |
-| `create_sidebar_section`         | 创建命名分组                                      | `sessions`      | 发起 Agents 窗口的 Sessions 服务                         |
-| `rename_sidebar_section`         | 按 section ID 重命名分组                          | `sessions`      | 发起 Agents 窗口的 Sessions 服务                         |
-| `delete_sidebar_section`         | 删除分组并将任务放回未分组列表                    | `sessions`      | 发起 Agents 窗口；不删除任务                             |
-| `move_thread_to_sidebar_section` | 移动任务到分组或移回未分组                        | `sessions`      | 发起 Agents 窗口；Session ID 与可空 section ID           |
-| `reorder_section`                | 重排一个分组内全部任务                            | `sessions`      | 发起 Agents 窗口；每个成员 Session ID 恰好出现一次       |
+| 工具                             | 用途／主要操作                              | ToolSet（目标） | 执行归属与条件                                           |
+| -------------------------------- | ------------------------------------------- | --------------- | -------------------------------------------------------- |
+| `list_threads`                   | 按归档状态分页列出任务及 Session／Thread ID | `sessions`      | 共享会话目录，最多 50 条，使用 `next_cursor` 续页        |
+| `read_thread`                    | 读取指定任务                                | `sessions`      | 共享会话服务；精确 Session／Thread ID                    |
+| `create_thread`                  | 创建独立的空任务；不发送 prompt             | `sessions`      | 共享会话服务；工具说明要求用户明确请求新任务             |
+| `fork_thread`                    | 从选定任务创建独立分支任务                  | `sessions`      | 共享会话服务；精确来源身份及用户请求                     |
+| `set_thread_archived`            | 归档或恢复任务                              | `sessions`      | 共享会话服务；归档停止运行工作；不可归档执行本调用的任务 |
+| `navigate_to_ash_page`           | 在调用方 Agents 窗口打开任务                | `sessions`      | 发起窗口；Session／Thread ID；有效客户端连接             |
+| `list_sidebar_sections`          | 读取侧栏分组及任务归属                      | `sessions`      | 发起 Agents 窗口的 Sessions 服务                         |
+| `create_sidebar_section`         | 创建命名分组                                | `sessions`      | 发起 Agents 窗口的 Sessions 服务                         |
+| `rename_sidebar_section`         | 按 section ID 重命名分组                    | `sessions`      | 发起 Agents 窗口的 Sessions 服务                         |
+| `delete_sidebar_section`         | 删除分组并将任务放回未分组列表              | `sessions`      | 发起 Agents 窗口；不删除任务                             |
+| `move_thread_to_sidebar_section` | 移动任务到分组或移回未分组                  | `sessions`      | 发起 Agents 窗口；Session ID 与可空 section ID           |
+| `reorder_section`                | 重排一个分组内全部任务                      | `sessions`      | 发起 Agents 窗口；每个成员 Session ID 恰好出现一次       |
 
 ### 19. 项目（1）
 
@@ -310,16 +309,21 @@ ToolSet：`projects`（目标）。
 | --------------- | -------------- | --------------- | -------------- |
 | `list_projects` | 列出项目       | `projects`      | 共享项目服务   |
 
-### 20. 自动化（1）
+### 20. 自动化（7）
 
 ToolSet：`automations`（目标）。
 
-定义：[App Tools](../../crates/ext/app-tools/src/tool.rs)；执行分发：[共享服务与窗口路由](../../crates/app-server/src/server/request_processors/app_tools.rs)。
-自动化状态由共享服务持有；动作副作用和授权按具体操作裁决。
+[App Tools](../../crates/ext/app-tools/src/tools/automations/tools.yaml) 按名称选择操作。[共享自动化服务](../../crates/app-server/src/server/request_processors/automation.rs) 管理计划和运行记录。只读范围在 `scope.tools` 中选择下表前三项。选择整个 `app.automations` 集合会包含全部七项。
 
-| 工具                | 用途／主要操作                            | ToolSet（目标） | 执行归属与条件                                                     |
-| ------------------- | ----------------------------------------- | --------------- | ------------------------------------------------------------------ |
-| `automation_update` | list、view、save、delete、run、runs、stop | `automations`   | 共享自动化服务；修改使用 expected_revision；运行和停止有独立副作用 |
+| 工具                | 用途                   | ToolSet（目标） | 执行条件                                                                    |
+| ------------------- | ---------------------- | --------------- | --------------------------------------------------------------------------- |
+| `automation_list`   | 列出计划               | `automations`   | 限 Code 范围                                                                |
+| `automation_view`   | 按 ID 读取计划和版本   | `automations`   | 校验计划所属范围                                                            |
+| `automation_runs`   | 查询最近 20 条运行记录 | `automations`   | 按每次运行保存的定义过滤                                                    |
+| `automation_save`   | 创建或替换完整计划     | `automations`   | 创建时 `expected_revision` 为 0，替换时提供当前版本。检查目录授权和续接会话 |
+| `automation_delete` | 删除计划               | `automations`   | 提供当前版本，仍有活动运行时拒绝                                            |
+| `automation_run`    | 立即触发一次运行       | `automations`   | 使用计划 ID，同一调用重试沿用原结果                                         |
+| `automation_stop`   | 请求停止一次运行       | `automations`   | 使用运行 ID，最终状态通过运行记录确认                                       |
 
 ### 21. 工作台展示（1）
 
@@ -363,7 +367,7 @@ ToolSet：`remote_tasks`（目标）。
 | `remote_task_read`    | 按 delivery_id 读取远端队列／Turn 状态与最新报告 | `remote_tasks`  | Task delivery／SSH；来源 Thread 必须拥有该投递关系                                       |
 
 远端任务使用目的地自己的模型、凭据和权限，可在来源连接关闭后继续执行，不属于 `spawn_agent` 的子 Agent 范围继承。
-投递结果不确定时按原 delivery_id 与相同参数重试，不能通过创建另一条投递隐式重复任务。
+未收到可信回执时，`remote_task_send` 返回结果未知和原 `delivery_id`。先用 `remote_task_read` 查询状态。确需重试时，沿用原 ID 和相同参数，避免重复创建任务。
 
 ### 24. 工具发现与转调（3）
 
@@ -421,15 +425,14 @@ Plugin／Connector discovery 候选也不等于已经可执行的工具定义。
 这张表用于审阅操作差异，不宣称现有工具已经具备按产品划分的操作级 allowlist。
 工具范围决定能否进入入口，实际动作仍由其 owner 的权限机制裁决。
 
-| 工具                        | 读取／观察类操作                      | 修改／执行类操作                                                    | 组合时要明确的边界                                                        |
-| --------------------------- | ------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `environment`               | `read`                                | `write`、`command`                                                  | 位于 `execution` 集合不表示所有操作都是进程执行，也不表示没有文件写入     |
-| `shell-session`             | `read`、`wait`                        | `start`、`write`、`close_input`、`interrupt`、`resize`、`terminate` | 既要检查启动权限，也要检查既有进程 owner；读输出不授予任意进程控制        |
-| `automation_update`         | `list`、`view`、`runs`                | `save`、`delete`、`run`、`stop`                                     | 需要只读自动化范围时，工具名选择不足；现有 AppToolPolicy 主要按工具名裁决 |
-| `open_in_ash`               | 无纯读取动作                          | 打开 file／review／browser／terminal 界面                           | 不等于读文件、浏览网页或执行终端命令；展示目标依参数分支绑定              |
-| `board_read`／`board_write` | channels、topics、posts、unread、post | create_channel、post、subscription、acknowledge                     | post 在两个入口分别表示读正文与发帖；写入不授予调度或权限能力             |
-| `call_mcp_tool`             | 由目标实际动作决定                    | 由目标实际动作决定                                                  | 转调入口不能据此推断目标副作用                                            |
-| `exec`                      | 由嵌套目标决定                        | 由嵌套目标决定                                                      | JavaScript 编排入口不替代每次嵌套调用的检查                               |
+| 工具                        | 读取／观察类操作                      | 修改／执行类操作                                                    | 组合时要明确的边界                                                    |
+| --------------------------- | ------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `environment`               | `read`                                | `write`、`command`                                                  | 位于 `execution` 集合不表示所有操作都是进程执行，也不表示没有文件写入 |
+| `shell-session`             | `read`、`wait`                        | `start`、`write`、`close_input`、`interrupt`、`resize`、`terminate` | 既要检查启动权限，也要检查既有进程 owner；读输出不授予任意进程控制    |
+| `open_in_ash`               | 无纯读取动作                          | 打开 file／review／browser／terminal 界面                           | 不等于读文件、浏览网页或执行终端命令；展示目标依参数分支绑定          |
+| `board_read`／`board_write` | channels、topics、posts、unread、post | create_channel、post、subscription、acknowledge                     | post 在两个入口分别表示读正文与发帖；写入不授予调度或权限能力         |
+| `call_mcp_tool`             | 由目标实际动作决定                    | 由目标实际动作决定                                                  | 转调入口不能据此推断目标副作用                                        |
+| `exec`                      | 由嵌套目标决定                        | 由嵌套目标决定                                                      | JavaScript 编排入口不替代每次嵌套调用的检查                           |
 
 ## 如何查看当前实例的实际目录
 

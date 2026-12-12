@@ -32,10 +32,25 @@ use core_api::AgentToolCatalog;
 use core_api::CoreError;
 
 use super::ToolGeneration;
+use super::ToolRoute;
+use super::ToolRouter;
 use super::discovery_tool_definitions;
 
 type ToolTurn = (ThreadId, TurnId);
-type TurnToolCalls = BTreeMap<ToolCallId, Arc<ToolGeneration>>;
+
+struct PinnedCall {
+    generation: Arc<ToolGeneration>,
+    name: ToolName,
+    route: ToolRoute,
+}
+
+#[derive(Default)]
+struct TurnToolCalls {
+    calls: BTreeMap<ToolCallId, PinnedCall>,
+    // A selected window spans calls and registry replacements. Keep the participating
+    // services until Turn end, while each call releases its generation independently.
+    services: Vec<Arc<dyn ToolService>>,
+}
 
 /// Atomically switches future Tool safe points while retaining bindings for prepared calls.
 pub(crate) struct ReloadableTools {
@@ -162,31 +177,49 @@ impl ReloadableTools {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(turn)
-            .map(|calls| calls.get(call).cloned())
+            .map(|state| state.calls.get(call).map(|pin| Arc::clone(&pin.generation)))
             .ok_or_else(|| CoreError::Cancelled("tool Turn is no longer active".into()))
     }
 
-    fn pin_generation(
+    fn pin_call(
         &self,
         turn: &ToolTurn,
-        call: &ToolCallId,
+        call: &ToolCall,
         generation: &Arc<ToolGeneration>,
     ) -> Result<(), CoreError> {
         let mut turns = self
             .turns
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let calls = turns
+        let state = turns
             .get_mut(turn)
             .ok_or_else(|| CoreError::Cancelled("tool Turn is no longer active".into()))?;
-        let pinned = calls
-            .entry(call.clone())
-            .or_insert_with(|| Arc::clone(generation));
-        if !Arc::ptr_eq(pinned, generation) {
-            return Err(CoreError::Policy(format!(
-                "tool call {call} is already bound to another registry generation"
-            )));
+        if let Some(pinned) = state.calls.get(&call.id) {
+            if !Arc::ptr_eq(&pinned.generation, generation) || pinned.name != call.name {
+                return Err(CoreError::Policy(format!(
+                    "tool call {} is already bound to another tool or registry generation",
+                    call.id
+                )));
+            }
+            return Ok(());
         }
+        let (_, route) = generation.tools.runtime(call)?;
+        if let ToolRoute::Service(service) = route
+            && !state
+                .services
+                .iter()
+                .any(|other| Arc::ptr_eq(service, other))
+        {
+            state.services.push(Arc::clone(service));
+        }
+        state.calls.insert(
+            call.id.clone(),
+            PinnedCall {
+                generation: Arc::clone(generation),
+                name: call.name.clone(),
+                route: route.clone(),
+            },
+        );
         Ok(())
     }
 }
@@ -240,32 +273,36 @@ impl ToolService for ReloadableToolService {
     }
 
     fn finish_call(&self, scope: &ToolCallScope) {
-        let generation = self
+        let pinned = self
             .runtime
             .turns
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_mut(&(scope.thread_id.clone(), scope.turn_id.clone()))
-            .and_then(|calls| calls.remove(&scope.call_id));
-        if let Some(generation) = generation {
-            generation.tools.finish_call(scope);
+            .and_then(|state| state.calls.remove(&scope.call_id));
+        if let Some(pinned) = pinned {
+            pinned.route.finish_call(scope);
         }
     }
 
     fn finish_turn(&self, thread_id: &ThreadId, turn_id: &TurnId) {
-        let turn = (thread_id.clone(), turn_id.clone());
-        let calls = self
+        // Detach first: cleanup can block or call back into the host.
+        let state = self
             .runtime
             .turns
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&turn);
-        for (call_id, generation) in calls.into_iter().flatten() {
-            generation.tools.finish_call(&ToolCallScope {
+            .remove(&(thread_id.clone(), turn_id.clone()));
+        let Some(state) = state else { return };
+        for (call_id, pinned) in state.calls {
+            pinned.route.finish_call(&ToolCallScope {
                 thread_id: thread_id.clone(),
                 turn_id: turn_id.clone(),
                 call_id,
             });
+        }
+        for service in state.services {
+            service.finish_turn(thread_id, turn_id);
         }
     }
 
@@ -424,7 +461,7 @@ impl ToolService for ReloadableToolService {
             .tools
             .validate_call_binding(call, Some(&inner_binding))?;
         if let Some(turn) = &self.turn {
-            self.runtime.pin_generation(turn, &call.id, &generation)?;
+            self.runtime.pin_call(turn, call, &generation)?;
         }
         Ok(())
     }
@@ -556,7 +593,7 @@ impl ReloadableToolService {
         if let Some(turn) = &self.turn
             && binding.is_some()
         {
-            self.runtime.pin_generation(turn, &call.id, generation)?;
+            self.runtime.pin_call(turn, call, generation)?;
         }
         Ok(with_registry_incarnation(
             binding,
@@ -580,7 +617,7 @@ impl ReloadableToolService {
     ) -> Result<ActionReviewRequest, CoreError> {
         let generation = self.generation_for_call(call)?;
         if let Some(turn) = &self.turn {
-            self.runtime.pin_generation(turn, &call.id, &generation)?;
+            self.runtime.pin_call(turn, call, &generation)?;
         }
         let request = match facts {
             Some(facts) => generation.tools.prepare_with_facts(call, facts)?,
@@ -597,7 +634,7 @@ impl ReloadableToolService {
                 self.runtime.pinned_generation(turn, &call.id),
                 Ok(Some(pinned)) if Arc::ptr_eq(&pinned, &generation)
             ) {
-                generation.tools.finish_call(&scope);
+                generation.tools.runtime(call)?.1.finish_call(&scope);
                 return Err(CoreError::Cancelled("tool call is no longer active".into()));
             }
             return Ok(request.with_tool_call_scope(scope));
@@ -605,7 +642,7 @@ impl ReloadableToolService {
         Ok(request)
     }
 
-    fn bound_tools(&self, call: &ToolCall) -> Result<Arc<dyn ToolService>, CoreError> {
+    fn bound_tools(&self, call: &ToolCall) -> Result<Arc<ToolRouter>, CoreError> {
         self.generation_for_call(call)
             .map(|generation| Arc::clone(&generation.tools))
     }
@@ -681,37 +718,21 @@ fn disabled_mcp_tools<'a>(
 }
 
 fn empty_generation() -> ToolGeneration {
+    let registry = ash_tools::ToolRegistryBuilder::new(ash_tools::ToolRegistryGeneration::new(0))
+        .build()
+        .expect("empty registry is valid");
     ToolGeneration {
-        tools: Arc::new(EmptyToolService),
+        tools: Arc::new(ToolRouter {
+            registry: Arc::new(registry),
+            tool_sets: Vec::new(),
+            categories: BTreeMap::new(),
+            definition_order: Vec::new(),
+            routes: Default::default(),
+            search: None,
+            mcp_catalog: None,
+        }),
         policy: Arc::new(EmptyActionPolicyService),
         catalog: Vec::new(),
-    }
-}
-
-struct EmptyToolService;
-
-impl ToolService for EmptyToolService {
-    fn definitions(&self) -> Vec<ProtocolToolDefinition> {
-        Vec::new()
-    }
-
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Err(CoreError::Policy(format!(
-            "tool is not available: {}",
-            call.name
-        )))
-    }
-
-    fn execute(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Ok(ToolExecutionOutput::Failure(format!(
-            "tool is not available: {}",
-            call.name
-        )))
     }
 }
 

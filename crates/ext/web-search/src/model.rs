@@ -52,6 +52,11 @@ impl WebSearchRequest {
                     "web search domains must be exact lowercase DNS names".into(),
                 ));
             }
+            if query.recency_days == Some(0) {
+                return Err(WebSearchError::InvalidRequest(
+                    "recency_days must be at least 1".into(),
+                ));
+            }
         }
         Ok(())
     }

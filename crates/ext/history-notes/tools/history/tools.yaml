@@ -3,21 +3,17 @@ tools:
   history_list:
     input_schema: history_list
     description: >-
-      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
-      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
-      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
-      credentials.
+      List up to 100 item IDs and turn IDs in the current thread, oldest first. Start at offset 0 and
+      follow next_offset until null. Use history_read to inspect a specific item.
   history_read:
     input_schema: history_read
     description: >-
-      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
-      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
-      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
-      credentials.
+      Read one serialized item in the current thread using an item_id from history_list or history_search.
+      Start at character offset 0 or the search hit's excerpt_offset. Returns up to 16000 characters in
+      content and a next_offset for continuing the same item, or null at the end.
   history_search:
     input_schema: history_search
     description: >-
-      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
-      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
-      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
-      credentials.
+      Find a case-sensitive literal query of up to 2048 UTF-8 bytes in serialized items of the current thread.
+      Returns up to 50 item IDs with an excerpt around each first match and its character excerpt_offset
+      for history_read. Start at offset 0 and repeat the same query with next_offset until null.

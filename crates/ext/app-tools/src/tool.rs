@@ -48,6 +48,12 @@ mod artifacts;
 mod catalog;
 pub use catalog::app_tool_catalog;
 
+const MAX_SESSION_PAGE: u32 = 50;
+
+fn default_session_limit() -> std::num::NonZeroU32 {
+    std::num::NonZeroU32::new(20).unwrap()
+}
+
 const POLICY_REVISION: &str = "ash-app-tools-v1";
 
 /// Durable caller identity supplied by Core; models cannot choose their authority or host binding.
@@ -160,6 +166,9 @@ pub enum AppToolOperation {
     ListThreads {
         #[serde(default)]
         archived: bool,
+        cursor: Option<ash_protocol::SessionCatalogCursor>,
+        #[serde(default = "default_session_limit")]
+        limit: std::num::NonZeroU32,
     },
     ReadThread {
         session_id: SessionId,
@@ -184,8 +193,28 @@ pub enum AppToolOperation {
         repository: String,
         number: u64,
     },
-    AutomationUpdate {
-        operation: AutomationOperation,
+    AutomationList {},
+    AutomationView {
+        id: String,
+    },
+    AutomationSave {
+        id: String,
+        expected_revision: u64,
+        definition: ash_protocol::AutomationDefinition,
+        status: ash_protocol::AutomationStatus,
+    },
+    AutomationDelete {
+        id: String,
+        expected_revision: u64,
+    },
+    AutomationRun {
+        id: String,
+    },
+    AutomationRuns {
+        id: String,
+    },
+    AutomationStop {
+        run_id: String,
     },
     OpenInAsh {
         target: OpenTarget,
@@ -234,34 +263,6 @@ pub struct ModelEvaluationSelection {
     pub reasoning_effort: Option<ReasoningEffort>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AutomationOperation {
-    List {},
-    View {
-        id: String,
-    },
-    Save {
-        id: String,
-        expected_revision: u64,
-        definition: ash_protocol::AutomationDefinition,
-        status: ash_protocol::AutomationStatus,
-    },
-    Delete {
-        id: String,
-        expected_revision: u64,
-    },
-    Run {
-        id: String,
-    },
-    Runs {
-        id: String,
-    },
-    Stop {
-        run_id: String,
-    },
-}
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OpenTarget {
@@ -288,12 +289,6 @@ impl AppToolService {
             return Err(CoreError::Policy(
                 "application tool identity is assigned by the host".into(),
             ));
-        }
-        if call.name.as_str() == "automation_update" {
-            arguments.retain(|_, value| !value.is_null());
-            return serde_json::from_value(Value::Object(arguments))
-                .map(|operation| AppToolOperation::AutomationUpdate { operation })
-                .map_err(|error| CoreError::Policy(error.to_string()));
         }
         arguments.insert("tool".into(), Value::String(call.name.to_string()));
         let operation: AppToolOperation = serde_json::from_value(Value::Object(arguments))
@@ -435,13 +430,56 @@ impl AppToolService {
                 }
             }
             AppToolOperation::ReadModelComparison { comparison_id } => bounded(comparison_id, 128)?,
+            AppToolOperation::AutomationSave { id, definition, .. } => {
+                bounded(id, 128)?;
+                if definition.session == ash_protocol::AutomationSession::NewChat {
+                    return Err(CoreError::Policy(
+                        "application automations require a Code session".into(),
+                    ));
+                }
+                if let Some(condition) = &definition.condition
+                    && !matches!(
+                        condition,
+                        ash_protocol::AutomationCondition::GitHubChecks {
+                            artifact_id: None,
+                            agent_merge: None,
+                            ..
+                        }
+                    )
+                {
+                    return Err(CoreError::Policy(
+                        "PR artifact Autopilot requires explicit user authorization".into(),
+                    ));
+                }
+            }
+            AppToolOperation::AutomationDelete {
+                id,
+                expected_revision,
+            } => {
+                bounded(id, 128)?;
+                if *expected_revision == 0 {
+                    return Err(CoreError::Policy(
+                        "deletion requires the saved revision".into(),
+                    ));
+                }
+            }
+            AppToolOperation::AutomationView { id }
+            | AppToolOperation::AutomationRuns { id }
+            | AppToolOperation::AutomationRun { id } => bounded(id, 128)?,
+            AppToolOperation::AutomationStop { run_id } => bounded(run_id, 256)?,
+            AppToolOperation::ListThreads { limit, .. } => {
+                if limit.get() > MAX_SESSION_PAGE {
+                    return Err(CoreError::Policy(format!(
+                        "limit must be at most {MAX_SESSION_PAGE}"
+                    )));
+                }
+            }
             AppToolOperation::ReadAttemptComparison {}
             | AppToolOperation::GetComparisonModels { .. }
-            | AppToolOperation::ListThreads { .. }
             | AppToolOperation::ReadThread { .. }
             | AppToolOperation::SetThreadArchived { .. }
             | AppToolOperation::ListProjects {}
-            | AppToolOperation::AutomationUpdate { .. }
+            | AppToolOperation::AutomationList {}
             | AppToolOperation::NavigateToAshPage { .. }
             | AppToolOperation::ListSidebarSections {}
             | AppToolOperation::DeleteSidebarSection { .. }

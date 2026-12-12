@@ -484,11 +484,26 @@ impl Runtime {
             Err(error) => return Err(error),
         };
         let target = target(&outgoing)?;
-        self.services
+        cancellation.check().map_err(runtime)?;
+        // Once receive starts the peer can commit even if its response never arrives.
+        let unconfirmed = |reason| Error::ReceiptUnconfirmed {
+            delivery_id: id.clone(),
+            reason,
+        };
+        let receipt = self
+            .services
             .peer
             .receive(&target, &outgoing.package, cancellation)
             .await
-            .map_err(|error| Error::Runtime(format!("delivery_id={id}; {error}")))
+            .map_err(|error| unconfirmed(error.to_string()))?;
+        if !receipt.matches_link(&id, owner)
+            || receipt.source != outgoing.package.source
+            || receipt.head != outgoing.package.code.head
+            || receipt.tree != outgoing.package.code.tree
+        {
+            return Err(unconfirmed("Receipt does not match the saved task.".into()));
+        }
+        Ok(receipt)
     }
 
     pub async fn read_outgoing(
@@ -498,7 +513,8 @@ impl Runtime {
         cancellation: &CancellationToken,
     ) -> Result<TaskReport> {
         let target = self.store.outgoing_target(owner, id)?;
-        self.services
+        let report = self
+            .services
             .peer
             .read(
                 &target,
@@ -507,7 +523,13 @@ impl Runtime {
                 },
                 cancellation,
             )
-            .await
+            .await?;
+        if !report.receipt.matches_link(id, owner) {
+            return Err(Error::Invalid(
+                "Task report does not match the saved delivery.".into(),
+            ));
+        }
+        Ok(report)
     }
     pub fn outgoing_links(&self, owner: &ThreadId) -> Result<serde_json::Value> {
         self.store.outgoing_links(owner)

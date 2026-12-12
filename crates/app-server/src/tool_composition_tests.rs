@@ -8,6 +8,7 @@ use ash_action_policy::ExecutionDecision;
 use ash_action_policy::GrantId;
 use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
+use ash_action_policy::ToolCallScope;
 use ash_app_server_protocol::protocol::agent::ToolAuthorityDto;
 use ash_app_server_protocol::protocol::agent::ToolSourceDto;
 use ash_async_utils::CancellationToken;
@@ -91,7 +92,14 @@ fn registered_canvas_actions_use_the_browser_host_policy_without_a_browser_name_
     ));
 }
 
+#[derive(Debug, Eq, PartialEq)]
+enum Finished {
+    Call(ToolCallScope),
+    Turn(ash_protocol::ThreadId, ash_protocol::TurnId),
+}
+
 struct FakeTools {
+    finished: Option<std::sync::mpsc::Sender<Finished>>,
     category: Option<ash_protocol::ToolCategory>,
     tool_set: Option<&'static str>,
     definitions: Vec<ToolDefinition>,
@@ -104,6 +112,7 @@ struct FakeTools {
 impl FakeTools {
     fn new(name: &str, source: ActionSource, source_id: &'static str) -> Self {
         Self {
+            finished: None,
             category: None,
             tool_set: None,
             definitions: vec![ToolDefinition {
@@ -121,6 +130,7 @@ impl FakeTools {
 
     fn catalog(prefix: &str, count: usize, source: ActionSource, source_id: &'static str) -> Self {
         Self {
+            finished: None,
             category: None,
             tool_set: None,
             definitions: (0..count)
@@ -141,6 +151,11 @@ impl FakeTools {
         }
     }
 
+    fn recording(mut self, finished: &std::sync::mpsc::Sender<Finished>) -> Self {
+        self.finished = Some(finished.clone());
+        self
+    }
+
     fn with_activity(mut self, activity: ToolActivity) -> Self {
         self.activity = Some(activity);
         self
@@ -148,6 +163,20 @@ impl FakeTools {
 }
 
 impl ToolService for FakeTools {
+    fn finish_call(&self, scope: &ToolCallScope) {
+        if let Some(finished) = &self.finished {
+            finished.send(Finished::Call(scope.clone())).unwrap();
+        }
+    }
+
+    fn finish_turn(&self, thread: &ash_protocol::ThreadId, turn: &ash_protocol::TurnId) {
+        if let Some(finished) = &self.finished {
+            finished
+                .send(Finished::Turn(thread.clone(), turn.clone()))
+                .unwrap();
+        }
+    }
+
     fn tool_category(&self, _: &ToolName) -> Option<ash_protocol::ToolCategory> {
         self.category
     }
@@ -993,6 +1022,182 @@ fn scoped_tools(ports: &Arc<ReloadableTools>, thread: &str, turn: &str) -> Arc<d
             &ash_protocol::TurnId::new(turn).unwrap(),
         )
         .unwrap()
+}
+
+#[test]
+fn fixed_router_finishes_a_shared_service_once_for_all_its_names() {
+    let (finished, events) = std::sync::mpsc::channel();
+    let service =
+        FakeTools::catalog("desktop", 4, ActionSource::BuiltInTool, "desktop").recording(&finished);
+    let generation = compose_test_tools(vec![
+        ToolSource::host(Arc::new(service), Arc::new(AskPolicy)).unwrap(),
+    ])
+    .unwrap()
+    .unwrap();
+    let scope = ToolCallScope {
+        thread_id: ash_protocol::ThreadId::new("thread").unwrap(),
+        turn_id: ash_protocol::TurnId::new("turn").unwrap(),
+        call_id: ash_protocol::ToolCallId::new("call").unwrap(),
+    };
+    generation.tools.finish_call(&scope);
+    generation
+        .tools
+        .finish_turn(&scope.thread_id, &scope.turn_id);
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            Finished::Call(scope.clone()),
+            Finished::Turn(scope.thread_id, scope.turn_id),
+        ]
+    );
+}
+
+#[test]
+fn local_services_finish_only_the_calls_they_own_after_reload() {
+    let (finished, events) = std::sync::mpsc::channel();
+    let (unused, unused_events) = std::sync::mpsc::channel();
+    let compose = |generation, owner| {
+        let suite =
+            FakeTools::new("read_file", ActionSource::BuiltInTool, "files").recording(&unused);
+        let service = FakeTools::catalog("local_action", 2, ActionSource::BuiltInTool, "local")
+            .recording(owner);
+        let source = crate::local_tools::LocalToolComposition::without_executors(
+            Arc::new(suite),
+            Arc::new(AskPolicy),
+        )
+        .with_service(Arc::new(service))
+        .into_tool_source()
+        .unwrap();
+        compose_test_tools_at_generation(
+            vec![source],
+            ash_tools::ToolRegistryGeneration::new(generation),
+        )
+        .unwrap()
+    };
+    let ports = ReloadableTools::new(compose(1, &finished));
+    let tools = scoped_tools(&ports, "thread", "turn");
+    let prepare = |name: &str| {
+        let call = ToolCall {
+            id: ash_protocol::ToolCallId::new(name).unwrap(),
+            name: ToolName::new(name).unwrap(),
+            arguments: serde_json::json!({}),
+        };
+        tools
+            .bind_call(&call, ash_protocol::ToolCallCaller::Direct)
+            .unwrap();
+        tools
+            .prepare(&call)
+            .unwrap()
+            .tool_call_scope()
+            .unwrap()
+            .clone()
+    };
+    let completed = prepare("local_action_0");
+    let pending = prepare("local_action_1");
+    ports.replace(compose(2, &unused));
+    let owner = ports.tools();
+    owner.finish_call(&completed);
+    owner.finish_turn(&pending.thread_id, &pending.turn_id);
+    owner.finish_turn(&pending.thread_id, &pending.turn_id);
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            Finished::Call(completed),
+            Finished::Call(pending.clone()),
+            Finished::Turn(pending.thread_id, pending.turn_id),
+        ]
+    );
+    assert!(unused_events.try_recv().is_err());
+}
+
+#[test]
+fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
+    let (finished, events) = std::sync::mpsc::channel();
+    let service = Arc::new(
+        FakeTools::catalog("desktop", 4, ActionSource::BuiltInTool, "desktop").recording(&finished),
+    );
+    let (other_finished, other_events) = std::sync::mpsc::channel();
+    let compose = |generation| {
+        compose_test_tools_at_generation(
+            vec![
+                ToolSource::host(service.clone(), Arc::new(AskPolicy)).unwrap(),
+                ToolSource::local(
+                    Arc::new(
+                        FakeTools::new("unused", ActionSource::BuiltInTool, "unused")
+                            .recording(&other_finished),
+                    ),
+                    Arc::new(AskPolicy),
+                )
+                .unwrap(),
+            ],
+            ash_tools::ToolRegistryGeneration::new(generation),
+        )
+        .unwrap()
+    };
+    let ports = ReloadableTools::new(compose(1));
+    let owner = ports.tools();
+    let tools = scoped_tools(&ports, "thread", "turn");
+    let prepare = |id: &str, name: &str| {
+        let call = ToolCall {
+            id: ash_protocol::ToolCallId::new(id).unwrap(),
+            name: ToolName::new(name).unwrap(),
+            arguments: serde_json::json!({}),
+        };
+        tools
+            .bind_call(&call, ash_protocol::ToolCallCaller::Direct)
+            .unwrap();
+        tools
+            .prepare(&call)
+            .unwrap()
+            .tool_call_scope()
+            .unwrap()
+            .clone()
+    };
+    let retired = Arc::downgrade(&ports.current_generation());
+    let completed = prepare("select", "desktop_0");
+    ports.replace(compose(2));
+    owner.finish_call(&completed);
+    owner.finish_call(&completed);
+    assert!(retired.upgrade().is_none());
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [Finished::Call(completed)]
+    );
+    let observed = prepare("observe", "desktop_1");
+    owner.finish_call(&observed);
+    let (replacement, replacement_events) = std::sync::mpsc::channel();
+    let next = FakeTools::catalog("desktop", 4, ActionSource::BuiltInTool, "desktop")
+        .recording(&replacement);
+    ports.replace(
+        compose_test_tools_at_generation(
+            vec![ToolSource::host(Arc::new(next), Arc::new(AskPolicy)).unwrap()],
+            ash_tools::ToolRegistryGeneration::new(3),
+        )
+        .unwrap(),
+    );
+    let retired_service = Arc::downgrade(&service);
+    drop(service);
+    assert!(retired_service.upgrade().is_some());
+    let pending = prepare("select-again", "desktop_0");
+    ports.replace(None);
+    owner.finish_turn(&pending.thread_id, &pending.turn_id);
+    owner.finish_turn(&pending.thread_id, &pending.turn_id);
+    assert!(retired_service.upgrade().is_none());
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            Finished::Call(observed.clone()),
+            Finished::Turn(observed.thread_id, observed.turn_id),
+        ]
+    );
+    assert_eq!(
+        replacement_events.try_iter().collect::<Vec<_>>(),
+        [
+            Finished::Call(pending.clone()),
+            Finished::Turn(pending.thread_id, pending.turn_id),
+        ]
+    );
+    assert!(other_events.try_recv().is_err());
 }
 
 #[test]
@@ -1940,6 +2145,7 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
             "required": ["version"]
         })
     };
+    let (finished, cleanup) = std::sync::mpsc::channel();
     let catalog = |generation, mcp: Option<(&str, &'static str)>, dynamic, result| {
         let policy: Arc<dyn ActionPolicyService> = Arc::new(CatalogPolicy);
         let mut ports = vec![
@@ -1949,7 +2155,9 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
             ToolSource::from_service(
                 super::ToolSourceKind::Dynamic,
                 ToolExposure::Direct,
-                Arc::new(FakeTools::new(dynamic, ActionSource::DynamicTool, result)),
+                Arc::new(
+                    FakeTools::new(dynamic, ActionSource::DynamicTool, result).recording(&finished),
+                ),
                 Arc::clone(&policy),
             )
             .unwrap(),
@@ -2095,6 +2303,16 @@ fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() 
             ))
             .unwrap();
         };
+        // The nested call commits before the real TurnExecutor releases its Turn resources.
+        let Finished::Call(scope) = cleanup.recv_timeout(Duration::from_secs(5)).unwrap() else {
+            panic!("nested tool call did not finish before its turn");
+        };
+        assert_eq!(scope.thread_id, thread_id);
+        assert_eq!(scope.turn_id, turn.turn_id);
+        assert_eq!(
+            cleanup.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Finished::Turn(thread_id.clone(), turn.turn_id.clone())
+        );
         let cell_id = ToolCallId::new(format!("catalog-cell-{}", stage * 2)).unwrap();
         let result = snapshot.items.iter().find_map(|item| match item {
             ThreadItem::ToolResult {

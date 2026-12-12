@@ -106,8 +106,13 @@ pub(super) fn object_parameters(properties: Value) -> Value {
 
 fn tool_parameters(tool: AppTool) -> Value {
     let string = json!({"type":"string", "minLength":1});
+    let automation_id = json!({
+        "type":"string", "minLength":1, "maxLength":128,
+        "description":"Plan ID using ASCII letters, digits, hyphens, underscores or colons."
+    });
     let properties = match tool {
         AppTool::ReadAttemptComparison
+        | AppTool::AutomationList
         | AppTool::ListProjects
         | AppTool::ListSidebarSections
         | AppTool::CheckAppUpdate
@@ -130,7 +135,14 @@ fn tool_parameters(tool: AppTool) -> Value {
         AppTool::TasksOutput => {
             json!({"directory":string,"run_id":string,"cursor":{"type":"integer","minimum":0,"maximum":9007199254740991u64,"description":"UTF-16 code-unit offset from nextCursor; start at zero. A mid-pair cursor rounds back to the complete character."},"max_characters":{"type":"integer","minimum":1,"maximum":65536,"description":"UTF-16 code-unit budget, from 1 to 65536. Pages preserve complete code points; a budget of 1 may return a two-unit character to make progress."}})
         }
-        AppTool::ListThreads => json!({"archived":{"type":"boolean"}}),
+        AppTool::ListThreads => json!({
+            "archived":{"type":"boolean"},
+            "limit":{"type":"integer","minimum":1,"maximum":super::MAX_SESSION_PAGE},
+            "cursor":{
+                "description":"Pass null for the first page or copy next_cursor from the previous page.",
+                "anyOf":[inline_schema::<ash_protocol::SessionCatalogCursor>(),{"type":"null"}]
+            }
+        }),
         AppTool::ReadThread | AppTool::NavigateToAshPage => {
             json!({"session_id":string,"thread_id":string})
         }
@@ -157,7 +169,21 @@ fn tool_parameters(tool: AppTool) -> Value {
         AppTool::ReorderSection => {
             json!({"section_id":string,"session_ids":{"type":"array","items":string,"maxItems":1000}})
         }
-        AppTool::AutomationUpdate => return automation_parameters(),
+        AppTool::AutomationView | AppTool::AutomationRuns | AppTool::AutomationRun => {
+            json!({"id":automation_id})
+        }
+        AppTool::AutomationSave => json!({
+            "id":automation_id,
+            "expected_revision":{"type":"integer","minimum":0,"description":"Zero to create a fresh ID, otherwise the revision returned by automation_view."},
+            "definition":automation_definition_schema(),
+            "status":{"type":"string","enum":["enabled","paused"]}
+        }),
+        AppTool::AutomationDelete => {
+            json!({"id":automation_id,"expected_revision":{"type":"integer","minimum":1}})
+        }
+        AppTool::AutomationStop => {
+            json!({"run_id":{"type":"string","minLength":1,"maxLength":256}})
+        }
         AppTool::EditBoundDocument => return artifacts::edit_parameters::<ArtifactDocumentEdit>(),
         AppTool::EditBoundTable => return artifacts::edit_parameters::<ArtifactTableEdit>(),
         AppTool::EditBoundCanvas => return artifacts::edit_parameters::<ArtifactCanvasEdit>(),
@@ -180,15 +206,19 @@ fn comparison_selection(string: &Value) -> Value {
     })
 }
 
-fn automation_parameters() -> Value {
-    let string = json!({"type":"string", "minLength":1});
-    let mut definition_schema = serde_json::to_value(
+fn inline_schema<T: schemars::JsonSchema>() -> Value {
+    serde_json::to_value(
         schemars::generate::SchemaSettings::draft2020_12()
             .with(|settings| settings.inline_subschemas = true)
             .into_generator()
-            .into_root_schema_for::<ash_protocol::AutomationDefinition>(),
+            .into_root_schema_for::<T>(),
     )
-    .expect("automation schema serializes");
+    .expect("application tool schema serializes")
+}
+
+fn automation_definition_schema() -> Value {
+    let string = json!({"type":"string", "minLength":1});
+    let mut definition_schema = inline_schema::<ash_protocol::AutomationDefinition>();
     // The model may follow CI. Artifact grants and Agent Merge are host controls and
     // must not increase every model request's tool budget or appear as callable options.
     definition_schema["properties"]["condition"] = json!({"anyOf":[{
@@ -197,14 +227,12 @@ fn automation_parameters() -> Value {
             "number":{"type":"integer","minimum":1},"accountId":string,"credentialRevision":string},
         "required":["type","host","owner","repository","number","accountId","credentialRevision"]
     },{"type":"null"}]});
-    json!({"type":"object","properties":{
-        "mode":{"type":"string","enum":["list","view","save","delete","run","runs","stop"],"description":"Operation to perform. Unused fields must be null."},
-        "id":{"type":["string","null"],"description":"Automation ID for view/save/delete/run/runs; null for list/stop."},
-        "expected_revision":{"type":["integer","null"],"minimum":0,"description":"Required for save/delete; zero creates a new record; null otherwise."},
-        "definition":{"anyOf":[definition_schema,{"type":"null"}],"description":"Automation definition for save; null otherwise."},
-        "status":{"type":["string","null"],"enum":["enabled","paused",null],"description":"Saved status; null unless mode=save."},
-        "run_id":{"type":["string","null"],"description":"Run ID for stop; null otherwise."}
-    },"required":["mode","id","expected_revision","definition","status","run_id"],"additionalProperties":false})
+    // App tools run in the Code scope. Chat schedules belong to the profile host.
+    definition_schema["properties"]["session"] = json!({"anyOf":[
+        {"type":"object","properties":{"type":{"const":"new"}}},
+        {"type":"object","properties":{"type":{"const":"continue"},"sessionId":string,"threadId":string}}
+    ]});
+    definition_schema
 }
 
 // Use one strict schema across providers. Nullable optional fields retain the shared DTO semantics.

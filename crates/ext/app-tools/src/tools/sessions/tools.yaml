@@ -3,7 +3,9 @@ tools:
   list_threads:
     input_schema: thread_filters
     description: >-
-      List Ash tasks and their stable Session and Thread identities. Use archived=true for archived tasks.
+      List Ash tasks and their stable Session and Thread identities, most recently changed first.
+      Set archived=true for archived tasks. Request 1 to 50 sessions with limit. Start with cursor=null,
+      then pass next_cursor unchanged with the same archived filter until next_cursor is null.
   read_thread:
     input_schema: session_thread
     description: >-

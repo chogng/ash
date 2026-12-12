@@ -1,4 +1,4 @@
-use super::LocalShellToolService;
+use super::LocalShellSessions;
 use super::ShellCommandRequest;
 use super::read_only_sandbox;
 use crate::dir_grants::CommandAuthorization;
@@ -117,6 +117,17 @@ pub(crate) fn pdf_tool_definitions() -> [ToolDefinition; 2] {
     ]
 }
 
+/// Preparation and the capability catalog must agree on the directory grant.
+pub(crate) fn suite_file_permission(name: &str) -> Option<DirPermission> {
+    match name {
+        "read_file" | "pdf_read" | "find_symbol_references" => Some(DirPermission::ReadFiles),
+        "grep" => Some(DirPermission::SearchFiles),
+        "glob" => Some(DirPermission::BrowseFiles),
+        "write_file" | "edit" | "pdf_annotate" | "rename_symbol" => Some(DirPermission::WriteFiles),
+        _ => None,
+    }
+}
+
 const READ_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path to the file to read."},"offset":{"type":["integer","null"],"description":"1-based line number to start from. Defaults to 1."},"limit":{"type":["integer","null"],"description":"Maximum lines to return. Defaults to 2000."}},"required":["path","offset","limit"],"additionalProperties":false}"#;
 const WRITE_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path of the file to write."},"content":{"type":"string","description":"Full content to write. The previous content is replaced entirely."}},"required":["path","content"],"additionalProperties":false}"#;
 const EDIT_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path of the file to modify."},"old_string":{"type":"string","description":"Exact text to replace. Must be unique in the file unless replace_all is true."},"new_string":{"type":"string","description":"Replacement text. Must differ from old_string."},"replace_all":{"type":["boolean","null"],"description":"Replace every occurrence. Defaults to false."}},"required":["path","old_string","new_string","replace_all"],"additionalProperties":false}"#;
@@ -188,7 +199,7 @@ pub(crate) trait CommandTerminalService: Send + Sync {
 
 /// The fixed local coding-tool suite and its path-scoped execution state.
 pub(crate) struct LocalToolSuite<B> {
-    shell: LocalShellToolService<B>,
+    shell: LocalShellSessions<B>,
     session_environments: Arc<crate::session_environment::SessionEnvironments>,
     grep: Arc<grep::Service>,
     file_search: Arc<file_search::Service>,
@@ -223,7 +234,7 @@ pub(super) struct ResolvedFilePath {
 
 impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
     pub(super) fn new(
-        shell: LocalShellToolService<B>,
+        shell: LocalShellSessions<B>,
         grep: Arc<grep::Service>,
         file_search: Arc<file_search::Service>,
         dir_grants: Arc<DirGrants>,
@@ -231,7 +242,6 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
     ) -> Self {
         let authorization = shell.authorization.clone();
         let mut definitions = vec![
-            shell.definition.clone(),
             definition("read_file", READ_DESCRIPTION, READ_SCHEMA),
             definition("write_file", WRITE_DESCRIPTION, WRITE_SCHEMA),
             definition("edit", EDIT_DESCRIPTION, EDIT_SCHEMA),
@@ -929,10 +939,12 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
     fn review(
         &self,
         call: &ToolCall,
-        write: bool,
         session_id: Option<&SessionId>,
         thread_id: Option<&ThreadId>,
     ) -> Result<ActionReviewRequest, CoreError> {
+        let permission = suite_file_permission(call.name.as_str())
+            .ok_or_else(|| CoreError::Policy(format!("tool is not available: {}", call.name)))?;
+        let write = permission == DirPermission::WriteFiles;
         let path = call
             .arguments
             .get("path")
@@ -945,26 +957,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     .unwrap_or(".")
             });
         let resolved = self
-            .resolve(
-                path,
-                false,
-                session_id,
-                thread_id,
-                if write {
-                    DirPermission::WriteFiles
-                } else if matches!(
-                    call.name.as_str(),
-                    "read_file" | "pdf_read" | "find_symbol_references"
-                ) {
-                    DirPermission::ReadFiles
-                } else {
-                    if call.name.as_str() == "grep" {
-                        DirPermission::SearchFiles
-                    } else {
-                        DirPermission::BrowseFiles
-                    }
-                },
-            )
+            .resolve(path, false, session_id, thread_id, permission)
             .map_err(CoreError::Policy)?;
         let source_id = call.name.as_str();
         let canonical = serde_json::to_vec(
@@ -1347,7 +1340,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                         !access.readers.is_empty()
                             || self
                                 .shell
-                                .shell
+                                .executor
                                 .command_session_is_running(&access.owner, id)
                                 .unwrap_or(false)
                     });
@@ -1360,7 +1353,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 let started_at = Instant::now();
                 let started = self
                     .shell
-                    .shell
+                    .executor
                     .start_authorized_session_with_network(
                         request,
                         authority,
@@ -1408,7 +1401,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 let id = command_session_id(&call.arguments)?;
                 let update = self
                     .shell
-                    .shell
+                    .executor
                     .read_session(
                         &owner,
                         &id,
@@ -1431,7 +1424,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                         "wait_ms must not exceed 43200000".into(),
                     ));
                 }
-                let update = pollster::block_on(self.shell.shell.wait_session(
+                let update = pollster::block_on(self.shell.executor.wait_session(
                     &owner,
                     &id,
                     CommandSessionCursor {
@@ -1455,7 +1448,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 let id = command_session_id(&call.arguments)?;
                 let input = required_nullable_string(&call.arguments, "input")?;
                 self.shell
-                    .shell
+                    .executor
                     .write_session(&owner, &id, input.into_bytes())
                     .map_err(|error| CoreError::Execution(super::execution_error(error)))?;
                 Ok(ToolExecutionOutput::Success("input accepted".into()))
@@ -1463,7 +1456,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             "close_input" => {
                 let id = command_session_id(&call.arguments)?;
                 self.shell
-                    .shell
+                    .executor
                     .close_session_input(&owner, &id)
                     .map_err(|error| CoreError::Execution(super::execution_error(error)))?;
                 Ok(ToolExecutionOutput::Success("input closed".into()))
@@ -1471,7 +1464,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             "interrupt" => {
                 let id = command_session_id(&call.arguments)?;
                 self.shell
-                    .shell
+                    .executor
                     .interrupt_session(&owner, &id)
                     .map_err(|error| CoreError::Execution(super::execution_error(error)))?;
                 Ok(ToolExecutionOutput::Success("interrupt requested".into()))
@@ -1482,7 +1475,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     CoreError::Execution("resize requires terminal_rows and terminal_cols".into())
                 })?;
                 self.shell
-                    .shell
+                    .executor
                     .resize_session(&owner, &id, size)
                     .map_err(|error| CoreError::Execution(super::execution_error(error)))?;
                 Ok(ToolExecutionOutput::Success("terminal resized".into()))
@@ -1490,7 +1483,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             "terminate" => {
                 let id = command_session_id(&call.arguments)?;
                 self.shell
-                    .shell
+                    .executor
                     .terminate_session(&owner, &id)
                     .map_err(|error| CoreError::Execution(super::execution_error(error)))?;
                 Ok(ToolExecutionOutput::Success("termination requested".into()))
@@ -1607,7 +1600,7 @@ impl<B: ash_sandboxing::SandboxBackend> CommandTerminalService for LocalToolSuit
                     if Some(id) == selected {
                         snapshot.output = self
                             .shell
-                            .shell
+                            .executor
                             .read_session(
                                 &owner,
                                 id,
@@ -1618,7 +1611,7 @@ impl<B: ash_sandboxing::SandboxBackend> CommandTerminalService for LocalToolSuit
                     }
                     if self
                         .shell
-                        .shell
+                        .executor
                         .command_session_is_running(&owner, id)
                         .unwrap_or(false)
                     {
@@ -1652,7 +1645,7 @@ impl<B: ash_sandboxing::SandboxBackend> CommandTerminalService for LocalToolSuit
             return Ok(false);
         };
         self.dir_grants.execute_command(&access.authorization, || {
-            let shell = &self.shell.shell;
+            let shell = &self.shell.executor;
             if !shell
                 .command_session_is_running(&owner, id)
                 .unwrap_or(false)
@@ -1704,7 +1697,7 @@ impl<B: ash_sandboxing::SandboxBackend> CommandTerminalService for LocalToolSuit
             }
             return Ok(None);
         }
-        let shell = &self.shell.shell;
+        let shell = &self.shell.executor;
         let execution_error = |error| CoreError::Execution(super::execution_error(error));
         if matches!(action, CommandTerminalAction::Attach) {
             return self
@@ -1812,7 +1805,7 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
                 Some("core.files")
             }
             "grep" | "glob" | "find_symbol_references" => Some("core.search"),
-            "shell-command" | "shell-session" => Some("core.execution"),
+            "shell-session" => Some("core.execution"),
             _ => None,
         }
     }
@@ -1823,7 +1816,7 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
             "read_file" | "pdf_read" => Some(ToolCategory::Read),
             "write_file" | "edit" | "pdf_annotate" | "rename_symbol" => Some(ToolCategory::Edit),
             "grep" | "glob" | "find_symbol_references" => Some(ToolCategory::Search),
-            "shell-command" | "shell-session" => Some(ToolCategory::Execute),
+            "shell-session" => Some(ToolCategory::Execute),
             _ => None,
         }
     }
@@ -1867,7 +1860,6 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
             "write_file" | "edit" | "rename_symbol" => Some(ToolActivity::FileEdit {
                 path: string_arg(&call.arguments, "path").ok()?,
             }),
-            "shell-command" => self.shell.activity(call),
             "shell-session" if call.arguments.get("action")?.as_str()? == "start" => {
                 Some(ToolActivity::Command {
                     program: required_nullable_string(&call.arguments, "program").ok()?,
@@ -1892,24 +1884,10 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
                 .ok_or_else(|| CoreError::Policy("permission requests are unavailable".into()))?
                 .prepare(call);
         }
-        if call.name.as_str() == "shell-command" {
-            return self.shell.prepare(call);
-        }
         if call.name.as_str() == "shell-session" {
             return self.review_shell_session(call, None, None);
         }
-        match call.name.as_str() {
-            "read_file" | "grep" | "glob" | "pdf_read" | "find_symbol_references" => {
-                self.review(call, false, None, None)
-            }
-            "write_file" | "edit" | "pdf_annotate" | "rename_symbol" => {
-                self.review(call, true, None, None)
-            }
-            _ => Err(CoreError::Policy(format!(
-                "tool is not available: {}",
-                call.name
-            ))),
-        }
+        self.review(call, None, None)
     }
 
     fn prepare_with_facts(
@@ -1924,34 +1902,6 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
                 .ok_or_else(|| CoreError::Policy("permission requests are unavailable".into()))?
                 .prepare(call);
         }
-        if call.name.as_str() == "shell-command" {
-            let identity = facts.execution_identity().ok_or_else(|| {
-                CoreError::Policy("local tools require durable caller identity".into())
-            })?;
-            let request = ShellCommandRequest::from_arguments(
-                &ash_tools::ToolPayload::FunctionArguments(call.arguments.clone()),
-            )
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-            let resolved = self
-                .resolve(
-                    &request.working_directory().display().to_string(),
-                    true,
-                    Some(identity.session_id()),
-                    Some(identity.thread_id()),
-                    DirPermission::ExecuteCommands,
-                )
-                .map_err(CoreError::Policy)?;
-            return self.shell.prepare_at(
-                call,
-                &resolved.authorization,
-                resolved.relative,
-                &self.sandbox_scope_for(
-                    &resolved.authorization,
-                    Some(identity.session_id()),
-                    Some(identity.thread_id()),
-                )?,
-            );
-        }
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Policy("local tools require durable caller identity".into())
         })?;
@@ -1962,24 +1912,11 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
                 Some(identity.thread_id()),
             );
         }
-        match call.name.as_str() {
-            "read_file" | "grep" | "glob" | "pdf_read" | "find_symbol_references" => self.review(
-                call,
-                false,
-                Some(identity.session_id()),
-                Some(identity.thread_id()),
-            ),
-            "write_file" | "edit" | "pdf_annotate" | "rename_symbol" => self.review(
-                call,
-                true,
-                Some(identity.session_id()),
-                Some(identity.thread_id()),
-            ),
-            _ => Err(CoreError::Policy(format!(
-                "tool is not available: {}",
-                call.name
-            ))),
-        }
+        self.review(
+            call,
+            Some(identity.session_id()),
+            Some(identity.thread_id()),
+        )
     }
 
     fn execute(
@@ -2121,7 +2058,7 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
                 .ok_or_else(|| CoreError::Policy("permission requests are unavailable".into()))?
                 .execute(call, cancellation, facts, interactions.as_ref());
         }
-        if !matches!(call.name.as_str(), "shell-command" | "shell-session") {
+        if call.name.as_str() != "shell-session" {
             return self.execute_streaming_with_facts(
                 call,
                 authorization,
@@ -2133,9 +2070,7 @@ impl<B: ash_sandboxing::SandboxBackend> ToolService for LocalToolSuite<B> {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Execution("local tools require durable caller identity".into())
         })?;
-        let starts_process = call.name.as_str() == "shell-command"
-            || (call.name.as_str() == "shell-session"
-                && call.arguments.get("action").and_then(Value::as_str) == Some("start"));
+        let starts_process = call.arguments.get("action").and_then(Value::as_str) == Some("start");
         let review = self.prepare_with_facts(call, facts)?;
         let network = if starts_process
             && matches!(review.sandbox(), SandboxCompatibility::Supported(policy) if policy.network() == ash_sandboxing::NetworkAccess::Managed)
@@ -2191,31 +2126,6 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         thread_id: Option<&ThreadId>,
         network_policy: Option<&network_proxy::NetworkPolicyHandle>,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        if call.name.as_str() == "shell-command" {
-            let request = ShellCommandRequest::from_arguments(
-                &ash_tools::ToolPayload::FunctionArguments(call.arguments.clone()),
-            )
-            .map_err(|error| CoreError::Execution(error.to_string()))?;
-            let resolved = self
-                .resolve(
-                    &request.working_directory().display().to_string(),
-                    true,
-                    session_id,
-                    thread_id,
-                    DirPermission::ExecuteCommands,
-                )
-                .map_err(CoreError::Execution)?;
-            return self.shell.execute_at(
-                call,
-                authorization,
-                cancellation,
-                &resolved.authorization,
-                resolved.relative,
-                network_policy,
-                &self.sandbox_scope_for(&resolved.authorization, session_id, thread_id)?,
-                self.session_environments.load(session_id)?,
-            );
-        }
         if call.name.as_str() == "shell-session" {
             let session_id = session_id.ok_or_else(|| {
                 CoreError::Execution("shell-session requires a durable Session owner".into())

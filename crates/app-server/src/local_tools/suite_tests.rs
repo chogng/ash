@@ -1,5 +1,5 @@
 use super::*;
-use crate::local_tools::LocalShellToolService;
+use crate::local_tools::LocalShellSessions;
 use ash_file_access::Grant;
 use ash_file_access::GrantSource;
 use ash_file_access::Permission;
@@ -22,16 +22,13 @@ struct PassThroughBackend;
 fn shell_review_binds_literal_redirects_and_denies_escaping_or_protected_targets() {
     let directory = tempfile::tempdir().unwrap();
     let suite = text_edit_suite(directory.path());
-    let command = suite.grant.authorize(Permission::ExecuteCommands).unwrap();
-    let scope = suite.sandbox_scope_for(&command, None, None).unwrap();
+    let tools = tools_with_shell(suite);
     let prepare = |script: &str| {
         let call = tool_call(
             "shell-command",
             json!({"program":"sh","arguments":["-c",script],"working_directory":"."}),
         );
-        suite
-            .shell
-            .prepare_at(&call, &command, PathBuf::from("."), &scope)
+        tools.prepare(&call)
     };
     let review = prepare("git status > result.txt").unwrap();
     let shell = review.shell().unwrap();
@@ -174,16 +171,32 @@ fn text_edit_suite(path: &std::path::Path) -> LocalToolSuite<PassThroughBackend>
     local_tool_suite(path, PassThroughBackend)
 }
 
+fn tools_with_shell(suite: LocalToolSuite<PassThroughBackend>) -> Arc<dyn ToolService> {
+    let reviewer = suite
+        .shell
+        .reviewer(suite.grant.clone(), suite.dir_grants.clone(), None);
+    let executor = suite.shell.executor.clone();
+    let source =
+        crate::tool_composition::ToolSource::local(Arc::new(suite), Arc::new(ApproveDocuments))
+            .unwrap()
+            .with_executor(executor, ash_tools::EnvironmentId::local(), reviewer);
+    crate::tool_composition::compose_test_tools(vec![source])
+        .unwrap()
+        .unwrap()
+        .tools
+}
+
 fn local_tool_suite<B: SandboxBackend>(path: &std::path::Path, backend: B) -> LocalToolSuite<B> {
     let grant = authorization(path);
     let ripgrep =
         super::super::resolve_ripgrep(&ash_install_context::InstallContext::current()).unwrap();
-    let shell = LocalShellToolService::new_with_action_policy_revision(
+    let shell = LocalShellSessions::new_with_action_policy_revision(
         grant.authorize(Permission::ExecuteCommands).unwrap(),
         ripgrep.clone(),
         backend,
         ActionPolicyRevision::new("test-policy-v1"),
         super::super::shell_sandbox(),
+        Arc::default(),
     )
     .unwrap();
     LocalToolSuite::new(
@@ -342,12 +355,13 @@ fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process() {
     let scope = suite
         .sandbox_scope_for(&command, Some(&session), None)
         .unwrap();
-    let shell = LocalShellToolService::new_with_action_policy_revision(
+    let shell = LocalShellSessions::new_with_action_policy_revision(
         command.clone(),
         super::super::resolve_ripgrep(&ash_install_context::InstallContext::current()).unwrap(),
         exec_server::LocalSandbox::new(ash_install_context::InstallContext::current()).build(),
         ActionPolicyRevision::new("real-scope-test"),
         super::super::shell_sandbox(),
+        Arc::default(),
     )
     .unwrap();
     fs::write(extra_dir.canonical_path().join(".env"), "private").unwrap();
@@ -364,20 +378,22 @@ fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process() {
             grant_id: ash_action_policy::GrantId::new("real-scope-approval"),
         },
     ] {
+        let authority =
+            super::super::local_command_authority(&authority, shell.shell_policy, Some(&scope))
+                .unwrap();
         let output = shell
-            .execute_request_scoped(
+            .executor
+            .execute_authorized_scoped(
                 request.clone(),
-                &authority,
+                authority,
                 &ash_async_utils::CancellationSource::new().token(),
                 Some(&scope),
-                None,
             )
             .unwrap();
-        let ToolExecutionOutput::Success(text) = output else {
+        let ash_shell_command::CommandExecutionOutcome::Completed(result) = output else {
             panic!("command failed: {output:?}");
         };
-        let result: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(result["exit_code"], 0, "{result}");
+        assert_eq!(result.exit_code, Some(0), "{result:?}");
     }
     assert!(!cwd.path().join("forbidden.txt").exists());
     assert_eq!(
@@ -387,10 +403,85 @@ fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process() {
 }
 
 #[test]
+fn local_catalog_reports_file_grants_for_optional_tools() {
+    use crate::tool_composition::ReloadableTools;
+    use ash_app_server_protocol::protocol::agent::ToolAuthorityDto;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("reference.pdf");
+    fs::write(&path, b"review only").unwrap();
+    let mut suite = text_edit_suite(root.path());
+    // Review needs the native definitions, but does not start the optional PDF helper.
+    if !suite
+        .definitions
+        .iter()
+        .any(|tool| tool.name.as_str() == "pdf_read")
+    {
+        suite.definitions.extend(pdf_tool_definitions());
+    }
+    let index = ash_codebase::Codebase::open_memory(
+        suite.authorization.dir().clone(),
+        ash_codebase::CodebaseLimits::default(),
+    )
+    .unwrap();
+    let search = crate::codebase_retrieval_tool::CodebaseRetrievalTool::new(
+        suite.grant.authorize(Permission::SearchFiles).unwrap(),
+        ash_codebase::CodebaseRetrievalService::local(Arc::new(index)),
+        None,
+        None,
+        None,
+    );
+    let source = crate::local_tools::LocalToolComposition::without_executors(
+        Arc::new(suite),
+        Arc::new(ApproveDocuments),
+    )
+    .with_service(Arc::new(search))
+    .into_tool_source()
+    .unwrap();
+    let generation = crate::tool_composition::compose_test_tools(vec![source]).unwrap();
+    let tools = generation.as_ref().unwrap().tools.clone();
+    let catalog = ReloadableTools::new(generation).catalog();
+    for (name, arguments, expected) in [
+        (
+            "pdf_read",
+            json!({"path":path}),
+            ToolAuthorityDto::DirectoryRead,
+        ),
+        (
+            "pdf_annotate",
+            json!({"path":path}),
+            ToolAuthorityDto::DirectoryWrite,
+        ),
+        (
+            "search_code",
+            json!({"query":"reference", "max_results":5}),
+            ToolAuthorityDto::DirectoryRead,
+        ),
+    ] {
+        let entry = catalog.iter().find(|entry| entry.name == name).unwrap();
+        assert_eq!(entry.authority, expected, "{name}");
+        let review = tools.prepare(&tool_call(name, arguments)).unwrap();
+        let capabilities = review.action().required_capabilities();
+        assert!(
+            capabilities
+                .iter()
+                .any(|cap| cap.kind() == &CapabilityKind::FileRead)
+        );
+        assert_eq!(
+            capabilities
+                .iter()
+                .any(|cap| cap.kind() == &CapabilityKind::FileWrite),
+            entry.authority == ToolAuthorityDto::DirectoryWrite,
+            "{name}",
+        );
+    }
+}
+
+#[test]
 fn bound_tool_activity_keeps_the_actual_file_search_and_command_inputs() {
     use ash_protocol::ToolActivity;
     let dir = tempfile::tempdir().unwrap();
-    let suite = text_edit_suite(dir.path());
+    let suite = tools_with_shell(text_edit_suite(dir.path()));
     let path = dir.path().join("daemon.rs").display().to_string();
     let cases = [
         (
@@ -416,12 +507,7 @@ fn bound_tool_activity_keeps_the_actual_file_search_and_command_inputs() {
             json!({"pattern":"start_daemon","path":null}),
             ToolActivity::FileSearch {
                 pattern: "start_daemon".into(),
-                path: suite
-                    .authorization
-                    .dir()
-                    .canonical_path()
-                    .display()
-                    .to_string(),
+                path: dir.path().canonicalize().unwrap().display().to_string(),
             },
         ),
         (
@@ -703,12 +789,13 @@ fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
         .unwrap();
     let ripgrep =
         super::super::resolve_ripgrep(&ash_install_context::InstallContext::current()).unwrap();
-    let shell = LocalShellToolService::new_with_action_policy_revision(
+    let shell = LocalShellSessions::new_with_action_policy_revision(
         cwd_authorization,
         ripgrep.clone(),
         PassThroughBackend,
         ActionPolicyRevision::new("test-policy-v1"),
         super::super::shell_sandbox(),
+        Arc::default(),
     )
     .unwrap();
     let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
@@ -846,7 +933,7 @@ fn file_tools_read_a_large_workspace_without_scanning_every_entry() {
     let grant = authorization(dir.path());
     let ripgrep =
         super::super::resolve_ripgrep(&ash_install_context::InstallContext::current()).unwrap();
-    let shell = LocalShellToolService::new(
+    let shell = LocalShellSessions::new(
         grant.authorize(Permission::ExecuteCommands).unwrap(),
         ripgrep.clone(),
         PassThroughBackend,
@@ -913,12 +1000,13 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
         .unwrap();
     let ripgrep =
         super::super::resolve_ripgrep(&ash_install_context::InstallContext::current()).unwrap();
-    let shell = LocalShellToolService::new_with_action_policy_revision(
+    let shell = LocalShellSessions::new_with_action_policy_revision(
         shell_authorization,
         ripgrep.clone(),
         PassThroughBackend,
         ActionPolicyRevision::new("test-policy-v1"),
         super::super::shell_sandbox(),
+        Arc::default(),
     )
     .unwrap();
     let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
@@ -1107,7 +1195,7 @@ fn assert_session_revoked(
     turn: &CancellationToken,
 ) {
     let owner = command_session_owner(session, &ThreadId::new("revocation-thread").unwrap());
-    let update = pollster::block_on(suite.shell.shell.wait_session(
+    let update = pollster::block_on(suite.shell.executor.wait_session(
         &owner,
         id,
         CommandSessionCursor::default(),
@@ -1198,7 +1286,7 @@ fn shell_session_revocation_stops_process_without_ending_turn() {
             None,
         )
         .unwrap();
-    let update = pollster::block_on(suite.shell.shell.wait_session(
+    let update = pollster::block_on(suite.shell.executor.wait_session(
         &command_session_owner(&other_session, &ThreadId::new("revocation-thread").unwrap()),
         &unaffected,
         CommandSessionCursor::default(),
@@ -1228,7 +1316,7 @@ fn shell_session_stopping_removes_only_the_selected_background_command() {
             .stop_background_shell(&session, &thread, &stopped)
             .unwrap()
     );
-    let output = pollster::block_on(suite.shell.shell.wait_session(
+    let output = pollster::block_on(suite.shell.executor.wait_session(
         &command_session_owner(&session, &thread),
         &stopped,
         CommandSessionCursor::default(),
@@ -1517,7 +1605,7 @@ fn command_terminal_input_is_owner_bound_and_released_on_connection_close() {
     .unwrap();
     terminal(3, write()).unwrap();
     let owner = command_session_owner(&session, &thread);
-    let completed = pollster::block_on(suite.shell.shell.wait_session(
+    let completed = pollster::block_on(suite.shell.executor.wait_session(
         &owner,
         &id,
         CommandSessionCursor::default(),
@@ -1930,7 +2018,7 @@ fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_document
     let suite = text_edit_suite(directory.path())
         .with_text_document_editor(server.text_document_host.clone());
     let server = server
-        .with_tool_service(Arc::new(suite), Arc::new(ApproveDocuments))
+        .with_tool_service(tools_with_shell(suite), Arc::new(ApproveDocuments))
         .with_model_catalog(Arc::new(SelectedDocumentModel));
     let mut origin = server.connection();
     let mut other = server.connection();

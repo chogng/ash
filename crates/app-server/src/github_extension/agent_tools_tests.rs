@@ -4,6 +4,7 @@ use ash_action_policy::ExecutionDecision;
 use ash_async_utils::CancellationSource;
 use ash_core::ToolActivationResult;
 use ash_core::ToolAuthorization;
+use ash_core::ToolService;
 use ash_login::LoginError;
 
 use ash_protocol::ToolCall;

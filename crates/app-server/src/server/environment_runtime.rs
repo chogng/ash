@@ -22,7 +22,6 @@ use crate::dynamic_tools::DynamicToolCompositionError;
 use crate::dynamic_tools::compose_dynamic_tools;
 use crate::local::InitialDirGrantPolicy;
 use crate::local_tools::LocalToolConfig;
-use crate::local_tools::append_local_tool;
 use crate::local_tools::compose_local_tools_with_config;
 use crate::tool_composition::ReloadableTools;
 use crate::tool_composition::ToolSource;
@@ -596,19 +595,16 @@ impl EnvironmentRuntimeControl {
             && authorization.permissions().allows(Permission::SearchFiles)
         {
             let action_policy_revision = local.action_policy_revision().clone();
-            local = append_local_tool(
-                local,
-                Arc::new(
-                    CodebaseRetrievalTool::new(
-                        agent_search_authorization(&authorization, &environment_config.tools)?,
-                        codebase.retrieval(),
-                        symbol_index.map(|runtime| runtime.index()),
-                        semantic,
-                        cloud,
-                    )
-                    .with_action_policy_revision(action_policy_revision),
-                ),
-            );
+            local = local.with_service(Arc::new(
+                CodebaseRetrievalTool::new(
+                    agent_search_authorization(&authorization, &environment_config.tools)?,
+                    codebase.retrieval(),
+                    symbol_index.map(|runtime| runtime.index()),
+                    semantic,
+                    cloud,
+                )
+                .with_action_policy_revision(action_policy_revision),
+            ));
         }
         local = append_multi_agent_tools(
             local,
@@ -620,9 +616,9 @@ impl EnvironmentRuntimeControl {
             self.hooks.clone(),
             &self.turn_backend,
             customizations.as_ref(),
-        )?;
+        );
         let local_port = local
-            .tool_source()
+            .into_tool_source()
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.tools.replace_local(Some(local_port))?;
         *self
@@ -750,19 +746,16 @@ impl EnvironmentRuntimeControl {
         .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let action_policy_revision = local.action_policy_revision().clone();
         let local = if authorization.permissions().allows(Permission::SearchFiles) {
-            append_local_tool(
-                local,
-                Arc::new(
-                    CodebaseRetrievalTool::new(
-                        agent_search_authorization(&authorization, &environment_config.tools)?,
-                        codebase.retrieval(),
-                        Some(symbol_index.index()),
-                        semantic.clone(),
-                        cloud.clone(),
-                    )
-                    .with_action_policy_revision(action_policy_revision),
-                ),
-            )
+            local.with_service(Arc::new(
+                CodebaseRetrievalTool::new(
+                    agent_search_authorization(&authorization, &environment_config.tools)?,
+                    codebase.retrieval(),
+                    Some(symbol_index.index()),
+                    semantic.clone(),
+                    cloud.clone(),
+                )
+                .with_action_policy_revision(action_policy_revision),
+            ))
         } else {
             local
         };
@@ -777,7 +770,7 @@ impl EnvironmentRuntimeControl {
             self.hooks.clone(),
             &turn_backend,
             Some(&customizations),
-        )?;
+        );
         let watcher = if authorization.permissions().allows(Permission::WatchFiles) {
             Some(
                 FileSystemWatcher::start_with_observers(
@@ -798,7 +791,7 @@ impl EnvironmentRuntimeControl {
             None
         };
         let local_port = local
-            .tool_source()
+            .into_tool_source()
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.tools.replace_local(Some(local_port))?;
         let context_source = if authorization.permissions().allows(Permission::SearchFiles) {
@@ -1781,14 +1774,11 @@ impl AppServer {
         let tools = EnvironmentToolRuntime::new(
             Arc::clone(&self.updates),
             self.browser_tool_source.clone(),
-            #[cfg(all(windows, target_arch = "x86_64"))]
             super::computer_use::tool_source(
-                Arc::clone(&self.client_host),
-                self.network_policy.clone(),
+                &self.client_host,
+                &self.network_policy,
                 self.home.as_deref(),
             ),
-            #[cfg(not(all(windows, target_arch = "x86_64")))]
-            None,
             self.app_tool_source.clone(),
             self.execution_tool_source.clone(),
             mcp,
@@ -3219,19 +3209,16 @@ impl AppServer {
         drop(watch_span);
         let action_policy_revision = local.action_policy_revision().clone();
         let local = if let Some(codebase) = &codebase {
-            append_local_tool(
-                local,
-                Arc::new(
-                    CodebaseRetrievalTool::new(
-                        agent_search_authorization(&authorization, &environment_config.tools)?,
-                        codebase.retrieval(),
-                        symbol_index.as_ref().map(|index| index.index()),
-                        codebase_semantic.clone(),
-                        cloud_codebase.clone(),
-                    )
-                    .with_action_policy_revision(action_policy_revision),
-                ),
-            )
+            local.with_service(Arc::new(
+                CodebaseRetrievalTool::new(
+                    agent_search_authorization(&authorization, &environment_config.tools)?,
+                    codebase.retrieval(),
+                    symbol_index.as_ref().map(|index| index.index()),
+                    codebase_semantic.clone(),
+                    cloud_codebase.clone(),
+                )
+                .with_action_policy_revision(action_policy_revision),
+            ))
         } else {
             local
         };
@@ -3246,9 +3233,9 @@ impl AppServer {
             host.hooks.clone(),
             &turn_backend,
             Some(&customizations),
-        )?;
+        );
         let local_port = local
-            .tool_source()
+            .into_tool_source()
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let (existing_search, existing_terminals) = {
             let current = self
@@ -4544,37 +4531,27 @@ fn append_multi_agent_tools(
     hooks: Arc<dyn core_api::HookService>,
     turn_backend: &Arc<dyn ash_core::TurnExecutionBackend>,
     customizations: Option<&Arc<DirContributions>>,
-) -> Result<crate::local_tools::LocalToolComposition, EnvironmentRuntimeError> {
+) -> crate::local_tools::LocalToolComposition {
     let action_policy_revision = local.action_policy_revision().clone();
-    let local = append_local_tool(
-        local,
-        Arc::new(
-            UpdatePlanToolService::new(Arc::clone(threads), hooks)
-                .with_action_policy_revision(action_policy_revision.clone()),
-        ),
-    );
-    let local = append_local_tool(
-        local,
-        Arc::new(GoalToolService::new(
-            Arc::clone(threads),
-            action_policy_revision.clone(),
-        )),
-    );
-    let local = append_local_tool(
-        local,
-        Arc::new(advisor::AdvisorToolService::new(
-            Arc::clone(threads),
-            action_policy_revision.clone(),
-        )),
-    );
+    let local = local.with_service(Arc::new(
+        UpdatePlanToolService::new(Arc::clone(threads), hooks)
+            .with_action_policy_revision(action_policy_revision.clone()),
+    ));
+    let local = local.with_service(Arc::new(GoalToolService::new(
+        Arc::clone(threads),
+        action_policy_revision.clone(),
+    )));
+    let local = local.with_service(Arc::new(advisor::AdvisorToolService::new(
+        Arc::clone(threads),
+        action_policy_revision.clone(),
+    )));
     let local = match customizations {
-        Some(catalogs) => append_local_tool(
-            local,
-            Arc::new(super::instruction_operations::InstructionToolService::new(
+        Some(catalogs) => local.with_service(Arc::new(
+            super::instruction_operations::InstructionToolService::new(
                 Arc::clone(catalogs),
                 action_policy_revision.clone(),
-            )),
-        ),
+            ),
+        )),
         None => local,
     };
     let mut multi_agent = MultiAgentToolService::new(
@@ -4589,7 +4566,7 @@ fn append_multi_agent_tools(
     if let Some(customizations) = customizations {
         multi_agent = multi_agent.with_dir_contributions(customizations.clone());
     }
-    Ok(append_local_tool(local, Arc::new(multi_agent)))
+    local.with_service(Arc::new(multi_agent))
 }
 
 fn open_codebase_semantic_runtime(

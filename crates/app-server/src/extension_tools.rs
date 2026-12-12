@@ -92,16 +92,14 @@ pub(crate) fn compose_extension_tools(
     let registrations = Arc::new(registrations);
     let environment_id = EnvironmentId::new("host-extensions")
         .map_err(|error| ExtensionToolCompositionError(error.to_string()))?;
-    ToolSource::extension(
+    Ok(Some(ToolSource::extension(
         executors,
         environment_id,
         Arc::new(ExtensionToolReviewer {
             registrations: Arc::clone(&registrations),
         }),
         Arc::new(ExtensionToolPolicy { registrations }),
-    )
-    .map(Some)
-    .map_err(|error| ExtensionToolCompositionError(error.to_string()))
+    )))
 }
 
 struct ExtensionToolReviewer {

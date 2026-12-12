@@ -89,6 +89,7 @@ impl<'a> TaskDeliveryRequestProcessor<'a> {
                     (-32202, AppServerErrorName::TaskDeliveryNotFound)
                 }
                 task_delivery::Error::Runtime(_)
+                | task_delivery::Error::ReceiptUnconfirmed { .. }
                 | task_delivery::Error::Storage(_)
                 | task_delivery::Error::Encoding(_) => {
                     (-32203, AppServerErrorName::TaskDeliveryOperationFailed)

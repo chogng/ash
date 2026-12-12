@@ -1600,6 +1600,10 @@ fn memories_code_mode_calls_share_identity_policy_and_durable_results() {
     }
 }
 
+fn capability_note() -> String {
+    format!("{}verified durable finding", "中文🌱".repeat(400))
+}
+
 struct CapabilityModel {
     requests: std::sync::Mutex<Vec<ash_protocol::ModelRequest>>,
 }
@@ -1616,12 +1620,12 @@ impl core_api::ModelService for CapabilityModel {
         let operation = match step {
             0 => Some((
                 "notes_write",
-                json!({"path":"progress","body":"verified durable finding","expected_revision":0}),
+                json!({"path":"progress","body":capability_note(),"expected_revision":0}),
             )),
             1 => Some(("notes_read", json!({"path":"progress","offset":0}))),
             2 => Some((
                 "history_search",
-                json!({"query":"verified durable finding"}),
+                json!({"query":"verified durable finding","offset":0}),
             )),
             3 => Some(("sleep", json!({"duration_ms":0}))),
             4 => {
@@ -1679,6 +1683,11 @@ impl core_api::ModelService for CapabilityModel {
                 "board_read",
                 json!({"action":"posts","query":"shared finding"}),
             )),
+            9 => Some((
+                "notes_search",
+                json!({"query":"verified durable finding","offset":0}),
+            )),
+            10 => Some(("notes_list", json!({"offset":0}))),
             _ => None,
         };
         let stop_reason = if operation.is_some() {
@@ -1689,7 +1698,13 @@ impl core_api::ModelService for CapabilityModel {
         let output = operation
             .map(|(name, arguments)| {
                 ash_protocol::ResponseItem::ToolCall(ash_protocol::ToolCall {
-                    id: ash_protocol::ToolCallId::new(format!("capability-{step}")).unwrap(),
+                    // A valid call ID can exceed the extension item's 128-byte limit.
+                    id: ash_protocol::ToolCallId::new(if step == 4 {
+                        "i".repeat(129)
+                    } else {
+                        format!("capability-{step}")
+                    })
+                    .unwrap(),
                     name: ash_protocol::ToolName::new(name).unwrap(),
                     arguments,
                 })
@@ -1856,10 +1871,33 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(results.len(), 9);
+    assert_eq!(results.len(), 11);
     assert!(results.iter().all(|(error, _)| !**error), "{results:?}");
     assert!(results[1].1.contains("verified durable finding"));
-    assert!(results[2].1.contains("item_id"));
+    for (index, field) in [(2, "items"), (9, "notes")] {
+        let page: serde_json::Value = serde_json::from_str(results[index].1).unwrap();
+        assert_eq!(page.get("next_offset"), Some(&serde_json::Value::Null));
+        let hit = &page[field][0];
+        assert!(hit["excerpt_offset"].as_u64().unwrap() > 0);
+        assert!(
+            hit["excerpt"]
+                .as_str()
+                .unwrap()
+                .contains("verified durable finding")
+        );
+        if field == "items" {
+            assert!(hit["item_id"].is_string());
+        } else {
+            assert_eq!(hit["path"], "progress");
+            assert_eq!(hit["matched_in"], "body");
+        }
+    }
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(results[10].1).unwrap(),
+        json!({"notes":[{"path":"progress","revision":1}],"next_offset":null})
+    );
+    assert!(results[4].1.contains("publication_error"));
+    assert!(!results[5].1.contains("publication_error"));
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(results[8].1).unwrap()["items"][0]["preview"],
         "verified shared finding"
@@ -1875,6 +1913,7 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
             .contains("Co-authored-by: Agent")
     );
     let image_requests = images.requests.lock().unwrap();
+    assert_eq!(image_requests.len(), 2);
     assert!(image_requests[0].reference_images[0].starts_with("data:image/png;base64,"));
     assert!(image_requests[1].reference_images[0].starts_with("data:image/png;base64,"));
     let items = call(
@@ -1884,7 +1923,7 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
     );
     assert_eq!(
         items["result"]["items"].as_array().unwrap().len(),
-        3,
+        2,
         "{items}"
     );
     let serialized = items.to_string();
@@ -1913,7 +1952,7 @@ fn agent_capabilities_execute_through_rpc_and_image_approval_before_publishing_r
             .list(&ash_protocol::SessionId::new(session).unwrap(), &id)
             .unwrap()[0]
             .body,
-        "verified durable finding"
+        capability_note()
     );
 }
 

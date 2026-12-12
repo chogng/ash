@@ -16,8 +16,8 @@ tools:
       machine. Include source acceptance evidence and all context needed by the recipient. Transfers this execution
       directory's exact Git HEAD and disk tree, including nonignored untracked files; unsaved editor buffers are not
       included. Destination uses its own model, credentials and permissions and continues after this connection
-      closes. Returns a linked Session receipt. After an uncertain result retry with the returned delivery_id and
-      the identical arguments; never make a new delivery merely because the response was lost. Git pack is limited
+      closes. Returns a linked Session receipt. After an uncertain result check remote_task_read first. If a retry
+      is needed, use the same delivery_id and identical arguments to avoid duplicate tasks. Git pack is limited
       to 64 MiB; submodules and embedded repositories are rejected.
   remote_task_read:
     input_schema: remote_task_read

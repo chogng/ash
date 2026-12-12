@@ -255,7 +255,8 @@ pub trait ToolService: Send + Sync {
     /// Releases process-local execution state after Core commits this call's terminal result.
     fn finish_call(&self, _: &ash_action_policy::ToolCallScope) {}
 
-    /// Releases calls whose Turn ended before they committed a terminal result.
+    /// Releases unfinished calls and resources shared across calls when a Turn ends.
+    /// A service can still own Turn resources after its last call has finished.
     fn finish_turn(&self, _: &ash_protocol::ThreadId, _: &ash_protocol::TurnId) {}
 
     /// Semantic category contributed by the capability owner. Unclassified external tools

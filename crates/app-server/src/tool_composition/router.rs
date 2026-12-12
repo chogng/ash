@@ -43,12 +43,57 @@ pub(super) enum ToolRoute {
     Executor(Arc<ToolExecutorRuntime>),
 }
 
-pub(super) struct ToolRouter {
+impl ToolRoute {
+    pub(super) fn finish_call(&self, scope: &ToolCallScope) {
+        match self {
+            Self::Service(service) => service.finish_call(scope),
+            Self::Executor(executor) => executor.finish_call(scope),
+        }
+    }
+
+    pub(super) fn finish_turn(&self, thread: &ThreadId, turn: &TurnId) {
+        match self {
+            Self::Service(service) => service.finish_turn(thread, turn),
+            Self::Executor(executor) => executor.finish_turn(thread, turn),
+        }
+    }
+}
+
+/// Each registered name resolves to a runtime. A service shared by several
+/// names owns just one set of lifecycle callbacks in the fixed router.
+#[derive(Default)]
+pub(super) struct ToolRoutes {
+    by_key: BTreeMap<ToolRuntimeKey, usize>,
+    owners: Vec<ToolRoute>,
+}
+
+impl From<BTreeMap<ToolRuntimeKey, ToolRoute>> for ToolRoutes {
+    fn from(routes: BTreeMap<ToolRuntimeKey, ToolRoute>) -> Self {
+        let mut services = BTreeMap::new();
+        let mut owners = Vec::new();
+        let mut by_key = BTreeMap::new();
+        for (key, route) in routes {
+            let index = match &route {
+                ToolRoute::Service(service) => *services
+                    .entry(Arc::as_ptr(service).cast::<()>())
+                    .or_insert(owners.len()),
+                ToolRoute::Executor(_) => owners.len(),
+            };
+            if index == owners.len() {
+                owners.push(route);
+            }
+            by_key.insert(key, index);
+        }
+        Self { by_key, owners }
+    }
+}
+
+pub(crate) struct ToolRouter {
     pub(super) tool_sets: Vec<ash_protocol::ToolSetDefinition>,
     pub(super) categories: BTreeMap<ToolName, Option<ash_protocol::ToolCategory>>,
     /// Composition order for the full catalog. Model selection uses registry order.
     pub(super) definition_order: Vec<usize>,
-    pub(super) routes: BTreeMap<ToolRuntimeKey, ToolRoute>,
+    pub(super) routes: ToolRoutes,
     pub(super) registry: Arc<ToolRegistrySnapshot>,
     pub(super) search: Option<Arc<ToolSearchRuntime>>,
     pub(super) mcp_catalog: Option<Arc<McpMetaToolService>>,
@@ -70,15 +115,19 @@ impl ToolRouter {
         })
     }
 
-    fn runtime(&self, call: &ToolCall) -> Result<(&ash_tools::ToolBinding, &ToolRoute), CoreError> {
+    pub(super) fn runtime(
+        &self,
+        call: &ToolCall,
+    ) -> Result<(&ash_tools::ToolBinding, &ToolRoute), CoreError> {
         let binding = self
             .registry
             .resolve(&call.name)
             .map(|entry| entry.binding())
             .ok_or_else(|| CoreError::Policy(format!("tool is not available: {}", call.name)))?;
         self.routes
+            .by_key
             .get(binding.runtime_key())
-            .map(|runtime| (binding, runtime))
+            .map(|&index| (binding, &self.routes.owners[index]))
             .ok_or_else(|| {
                 CoreError::Execution(format!(
                     "tool binding {} has no runtime route in registry generation {}",
@@ -95,18 +144,14 @@ impl ToolService for ToolRouter {
     }
 
     fn finish_call(&self, scope: &ToolCallScope) {
-        for route in self.routes.values() {
-            if let ToolRoute::Executor(executor) = route {
-                executor.finish_call(scope);
-            }
+        for route in &self.routes.owners {
+            route.finish_call(scope);
         }
     }
 
     fn finish_turn(&self, thread_id: &ThreadId, turn_id: &TurnId) {
-        for route in self.routes.values() {
-            if let ToolRoute::Executor(executor) = route {
-                executor.finish_turn(thread_id, turn_id);
-            }
+        for route in &self.routes.owners {
+            route.finish_turn(thread_id, turn_id);
         }
     }
 

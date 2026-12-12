@@ -6,7 +6,6 @@ use super::operations::SessionMutation;
 use super::project_projection;
 use app_tools::AppToolContext;
 use app_tools::AppToolOperation;
-use app_tools::AutomationOperation;
 use app_tools::ModelEvaluationSelection;
 use app_tools::ModelEvaluationWorkspace;
 use app_tools::OpenTarget;
@@ -24,10 +23,10 @@ use ash_app_server_protocol::protocol::registry::host_requests;
 use ash_app_server_protocol::protocol::session::SessionCreateParams;
 use ash_async_utils::CancellationToken;
 use ash_protocol::CommandId;
-use ash_protocol::SessionStatus;
 use core_api::CoreError;
 use serde_json::Value;
 use serde_json::json;
+use sha2::Digest;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum TaskDirectoryAccess {
@@ -44,7 +43,10 @@ pub(super) trait AppToolsRequestProcessorContext: Send + Sync {
         repository: &github::Repository,
         number: u64,
     ) -> Result<(), CoreError>;
-    fn session_views(&self) -> Result<Vec<ash_protocol::Session>, super::RpcError>;
+    fn list_sessions_page(
+        &self,
+        query: &thread_store::SessionCatalogQuery,
+    ) -> Result<thread_store::SessionCatalogPage, CoreError>;
     fn archive_session_request(
         &self,
         mutation: super::operations::SessionMutation,
@@ -120,99 +122,403 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             context.thread_id, context.turn_id, context.call_id
         ))
         .map_err(|error| CoreError::Execution(error.to_string()))?;
-        let value = match operation {
-            AppToolOperation::ReadAttemptComparison {} => comparison_evidence(&caller, context)?,
+        let scope = ash_automation::AutomationScope::CodeOnly;
+        let host_operation = match operation {
+            AppToolOperation::ReadAttemptComparison {} => {
+                return comparison_evidence(&caller, context);
+            }
             AppToolOperation::CompleteAttemptComparison { verdict_json } => {
                 let evidence = comparison_evidence(&caller, context)?;
                 if !has_successful_comparison_call(&caller, context, "read_attempt_comparison")
-                    || has_successful_comparison_call(&caller, context, "complete_attempt_comparison") {
-                    return Err(CoreError::Policy("read comparison evidence before submitting one verdict".into()));
+                    || has_successful_comparison_call(
+                        &caller,
+                        context,
+                        "complete_attempt_comparison",
+                    )
+                {
+                    return Err(CoreError::Policy(
+                        "read comparison evidence before submitting one verdict".into(),
+                    ));
                 }
                 let verdict: Value = serde_json::from_str(&verdict_json).map_err(json_error)?;
                 validate_comparison_verdict(&evidence, &verdict)?;
-                json!({"verdict": verdict})
+                return Ok(json!({"verdict": verdict}));
             }
-            AppToolOperation::ListThreads { archived } => json!({"sessions": self.context.session_views().map_err(rpc_error)?.into_iter().filter(|session| (session.status == SessionStatus::Archived) == archived).collect::<Vec<_>>() }),
-            AppToolOperation::ReadThread { session_id, thread_id } => self.context.session_thread_read(&json!({"sessionId":session_id,"threadId":thread_id,"history":{"type":"latest","turnLimit":20}})).map_err(rpc_error)?,
+            AppToolOperation::ListThreads {
+                archived,
+                limit,
+                cursor,
+            } => {
+                let page = self
+                    .context
+                    .list_sessions_page(&thread_store::SessionCatalogQuery {
+                        after: cursor,
+                        limit,
+                        kind: None,
+                        archived: Some(archived),
+                    })?;
+                return Ok(json!({"sessions": page.sessions, "next_cursor": page.next_cursor}));
+            }
+            AppToolOperation::ReadThread {
+                session_id,
+                thread_id,
+            } => {
+                let params = json!({
+                    "sessionId": session_id,
+                    "threadId": thread_id,
+                    "history": {"type": "latest", "turnLimit": 20},
+                });
+                return self.context.session_thread_read(&params).map_err(rpc_error);
+            }
             AppToolOperation::CreateThread { title } => {
-                let caller = self.context.session_view(&context.session_id).map_err(rpc_error)?;
-                serde_json::to_value(self.context.create_session(SessionCreateParams { defer_catalog: false, kind: caller.kind, agent_id: None, agent: Default::default(), command_id, title, execution_target: caller.execution_target, branch_name: None, worktree_start: None, environment_variables: None }).map_err(rpc_error)?).map_err(json_error)?
+                let caller = self
+                    .context
+                    .session_view(&context.session_id)
+                    .map_err(rpc_error)?;
+                return serde_json::to_value(
+                    self.context
+                        .create_session(SessionCreateParams {
+                            defer_catalog: false,
+                            kind: caller.kind,
+                            agent_id: None,
+                            agent: Default::default(),
+                            command_id,
+                            title,
+                            execution_target: caller.execution_target,
+                            branch_name: None,
+                            worktree_start: None,
+                            environment_variables: None,
+                        })
+                        .map_err(rpc_error)?,
+                )
+                .map_err(json_error);
             }
-            AppToolOperation::ForkThread { session_id, thread_id, title } => serde_json::to_value(self.context.fork_session_request(SessionMutation { command_id, session_id }, thread_id, title).map_err(rpc_error)?).map_err(json_error)?,
-            AppToolOperation::SetThreadArchived { session_id, archived } => {
-                if archived && session_id == context.session_id { return Err(CoreError::Execution("cannot archive the task executing this tool".into())); }
-                let mutation = SessionMutation { command_id, session_id };
-                let result = if archived { self.context.archive_session_request(mutation) } else { self.context.restore_session_request(mutation) };
-                serde_json::to_value(result.map_err(rpc_error)?).map_err(json_error)?
+            AppToolOperation::ForkThread {
+                session_id,
+                thread_id,
+                title,
+            } => {
+                return serde_json::to_value(
+                    self.context
+                        .fork_session_request(
+                            SessionMutation {
+                                command_id,
+                                session_id,
+                            },
+                            thread_id,
+                            title,
+                        )
+                        .map_err(rpc_error)?,
+                )
+                .map_err(json_error);
             }
-            AppToolOperation::ListProjects {} => json!({"projects":self.projects.as_deref().ok_or_else(|| CoreError::Execution("projects are unavailable".into()))?.list().map_err(|error| CoreError::Execution(error.to_string()))?.iter().map(project_projection::summary).collect::<Vec<_>>() }),
-            AppToolOperation::RecordPullRequestArtifact { host, owner, repository, number } => {
+            AppToolOperation::SetThreadArchived {
+                session_id,
+                archived,
+            } => {
+                if archived && session_id == context.session_id {
+                    return Err(CoreError::Execution(
+                        "cannot archive the task executing this tool".into(),
+                    ));
+                }
+                let mutation = SessionMutation {
+                    command_id,
+                    session_id,
+                };
+                let result = if archived {
+                    self.context.archive_session_request(mutation)
+                } else {
+                    self.context.restore_session_request(mutation)
+                };
+                return serde_json::to_value(result.map_err(rpc_error)?).map_err(json_error);
+            }
+            AppToolOperation::ListProjects {} => {
+                let projects = self
+                    .projects
+                    .as_deref()
+                    .ok_or_else(|| CoreError::Execution("projects are unavailable".into()))?
+                    .list()
+                    .map_err(|error| CoreError::Execution(error.to_string()))?;
+                let summaries: Vec<_> = projects.iter().map(project_projection::summary).collect();
+                return Ok(json!({"projects": summaries}));
+            }
+            AppToolOperation::RecordPullRequestArtifact {
+                host,
+                owner,
+                repository,
+                number,
+            } => {
                 if cancellation.is_cancelled() {
                     return Err(CoreError::Execution("artifact recording cancelled".into()));
                 }
                 let repository = github::Repository::new(host, owner, repository)
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
-                self.context.record_pull_request_artifact(context, &repository, number)?;
-                json!({"recorded":true})
+                self.context
+                    .record_pull_request_artifact(context, &repository, number)?;
+                return Ok(json!({"recorded":true}));
             }
-            AppToolOperation::AutomationUpdate { operation } => self.execute_app_automation(operation, &command_id, context)?,
-            other => {
-                let operation = match other {
-                    AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},
-                    AppToolOperation::EditBoundDocument { revision, edits } => AppHostOperation::EditBoundDocument { revision, edits },
-                    AppToolOperation::EditBoundTable { revision, edits } => AppHostOperation::EditBoundTable { revision, edits },
-                    AppToolOperation::EditBoundCanvas { revision, edits } => AppHostOperation::EditBoundCanvas { revision, edits },
-                    AppToolOperation::GetComparisonModels { workspace_mode } => AppHostOperation::GetComparisonModels {
-                        workspace_mode: comparison_workspace(workspace_mode),
-                    },
-                    AppToolOperation::CreateModelComparison { workspace_mode, prompt, attempts, judge, synthesizer } => {
-                        if matches!(caller.origin, ash_protocol::ThreadOrigin::Comparison { .. })
-                            || comparison_evidence(&caller, context).is_ok() {
-                            return Err(CoreError::Policy("comparison participants cannot launch further comparisons".into()));
-                        }
-                        AppHostOperation::CreateModelComparison {
-                            workspace_mode: comparison_workspace(workspace_mode),
-                            prompt,
-                            attempts: attempts.into_iter().map(comparison_selection).collect(),
-                            judge: judge.map(comparison_selection),
-                            synthesizer: synthesizer.map(comparison_selection),
-                        }
+            AppToolOperation::AutomationList {} => {
+                return self
+                    .automation_processor
+                    .automation_list(scope)
+                    .map_err(rpc_error);
+            }
+            AppToolOperation::AutomationView { id } => {
+                return self
+                    .automation_processor
+                    .automation_view(&id, scope)
+                    .map_err(rpc_error);
+            }
+            AppToolOperation::AutomationRuns { id } => {
+                return self
+                    .automation_processor
+                    .automation_runs(AutomationRunsParams { id, limit: 20 }, scope)
+                    .map_err(rpc_error);
+            }
+            AppToolOperation::AutomationSave {
+                id,
+                expected_revision,
+                definition,
+                status,
+            } => {
+                self.validate_app_path(&definition.directory, context)?;
+                if let ash_protocol::AutomationSession::Continue {
+                    session_id,
+                    thread_id,
+                } = &definition.session
+                {
+                    self.context
+                        .read_session_thread_snapshot(session_id, thread_id)
+                        .map_err(rpc_error)?;
+                }
+                return self
+                    .automation_processor
+                    .automation_write(
+                        AutomationWriteParams {
+                            command_id: automation_command_id(context),
+                            id,
+                            expected_revision,
+                            definition,
+                            status,
+                        },
+                        scope,
+                    )
+                    .map_err(rpc_error);
+            }
+            AppToolOperation::AutomationDelete {
+                id,
+                expected_revision,
+            } => {
+                return self
+                    .automation_processor
+                    .automation_delete(
+                        AutomationDeleteParams {
+                            id,
+                            expected_revision,
+                        },
+                        scope,
+                    )
+                    .map_err(rpc_error);
+            }
+            AppToolOperation::AutomationRun { id } => {
+                return self
+                    .automation_processor
+                    .automation_run(
+                        AutomationRunParams {
+                            id,
+                            command_id: automation_command_id(context),
+                        },
+                        scope,
+                    )
+                    .map_err(rpc_error);
+            }
+            AppToolOperation::AutomationStop { run_id } => {
+                return self
+                    .automation_processor
+                    .automation_stop(AutomationStopParams { run_id }, scope)
+                    .map_err(rpc_error);
+            }
+            AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},
+            AppToolOperation::EditBoundDocument { revision, edits } => {
+                AppHostOperation::EditBoundDocument { revision, edits }
+            }
+            AppToolOperation::EditBoundTable { revision, edits } => {
+                AppHostOperation::EditBoundTable { revision, edits }
+            }
+            AppToolOperation::EditBoundCanvas { revision, edits } => {
+                AppHostOperation::EditBoundCanvas { revision, edits }
+            }
+            AppToolOperation::GetComparisonModels { workspace_mode } => {
+                AppHostOperation::GetComparisonModels {
+                    workspace_mode: comparison_workspace(workspace_mode),
+                }
+            }
+            AppToolOperation::CreateModelComparison {
+                workspace_mode,
+                prompt,
+                attempts,
+                judge,
+                synthesizer,
+            } => {
+                if matches!(caller.origin, ash_protocol::ThreadOrigin::Comparison { .. })
+                    || comparison_evidence(&caller, context).is_ok()
+                {
+                    return Err(CoreError::Policy(
+                        "comparison participants cannot launch further comparisons".into(),
+                    ));
+                }
+                AppHostOperation::CreateModelComparison {
+                    workspace_mode: comparison_workspace(workspace_mode),
+                    prompt,
+                    attempts: attempts.into_iter().map(comparison_selection).collect(),
+                    judge: judge.map(comparison_selection),
+                    synthesizer: synthesizer.map(comparison_selection),
+                }
+            }
+            AppToolOperation::ListModelComparisons {
+                include_archived,
+                workspace,
+                comparison_ids,
+                cursor,
+            } => AppHostOperation::ListModelComparisons {
+                include_archived,
+                workspace,
+                comparison_ids,
+                cursor,
+            },
+            AppToolOperation::ReadModelComparison { comparison_id } => {
+                AppHostOperation::ReadModelComparison { comparison_id }
+            }
+            AppToolOperation::TasksList { directory } => {
+                let directory =
+                    self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?;
+                AppHostOperation::TasksList { directory }
+            }
+            AppToolOperation::TasksDescribe {
+                directory,
+                task_id,
+                revision,
+            } => {
+                let directory = self.validate_task_directory(
+                    &directory,
+                    context,
+                    TaskDirectoryAccess::Execute,
+                )?;
+                AppHostOperation::TasksDescribe {
+                    directory,
+                    task_id,
+                    revision,
+                }
+            }
+            AppToolOperation::TasksRun {
+                directory,
+                task_id,
+                revision,
+            } => {
+                let directory = self.validate_task_directory(
+                    &directory,
+                    context,
+                    TaskDirectoryAccess::Execute,
+                )?;
+                AppHostOperation::TasksRun {
+                    directory,
+                    task_id,
+                    revision,
+                }
+            }
+            AppToolOperation::TasksStatus { directory, run_id } => {
+                let directory =
+                    self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?;
+                AppHostOperation::TasksStatus { directory, run_id }
+            }
+            AppToolOperation::TasksOutput {
+                directory,
+                run_id,
+                cursor,
+                max_characters,
+            } => {
+                let directory =
+                    self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?;
+                AppHostOperation::TasksOutput {
+                    directory,
+                    run_id,
+                    cursor,
+                    max_characters,
+                }
+            }
+            AppToolOperation::TasksCancel { directory, run_id } => {
+                let directory = self.validate_task_directory(
+                    &directory,
+                    context,
+                    TaskDirectoryAccess::Execute,
+                )?;
+                AppHostOperation::TasksCancel { directory, run_id }
+            }
+            AppToolOperation::OpenInAsh { target } => match target {
+                OpenTarget::File { path, line } => {
+                    self.validate_app_path(&path, context)?;
+                    AppHostOperation::OpenFile { path, line }
+                }
+                OpenTarget::Browser { url } => {
+                    let parsed = url::Url::parse(&url)
+                        .map_err(|error| CoreError::Policy(error.to_string()))?;
+                    if !matches!(parsed.scheme(), "http" | "https") {
+                        return Err(CoreError::Policy(
+                            "browser targets require http or https".into(),
+                        ));
                     }
-                    AppToolOperation::ListModelComparisons { include_archived, workspace, comparison_ids, cursor } => AppHostOperation::ListModelComparisons {
-                        include_archived, workspace, comparison_ids, cursor,
-                    },
-                    AppToolOperation::ReadModelComparison { comparison_id } => AppHostOperation::ReadModelComparison { comparison_id },
-                    AppToolOperation::TasksList { directory } => { let directory = self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?; AppHostOperation::TasksList { directory } }
-                    AppToolOperation::TasksDescribe { directory, task_id, revision } => { let directory = self.validate_task_directory(&directory, context, TaskDirectoryAccess::Execute)?; AppHostOperation::TasksDescribe { directory, task_id, revision } }
-                    AppToolOperation::TasksRun { directory, task_id, revision } => { let directory = self.validate_task_directory(&directory, context, TaskDirectoryAccess::Execute)?; AppHostOperation::TasksRun { directory, task_id, revision } }
-                    AppToolOperation::TasksStatus { directory, run_id } => { let directory = self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?; AppHostOperation::TasksStatus { directory, run_id } }
-                    AppToolOperation::TasksOutput { directory, run_id, cursor, max_characters } => { let directory = self.validate_task_directory(&directory, context, TaskDirectoryAccess::Read)?; AppHostOperation::TasksOutput { directory, run_id, cursor, max_characters } }
-                    AppToolOperation::TasksCancel { directory, run_id } => { let directory = self.validate_task_directory(&directory, context, TaskDirectoryAccess::Execute)?; AppHostOperation::TasksCancel { directory, run_id } }
-                    AppToolOperation::OpenInAsh { target } => match target {
-                        OpenTarget::File { path, line } => { self.validate_app_path(&path, context)?; AppHostOperation::OpenFile { path, line } }
-                        OpenTarget::Browser { url } => {
-                            let parsed = url::Url::parse(&url).map_err(|error| CoreError::Policy(error.to_string()))?;
-                            if !matches!(parsed.scheme(), "http" | "https") { return Err(CoreError::Policy("browser targets require http or https".into())); }
-                            AppHostOperation::OpenBrowser { url }
-                        }
-                        OpenTarget::Terminal {} => AppHostOperation::OpenTerminal {},
-                        OpenTarget::Review { original, modified } => { self.validate_app_path(&original, context)?; self.validate_app_path(&modified, context)?; AppHostOperation::OpenReview { original, modified } }
-                    },
-                    AppToolOperation::NavigateToAshPage { session_id, thread_id } => { self.context.read_session_thread_snapshot(&session_id, &thread_id).map_err(rpc_error)?; AppHostOperation::Navigate { session_id, thread_id } }
-                    AppToolOperation::ListSidebarSections {} => AppHostOperation::ListSections {},
-                    AppToolOperation::CreateSidebarSection { name } => AppHostOperation::CreateSection { name },
-                    AppToolOperation::RenameSidebarSection { section_id, name } => AppHostOperation::RenameSection { section_id, name },
-                    AppToolOperation::DeleteSidebarSection { section_id } => AppHostOperation::DeleteSection { section_id },
-                    AppToolOperation::MoveThreadToSidebarSection { session_id, section_id } => { self.context.session_view(&session_id).map_err(rpc_error)?; AppHostOperation::MoveSession { session_id, section_id } }
-                    AppToolOperation::ReorderSection { section_id, session_ids } => AppHostOperation::ReorderSection { section_id, session_ids },
-                    AppToolOperation::CheckAppUpdate {} => AppHostOperation::CheckUpdate {},
-                    AppToolOperation::FireConfetti {} => AppHostOperation::Confetti {},
-                    AppToolOperation::ReadAttemptComparison {} | AppToolOperation::CompleteAttemptComparison { .. } | AppToolOperation::ListThreads { .. } | AppToolOperation::ReadThread { .. } | AppToolOperation::CreateThread { .. } | AppToolOperation::ForkThread { .. } | AppToolOperation::SetThreadArchived { .. } | AppToolOperation::ListProjects {} | AppToolOperation::AutomationUpdate { .. } | AppToolOperation::RecordPullRequestArtifact { .. } => unreachable!("business operations were handled above"),
-                };
-                self.execute_app_host(operation, context, cancellation)?
+                    AppHostOperation::OpenBrowser { url }
+                }
+                OpenTarget::Terminal {} => AppHostOperation::OpenTerminal {},
+                OpenTarget::Review { original, modified } => {
+                    self.validate_app_path(&original, context)?;
+                    self.validate_app_path(&modified, context)?;
+                    AppHostOperation::OpenReview { original, modified }
+                }
+            },
+            AppToolOperation::NavigateToAshPage {
+                session_id,
+                thread_id,
+            } => {
+                self.context
+                    .read_session_thread_snapshot(&session_id, &thread_id)
+                    .map_err(rpc_error)?;
+                AppHostOperation::Navigate {
+                    session_id,
+                    thread_id,
+                }
             }
+            AppToolOperation::ListSidebarSections {} => AppHostOperation::ListSections {},
+            AppToolOperation::CreateSidebarSection { name } => {
+                AppHostOperation::CreateSection { name }
+            }
+            AppToolOperation::RenameSidebarSection { section_id, name } => {
+                AppHostOperation::RenameSection { section_id, name }
+            }
+            AppToolOperation::DeleteSidebarSection { section_id } => {
+                AppHostOperation::DeleteSection { section_id }
+            }
+            AppToolOperation::MoveThreadToSidebarSection {
+                session_id,
+                section_id,
+            } => {
+                self.context.session_view(&session_id).map_err(rpc_error)?;
+                AppHostOperation::MoveSession {
+                    session_id,
+                    section_id,
+                }
+            }
+            AppToolOperation::ReorderSection {
+                section_id,
+                session_ids,
+            } => AppHostOperation::ReorderSection {
+                section_id,
+                session_ids,
+            },
+            AppToolOperation::CheckAppUpdate {} => AppHostOperation::CheckUpdate {},
+            AppToolOperation::FireConfetti {} => AppHostOperation::Confetti {},
         };
-        Ok(value)
+        self.execute_app_host(host_operation, context, cancellation)
     }
 
     fn validate_task_directory(
@@ -352,97 +658,6 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             ));
         }
         Ok(())
-    }
-
-    fn execute_app_automation(
-        &self,
-        operation: AutomationOperation,
-        command_id: &CommandId,
-        context: &AppToolContext,
-    ) -> Result<Value, CoreError> {
-        let scope = ash_automation::AutomationScope::CodeOnly;
-        let result = match operation {
-            AutomationOperation::List {} => self.automation_processor.automation_list(scope),
-            AutomationOperation::View { id } => {
-                let list = self
-                    .automation_processor
-                    .automation_list(scope)
-                    .map_err(rpc_error)?;
-                return list["automations"]
-                    .as_array()
-                    .and_then(|items| items.iter().find(|item| item["id"].as_str() == Some(&id)))
-                    .cloned()
-                    .ok_or_else(|| CoreError::Execution("automation not found".into()));
-            }
-            AutomationOperation::Save {
-                id,
-                expected_revision,
-                definition,
-                status,
-            } => {
-                self.validate_app_path(&definition.directory, context)?;
-                if let ash_protocol::AutomationSession::Continue {
-                    session_id,
-                    thread_id,
-                } = &definition.session
-                {
-                    self.context
-                        .read_session_thread_snapshot(session_id, thread_id)
-                        .map_err(rpc_error)?;
-                }
-                if matches!(
-                    definition.condition,
-                    Some(ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. })
-                        | Some(ash_protocol::AutomationCondition::GitHubChecks {
-                            artifact_id: Some(_),
-                            ..
-                        })
-                ) {
-                    return Err(CoreError::Execution(
-                        "PR artifact Autopilot requires explicit user authorization".into(),
-                    ));
-                }
-                self.automation_processor.automation_write(
-                    AutomationWriteParams {
-                        command_id: command_id.to_string(),
-                        id,
-                        expected_revision,
-                        definition,
-                        status,
-                    },
-                    scope,
-                )
-            }
-            AutomationOperation::Delete {
-                id,
-                expected_revision,
-            } => self.automation_processor.automation_delete(
-                &serde_json::to_value(AutomationDeleteParams {
-                    id,
-                    expected_revision,
-                })
-                .map_err(json_error)?,
-                scope,
-            ),
-            AutomationOperation::Run { id } => self.automation_processor.automation_run(
-                &serde_json::to_value(AutomationRunParams {
-                    id,
-                    command_id: command_id.to_string(),
-                })
-                .map_err(json_error)?,
-                scope,
-            ),
-            AutomationOperation::Runs { id } => self.automation_processor.automation_runs(
-                &serde_json::to_value(AutomationRunsParams { id, limit: 20 })
-                    .map_err(json_error)?,
-                scope,
-            ),
-            AutomationOperation::Stop { run_id } => self.automation_processor.automation_stop(
-                &serde_json::to_value(AutomationStopParams { run_id }).map_err(json_error)?,
-                scope,
-            ),
-        };
-        result.map_err(rpc_error)
     }
 
     fn execute_app_host(
@@ -597,6 +812,13 @@ fn host_error(error: crate::client_host::ClientHostError) -> CoreError {
         crate::client_host::ClientHostError::Cancelled(reason) => CoreError::Cancelled(reason),
         other => CoreError::Execution(format!("{other:?}")),
     }
+}
+
+// Automation command IDs are bounded ASCII. Provider call IDs need not be.
+fn automation_command_id(context: &AppToolContext) -> String {
+    let key = serde_json::to_vec(&(&context.thread_id, &context.turn_id, &context.call_id))
+        .expect("tool identifiers serialize");
+    format!("app-tool:{:x}", sha2::Sha256::digest(key))
 }
 
 fn comparison_workspace(mode: ModelEvaluationWorkspace) -> ModelComparisonWorkspaceMode {

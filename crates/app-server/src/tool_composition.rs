@@ -184,7 +184,7 @@ impl ToolSource {
         environment_id: ash_tools::EnvironmentId,
         reviewer: Arc<dyn ToolExecutorReviewer>,
         policy: Arc<dyn ActionPolicyService>,
-    ) -> Result<Self, ToolCompositionError> {
+    ) -> Self {
         let mut source = Self {
             kind: ToolSourceKind::Extension,
             contributions: Vec::new(),
@@ -193,10 +193,9 @@ impl ToolSource {
             command_terminals: None,
         };
         for executor in executors {
-            source =
-                source.with_executor(executor, environment_id.clone(), Arc::clone(&reviewer))?;
+            source = source.with_executor(executor, environment_id.clone(), Arc::clone(&reviewer));
         }
-        Ok(source)
+        source
     }
 
     pub(crate) fn local(
@@ -287,27 +286,32 @@ impl ToolSource {
         tools: Arc<dyn ToolService>,
         policy: Arc<dyn ActionPolicyService>,
     ) -> Result<Self, ToolCompositionError> {
-        let search = ToolSearchMetadata::new(kind.search_label())
-            .expect("static App Server tool search metadata is valid");
-        let contributions = tools
-            .definitions()
-            .into_iter()
-            .map(|definition| {
-                ToolContribution::from_service(
-                    Arc::clone(&tools),
-                    &definition,
-                    exposure,
-                    search.clone(),
-                )
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
+        Self {
             kind,
-            contributions,
+            contributions: Vec::new(),
             mcp_catalog: None,
             policy,
             command_terminals: None,
-        })
+        }
+        .with_service(tools, exposure)
+    }
+
+    pub(crate) fn with_service(
+        mut self,
+        tools: Arc<dyn ToolService>,
+        exposure: ToolExposure,
+    ) -> Result<Self, ToolCompositionError> {
+        let search = ToolSearchMetadata::new(self.kind.search_label())
+            .expect("static App Server tool search metadata is valid");
+        for definition in tools.definitions() {
+            self.contributions.push(ToolContribution::from_service(
+                Arc::clone(&tools),
+                &definition,
+                exposure,
+                search.clone(),
+            )?);
+        }
+        Ok(self)
     }
 
     pub(crate) fn with_executor(
@@ -315,7 +319,7 @@ impl ToolSource {
         executor: Arc<dyn ash_tools::ToolExecutor>,
         environment_id: ash_tools::EnvironmentId,
         reviewer: Arc<dyn ToolExecutorReviewer>,
-    ) -> Result<Self, ToolCompositionError> {
+    ) -> Self {
         let definition = executor.definition();
         let runtime = Arc::new(ToolExecutorRuntime::new(executor, environment_id, reviewer));
         let contribution = ToolContribution {
@@ -328,24 +332,11 @@ impl ToolSource {
                 .expect("static App Server tool search metadata is valid"),
             runtime: ToolRoute::Executor(runtime),
         };
-        if let Some(existing) = self
-            .contributions
-            .iter_mut()
-            .find(|existing| existing.definition.name() == contribution.definition.name())
-        {
-            if existing.exposure != ToolExposure::Hidden {
-                return Err(ToolCompositionError(format!(
-                    "executable tool contribution duplicates visible tool {}",
-                    contribution.definition.name()
-                )));
-            }
-            *existing = contribution;
-        } else {
-            self.contributions.push(contribution);
-        }
-        Ok(self)
+        self.contributions.push(contribution);
+        self
     }
 
+    #[cfg(test)]
     /// Overrides how one named tool enters the model catalog without changing its runtime source.
     pub(crate) fn with_tool_exposure(
         mut self,
@@ -426,7 +417,7 @@ impl ToolContribution {
 }
 
 pub(crate) struct ToolGeneration {
-    pub(crate) tools: Arc<dyn ToolService>,
+    pub(crate) tools: Arc<ToolRouter>,
     pub(crate) policy: Arc<dyn ActionPolicyService>,
     catalog: Vec<AgentToolCapabilityDto>,
 }
@@ -652,7 +643,7 @@ pub(crate) fn compose_tool_generation(
             tool_sets,
             categories,
             definition_order,
-            routes,
+            routes: routes.into(),
             registry,
             search,
             mcp_catalog,
@@ -682,9 +673,17 @@ fn tool_authority(tool: &CollectedToolDefinition) -> ToolAuthorityDto {
             ToolSourceKind::Local => unreachable!(),
         };
     }
-    match tool.contribution.definition.name().as_str() {
-        "read_file" | "grep" | "glob" | "find_symbol_references" => ToolAuthorityDto::DirectoryRead,
-        "write_file" | "edit" | "apply_patch" | "rename_symbol" => ToolAuthorityDto::DirectoryWrite,
+    let name = tool.contribution.definition.name().as_str();
+    if let Some(permission) = crate::local_tools::suite_file_permission(name) {
+        return if permission == ash_file_access::Permission::WriteFiles {
+            ToolAuthorityDto::DirectoryWrite
+        } else {
+            ToolAuthorityDto::DirectoryRead
+        };
+    }
+    match name {
+        crate::codebase_retrieval_tool::CODE_RETRIEVAL_TOOL_NAME => ToolAuthorityDto::DirectoryRead,
+        "apply_patch" => ToolAuthorityDto::DirectoryWrite,
         "shell-command" | "shell-session" => ToolAuthorityDto::ProcessExecution,
         _ => ToolAuthorityDto::ProductService,
     }

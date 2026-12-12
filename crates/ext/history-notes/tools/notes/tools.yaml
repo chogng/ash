@@ -3,28 +3,24 @@ tools:
   notes_list:
     input_schema: notes_list
     description: >-
-      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
-      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
-      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
-      credentials.
+      List up to 100 task notes in the current thread by virtual path, with their revisions. Start at
+      offset 0 and follow next_offset until null. Use notes_read to retrieve the body.
   notes_read:
     input_schema: notes_read
     description: >-
-      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
-      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
-      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
-      credentials.
+      Read a task note by its virtual relative path in the current thread. Start at character offset 0
+      or a body hit's excerpt_offset. Returns the revision and up to 16000 characters in page.content.
+      Follow page.next_offset until null before replacing the note.
   notes_search:
     input_schema: notes_search
     description: >-
-      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
-      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
-      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
-      credentials.
+      Find a case-sensitive literal query of up to 2048 UTF-8 bytes in the current thread's note bodies
+      and paths. Returns up to 50 paths, revisions and matching excerpts. For a body hit, pass excerpt_offset
+      to notes_read. For a path-only hit, read from 0. Start at offset 0 and repeat with next_offset until null.
   notes_write:
     input_schema: notes_write
     description: >-
-      Read earlier conversation or maintain task notes for the current Thread across context resets. Notes use
-      virtual relative paths. Reads use character offsets and return at most 16000 characters with next_offset. Read
-      before updating; expected_revision 0 creates a note. Record task progress and verified findings, never
-      credentials.
+      Save verified findings or progress for the current thread at a virtual relative path. Never store
+      credentials. Use expected_revision 0 to create. To replace the entire body, read the note first and
+      supply its current revision. On conflict, read again and reconcile changes. A nonempty body can use
+      up to 1000000 UTF-8 bytes. Returns the path and new revision.

@@ -5,7 +5,6 @@ use serde_json::json;
 use sha2::Digest;
 use sha2::Sha256;
 use std::sync::Arc;
-use tools::ToolConcurrency;
 use tools::ToolContent;
 use tools::ToolDefinition;
 use tools::ToolExecutionFuture;
@@ -253,14 +252,6 @@ impl ToolExecutor for MemoryTool {
 
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        if matches!(self.operation, Operation::Save) {
-            ToolConcurrency::Exclusive
-        } else {
-            ToolConcurrency::ParallelSafe
-        }
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {

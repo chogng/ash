@@ -1,6 +1,6 @@
 use super::{
-    ToolConcurrency, ToolExecutionContext, ToolExecutionFuture, ToolExecutionOutcome, ToolExecutor,
-    ToolInvocation, ToolPayload, ToolRuntimeAuthority,
+    ToolExecutionContext, ToolExecutionFuture, ToolExecutionOutcome, ToolExecutor, ToolInvocation,
+    ToolPayload, ToolRuntimeAuthority,
 };
 use crate::{
     EnvironmentId, ToolBinding, ToolBindingId, ToolDefinition, ToolInputSchema, ToolLoading,
@@ -52,12 +52,11 @@ fn invocation_keeps_the_frozen_binding_and_environment() {
 }
 
 #[test]
-fn executor_defaults_to_exclusive_direct_exposure() {
+fn executor_defaults_to_direct_exposure() {
     let executor = TestExecutor {
         definition: definition(),
     };
 
-    assert_eq!(executor.concurrency(), ToolConcurrency::Exclusive);
     assert_eq!(executor.exposure(), crate::ToolExposure::Direct);
 }
 

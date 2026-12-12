@@ -26,34 +26,6 @@ pub enum ToolPayload {
     FreeformInput(String),
 }
 
-/// Declares whether independently materialized calls may run concurrently.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ToolConcurrency {
-    Exclusive,
-    ParallelSafe,
-    ConflictClass(ToolConflictClass),
-}
-
-/// A host-defined conflict domain used by Core when it plans concurrent tool calls.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ToolConflictClass(String);
-
-impl ToolConflictClass {
-    pub fn new(value: impl Into<String>) -> Result<Self, crate::ToolIdentityError> {
-        let value = value.into();
-        if value.trim().is_empty() {
-            return Err(crate::ToolIdentityError::Empty {
-                kind: "tool conflict class",
-            });
-        }
-        Ok(Self(value))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
 /// The host environment selected for one invocation without exposing a raw capability map.
 #[derive(Clone, Debug)]
 pub struct ToolExecutionContext {
@@ -307,11 +279,6 @@ pub trait ToolExecutor: Send + Sync {
     /// Declares how the host initially exposes this executor to a model.
     fn exposure(&self) -> crate::ToolExposure {
         crate::ToolExposure::Direct
-    }
-
-    /// Declares the executor's concurrency constraints for Core scheduling.
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::Exclusive
     }
 
     /// Executes exactly one invocation without directly committing durable state.

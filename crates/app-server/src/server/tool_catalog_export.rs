@@ -29,7 +29,7 @@ impl AppServer {
         let environment = crate::execution_environments::environment_definition(vec!["example"]);
         for definition in crate::browser_tool::browser_tool_definitions()
             .into_iter()
-            .chain(super::computer_use_catalog::definitions())
+            .chain(super::computer_use::definitions())
             .chain(crate::tool_composition::discovery_tool_definitions())
             .chain(crate::local_tools::pdf_tool_definitions())
             .chain(ash_core::code_mode_control_definitions())

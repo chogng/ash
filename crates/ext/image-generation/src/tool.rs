@@ -4,7 +4,6 @@ use crate::artifact::Artifacts;
 use extension_api::ExtensionItemStore;
 use serde_json::json;
 use std::sync::Arc;
-use tools::ToolConcurrency;
 use tools::ToolContent;
 use tools::ToolDefinition;
 use tools::ToolExecutionFuture;
@@ -87,28 +86,31 @@ impl ImageTool {
         token.check().map_err(|e| e.reason().to_string())?;
         let image = self.backend.generate(&request, token)?;
         token.check().map_err(|e| e.reason().to_string())?;
-        let path = self.artifacts.save(session, thread, &image, token)?;
-        self.items
-            .publish(
-                session,
-                thread,
-                extension_items::ExtensionItem {
-                    extension: "image-generation".into(),
-                    id: invocation.call_id().as_str().into(),
-                    title: "Generated image".into(),
-                    body: image.revised_prompt.clone(),
-                    status: extension_items::ExtensionItemStatus::Completed,
-                    content: extension_items::ExtensionItemContent::Image {
-                        mime_type: image.mime_type.clone(),
-                        saved_path: path.to_string_lossy().into_owned(),
-                    },
+        let path = self
+            .artifacts
+            .save(session, thread, &image, token)
+            .map_err(|error| format!("Image generated but could not be saved. {error}"))?;
+        // Saving commits the artifact. Publishing the preview cannot undo that operation.
+        let mut result = json!({"saved_path":path,"revised_prompt":image.revised_prompt});
+        if let Err(error) = self.items.publish(
+            session,
+            thread,
+            extension_items::ExtensionItem {
+                extension: "image-generation".into(),
+                id: invocation.call_id().as_str().into(),
+                title: "Generated image".into(),
+                body: image.revised_prompt,
+                status: extension_items::ExtensionItemStatus::Completed,
+                content: extension_items::ExtensionItemContent::Image {
+                    mime_type: image.mime_type.clone(),
+                    saved_path: path.to_string_lossy().into_owned(),
                 },
-            )
-            .map_err(|e| e.to_string())?;
+            },
+        ) {
+            result["publication_error"] = json!(error.to_string());
+        }
         Ok(vec![
-            ToolContent::Text(
-                json!({"saved_path":path,"revised_prompt":image.revised_prompt}).to_string(),
-            ),
+            ToolContent::Text(result.to_string()),
             ToolContent::Image {
                 url: format!("data:{};base64,{}", image.mime_type, image.base64),
                 detail: tools::ImageDetail::Auto,
@@ -127,9 +129,6 @@ impl ToolExecutor for ImageTool {
 
     fn definition(&self) -> ToolDefinition {
         image_tool_definition()
-    }
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
     }
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
         Box::pin(async move {

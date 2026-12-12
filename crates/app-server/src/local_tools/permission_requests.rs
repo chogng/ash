@@ -4,6 +4,8 @@ use ash_core::ToolInteractionService;
 use ash_protocol::PermissionGrantDuration;
 use ash_protocol::PermissionRequest;
 use ash_protocol::RequestedDirectoryGrant;
+use ash_protocol::ToolDefinition;
+use ash_protocol::ToolExecutionOutput;
 use serde::Deserialize;
 
 pub(super) struct PermissionRequests {

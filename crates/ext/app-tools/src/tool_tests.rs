@@ -21,6 +21,24 @@ fn call(name: &str, arguments: Value) -> ToolCall {
 }
 
 #[test]
+fn list_threads_bounds_the_page_and_rejects_partial_cursors() {
+    for args in [
+        json!({"limit":0}),
+        json!({"limit":51}),
+        json!({"cursor":{"sessionId":"id"}}),
+    ] {
+        assert!(AppToolService::operation(&call("list_threads", args)).is_err());
+    }
+    assert!(
+        AppToolService::operation(&call(
+            "list_threads",
+            json!({"archived":true,"limit":50,"cursor":null})
+        ))
+        .is_ok()
+    );
+}
+
+#[test]
 fn parser_rejects_spoofed_identity_and_ambiguous_operations() {
     assert!(
         AppToolService::operation(&call(
@@ -92,30 +110,92 @@ fn section_reordering_keeps_uniqueness_at_the_boundary_without_an_unsupported_st
 }
 
 #[test]
-fn automation_modes_only_advertise_model_callable_conditions() {
-    let operation = AppToolService::operation(&call("automation_update", json!({"mode":"save","id":"automation-1","expected_revision":0,"status":"paused","definition":{"title":"Review","prompt":"Review changes","directory":"/repo","session":{"type":"new"},"schedule":{"type":"interval","anchor":0,"minutes":60}}}))).unwrap();
-    assert!(matches!(
-        operation,
-        AppToolOperation::AutomationUpdate {
-            operation: AutomationOperation::Save { .. }
-        }
-    ));
-    assert!(
-        AppToolService::operation(&call(
-            "automation_update",
-            json!({"mode":"list","id":"ignored"})
-        ))
-        .is_err()
+fn automation_scope_can_select_reads_without_mutations() {
+    let tools = AppToolService::new(Arc::new(Host));
+    let reads = ["automation_list", "automation_view", "automation_runs"];
+    let writes = [
+        "automation_save",
+        "automation_delete",
+        "automation_run",
+        "automation_stop",
+    ];
+    let scope = ash_protocol::ToolScope {
+        tools: reads
+            .iter()
+            .map(|name| ToolName::new(*name).unwrap())
+            .collect(),
+        ..Default::default()
+    };
+    let selected = tools.resolve_tool_scope(&scope).unwrap();
+    let full = tools
+        .resolve_tool_scope(&ash_protocol::ToolScope {
+            sets: vec!["app.automations".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(selected.len(), reads.len());
+    assert_eq!(full.len(), reads.len() + writes.len());
+    for name in reads.into_iter().chain(writes) {
+        let tool = ToolName::new(name).unwrap();
+        assert!(full.contains(&tool));
+        assert_eq!(selected.contains(&tool), reads.contains(&name));
+    }
+    let view = tools
+        .prepare(&call("automation_view", json!({"id":"plan"})))
+        .unwrap();
+    let run = tools
+        .prepare(&call("automation_run", json!({"id":"plan"})))
+        .unwrap();
+    assert_ne!(
+        view.action().required_capabilities(),
+        run.action().required_capabilities()
     );
+    let swapped = ActionReviewRequest::new(
+        view.action().clone(),
+        run.provenance().clone(),
+        view.sandbox().clone(),
+        ActionPolicyRevision::new(POLICY_REVISION),
+    );
+    assert!(
+        AppToolPolicy
+            .decide(
+                &swapped,
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .is_err()
+    );
+    for (name, args) in [
+        ("automation_update", json!({"mode":"run","id":"plan"})),
+        ("automation_list", json!({"mode":"delete","id":"plan"})),
+        ("automation_view", json!({"id":"plan","mode":"run"})),
+        ("automation_runs", json!({"id":"plan","run_id":null})),
+        (
+            "automation_delete",
+            json!({"id":"plan","expected_revision":0}),
+        ),
+        ("automation_stop", json!({"id":"plan"})),
+    ] {
+        assert!(tools.prepare(&call(name, args)).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn automation_save_only_advertises_model_callable_conditions() {
+    let mut args = json!({"id":"automation-1","expected_revision":0,"status":"paused","definition":{"title":"Review","prompt":"Review changes","directory":"/repo","session":{"type":"new"},"schedule":{"type":"interval","anchor":0,"minutes":60}}});
+    assert!(matches!(
+        AppToolService::operation(&call("automation_save", args.clone())).unwrap(),
+        AppToolOperation::AutomationSave { .. }
+    ));
+    args["definition"]["session"] = json!({"type":"newChat"});
+    assert!(AppToolService::operation(&call("automation_save", args)).is_err());
     let definition = definitions()
         .into_iter()
-        .find(|definition| definition.name.as_str() == "automation_update")
+        .find(|definition| definition.name.as_str() == "automation_save")
         .unwrap();
-    assert_eq!(definition.parameters["type"], "object");
-    assert!(definition.parameters["properties"]["definition"]["anyOf"][0]["properties"]["session"]["anyOf"].is_array());
-    let condition =
-        definition.parameters["properties"]["definition"]["anyOf"][0]["properties"]["condition"]
-            .to_string();
+    let properties = &definition.parameters["properties"]["definition"]["properties"];
+    assert!(properties["session"]["anyOf"].is_array());
+    assert!(!properties["session"].to_string().contains("newChat"));
+    let condition = properties["condition"].to_string();
     assert!(condition.contains("gitHubChecks"));
     assert!(
         !condition.contains("agentMerge")
@@ -124,6 +204,7 @@ fn automation_modes_only_advertise_model_callable_conditions() {
     );
     assert!(!definition.parameters.to_string().contains("$ref"));
 }
+
 #[test]
 fn managed_policy_does_not_accept_foreign_authority() {
     let tools = AppToolService::new(Arc::new(Host));

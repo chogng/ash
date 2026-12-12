@@ -1,8 +1,36 @@
 tool_set: app.automations
 tools:
-  automation_update:
-    input_schema: automation_update
+  automation_list:
+    input_schema: empty
     description: >-
-      Manage Ash automations when requested: list, view, save, delete, run, runs or stop. Read the existing record
-      before changing it, preserving fields and expected_revision. Use expected_revision=0 to create with a fresh
-      ID. A continue session targets an existing task; new creates a task per run.
+      List Ash Code automations, including their IDs, status and revisions. Use automation_view to inspect one
+      plan or automation_runs to check its recent activity.
+  automation_view:
+    input_schema: automation_id
+    description: >-
+      Read one Ash Code automation by ID. Check the saved definition and revision before changing or deleting it.
+  automation_runs:
+    input_schema: automation_id
+    description: >-
+      Read up to 20 recent runs for an automation ID, including run IDs and status. This does not start a run.
+  automation_save:
+    input_schema: automation_save
+    description: >-
+      Create or replace an Ash Code automation when requested. Use a fresh ID and expected_revision 0 to create,
+      or preserve unchanged fields from automation_view and supply the saved revision. An enabled plan can run
+      on schedule. A new session creates a task per run, while continue targets an existing task.
+  automation_delete:
+    input_schema: automation_revision
+    description: >-
+      Delete the requested Ash Code automation by ID and saved revision. Read automation_view first.
+      To stop an individual run, use automation_stop.
+  automation_run:
+    input_schema: automation_id
+    description: >-
+      Start one immediate run of the requested Ash Code automation. This schedules work even for a paused plan.
+      Check automation_runs before starting another run.
+  automation_stop:
+    input_schema: automation_run_id
+    description: >-
+      Request cancellation of one active run using its run ID from automation_runs. The plan and its schedule
+      remain in place. Check automation_runs to confirm the final status.

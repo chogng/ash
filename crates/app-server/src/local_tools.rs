@@ -16,7 +16,6 @@ use ash_config::ResolvedConfig;
 use ash_config::UserExecPolicyConfig;
 use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
-use ash_core::ToolOutputSink;
 use ash_core::ToolService;
 use ash_execpolicy::ExecPolicyActionKind;
 use ash_execpolicy::ExecPolicyDefault;
@@ -47,9 +46,6 @@ use ash_protocol::ClassifierAssessment;
 use ash_protocol::ClassifierRecommendation;
 use ash_protocol::ProcessInvocationKind;
 use ash_protocol::ToolCall;
-use ash_protocol::ToolDefinition;
-use ash_protocol::ToolExecutionOutput;
-use ash_protocol::ToolOutputStream;
 use ash_sandboxing::FileSystemAccess;
 use ash_sandboxing::NetworkAccess;
 use ash_sandboxing::PatternMatchTiming;
@@ -61,7 +57,6 @@ use ash_sandboxing::SandboxScope;
 use ash_shell_command::ApprovalPolicy;
 use ash_shell_command::ApprovalRequirement;
 use ash_shell_command::CommandExecutionAuthority;
-use ash_shell_command::CommandExecutionOutcome;
 use ash_shell_command::ExecutionError;
 use ash_shell_command::RipgrepDiscoveryError;
 use ash_shell_command::RipgrepExecutable;
@@ -72,7 +67,6 @@ use ash_shell_command::shell_review;
 use ash_shell_command::shell_review::Redirect;
 use ash_shell_command::shell_review::ShellInvocation;
 use ash_tools::ToolPayload;
-use ash_tools::to_protocol_tool_definition;
 use core_api::ActionPolicyService;
 use core_api::CoreError;
 use serde_json::json;
@@ -99,6 +93,7 @@ pub(crate) use suite::CommandTerminalService;
 pub(crate) use suite::CommandTerminalTarget;
 pub(crate) use suite::LocalToolSuite;
 pub(crate) use suite::pdf_tool_definitions;
+pub(crate) use suite::suite_file_permission;
 
 const LOCAL_GRANT_SNAPSHOT_REVISION: &str = "local-static-grants-v1";
 const LOCAL_REVIEWER_POLICY_REVISION: &str = "local-execution-review-v7";
@@ -106,8 +101,9 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_OUTPUT_BYTES: usize = 256 * 1024;
 
 pub(crate) struct LocalToolComposition {
-    pub(crate) tools: Arc<dyn ToolService>,
-    pub(crate) policy: Arc<dyn ActionPolicyService>,
+    suite: Arc<dyn ToolService>,
+    services: Vec<Arc<dyn ToolService>>,
+    policy: Arc<dyn ActionPolicyService>,
     action_policy_revision: ActionPolicyRevision,
     executors: Vec<LocalExecutorContribution>,
     command_terminals: Option<Arc<dyn CommandTerminalService>>,
@@ -345,38 +341,6 @@ pub(crate) fn compose_local_tools_with_config(
         LOCAL_GRANT_SNAPSHOT_REVISION,
         &format!("{LOCAL_REVIEWER_POLICY_REVISION}:{profile:?}:{requirements:?}"),
     );
-    let reviewer: Arc<dyn ToolExecutorReviewer> = Arc::new(LocalExecutorReviewer {
-        shell_policy,
-        profile_policy,
-        grant: grant.clone(),
-        threads: Some(threads.clone()),
-        authorization: authorization.clone(),
-        ripgrep: ripgrep.clone(),
-        action_policy_revision: action_policy_revision.clone(),
-        dir_grants: Arc::clone(&dir_grants),
-    });
-    let shell_executor: Arc<dyn ash_tools::ToolExecutor> = Arc::new(
-        ShellCommandTool::new(
-            environment_id.clone(),
-            authorization.dir().clone(),
-            sandbox(),
-            CoreAuthorized,
-            ShellCommandLimits {
-                timeout: DEFAULT_TIMEOUT,
-                max_output_bytes: DEFAULT_OUTPUT_BYTES,
-            },
-        )
-        .and_then(|tool| tool.with_execution_guidance(&shell_execution_guidance(shell_policy)))
-        .map_err(LocalToolError::definition)?
-        .with_session_environment({
-            let environments = Arc::clone(&session_environments);
-            move |context| {
-                environments
-                    .load(context.session_id())
-                    .map_err(|error| error.to_string())
-            }
-        }),
-    );
     let mut apply_patch = ApplyPatchTool::new(
         environment_id.clone(),
         authorization.dir().clone(),
@@ -391,14 +355,21 @@ pub(crate) fn compose_local_tools_with_config(
         exec_policy,
         action_policy_revision: action_policy_revision.clone(),
     };
-    let mut shell = LocalShellToolService::new_with_action_policy_revision(
+    let mut shell = LocalShellSessions::new_with_action_policy_revision(
         authorization.clone(),
         ripgrep.clone(),
         sandbox(),
         action_policy_revision.clone(),
         shell_policy,
+        Arc::clone(&session_environments),
     )?;
     shell.profile_policy = profile_policy;
+    let reviewer = shell.reviewer(
+        grant.clone(),
+        Arc::clone(&dir_grants),
+        Some(threads.clone()),
+    );
+    let shell_executor = Arc::clone(&shell.executor);
     let requests = permission_requests::PermissionRequests {
         threads,
         grants: Arc::clone(&dir_grants),
@@ -416,7 +387,8 @@ pub(crate) fn compose_local_tools_with_config(
     }
     let service = Arc::new(service);
     Ok(LocalToolComposition {
-        tools: service.clone(),
+        suite: service.clone(),
+        services: Vec::new(),
         command_terminals: Some(service),
         policy: Arc::new(policy),
         action_policy_revision,
@@ -442,7 +414,8 @@ impl LocalToolComposition {
         policy: Arc<dyn ActionPolicyService>,
     ) -> Self {
         Self {
-            tools,
+            suite: tools,
+            services: Vec::new(),
             policy,
             action_policy_revision: local_policy_revision(),
             executors: Vec::new(),
@@ -454,251 +427,26 @@ impl LocalToolComposition {
         &self.action_policy_revision
     }
 
-    pub(crate) fn tool_source(&self) -> Result<ToolSource, ToolCompositionError> {
-        let mut source = ToolSource::local(Arc::clone(&self.tools), Arc::clone(&self.policy))?;
-        source.command_terminals = self.command_terminals.clone();
-        let local_definitions = self.tools.definitions();
-        let shell_name =
-            ash_protocol::ToolName::new("shell-command").expect("static local tool name is valid");
-        if local_definitions
-            .iter()
-            .any(|definition| definition.name == shell_name)
-        {
-            source = source.with_tool_exposure(&shell_name, ash_tools::ToolExposure::Hidden)?;
+    pub(crate) fn with_service(mut self, service: Arc<dyn ToolService>) -> Self {
+        self.services.push(service);
+        self
+    }
+
+    pub(crate) fn into_tool_source(self) -> Result<ToolSource, ToolCompositionError> {
+        let mut source = ToolSource::local(self.suite, self.policy)?;
+        source.command_terminals = self.command_terminals;
+        // Each route retains the service that owns its call and turn state.
+        for service in self.services {
+            source = source.with_service(service, ash_tools::ToolExposure::Direct)?;
         }
-        for contribution in &self.executors {
+        for contribution in self.executors {
             source = source.with_executor(
-                Arc::clone(&contribution.executor),
-                contribution.environment_id.clone(),
-                Arc::clone(&contribution.reviewer),
-            )?;
+                contribution.executor,
+                contribution.environment_id,
+                contribution.reviewer,
+            );
         }
         Ok(source)
-    }
-}
-
-pub(crate) fn append_local_tool(
-    composition: LocalToolComposition,
-    tool: Arc<dyn ToolService>,
-) -> LocalToolComposition {
-    LocalToolComposition {
-        tools: Arc::new(ExtendedLocalTools {
-            primary: composition.tools,
-            extension: tool,
-        }),
-        policy: composition.policy,
-        action_policy_revision: composition.action_policy_revision,
-        executors: composition.executors,
-        command_terminals: composition.command_terminals,
-    }
-}
-
-struct ExtendedLocalTools {
-    primary: Arc<dyn ToolService>,
-    extension: Arc<dyn ToolService>,
-}
-
-impl ToolService for ExtendedLocalTools {
-    fn tool_set(&self, name: &ash_protocol::ToolName) -> Option<&'static str> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|tool| &tool.name == name)
-        {
-            self.extension.tool_set(name)
-        } else {
-            self.primary.tool_set(name)
-        }
-    }
-
-    fn tool_category(&self, name: &ash_protocol::ToolName) -> Option<ash_protocol::ToolCategory> {
-        self.extension
-            .tool_category(name)
-            .filter(|_| {
-                self.extension
-                    .definitions()
-                    .iter()
-                    .any(|tool| &tool.name == name)
-            })
-            .or_else(|| self.primary.tool_category(name))
-    }
-
-    fn definitions(&self) -> Vec<ToolDefinition> {
-        let mut definitions = self.primary.definitions();
-        definitions.extend(self.extension.definitions());
-        definitions
-    }
-
-    fn activity(&self, call: &ToolCall) -> Option<ash_protocol::ToolActivity> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension.activity(call)
-        } else {
-            self.primary.activity(call)
-        }
-    }
-
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension.prepare(call)
-        } else {
-            self.primary.prepare(call)
-        }
-    }
-
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension.prepare_with_facts(call, facts)
-        } else {
-            self.primary.prepare_with_facts(call, facts)
-        }
-    }
-
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension.execute(call, authorization, cancellation)
-        } else {
-            self.primary.execute(call, authorization, cancellation)
-        }
-    }
-
-    fn execute_streaming(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension
-                .execute_streaming(call, authorization, cancellation, sink)
-        } else {
-            self.primary
-                .execute_streaming(call, authorization, cancellation, sink)
-        }
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension
-                .execute_with_facts(call, authorization, cancellation, facts)
-        } else {
-            self.primary
-                .execute_with_facts(call, authorization, cancellation, facts)
-        }
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension.execute_streaming_with_facts(
-                call,
-                authorization,
-                cancellation,
-                facts,
-                sink,
-            )
-        } else {
-            self.primary.execute_streaming_with_facts(
-                call,
-                authorization,
-                cancellation,
-                facts,
-                sink,
-            )
-        }
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        interactions: Arc<dyn ash_core::ToolInteractionService>,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if self
-            .extension
-            .definitions()
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            self.extension
-                .execute_streaming_with_facts_and_interactions(
-                    call,
-                    authorization,
-                    cancellation,
-                    facts,
-                    interactions,
-                    sink,
-                )
-        } else {
-            self.primary.execute_streaming_with_facts_and_interactions(
-                call,
-                authorization,
-                cancellation,
-                facts,
-                interactions,
-                sink,
-            )
-        }
     }
 }
 
@@ -719,17 +467,16 @@ impl ApprovalPolicy for CoreAuthorized {
     }
 }
 
-struct LocalShellToolService<B> {
+struct LocalShellSessions<B> {
     authorization: Authorization,
     ripgrep: RipgrepExecutable,
-    shell: ShellCommandTool<CoreAuthorized, B>,
-    definition: ToolDefinition,
+    executor: Arc<ShellCommandTool<CoreAuthorized, B>>,
     action_policy_revision: ActionPolicyRevision,
     shell_policy: SandboxPolicy,
     profile_policy: Option<SandboxPolicy>,
 }
 
-impl<B: SandboxBackend> LocalShellToolService<B> {
+impl<B: SandboxBackend> LocalShellSessions<B> {
     #[cfg(all(test, unix))]
     fn new(
         authorization: Authorization,
@@ -742,6 +489,7 @@ impl<B: SandboxBackend> LocalShellToolService<B> {
             backend,
             local_policy_revision(),
             shell_sandbox(),
+            Arc::default(),
         )
     }
 
@@ -751,6 +499,7 @@ impl<B: SandboxBackend> LocalShellToolService<B> {
         backend: B,
         action_policy_revision: ActionPolicyRevision,
         shell_policy: SandboxPolicy,
+        environments: Arc<crate::session_environment::SessionEnvironments>,
     ) -> Result<Self, LocalToolError> {
         let shell = ShellCommandTool::new(
             ash_tools::EnvironmentId::local(),
@@ -766,65 +515,37 @@ impl<B: SandboxBackend> LocalShellToolService<B> {
         let shell = shell
             .with_execution_guidance(&shell_execution_guidance(shell_policy))
             .map_err(LocalToolError::definition)?;
-        let definition = to_protocol_tool_definition(shell.host_definition())
-            .map_err(LocalToolError::definition)?;
+        let executor = Arc::new(shell.with_session_environment(move |context| {
+            environments
+                .load(context.session_id())
+                .map_err(|error| error.to_string())
+        }));
         Ok(Self {
             authorization,
             ripgrep,
-            shell,
-            definition,
+            executor,
             shell_policy,
             profile_policy: None,
             action_policy_revision,
         })
     }
 
-    fn materialize(&self, call: &ToolCall) -> Result<ShellCommandRequest, CoreError> {
-        self.materialize_in_dir(call, None)
-    }
-
-    fn materialize_in_dir(
+    fn reviewer(
         &self,
-        call: &ToolCall,
-        authorization: Option<&Authorization>,
-    ) -> Result<ShellCommandRequest, CoreError> {
-        self.authorization
-            .ensure_active()
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-        if call.name != self.definition.name {
-            return Err(CoreError::Policy(format!(
-                "tool is not available: {}",
-                call.name
-            )));
-        }
-        let request = ShellCommandRequest::from_arguments(&ToolPayload::FunctionArguments(
-            call.arguments.clone(),
-        ))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let selected_root = authorization
-            .map(Authorization::dir)
-            .unwrap_or_else(|| self.authorization.dir());
-        let requested_directory = request.working_directory();
-        let relative = if requested_directory.is_absolute() {
-            requested_directory
-                .strip_prefix(selected_root.canonical_path())
-                .or_else(|_| requested_directory.strip_prefix(selected_root.requested_path()))
-                .or_else(|_| {
-                    requested_directory.strip_prefix(self.authorization.dir().canonical_path())
-                })
-                .or_else(|_| {
-                    requested_directory.strip_prefix(self.authorization.dir().requested_path())
-                })
-                .map(Path::to_path_buf)
-                .map_err(|_| {
-                    CoreError::Policy(
-                        "shell-command working directory is outside the Thread directory".into(),
-                    )
-                })?
-        } else {
-            requested_directory.to_path_buf()
-        };
-        self.materialize_at(request, selected_root, relative)
+        grant: ash_file_access::Grant,
+        dir_grants: Arc<DirGrants>,
+        threads: Option<Arc<ash_core::ThreadController>>,
+    ) -> Arc<dyn ToolExecutorReviewer> {
+        Arc::new(LocalExecutorReviewer {
+            shell_policy: self.shell_policy,
+            profile_policy: self.profile_policy,
+            grant,
+            threads,
+            authorization: self.authorization.clone(),
+            ripgrep: self.ripgrep.clone(),
+            action_policy_revision: self.action_policy_revision.clone(),
+            dir_grants,
+        })
     }
 
     fn materialize_at(
@@ -860,21 +581,6 @@ impl<B: SandboxBackend> LocalShellToolService<B> {
         }
     }
 
-    fn prepare_at(
-        &self,
-        call: &ToolCall,
-        authorization: &Authorization,
-        relative: PathBuf,
-        scope: &SandboxScope,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        let request = ShellCommandRequest::from_arguments(&ToolPayload::FunctionArguments(
-            call.arguments.clone(),
-        ))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let request = self.materialize_at(request, authorization.dir(), relative)?;
-        self.review_request_scoped(&request, scope, ShellInput::Closed)
-    }
-
     fn prepare_session_at(
         &self,
         request: ShellCommandRequest,
@@ -883,49 +589,13 @@ impl<B: SandboxBackend> LocalShellToolService<B> {
         scope: &SandboxScope,
     ) -> Result<ActionReviewRequest, CoreError> {
         let request = self.materialize_at(request, authorization.dir(), relative)?;
-        self.review_request_scoped(&request, scope, ShellInput::Interactive)
-    }
-
-    fn execute_at(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        dir_authorization: &Authorization,
-        relative: PathBuf,
-        network_policy: Option<&network_proxy::NetworkPolicyHandle>,
-        scope: &SandboxScope,
-        environment: exec_server::execution::CommandEnvironment,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let request = ShellCommandRequest::from_arguments(&ToolPayload::FunctionArguments(
-            call.arguments.clone(),
-        ))
-        .map_err(|error| CoreError::Execution(error.to_string()))?;
-        let request = self
-            .materialize_at(request, dir_authorization.dir(), relative)?
-            .with_environment(environment);
-        self.execute_request_scoped(
-            request,
-            authorization,
-            cancellation,
-            Some(scope),
-            network_policy,
-        )
-    }
-
-    fn review_request(
-        &self,
-        request: &ShellCommandRequest,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        let scope = local_sandbox_scope(&self.authorization, &[], self.profile_policy)?;
-        self.review_request_scoped(request, &scope, ShellInput::Closed)
+        self.review_request_scoped(&request, scope)
     }
 
     fn review_request_scoped(
         &self,
         request: &ShellCommandRequest,
         sandbox_scope: &SandboxScope,
-        input: ShellInput,
     ) -> Result<ActionReviewRequest, CoreError> {
         let selected_root = request
             .dir_root()
@@ -996,121 +666,8 @@ impl<B: SandboxBackend> LocalShellToolService<B> {
             &canonical_working_directory,
             sandbox_scope,
             sandbox,
-            input,
+            ShellInput::Interactive,
         )
-    }
-
-    fn execute_request(
-        &self,
-        request: ShellCommandRequest,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let scope = local_sandbox_scope(&self.authorization, &[], self.profile_policy)?;
-        self.execute_request_scoped(request, authorization, cancellation, Some(&scope), None)
-    }
-
-    fn execute_request_scoped(
-        &self,
-        request: ShellCommandRequest,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        sandbox_scope: Option<&SandboxScope>,
-        network_policy: Option<&network_proxy::NetworkPolicyHandle>,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let authority = local_command_authority(authorization, self.shell_policy, sandbox_scope)?;
-        let effective_scope = matches!(authority, CommandExecutionAuthority::Sandboxed(_))
-            .then_some(sandbox_scope)
-            .flatten();
-        match self.shell.execute_authorized_with_network(
-            request,
-            authority,
-            cancellation,
-            effective_scope,
-            network_policy,
-        ) {
-            Ok(CommandExecutionOutcome::Completed(output)) => {
-                let mut value = json!({
-                    "exit_code": output.exit_code,
-                    "stdout": output.stdout,
-                    "stderr": output.stderr,
-                    "stdout_truncated": output.stdout_truncated,
-                    "stderr_truncated": output.stderr_truncated,
-                });
-                if effective_scope.is_some() {
-                    value["managed_scope"] = true.into();
-                }
-                let text = serde_json::to_string_pretty(&value)
-                    .map_err(|error| CoreError::Execution(error.to_string()))?;
-                Ok(ToolExecutionOutput::Success(text))
-            }
-            Ok(CommandExecutionOutcome::SandboxDenied(denial)) => {
-                Ok(ToolExecutionOutput::SandboxDenied(denial))
-            }
-            Err(ExecutionError::CancelledAfterStart(reason)) => {
-                Ok(ToolExecutionOutput::OutcomeUnknown(format!(
-                    "shell command was cancelled after process start: {reason}"
-                )))
-            }
-            Err(ExecutionError::TimedOut) => Ok(ToolExecutionOutput::OutcomeUnknown(
-                "shell command timed out after process start".into(),
-            )),
-            Err(error) => Ok(ToolExecutionOutput::Failure(execution_error(error))),
-        }
-    }
-}
-
-impl<B: SandboxBackend> ToolService for LocalShellToolService<B> {
-    fn tool_set(&self, _: &ash_protocol::ToolName) -> Option<&'static str> {
-        Some("core.execution")
-    }
-
-    fn tool_category(&self, _: &ash_protocol::ToolName) -> Option<ash_protocol::ToolCategory> {
-        Some(ash_protocol::ToolCategory::Execute)
-    }
-
-    fn definitions(&self) -> Vec<ToolDefinition> {
-        vec![self.definition.clone()]
-    }
-
-    fn activity(&self, call: &ToolCall) -> Option<ash_protocol::ToolActivity> {
-        ShellCommandRequest::from_arguments(&ToolPayload::FunctionArguments(call.arguments.clone()))
-            .ok()
-            .map(|request| request.activity())
-    }
-
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        self.review_request(&self.materialize(call)?)
-    }
-
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_request(self.materialize(call)?, authorization, cancellation)
-    }
-
-    fn execute_streaming(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let output = self.execute(call, authorization, cancellation)?;
-        if let ToolExecutionOutput::Success(text) = &output
-            && let Ok(value) = serde_json::from_str::<serde_json::Value>(text)
-        {
-            if let Some(stdout) = value.get("stdout").and_then(serde_json::Value::as_str) {
-                sink.emit(ToolOutputStream::Stdout, stdout.to_owned())?;
-            }
-            if let Some(stderr) = value.get("stderr").and_then(serde_json::Value::as_str) {
-                sink.emit(ToolOutputStream::Stderr, stderr.to_owned())?;
-            }
-        }
-        Ok(output)
     }
 }
 

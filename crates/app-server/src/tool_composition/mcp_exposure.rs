@@ -193,7 +193,7 @@ impl McpMetaToolService {
                 Ok(MetaCall::Invoke(ToolCall {
                     id: call.id.clone(),
                     name,
-                    arguments: arguments.arguments,
+                    arguments: serde_json::Value::Object(arguments.arguments),
                 }))
             }
             _ => Err(CoreError::Policy(format!(
@@ -508,7 +508,7 @@ struct CallArguments {
     tool: String,
     catalog_digest: String,
     definition_digest: String,
-    arguments: serde_json::Value,
+    arguments: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(serde::Serialize)]
@@ -577,7 +577,9 @@ pub(super) fn meta_definitions() -> Vec<ToolDefinition> {
                 "required": ["tool", "catalog_digest", "definition_digest", "arguments"],
                 "additionalProperties": false
             }),
-            strict: true,
+            // Only the selected MCP definition knows the keys inside arguments.
+            // A strict closed object here would discard the target's parameters.
+            strict: false,
         },
     ]
 }

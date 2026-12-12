@@ -3,7 +3,6 @@ use crate::model::OUTPUT_BYTES;
 use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
-use tools::ToolConcurrency;
 use tools::ToolContent;
 use tools::ToolDefinition;
 use tools::ToolExecutionFuture;
@@ -69,13 +68,6 @@ impl ToolExecutor for BoardTool {
 
     fn definition(&self) -> ToolDefinition {
         self.access.definition()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        match self.access {
-            Access::Read => ToolConcurrency::ParallelSafe,
-            Access::Write => ToolConcurrency::Exclusive,
-        }
     }
 
     fn execute(&self, call: ToolInvocation) -> ToolExecutionFuture<'_> {

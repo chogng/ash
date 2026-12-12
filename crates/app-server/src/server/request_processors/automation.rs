@@ -49,6 +49,16 @@ impl AutomationRequestProcessor {
         result(&AutomationListResult { automations })
     }
 
+    pub(super) fn automation_view(
+        &self,
+        id: &str,
+        scope: AutomationScope,
+    ) -> Result<Value, RpcError> {
+        let plan = scoped_plan(self.automation_store()?, id, scope)?
+            .ok_or_else(|| error(AutomationError::NotFound))?;
+        result(&plan)
+    }
+
     pub(super) fn automation_preview(&self, params: &Value) -> Result<Value, RpcError> {
         let params: AutomationPreviewParams = decode(params)?;
         self.automation_store()?;
@@ -70,7 +80,7 @@ impl AutomationRequestProcessor {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         let store = self.automation_store()?;
-        check_plan_access(store, &params.id, scope)?;
+        scoped_plan(store, &params.id, scope)?;
         let automation = store
             .write(
                 &AutomationWrite {
@@ -89,12 +99,11 @@ impl AutomationRequestProcessor {
 
     pub(super) fn automation_delete(
         &self,
-        params: &Value,
+        params: AutomationDeleteParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
-        let params: AutomationDeleteParams = decode(params)?;
         let store = self.automation_store()?;
-        if !check_plan_access(store, &params.id, scope)? {
+        if scoped_plan(store, &params.id, scope)?.is_none() {
             // A missing ID could be created after this lookup. Only delete a plan we authorized.
             return Ok(Value::Null);
         }
@@ -107,10 +116,9 @@ impl AutomationRequestProcessor {
 
     pub(super) fn automation_run(
         &self,
-        params: &Value,
+        params: AutomationRunParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
-        let params: AutomationRunParams = decode(params)?;
         let run = self
             .automation_store()?
             .run_now_scoped(
@@ -139,12 +147,11 @@ impl AutomationRequestProcessor {
 
     pub(super) fn automation_runs(
         &self,
-        params: &Value,
+        params: AutomationRunsParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
-        let params: AutomationRunsParams = decode(params)?;
         let store = self.automation_store()?;
-        check_plan_access(store, &params.id, scope)?;
+        scoped_plan(store, &params.id, scope)?;
         let mut runs = store.runs(&params.id, params.limit).map_err(error)?;
         // History outlives its plan. Use each run's captured definition for visibility.
         runs.retain(|run| scope.allows(&run.definition.session));
@@ -153,10 +160,9 @@ impl AutomationRequestProcessor {
 
     pub(super) fn automation_stop(
         &self,
-        params: &Value,
+        params: AutomationStopParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
-        let params: AutomationStopParams = decode(params)?;
         let store = self.automation_store()?;
         read_scoped_run(store, &params.run_id, scope)?;
         let run = store.stop_run(&params.run_id).map_err(error)?;
@@ -170,17 +176,19 @@ impl AutomationRequestProcessor {
     }
 }
 
-fn check_plan_access(
+fn scoped_plan(
     store: &AutomationStore,
     id: &str,
     scope: AutomationScope,
-) -> Result<bool, RpcError> {
+) -> Result<Option<ash_protocol::Automation>, RpcError> {
     let plan = store.get(id).map_err(error)?;
-    match plan {
-        Some(plan) if scope.allows(&plan.definition.session) => Ok(true),
-        Some(_) => Err(error(AutomationError::NotFound)),
-        None => Ok(false),
+    if plan
+        .as_ref()
+        .is_some_and(|plan| !scope.allows(&plan.definition.session))
+    {
+        return Err(error(AutomationError::NotFound));
     }
+    Ok(plan)
 }
 
 fn read_scoped_run(

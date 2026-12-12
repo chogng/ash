@@ -56,14 +56,17 @@ impl ModelInvoker for AcceptanceModel {
     }
 }
 
-struct RpcPeer(Arc<AppServer>);
+struct RpcPeer {
+    server: Arc<AppServer>,
+    lose_receipt: std::sync::atomic::AtomicBool,
+}
 impl RpcPeer {
     fn request<'a, T: serde::de::DeserializeOwned + Send + 'a>(
         &self,
         method: &'static str,
         params: Value,
     ) -> PeerFuture<'a, T> {
-        let server = self.0.clone();
+        let server = self.server.clone();
         Box::pin(async move {
             let result = tokio::task::spawn_blocking(move || {
                 let mut connection = server.connection();
@@ -99,7 +102,18 @@ impl Peer for RpcPeer {
         package: &'a TaskPackage,
         _: &'a CancellationToken,
     ) -> PeerFuture<'a, TaskReceipt> {
-        self.request("task/receive", serde_json::to_value(package).unwrap())
+        Box::pin(async move {
+            let receipt = self
+                .request("task/receive", serde_json::to_value(package).unwrap())
+                .await?;
+            if self
+                .lose_receipt
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                return Err(task_delivery::Error::Runtime("lost response".into()));
+            }
+            Ok(receipt)
+        })
     }
     fn read<'a>(
         &'a self,
@@ -157,7 +171,7 @@ fn task_runtime(
     source: &AppServer,
     profile: &Path,
     directory: &Path,
-    destination: Arc<AppServer>,
+    peer: RpcPeer,
 ) -> Arc<Runtime> {
     let database = profile.join("state.sqlite3");
     Arc::new(
@@ -173,7 +187,7 @@ fn task_runtime(
                 threads: Arc::downgrade(&source.threads),
                 queue: Arc::new(queue::QueueStore::open(&database).unwrap()),
                 config: source.config.clone().unwrap(),
-                peer: Arc::new(RpcPeer(destination)),
+                peer: Arc::new(peer),
             },
         )
         .unwrap(),
@@ -248,7 +262,10 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         &source,
         source_profile.path(),
         source_dir.path(),
-        destination.clone(),
+        RpcPeer {
+            server: destination.clone(),
+            lose_receipt: std::sync::atomic::AtomicBool::new(true),
+        },
     );
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -288,26 +305,54 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         ash_extension_api::ExtensionToolAuthority::ExternalWrite { .. }
     ));
     let definition = send.executor().definition();
-    let invocation = ash_tools::ToolInvocation::new(
-        ash_tools::ToolOperationId::new("operation").unwrap(),
-        ash_protocol::ToolCallId::new("call").unwrap(),
-        ash_protocol::TurnId::new("turn").unwrap(),
-        ash_tools::ToolBinding::new(
-            ash_tools::ToolRegistryGeneration::new(1),
-            ash_tools::ToolBindingId::new("send").unwrap(),
-            definition.name().clone(),
-            definition.digest(),
-            ash_tools::ToolRuntimeKey::new("send").unwrap(),
-        ),
-        ash_tools::ToolPayload::FunctionArguments(serde_json::to_value(&request).unwrap()),
-        ash_tools::ToolExecutionContext::new(
-            ash_tools::EnvironmentId::new("host-extensions").unwrap(),
-            ash_async_utils::CancellationSource::new().token(),
-            ash_tools::ToolRuntimeAuthority::Unrestricted,
+    let invocation = |operation: &str, request: &SendTask| {
+        ash_tools::ToolInvocation::new(
+            ash_tools::ToolOperationId::new(operation).unwrap(),
+            ash_protocol::ToolCallId::new(operation).unwrap(),
+            ash_protocol::TurnId::new("turn").unwrap(),
+            ash_tools::ToolBinding::new(
+                ash_tools::ToolRegistryGeneration::new(1),
+                ash_tools::ToolBindingId::new("send").unwrap(),
+                definition.name().clone(),
+                definition.digest(),
+                ash_tools::ToolRuntimeKey::new("send").unwrap(),
+            ),
+            ash_tools::ToolPayload::FunctionArguments(serde_json::to_value(request).unwrap()),
+            ash_tools::ToolExecutionContext::new(
+                ash_tools::EnvironmentId::new("host-extensions").unwrap(),
+                ash_async_utils::CancellationSource::new().token(),
+                ash_tools::ToolRuntimeAuthority::Unrestricted,
+            )
+            .with_thread_id(owner.clone()),
         )
-        .with_thread_id(owner.clone()),
-    );
-    assert!(invocation.context().execution_dir().is_none());
+    };
+    let mut invalid = request.clone();
+    invalid.title.clear();
+    assert!(matches!(
+        runtime.block_on(send.executor().execute(invocation("invalid", &invalid))),
+        ash_tools::ToolExecutionOutcome::NotStarted(_)
+    ));
+    assert!(destination.threads.list_threads().unwrap().is_empty());
+
+    let first = invocation("first", &request);
+    assert!(first.context().execution_dir().is_none());
+    let ash_tools::ToolExecutionOutcome::OutcomeUncertain(uncertain) =
+        runtime.block_on(send.executor().execute(first))
+    else {
+        panic!("lost receipt must leave the delivery unconfirmed");
+    };
+    let links = delivery.outgoing_links(&owner).unwrap();
+    let id = links["tasks"][0]["delivery_id"].as_str().unwrap();
+    assert!(uncertain.message().contains(id));
+    request.delivery_id = Some(ash_protocol::ContentDigest::new(id).unwrap());
+    let status = runtime
+        .block_on(delivery.read_outgoing(
+            &owner,
+            request.delivery_id.as_ref().unwrap(),
+            &ash_async_utils::CancellationSource::new().token(),
+        ))
+        .unwrap();
+    let invocation = invocation("retry", &request);
     let ash_tools::ToolExecutionOutcome::Returned(output) =
         runtime.block_on(send.executor().execute(invocation))
     else {
@@ -322,6 +367,8 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         panic!("task receipt is not text");
     };
     let receipt: TaskReceipt = serde_json::from_str(text).unwrap();
+    assert_eq!(receipt, status.receipt);
+    assert_eq!(destination.threads.list_threads().unwrap().len(), 1);
     assert_eq!(
         receipt.directory,
         std::fs::canonicalize(&receipt.directory)
@@ -349,7 +396,6 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         "existing Mac work"
     );
     std::fs::write(source_dir.path().join("tracked"), "changed after delivery").unwrap();
-    request.delivery_id = Some(receipt.delivery_id.clone());
     // Simulate stopping after durable enqueue but before the receipt write. Replay must recover
     // the existing worktree, Thread and queue command rather than accepting another task.
     {
@@ -516,7 +562,10 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         &restarted_source,
         source_profile.path(),
         source_dir.path(),
-        worker.clone(),
+        RpcPeer {
+            server: worker.clone(),
+            lose_receipt: std::sync::atomic::AtomicBool::new(false),
+        },
     );
     let cancellation = ash_async_utils::CancellationSource::new().token();
     assert_eq!(

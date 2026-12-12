@@ -593,6 +593,10 @@ fn meta_call_requires_the_exact_search_result_binding() {
         ToolExecutionOutput::Success(result) if result.contains("server__tool_7")
     ));
 
+    let mut invalid = call.clone();
+    invalid.arguments["arguments"] = serde_json::json!([]);
+    assert!(matches!(meta.prepare(&invalid), Err(CoreError::Policy(_))));
+
     let mut forged = call;
     forged.arguments["definition_digest"] = serde_json::json!("sha256:forged");
     assert!(

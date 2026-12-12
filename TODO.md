@@ -1,5 +1,9 @@
 # 待办
 
+## Computer Use · Windows x64 桌面验收
+
+- [ ] 在 Windows x64 上用 Ash Desktop 选中窗口，确认本轮可连续观察。分别正常结束和中断，确认桌面服务释放窗口，下一轮需要重新选择。macOS 回归测试和 Windows x64 MSVC 测试目标的交叉编译检查已通过，当前主机无法运行 Windows 桌面进程。验收后删除本条。
+
 ## PDF 连续滚动 · 缩放验收
 
 - [ ] **验收** · 等用户使用 MacBook Pro。当前 Mac Studio 上的 Ash 与 Edge 对照未采集到真实触控板输入。届时在两边打开同一份 PDF，用内建触控板连续三次快速放大、缩小，记录视口清晰度、锚点跟随和帧间隔。Chromium 捏合回放的连续滚动覆盖率已达到 100%，帧间隔 P95 约 7 ms。[回放记录](.build/pdf-grow/verification.md) · [实机采集入口](.build/ash-playwright-mcp/pdf-trackpad-manual.cjs)。验收后移除本条。

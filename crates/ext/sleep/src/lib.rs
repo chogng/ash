@@ -8,7 +8,6 @@ use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
-use tools::ToolConcurrency;
 use tools::ToolContent;
 use tools::ToolDefinition;
 use tools::ToolExecutionFuture;
@@ -60,10 +59,6 @@ impl ToolExecutor for Sleep {
             ToolSchemaMode::Strict,
             ToolLoading::Eager,
         ).expect("valid wait tool definition")
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {

@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use super::*;
+use crate::tool_composition::executor::ToolExecutorRuntime;
 use ash_action_policy::GrantId;
 use ash_async_utils::CancellationSource;
 use ash_file_access::Grant;
@@ -9,16 +10,39 @@ use ash_file_access::Permission;
 use ash_file_access::Permissions;
 use ash_protocol::SessionId;
 use ash_protocol::ToolCallId;
+use ash_protocol::ToolExecutionOutput;
 use ash_protocol::ToolName;
 use ash_sandboxing::PreparedCommand;
 use ash_sandboxing::SandboxCommand;
 use ash_sandboxing::SandboxError;
 use ash_sandboxing::SandboxKind;
+use ash_shell_command::CommandExecutionOutcome;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+
+fn shell_runtime<B: SandboxBackend + 'static>(
+    dir: &TestDir,
+    shell: LocalShellSessions<B>,
+) -> ToolExecutorRuntime {
+    let reviewer = shell.reviewer(dir.grant(), Arc::default(), None);
+    ToolExecutorRuntime::new(shell.executor, ash_tools::EnvironmentId::local(), reviewer)
+}
+
+fn shell_result(output: ToolExecutionOutput) -> serde_json::Value {
+    let ToolExecutionOutput::SuccessContent(content) = output else {
+        panic!("shell command failed: {output:?}");
+    };
+    let [ash_protocol::ContentPart::Text(text)] = content.as_slice() else {
+        panic!("expected a single command result: {content:?}");
+    };
+    let mut value: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(value["tool"], "shell-command");
+    assert_eq!(value["result"]["exit_code"], 0, "{value}");
+    value["result"].take()
+}
 
 struct PassThroughBackend;
 
@@ -156,14 +180,17 @@ fn approved_shell_reaches_the_restricted_backend_with_an_env_denial() {
     let dir = TestDir::new();
     fs::write(dir.path().join(".env"), "secret").unwrap();
     let prepared = Arc::new(AtomicUsize::new(0));
-    let service = LocalShellToolService::new(
-        dir.authorization(),
-        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
-        DeniedPathBackend {
-            prepared: Arc::clone(&prepared),
-        },
-    )
-    .unwrap();
+    let service = shell_runtime(
+        &dir,
+        LocalShellSessions::new(
+            dir.authorization(),
+            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+            DeniedPathBackend {
+                prepared: Arc::clone(&prepared),
+            },
+        )
+        .unwrap(),
+    );
     let call = tool_call(json!({
         "program": "/bin/cat",
         "arguments": [".env"],
@@ -173,10 +200,11 @@ fn approved_shell_reaches_the_restricted_backend_with_an_env_denial() {
         grant_id: GrantId::new("approved-shell"),
     };
 
-    let result = service
-        .execute(&call, &approval, &CancellationSource::new().token())
-        .unwrap();
-    assert!(matches!(result, ToolExecutionOutput::SandboxDenied(_)));
+    let result = service.execute_test_call(&call, &approval).unwrap();
+    assert!(
+        matches!(result, ToolExecutionOutput::Failure(ref reason) if reason.contains("denied-path probe")),
+        "{result:?}"
+    );
     assert_eq!(prepared.load(Ordering::SeqCst), 1);
 }
 
@@ -207,13 +235,17 @@ impl SandboxBackend for PassThroughBackend {
 #[test]
 fn local_registry_exposes_shell_command_and_preserves_read_only_ripgrep() {
     let dir = TestDir::new();
-    let service = LocalShellToolService::new(
-        dir.authorization(),
-        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
-        PassThroughBackend,
-    )
-    .unwrap();
-    let definition = &service.definitions()[0];
+    let service = shell_runtime(
+        &dir,
+        LocalShellSessions::new(
+            dir.authorization(),
+            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+            PassThroughBackend,
+        )
+        .unwrap(),
+    );
+    let definition =
+        ash_tools::to_protocol_tool_definition(&service.executor().definition()).unwrap();
     assert_eq!(definition.name.as_str(), "shell-command");
     assert_eq!(
         definition.parameters["properties"]["program"]["type"],
@@ -234,27 +266,28 @@ fn local_registry_exposes_shell_command_and_preserves_read_only_ripgrep() {
         ExecutionDecision::RunSandboxed(read_only_sandbox())
     );
     let output = service
-        .execute(
-            &call,
-            &ToolAuthorization::Sandboxed(read_only_sandbox()),
-            &CancellationSource::new().token(),
-        )
+        .execute_test_call(&call, &ToolAuthorization::Sandboxed(read_only_sandbox()))
         .unwrap();
-    let ToolExecutionOutput::Success(output) = output else {
-        panic!("fake ripgrep should complete: {output:?}");
-    };
-    assert!(output.contains("--no-config needle ."));
+    assert!(
+        shell_result(output)["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("--no-config needle .")
+    );
 }
 
 #[test]
 fn local_registry_accepts_shell_processes_but_rejects_ripgrep_dir_escape_arguments() {
     let dir = TestDir::new();
-    let service = LocalShellToolService::new(
-        dir.authorization(),
-        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
-        PassThroughBackend,
-    )
-    .unwrap();
+    let service = shell_runtime(
+        &dir,
+        LocalShellSessions::new(
+            dir.authorization(),
+            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+            PassThroughBackend,
+        )
+        .unwrap(),
+    );
 
     let shell = tool_call(json!({
         "program": "/usr/bin/printf",
@@ -419,14 +452,18 @@ fn durable_user_and_dir_exec_rules_drive_local_authorization() {
         LOCAL_GRANT_SNAPSHOT_REVISION,
         LOCAL_REVIEWER_POLICY_REVISION,
     );
-    let service = LocalShellToolService::new_with_action_policy_revision(
-        dir.authorization(),
-        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
-        PassThroughBackend,
-        action_policy_revision.clone(),
-        shell_sandbox(),
-    )
-    .unwrap();
+    let service = shell_runtime(
+        &dir,
+        LocalShellSessions::new_with_action_policy_revision(
+            dir.authorization(),
+            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+            PassThroughBackend,
+            action_policy_revision.clone(),
+            shell_sandbox(),
+            Arc::default(),
+        )
+        .unwrap(),
+    );
     let call = tool_call(json!({
         "program": "/usr/bin/printf",
         "arguments": ["safe"],
@@ -470,14 +507,18 @@ fn durable_user_and_dir_exec_rules_drive_local_authorization() {
         LOCAL_GRANT_SNAPSHOT_REVISION,
         LOCAL_REVIEWER_POLICY_REVISION,
     );
-    let restrictive_service = LocalShellToolService::new_with_action_policy_revision(
-        dir.authorization(),
-        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
-        PassThroughBackend,
-        action_policy_revision.clone(),
-        shell_sandbox(),
-    )
-    .unwrap();
+    let restrictive_service = shell_runtime(
+        &dir,
+        LocalShellSessions::new_with_action_policy_revision(
+            dir.authorization(),
+            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+            PassThroughBackend,
+            action_policy_revision.clone(),
+            shell_sandbox(),
+            Arc::default(),
+        )
+        .unwrap(),
+    );
     let restrictive_review = restrictive_service.prepare(&call).unwrap();
     let decision = LocalShellPolicy {
         exec_policy,
@@ -622,23 +663,15 @@ fn local_composition(
     let authorization = dir.authorization();
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let environment_id = ash_tools::EnvironmentId::local();
-    let reviewer: Arc<dyn ToolExecutorReviewer> = Arc::new(LocalExecutorReviewer {
-        shell_policy: shell_sandbox(),
-        profile_policy: None,
-        threads: None,
-        grant: dir.grant(),
-        authorization: authorization.clone(),
-        ripgrep: ripgrep.clone(),
-        action_policy_revision: local_policy_revision(),
-        dir_grants: Arc::clone(&dir_grants),
-    });
-    let shell =
-        LocalShellToolService::new(authorization.clone(), ripgrep.clone(), PassThroughBackend)
-            .unwrap();
+    let shell = LocalShellSessions::new(authorization.clone(), ripgrep.clone(), PassThroughBackend)
+        .unwrap();
+    let reviewer = shell.reviewer(dir.grant(), Arc::clone(&dir_grants), None);
+    let executor = Arc::clone(&shell.executor);
     let grep = Arc::new(grep::Service::new(grep::Backend::Tgrep, ripgrep.clone(), None).unwrap());
     LocalToolComposition {
         command_terminals: None,
-        tools: Arc::new(LocalToolSuite::new(
+        services: Vec::new(),
+        suite: Arc::new(LocalToolSuite::new(
             shell,
             Arc::clone(&grep),
             Arc::new(file_search::Service),
@@ -649,19 +682,7 @@ fn local_composition(
         action_policy_revision: local_policy_revision(),
         executors: vec![
             LocalExecutorContribution {
-                executor: Arc::new(
-                    ShellCommandTool::new(
-                        environment_id.clone(),
-                        authorization.dir().clone(),
-                        PassThroughBackend,
-                        CoreAuthorized,
-                        ShellCommandLimits {
-                            timeout: DEFAULT_TIMEOUT,
-                            max_output_bytes: DEFAULT_OUTPUT_BYTES,
-                        },
-                    )
-                    .unwrap(),
-                ),
+                executor,
                 environment_id: environment_id.clone(),
                 reviewer: Arc::clone(&reviewer),
             },
@@ -686,7 +707,7 @@ fn local_tool_source_exposes_one_canonical_coding_tool_surface() {
     let dir = TestDir::new();
     let composition = local_composition(&dir, Arc::new(crate::dir_grants::DirGrants::default()));
     let combined =
-        crate::tool_composition::compose_test_tools(vec![composition.tool_source().unwrap()])
+        crate::tool_composition::compose_test_tools(vec![composition.into_tool_source().unwrap()])
             .unwrap()
             .unwrap();
 
@@ -737,7 +758,7 @@ fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
     let mut composition = local_composition(&default_dir, dir_grants);
     composition.policy = Arc::new(CommandWorkflowPolicy);
     let combined =
-        crate::tool_composition::compose_test_tools(vec![composition.tool_source().unwrap()])
+        crate::tool_composition::compose_test_tools(vec![composition.into_tool_source().unwrap()])
             .unwrap()
             .unwrap();
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
@@ -961,8 +982,7 @@ fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
     fs::write(&path, "before_immediate_marker\n").unwrap();
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let shell =
-        LocalShellToolService::new(dir.authorization(), ripgrep.clone(), PassThroughBackend)
-            .unwrap();
+        LocalShellSessions::new(dir.authorization(), ripgrep.clone(), PassThroughBackend).unwrap();
     let grep = Arc::new(grep::Service::new(grep::Backend::Tgrep, ripgrep.clone(), None).unwrap());
     let cancellation = CancellationSource::new().token();
     // This test requires an existing generation. Agent queries intentionally use
@@ -1056,8 +1076,7 @@ fn local_suite_reads_and_edits_with_spec_errors() {
     let dir = TestDir::new();
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let shell =
-        LocalShellToolService::new(dir.authorization(), ripgrep.clone(), PassThroughBackend)
-            .unwrap();
+        LocalShellSessions::new(dir.authorization(), ripgrep.clone(), PassThroughBackend).unwrap();
     let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
     let suite = LocalToolSuite::new(
         shell,
@@ -1231,8 +1250,7 @@ fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellation() {
     // This rg fixture only echoes arguments; successful paths must come from file-search.
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let shell =
-        LocalShellToolService::new(dir.authorization(), ripgrep.clone(), PassThroughBackend)
-            .unwrap();
+        LocalShellSessions::new(dir.authorization(), ripgrep.clone(), PassThroughBackend).unwrap();
     let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
     let suite = LocalToolSuite::new(
         shell,
@@ -1287,12 +1305,15 @@ fn agent_shell_git_changes_refresh_every_connected_git_client() {
     use ash_model_provider::EchoModel;
     use std::time::{Duration, Instant};
     let dir = TestDir::new();
-    let service = LocalShellToolService::new(
-        dir.authorization(),
-        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
-        PassThroughBackend,
-    )
-    .unwrap();
+    let service = shell_runtime(
+        &dir,
+        LocalShellSessions::new(
+            dir.authorization(),
+            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+            PassThroughBackend,
+        )
+        .unwrap(),
+    );
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
@@ -1329,17 +1350,9 @@ fn agent_shell_git_changes_refresh_every_connected_git_client() {
             ExecutionDecision::RunSandboxed(shell_sandbox())
         );
         let output = service
-            .execute(
-                &call,
-                &ToolAuthorization::Sandboxed(shell_sandbox()),
-                &CancellationSource::new().token(),
-            )
+            .execute_test_call(&call, &ToolAuthorization::Sandboxed(shell_sandbox()))
             .unwrap();
-        let ToolExecutionOutput::Success(text) = output else {
-            panic!("Git tool failed: {output:?}");
-        };
-        let result: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(result["exit_code"], 0, "{result}");
+        shell_result(output);
     };
     execute_git(&["init", "-b", "main"]);
     let mut request_id = 2;
@@ -1478,14 +1491,18 @@ fn execution_defaults_reach_shell_review_and_process_preparation() {
         assert_eq!(policy.file_system(), expected_files);
         assert_eq!(policy.network(), expected_network);
         let prepared = Arc::new(AtomicUsize::new(0));
-        let service = LocalShellToolService::new_with_action_policy_revision(
-            dir.authorization(),
-            RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
-            ExecutionDefaultsBackend(policy, Arc::clone(&prepared)),
-            local_policy_revision(),
-            policy,
-        )
-        .unwrap();
+        let service = shell_runtime(
+            &dir,
+            LocalShellSessions::new_with_action_policy_revision(
+                dir.authorization(),
+                RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+                ExecutionDefaultsBackend(policy, Arc::clone(&prepared)),
+                local_policy_revision(),
+                policy,
+                Arc::default(),
+            )
+            .unwrap(),
+        );
         let call = tool_call(
             json!({"program":"/bin/sh","arguments":["-c","printf defaults"],"working_directory":"."}),
         );
@@ -1498,15 +1515,9 @@ fn execution_defaults_reach_shell_review_and_process_preparation() {
         .unwrap();
         assert_eq!(decision, ExecutionDecision::RunSandboxed(policy));
         let output = service
-            .execute(
-                &call,
-                &ToolAuthorization::Sandboxed(policy),
-                &CancellationSource::new().token(),
-            )
+            .execute_test_call(&call, &ToolAuthorization::Sandboxed(policy))
             .unwrap();
-        assert!(
-            matches!(output, ToolExecutionOutput::Success(ref output) if output.contains("defaults"))
-        );
+        assert_eq!(shell_result(output)["stdout"], "defaults");
         assert_eq!(prepared.load(Ordering::SeqCst), 1);
     }
 }

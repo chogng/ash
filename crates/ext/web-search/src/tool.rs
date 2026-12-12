@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use ash_tools::ToolConcurrency;
 use ash_tools::ToolContent;
 use ash_tools::ToolDefinition;
 use ash_tools::ToolExecutionFuture;
@@ -58,10 +57,6 @@ impl ToolExecutor for WebSearchTool {
 
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
@@ -178,7 +173,8 @@ pub fn web_search_definition() -> ToolDefinition {
         }))
         .expect("Web Search schema is valid"),
         ToolOutputSchema::Unspecified,
-        ToolSchemaMode::Strict,
+        // Query filters and response length can be omitted to use backend defaults.
+        ToolSchemaMode::ProviderDefault,
         ToolLoading::Eager,
     )
     .expect("Web Search definition is valid")

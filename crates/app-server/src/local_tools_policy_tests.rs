@@ -144,7 +144,7 @@ fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
         let shell = &composition.executors[0];
         let command = shell.executor.definition();
         let session = composition
-            .tools
+            .suite
             .definitions()
             .into_iter()
             .find(|definition| definition.name.as_str() == "shell-session")

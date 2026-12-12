@@ -561,13 +561,15 @@ delegation result。Desktop Agent Sidebar 只消费该 projection；`session/thr
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 任务       | `list_threads`、`read_thread`、`create_thread`、`fork_thread`、`set_thread_archived`                                                                       |
 | 项目       | `list_projects`                                                                                                                                            |
-| 自动化     | `automation_update`，支持 list/view/save/delete/run/runs/stop                                                                                              |
+| 自动化     | `automation_list`、`automation_view`、`automation_runs`、`automation_save`、`automation_delete`、`automation_run`、`automation_stop`                       |
 | 界面导航   | `open_in_ash`、`navigate_to_ash_page`                                                                                                                      |
 | 侧栏组织   | `list_sidebar_sections`、`create_sidebar_section`、`rename_sidebar_section`、`delete_sidebar_section`、`move_thread_to_sidebar_section`、`reorder_section` |
 | 桌面与庆祝 | `check_app_update`、`fire_confetti`                                                                                                                        |
 
 创建任务不会隐式发送提示词。创建、fork、归档和自动化应由用户明确请求；不得归档正在执行
-该工具的任务。自动化修改使用完整共享定义及 expected_revision，保留未请求修改的字段。
+该工具的任务。`list_threads` 按归档状态分页，使用 `next_cursor` 继续同一查询。
+自动化只读范围可单独选中列表、详情和运行记录。修改计划使用完整共享定义及
+`expected_revision`，保留未请求修改的字段。
 模型参数为 snake_case；任务和分组返回值保留产品契约中的 sessionId、threadId 和 sectionId。
 
 界面操作使用 Core 提供的 Session/Thread/Turn 身份，交给发起该 Turn 的 Agents 窗口。

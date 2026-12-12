@@ -19,9 +19,9 @@ use ash_tool_executor::CommandExecutor;
 use ash_tool_executor::CommandInput;
 use ash_tool_executor::CommandRequest;
 use ash_tools::{
-    ToolConcurrency, ToolDefinition, ToolExecutionFuture, ToolExecutionOutcome, ToolExecutor,
-    ToolInputSchema, ToolInvocation, ToolLoading, ToolName, ToolOutput, ToolOutputSchema,
-    ToolPayload, ToolRuntimeAuthority, ToolSchemaMode, ToolStartFailure,
+    ToolDefinition, ToolExecutionFuture, ToolExecutionOutcome, ToolExecutor, ToolInputSchema,
+    ToolInvocation, ToolLoading, ToolName, ToolOutput, ToolOutputSchema, ToolPayload,
+    ToolRuntimeAuthority, ToolSchemaMode, ToolStartFailure,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -355,10 +355,6 @@ impl<P: ApprovalPolicy, B: SandboxBackend> ToolExecutor for ShellCommandTool<P, 
 
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::Exclusive
     }
 
     fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {

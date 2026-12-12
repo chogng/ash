@@ -4,6 +4,7 @@ use super::compose_extension_tools;
 use crate::tool_composition::compose_test_tools;
 use ash_action_policy::ExecutionDecision;
 use ash_async_utils::CancellationSource;
+use ash_core::ToolService;
 use ash_extension_api::CapabilityToolContribution;
 use ash_extension_api::CapabilityToolContributor;
 use ash_extension_api::ExtensionError;
@@ -12,7 +13,6 @@ use ash_extension_api::ExtensionToolAuthority;
 use ash_extension_api::ReadOnlyToolContributor;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolCallId;
-use ash_tools::ToolConcurrency;
 use ash_tools::ToolDefinition;
 use ash_tools::ToolExecutionFuture;
 use ash_tools::ToolExecutionOutcome;
@@ -55,10 +55,6 @@ struct ReadOnlyExtensionTool {
 impl ToolExecutor for ReadOnlyExtensionTool {
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
-    }
-
-    fn concurrency(&self) -> ToolConcurrency {
-        ToolConcurrency::ParallelSafe
     }
 
     fn execute(&self, _: ash_tools::ToolInvocation) -> ToolExecutionFuture<'_> {

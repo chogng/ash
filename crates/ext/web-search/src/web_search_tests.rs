@@ -44,6 +44,12 @@ impl WebSearchBackend for FakeBackend {
         request: &WebSearchRequest,
         _: &ash_async_utils::CancellationToken,
     ) -> Result<WebSearchResponse, WebSearchError> {
+        assert_eq!(
+            request.response_length,
+            crate::WebSearchResponseLength::Medium
+        );
+        assert!(request.search_query[0].domains.is_empty());
+        assert_eq!(request.search_query[0].recency_days, None);
         Ok(WebSearchResponse {
             results: vec![WebSearchResult {
                 title: request.search_query[0].q.clone(),
@@ -80,8 +86,7 @@ fn install_contributes_capability_tool_and_executes_backend() {
         TurnId::new("turn-1").unwrap(),
         binding,
         ToolPayload::FunctionArguments(serde_json::json!({
-            "search_query": [{"q": "rust extension design"}],
-            "response_length": "short"
+            "search_query": [{"q": "rust extension design"}]
         })),
         ToolExecutionContext::new(
             EnvironmentId::new("host-extension").unwrap(),
@@ -111,5 +116,17 @@ fn install_contributes_capability_tool_and_executes_backend() {
         outcome,
         ToolExecutionOutcome::Returned(output)
             if matches!(&output.content()[0], ToolContent::Text(text) if text.contains("rust extension design"))
+    ));
+}
+
+#[test]
+fn zero_recency_is_rejected_before_search() {
+    let request: WebSearchRequest = serde_json::from_value(serde_json::json!({
+        "search_query": [{"q":"rust", "recency_days":0}]
+    }))
+    .unwrap();
+    assert!(matches!(
+        request.validate(),
+        Err(WebSearchError::InvalidRequest(_))
     ));
 }
