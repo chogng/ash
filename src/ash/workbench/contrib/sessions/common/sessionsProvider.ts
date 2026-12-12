@@ -56,7 +56,8 @@ export interface ISessionsProvider extends IDisposable {
 	/** The catalog and its detail subscriptions must be read again; selection remains frontend-owned. */
 	readonly onDidChangeCatalog: Event<void>;
 	readonly onDidChangeSession: Event<{ sessionId: SessionId; detailChanged: boolean; }>;
-	list(): Promise<readonly ISession[]>;
+	/** Optional early presentation of a first page. Completion returns the entire catalog. */
+	list(onFirstPage?: (sessions: readonly ISession[]) => void): Promise<readonly ISession[]>;
 	listAgents(): Promise<readonly DirectoryChatAgent[]>;
 	readRoleCatalog?(): Promise<AgentRoleCatalog>;
 	readCatalog(sessionId: SessionId, previous?: ISession): Promise<ISession | undefined>;

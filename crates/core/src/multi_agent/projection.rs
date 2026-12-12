@@ -1,73 +1,76 @@
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 
 use crate::ThreadSnapshot;
 use ash_protocol::AgentTreeExecutionStatus;
 use ash_protocol::AgentTreeNodeProjection;
 use ash_protocol::AgentTreeProjection;
 use ash_protocol::AgentTreeWaitingReason;
-use ash_protocol::DelegationResult;
 use ash_protocol::ModelUsageSummary;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnStatus;
+use ash_thread_store::ThreadAgentTreeFacts;
 
 /// Derives the complete Agent observability tree from one consistent Thread read set.
 pub fn project_agent_tree(threads: &[ThreadSnapshot]) -> AgentTreeProjection {
-    let by_id = threads
-        .iter()
-        .map(|thread| (thread.thread_id.clone(), thread))
-        .collect::<BTreeMap<_, _>>();
+    assemble_agent_tree(threads.iter().map(thread_agent_tree_facts))
+}
+
+pub(crate) fn assemble_agent_tree(
+    facts: impl IntoIterator<Item = ThreadAgentTreeFacts>,
+) -> AgentTreeProjection {
+    let mut by_id = BTreeMap::new();
+    let mut results = BTreeMap::new();
+    let mut order = Vec::new();
+    for fact in facts {
+        let id = fact.node.thread_id.clone();
+        order.push(id.clone());
+        by_id.insert(id, fact.node);
+        for result in fact.delegation_results {
+            results.insert(result.child_thread_id.clone(), result);
+        }
+    }
     let mut children = BTreeMap::<ThreadId, Vec<ThreadId>>::new();
     let mut roots = Vec::new();
-    for thread in threads {
-        let thread_id = thread.thread_id.clone();
-        match thread.parent_thread_id.as_ref() {
-            Some(parent) if parent != &thread_id && by_id.contains_key(parent) => {
-                children.entry(parent.clone()).or_default().push(thread_id);
+    for id in &order {
+        let node = &by_id[id];
+        match node.parent_thread_id.as_ref() {
+            Some(parent) if parent != id && by_id.contains_key(parent) => {
+                children.entry(parent.clone()).or_default().push(id.clone());
             }
-            _ => roots.push(thread_id),
+            _ => roots.push(id.clone()),
         }
     }
-    let results = threads
-        .iter()
-        .flat_map(|thread| thread.received_delegation_results.values())
-        .map(|result| (result.child_thread_id.clone(), result.clone()))
-        .collect::<BTreeMap<_, _>>();
-    let mut projected = BTreeSet::new();
-    let mut nodes = roots
-        .iter()
-        .filter_map(|thread_id| build_node(thread_id, &by_id, &children, &results, &mut projected))
-        .collect::<Vec<_>>();
-    for thread in threads {
-        if !projected.contains(&thread.thread_id)
-            && let Some(node) = build_node(
-                &thread.thread_id,
-                &by_id,
-                &children,
-                &results,
-                &mut projected,
-            )
-        {
-            nodes.push(node);
-        }
+    for (id, node) in &mut by_id {
+        node.result = results.remove(id);
     }
-    AgentTreeProjection { roots: nodes }
+    AgentTreeProjection {
+        roots: roots
+            .into_iter()
+            .chain(order)
+            .filter_map(|id| build_node(&id, &mut by_id, &children))
+            .collect(),
+    }
 }
 
 fn build_node(
     thread_id: &ThreadId,
-    threads: &BTreeMap<ThreadId, &ThreadSnapshot>,
+    threads: &mut BTreeMap<ThreadId, AgentTreeNodeProjection>,
     children: &BTreeMap<ThreadId, Vec<ThreadId>>,
-    results: &BTreeMap<ThreadId, DelegationResult>,
-    projected: &mut BTreeSet<ThreadId>,
 ) -> Option<AgentTreeNodeProjection> {
-    let thread = threads.get(thread_id)?;
-    if !projected.insert(thread_id.clone()) {
-        return None;
-    }
+    let mut node = threads.remove(thread_id)?;
+    node.children = children
+        .get(thread_id)
+        .into_iter()
+        .flatten()
+        .filter_map(|child| build_node(child, threads, children))
+        .collect();
+    Some(node)
+}
+
+pub(crate) fn thread_agent_tree_facts(thread: &ThreadSnapshot) -> ThreadAgentTreeFacts {
     let turn = thread.turns.last();
-    Some(AgentTreeNodeProjection {
-        thread_id: thread_id.clone(),
+    let node = AgentTreeNodeProjection {
+        thread_id: thread.thread_id.clone(),
         thread_sequence: thread.sequence,
         title: thread.title.clone(),
         origin: Some(thread.origin.clone()),
@@ -86,15 +89,18 @@ fn build_node(
             .agent_configuration()
             .and_then(|agent| agent.role.as_ref())
             .and_then(|role| role.definition.clone()),
-        result: results.get(thread_id).cloned(),
+        result: None,
         joins: thread.agent_joins.values().cloned().collect(),
-        children: children
-            .get(thread_id)
-            .into_iter()
-            .flatten()
-            .filter_map(|child| build_node(child, threads, children, results, projected))
+        children: Vec::new(),
+    };
+    ThreadAgentTreeFacts {
+        node,
+        delegation_results: thread
+            .received_delegation_results
+            .values()
+            .cloned()
             .collect(),
-    })
+    }
 }
 
 fn execution_status(status: TurnStatus) -> AgentTreeExecutionStatus {

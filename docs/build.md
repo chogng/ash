@@ -48,6 +48,18 @@ macOS 架构支持范围见 [Getting started](../README.md#getting-started)。
 
 Windows x64 的 Cargo 链接默认使用 Rust 工具链自带的 `rust-lld`；MSVC 和 Windows SDK 仍用于 C/C++ 依赖与系统库。配置位于 `.cargo/config.toml` 的 `target.x86_64-pc-windows-msvc`，与其他平台共用源码和开发入口。首次切换链接器会使 Cargo 重建受影响的缓存；后续编辑复用增量产物。Windows ARM64、macOS 和 Linux 保留各自原有配置。按目标选择链接器的规则见 [Cargo 配置文档](https://doc.rust-lang.org/stable/cargo/reference/config.html#targettriplelinker)。
 
+### 复用 AWS-LC 静态库
+
+有同目标、同 CRT 的 AWS-LC 静态安装时，开发后端和仓库 Cargo 入口可以通过 `ASH_AWS_LC_ARTIFACT` 复用它。安装目录包含 `include/openssl/`、`lib/crypto.lib`（Windows）或 `lib/libcrypto.a`，以及与该库符号前缀匹配的 `share/rust/aws_lc_bindings.rs`。启用 AWS-LC `ssl` feature 的构建还需要对应的静态 SSL 库和联合绑定。绑定使用 AWS-LC 的 CMake 安装输出。
+
+```powershell
+scripts/.venv/Scripts/python.exe -m build.lib.aws_lc C:/native/aws-lc --target x86_64-pc-windows-msvc
+$env:ASH_AWS_LC_ARTIFACT = "C:/native/aws-lc"
+pnpm prepare:backend
+```
+
+首次命令记录 Cargo.lock 中的 `aws-lc-sys` 版本、目标和文件摘要。切换版本或工具链 ABI 时使用新的安装目录。构建校验摘要后交给 `aws-lc-sys` 的系统安装模式，维持静态链接。未设置变量时使用原有 Cargo 路径。
+
 ### 初始化
 
 1. 使用 [pnpm 独立安装方式](https://pnpm.io/installation/)，安装根 [`package.json`](../package.json) 的 `packageManager` 指定版本。仓库安装检查要求版本一致。

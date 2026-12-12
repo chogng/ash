@@ -210,6 +210,17 @@ export interface SessionThreadResult {
 
 export interface SessionListResult {
 	readonly sessions: readonly AgentSession[];
+	readonly nextCursor?: SessionCatalogCursor;
+}
+
+export interface SessionCatalogCursor {
+	readonly statusChangedAtUnixMs: number;
+	readonly sessionId: SessionId;
+}
+
+export interface SessionCatalogPage {
+	readonly limit: number;
+	readonly after?: SessionCatalogCursor;
 }
 
 export interface SessionCatalogReadResult {

@@ -9,6 +9,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from build.lib.aws_lc import ARTIFACT_ROOT, MANIFEST
 from build.lib.development_build import DevelopmentBuildPlan
 from build.lib import package_binaries
 from build.lib.targets import TARGETS
@@ -85,6 +86,9 @@ class DevelopmentBuildTests(unittest.TestCase):
     def test_binary_builder_reuses_discovery_and_skips_unchanged_feature_groups(self):
         names = {"ash-app-server": "first", "ash-voice-host": "second"}
         calls = []
+        manifest = self.root / "native" / MANIFEST
+        manifest.parent.mkdir()
+        manifest.write_text('{"artifact":"first"}')
 
         def run(command, **kwargs):
             calls.append(command)
@@ -111,6 +115,7 @@ class DevelopmentBuildTests(unittest.TestCase):
             )
 
         with (
+            patch.dict(os.environ, {ARTIFACT_ROOT: str(manifest.parent)}),
             patch(
                 "build.lib.development_build.time.time_ns",
                 return_value=time.time_ns() + 2_000_000_000,
@@ -134,6 +139,10 @@ class DevelopmentBuildTests(unittest.TestCase):
             self.assertEqual(3, len(calls))
             self.assertIn("ash-app-server", calls[-1])
             self.assertNotIn("ash-audio-host", calls[-1])
+            manifest.write_text('{"artifact":"second"}')
+            self.assertEqual(expected, build())
+            self.assertEqual(5, len(calls))
+            self.assertEqual(2, query.call_count)
             (self.root / "crates/first/src/lib.rs").write_text("broken source")
             with patch.object(
                 package_binaries.subprocess,

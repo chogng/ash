@@ -74,7 +74,7 @@ fn empty_database_installs_baseline_then_runs_numbered_sql() {
 fn legacy_database_backfills_artifact_identity_before_numbered_sql() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let connection = open(&path).unwrap();
+    let connection = open_with_migrations(&path, &[BASELINE]).unwrap();
     connection
         .execute_batch(
             "ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_turn;
@@ -103,7 +103,7 @@ fn legacy_database_backfills_artifact_identity_before_numbered_sql() {
 fn concurrent_open_applies_numbered_sql_once() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    drop(open(&path).unwrap());
+    drop(open_with_migrations(&path, &[BASELINE]).unwrap());
 
     let workers = 4;
     let barrier = Barrier::new(workers);
@@ -121,7 +121,7 @@ fn concurrent_open_applies_numbered_sql_once() {
 fn failed_sql_rolls_back_schema_and_version_and_can_be_retried() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    drop(open(&path).unwrap());
+    drop(open_with_migrations(&path, &[BASELINE]).unwrap());
     let broken = [
         BASELINE,
         CREATE_PROBE,
@@ -130,7 +130,7 @@ fn failed_sql_rolls_back_schema_and_version_and_can_be_retried() {
 
     let error = open_with_migrations(&path, &broken).unwrap_err();
     assert!(error.contains("event-store SQLite migration 19 failed"));
-    let connection = open(&path).unwrap();
+    let connection = open_with_migrations(&path, &[BASELINE]).unwrap();
     assert_eq!(MIGRATOR.version(&connection).unwrap(), Some(17));
     let probe_exists: bool = connection
         .query_row(
@@ -185,8 +185,9 @@ fn team_and_event_stores_can_install_their_schemas_in_either_order() {
         assert_eq!(
             versions,
             [
-                ("event-store".into(), 17),
+                ("event-store".into(), 18),
                 ("github-artifact-actions".into(), 1),
+                ("session-mcp".into(), 1),
                 ("teams".into(), 1),
                 ("thread-completions".into(), 1),
                 ("thread-history-index".into(), 2),

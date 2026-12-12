@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from build.download.artifacts import sha256
+from build.lib.aws_lc import ARTIFACT_ROOT as AWS_LC_ARTIFACT_ROOT
+from build.lib.aws_lc import configured_manifest as aws_lc_manifest
 from build.lib.cargo import read_source_layout
 from build.lib.targets import TARGETS, TargetSpec, default_target
 from build.lib.bubblewrap import BubblewrapResolution, load_vendored_source
@@ -44,6 +46,7 @@ PACKAGE_DIRECTORY = re.compile(r"packages/[0-9A-Za-z][0-9A-Za-z.+-]*/[a-f0-9]{64
 BUILD_ENVIRONMENT_VARIABLES = frozenset(
     {
         "AR",
+        AWS_LC_ARTIFACT_ROOT,
         "ASH_RUST_LIVE_DIRECTORY",
         "CC",
         "CXX",
@@ -60,6 +63,7 @@ BUILD_ENVIRONMENT_VARIABLES = frozenset(
 BUILD_ENVIRONMENT_PREFIXES = (
     "AR_",
     "ASH_BUILD_",
+    "AWS_LC_SYS_",
     "CARGO_",
     "CC_",
     "CFLAGS",
@@ -284,6 +288,8 @@ def development_source_digest(
     paths = development_source_paths(root)
     if args.remote_runtime_bundle:
         paths.append(args.remote_runtime_bundle)
+    if manifest := aws_lc_manifest(os.environ):
+        paths.append(manifest)
     # A frontend-only commit changes HEAD without changing the backend package inputs.
     return package_input_digest(
         paths,
@@ -538,6 +544,8 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         package_paths += [root / "crates/vendor/bubblewrap"]
     if args.remote_runtime_bundle:
         package_paths += [args.remote_runtime_bundle]
+    if manifest := aws_lc_manifest(os.environ):
+        package_paths.append(manifest)
     package_digest = package_input_digest(
         package_paths,
         {

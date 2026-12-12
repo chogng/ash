@@ -1181,6 +1181,42 @@ test('management initializes the catalog from provider-owned Session mapping', a
 	assert.equal(service.sessions[1]?.agentTree, undefined);
 });
 
+test('the local catalog publishes its first page while the next page is pending', async () => {
+	const newer = session('session-2', 'thread-2');
+	const older = session('session-1', 'thread-1');
+	const fake = sessionHost([older, newer]);
+	const nextCursor = { statusChangedAtUnixMs: 25, sessionId: newer.sessionId };
+	fake.host.session.subscribeCatalog = async (_owner, page) => {
+		assert.deepEqual(page, { limit: 50 });
+		return { sessions: [newer], nextCursor };
+	};
+	const nextPageRequested = new DeferredPromise<void>();
+	const release = new DeferredPromise<void>();
+	fake.host.session.list = async page => {
+		assert.deepEqual(page, { limit: 50, after: nextCursor });
+		await nextPageRequested.complete();
+		await release.p;
+		return { sessions: [older] };
+	};
+	using service = createManagement(fake);
+	const initializing = service.initialize();
+	await nextPageRequested.p;
+	assert.deepEqual(service.sessions.map(entry => entry.sessionId), [newer.sessionId]);
+	assert.equal(service.primaryCatalogReady, false);
+	await release.complete();
+	await initializing;
+	assert.deepEqual(service.sessions.map(entry => entry.sessionId), [older.sessionId, newer.sessionId]);
+	assert.equal(service.primaryCatalogReady, true);
+});
+
+test('a complete local catalog on the first page retains session ID order', async () => {
+	const older = session('session-1', 'thread-1');
+	const newer = session('session-2', 'thread-2');
+	using service = createManagement(sessionHost([newer, older]));
+	await service.initialize();
+	assert.deepEqual(service.sessions.map(entry => entry.sessionId), [older.sessionId, newer.sessionId]);
+});
+
 test('an untitled Session keeps its selected directory when the Agents window changes workspace', async () => {
 	let selected = { type: 'local' as const, root: '/work/first' };
 	const fake = sessionHost([], undefined, () => selected);

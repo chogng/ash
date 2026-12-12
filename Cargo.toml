@@ -121,6 +121,7 @@ members = [
     "crates/automation",
     "crates/symphony",
     "crates/memory-diagnostics",
+    "crates/memory-diagnostics-contract",
     "crates/bwrap",
     "crates/ansi-escape",
     "cli",
@@ -371,6 +372,7 @@ http-body-util = "0.1"
 hyper = "1"
 hyper-util = "0.1"
 ash-memory-diagnostics = { path = "crates/memory-diagnostics" }
+ash-memory-diagnostics-contract = { path = "crates/memory-diagnostics-contract" }
 allocation-counter = "=0.8.1"
 anyhow = "1"
 ansi-to-tui = "8.0.1"

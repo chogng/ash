@@ -862,8 +862,23 @@ impl AgentRuntime for Runtime<'_> {
             agent_tree,
         })
     }
+
+    fn read_session_history(
+        &self,
+        session_id: &SessionId,
+        turn_limit: std::num::NonZeroU32,
+    ) -> Result<core_api::SessionHistoryView, CoreError> {
+        self.threads.read_session_history(session_id, turn_limit)
+    }
     fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, CoreError> {
         self.threads.list_sessions()
+    }
+
+    fn list_sessions_page(
+        &self,
+        query: &ash_thread_store::SessionCatalogQuery,
+    ) -> Result<ash_thread_store::SessionCatalogPage, CoreError> {
+        self.threads.list_sessions_page(query)
     }
     fn list_sessions_by_ids(
         &self,

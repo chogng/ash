@@ -497,6 +497,16 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         )?;
                         continue;
                     }
+                    // A cursor describes the local ordering, so a federated catalog
+                    // returns the full combined snapshot using the existing routing path.
+                    let mut catalog_request = request.clone();
+                    if let Some(params) = catalog_request
+                        .get_mut("params")
+                        .and_then(Value::as_object_mut)
+                    {
+                        params.remove("page");
+                    }
+                    let raw = serde_json::to_string(&catalog_request).map_err(io::Error::other)?;
                     let batch_id = next_catalog_id;
                     next_catalog_id += 1;
                     catalogs
@@ -514,7 +524,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                     requests.dispatch(
                         Arc::clone(&profile.server),
                         &profile.connection,
-                        raw.clone(),
+                        raw,
                         move |response| {
                             let response = serde_json::from_str(&response).map_err(|error| {
                                 io::Error::new(io::ErrorKind::InvalidData, error)
@@ -528,7 +538,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         if remote.get(&key).is_some_and(|target| !target.is_alive()) {
                             remote.remove(&key);
                         }
-                        let mut forwarded = request.clone();
+                        let mut forwarded = catalog_request.clone();
                         forwarded["id"] = serde_json::json!(catalog_request_id(batch_id));
                         if !remote.contains_key(&key) {
                             if remote.len() == MAX_REMOTE_TARGETS {

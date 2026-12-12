@@ -2486,21 +2486,6 @@ impl ThreadController {
         &self,
         thread: &ash_protocol::Thread,
     ) -> Result<core_api::ThreadTranscriptMetadata, CoreError> {
-        let metadata = |snapshot: &ThreadSnapshot| core_api::ThreadTranscriptMetadata {
-            voice_transcripts: snapshot.voice_transcripts.clone(),
-            message_times: thread
-                .turns
-                .iter()
-                .flat_map(|turn| &turn.items)
-                .filter_map(|item| {
-                    let id = item.item_id();
-                    snapshot
-                        .message_times
-                        .get(id)
-                        .map(|time| (id.clone(), *time))
-                })
-                .collect(),
-        };
         if let Some(slot) = self.loaded_threads.existing_slot(&thread.thread_id)? {
             let loaded = slot
                 .loaded
@@ -2510,13 +2495,12 @@ impl ThreadController {
                 .as_ref()
                 .filter(|state| state.snapshot.sequence == thread.sequence)
             {
-                return Ok(metadata(&current.snapshot));
+                return Ok(current.snapshot.transcript_metadata(thread));
             }
         }
-        Ok(metadata(&self.load_snapshot_at_sequence(
-            &thread.thread_id,
-            thread.sequence,
-        )?))
+        Ok(self
+            .load_snapshot_at_sequence(&thread.thread_id, thread.sequence)?
+            .transcript_metadata(thread))
     }
 
     /// Commits speech without acquiring an execution Turn or modifying its accepted inputs.
@@ -3071,13 +3055,21 @@ impl ThreadController {
         window: &ash_thread_store::ThreadHistoryWindow,
     ) -> Result<ash_thread_store::ThreadHistoryPage, CoreError> {
         match self.store.read_history_page(thread_id, window) {
-            Ok(Some(page)) => return Ok(page),
-            Ok(None) => {}
+            Ok(Some(page)) if page.transcript.is_some() => return Ok(page),
+            Ok(_) => {}
             Err(ThreadStoreError::InvalidBatch(message)) => {
                 return Err(CoreError::InvalidInput(message));
             }
             Err(error) => return Err(error.into()),
         }
+        self.rebuild_thread_history_page(thread_id, window)
+    }
+
+    fn rebuild_thread_history_page(
+        &self,
+        thread_id: &ThreadId,
+        window: &ash_thread_store::ThreadHistoryWindow,
+    ) -> Result<ash_thread_store::ThreadHistoryPage, CoreError> {
         self.with_thread_snapshot(thread_id, |snapshot| {
             let end = match window {
                 ash_thread_store::ThreadHistoryWindow::Latest { .. } => snapshot.turns.len(),
@@ -3096,11 +3088,50 @@ impl ThreadController {
             let start = end.saturating_sub(limit);
             let index = snapshot.history_index(None, false, &BTreeSet::new());
             self.store.backfill_history_index(&index)?;
+            let thread = snapshot.public_history_thread(start..end);
             Ok(ash_thread_store::ThreadHistoryPage {
-                thread: snapshot.public_history_thread(start..end),
+                transcript: Some(snapshot.transcript_metadata(&thread)),
+                thread,
                 has_older_turns: start > 0,
                 pending_interactions: index.pending_interactions,
+                agent_tree: Some(index.agent_tree),
             })
+        })
+    }
+
+    pub(crate) fn read_session_history(
+        &self,
+        session_id: &SessionId,
+        turn_limit: std::num::NonZeroU32,
+    ) -> Result<core_api::SessionHistoryView, CoreError> {
+        let window = ash_thread_store::ThreadHistoryWindow::Latest { turn_limit };
+        let ids = self.store.list_session_thread_ids(session_id)?;
+        let mut threads = Vec::with_capacity(ids.len());
+        let mut facts = Vec::with_capacity(ids.len());
+        for id in ids {
+            let page = match self.store.read_history_page(&id, &window)? {
+                Some(page) if page.agent_tree.is_some() && page.transcript.is_some() => page,
+                // Older history indices need one repair under the journal sequence guard.
+                _ => self.rebuild_thread_history_page(&id, &window)?,
+            };
+            if page.thread.session_id != *session_id {
+                return Err(CoreError::NotFound(session_id.to_string()));
+            }
+            let (Some(tree), Some(transcript)) = (page.agent_tree, page.transcript) else {
+                return Err(CoreError::Journal(
+                    "rebuilt Thread history has no metadata".into(),
+                ));
+            };
+            facts.push(tree);
+            threads.push(core_api::SessionThreadHistoryView {
+                thread: page.thread,
+                pending_interactions: page.pending_interactions,
+                transcript,
+            });
+        }
+        Ok(core_api::SessionHistoryView {
+            threads,
+            agent_tree: crate::multi_agent::assemble_agent_tree(facts),
         })
     }
 
@@ -3205,6 +3236,22 @@ impl ThreadController {
         loop {
             match self.store.list_sessions() {
                 Ok(sessions) => return Ok(sessions),
+                Err(ThreadStoreError::SessionCatalogDamaged(session_id)) => {
+                    self.repair_session_catalog(&session_id)?;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    /// Reads a bounded catalog page and repairs damaged rows it encounters.
+    pub(crate) fn list_sessions_page(
+        &self,
+        query: &ash_thread_store::SessionCatalogQuery,
+    ) -> Result<ash_thread_store::SessionCatalogPage, CoreError> {
+        loop {
+            match self.store.list_sessions_page(query) {
+                Ok(page) => return Ok(page),
                 Err(ThreadStoreError::SessionCatalogDamaged(session_id)) => {
                     self.repair_session_catalog(&session_id)?;
                 }
@@ -4790,7 +4837,7 @@ struct InMemoryThreadStoreState {
 
 struct MemoryHistoryIndex {
     header: ash_thread_store::ThreadHistoryIndexUpdate,
-    turns: BTreeMap<usize, ash_protocol::Turn>,
+    turns: BTreeMap<usize, ash_thread_store::ThreadHistoryTurn>,
 }
 
 fn update_memory_history_index(
@@ -4801,6 +4848,8 @@ fn update_memory_history_index(
         thread: index.thread.clone(),
         turn_count: index.turn_count,
         pending_interactions: index.pending_interactions.clone(),
+        agent_tree: index.agent_tree.clone(),
+        voice_transcripts: index.voice_transcripts.clone(),
         turns: Vec::new(),
         mode: index.mode,
     };
@@ -4814,7 +4863,7 @@ fn update_memory_history_index(
         current.turns.clear();
     }
     for turn in &index.turns {
-        current.turns.insert(turn.ordinal, turn.turn.clone());
+        current.turns.insert(turn.ordinal, turn.clone());
     }
     current.header = header;
 }
@@ -4912,7 +4961,7 @@ impl ThreadStore for InMemoryThreadStore {
                 index
                     .turns
                     .iter()
-                    .find(|(_, turn)| &turn.turn_id == turn_id)
+                    .find(|(_, entry)| &entry.turn.turn_id == turn_id)
                     .map(|(ordinal, _)| *ordinal)
                     .ok_or_else(|| ThreadStoreError::InvalidBatch("unknown history Turn".into()))?,
                 turn_limit.get() as usize,
@@ -4920,15 +4969,25 @@ impl ThreadStore for InMemoryThreadStore {
         };
         let start = end.saturating_sub(limit);
         let mut thread = index.header.thread.clone();
-        thread.turns = index
-            .turns
-            .range(start..end)
-            .map(|(_, turn)| turn.clone())
-            .collect();
+        let mut transcript = core_api::ThreadTranscriptMetadata {
+            voice_transcripts: index.header.voice_transcripts.clone(),
+            message_times: BTreeMap::new(),
+        };
+        for (_, entry) in index.turns.range(start..end) {
+            thread.turns.push(entry.turn.clone());
+            transcript.message_times.extend(
+                entry
+                    .message_times
+                    .iter()
+                    .map(|(id, time)| (id.clone(), *time)),
+            );
+        }
         Ok(Some(ash_thread_store::ThreadHistoryPage {
             thread,
             has_older_turns: start > 0,
             pending_interactions: index.header.pending_interactions.clone(),
+            agent_tree: Some(index.header.agent_tree.clone()),
+            transcript: Some(transcript),
         }))
     }
 

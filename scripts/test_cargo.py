@@ -342,9 +342,10 @@ class CodeModeHostTests(unittest.TestCase):
     @patch("scripts.cargo.subprocess.run")
     @patch("scripts.cargo.prepare_test_executable", return_value="/runtime/watch_probe")
     @patch("build.lib.cargo_inputs.resolve_v8_cargo_env", return_value={})
+    @patch("build.lib.cargo_inputs.prepare_pdfium", return_value=None)
     @patch("scripts.cargo.cargo_command_packages")
     def test_real_tui_embedded_server_gets_only_the_macos_watcher_host(
-        self, packages, resolve_v8, prepare, run, target
+        self, packages, _pdfium, resolve_v8, prepare, run, target
     ) -> None:
         packages.return_value = {
             "ash-cli",

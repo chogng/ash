@@ -18,7 +18,7 @@ import { CancellationError, canceled } from '../../../base/common/errors.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { createAppServerResourceApi, readAppServerResource } from './appServerApi.js';
 import { Event } from '../../../base/common/event.js';
-import type { AgentSession, AgentExecutionNode, SessionResult, SessionThreadResult } from '../common/agent.js';
+import type { AgentSession, AgentExecutionNode, SessionCatalogPage, SessionListResult, SessionResult, SessionThreadResult } from '../common/agent.js';
 import { AppServerRemoteError } from '../common/appServerError.js';
 import { AgentThreadHistoryAnchorError, AgentThreadHistoryConflictError, AgentWireLogCaptureUnavailableError, AgentQueueConflictError } from '../common/agentService.js';
 import type {
@@ -154,9 +154,13 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 	const catalogOwners = new Set<object>();
 	let catalogGeneration: number | undefined;
 	const canObserveRuntimeEngineAvailability = () => connection.capabilities?.contracts.sessionRuntimeEngineAvailability?.version === 1;
-	const listCatalog = async (subscribe: boolean) => {
-		const result = await appServerRequest(connection, subscribe ? 'session/catalog/subscribe' : 'session/list', {});
-		return { sessions: result.sessions.map(session => toAgentSession(session, remoteHost)) };
+	const listCatalog = async (subscribe: boolean, page?: SessionCatalogPage): Promise<SessionListResult> => {
+		const params = page ? { page } : {};
+		const result = await appServerRequest(connection, subscribe ? 'session/catalog/subscribe' : 'session/list', params);
+		return {
+			sessions: result.sessions.map(session => toAgentSession(session, remoteHost)),
+			...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+		};
 	};
 	return {
 		canObserveRuntimeEngineAvailability,
@@ -309,14 +313,14 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 			const result = await appServerRequest(connection, 'session/catalog/read', params);
 			return { session: result.session ? toAgentSession(result.session, remoteHost) : result.session };
 		},
-		list: () => listCatalog(false),
-		subscribeCatalog: owner => catalogRequests.schedule(async () => {
+		list: page => listCatalog(false, page),
+		subscribeCatalog: (owner, page) => catalogRequests.schedule(async () => {
 			const generation = connection.generation;
 			if (generation !== catalogGeneration) {
 				catalogOwners.clear();
 				catalogGeneration = generation;
 			}
-			const result = await listCatalog(catalogOwners.size === 0);
+			const result = await listCatalog(catalogOwners.size === 0, page);
 			if (generation !== connection.generation) throw canceled();
 			catalogOwners.add(owner);
 			return result;

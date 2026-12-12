@@ -38,7 +38,7 @@ analytics = { workspace = true }
 diagnostics = { workspace = true }
 feedback-contract = { workspace = true }
 features = { workspace = true }
-ash-memory-diagnostics = { workspace = true }
+ash-memory-diagnostics-contract = { workspace = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

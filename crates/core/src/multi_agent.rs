@@ -18,7 +18,9 @@ pub use coordinator::SpawnAgentRequest;
 pub use coordinator::SpawnedAgent;
 pub(crate) use coordinator::validate_context_seed_digest;
 pub(crate) use coordinator::validate_delegation_result_digest;
+pub(crate) use projection::assemble_agent_tree;
 pub use projection::project_agent_tree;
+pub(crate) use projection::thread_agent_tree_facts;
 
 pub(crate) use context::agent_context_fragments;
 pub(crate) use context::scope_agent_tools;

@@ -991,7 +991,13 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			const providers = this.availableProviders();
 			const primary = providers[0];
 			const { sessions, primaryReady } = providers.length === 1 && primary?.id === this.defaultProviderId
-				? { sessions: await primary.list(), primaryReady: true }
+				? {
+					sessions: await primary.list(this._sessions.length ? undefined : firstPage => {
+						if (this.isDisposed || generation !== this.catalogGeneration || this._sessions.length) return;
+						this._sessions = firstPage;
+						this._onDidChange.fire();
+					}), primaryReady: true
+				}
 				: await this.loadProviderCatalogs(providers);
 			if (this.isDisposed || generation !== this.catalogGeneration) return;
 			this._primaryCatalogReady = primaryReady && (!primary?.connectionStatus || primary.connectionStatus.get() === 'connected');

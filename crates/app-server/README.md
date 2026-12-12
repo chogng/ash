@@ -211,6 +211,10 @@ TUI 的 `/desktop` 只在收到成功回执且仍选择原会话、没有新增�
 省略或 null 的包含列表不限制结果，空数组不匹配，排除列表优先。包含查询只读取索引并保留目录顺序，
 缺失行不触发历史扫描或修复。客户端应先确认服务端 schema 支持过滤，缺失结果不能单独证明会话已删除。
 
+本地 `session/list` 和 `session/catalog/subscribe` 接受 `page`。`limit` 为 1 至 100，`after` 使用上次响应的 `nextCursor`。分页按状态更新时间和会话 ID 降序，归档和连接类型过滤在分页前执行。分页与 ID 列表互斥。订阅先注册增量通知，后续通过 `session/list` 翻页，客户端按会话 ID 合并并应用通知。聚合 SSH 目录的连接仍返回完整目录，响应省略 `nextCursor`。
+
+`session/subscribe` 提供 `threadTurnLimit` 时从当前历史索引读取各 Thread 的最近 Turns。Agent 树和待处理交互与索引序号一致。旧索引缺少 Agent 树时从权威日志回填。
+
 `session/thread/voice/history` 按提交序号读取 Thread 自身的语音事件，不依赖活动语音连接或 Turn 分页。
 每页最多 500 条，游标绑定 Session、Thread、筛选条件和固定 `snapshotSequence`；后续页可以调整页长。
 `filter` 支持 `voiceSessionId`、`eventId` 及左闭右开的 `fromRecordedAtMs`/`toRecordedAtMs`。

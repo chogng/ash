@@ -38,6 +38,7 @@ class Fixture extends Disposable {
 	status = 'running';
 	readError = false;
 	reads = 0;
+	stateReads = 0;
 	cleared = 0;
 	opened: IOpenAgentsWindowOptions[] = [];
 	handoff: Promise<void> | undefined;
@@ -51,7 +52,8 @@ class Fixture extends Disposable {
 		this.services.registerInstance(INotificationService, this.notifications);
 		this.services.registerInstance(IChatService, {
 			onDidSubmitRequest: this.submitted.event, onDidUpdateThread: this.updates.event, onDidChangeSession: Event.None,
-			readThread: async (sessionId, threadId) => {
+			readThread: async (sessionId, threadId, history) => {
+				assert.deepStrictEqual(history, { type: 'latest', turnLimit: 1 });
 				this.reads++;
 				if (this.readError) throw new Error('Controlled missing Thread');
 				return { thread: { sessionId, threadId, status: 'active', turns: [{ status: this.status }] } as unknown as Thread };
@@ -65,7 +67,7 @@ class Fixture extends Disposable {
 		this.services.registerInstance(IHostService, { get hasFocus() { return owner.focused; }, onDidChangeFocus: this.focus.event } as IHostService);
 		this.services.registerInstance(IAppServerApi, { onConnectionState: (listener: Parameters<IAppServerApi['onConnectionState']>[0]) => this.connection.event(listener) } as unknown as IAppServerApi);
 		this.services.registerInstance(INativeHostService, {
-			getAgentHostEditorState: async () => this.state.getState(),
+			getAgentHostEditorState: async () => { this.stateReads++; return this.state.getState(); },
 			onDidChangeAgentHostEditorState: (listener: (state: IAgentHostEditorState) => void) => this.state.onDidChange(listener),
 			updateAgentHostEditorState: async (update: AgentHostEditorUpdate) => this.state.update(1, update),
 			claimAgentsWindowInvitation: async (resource: UriComponents) => { const invitation = this.state.claim(1, buildOpenSessionLinkUri('session', new URLSearchParams(resource.query).get('threadId')!, 'local')); await this.claimGate?.p; return invitation; },
@@ -81,6 +83,20 @@ class Fixture extends Disposable {
 
 suite('Desktop Agents invitation', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	test('waits for the first accepted request before reading invitation state', async () => {
+		const fixture = new Fixture();
+		try {
+			fixture.connection.fire('stopped');
+			fixture.connection.fire('ready');
+			await setImmediate();
+			assert.strictEqual(fixture.stateReads, 0);
+			await fixture.submit();
+			assert.strictEqual(fixture.stateReads, 1);
+			assert.strictEqual(fixture.reads, 1);
+		} finally {
+			fixture.dispose();
+		}
+	});
 	for (const action of ['ack', 'failure', 'dismiss', 'transfer', 'disable', 'blur', 'lateClaim', 'changedSelection'] as const) {
 		test(`real contribution preserves ownership through ${action}`, async () => {
 			mock.timers.enable({ apis: ['setTimeout'] });

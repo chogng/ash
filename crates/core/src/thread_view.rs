@@ -157,6 +157,30 @@ impl crate::ThreadSnapshot {
         }
     }
 
+    pub(crate) fn transcript_metadata(
+        &self,
+        thread: &ash_protocol::Thread,
+    ) -> core_api::ThreadTranscriptMetadata {
+        core_api::ThreadTranscriptMetadata {
+            voice_transcripts: self.voice_transcripts.clone(),
+            message_times: self
+                .history_message_times(thread.turns.iter().flat_map(|turn| &turn.items)),
+        }
+    }
+
+    fn history_message_times<'a>(
+        &self,
+        items: impl IntoIterator<Item = &'a ash_protocol::ThreadItem>,
+    ) -> std::collections::BTreeMap<ash_protocol::ItemId, u64> {
+        items
+            .into_iter()
+            .filter_map(|item| {
+                let id = item.item_id();
+                self.message_times.get(id).map(|time| (id.clone(), *time))
+            })
+            .collect()
+    }
+
     pub(crate) fn history_index(
         &self,
         previous: Option<&[crate::TurnSnapshot]>,
@@ -192,7 +216,11 @@ impl crate::ThreadSnapshot {
             .turns
             .into_iter()
             .zip(ordinals)
-            .map(|(turn, ordinal)| ash_thread_store::ThreadHistoryTurn { turn, ordinal })
+            .map(|(turn, ordinal)| ash_thread_store::ThreadHistoryTurn {
+                message_times: self.history_message_times(&turn.items),
+                turn,
+                ordinal,
+            })
             .collect();
         let pending_interactions = self
             .turns
@@ -212,6 +240,8 @@ impl crate::ThreadSnapshot {
             thread: self.public_history_thread(std::iter::empty()),
             turn_count: self.turns.len(),
             pending_interactions,
+            agent_tree: crate::multi_agent::thread_agent_tree_facts(self),
+            voice_transcripts: self.voice_transcripts.clone(),
             turns,
             mode,
         }

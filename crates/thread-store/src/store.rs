@@ -208,6 +208,55 @@ pub struct ThreadHistoryPage {
     pub thread: ash_protocol::Thread,
     pub has_older_turns: bool,
     pub pending_interactions: Vec<ash_protocol::AgentRequestEnvelope>,
+    /// Older history cache rows omit these facts and can be rebuilt from their journal.
+    pub agent_tree: Option<ThreadAgentTreeFacts>,
+    pub transcript: Option<ThreadTranscriptMetadata>,
+}
+
+/// Durable metadata for the messages visible in a Thread history snapshot.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ThreadTranscriptMetadata {
+    pub voice_transcripts: Vec<ash_protocol::VoiceTranscript>,
+    pub message_times: std::collections::BTreeMap<ash_protocol::ItemId, u64>,
+}
+
+/// Facts recorded at the same sequence as the history header. The owning Session
+/// assembles the tree and attributes delegation results when it reads its pages.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ThreadAgentTreeFacts {
+    pub node: ash_protocol::AgentTreeNodeProjection,
+    pub delegation_results: Vec<ash_protocol::DelegationResult>,
+}
+
+/// A bounded walk of the visible Session catalog. Connection-specific filtering applies
+/// before the page boundary so callers can advance through catalogs with mixed kinds.
+pub struct SessionCatalogQuery {
+    pub after: Option<ash_protocol::SessionCatalogCursor>,
+    pub limit: std::num::NonZeroU32,
+    pub kind: Option<ash_protocol::SessionKind>,
+    pub archived: Option<bool>,
+}
+
+pub struct SessionCatalogPage {
+    pub sessions: Vec<Session>,
+    pub next_cursor: Option<ash_protocol::SessionCatalogCursor>,
+}
+
+impl SessionCatalogPage {
+    /// Accepts a descending window with one optional lookahead row.
+    pub fn from_window(mut sessions: Vec<Session>, limit: std::num::NonZeroU32) -> Self {
+        let limit = limit.get() as usize;
+        let next_cursor = if sessions.len() > limit {
+            sessions.truncate(limit);
+            sessions.last().map(Into::into)
+        } else {
+            None
+        };
+        Self {
+            sessions,
+            next_cursor,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,6 +269,7 @@ pub enum ThreadHistoryIndexMode {
 pub struct ThreadHistoryTurn {
     pub ordinal: usize,
     pub turn: ash_protocol::Turn,
+    pub message_times: std::collections::BTreeMap<ash_protocol::ItemId, u64>,
 }
 
 /// Core-derived read cache committed alongside the canonical events, never an execution owner.
@@ -229,6 +279,8 @@ pub struct ThreadHistoryIndexUpdate {
     pub thread: ash_protocol::Thread,
     pub turn_count: usize,
     pub pending_interactions: Vec<ash_protocol::AgentRequestEnvelope>,
+    pub agent_tree: ThreadAgentTreeFacts,
+    pub voice_transcripts: Vec<ash_protocol::VoiceTranscript>,
     pub turns: Vec<ThreadHistoryTurn>,
     pub mode: ThreadHistoryIndexMode,
 }
@@ -328,6 +380,31 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
 
     /// Reads the durable Session list without decoding every Thread record.
     fn list_sessions(&self) -> Result<Vec<Session>, ThreadStoreError>;
+
+    fn list_sessions_page(
+        &self,
+        query: &SessionCatalogQuery,
+    ) -> Result<SessionCatalogPage, ThreadStoreError> {
+        use ash_protocol::SessionCatalogCursor;
+        use ash_protocol::SessionStatus;
+
+        let mut sessions = self.list_sessions()?;
+        sessions.retain(|session| {
+            query.kind.is_none_or(|kind| session.kind == kind)
+                && query
+                    .archived
+                    .is_none_or(|archived| (session.status == SessionStatus::Archived) == archived)
+                && query
+                    .after
+                    .as_ref()
+                    .is_none_or(|after| SessionCatalogCursor::from(session) < *after)
+        });
+        sessions.sort_by(|left, right| {
+            (right.manager.status_changed_at_unix_ms, &right.session_id)
+                .cmp(&(left.manager.status_changed_at_unix_ms, &left.session_id))
+        });
+        Ok(SessionCatalogPage::from_window(sessions, query.limit))
+    }
 
     /// Looks up saved identities through the catalog only. Missing index rows never trigger repair.
     fn list_sessions_by_ids(&self, ids: &[SessionId]) -> Result<Vec<Session>, ThreadStoreError> {

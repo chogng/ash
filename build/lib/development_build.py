@@ -65,7 +65,9 @@ def _sources(roots: list[str], tracked: list[str], checked: dict | None = None) 
     return result
 
 
-def _configuration(root: Path, command: list[str]) -> str:
+def _configuration(
+    root: Path, command: list[str], native_manifest: Path | None = None
+) -> str:
     # Include the complete workspace manifest set, including new glob members and
     # path dependencies. This discovery never substitutes its own feature resolver.
     files = {
@@ -74,6 +76,8 @@ def _configuration(root: Path, command: list[str]) -> str:
         Path(__file__),
         Path(__file__).with_name("package_binaries.py"),
     }
+    if native_manifest is not None:
+        files.add(native_manifest)
     pending = [root / "Cargo.toml"]
     visited = set()
     while pending:
@@ -135,11 +139,18 @@ class DevelopmentBuildPlan:
     local packages and build-script declarations are checked on every request.
     """
 
-    def __init__(self, root: Path, command: list[str], directory: Path):
+    def __init__(
+        self,
+        root: Path,
+        command: list[str],
+        directory: Path,
+        native_manifest: Path | None = None,
+    ):
         self.root = root
         self.command = command
+        self.native_manifest = native_manifest
         self.path = directory / "build-plan.json"
-        self.key = _configuration(root, command)
+        self.key = _configuration(root, command, native_manifest)
         self.started = time.time_ns()
         self.groups = {}
         self.discoveries = {}
@@ -401,7 +412,7 @@ class DevelopmentBuildPlan:
         }
 
     def save(self) -> None:
-        if self.key != _configuration(self.root, self.command):
+        if self.key != _configuration(self.root, self.command, self.native_manifest):
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_name(f".{uuid.uuid4()}.tmp")

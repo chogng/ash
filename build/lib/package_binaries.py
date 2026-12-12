@@ -14,6 +14,7 @@ from build.lib.cargo import parse_cargo_message
 from build.lib.cargo import resolve_cargo_target_directory
 from build.lib.cargo_cache import leased_cache
 from build.lib.cargo_inputs import cargo_environment
+from build.lib.aws_lc import configured_manifest
 from build.lib.targets import TargetSpec
 from build.lib.cargo_selection import cargo_command_packages
 from build.lib.development_build import DevelopmentBuildPlan
@@ -122,8 +123,9 @@ def build_binaries(
     command = _build_command(
         repository_root, spec, missing, cargo, cargo_profile, host_build
     )
+    native_manifest = configured_manifest(os.environ if environ is None else environ)
     plan = (
-        DevelopmentBuildPlan(repository_root, command, plan_directory)
+        DevelopmentBuildPlan(repository_root, command, plan_directory, native_manifest)
         if plan_directory
         else None
     )

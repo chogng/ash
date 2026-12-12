@@ -10,18 +10,30 @@ use ash_thread_store::ThreadHistoryIndexUpdate;
 use ash_thread_store::ThreadHistoryPage;
 use ash_thread_store::ThreadHistoryWindow;
 use ash_thread_store::ThreadStoreError;
+use ash_thread_store::ThreadTranscriptMetadata;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::Transaction;
 use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 #[derive(Serialize, Deserialize)]
 struct Header {
     thread: ash_protocol::Thread,
     turn_count: usize,
     pending_interactions: Vec<ash_protocol::AgentRequestEnvelope>,
+    #[serde(default)]
+    agent_tree: Option<ash_thread_store::ThreadAgentTreeFacts>,
+    #[serde(default)]
+    voice_transcripts: Option<Vec<ash_protocol::VoiceTranscript>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TurnHeader {
+    turn: ash_protocol::Turn,
+    message_times: BTreeMap<ash_protocol::ItemId, u64>,
 }
 
 fn error(value: impl std::fmt::Display) -> ThreadStoreError {
@@ -83,6 +95,8 @@ pub(super) fn write(
         thread: index.thread.clone(),
         turn_count: index.turn_count,
         pending_interactions: index.pending_interactions.clone(),
+        agent_tree: Some(index.agent_tree.clone()),
+        voice_transcripts: Some(index.voice_transcripts.clone()),
     };
     let json = serde_json::to_string(&header).map_err(error)?;
     connection.execute(
@@ -112,7 +126,11 @@ pub(super) fn write(
         if old_count > entry.turn.items.len() {
             return Err(error("Thread history items are not append-only"));
         }
-        let json = serde_json::to_string(&turn_metadata(&entry.turn)).map_err(error)?;
+        let json = serde_json::to_string(&TurnHeader {
+            turn: turn_metadata(&entry.turn),
+            message_times: entry.message_times.clone(),
+        })
+        .map_err(error)?;
         connection.execute(
             "INSERT INTO thread_history_turns(thread_id, turn_id, ordinal, turn_json, turn_digest, item_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(thread_id, turn_id) DO UPDATE SET ordinal=excluded.ordinal, turn_json=excluded.turn_json, turn_digest=excluded.turn_digest, item_count=excluded.item_count",
@@ -242,10 +260,31 @@ pub(super) fn read(
             },
         )
         .map_err(error)?;
+    let mut transcript =
+        header
+            .voice_transcripts
+            .take()
+            .map(|voice_transcripts| ThreadTranscriptMetadata {
+                voice_transcripts,
+                message_times: BTreeMap::new(),
+            });
     for row in rows {
         let (ordinal, turn_id, json, digest, item_count) = row.map_err(error)?;
-        let Ok(mut turn) = serde_json::from_str::<ash_protocol::Turn>(&json) else {
-            return Ok(None);
+        let mut turn = match serde_json::from_str::<TurnHeader>(&json) {
+            Ok(row) => {
+                if let Some(transcript) = &mut transcript {
+                    transcript.message_times.extend(row.message_times);
+                }
+                row.turn
+            }
+            Err(_) => {
+                // Older rows stored just the Turn and did not index message times.
+                transcript = None;
+                let Ok(turn) = serde_json::from_str::<ash_protocol::Turn>(&json) else {
+                    return Ok(None);
+                };
+                turn
+            }
         };
         if ContentDigest::sha256(json.as_bytes()).as_str() != digest
             || turn.turn_id.as_str() != turn_id
@@ -289,6 +328,8 @@ pub(super) fn read(
         thread: header.thread,
         has_older_turns: start > 0,
         pending_interactions: header.pending_interactions,
+        agent_tree: header.agent_tree,
+        transcript,
     }))
 }
 

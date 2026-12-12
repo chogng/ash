@@ -1,0 +1,17 @@
+[package]
+name = "ash-memory-diagnostics-contract"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde = { workspace = true }
+schemars = { workspace = true }
+ts-rs = { workspace = true, features = ["no-serde-warnings"] }
+
+[lints]
+workspace = true

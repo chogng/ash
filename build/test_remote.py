@@ -145,6 +145,7 @@ class RemotePackageTests(unittest.TestCase):
                 for name in (
                     "ash-app-server",
                     "ash-app-server-daemon",
+                    "ash-pdf-worker",
                     "ash-remote",
                     "ash-remote-host",
                     "ash-remote-server",
@@ -227,6 +228,9 @@ class RemotePackageTests(unittest.TestCase):
             self.assertEqual({"kind": "packagedNode"}, metadata["javascriptRuntime"])
             self.assertEqual(
                 b"ash-remote-server", (output / "bin/ash-remote-server").read_bytes()
+            )
+            self.assertEqual(
+                b"ash-pdf-worker", (output / "bin/ash-pdf-worker").read_bytes()
             )
             self.assertEqual(
                 b"node", (output / "ash-resources/node/bin/node").read_bytes()

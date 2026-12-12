@@ -1,7 +1,7 @@
 use crate::ProcessResourceMetrics;
 use crate::ProcessResourceTargets;
 use crate::ProcessResourcesSampler;
-use crate::types::*;
+use ash_memory_diagnostics_contract::*;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::VecDeque;

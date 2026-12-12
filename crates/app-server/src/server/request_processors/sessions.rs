@@ -80,7 +80,6 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         thread_id: &ash_protocol::ThreadId,
         after_sequence: u64,
     ) -> Result<(), super::RpcError>;
-    fn offer_pending_interactions(&self, thread: &core_api::ThreadView);
     fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,
@@ -920,6 +919,30 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
+        if let Some(page) = params.page {
+            if params.included_session_ids.is_some() || params.excluded_session_ids.is_some() {
+                return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+            }
+            let limit = std::num::NonZeroU32::new(page.limit)
+                .filter(|limit| limit.get() <= 100)
+                .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+            let page = self
+                .context
+                .agent_runtime()
+                .list_sessions_page(&thread_store::SessionCatalogQuery {
+                    after: page.after,
+                    limit,
+                    kind: connection
+                        .code_sessions_only()
+                        .then_some(ash_protocol::SessionKind::Code),
+                    archived: params.archived,
+                })
+                .map_err(core_error)?;
+            return result(&SessionListResult {
+                sessions: page.sessions,
+                next_cursor: page.next_cursor,
+            });
+        }
         let mut sessions = match &params.included_session_ids {
             Some(ids) => self
                 .context
@@ -942,15 +965,23 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         if connection.code_sessions_only() {
             sessions.retain(|session| session.kind == ash_protocol::SessionKind::Code);
         }
-        result(&SessionListResult { sessions })
+        result(&SessionListResult {
+            sessions,
+            next_cursor: None,
+        })
     }
 
     pub(super) fn session_catalog_subscribe(
         &self,
         connection: &ConnectionState,
+        params: &Value,
     ) -> Result<Value, RpcError> {
         self.updates.subscribe_catalog(connection.connection_id);
-        self.session_list(connection, &serde_json::json!({}))
+        if params.is_null() {
+            self.session_list(connection, &serde_json::json!({}))
+        } else {
+            self.session_list(connection, params)
+        }
     }
 
     pub(super) fn session_catalog_unsubscribe(
@@ -967,27 +998,59 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SessionSubscribeParams = decode(params)?;
-        if params.thread_turn_limit.is_some_and(|limit| {
-            !(1..=ash_app_server_protocol::protocol::session::MAX_THREAD_SNAPSHOT_TURNS)
-                .contains(&limit)
-        }) {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
-        let view = self
-            .context
-            .agent_runtime()
-            .read_session(&params.session_id)
-            .map_err(core_error)?;
+        let turn_limit = params
+            .thread_turn_limit
+            .map(|limit| {
+                std::num::NonZeroU32::new(limit)
+                    .filter(|limit| {
+                        limit.get()
+                            <= ash_app_server_protocol::protocol::session::MAX_THREAD_SNAPSHOT_TURNS
+                    })
+                    .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))
+            })
+            .transpose()?;
+        let runtime = self.context.agent_runtime();
+        let (agent_tree, thread_snapshots) = match turn_limit {
+            Some(limit) => {
+                let view = runtime
+                    .read_session_history(&params.session_id, limit)
+                    .map_err(core_error)?;
+                (
+                    view.agent_tree,
+                    view.threads
+                        .into_iter()
+                        .map(|page| {
+                            (
+                                page.thread,
+                                page.pending_interactions,
+                                Some(page.transcript),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }
+            None => {
+                let view = runtime
+                    .read_session(&params.session_id)
+                    .map_err(core_error)?;
+                (
+                    view.agent_tree,
+                    view.threads
+                        .into_iter()
+                        .map(|thread| (thread.public_thread(), thread.pending_interactions(), None))
+                        .collect(),
+                )
+            }
+        };
         let session = self
             .context
             .session_catalog_view(&params.session_id)?
             .ok_or_else(|| {
                 core_error(core_api::CoreError::NotFound(params.session_id.to_string()))
             })?;
-        let thread_snapshots = view.threads;
         let registrations = thread_snapshots
             .iter()
-            .map(|thread| {
+            .map(|(thread, _, _)| {
                 self.updates
                     .begin_session_thread_subscription(
                         connection.connection_id,
@@ -997,26 +1060,29 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     .ok_or_else(|| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))
             })
             .collect::<Result<Vec<_>, RpcError>>()?;
+        let mut pending_interactions = Vec::new();
         let thread_projections = thread_snapshots
-            .iter()
-            .map(|thread| {
-                let (thread, replay_after) = match params.thread_turn_limit {
-                    Some(limit) => (
-                        thread.public_thread_with_latest_turns(limit as usize),
-                        thread.sequence,
-                    ),
-                    None => (thread.public_thread(), 0),
+            .into_iter()
+            .map(|(thread, pending, metadata)| {
+                pending_interactions.extend(
+                    pending
+                        .into_iter()
+                        .map(|request| (request, thread.sequence)),
+                );
+                let replay_after = if turn_limit.is_some() {
+                    thread.sequence
+                } else {
+                    0
                 };
-                let updates = self
-                    .context
-                    .agent_runtime()
+                let updates = runtime
                     .thread_updates_after(&thread.thread_id, replay_after)
                     .map_err(core_error)?;
-                let metadata = self
-                    .context
-                    .agent_runtime()
-                    .read_transcript_metadata(&thread)
-                    .map_err(core_error)?;
+                let metadata = match metadata {
+                    Some(metadata) => metadata,
+                    None => runtime
+                        .read_transcript_metadata(&thread)
+                        .map_err(core_error)?,
+                };
                 Ok(SessionThreadProjection {
                     directory: self.context.thread_directory(&thread.thread_id)?,
                     transcript: self
@@ -1041,7 +1107,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             })
             .collect::<Vec<_>>();
         let response = result(&SessionSubscribeResult {
-            agent_tree: view.agent_tree,
+            agent_tree,
             session,
             thread_projections,
         })?;
@@ -1053,8 +1119,8 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 super::update_broker::ThreadSubscriptionScope::Session,
             );
         }
-        for snapshot in &thread_snapshots {
-            self.context.offer_pending_interactions(snapshot);
+        for (interaction, sequence) in pending_interactions {
+            self.updates.offer_agent_request(interaction, sequence);
         }
         Ok(response)
     }

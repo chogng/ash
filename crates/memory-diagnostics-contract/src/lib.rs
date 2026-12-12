@@ -1,3 +1,5 @@
+//! Shared memory diagnostics values independent of the process sampler.
+
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;

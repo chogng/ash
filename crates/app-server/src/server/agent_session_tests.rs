@@ -28,6 +28,84 @@ use std::sync::mpsc;
 struct CaptureModel(mpsc::Sender<ModelRequest>);
 
 #[test]
+fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Arc::new(
+        ash_state::SqliteThreadStore::open(directory.path().join("state.sqlite3")).unwrap(),
+    );
+    let (sender, _receiver) = mpsc::channel();
+    let server = AppServer::new(
+        Arc::new(ThreadController::with_store(store.clone())),
+        Arc::new(CaptureModel(sender)),
+        ash_app_server_diff::compute,
+    )
+    .with_history_store(store);
+    let mut desktop = server.connection();
+    crate::tests::initialize(&server, &mut desktop);
+    let mut cli = server.connection();
+    call(
+        &server,
+        &mut cli,
+        "initialize",
+        serde_json::json!({"clientInfo":{"name":"ash-cli","version":"1"}}),
+    );
+    let mut visible = Vec::new();
+    let mut code = Vec::new();
+    for (id, kind, hidden) in [
+        ("one", "code", false),
+        ("two", "chat", false),
+        ("three", "code", false),
+        ("four", "chat", true),
+    ] {
+        let created = call(
+            &server,
+            &mut desktop,
+            "session/create",
+            serde_json::json!({
+                "commandId": id, "kind": kind, "title": id, "executionTarget": null, "deferCatalog": hidden,
+            }),
+        );
+        let session = created["result"]["session"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        if !hidden {
+            visible.push(session.clone());
+        }
+        if kind == "code" {
+            code.push(session);
+        }
+    }
+    for (connection, mut expected) in [(&mut desktop, visible), (&mut cli, code)] {
+        let mut observed = Vec::new();
+        let mut cursor = Value::Null;
+        for index in 0..expected.len() {
+            let response = call(
+                &server,
+                connection,
+                if index == 0 {
+                    "session/catalog/subscribe"
+                } else {
+                    "session/list"
+                },
+                serde_json::json!({"page": {"limit": 1, "after":cursor}}),
+            );
+            let result = &response["result"];
+            let rows = result["sessions"]
+                .as_array()
+                .expect("a successful catalog page");
+            assert_eq!(rows.len(), 1);
+            observed.push(rows[0]["sessionId"].as_str().unwrap().to_owned());
+            cursor = result["nextCursor"].clone();
+            assert_eq!(cursor.is_null(), index + 1 == expected.len());
+        }
+        observed.sort();
+        expected.sort();
+        assert_eq!(observed, expected);
+    }
+}
+
+#[test]
 fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
@@ -858,7 +936,8 @@ impl ModelService for IssueModel {
     }
 }
 
-static REQUEST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+// Leave room for the fixed request IDs used by the shared initialization and creation fixtures.
+static REQUEST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1000);
 
 fn call(
     server: &AppServer,
@@ -866,7 +945,14 @@ fn call(
     method: &str,
     params: Value,
 ) -> Value {
-    serde_json::from_str(&server.handle_json(connection, &serde_json::json!({"jsonrpc":"2.0", "id":REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed), "method":method, "params":params}).to_string())).unwrap()
+    let id = REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": method,
+        "params": params,
+    });
+    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
 }
 
 #[test]
@@ -2110,6 +2196,17 @@ fn browsing_completed_threads_does_not_retain_execution_histories() {
                 .iter()
                 .any(|entry| entry["transcript"]["text"] == "Durable voice transcript")
         );
+        let session = call(
+            &server,
+            &mut connection,
+            "session/subscribe",
+            serde_json::json!({ "sessionId": session_id, "threadTurnLimit": 1 }),
+        );
+        assert!(session.get("result").is_some(), "{session}");
+        assert_eq!(
+            session["result"]["threadProjections"][0]["transcript"],
+            result["transcript"]
+        );
 
         let older = call(
             &server,
@@ -2231,6 +2328,7 @@ fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history(
     // current stream. Full subscribers still receive the historical replay.
     let mut observer = server.connection();
     crate::tests::initialize(&server, &mut observer);
+    let mut indexed_tree = None;
     for limit in [Some(1), None, Some(0), Some(100_001)] {
         let mut params = serde_json::json!({ "sessionId": session_id });
         if let Some(limit) = limit {
@@ -2240,6 +2338,14 @@ fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history(
         if matches!(limit, Some(0 | 100_001)) {
             assert_eq!(response["error"]["code"], -32602);
             continue;
+        }
+        assert!(response.get("result").is_some(), "{response}");
+        let tree = response["result"]["agentTree"].clone();
+        if limit.is_some() {
+            assert!(!tree["roots"].as_array().unwrap().is_empty());
+            indexed_tree = Some(tree);
+        } else {
+            assert_eq!(indexed_tree.as_ref(), Some(&tree));
         }
         let projection = &response["result"]["threadProjections"][0];
         let turns = projection["thread"]["turns"].as_array().unwrap();

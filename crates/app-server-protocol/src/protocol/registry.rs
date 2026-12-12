@@ -280,6 +280,8 @@ use crate::protocol::pdf::PdfReadResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfRenderPageParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::session::SessionCatalogPageParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionListParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyConfigureParams;
@@ -2907,37 +2909,37 @@ use ash_environment::EnvironmentId;
 #[cfg(any(test, feature = "export"))]
 use ash_file_access::DirId;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryEvidence;
+use ash_memory_diagnostics_contract::MemoryEvidence;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryFinding;
+use ash_memory_diagnostics_contract::MemoryFinding;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryMetric;
+use ash_memory_diagnostics_contract::MemoryMetric;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryMetricKind;
+use ash_memory_diagnostics_contract::MemoryMetricKind;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryObservation;
+use ash_memory_diagnostics_contract::MemoryObservation;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryOrigin;
+use ash_memory_diagnostics_contract::MemoryOrigin;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryPhase;
+use ash_memory_diagnostics_contract::MemoryPhase;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryProduct;
+use ash_memory_diagnostics_contract::MemoryProduct;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryReport;
+use ash_memory_diagnostics_contract::MemoryReport;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryRole;
+use ash_memory_diagnostics_contract::MemoryRole;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemorySample;
+use ash_memory_diagnostics_contract::MemorySample;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryStart;
+use ash_memory_diagnostics_contract::MemoryStart;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryStatus;
+use ash_memory_diagnostics_contract::MemoryStatus;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryTargetReport;
+use ash_memory_diagnostics_contract::MemoryTargetReport;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryTrend;
+use ash_memory_diagnostics_contract::MemoryTrend;
 #[cfg(any(test, feature = "export"))]
-use ash_memory_diagnostics::MemoryUnavailable;
+use ash_memory_diagnostics_contract::MemoryUnavailable;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ActionApprovalCapability;
 #[cfg(any(test, feature = "export"))]
@@ -4433,7 +4435,7 @@ client_methods! {
         serialization: GlobalSharedRead,
     },
     SessionCatalogSubscribe => "session/catalog/subscribe" {
-        params: EmptyParams,
+        params: SessionListParams,
         response: SessionListResult,
         serialization: GlobalSharedRead,
     },
@@ -7784,6 +7786,8 @@ typescript_bindings! {
     SessionResult,
     SessionListResult,
     SessionListParams,
+    SessionCatalogPageParams,
+    ash_protocol::SessionCatalogCursor,
     SessionSubscribeResult,
     SessionThreadProjection,
     SessionThreadResult,

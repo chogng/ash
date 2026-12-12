@@ -611,7 +611,7 @@ dependencies = [
  "ash-guardian-environment",
  "ash-host-logs",
  "ash-memories",
- "ash-memory-diagnostics",
+ "ash-memory-diagnostics-contract",
  "ash-pdf",
  "ash-protocol",
  "ash-queue-contract",
@@ -2676,11 +2676,18 @@ dependencies = [
 name = "ash-memory-diagnostics"
 version = "0.1.0"
 dependencies = [
- "schemars",
- "serde",
+ "ash-memory-diagnostics-contract",
  "serde_json",
  "sysinfo",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ash-memory-diagnostics-contract"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
  "ts-rs",
 ]
 

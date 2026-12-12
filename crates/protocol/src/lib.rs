@@ -253,6 +253,7 @@ pub use multi_agent::InvalidContextSeedDigest;
 pub use multi_agent::InvalidDelegationResultDigest;
 pub use multi_agent::ThreadSequenceRange;
 pub use session::Session;
+pub use session::SessionCatalogCursor;
 pub use session::SessionExecutionTarget;
 pub use session::SessionKind;
 pub use session::SessionManagerActivity;

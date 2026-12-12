@@ -669,9 +669,6 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
         self.agent_processor()
             .notify_thread_updates(thread_id, after_sequence)
     }
-    fn offer_pending_interactions(&self, thread: &core_api::ThreadView) {
-        self.agent_processor().offer_pending_interactions(thread)
-    }
     fn read_session_thread_snapshot(
         &self,
         session_id: &ash_protocol::SessionId,

@@ -1833,21 +1833,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             params.history.as_ref(),
             Some(ThreadSnapshotHistory::Before { .. })
         );
-        let (thread, history, _) = self.read_session_thread_history(
+        let (thread, history, _, metadata) = self.read_session_thread_history(
             &params.session_id,
             &params.thread_id,
             params.history,
         )?;
-        let metadata = self
-            .context
-            .agent_runtime()
-            .read_transcript_metadata(&thread)
-            .map_err(core_error)?;
-        let transcript = self
-            .updates
-            .transcripts
-            .snapshot(&thread, include_transient, &metadata.voice_transcripts)
-            .with_message_times(&metadata.message_times);
+        let transcript = self.project_thread_transcript(&thread, include_transient, metadata)?;
         result(&SessionThreadReadResult {
             directory: self.context.thread_directory(&params.thread_id)?,
             thread,
@@ -1953,7 +1944,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             params.history.as_ref(),
             Some(ThreadSnapshotHistory::Before { .. })
         );
-        let (thread, history, pending_interactions) = self.read_session_thread_history(
+        let (thread, history, pending_interactions, metadata) = self.read_session_thread_history(
             &params.session_id,
             &params.thread_id,
             params.history,
@@ -1962,16 +1953,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         if params.after_sequence > sequence {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let metadata = self
-            .context
-            .agent_runtime()
-            .read_transcript_metadata(&thread)
-            .map_err(core_error)?;
-        let transcript = self
-            .updates
-            .transcripts
-            .snapshot(&thread, include_transient, &metadata.voice_transcripts)
-            .with_message_times(&metadata.message_times);
+        let transcript = self.project_thread_transcript(&thread, include_transient, metadata)?;
         let replay_after = if bounded_history {
             params.after_sequence.max(thread.sequence)
         } else {
@@ -2030,6 +2012,27 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .map(|thread| thread.public_thread())
     }
 
+    fn project_thread_transcript(
+        &self,
+        thread: &ash_protocol::Thread,
+        include_transient: bool,
+        metadata: Option<core_api::ThreadTranscriptMetadata>,
+    ) -> Result<ash_thread_transcript::ThreadTranscriptSnapshot, RpcError> {
+        let metadata = match metadata {
+            Some(metadata) => metadata,
+            None => self
+                .context
+                .agent_runtime()
+                .read_transcript_metadata(thread)
+                .map_err(core_error)?,
+        };
+        Ok(self
+            .updates
+            .transcripts
+            .snapshot(thread, include_transient, &metadata.voice_transcripts)
+            .with_message_times(&metadata.message_times))
+    }
+
     fn read_session_thread_history(
         &self,
         session_id: &ash_protocol::SessionId,
@@ -2040,6 +2043,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             ash_protocol::Thread,
             Option<ThreadHistoryBoundary>,
             Vec<AgentRequestEnvelope>,
+            Option<core_api::ThreadTranscriptMetadata>,
         ),
         RpcError,
     > {
@@ -2061,7 +2065,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .collect();
             let mut thread = snapshot.public_thread();
             self.fill_missing_reply_directories(&mut thread)?;
-            return Ok((thread, None, pending));
+            return Ok((thread, None, pending, None));
         };
         let preview = match &history {
             ThreadSnapshotHistory::Latest {
@@ -2098,7 +2102,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .filter(|items| !items.is_empty()),
         };
         self.fill_missing_reply_directories(&mut page.thread)?;
-        Ok((page.thread, Some(boundary), page.pending_interactions))
+        Ok((
+            page.thread,
+            Some(boundary),
+            page.pending_interactions,
+            page.transcript,
+        ))
     }
 
     fn fill_missing_reply_directories(
@@ -2157,19 +2166,11 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         Ok(thread)
     }
 
+    #[cfg(test)]
     pub(super) fn offer_pending_interactions(&self, thread: &ThreadView) {
-        for turn in &thread.turns {
-            if let Some(interaction) = &turn.pending_interaction {
-                self.updates.offer_agent_request(
-                    AgentRequestEnvelope {
-                        session_id: thread.session_id.clone(),
-                        thread_id: thread.thread_id.clone(),
-                        turn_id: turn.turn_id.clone(),
-                        interaction: interaction.clone(),
-                    },
-                    thread.sequence,
-                );
-            }
+        for interaction in thread.pending_interactions() {
+            self.updates
+                .offer_agent_request(interaction, thread.sequence);
         }
     }
 

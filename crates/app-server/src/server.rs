@@ -3968,7 +3968,7 @@ impl AppServer {
                 .session_list(connection, &request.params),
             Some(ClientMethod::SessionCatalogSubscribe) => self
                 .session_processor()
-                .session_catalog_subscribe(connection),
+                .session_catalog_subscribe(connection, &request.params),
             Some(ClientMethod::SessionCatalogUnsubscribe) => self
                 .session_processor()
                 .session_catalog_unsubscribe(connection),

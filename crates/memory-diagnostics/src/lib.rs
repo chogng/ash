@@ -2,8 +2,8 @@
 
 mod process_resources;
 mod session;
-mod types;
 
+pub use ash_memory_diagnostics_contract::*;
 pub use process_resources::ObservedProcess;
 pub use process_resources::ProcessResourceDemand;
 pub use process_resources::ProcessResourceMetrics;
@@ -16,4 +16,3 @@ pub use process_resources::ProcessResourcesSource;
 pub use process_resources::ProcessTreeResourceUsage;
 pub use session::MemoryDiagnostics;
 pub use session::MemoryDiagnosticsError;
-pub use types::*;

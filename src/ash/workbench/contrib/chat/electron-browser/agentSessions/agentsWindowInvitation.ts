@@ -75,8 +75,10 @@ export class AgentsWindowInvitationContribution extends Disposable {
 			} else {
 				this.delay.cancel();
 				this.closePresentation();
-				for (const [key, session] of this.activity) this.activity.set(key, { ...session, inProgress: false, needsInput: false });
-				this.enqueue(() => this.publishActivity());
+				if (this.activity.size) {
+					for (const [key, session] of this.activity) this.activity.set(key, { ...session, inProgress: false, needsInput: false });
+					this.enqueue(() => this.publishActivity());
+				}
 			}
 		});
 		this._register(toDisposable(() => connectionListener.dispose()));
@@ -94,7 +96,8 @@ export class AgentsWindowInvitationContribution extends Disposable {
 			this.closePresentation();
 			void this.host.updateAgentHostEditorState({ kind: 'sessions', sessions: [] }).catch(() => { });
 		}));
-		void host.getAgentHostEditorState().then(state => this.acceptState(state)).catch(error => console.error('Could not read editor window activity', error));
+		// The first accepted request supplies a candidate. Its refresh reads the native
+		// state after publishing activity, so startup needs only the event listeners.
 	}
 
 	private get enabled(): boolean { return !this.configuration.getValue<boolean>(ChatAIDisabledSettingId) && this.windowHost.hasFocus; }
@@ -109,7 +112,7 @@ export class AgentsWindowInvitationContribution extends Disposable {
 		const epoch = this.connectionEpoch;
 		const link = parseOpenSessionLinkUri(resource);
 		let thread;
-		try { ({ thread } = await this.chat.readThread(link.sessionId, link.threadId)); }
+		try { ({ thread } = await this.chat.readThread(link.sessionId, link.threadId, { type: 'latest', turnLimit: 1 })); }
 		catch {
 			// Unavailable history cannot justify an invitation. The conversation owner handles recovery.
 			if (!this.isDisposed && epoch === this.connectionEpoch) {

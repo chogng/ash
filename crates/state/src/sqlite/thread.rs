@@ -593,6 +593,85 @@ impl ThreadStore for SqliteThreadStore {
         Ok(sessions)
     }
 
+    fn list_sessions_page(
+        &self,
+        query: &ash_thread_store::SessionCatalogQuery,
+    ) -> Result<ash_thread_store::SessionCatalogPage, ThreadStoreError> {
+        let connection = self.catalog_connection()?;
+        let kind = query.kind.map(|kind| match kind {
+            ash_protocol::SessionKind::Chat => "chat",
+            ash_protocol::SessionKind::Code => "code",
+        });
+        let after = query.after.as_ref().map(|cursor| {
+            (
+                i64::try_from(cursor.status_changed_at_unix_ms).unwrap_or(i64::MAX),
+                cursor.session_id.as_str(),
+            )
+        });
+        let seek = if after.is_some() {
+            "AND (status_changed_at_unix_ms, session_id) < (?4, ?5)"
+        } else {
+            "AND ?4 IS NULL AND ?5 IS NULL"
+        };
+        let mut statement = connection.prepare(&format!(
+            "WITH page AS MATERIALIZED (
+                SELECT session_id, record_json, record_version, record_digest, status_changed_at_unix_ms
+                FROM session_catalog WHERE {LISTED_SESSION}
+                AND CASE WHEN json_valid(record_json) THEN
+                    (?1 IS NULL OR json_extract(record_json, '$.kind') = ?1)
+                    AND (?2 IS NULL OR (json_extract(record_json, '$.status') = 'archived') = ?2)
+                ELSE 1 END
+                {seek}
+                ORDER BY status_changed_at_unix_ms DESC, session_id DESC LIMIT ?3
+             )
+             SELECT page.session_id, page.record_json, page.record_version, page.record_digest, binding.host, binding.root
+             FROM page LEFT JOIN remote_history_bindings AS binding ON binding.thread_id = (
+                SELECT member.thread_id FROM thread_catalog AS member
+                JOIN remote_history_bindings USING (thread_id)
+                WHERE member.session_id = page.session_id
+                ORDER BY (member.thread_id = page.session_id) DESC, member.thread_id LIMIT 1
+             )
+             ORDER BY page.status_changed_at_unix_ms DESC, page.session_id DESC"
+        )).map_err(storage_error)?;
+        let rows = statement
+            .query_map(
+                params![
+                    kind,
+                    query.archived,
+                    i64::from(query.limit.get()) + 1,
+                    after.map(|key| key.0),
+                    after.map(|key| key.1)
+                ],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, Option<String>>(5)?,
+                    ))
+                },
+            )
+            .map_err(storage_error)?;
+        let sessions = rows
+            .map(|row| {
+                let (id, json, version, digest, host, root) = row.map_err(storage_error)?;
+                let id = SessionId::new(id).map_err(storage_error)?;
+                let mut session = verify_session_catalog(&id, &json, version, &digest)?;
+                if let Some(host) = host {
+                    ash_thread_store::ThreadExecutionBinding::Remote { host, root }
+                        .apply(&mut session.execution_target);
+                }
+                Ok(session)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ash_thread_store::SessionCatalogPage::from_window(
+            sessions,
+            query.limit,
+        ))
+    }
+
     fn read_session(&self, session_id: &SessionId) -> Result<Option<Session>, ThreadStoreError> {
         let connection = self.catalog_connection()?;
         let row = connection
@@ -1306,6 +1385,25 @@ fn decode_session_catalog(
     version: i64,
     digest: &str,
 ) -> Result<Session, ThreadStoreError> {
+    let mut session = verify_session_catalog(session_id, json, version, digest)?;
+    let mut statement = connection.prepare("SELECT bindings.host, bindings.root FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1 ORDER BY (catalog.thread_id = catalog.session_id) DESC, catalog.thread_id LIMIT 1").map_err(storage_error)?;
+    let binding: Option<(String, Option<String>)> = statement
+        .query_row([session_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()
+        .map_err(storage_error)?;
+    if let Some((host, root)) = binding {
+        ash_thread_store::ThreadExecutionBinding::Remote { host, root }
+            .apply(&mut session.execution_target);
+    }
+    Ok(session)
+}
+
+fn verify_session_catalog(
+    session_id: &SessionId,
+    json: &str,
+    version: i64,
+    digest: &str,
+) -> Result<Session, ThreadStoreError> {
     if version != 3 || ContentDigest::sha256(json.as_bytes()).as_str() != digest {
         return Err(ThreadStoreError::SessionCatalogDamaged(session_id.clone()));
     }
@@ -1326,15 +1424,6 @@ fn decode_session_catalog(
     {
         // Reuse Core's catalog repair path once for histories written before activity metadata.
         return Err(ThreadStoreError::SessionCatalogDamaged(session_id.clone()));
-    }
-    let mut statement = connection.prepare("SELECT bindings.host, bindings.root FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1 ORDER BY (catalog.thread_id = catalog.session_id) DESC, catalog.thread_id LIMIT 1").map_err(storage_error)?;
-    let binding: Option<(String, Option<String>)> = statement
-        .query_row([session_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()
-        .map_err(storage_error)?;
-    if let Some((host, root)) = binding {
-        ash_thread_store::ThreadExecutionBinding::Remote { host, root }
-            .apply(&mut session.execution_target);
     }
     Ok(session)
 }

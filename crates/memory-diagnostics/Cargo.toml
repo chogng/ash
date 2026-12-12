@@ -9,11 +9,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+ash-memory-diagnostics-contract.workspace = true
 sysinfo = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
-schemars = { workspace = true }
-ts-rs = { workspace = true, features = ["no-serde-warnings"] }
 thiserror = { workspace = true }
 
 [lints]

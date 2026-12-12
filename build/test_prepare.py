@@ -390,6 +390,7 @@ class PrepareTests(unittest.TestCase):
                 "ash-code-mode-host",
                 "ash-git-extension",
                 "ash-markdown-math",
+                "ash-pdf-worker",
                 "ash-markdown-language-features",
                 "ash-github-authentication",
                 "ash-github-extension",

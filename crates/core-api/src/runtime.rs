@@ -39,7 +39,7 @@ use ash_protocol::TurnId;
 use ash_protocol::TurnInstructions;
 use ash_protocol::TurnKind;
 use ash_protocol::UserInput;
-use std::collections::BTreeMap;
+use ash_thread_store::ThreadTranscriptMetadata;
 
 /// Model-callable tools and product-authored sets available for Agent role selection.
 #[derive(Debug, Default)]
@@ -55,12 +55,6 @@ impl From<Vec<ToolName>> for AgentToolCatalog {
             sets: Vec::new(),
         }
     }
-}
-
-/// Durable metadata for the messages visible in a Thread history snapshot.
-pub struct ThreadTranscriptMetadata {
-    pub voice_transcripts: Vec<ash_protocol::VoiceTranscript>,
-    pub message_times: BTreeMap<ash_protocol::ItemId, u64>,
 }
 
 /// Resolved product inputs for a read-only inspection; no execution identity is created.
@@ -209,7 +203,16 @@ pub trait AgentRuntime {
     ) -> Result<Option<ash_protocol::ThreadItem>, CoreError>;
     fn read_started_thread(&self, command_id: &CommandId) -> Result<Option<ThreadView>, CoreError>;
     fn read_session(&self, session_id: &SessionId) -> Result<SessionView, CoreError>;
+    fn read_session_history(
+        &self,
+        session_id: &SessionId,
+        turn_limit: std::num::NonZeroU32,
+    ) -> Result<crate::SessionHistoryView, CoreError>;
     fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, CoreError>;
+    fn list_sessions_page(
+        &self,
+        query: &ash_thread_store::SessionCatalogQuery,
+    ) -> Result<ash_thread_store::SessionCatalogPage, CoreError>;
     fn list_sessions_by_ids(
         &self,
         ids: &[SessionId],

@@ -14,7 +14,16 @@ use crate::open_sqlite_database;
 
 // Keep the released v17 baseline. Append immutable numbered SQL from v18 onward.
 const BASELINE: Migration = Migration::legacy_baseline(17, upgrade_to_v17);
-const MIGRATOR: Migrator<'_> = Migrator::new("event-store", &[BASELINE]);
+const MIGRATOR: Migrator<'_> = Migrator::new(
+    "event-store",
+    &[
+        BASELINE,
+        Migration::sql(
+            18,
+            include_str!("../../migrations/event-store/0018_session_catalog_order.sql"),
+        ),
+    ],
+);
 
 pub(super) fn open(path: &Path) -> Result<Connection, String> {
     let mut connection = open_sqlite_database(path, SqliteDurability::Durable)?;

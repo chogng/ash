@@ -53,6 +53,24 @@ pub struct Session {
     pub threads: Vec<SessionThread>,
 }
 
+/// Cursor for descending Session catalog order. The identity resolves timestamp ties.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionCatalogCursor {
+    #[ts(type = "number")]
+    pub status_changed_at_unix_ms: u64,
+    pub session_id: SessionId,
+}
+
+impl From<&Session> for SessionCatalogCursor {
+    fn from(session: &Session) -> Self {
+        Self {
+            status_changed_at_unix_ms: session.manager.status_changed_at_unix_ms,
+            session_id: session.session_id.clone(),
+        }
+    }
+}
+
 /// Creation kind that owns the conversation rooted at this Session.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

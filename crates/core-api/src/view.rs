@@ -31,6 +31,18 @@ pub struct SessionView {
     pub agent_tree: ash_protocol::AgentTreeProjection,
 }
 
+/// Latest history pages and their sequence-aligned Agent tree.
+pub struct SessionHistoryView {
+    pub threads: Vec<SessionThreadHistoryView>,
+    pub agent_tree: ash_protocol::AgentTreeProjection,
+}
+
+pub struct SessionThreadHistoryView {
+    pub thread: Thread,
+    pub pending_interactions: Vec<ash_protocol::AgentRequestEnvelope>,
+    pub transcript: ash_thread_store::ThreadTranscriptMetadata,
+}
+
 /// Immutable read result. Core retains execution state and command receipts.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ThreadView {
@@ -97,6 +109,20 @@ impl TurnView {
 }
 
 impl ThreadView {
+    pub fn pending_interactions(&self) -> Vec<ash_protocol::AgentRequestEnvelope> {
+        self.turns
+            .iter()
+            .filter_map(|turn| {
+                Some(ash_protocol::AgentRequestEnvelope {
+                    session_id: self.session_id.clone(),
+                    thread_id: self.thread_id.clone(),
+                    turn_id: turn.turn_id.clone(),
+                    interaction: turn.pending_interaction.clone()?,
+                })
+            })
+            .collect()
+    }
+
     pub fn agent_configuration(&self) -> Option<&AgentConfiguration> {
         self.agent.as_ref()
     }
