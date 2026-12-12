@@ -1,7 +1,9 @@
 //! Shared identity for an execution environment.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Deserializer;
+use serde::Serialize;
 use std::fmt;
 use std::str::FromStr;
 use ts_rs::TS;
@@ -9,9 +11,7 @@ use ts_rs::TS;
 const LOCAL_ENVIRONMENT_ID: &str = "local";
 
 /// Stable host-selected identity for one execution and filesystem environment.
-#[derive(
-    Clone, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS,
-)]
+#[derive(Clone, Debug, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS)]
 // The exported schema name participates in the App Server compatibility hash.
 #[schemars(transparent, rename = "EnvId")]
 #[ts(type = "string")]
@@ -47,6 +47,12 @@ impl FromStr for EnvironmentId {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::new(value)
+    }
+}
+
+impl<'de> Deserialize<'de> for EnvironmentId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
 

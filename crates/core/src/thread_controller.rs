@@ -462,6 +462,15 @@ pub struct ThreadController {
 }
 
 impl ThreadController {
+    /// Resolves only the execution targets supplied by the host for this Session.
+    pub fn environment_ids(
+        &self,
+        session_id: &SessionId,
+        registered: &[ash_environment_id::RegisteredEnvironmentId],
+    ) -> Result<Vec<ash_environment_id::EnvironmentIdPair>, CoreError> {
+        Ok(self.store.environment_ids(session_id, registered)?)
+    }
+
     /// Commits display-only observations in the same writer order as Turn and tool facts.
     pub fn record_hook_run(
         &self,
@@ -4840,6 +4849,7 @@ pub struct InMemoryThreadStore(Mutex<InMemoryThreadStoreState>);
 
 #[derive(Default)]
 struct InMemoryThreadStoreState {
+    environment_ids: BTreeMap<SessionId, ash_environment_id::EnvironmentIdMap>,
     history_indices: BTreeMap<ThreadId, MemoryHistoryIndex>,
     checkpoint_cleanup: BTreeMap<String, ash_protocol::RepositoryCheckpoint>,
     prefixes: BTreeMap<String, ash_history::HistoryPrefix>,
@@ -4896,6 +4906,32 @@ impl InMemoryThreadStore {
 }
 
 impl ThreadStore for InMemoryThreadStore {
+    fn environment_ids(
+        &self,
+        session_id: &SessionId,
+        registered: &[ash_environment_id::RegisteredEnvironmentId],
+    ) -> Result<Vec<ash_environment_id::EnvironmentIdPair>, ThreadStoreError> {
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| ThreadStoreError::Storage("in-memory store lock poisoned".into()))?;
+        let root = ThreadId::new(session_id.as_str())
+            .map_err(|error| ThreadStoreError::Storage(error.to_string()))?;
+        if state
+            .catalog
+            .get(&root)
+            .is_none_or(|record| &record.session_id != session_id)
+        {
+            return Err(ThreadStoreError::Storage("Session does not exist".into()));
+        }
+        let ids = state.environment_ids.entry(session_id.clone()).or_default();
+        Ok(registered
+            .iter()
+            .cloned()
+            .map(|id| ids.get_or_assign(id))
+            .collect())
+    }
+
     fn load_range(
         &self,
         thread_id: &ThreadId,
@@ -5313,6 +5349,7 @@ impl ThreadStore for InMemoryThreadStore {
             .lock()
             .map_err(|_| ThreadStoreError::Storage("in-memory store lock poisoned".into()))?;
         let before = memory_checkpoints(&state)?;
+        state.environment_ids.remove(session_id);
         let thread_ids = state
             .catalog
             .iter()
@@ -5547,6 +5584,15 @@ impl InMemoryThreadStoreState {
     }
 
     fn apply_batch(&mut self, batch: &ThreadEventBatch, staged: StagedPrefixes) {
+        if batch.expected_sequence == 0
+            && batch.thread_id.as_str() == batch.catalog.session_id.as_str()
+            && let Some(source) = batch.catalog.binding.source_thread_id()
+            && let Some(parent) = self.catalog.get(source)
+            && let Some(ids) = self.environment_ids.get(&parent.session_id).cloned()
+        {
+            self.environment_ids
+                .insert(batch.catalog.session_id.clone(), ids);
+        }
         self.threads
             .entry(batch.thread_id.clone())
             .or_default()

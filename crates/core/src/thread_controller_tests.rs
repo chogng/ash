@@ -813,6 +813,14 @@ impl agent_graph_store::AgentGraphStore for ToggleStore {
 }
 
 impl ThreadStore for ToggleStore {
+    fn environment_ids(
+        &self,
+        _: &SessionId,
+        _: &[ash_environment_id::RegisteredEnvironmentId],
+    ) -> Result<Vec<ash_environment_id::EnvironmentIdPair>, ThreadStoreError> {
+        unreachable!("no execution environments installed")
+    }
+
     fn recent_tool_calls(
         &self,
         _: &ash_thread_store::RecentToolCallsQuery,
@@ -1319,6 +1327,14 @@ impl agent_graph_store::AgentGraphStore for PerThreadBlockingStore {
 }
 
 impl ThreadStore for PerThreadBlockingStore {
+    fn environment_ids(
+        &self,
+        session: &SessionId,
+        registered: &[ash_environment_id::RegisteredEnvironmentId],
+    ) -> Result<Vec<ash_environment_id::EnvironmentIdPair>, ThreadStoreError> {
+        self.inner.environment_ids(session, registered)
+    }
+
     fn history_index_sequence(
         &self,
         thread_id: &ThreadId,

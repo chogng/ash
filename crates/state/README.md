@@ -6,6 +6,7 @@
 - 提供 Thread、Git Turn Changes、Project 与 Memory 的 SQLite 存储；各领域使用独立 migration component，Session tree 仍由 Thread 的 `session_id` 聚合。
 - Memories 使用 profile 下的 `memories.sqlite3`，以 v4 为基线，后续迁移按顺序执行并在同一事务中更新版本。原 `state.sqlite3` 中的 Memories 表保留在原处。
 - 会话列表和单会话刷新从每个 Session 一条的记录读取；记录与 Thread 事件同事务更新，旧数据库升级时从 Thread 目录生成。
+- 事件存储格式 19 在 `session_environment_ids` 保存每个 Session 的环境别名种子与注册顺序。首次分配在返回模型前提交，分叉随根 Thread 创建复制，删除根事件流时级联清理。历史归档格式 7 保留映射，导入时校验注册 ID 和唯一性。
 - 事件存储格式 17 为 PR 产物分配持久身份，并记录 Agent 来源的 Thread 和 Turn。移除后重新记录会分配新身份。归档格式 6 保留身份与来源，仍可导入格式 2 至 5。
 - 事件存储格式 16 为 PR 关联保存产物标记。旧记录按引用读取，重复附加保留已有产物标记。历史归档格式 5 保留该标记，并可导入格式 2 至 4。
 - 事件存储格式 14 增加根 Thread 的 `thread_issues`，保存规范化的 Issue 主机、仓库及编号。PR 与 Issue 分别去重，同一编号可以独立关联；标题、状态和账号凭据不入库。引用随根 Thread 删除，受历史迁移停写触发器保护。归档格式 3 包含 Issue 引用，仍可导入格式 2 的旧归档。

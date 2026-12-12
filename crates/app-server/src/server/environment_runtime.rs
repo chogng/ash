@@ -1635,6 +1635,7 @@ impl AppServer {
         let store = self.config.clone();
         let (source, context_source) = crate::execution_environments::tool_source(
             environments,
+            Arc::downgrade(&self.threads),
             Arc::new(move || {
                 let tools = config
                     .read()

@@ -1,0 +1,17 @@
+[package]
+name = "ash-utils-model-facing-id"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+blake3.workspace = true
+rand.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

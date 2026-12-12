@@ -88,6 +88,7 @@ url = { workspace = true }
 ash-app-server-protocol = { workspace = true }
 ash-app-server-transport = { workspace = true }
 ash-agent-environment = { workspace = true }
+ash-environment-id.workspace = true
 ash-apply-patch = { workspace = true }
 agent-roles = { workspace = true }
 ash-async-utils = { workspace = true }

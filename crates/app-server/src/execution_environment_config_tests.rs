@@ -9,6 +9,41 @@ use std::net::TcpListener;
 use std::time::Duration;
 use std::time::Instant;
 
+pub(crate) fn single_alias(request: &ash_protocol::ModelRequest) -> &str {
+    let tool = request
+        .tools
+        .iter()
+        .find(|tool| tool.name.as_str() == "environment")
+        .unwrap();
+    let aliases = tool.parameters["properties"]["environment"]["enum"]
+        .as_array()
+        .unwrap();
+    assert_eq!(aliases.len(), 1);
+    let alias = aliases[0].as_str().unwrap();
+    let digits = alias.strip_prefix("env").unwrap();
+    assert_eq!(digits.len(), 3);
+    assert!(digits.bytes().all(|byte| byte.is_ascii_digit()));
+    alias
+}
+
+#[test]
+fn execution_environment_accepts_only_active_aliases_even_when_a_host_name_matches() {
+    use ash_environment_id::EnvironmentIdMap;
+    use ash_environment_id::RegisteredEnvironmentId;
+
+    let mut ids = EnvironmentIdMap::default();
+    let first = ids.get_or_assign(RegisteredEnvironmentId::new("worker").unwrap());
+    let alias = first.model().to_string();
+    let second = ids.get_or_assign(RegisteredEnvironmentId::new(&alias).unwrap());
+    let active = vec![second.clone(), first.clone()];
+    assert_eq!(
+        super::resolve_environment(active.clone(), &alias).unwrap(),
+        first
+    );
+    assert!(super::resolve_environment(active, "worker").is_err());
+    assert!(super::resolve_environment(vec![second], &alias).is_err());
+}
+
 #[test]
 fn execution_configuration_accepts_one_complete_transport() {
     for value in [

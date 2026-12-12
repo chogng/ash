@@ -128,6 +128,10 @@ fn import_preserves_old_event_bytes_ids_and_excludes_configuration() {
     let target = store(to.path());
     let controller = ThreadController::with_store(source.clone());
     let root = thread(&controller, "known", Some("/remote/project"));
+    let registered = [ash_environment_id::RegisteredEnvironmentId::new("remote").unwrap()];
+    let ids = controller
+        .environment_ids(&root.session_id, &registered)
+        .unwrap();
     let repository =
         github::Repository::new("ghe.example".into(), "team".into(), "repo".into()).unwrap();
     source
@@ -184,6 +188,12 @@ fn import_preserves_old_event_bytes_ids_and_excludes_configuration() {
         )
         .unwrap();
     assert_eq!(receipt.threads, 1);
+    assert_eq!(
+        target
+            .environment_ids(&root.session_id, &registered)
+            .unwrap(),
+        ids
+    );
     assert_eq!(
         target.list_pull_requests(&root.thread_id).unwrap(),
         source.list_pull_requests(&root.thread_id).unwrap()

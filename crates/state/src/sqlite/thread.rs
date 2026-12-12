@@ -2,6 +2,9 @@ use super::connection::from_sql_integer;
 use super::connection::open;
 use super::connection::sql_error;
 use super::connection::to_sql_integer;
+use ash_environment_id::EnvironmentIdMap;
+use ash_environment_id::EnvironmentIdPair;
+use ash_environment_id::RegisteredEnvironmentId;
 use ash_history::StoredEvent;
 use ash_history::supports_stored_event_schema_version;
 use ash_protocol::ContentDigest;
@@ -124,6 +127,42 @@ impl SqliteThreadStore {
 }
 
 impl ThreadStore for SqliteThreadStore {
+    fn environment_ids(
+        &self,
+        session_id: &SessionId,
+        registered: &[RegisteredEnvironmentId],
+    ) -> Result<Vec<EnvironmentIdPair>, ThreadStoreError> {
+        let mut connection = self.connection()?;
+        if let Some(ids) = read_environment_ids(&connection, session_id)?
+            && let Some(pairs) = registered.iter().map(|id| ids.lookup(id)).collect()
+        {
+            return Ok(pairs);
+        }
+
+        // A different host may have assigned names since the optimistic read.
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        let mut ids = read_environment_ids(&transaction, session_id)?.unwrap_or_default();
+        let pairs = registered
+            .iter()
+            .cloned()
+            .map(|id| ids.get_or_assign(id))
+            .collect();
+        transaction
+            .execute(
+                "INSERT INTO session_environment_ids(session_id, mapping_json) VALUES (?1, ?2)
+             ON CONFLICT(session_id) DO UPDATE SET mapping_json = excluded.mapping_json",
+                params![
+                    session_id.as_str(),
+                    serde_json::to_string(&ids).map_err(storage_error)?
+                ],
+            )
+            .map_err(storage_error)?;
+        transaction.commit().map_err(storage_error)?;
+        Ok(pairs)
+    }
+
     fn history_index_sequence(
         &self,
         thread_id: &ThreadId,
@@ -1244,6 +1283,17 @@ impl SqliteThreadStore {
         if batch.expected_sequence == 0
             && let Some(source) = batch.catalog.binding.source_thread_id()
         {
+            if batch.thread_id.as_str() == batch.catalog.session_id.as_str() {
+                // A new Session inherits every alias referenced by its copied prefix.
+                transaction
+                    .execute(
+                        "INSERT INTO session_environment_ids(session_id, mapping_json)
+                     SELECT ?1, ids.mapping_json FROM session_environment_ids AS ids
+                     JOIN thread_catalog AS source USING(session_id) WHERE source.thread_id = ?2",
+                        params![batch.catalog.session_id.as_str(), source.as_str()],
+                    )
+                    .map_err(storage_error)?;
+            }
             // Forks and delegated branches retain imported execution authority, including an
             // unknown root. Otherwise making a branch would turn an unbound remote history
             // into an ordinary local Thread and bypass its explicit binding requirement.
@@ -1257,6 +1307,23 @@ impl SqliteThreadStore {
         }
         Ok(result)
     }
+}
+
+fn read_environment_ids(
+    connection: &Connection,
+    session_id: &SessionId,
+) -> Result<Option<EnvironmentIdMap>, ThreadStoreError> {
+    let json: Option<String> = connection
+        .query_row(
+            "SELECT ids.mapping_json FROM thread_catalog AS root
+         LEFT JOIN session_environment_ids AS ids USING(session_id)
+         WHERE root.thread_id = ?1 AND root.session_id = ?1",
+            [session_id.as_str()],
+            |row| row.get(0),
+        )
+        .map_err(storage_error)?;
+    json.map(|json| serde_json::from_str(&json).map_err(storage_error))
+        .transpose()
 }
 
 // Thread catalog version 2 includes the selected model. Its existing outer manager

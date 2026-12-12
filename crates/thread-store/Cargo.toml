@@ -15,6 +15,7 @@ agent-graph-store = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 ash-history = { workspace = true }
 ash-protocol = { workspace = true }
+ash-environment-id.workspace = true
 
 [lints]
 workspace = true

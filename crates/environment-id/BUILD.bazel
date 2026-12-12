@@ -1,0 +1,6 @@
+load("//:defs.bzl", "ash_rust_crate")
+
+ash_rust_crate(
+    name = "environment-id",
+    crate_name = "ash_environment_id",
+)

@@ -13,6 +13,9 @@ use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
 use ash_core::ToolOutputSink;
 use ash_core::ToolService;
+use ash_environment_id::EnvironmentIdPair;
+use ash_environment_id::ModelEnvironmentId;
+use ash_environment_id::RegisteredEnvironmentId;
 use ash_protocol::ActionDigest;
 use ash_protocol::ActionKind;
 use ash_protocol::ActionPolicyRevision;
@@ -43,6 +46,7 @@ use sha2::Sha256;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::Weak;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -50,19 +54,23 @@ const REVISION: &str = "execution-environments-v2";
 const READ_WAIT_MILLIS: u64 = 500;
 const RECOVERY_BUDGET: Duration = Duration::from_secs(5);
 
-pub(crate) struct EnvironmentTools {
-    environments: BTreeMap<String, ExecutionEnvironment>,
+#[derive(Clone)]
+struct EnvironmentTools {
+    environments: Arc<BTreeMap<RegisteredEnvironmentId, ExecutionEnvironment>>,
+    threads: Weak<ash_core::ThreadController>,
     permissions: Arc<dyn Fn() -> crate::local_tools::LocalToolConfig + Send + Sync>,
 }
 
 impl EnvironmentTools {
-    pub(crate) fn new(
+    fn new(
         environments: Vec<ExecutionEnvironment>,
+        threads: Weak<ash_core::ThreadController>,
         permissions: Arc<dyn Fn() -> crate::local_tools::LocalToolConfig + Send + Sync>,
     ) -> Result<Self, String> {
         let mut mapped = BTreeMap::new();
         for environment in environments {
-            let id = environment.info().environment_id.clone();
+            let id = RegisteredEnvironmentId::new(environment.info().environment_id.clone())
+                .map_err(|error| error.to_string())?;
             if mapped.insert(id.clone(), environment).is_some() {
                 return Err(format!("duplicate execution environment: {id}"));
             }
@@ -71,9 +79,20 @@ impl EnvironmentTools {
             return Err("execution environments cannot be empty".into());
         }
         Ok(Self {
-            environments: mapped,
+            environments: Arc::new(mapped),
+            threads,
             permissions,
         })
+    }
+
+    fn ids(&self, session: &ash_protocol::SessionId) -> Result<Vec<EnvironmentIdPair>, CoreError> {
+        let threads = self.threads.upgrade().ok_or_else(|| {
+            CoreError::Execution("execution environment session is no longer available".into())
+        })?;
+        threads.environment_ids(
+            session,
+            &self.environments.keys().cloned().collect::<Vec<_>>(),
+        )
     }
 
     fn permission_snapshot(
@@ -139,14 +158,14 @@ impl EnvironmentTools {
         &self,
         call: &ToolCall,
         facts: &ToolExecutionFacts,
-    ) -> Result<(ExecutionEnvironment, PreparedOperation), CoreError> {
+    ) -> Result<(ModelEnvironmentId, ExecutionEnvironment, PreparedOperation), CoreError> {
         let arguments: Arguments = serde_json::from_value(call.arguments.clone())
             .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let environment = self
-            .environments
-            .get(&arguments.environment)
-            .ok_or_else(|| CoreError::Policy("unknown execution environment".into()))?;
-        let environment = self.permission_snapshot(environment)?;
+        let identity = facts.execution_identity().ok_or_else(|| {
+            CoreError::Policy("execution requires a durable Thread and Turn identity".into())
+        })?;
+        let id = resolve_environment(self.ids(identity.session_id())?, &arguments.environment)?;
+        let environment = self.permission_snapshot(&self.environments[id.registered()])?;
         let request = match arguments.operation {
             Operation::Command {
                 program,
@@ -154,7 +173,7 @@ impl EnvironmentTools {
                 cwd,
                 timeout_millis,
             } => {
-                let id = operation_id(&environment, call, facts)?;
+                let id = operation_id(&environment, call, identity)?;
                 let params = ProcessStart {
                     input: exec_server_protocol::ProcessInput::Closed,
                     operation_id: id,
@@ -182,7 +201,7 @@ impl EnvironmentTools {
                     return Err(CoreError::Policy("file content exceeds limit".into()));
                 }
                 PreparedOperation::Write {
-                    operation_id: operation_id(&environment, call, facts)?,
+                    operation_id: operation_id(&environment, call, identity)?,
                     path,
                     bytes: content.into_bytes(),
                     condition: match expected_revision {
@@ -194,25 +213,38 @@ impl EnvironmentTools {
                 }
             }
         };
-        Ok((environment, request))
+        Ok((id.model(), environment, request))
     }
+}
+
+// Resolve only against the current registrations. A host name that looks
+// like an alias must never act as a second route to an executor.
+fn resolve_environment(
+    active: Vec<EnvironmentIdPair>,
+    alias: &str,
+) -> Result<EnvironmentIdPair, CoreError> {
+    active
+        .into_iter()
+        .find(|id| id.model().to_string() == alias)
+        .ok_or_else(|| CoreError::Policy("unknown execution environment".into()))
 }
 
 impl ContextSource for EnvironmentTools {
     fn collect(
         &self,
-        _: &ContextSourceRequest<'_>,
+        request: &ContextSourceRequest<'_>,
         _: &CancellationToken,
     ) -> Result<Vec<ContextEvidence>, CoreError> {
         Ok(self
-            .environments
-            .values()
-            .filter_map(|environment| {
+            .ids(request.session_id)?
+            .into_iter()
+            .filter_map(|pair| {
+                let environment = &self.environments[pair.registered()];
                 let availability = unavailable_state(environment)?;
-                let id = &environment.info().environment_id;
+                let id = pair.model();
                 Some(ContextEvidence {
                     source: "execution environment".into(),
-                    reference: id.clone(),
+                    reference: id.to_string(),
                     revision: availability.into(),
                     body: format!("Execution environment {id} is {availability}."),
                 })
@@ -231,13 +263,13 @@ fn unavailable_state(environment: &ExecutionEnvironment) -> Option<&'static str>
 }
 
 fn describe_availability(
+    id: ModelEnvironmentId,
     environment: &ExecutionEnvironment,
     output: ToolExecutionOutput,
 ) -> ToolExecutionOutput {
     let Some(availability) = unavailable_state(environment) else {
         return output;
     };
-    let id = &environment.info().environment_id;
     let detail = |message| format!("Execution environment {id} is {availability}. {message}");
     match output {
         ToolExecutionOutput::Failure(message) => ToolExecutionOutput::Failure(detail(message)),
@@ -266,11 +298,8 @@ enum PreparedOperation {
 fn operation_id(
     environment: &ExecutionEnvironment,
     call: &ToolCall,
-    facts: &ToolExecutionFacts,
+    identity: &ash_core::ToolExecutionIdentity,
 ) -> Result<String, CoreError> {
-    let identity = facts.execution_identity().ok_or_else(|| {
-        CoreError::Policy("execution requires a durable Thread and Turn identity".into())
-    })?;
     let key = serde_json::to_vec(&(
         environment.info().incarnation.as_str(),
         identity.session_id(),
@@ -311,12 +340,12 @@ fn validate_path(path: &str) -> Result<(), CoreError> {
         .map_err(|_| CoreError::Policy("execution path must be relative to its environment".into()))
 }
 
-pub(crate) fn environment_definition(environments: Vec<&str>) -> ToolDefinition {
+pub(crate) fn environment_definition() -> ToolDefinition {
     ToolDefinition {
         name: ToolName::new("environment").expect("static tool name"),
         description: crate::tool_descriptions::ENVIRONMENT.into(),
         parameters: json!({"type":"object","additionalProperties":false,"properties":{
-                "environment":{"type":"string","enum":environments},
+                "environment":{"type":"string"},
                 "operation":{"anyOf":[
                     {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["command"]},"program":{"type":"string"},"arguments":{"type":"array","items":{"type":"string"}},"cwd":{"type":"string"},"timeout_millis":{"type":"integer","minimum":1,"maximum":43200000}},"required":["type","program","arguments","cwd","timeout_millis"]},
                     {"type":"object","additionalProperties":false,"properties":{"type":{"type":"string","enum":["read"]},"path":{"type":"string"}},"required":["type","path"]},
@@ -336,9 +365,20 @@ impl ToolService for EnvironmentTools {
     }
 
     fn definitions(&self) -> Vec<ToolDefinition> {
-        vec![environment_definition(
-            self.environments.keys().map(String::as_str).collect(),
-        )]
+        vec![environment_definition()]
+    }
+
+    fn bind_session_parameters(&self, catalog: &mut ash_core::ModelToolCatalogSnapshot) {
+        let tools = self.clone();
+        catalog.bind_session_parameters("environment", move |session, parameters| {
+            let aliases = tools
+                .ids(session)?
+                .iter()
+                .map(|id| id.model().to_string())
+                .collect::<Vec<_>>();
+            parameters["properties"]["environment"]["enum"] = json!(aliases);
+            Ok(())
+        });
     }
 
     fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
@@ -352,7 +392,7 @@ impl ToolService for EnvironmentTools {
         call: &ToolCall,
         facts: &ToolExecutionFacts,
     ) -> Result<ActionReviewRequest, CoreError> {
-        let (environment, request) = self.materialize(call, facts)?;
+        let (_, environment, request) = self.materialize(call, facts)?;
         let kind = match &request {
             PreparedOperation::Read { .. } => CapabilityKind::FileRead,
             PreparedOperation::Write { .. } => CapabilityKind::FileWrite,
@@ -499,7 +539,7 @@ impl EnvironmentTools {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let (mut environment, request) = self.materialize(call, facts)?;
+        let (id, mut environment, request) = self.materialize(call, facts)?;
         if let ToolAuthorization::Sandboxed(policy) = authorization {
             let mut ceiling = environment.constraints();
             if policy.file_system() == ash_sandboxing::FileSystemAccess::ReadOnly {
@@ -523,7 +563,7 @@ impl EnvironmentTools {
                     parent,
                     sink,
                 )
-                .map(|output| describe_availability(&environment, output));
+                .map(|output| describe_availability(id, &environment, output));
             }
             PreparedOperation::Read { path } => match environment.read_file(&path, cancellation) {
                 Ok(content) => Ok(match String::from_utf8(content.bytes) {
@@ -555,7 +595,7 @@ impl EnvironmentTools {
             ))),
             Err(error) => Ok(ToolExecutionOutput::OutcomeUnknown(error.to_string())),
         }?;
-        Ok(describe_availability(&environment, output))
+        Ok(describe_availability(id, &environment, output))
     }
 }
 
@@ -778,19 +818,33 @@ impl ActionPolicyService for EnvironmentPolicy {
     }
     fn permission_context(
         &self,
-        _: &ash_protocol::SessionId,
+        session: &ash_protocol::SessionId,
         _: &ash_protocol::ThreadId,
     ) -> Result<Vec<ash_protocol::ReviewEvidence>, CoreError> {
         let Some(tools) = &self.tools else {
             return Ok(vec![]);
         };
-        tools.environments.values().take(32).map(|environment| {
-            let constrained = tools.permission_snapshot(environment)?;
-            Ok(ash_protocol::ReviewEvidence::new(ash_protocol::ReviewEvidenceKind::EnvironmentFact,
-                ash_protocol::ReviewEvidenceTrust::TrustedHost, format!("execution-permissions:{}", environment.info().environment_id),
-                json!({"environment": environment.info(), "effectiveConstraints": constrained.constraints(),
-                    "networkApproval": "core-exact-request"}).to_string()))
-        }).collect()
+        tools
+            .ids(session)?
+            .into_iter()
+            .take(32)
+            .map(|id| {
+                let environment = &tools.environments[id.registered()];
+                let constrained = tools.permission_snapshot(environment)?;
+                // These facts enter model instructions. The action digest and capability
+                // checks still use the execution host's unmodified registration.
+                let mut info = environment.info().clone();
+                info.environment_id = id.model().to_string();
+                Ok(ash_protocol::ReviewEvidence::new(
+                    ash_protocol::ReviewEvidenceKind::EnvironmentFact,
+                    ash_protocol::ReviewEvidenceTrust::TrustedHost,
+                    format!("execution-permissions:{}", id.model()),
+                    json!({"environment": info, "effectiveConstraints": constrained.constraints(),
+                    "networkApproval": "core-exact-request"})
+                    .to_string(),
+                ))
+            })
+            .collect()
     }
     fn revision(&self) -> String {
         REVISION.into()
@@ -949,9 +1003,10 @@ fn connect_environment(path: &Path, entry: EndpointConfig) -> Result<ExecutionEn
 
 pub(crate) fn tool_source(
     environments: Vec<ExecutionEnvironment>,
+    threads: Weak<ash_core::ThreadController>,
     permissions: Arc<dyn Fn() -> crate::local_tools::LocalToolConfig + Send + Sync>,
 ) -> Result<(crate::tool_composition::ToolSource, Arc<dyn ContextSource>), String> {
-    let tools = Arc::new(EnvironmentTools::new(environments, permissions)?);
+    let tools = Arc::new(EnvironmentTools::new(environments, threads, permissions)?);
     let port = crate::tool_composition::ToolSource::environment(
         tools.clone(),
         Arc::new(EnvironmentPolicy {
@@ -964,4 +1019,4 @@ pub(crate) fn tool_source(
 
 #[cfg(test)]
 #[path = "execution_environment_config_tests.rs"]
-mod config_tests;
+pub(crate) mod config_tests;

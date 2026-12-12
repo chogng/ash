@@ -139,6 +139,14 @@ impl ToolRouter {
 }
 
 impl ToolService for ToolRouter {
+    fn bind_session_parameters(&self, catalog: &mut ModelToolCatalogSnapshot) {
+        for owner in &self.routes.owners {
+            if let ToolRoute::Service(service) = owner {
+                service.bind_session_parameters(catalog);
+            }
+        }
+    }
+
     fn conditional_tool_definitions(&self) -> Vec<ProtocolToolDefinition> {
         discovery_tool_definitions()
     }

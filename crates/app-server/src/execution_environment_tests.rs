@@ -2,7 +2,7 @@ use super::*;
 
 struct EnvironmentModel {
     calls: AtomicUsize,
-    arguments: serde_json::Value,
+    operation: serde_json::Value,
     initially_offline: bool,
 }
 impl ModelService for EnvironmentModel {
@@ -13,16 +13,20 @@ impl ModelService for EnvironmentModel {
         _: &CancellationToken,
     ) -> Result<ModelResponse, CoreError> {
         let output = if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
+            let alias = crate::execution_environments::config_tests::single_alias(request);
+            let instructions = request.instructions.as_deref().unwrap();
+            assert!(instructions.contains(&format!(r#""environmentId":"{alias}""#)));
+            assert!(!instructions.contains(r#""environmentId":"worker""#));
             assert_eq!(
                 serde_json::to_string(request)
                     .unwrap()
-                    .contains("Execution environment worker is offline."),
+                    .contains(&format!("Execution environment {alias} is offline.")),
                 self.initially_offline,
             );
             vec![ResponseItem::ToolCall(ToolCall {
                 id: ash_protocol::ToolCallId::new("remote-write").unwrap(),
                 name: ash_protocol::ToolName::new("environment").unwrap(),
-                arguments: self.arguments.clone(),
+                arguments: serde_json::json!({"environment":alias, "operation":self.operation}),
             })]
         } else {
             vec![ResponseItem::Text("done".into())]
@@ -67,7 +71,7 @@ fn execution_environment_turn_waits_for_approval_and_persists_a_large_remote_wri
     let content = "approved remote write".repeat(20000);
     let items = run_environment_turn(
         remote,
-        serde_json::json!({"environment":"worker", "operation":{"type":"write","path":"result.txt","content":content,"expected_revision":null}}),
+        serde_json::json!({"type":"write","path":"result.txt","content":content,"expected_revision":null}),
         || {
             assert!(
                 !root.path().join("result.txt").exists(),
@@ -86,13 +90,13 @@ fn execution_environment_turn_waits_for_approval_and_persists_a_large_remote_wri
 
 fn run_environment_turn(
     remote: exec_server::ExecClient,
-    arguments: serde_json::Value,
+    operation: serde_json::Value,
     before_approval: impl FnOnce(),
 ) -> Vec<ash_protocol::ThreadItem> {
     let initially_offline = remote.availability() == exec_server::ConnectionAvailability::Offline;
     let server = server_with_model(Arc::new(EnvironmentModel {
         calls: AtomicUsize::new(0),
-        arguments,
+        operation,
         initially_offline,
     }))
     .with_execution_environments(vec![exec_server::ExecutionEnvironment::Remote(remote)])
@@ -120,7 +124,7 @@ fn run_environment_turn(
         serde_json::json!({
             "jsonrpc":"2.0", "id":4, "method":"session/request", "params":{
                 "commandId":"execution-turn", "sessionId":session_id,
-                "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"write the result on worker"}]}
+                "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"write the result in the selected environment"}]}
             }
         }),
     );
@@ -202,11 +206,11 @@ fn execution_environment_offline_is_reported_in_context_and_tool_result() {
     );
     let items = run_environment_turn(
         remote,
-        serde_json::json!({"environment":"worker", "operation":{"type":"read", "path":"result.txt"}}),
+        serde_json::json!({"type":"read", "path":"result.txt"}),
         || {},
     );
     assert!(items.iter().any(|item| matches!(item,
-        ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("Execution environment worker is offline.")
+        ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("Execution environment env") && text.contains(" is offline.")
     )));
 }
 
@@ -345,15 +349,15 @@ fn recover_command_response(lost: LostResponse) {
     .unwrap();
     let availability = remote.clone();
     let file_commit = matches!(lost, LostResponse::FileCommit | LostResponse::FileChunk);
-    let arguments = if file_commit {
-        serde_json::json!({"environment":"worker", "operation":{"type":"write", "path":"count", "content":"x", "expected_revision":null}})
+    let operation = if file_commit {
+        serde_json::json!({"type":"write", "path":"count", "content":"x", "expected_revision":null})
     } else {
-        serde_json::json!({"environment":"worker", "operation":{
+        serde_json::json!({
             "type":"command", "program":"/bin/sh", "arguments":["-c", "printf x >> count; printf ready; sleep 0.1; printf done"],
             "cwd":".", "timeout_millis":10000
-        }})
+        })
     };
-    let items = run_environment_turn(remote, arguments, || {
+    let items = run_environment_turn(remote, operation, || {
         assert!(!root.path().join("count").exists())
     });
     if matches!(lost, LostResponse::FileChunk) {
@@ -364,7 +368,7 @@ fn recover_command_response(lost: LostResponse) {
         );
         assert!(!root.path().join("count").exists());
         assert!(items.iter().any(|item| matches!(item,
-            ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("file was not published") && text.contains("Execution environment worker is offline.") && !text.contains("outcome is unknown")
+            ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("file was not published") && text.contains("Execution environment env") && text.contains(" is offline.") && !text.contains("outcome is unknown")
         )), "{items:?}");
         assert_eq!(
             availability.availability(),

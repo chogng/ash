@@ -4463,9 +4463,10 @@ impl core_api::ModelService for ReusableApprovalModel {
     fn invoke(
         &self,
         _: core_api::ModelSelection<'_>,
-        _: &ash_protocol::ModelRequest,
+        request: &ash_protocol::ModelRequest,
         _: &CancellationToken,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
+        let alias = crate::execution_environments::config_tests::single_alias(request);
         let mut step = self.step.lock().unwrap();
         let output = if *step < 3 {
             vec![ash_protocol::ResponseItem::ToolCall(
@@ -4473,7 +4474,7 @@ impl core_api::ModelService for ReusableApprovalModel {
                     id: ash_protocol::ToolCallId::new(format!("reusable-action-{}", *step))
                         .unwrap(),
                     name: ash_protocol::ToolName::new("environment").unwrap(),
-                    arguments: serde_json::json!({"environment":"worker", "operation":{"type":"command","program":"/bin/echo", "arguments":[if *step < 2 { "same" } else { "different" }], "cwd":".", "timeout_millis":10000}}),
+                    arguments: serde_json::json!({"environment":alias, "operation":{"type":"command","program":"/bin/echo", "arguments":[if *step < 2 { "same" } else { "different" }], "cwd":".", "timeout_millis":10000}}),
                 },
             )]
         } else {
@@ -4691,16 +4692,17 @@ impl core_api::ModelService for RemoteNetworkModel {
     fn invoke(
         &self,
         _: core_api::ModelSelection<'_>,
-        _: &ash_protocol::ModelRequest,
+        request: &ash_protocol::ModelRequest,
         _: &CancellationToken,
     ) -> Result<ash_protocol::ModelResponse, CoreError> {
+        let alias = crate::execution_environments::config_tests::single_alias(request);
         let mut step = self.step.lock().unwrap();
         let output = if *step == 0 {
             vec![ash_protocol::ResponseItem::ToolCall(
                 ash_protocol::ToolCall {
                     id: ash_protocol::ToolCallId::new("remote-network-command").unwrap(),
                     name: ash_protocol::ToolName::new("environment").unwrap(),
-                    arguments: serde_json::json!({"environment":"network-worker", "operation":{"type":"command","program":"/usr/bin/curl",
+                    arguments: serde_json::json!({"environment":alias, "operation":{"type":"command","program":"/usr/bin/curl",
                 "arguments":["--silent","--show-error","--max-time","15",self.url], "cwd":".", "timeout_millis":20000}}),
                 },
             )]

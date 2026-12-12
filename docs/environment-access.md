@@ -39,6 +39,11 @@ Turn overrides?
 `Environment` 拥有执行和文件系统连接所需的事实：环境 ID、平台、Shell、文件系统入口、临时
 目录、连接状态与生命周期。它不拥有 Project、Session tree 或某个用户的全部目录授权。
 
+宿主用注册 ID 路由执行请求、核对权限和生成审批内容。[`ash-environment-id`](../crates/environment-id/src/lib.rs)
+把注册 ID 与当前 Session 的模型别名配对。`environment` 工具的参数枚举、离线提示和 Code Mode
+声明使用 `env` 加三位一组的数字，例如 `env042`。工具仅解析当前已安装环境的别名。
+同一 Session 的各 Thread 共用映射，重启后保留；分叉到新 Session 时复制已有映射，后续各自分配。
+
 ## 2. 路径、目录与 cwd
 
 前端的词法运算由 Base `IPath` 承担；`resolve` 使用调用方提供的绝对基准，不读取 Renderer

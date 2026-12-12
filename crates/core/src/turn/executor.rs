@@ -902,6 +902,7 @@ impl TurnExecutor {
                     turn.tool_mode,
                     turn.instructions.as_ref(),
                 )
+                .and_then(|catalog| catalog.for_session(&step.session_id))
                 .map_err(ExecutionFailure::model)?;
             let tools = tool_catalog.shared_definitions();
             let frozen_model = turn.model.clone();

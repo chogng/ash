@@ -22,6 +22,10 @@ const MIGRATOR: Migrator<'_> = Migrator::new(
             18,
             include_str!("../../migrations/event-store/0018_session_catalog_order.sql"),
         ),
+        Migration::sql(
+            19,
+            include_str!("../../migrations/event-store/0019_session_environment_ids.sql"),
+        ),
     ],
 );
 

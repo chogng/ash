@@ -653,6 +653,59 @@ fn assemble_request(
 }
 
 #[test]
+fn in_memory_environment_ids_share_a_session_and_follow_its_fork() {
+    let (_, threads, root) = fixture();
+    let registered = [ash_environment_id::RegisteredEnvironmentId::new("worker").unwrap()];
+    let ids = threads
+        .environment_ids(&root.session_id, &registered)
+        .unwrap();
+    let branch = threads
+        .fork_thread(
+            &NoThreadWorktreeBinder,
+            crate::ForkThreadRequest {
+                command_id: CommandId::new("environment-branch").unwrap(),
+                source_thread_id: root.thread_id,
+                title: "Branch".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        threads
+            .environment_ids(&branch.session_id, &registered)
+            .unwrap(),
+        ids
+    );
+    let invalid_session = ash_protocol::SessionId::new(branch.thread_id.as_str()).unwrap();
+    assert!(
+        threads
+            .environment_ids(&invalid_session, &registered)
+            .is_err()
+    );
+    let fork = threads
+        .fork_session(
+            &NoThreadWorktreeBinder,
+            crate::ForkThreadRequest {
+                command_id: CommandId::new("environment-fork").unwrap(),
+                source_thread_id: branch.thread_id,
+                title: "Fork".into(),
+            },
+        )
+        .unwrap();
+    threads.delete_session_threads(&root.session_id).unwrap();
+    assert!(
+        threads
+            .environment_ids(&root.session_id, &registered)
+            .is_err()
+    );
+    assert_eq!(
+        threads
+            .environment_ids(&fork.session_id, &registered)
+            .unwrap(),
+        ids
+    );
+}
+
+#[test]
 fn fork_session_copies_history_and_keeps_future_turns_independent() {
     let (store, threads, root) = fixture();
     let first = turn(&threads, &root.thread_id, "original request");

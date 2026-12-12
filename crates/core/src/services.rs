@@ -224,6 +224,9 @@ impl OneTimeToolGrant {
 pub trait ToolService: Send + Sync {
     fn definitions(&self) -> Vec<ToolDefinition>;
 
+    /// Captures Session-specific parameter providers from this exact catalog generation.
+    fn bind_session_parameters(&self, _catalog: &mut ModelToolCatalogSnapshot) {}
+
     /// Returns canonical definitions for infrastructure whose exposure depends on a live catalog.
     /// These definitions may verify a frozen profile and grant no invocation authority.
     fn conditional_tool_definitions(&self) -> Vec<ToolDefinition> {
@@ -463,10 +466,10 @@ pub trait ToolService: Send + Sync {
         for result in results {
             activated.extend(self.activated_tool_names(result)?);
         }
-        Ok(
-            ModelToolCatalogSnapshot::new(self.model_definitions(&activated)?)
-                .with_activated_names(activated),
-        )
+        let mut catalog = ModelToolCatalogSnapshot::new(self.model_definitions(&activated)?)
+            .with_activated_names(activated);
+        self.bind_session_parameters(&mut catalog);
+        Ok(catalog)
     }
 
     /// Freezes the tools eligible for nested execution in one cell. Registry-backed

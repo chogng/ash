@@ -413,17 +413,18 @@ impl CodeModeBroker {
                 .with_tool_scope(profile),
             None => frozen_catalog,
         };
-        // Nested execution checks the tool-owned definition; model wording belongs only to runtime declarations.
-        let mut model_definitions = frozen_catalog.definitions().to_vec();
+        // Nested execution validates the original tool-owned definition. Session
+        // parameters and model wording only affect the JavaScript declarations.
+        let mut model_catalog = frozen_catalog.clone().for_session(&snapshot.session_id)?;
         if let Some(instructions) = snapshot
             .turns
             .iter()
             .find(|turn| &turn.turn_id == context.turn_id())
             .and_then(|turn| turn.instructions.as_ref())
         {
-            crate::context::apply_model_tool_descriptions(instructions, &mut model_definitions);
+            model_catalog = model_catalog.with_model_descriptions(instructions);
         }
-        let projected = projected_tools(&model_definitions)?;
+        let projected = projected_tools(model_catalog.definitions())?;
         let runtime = self.session_for(&key, context.cancellation())?;
         let invoker = Arc::new(BrokerToolInvoker::new(
             Arc::downgrade(&self.inner),

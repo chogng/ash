@@ -149,13 +149,27 @@ fn failed_sql_rolls_back_schema_and_version_and_can_be_retried() {
 fn rejects_a_database_migrated_by_a_newer_binary() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    drop(open_with_migrations(&path, MIGRATIONS).unwrap());
+    open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE ash_schema_migrations SET version = 20 WHERE component = 'event-store'",
+            [],
+        )
+        .unwrap();
 
     assert_eq!(
         open(&path).unwrap_err(),
-        "unsupported event-store SQLite schema version 19"
+        "unsupported event-store SQLite schema version 20"
     );
-    assert_migrated(&open_with_migrations(&path, MIGRATIONS).unwrap());
+    let saved: u32 = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT version FROM ash_schema_migrations WHERE component = 'event-store'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(saved, 20);
 }
 
 #[test]
@@ -185,7 +199,7 @@ fn team_and_event_stores_can_install_their_schemas_in_either_order() {
         assert_eq!(
             versions,
             [
-                ("event-store".into(), 18),
+                ("event-store".into(), 19),
                 ("github-artifact-actions".into(), 1),
                 ("session-mcp".into(), 1),
                 ("teams".into(), 1),

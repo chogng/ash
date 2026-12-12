@@ -40,6 +40,7 @@ ash-prompts = { workspace = true }
 ash-protocol = { workspace = true }
 ash-sandboxing = { workspace = true }
 ash-thread-store = { workspace = true }
+ash-environment-id.workspace = true
 ash-turn-milestones.workspace = true
 ash-utils-image = { workspace = true }
 ash-utils-stream-parser = { workspace = true }

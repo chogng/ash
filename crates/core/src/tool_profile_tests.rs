@@ -77,6 +77,34 @@ fn selected_catalog_rejects_excluded_calls_before_the_frozen_binder() {
 }
 
 #[test]
+fn session_parameters_only_narrow_the_visible_invocation() {
+    let mut original = crate::ModelToolCatalogSnapshot::new(vec![
+        definition("environment", "Execute"),
+        definition("excluded", "Excluded"),
+    ]);
+    let session = ash_protocol::SessionId::new("session").unwrap();
+    original.bind_session_parameters("environment", |session, parameters| {
+        assert_eq!(session.as_str(), "session");
+        parameters["properties"]["environment"] = json!({"enum": ["env123"]});
+        Ok(())
+    });
+    original.bind_session_parameters("excluded", |_, _| panic!("excluded tool"));
+    let catalog = original
+        .clone()
+        .restrict_to_names(&[ToolName::new("environment").unwrap()])
+        .for_session(&session)
+        .unwrap();
+    assert_eq!(
+        catalog.definitions()[0].parameters["properties"]["environment"]["enum"],
+        json!(["env123"])
+    );
+    assert_eq!(
+        original.definitions()[0].parameters["properties"],
+        json!({})
+    );
+}
+
+#[test]
 fn derived_catalog_keeps_the_inflight_schema_scope_and_binder() {
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;

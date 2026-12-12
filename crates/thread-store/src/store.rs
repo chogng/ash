@@ -325,6 +325,14 @@ impl ThreadExecutionBinding {
 /// event or none, makes the complete batch durable before returning success, and excludes
 /// uncommitted tail batches from subsequent `load` results.
 pub trait ThreadStore: agent_graph_store::AgentGraphStore {
+    /// Returns pairs in registration order, committing any new assignments before use.
+    /// Every Thread in a Session shares the same namespace.
+    fn environment_ids(
+        &self,
+        session_id: &SessionId,
+        registered: &[ash_environment_id::RegisteredEnvironmentId],
+    ) -> Result<Vec<ash_environment_id::EnvironmentIdPair>, ThreadStoreError>;
+
     /// Returns a page only when the derived index matches the committed event tail.
     fn read_history_page(
         &self,

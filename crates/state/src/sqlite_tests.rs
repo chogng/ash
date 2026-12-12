@@ -2884,6 +2884,69 @@ fn history_window_retains_live_interactions_outside_an_older_page() {
 }
 
 #[test]
+fn session_environment_ids_survive_restart_and_fork_independently() {
+    use ash_environment_id::RegisteredEnvironmentId;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("environments.sqlite");
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 1);
+    let session = SessionId::new(thread_id.as_str()).unwrap();
+    let remote = RegisteredEnvironmentId::new("remote").unwrap();
+    let local = RegisteredEnvironmentId::local();
+    let original = threads
+        .environment_ids(&session, &[remote.clone(), local.clone()])
+        .unwrap();
+    drop(threads);
+    drop(store);
+
+    let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
+    let threads = ThreadController::with_store(store.clone());
+    let reordered = threads
+        .environment_ids(&session, &[local, remote.clone()])
+        .unwrap();
+    assert_eq!(reordered, [original[1].clone(), original[0].clone()]);
+    let fork = threads
+        .fork_session(
+            &NoThreadWorktreeBinder,
+            core_api::ForkThreadRequest {
+                command_id: CommandId::new("environment-fork").unwrap(),
+                source_thread_id: thread_id.clone(),
+                title: "Fork".into(),
+            },
+        )
+        .unwrap();
+    let parent = threads
+        .environment_ids(&session, &[RegisteredEnvironmentId::new("parent").unwrap()])
+        .unwrap();
+    let child = threads
+        .environment_ids(
+            &fork.session_id,
+            &[RegisteredEnvironmentId::new("child").unwrap()],
+        )
+        .unwrap();
+    assert_eq!(parent[0].model(), child[0].model());
+    assert_ne!(parent[0].registered(), child[0].registered());
+    threads.archive_thread(&thread_id).unwrap();
+    threads.delete_session_threads(&session).unwrap();
+    assert_eq!(
+        threads
+            .environment_ids(&fork.session_id, &[remote])
+            .unwrap(),
+        original[..1]
+    );
+    let db = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT session_id FROM session_environment_ids",
+            [],
+            |row| row.get::<_, String>(0)
+        )
+        .unwrap(),
+        fork.session_id.as_str()
+    );
+}
+
+#[test]
 fn history_window_fork_index_survives_source_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-fork.sqlite");

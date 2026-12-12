@@ -24,7 +24,7 @@ use std::io::Write;
 
 const MAX_FRAME: usize = 32 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 8 * 1024 * 1024 * 1024;
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 // Column order is part of this versioned data contract. SQL identifiers only come from this
 // list, so a remote archive cannot add a table, execute SQL, or import account credentials.
@@ -81,6 +81,7 @@ const TABLES: &[(&str, &str)] = &[
     ),
     // Append tables to preserve the indexes of version 2 archives.
     ("thread_issues", "thread_id,host,owner,repository,number"),
+    ("session_environment_ids", "session_id,mapping_json"),
 ];
 
 #[derive(Serialize, Deserialize)]
@@ -148,6 +149,8 @@ pub(super) fn create_schema(connection: &Connection) -> Result<(), String> {
     for (table, _) in TABLES
         .iter()
         .copied()
+        // Tables introduced after the legacy baseline install their own freeze triggers.
+        .filter(|(table, _)| *table != "session_environment_ids")
         .chain([("remote_history_bindings", "")])
     {
         for operation in ["INSERT", "UPDATE", "DELETE"] {
@@ -380,7 +383,7 @@ impl SqliteThreadStore {
         else {
             return Err(error("invalid history archive header"));
         };
-        if !matches!(version, 2 | 3 | 4 | 5 | VERSION) {
+        if !(2..=VERSION).contains(&version) {
             return Err(error("unsupported history archive version"));
         }
         let source = ContentDigest::new(source).map_err(error)?;
@@ -401,6 +404,9 @@ impl SqliteThreadStore {
                         let (name, columns) = TABLES
                             .get(table)
                             .ok_or_else(|| error("unknown history table"))?;
+                        if *name == "session_environment_ids" && version < 7 {
+                            return Err(error("environment IDs require history archive version 7"));
+                        }
                         let columns = if version < 5 && *name == "thread_pull_requests" {
                             "thread_id,host,owner,repository,number"
                         } else if version == 5 && *name == "thread_pull_requests" {
@@ -748,6 +754,20 @@ fn validate_store(store: &SqliteThreadStore) -> Result<(), ThreadStoreError> {
     let invalid_binding: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM agent_threads WHERE thread_id IS NOT json_extract(binding_json, '$.threadId') OR agent_id IS NOT json_extract(binding_json, '$.agentId') OR session_id IS NOT json_extract(binding_json, '$.sessionId'))", [], |row| row.get(0)).map_err(error)?;
     if invalid_binding {
         return Err(error("archive Agent index disagrees with its binding"));
+    }
+    let mut mappings = connection.prepare(
+        "SELECT ids.mapping_json, catalog.session_id = ids.session_id
+         FROM session_environment_ids AS ids JOIN thread_catalog AS catalog ON catalog.thread_id = ids.session_id",
+    ).map_err(error)?;
+    let mut rows = mappings.query([]).map_err(error)?;
+    while let Some(row) = rows.next().map_err(error)? {
+        if !row.get::<_, bool>(1).map_err(error)? {
+            return Err(error("environment IDs must belong to a Session root"));
+        }
+        serde_json::from_str::<ash_environment_id::EnvironmentIdMap>(
+            &row.get::<_, String>(0).map_err(error)?,
+        )
+        .map_err(error)?;
     }
     let invalid_batches: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM (SELECT expected_sequence, event_count, COALESCE(SUM(event_count) OVER (PARTITION BY thread_id ORDER BY expected_sequence ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS previous FROM thread_batches) WHERE event_count <= 0 OR expected_sequence != previous) OR EXISTS(SELECT 1 FROM thread_streams AS streams WHERE current_sequence != COALESCE((SELECT SUM(event_count) FROM thread_batches WHERE thread_id = streams.thread_id), 0))", [], |row| row.get(0)).map_err(error)?;
     if invalid_batches {

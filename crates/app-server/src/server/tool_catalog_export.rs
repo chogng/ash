@@ -25,8 +25,9 @@ impl AppServer {
         .chain(crate::github_extension::agent_tools::definitions())
         .map(|definition| to_protocol_tool_definition(&definition).expect("native function tool"));
 
-        // Environment IDs are host-specific. Use a fixture ID for the optional schema.
-        let environment = crate::execution_environments::environment_definition(vec!["example"]);
+        // A live Session supplies its own aliases.
+        let mut environment = crate::execution_environments::environment_definition();
+        environment.parameters["properties"]["environment"]["enum"] = serde_json::json!(["env000"]);
         for definition in crate::browser_tool::browser_tool_definitions()
             .into_iter()
             .chain(super::computer_use::definitions())

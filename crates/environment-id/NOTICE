@@ -1,0 +1,7 @@
+OpenAI Codex
+Copyright 2025 OpenAI
+
+Ash adapts codex-rs/environment-id and codex-rs/utils/model-facing-id
+from revision 48056df0e4 under Apache-2.0. Ash uses its own registered
+environment identity and session storage.
+The Apache License is included in ../uds/LICENSE-APACHE.

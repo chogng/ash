@@ -1,4 +1,5 @@
 use crate::CoreError;
+use ash_protocol::SessionId;
 use ash_protocol::ThreadItem;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolCallBinding;
@@ -11,6 +12,9 @@ use std::sync::Arc;
 
 type ModelToolCallBinder =
     dyn Fn(&ToolCall, ToolCallCaller) -> Result<Option<ToolCallBinding>, CoreError> + Send + Sync;
+
+type SessionParameters =
+    dyn Fn(&SessionId, &mut serde_json::Value) -> Result<(), CoreError> + Send + Sync;
 
 /// A durable successful Tool Result and the exact call that produced it.
 pub struct ToolActivationResult<'a> {
@@ -40,6 +44,7 @@ pub struct ModelToolCatalogSnapshot {
     // derived catalog uses copy-on-write so an in-flight generation remains immutable.
     definitions: Arc<Vec<ToolDefinition>>,
     binder: Option<Arc<ModelToolCallBinder>>,
+    session_parameters: BTreeMap<String, Arc<SessionParameters>>,
     activated: BTreeSet<ash_protocol::ToolName>,
 }
 
@@ -49,6 +54,7 @@ impl ModelToolCatalogSnapshot {
         Self {
             definitions: Arc::new(definitions),
             binder: None,
+            session_parameters: BTreeMap::new(),
             activated: BTreeSet::new(),
         }
     }
@@ -72,6 +78,31 @@ impl ModelToolCatalogSnapshot {
 
     pub(crate) fn shared_definitions(&self) -> Arc<Vec<ToolDefinition>> {
         Arc::clone(&self.definitions)
+    }
+
+    /// Narrows an owned tool's parameters after profile validation. The callback
+    /// only runs if this tool survives the invocation's capability filters.
+    pub fn bind_session_parameters(
+        &mut self,
+        name: &str,
+        apply: impl Fn(&SessionId, &mut serde_json::Value) -> Result<(), CoreError>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.session_parameters
+            .insert(name.to_owned(), Arc::new(apply));
+    }
+
+    pub(crate) fn for_session(mut self, session: &SessionId) -> Result<Self, CoreError> {
+        if !self.session_parameters.is_empty() {
+            for definition in Arc::make_mut(&mut self.definitions) {
+                if let Some(apply) = self.session_parameters.get(definition.name.as_str()) {
+                    apply(session, &mut definition.parameters)?;
+                }
+            }
+        }
+        Ok(self)
     }
 
     pub(crate) fn with_activated_names(

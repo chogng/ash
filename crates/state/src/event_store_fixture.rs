@@ -5,6 +5,11 @@ use rusqlite::Connection;
 /// Individual tests own the records and schema changes specific to their scenario.
 pub(crate) fn prepare_legacy_event_store(connection: &mut Connection, version: u32) {
     let transaction = connection.transaction().unwrap();
+    if version < 19 {
+        transaction
+            .execute_batch("DROP TABLE session_environment_ids;")
+            .unwrap();
+    }
     if version < 11 {
         transaction
             .execute_batch("DROP TABLE turn_commits;")
