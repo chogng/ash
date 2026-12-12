@@ -34,7 +34,7 @@ import { IExtensionApi, type ExtensionDescriptor } from '../../../../platform/ex
 import { toExtensionResourceURI } from '../../../../platform/extensionResourceLoader/common/extensionResourceLoader.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { URI } from '../../../../base/common/uri.js';
-import { changeExtensionEnablement, configureMcpServer, describeConnectorState, describeMcpServerState, getMarketplaceMcpServerId, getSkillSummary, promptConnectorApiToken, reviewExtensionExecution } from './extensionsActions.js';
+import { changeExtensionEnablement, configureMcpServer, describeConnectorPackageIssue, describeConnectorState, describeMcpServerState, getMarketplaceConnectorId, getMarketplaceMcpServerId, getSkillSummary, promptConnectorApiToken, reviewExtensionExecution } from './extensionsActions.js';
 import type { ParsedPromptFile } from '../../chat/common/promptSyntax/promptFileParser.js';
 import { IPromptsService } from '../../chat/common/promptSyntax/service/promptsService.js';
 import { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
@@ -285,7 +285,7 @@ export class ExtensionEditor extends EditorPane {
 		this.header.metadata.textContent = input instanceof ExtensionsInput ? `${input.summary.id} · ${input.summary.version}` : '';
 		this.header.description.textContent = input instanceof ExtensionsInput ? input.summary.description : '';
 		this.renderOverview();
-		this.featuresLabel = input instanceof ExtensionsCapabilityInput ? input.target.kind === 'connector' ? localize({ bundle: 'ash.extensions', key: 'connectionMcpServer' }, 'MCP server') : input.target.kind === 'skill' ? localize({ bundle: 'ash.extensions', key: 'detailDiagnostics' }, 'Diagnostics') : localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools') : input.source === ExtensionsInputSource.Local ? localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions') : localize({ bundle: 'ash.extensions', key: 'detailFeatures' }, 'Features');
+		this.featuresLabel = input instanceof ExtensionsCapabilityInput ? input.target.kind === 'connector' ? localize({ bundle: 'ash.extensions', key: 'connectionAccount' }, 'Service account') : input.target.kind === 'skill' ? localize({ bundle: 'ash.extensions', key: 'detailDiagnostics' }, 'Diagnostics') : localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools') : input.source === ExtensionsInputSource.Local ? localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions') : localize({ bundle: 'ash.extensions', key: 'detailFeatures' }, 'Features');
 		this.hasInstructions = input instanceof ExtensionsCapabilityInput && input.target.kind === 'skill'; this.renderTabs();
 		this.renderInfo([{
 			label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'), rows: input instanceof ExtensionsInput ? [
@@ -316,51 +316,57 @@ export class ExtensionEditor extends EditorPane {
 		if (input instanceof ExtensionsCapabilityInput) {
 			const target = input.target;
 			if (target.kind === 'connector') {
-				const [catalogResult, mcpResult] = await Promise.allSettled([
-					this.connectors.list(),
-					this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
-				]);
+				const catalog = await this.connectors.list();
 				if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
-				if (catalogResult.status === 'rejected') { throw catalogResult.reason; }
-				const catalog = catalogResult.value;
 				const connector = catalog.connectors.find(entry => entry.id === target.connectorId);
 				if (!connector) { this.header.status.textContent = localize({ bundle: 'ash.extensions', key: 'connectorMissing' }, 'This connection is no longer available. Refresh Connections.'); return; }
-				this.header.title.textContent = connector.displayName;
-				this.header.metadata.textContent = connector.id;
-				this.header.description.textContent = [connector.description, localize({ bundle: 'ash.extensions', key: 'connectionAccountDescription' }, 'This connection uses a service account. Account authorization and the associated MCP server have separate statuses.')].filter(Boolean).join('\n\n');
-				this.header.status.textContent = describeConnectorState(connector.state, connector.enabled);
-				const mcpSnapshot = mcpResult.status === 'fulfilled' ? mcpResult.value : undefined;
-				const mcpServer = mcpSnapshot?.servers.find(server => server.id === connector.mcpServerId);
-				const mcpState = mcpServer ? describeMcpServerState(mcpServer.state) : mcpSnapshot
-					? localize({ bundle: 'ash.extensions', key: 'mcpStatusNotReported' }, 'No runtime status reported')
-					: localize({ bundle: 'ash.extensions', key: 'mcpStatusUnavailable' }, 'MCP server status is unavailable.');
-				const mcpDiagnostic = mcpResult.status === 'rejected'
-					? localize({ bundle: 'ash.extensions', key: 'mcpStatusReadFailed' }, 'Could not load MCP server status: {0}', String(mcpResult.reason))
-					: mcpServer?.state.status === 'unavailable' ? mcpServer.state.reason : '';
-				this.renderOverview();
-				this.contentHeading.textContent = localize({ bundle: 'ash.extensions', key: 'connectionMcpServer' }, 'MCP server');
-				this.capabilities.textContent = [
-					localize({ bundle: 'ash.extensions', key: 'connectorLifecycle' }, 'Connecting or disconnecting this service keeps its package installed. Skills are managed separately.'),
-					connector.state.status === 'unavailable' ? connector.state.reason : '',
-					connector.mcpServerId ?? connector.mcpDeclarationId,
-					mcpState,
-					mcpDiagnostic,
-				].filter(Boolean).join('\n\n');
+				const serverId = connector.mcpServerId ?? connector.mcpDeclarationId;
 				const account = connector.state.status === 'connected' || connector.state.status === 'reauthorizationRequired' ? connector.state.account : undefined;
-				this.renderInfo([{
+				const state = describeConnectorState(connector.state, connector.enabled);
+				const info: DetailInfoSection[] = [{
 					label: localize({ bundle: 'ash.extensions', key: 'connectionAccount' }, 'Service account'), rows: [
 						{ label: localize({ bundle: 'ash.extensions', key: 'connectorAccountId' }, 'Account ID'), value: account?.id ?? '' },
 						{ label: localize({ bundle: 'ash.extensions', key: 'connectorAccountName' }, 'Account name'), value: account?.displayName ?? '' },
-						{ label: localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status'), value: describeConnectorState(connector.state, connector.enabled) },
+						{ label: localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status'), value: state },
 					]
-				}, {
-					label: localize({ bundle: 'ash.extensions', key: 'connectionMcpServer' }, 'MCP server'), rows: [
-						{ label: localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), value: connector.mcpServerId ?? connector.mcpDeclarationId },
-						{ label: localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status'), value: mcpState },
-						{ label: localize({ bundle: 'ash.extensions', key: 'mcpDiagnostic' }, 'Diagnostic'), value: mcpDiagnostic },
-						...(mcpServer ? [{ label: localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools'), value: String(mcpServer.toolCount) }] : []),
-					]
-				}]);
+				}];
+				const content = [
+					localize({ bundle: 'ash.extensions', key: 'connectorLifecycle' }, 'Connecting or disconnecting this service keeps its package installed. Skills are managed separately.'),
+					connector.state.status === 'unavailable' ? connector.state.reason : '',
+				];
+				if (serverId) {
+					const [result] = await Promise.allSettled([this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined)]);
+					if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
+					const snapshot = result.status === 'fulfilled' ? result.value : undefined;
+					const server = snapshot?.servers.find(entry => entry.id === connector.mcpServerId);
+					const mcpState = server ? describeMcpServerState(server.state) : snapshot
+						? localize({ bundle: 'ash.extensions', key: 'mcpStatusNotReported' }, 'No runtime status reported')
+						: localize({ bundle: 'ash.extensions', key: 'mcpStatusUnavailable' }, 'MCP server status is unavailable.');
+					const diagnostic = result.status === 'rejected'
+						? localize({ bundle: 'ash.extensions', key: 'mcpStatusReadFailed' }, 'Could not load MCP server status: {0}', String(result.reason))
+						: server?.state.status === 'unavailable' ? server.state.reason : '';
+					this.featuresLabel = localize({ bundle: 'ash.extensions', key: 'connectionMcpServer' }, 'MCP server');
+					this.renderTabs();
+					content.push(serverId, mcpState, diagnostic);
+					info.push({
+						label: this.featuresLabel, rows: [
+							{ label: localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), value: serverId },
+							{ label: localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status'), value: mcpState },
+							{ label: localize({ bundle: 'ash.extensions', key: 'mcpDiagnostic' }, 'Diagnostic'), value: diagnostic },
+							...(server ? [{ label: localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools'), value: String(server.toolCount) }] : []),
+						]
+					});
+				}
+				this.header.title.textContent = connector.displayName;
+				this.header.metadata.textContent = connector.id;
+				this.header.description.textContent = serverId
+					? [connector.description, localize({ bundle: 'ash.extensions', key: 'connectionAccountDescription' }, 'This connection uses a service account. Account authorization and the associated MCP server have separate statuses.')].filter(Boolean).join('\n\n')
+					: connector.description;
+				this.header.status.textContent = state;
+				this.renderOverview();
+				this.contentHeading.textContent = this.featuresLabel;
+				this.capabilities.textContent = content.filter(Boolean).join('\n\n');
+				this.renderInfo(info);
 				const apply = async (operation: () => Promise<void | false>): Promise<void> => {
 					let failure: unknown;
 					try { if (await operation() === false) { return; } } catch (error) { failure = error; }
@@ -731,31 +737,39 @@ export class ExtensionEditor extends EditorPane {
 
 	private async readPackageConnections(installation: ExtensionsInstalledPackage): Promise<DetailInfoSection | undefined> {
 		const capabilities = installation.capabilities.filter(capability => capability.kind === 'mcp');
-		if (!capabilities.length) return undefined;
+		const accountIds = new Set(installation.capabilities.filter(capability => capability.kind === 'connector')
+			.map(capability => getMarketplaceConnectorId(installation.package.id, capability.id)));
+		if (!capabilities.length && !accountIds.size) return undefined;
 		const [accounts, runtime] = await Promise.allSettled([
 			this.connectors.list(),
-			this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
+			capabilities.length && this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
 		]);
-		const connectors = accounts.status === 'fulfilled' ? accounts.value.connectors : [];
+		const label = localize({ bundle: 'ash.extensions', key: 'packageConnections' }, 'Plugin connections');
+		const catalog = accounts.status === 'fulfilled' ? accounts.value : undefined;
+		const issue = catalog?.packageIssues.get(installation.package.id);
+		if (issue) {
+			return { label, rows: [{ label: localize({ bundle: 'ash.extensions', key: 'mcpDiagnostic' }, 'Diagnostic'), value: describeConnectorPackageIssue(issue) }] };
+		}
+		const connectors = catalog?.connectors ?? [];
 		const servers = runtime.status === 'fulfilled' ? runtime.value?.servers ?? [] : [];
 		const missingStatus = runtime.status === 'fulfilled' && runtime.value
 			? localize({ bundle: 'ash.extensions', key: 'mcpStatusNotReported' }, 'No runtime status reported')
 			: localize({ bundle: 'ash.extensions', key: 'mcpStatusUnavailable' }, 'MCP server status is unavailable.');
-		return {
-			label: localize({ bundle: 'ash.extensions', key: 'packageConnections' }, 'Plugin connections'),
-			rows: capabilities.map(capability => {
-				const id = getMarketplaceMcpServerId(installation.package.id, capability.id);
-				const connector = connectors.find(entry => entry.mcpDeclarationId === id || entry.mcpServerId === id);
-				if (connector) {
-					return { label: connector.displayName, value: describeConnectorState(connector.state, connector.enabled) };
-				}
-				const server = servers.find(entry => entry.id === id);
-				return {
-					label: server?.displayName || capability.id,
-					value: server ? describeMcpServerState(server.state) : missingStatus,
-				};
-			}),
-		};
+		const rows = connectors.filter(entry => !entry.mcpDeclarationId && accountIds.has(entry.id))
+			.map(entry => ({ label: entry.displayName, value: describeConnectorState(entry.state, entry.enabled) }));
+		rows.push(...capabilities.map(capability => {
+			const id = getMarketplaceMcpServerId(installation.package.id, capability.id);
+			const connector = connectors.find(entry => entry.mcpDeclarationId === id || entry.mcpServerId === id);
+			if (connector) {
+				return { label: connector.displayName, value: describeConnectorState(connector.state, connector.enabled) };
+			}
+			const server = servers.find(entry => entry.id === id);
+			return {
+				label: server?.displayName || capability.id,
+				value: server ? describeMcpServerState(server.state) : missingStatus,
+			};
+		}));
+		return rows.length ? { label, rows } : undefined;
 	}
 
 	private renderEnablement(options: { readonly label: string; readonly checked: boolean; readonly enabled?: boolean; readonly change?: (checked: boolean) => Promise<unknown>; }): void {

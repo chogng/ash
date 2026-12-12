@@ -18,7 +18,7 @@
 
 ## 1. 固定迁移边界与领域身份
 
-先用 [连接与所有权](connection-architecture.md) 区分核心机制、可选扩展 Provider 与客户端交互，再决定后台接入与状态 scope。跨 renderer 或长期存活、稳定可序列化 contract、无 editor/Electron 对象依赖用于判断后台执行；这些条件不要求服务商业务进入核心。TS/JS 与 Rust 扩展的执行位置、宿主及完整边界见 [扩展架构](../../extension-architecture/SKILL.md)。
+先用 [连接与所有权](connection-architecture.md) 区分核心机制、可选扩展 Provider 与客户端交互，再决定后台接入与状态 scope。跨 renderer 或长期存活、稳定可序列化 contract、无 editor/Electron 对象依赖用于判断后台执行；这些条件不要求服务商业务进入核心。TS/JS 与 Rust 扩展的执行位置、宿主及完整边界见 [扩展架构](../../extension-development/references/architecture.md)。
 
 然后列出本次 API 的前端对象、后端对象与稳定 identity。文件、账户、配置、模型、skills、Project、Thread、process 等对象分别由自己的领域 service 表达，不能为了接入 app-server 改叫 Session。
 

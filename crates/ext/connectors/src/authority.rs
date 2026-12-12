@@ -362,6 +362,7 @@ impl ConnectorAuthority {
     pub fn reconcile_definitions(
         &self,
         definitions: impl IntoIterator<Item = ConnectorDefinition>,
+        package_issues: BTreeMap<String, crate::ConnectorPackageIssue>,
     ) -> Result<ConnectorSnapshotGeneration, ConnectorAuthorityError> {
         let definitions = definitions.into_iter().collect::<Vec<_>>();
         let restored = self.inner.persistence.restore_connections(&definitions)?;
@@ -394,14 +395,14 @@ impl ConnectorAuthority {
         for (connector_id, entry) in current {
             retired_entries.insert(connector_id, entry);
         }
-        let candidate = ConnectorSnapshot::restore(state.snapshot.generation(), entries)
-            .map_err(domain_error)?;
-        if candidate.entries() == state.snapshot.entries() {
+        let generation = next_generation(state.snapshot.generation())?;
+        let mut next = ConnectorSnapshot::restore(generation, entries).map_err(domain_error)?;
+        next.package_issues = package_issues;
+        if next.entries() == state.snapshot.entries()
+            && next.package_issues() == state.snapshot.package_issues()
+        {
             return Ok(state.snapshot.generation());
         }
-        let generation = next_generation(state.snapshot.generation())?;
-        let next = ConnectorSnapshot::restore(generation, candidate.entries().to_vec())
-            .map_err(domain_error)?;
         let drained = revoked_invocations(&state.snapshot, &next);
         self.inner.persistence.persist_generation(generation)?;
         state.snapshot = next;

@@ -9,14 +9,14 @@
 
 ## 连接状态契约
 
-| 类型                                                    | 职责                               |
-| ------------------------------------------------------- | ---------------------------------- |
-| `ConnectorId` / `ConnectorAccountId`                    | 分别标识外部服务声明和外部账号     |
-| `ConnectorDefinition` / `ConnectorDefinitionDigest`     | 服务描述、运行时绑定与授权版本摘要 |
-| `ConnectorRuntimeBinding`                               | 当前支持 MCP server ID；不持有会话 |
-| `ConnectorAccount` / `ConnectorCredentialRef`           | 账号信息和凭据引用；不包含凭据内容 |
-| `ConnectorConnection` / `ConnectorConnectionGeneration` | 连接状态与单调递增的连接代次       |
-| `ConnectorSnapshot` / `ConnectorSnapshotGeneration`     | 不可变目录与单调递增的快照代次     |
+| 类型                                                    | 职责                                                      |
+| ------------------------------------------------------- | --------------------------------------------------------- |
+| `ConnectorId` / `ConnectorAccountId`                    | 分别标识外部服务声明和外部账号                            |
+| `ConnectorDefinition` / `ConnectorDefinitionDigest`     | 服务描述、运行时绑定与授权版本摘要                        |
+| `ConnectorRuntimeBinding`                               | 声明同包 MCP 服务或由宿主 Provider 管理的账号，不持有会话 |
+| `ConnectorAccount` / `ConnectorCredentialRef`           | 账号信息和凭据引用；不包含凭据内容                        |
+| `ConnectorConnection` / `ConnectorConnectionGeneration` | 连接状态与单调递增的连接代次                              |
+| `ConnectorSnapshot` / `ConnectorSnapshotGeneration`     | 不可变目录与单调递增的快照代次                            |
 
 - 身份和展示文本拒绝空值、控制字符、首尾空白和超长输入。
 - `Begin` 使用更大的连接代次进入 `Connecting`；`Connected` 必须匹配该代次，不能跳过 `Connecting`。

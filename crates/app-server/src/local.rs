@@ -605,6 +605,8 @@ pub struct LocalConnectorRuntime {
     plugin_authority: Option<PluginActivationAuthority>,
     plugin_activation_generation: Option<u64>,
     plugins_manager: Option<Arc<ash_core_plugins::ExtensionPackageManager>>,
+    // Product routes are profile-wide. The HTTP adapters themselves belong to each Directory.
+    product_connector_ids: BTreeSet<connectors::ConnectorId>,
     oauth: Option<Arc<connectors::ConnectorOAuthService>>,
     device_oauth: Option<Arc<connectors::ConnectorDeviceOAuthService>>,
 }
@@ -631,6 +633,7 @@ impl LocalConnectorRuntime {
             plugin_authority: None,
             plugin_activation_generation: None,
             plugins_manager: None,
+            product_connector_ids: BTreeSet::new(),
             oauth: None,
             device_oauth: None,
         }
@@ -739,6 +742,7 @@ impl LocalConnectorRuntime {
             plugin_authority: Some(plugin_authority),
             plugin_activation_generation: Some(snapshot.activation().generation()),
             plugins_manager: None,
+            product_connector_ids: BTreeSet::new(),
             oauth: None,
             device_oauth: None,
         })
@@ -747,8 +751,10 @@ impl LocalConnectorRuntime {
     fn bind_plugins_manager(
         &mut self,
         manager: Arc<ash_core_plugins::ExtensionPackageManager>,
+        product_connector_ids: BTreeSet<connectors::ConnectorId>,
     ) -> Result<(), OpenAppServerError> {
         self.plugins_manager = Some(manager);
+        self.product_connector_ids = product_connector_ids;
         self.reconcile_sources()
     }
 
@@ -780,16 +786,30 @@ impl LocalConnectorRuntime {
                 None,
             )
         };
+        let mut issues = BTreeMap::new();
         if let Some(manager) = &self.plugins_manager {
-            let catalog =
-                ash_mcp_extension::ExtensionsConnectorCatalog::from_manager(Arc::clone(manager))
-                    .map_err(OpenAppServerError)?;
+            let catalog = ash_mcp_extension::ExtensionsConnectorCatalog::from_manager(
+                Arc::clone(manager),
+                |id| {
+                    self.product_connector_ids.contains(id)
+                        || self
+                            .oauth
+                            .as_ref()
+                            .is_some_and(|provider| provider.supports(id))
+                        || self
+                            .device_oauth
+                            .as_ref()
+                            .is_some_and(|provider| provider.supports(id))
+                },
+            )
+            .map_err(OpenAppServerError)?;
+            issues.clone_from(catalog.issues());
             definitions.extend(catalog.definitions().iter().cloned());
             mcp = ash_mcp_extension::combined_provider(mcp, catalog.provider());
         }
         self.service
             .authority()
-            .reconcile_definitions(definitions)
+            .reconcile_definitions(definitions, issues)
             .map_err(open_error)?;
         self.mcp = mcp;
         self.plugin_activation_generation = plugin_activation_generation;
@@ -1246,6 +1266,7 @@ impl LocalProfileRuntime {
         &self,
         injected: Option<LocalConnectorRuntime>,
         manager: Option<&Arc<ash_core_plugins::ExtensionPackageManager>>,
+        product_connector_ids: BTreeSet<connectors::ConnectorId>,
     ) -> Result<ProfileConnectors, OpenAppServerError> {
         let mut shared = self.connectors.lock().map_err(open_error)?;
         if let Some(shared) = shared.as_ref() {
@@ -1256,6 +1277,7 @@ impl LocalProfileRuntime {
                 _ => false,
             };
             if !same_manager
+                || runtime.product_connector_ids != product_connector_ids
                 || injected
                     .as_ref()
                     .is_some_and(|injected| !runtime.ptr_eq(injected))
@@ -1275,7 +1297,7 @@ impl LocalProfileRuntime {
             )?,
         };
         if let Some(manager) = manager {
-            runtime.bind_plugins_manager(Arc::clone(manager))?;
+            runtime.bind_plugins_manager(Arc::clone(manager), product_connector_ids)?;
         }
         let watcher = crate::server::connector_runtime::ConnectorWatcher::start(
             runtime.service.authority(),
@@ -1639,8 +1661,16 @@ pub fn open_app_server_with_codebase_providers(
         )?,
     };
     let injected = options.connector_runtime.take();
+    let product_connector_ids = product_services
+        .as_ref()
+        .into_iter()
+        .filter(|_| plugins_manager.is_some())
+        .flat_map(|services| &services.connector_oauth)
+        .map(|config| config.connector_id().clone())
+        .collect();
     let (connector_sources, connector_watcher) = if let Some(profile) = &profile_runtime {
-        let shared = profile.connector_runtime(injected, plugins_manager.as_ref())?;
+        let shared =
+            profile.connector_runtime(injected, plugins_manager.as_ref(), product_connector_ids)?;
         (shared.runtime, Some(shared.watcher))
     } else {
         let mut runtime = match injected {
@@ -1656,7 +1686,7 @@ pub fn open_app_server_with_codebase_providers(
             }
         };
         if let Some(manager) = &plugins_manager {
-            runtime.bind_plugins_manager(Arc::clone(manager))?;
+            runtime.bind_plugins_manager(Arc::clone(manager), product_connector_ids)?;
         }
         (Arc::new(Mutex::new(runtime)), None)
     };

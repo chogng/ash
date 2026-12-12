@@ -450,10 +450,16 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const summaries = ['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion'].map((displayName, index) => ({
 		id: `fixture.package-${index}`, version: '1.0.0', packageType: 'plugin', displayName, description: `Tools and reusable instructions for ${displayName.toLowerCase()}.`,
 	}));
-	const withPackageConnector = new URL(location.href).searchParams.has('packageConnector');
+	const packageConnector = new URL(location.href).searchParams.get('packageConnector');
+	const withPackageConnector = packageConnector !== null;
+	const nativeAccount = packageConnector === 'native';
+	const packageIssue = packageConnector === 'broken';
+	const packageIssues: Awaited<ReturnType<typeof disconnectedApi.connectors.list>>['packageIssues'] = packageIssue ? { 'fixture.package-0': 'missingService' } : {};
 	const installed: Awaited<ReturnType<typeof disconnectedApi.extensionManagement.install>>[] = withPackageConnector ? [{
 		installationId: 'installed:fixture.package-0', package: { id: 'fixture.package-0', version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
-		capabilities: [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp', id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
+		capabilities: nativeAccount
+			? [{ reference: { id: 'connector:library' }, kind: 'connector', id: 'library', contractVersion: '1', permissions: [], authenticationProvider: 'library' }]
+			: [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp', id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
 	}] : [];
 	const extensionChanges = new Emitter<ServerNotification>();
 	window.addEventListener('pagehide', () => extensionChanges.dispose(), { once: true });
@@ -481,12 +487,16 @@ if (new URL(location.href).searchParams.has('customize')) {
 			id: 'fixture.local', version: '1.0.0', digest: 'a'.repeat(64), displayName: 'Local productivity', permissions: [],
 			hasEditorExtensions: true, enabled: true, granted: false, effective: false, revoked: false,
 		}] }) },
-		connectors: { ...disconnectedApi.connectors, list: async () => ({ generation: 1, connectors: [{
-			id: 'fixture.connector', displayName: 'Team library', description: 'Search shared project documents.',
-			runtimeServerId: withPackageConnector ? 'marketplace:fixture.package-0:mcp:fixture.mcp' : 'fixture.mcp', mcpServerId: null,
-			definitionDigest: 'a'.repeat(64), connectionGeneration: 1, enabled: false, state: { status: 'disconnected' },
-			availableActions: [], oauthMethods: [], credentialCleanupPending: false,
-		}] }) },
+		connectors: { ...disconnectedApi.connectors, list: async () => ({
+			generation: 1,
+			packageIssues,
+			connectors: packageIssue ? [] : [{
+				id: nativeAccount ? 'marketplace:fixture.package-0:connector:library' : 'fixture.connector', displayName: 'Team library', description: 'Search shared project documents.',
+				runtimeServerId: nativeAccount ? null : withPackageConnector ? 'marketplace:fixture.package-0:mcp:fixture.mcp' : 'fixture.mcp', mcpServerId: null,
+				definitionDigest: 'a'.repeat(64), connectionGeneration: 1, enabled: false, state: { status: 'disconnected' },
+				availableActions: [], oauthMethods: [], credentialCleanupPending: false,
+			}],
+		}) },
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
 			listInstalled: async () => ({ instanceId: 'fixture', generation: 1 + installed.length, packages: installed }),

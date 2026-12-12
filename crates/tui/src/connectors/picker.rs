@@ -5,6 +5,7 @@ use ash_app_server_protocol::protocol::connectors::ConnectorAvailableActionDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorConnectionStateDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorListResult;
+use ash_app_server_protocol::protocol::connectors::ConnectorPackageIssueDto;
 
 use crate::widgets::list_selection::ListSelectionGroup;
 use crate::widgets::list_selection::ListSelectionItem;
@@ -38,7 +39,7 @@ pub(crate) fn connector_choices(catalog: &ConnectorListResult) -> ConnectorChoic
         extension_packages_id.clone(),
         ConnectorSelectionAction::Extensions,
     );
-    let all = catalog
+    let mut all = catalog
         .connectors
         .iter()
         .enumerate()
@@ -68,6 +69,17 @@ pub(crate) fn connector_choices(catalog: &ConnectorListResult) -> ConnectorChoic
         })
         .map(|(item, _)| item.clone())
         .collect::<Vec<_>>();
+    all.extend(catalog.package_issues.iter().map(|(package, issue)| {
+        let reason = match issue {
+            ConnectorPackageIssueDto::PackageUnavailable => "Package verification failed",
+            ConnectorPackageIssueDto::InvalidDeclaration => {
+                "Invalid connection or tool declaration"
+            }
+            ConnectorPackageIssueDto::UnsupportedConnection => "Unsupported connection method",
+            ConnectorPackageIssueDto::MissingService => "Required service is unavailable",
+        };
+        ListSelectionItem::new(crate::nls::Text::literal(package)).with_description(reason)
+    }));
     ConnectorChoices {
         model: ListSelectionModel::new(
             "Connectors",

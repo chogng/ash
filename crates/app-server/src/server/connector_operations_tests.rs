@@ -36,6 +36,10 @@ fn server() -> AppServer {
     )
     .unwrap();
     let authority = ConnectorAuthority::in_memory([connector]).unwrap();
+    server_with_authority(authority)
+}
+
+fn server_with_authority(authority: ConnectorAuthority) -> AppServer {
     let service = Arc::new(ConnectorCredentialService::new(
         authority,
         Arc::new(MemorySecretStore::default()),
@@ -102,15 +106,10 @@ impl ConnectorOAuthProvider for TestOAuthProvider {
     }
 }
 
-fn oauth_server() -> AppServer {
+fn oauth_server(binding: ConnectorRuntimeBinding) -> AppServer {
     let connector_id = ConnectorId::new("acme/github:connector:account").unwrap();
-    let connector = ConnectorDefinition::new(
-        connector_id.clone(),
-        "GitHub",
-        "GitHub tools",
-        ConnectorRuntimeBinding::mcp_server("plugin:acme/github:mcp:github").unwrap(),
-    )
-    .unwrap();
+    let connector =
+        ConnectorDefinition::new(connector_id.clone(), "GitHub", "GitHub tools", binding).unwrap();
     let authority = ConnectorAuthority::in_memory([connector]).unwrap();
     let service = Arc::new(ConnectorCredentialService::new(
         authority,
@@ -337,7 +336,70 @@ fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets
 
 #[test]
 fn app_server_oauth_is_one_shot_and_projects_only_browser_navigation_values() {
-    let server = oauth_server();
+    verify_oauth_connection(
+        ConnectorRuntimeBinding::mcp_server("plugin:acme/github:mcp:github").unwrap(),
+    );
+}
+
+#[test]
+fn connector_list_reports_package_issues_and_never_offers_a_token_for_a_missing_provider() {
+    let connector = ConnectorDefinition::new(
+        ConnectorId::new("acme/github:connector:account").unwrap(),
+        "GitHub",
+        "GitHub account",
+        ConnectorRuntimeBinding::Provider,
+    )
+    .unwrap();
+    let authority = ConnectorAuthority::in_memory([]).unwrap();
+    authority
+        .reconcile_definitions(
+            [connector],
+            [(
+                "acme/broken".to_string(),
+                connectors::ConnectorPackageIssue::MissingService,
+            )]
+            .into(),
+        )
+        .unwrap();
+    let server = server_with_authority(authority);
+    let mut connection = server.connection();
+    call(
+        &server,
+        &mut connection,
+        1,
+        "initialize",
+        serde_json::json!({
+            "clientInfo": {"name": "test", "version": "1"}, "capabilities": {}
+        }),
+    );
+    let listed = call(
+        &server,
+        &mut connection,
+        2,
+        "connector/list",
+        serde_json::json!({}),
+    );
+    assert_eq!(
+        listed["result"]["packageIssues"],
+        serde_json::json!({"acme/broken": "missingService"})
+    );
+    let account = &listed["result"]["connectors"][0];
+    assert_eq!(account["availableActions"], serde_json::json!([]));
+    assert_eq!(
+        account.get("runtimeServerId"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(account.get("mcpServerId"), Some(&serde_json::Value::Null));
+}
+
+#[test]
+fn connector_native_provider_signs_in_without_a_tool_server() {
+    verify_oauth_connection(ConnectorRuntimeBinding::Provider);
+}
+
+fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
+    let native = binding == ConnectorRuntimeBinding::Provider;
+    let server = oauth_server(binding);
     let mut connection = server.connection();
     call(
         &server,
@@ -360,6 +422,27 @@ fn app_server_oauth_is_one_shot_and_projects_only_browser_navigation_values() {
         listed["result"]["connectors"][0]["availableActions"],
         serde_json::json!(["connectOAuth"])
     );
+    let connector = &listed["result"]["connectors"][0];
+    assert_eq!(connector["runtimeServerId"].is_null(), native);
+    assert_eq!(connector["mcpServerId"].is_null(), native);
+    if native {
+        let rejected = call(
+            &server,
+            &mut connection,
+            7,
+            "connector/connect/apiToken",
+            serde_json::json!({
+                "commandId": "not-a-provider-login",
+                "expectedGeneration": 1,
+                "connectorId": "acme/github:connector:account",
+                "connectionGeneration": 1,
+                "accountId": "octocat",
+                "accountDisplayName": "Octocat",
+                "apiToken": "test-value"
+            }),
+        );
+        assert_eq!(rejected["error"]["code"], -32036);
+    }
 
     let started = call(
         &server,

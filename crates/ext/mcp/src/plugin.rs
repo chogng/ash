@@ -152,8 +152,14 @@ impl ConnectorMcpRuntimeProvider for PluginConnectorMcpRuntimeProvider {
         connector: &ConnectorDefinition,
         credential: SecretValue,
     ) -> Result<McpServerTransport, ConnectorMcpRuntimeError> {
-        let server_id = McpServerId::new(connector.runtime_binding().mcp_server_id().to_string())
-            .map_err(|error| runtime_error(error.to_string()))?;
+        let server_id = McpServerId::new(
+            connector
+                .runtime_binding()
+                .mcp_server_id()
+                .ok_or_else(|| runtime_error("Connector has no MCP binding"))?
+                .to_string(),
+        )
+        .map_err(|error| runtime_error(error.to_string()))?;
         let server = self
             .servers
             .get(&server_id)
@@ -194,7 +200,7 @@ impl ConnectorMcpRuntimeProvider for PluginConnectorMcpRuntimeProvider {
         connector: &ConnectorDefinition,
     ) -> Option<Arc<dyn RuntimeInvocationFence>> {
         let server_id =
-            McpServerId::new(connector.runtime_binding().mcp_server_id().to_string()).ok()?;
+            McpServerId::new(connector.runtime_binding().mcp_server_id()?.to_string()).ok()?;
         self.servers
             .get(&server_id)
             .and_then(|server| server.invocation_fence.clone())

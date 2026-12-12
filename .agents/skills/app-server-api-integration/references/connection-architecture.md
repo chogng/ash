@@ -4,7 +4,7 @@
 
 ## 快速理解
 
-产品保留 TypeScript 编辑器前端和桌面平台，经 Rust app-server 接入共享核心机制与可选 Provider。先判断核心、扩展和客户端的职责，再决定后台执行与状态 scope；跨 renderer 存活、稳定持久状态或 Rust 实现不自动要求能力进入核心。目标 TS/JS 与独立 Rust 扩展的完整边界见 [扩展架构](../../extension-architecture/SKILL.md)。
+产品保留 TypeScript 编辑器前端和桌面平台，经 Rust app-server 接入共享核心机制与可选 Provider。先判断核心、扩展和客户端的职责，再决定后台执行与状态 scope；跨 renderer 存活、稳定持久状态或 Rust 实现不自动要求能力进入核心。目标 TS/JS 与独立 Rust 扩展的完整边界见 [扩展架构](../../extension-development/references/architecture.md)。
 
 | 能力 | 最终 owner | 决策 |
 | --- | --- | --- |

@@ -377,7 +377,11 @@ services.registerInstance(IConnectorService, {
 	list: async () => {
 		managementReads.connectors++;
 		if (failConnectorList) { throw new Error('Service catalog unavailable'); }
-		return { generation: connectorGeneration, connectors: structuredClone(connectorEntries) };
+		return {
+			generation: connectorGeneration,
+			connectors: structuredClone(connectorEntries),
+			packageIssues: new Map(new URLSearchParams(location.search).has('missingService') ? [[summary.id, 'missingService' as const]] : []),
+		};
 	},
 	connectOAuth: async (connector, generation) => {
 		if (generation !== connectorGeneration) { throw new Error('Connection changed. Refresh before saving.'); }

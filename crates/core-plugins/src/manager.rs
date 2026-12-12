@@ -611,6 +611,15 @@ impl ExtensionPackageManager {
         &self,
         kind: CapabilityKind,
     ) -> Result<LocalCapabilitySourceSnapshot, ExtensionsClientError> {
+        self.local_capability_sources_for_kinds(&[kind])
+    }
+
+    /// Read related capabilities from one installation revision. In particular a change
+    /// between loading a tool and its account binding must never expose it as standalone.
+    pub fn local_capability_sources_for_kinds(
+        &self,
+        kinds: &[CapabilityKind],
+    ) -> Result<LocalCapabilitySourceSnapshot, ExtensionsClientError> {
         let durable = self
             .runtime
             .lock()
@@ -623,6 +632,12 @@ impl ExtensionPackageManager {
             .installations
             .values()
             .filter(|installation| installation.state == InstallationState::Installed)
+            .filter(|installation| {
+                installation
+                    .capabilities
+                    .iter()
+                    .any(|entry| kinds.contains(&entry.descriptor.kind))
+            })
         {
             match self.store.is_retired_package(&installation.package) {
                 Ok(true) => continue,
@@ -635,7 +650,7 @@ impl ExtensionPackageManager {
             for capability in installation
                 .capabilities
                 .iter()
-                .filter(|capability| capability.descriptor.kind == kind)
+                .filter(|capability| kinds.contains(&capability.descriptor.kind))
             {
                 let source = (|| {
                     let mut editor_assets = installation
@@ -662,7 +677,7 @@ impl ExtensionPackageManager {
                                 )?,
                         package: installation.package.clone(),
                         capability: capability.descriptor.reference.clone(),
-                        kind,
+                        kind: capability.descriptor.kind,
                         id: capability.descriptor.id.clone(),
                         runtime: capability.runtime.clone(),
                         language_ids: capability.language_ids.clone(),

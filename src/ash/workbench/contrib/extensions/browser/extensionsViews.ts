@@ -38,7 +38,7 @@ import { IMcpServerStatusService } from '../../../../platform/mcp/common/mcpServ
 import { IMcpServerManagementService } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { addConnection, describeConnectorState, describeMcpServerState, changeExtensionEnablement, extensionEnablementLabel, getMarketplaceMcpServerId, getSkillSummary } from './extensionsActions.js';
+import { addConnection, describeConnectorPackageIssue, describeConnectorState, getHiddenMcpServerIds, describeMcpServerState, changeExtensionEnablement, extensionEnablementLabel, getMarketplaceMcpServerId, getSkillSummary } from './extensionsActions.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IExtensionManagementService, type ExtensionsOpenOptions, type ExtensionsPackageSummary, type ExtensionsInstalledPackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -769,8 +769,9 @@ export class McpServersViewPane extends ExtensionsListViewPane {
 		const installed = installedResult.status === 'fulfilled' ? installedResult.value : [];
 		const configured = configurationResult.status === 'fulfilled' ? configurationResult.value : undefined;
 		const snapshot = statusResult.status === 'fulfilled' ? statusResult.value : undefined;
-		const connectors = connectorsResult.status === 'fulfilled' ? connectorsResult.value.connectors : [];
-		const linkedServers = new Set(connectors.flatMap(connector => [connector.mcpDeclarationId, ...(connector.mcpServerId ? [connector.mcpServerId] : [])]));
+		const catalog = connectorsResult.status === 'fulfilled' ? connectorsResult.value : undefined;
+		const connectors = catalog?.connectors ?? [];
+		const linkedServers = getHiddenMcpServerIds(installed, catalog);
 		// Package identity enriches backend status; installation alone says nothing about connection state.
 		const items: ExtensionsListItem[] = installed.flatMap(installation => installation.capabilities.filter(capability => capability.kind === 'mcp' && !linkedServers.has(getMarketplaceMcpServerId(installation.package.id, capability.id))).map(capability => ({
 			target: { kind: 'mcp' as const, serverId: getMarketplaceMcpServerId(installation.package.id, capability.id), installationId: installation.installationId, capabilityId: capability.reference.id },
@@ -814,12 +815,13 @@ export class McpServersViewPane extends ExtensionsListViewPane {
 		}
 		const statusNote = statusResult.status === 'rejected'
 			? localize({ bundle: 'ash.extensions', key: 'mcpStatusReadFailed' }, 'Could not load MCP server status: {0}', String(statusResult.reason))
-			: !snapshot ? localize({ bundle: 'ash.extensions', key: 'mcpStatusUnavailable' }, 'MCP server status is unavailable.') : '';
+			: !snapshot && (items.some(item => item.target.kind === 'mcp') || connectors.some(entry => entry.mcpDeclarationId)) ? localize({ bundle: 'ash.extensions', key: 'mcpStatusUnavailable' }, 'MCP server status is unavailable.') : '';
 		return {
 			items,
 			note: [
 				installedResult.status === 'rejected' ? localize({ bundle: 'ash.extensions', key: 'mcpPackagesReadFailed' }, 'Could not load installed packages: {0}', String(installedResult.reason)) : '',
 				statusNote,
+				...Array.from(catalog?.packageIssues ?? [], ([id, issue]) => `${id} · ${describeConnectorPackageIssue(issue)}`),
 				configurationResult.status === 'rejected' ? localize({ bundle: 'ash.extensions', key: 'mcpConfigurationReadFailed' }, 'Could not load MCP configuration: {0}', String(configurationResult.reason)) : '',
 				connectorsResult.status === 'rejected' ? localize({ bundle: 'ash.extensions', key: 'connectorsReadFailed' }, 'Could not load external connections: {0}', String(connectorsResult.reason)) : '',
 			].filter(Boolean).join(' · '),

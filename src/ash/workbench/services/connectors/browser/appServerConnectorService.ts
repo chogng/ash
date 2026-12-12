@@ -19,7 +19,11 @@ export class AppServerConnectorService extends Disposable implements IConnectorS
 
 	async list(): Promise<ConnectorCatalogView> {
 		const result = await this.api.list();
-		return { generation: result.generation, connectors: result.connectors.map(connectorView) };
+		return {
+			generation: result.generation,
+			connectors: result.connectors.map(connectorView),
+			packageIssues: new Map(Object.entries(result.packageIssues)),
+		};
 	}
 
 	async connectApiToken(connector: ConnectorView, catalogGeneration: number, input: { readonly accountId: string; readonly accountDisplayName: string; readonly token: string; }): Promise<void> {

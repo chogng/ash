@@ -26,6 +26,8 @@ use ash_core_plugins::UninstallMode;
 use ash_core_plugins::UninstallPackageRequest;
 use ash_mcp::McpServerTransport;
 use ash_secrets::SecretValue;
+use connectors::ConnectorPackageIssue;
+use connectors::ConnectorRuntimeBinding;
 use sha2::Digest;
 use sha2::Sha256;
 
@@ -72,7 +74,9 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
             lease_id: acquired.lease.id,
         })
         .unwrap();
-    let catalog = ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager)).unwrap();
+    let catalog =
+        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| false).unwrap();
+    assert!(catalog.issues().is_empty());
     assert_eq!(catalog.definitions().len(), 1);
     let connector = &catalog.definitions()[0];
     assert_eq!(
@@ -115,6 +119,129 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
     );
 }
 
+#[test]
+fn unsupported_packages_do_not_hide_healthy_connections_or_publish_orphaned_servers() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry))).unwrap(),
+    );
+    let install = |name: &str| {
+        manager
+            .install(InstallPackageRequest {
+                package_id: format!("marketplace.{name}@test"),
+                version: Some("1.0.0".into()),
+            })
+            .unwrap()
+    };
+    install("github");
+    install("native");
+    let broken = install("broken");
+    install("unsupported");
+    install("invalid");
+    install("standalone");
+
+    let denied = ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| false).unwrap();
+    assert_eq!(denied.definitions().len(), 1);
+    assert_eq!(
+        denied.issues()["marketplace.native@test"],
+        ConnectorPackageIssue::MissingService
+    );
+    let project = || {
+        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |id| {
+            id.as_str() == "marketplace:marketplace.native@test:connector:github"
+        })
+        .unwrap()
+    };
+    let catalog = project();
+    assert_eq!(catalog.issues().len(), 3);
+    assert_eq!(
+        catalog.issues()["marketplace.broken@test"],
+        ConnectorPackageIssue::MissingService
+    );
+    assert_eq!(
+        catalog.issues()["marketplace.unsupported@test"],
+        ConnectorPackageIssue::UnsupportedConnection
+    );
+    assert_eq!(
+        catalog.issues()["marketplace.invalid@test"],
+        ConnectorPackageIssue::InvalidDeclaration
+    );
+    assert_eq!(catalog.definitions().len(), 2);
+    let native = &catalog.definitions()[1];
+    assert_eq!(native.runtime_binding(), &ConnectorRuntimeBinding::Provider);
+    assert_eq!(crate::connector_mcp_server_id(native).unwrap(), None);
+    assert!(catalog.provider().invocation_fence(native).is_none());
+    let servers = catalog.provider().standalone_servers().unwrap();
+    assert_eq!(servers.len(), 1);
+    assert_eq!(
+        servers[0].definition().id().as_str(),
+        "marketplace:marketplace.standalone@test:mcp:github"
+    );
+    let fence = catalog
+        .provider()
+        .invocation_fence(&catalog.definitions()[0])
+        .unwrap();
+    assert!(fence.authorizes());
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: broken.installation_id,
+            mode: UninstallMode::WhenUnused,
+        })
+        .unwrap();
+    let refreshed = project();
+    assert_eq!(refreshed.definitions(), catalog.definitions());
+    assert!(!refreshed.issues().contains_key("marketplace.broken@test"));
+    assert!(fence.authorizes());
+    assert_eq!(refreshed.provider().standalone_servers().unwrap().len(), 1);
+}
+
+#[test]
+fn damaged_package_is_removed_from_the_next_catalog_without_losing_other_packages() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry))).unwrap(),
+    );
+    for name in ["github", "standalone"] {
+        manager
+            .install(InstallPackageRequest {
+                package_id: format!("marketplace.{name}@test"),
+                version: None,
+            })
+            .unwrap();
+    }
+    let source = manager
+        .local_capability_sources(CapabilityKind::Connector)
+        .unwrap()
+        .pop()
+        .unwrap();
+    let original = fs::read(source.host_path()).unwrap();
+    let project =
+        || ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| false).unwrap();
+    let initial = project();
+    assert_eq!(initial.definitions().len(), 1);
+    fs::write(source.host_path(), b"changed").unwrap();
+    let catalog = project();
+    assert!(catalog.definitions().is_empty());
+    assert_eq!(
+        catalog.issues()["marketplace.github@test"],
+        ConnectorPackageIssue::PackageUnavailable
+    );
+    let standalone = catalog.provider().standalone_servers().unwrap();
+    assert_eq!(standalone.len(), 1);
+    assert_eq!(
+        standalone[0].definition().id().as_str(),
+        "marketplace:marketplace.standalone@test:mcp:github"
+    );
+
+    fs::write(source.host_path(), original).unwrap();
+    let repaired = project();
+    assert!(repaired.issues().is_empty());
+    assert_eq!(repaired.definitions(), initial.definitions());
+    let after = repaired.provider().standalone_servers().unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].definition().id(), standalone[0].definition().id());
+}
+
 struct Registry;
 
 impl ExtensionSource for Registry {
@@ -135,8 +262,8 @@ impl ExtensionSource for Registry {
         })
     }
 
-    fn get(&self, _: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
-        let payload = Payload::new();
+    fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
+        let payload = Payload::new(request.package_id);
         Ok(PackageDetails {
             package: payload.package,
             package_type: "plugin".into(),
@@ -162,44 +289,61 @@ impl ExtensionSource for Registry {
 
     fn download(
         &self,
-        _: DownloadPackageRequest,
+        request: DownloadPackageRequest,
     ) -> Result<Box<dyn ExtensionPackagePayload>, ExtensionsClientError> {
-        Ok(Box::new(Payload::new()))
+        Ok(Box::new(Payload::new(request.package_id)))
     }
 }
 
 struct Payload {
     package: PackageRef,
     capabilities: Vec<ExtensionPackageCapability>,
+    files: Vec<(&'static str, &'static [u8])>,
 }
 
 impl Payload {
-    fn new() -> Self {
+    fn new(id: String) -> Self {
+        let mut files: Vec<(&'static str, &'static [u8])> = Vec::new();
+        let mut capabilities = Vec::new();
+        let mut add = |kind, path: &'static str, contents: &'static [u8]| {
+            files.push((path, contents));
+            capabilities.push(ExtensionPackageCapability {
+                kind,
+                id: "github".into(),
+                path: path.into(),
+                runtime: None,
+                language_ids: Vec::new(),
+            });
+        };
+        if id != "marketplace.standalone" {
+            let connector: &[u8] = match id.as_str() {
+                "marketplace.broken" => br#"{"schemaVersion":1,"id":"github","displayName":"Broken","mcpServer":"missing"}"#,
+                "marketplace.native" => br#"{"schemaVersion":1,"id":"github","displayName":"Native","authentication":"oauth"}"#,
+                "marketplace.unsupported" => br#"{"schemaVersion":1,"id":"github","displayName":"Unsupported","authentication":"none"}"#,
+                _ => CONNECTOR,
+            };
+            add(
+                CapabilityKind::Connector,
+                "connectors/github.json",
+                connector,
+            );
+        }
+        if id != "marketplace.native" {
+            let mcp: &[u8] = if id == "marketplace.invalid" {
+                br#"{"schemaVersion":1,"transport":"http","url":"https://example.com/mcp#invalid"}"#
+            } else {
+                MCP
+            };
+            add(CapabilityKind::Mcp, "mcp/github.json", mcp);
+        }
         Self {
             package: PackageRef {
-                id: "marketplace.github".into(),
+                id,
                 version: "1.0.0".into(),
-                digest: package_digest(&[
-                    ("connectors/github.json", CONNECTOR),
-                    ("mcp/github.json", MCP),
-                ]),
+                digest: package_digest(&files),
             },
-            capabilities: vec![
-                ExtensionPackageCapability {
-                    kind: CapabilityKind::Connector,
-                    id: "github".into(),
-                    path: "connectors/github.json".into(),
-                    runtime: None,
-                    language_ids: Vec::new(),
-                },
-                ExtensionPackageCapability {
-                    kind: CapabilityKind::Mcp,
-                    id: "github".into(),
-                    path: "mcp/github.json".into(),
-                    runtime: None,
-                    language_ids: Vec::new(),
-                },
-            ],
+            capabilities,
+            files,
         }
     }
 }
@@ -214,21 +358,24 @@ impl ExtensionPackagePayload for Payload {
     }
 
     fn expected_file_count(&self) -> u64 {
-        2
+        self.files.len() as u64
     }
 
     fn expected_size_bytes(&self) -> u64 {
-        (CONNECTOR.len() + MCP.len()) as u64
+        self.files
+            .iter()
+            .map(|(_, contents)| contents.len() as u64)
+            .sum()
     }
 
     fn copy_to(&self, destination: &Path) -> Result<(), ExtensionsClientError> {
-        fs::create_dir(destination.join("connectors"))
-            .map_err(|_| ExtensionsClientError::storage())?;
-        fs::create_dir(destination.join("mcp")).map_err(|_| ExtensionsClientError::storage())?;
-        fs::write(destination.join("connectors/github.json"), CONNECTOR)
-            .map_err(|_| ExtensionsClientError::storage())?;
-        fs::write(destination.join("mcp/github.json"), MCP)
-            .map_err(|_| ExtensionsClientError::storage())
+        for (path, contents) in &self.files {
+            let file = destination.join(path);
+            fs::create_dir_all(file.parent().unwrap())
+                .map_err(|_| ExtensionsClientError::storage())?;
+            fs::write(file, contents).map_err(|_| ExtensionsClientError::storage())?;
+        }
+        Ok(())
     }
 }
 

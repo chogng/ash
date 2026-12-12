@@ -198,6 +198,26 @@ suite('Customize page', () => {
 		await expect(tree).toHaveAttribute('aria-activedescendant', (await lastSkill.getAttribute('id'))!);
 	});
 
+	for (const variant of ['native', 'broken']) {
+		test(`Connector package details and connection cards agree for a ${variant} binding`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?customize&packageConnector=${variant}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const nav = customizeNavigation(page);
+			const root = page.locator('.ash-customize');
+			await nav.getByRole('treeitem', { name: 'fixture.package-0', exact: true }).click();
+			const message = variant === 'native' ? 'Team library' : 'The required service is unavailable in this version of Ash.';
+			await expect(root.locator('.extension-detail-info')).toContainText(message);
+			await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();
+			await expect(root).toContainText(message);
+			await expect(root.locator('.ash-customize-card-name')).toHaveText(variant === 'native' ? ['Team library'] : []);
+			if (variant === 'native') {
+				await expect(root.locator('.ash-customize-card-metadata')).toContainText('From fixture.package-0');
+			}
+		});
+	}
+
 	test('shows a bundled account in its plugin details and lists the connection once', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&packageConnector');

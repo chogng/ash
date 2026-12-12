@@ -93,6 +93,28 @@ suite('extensions browser component', () => {
 	for (const locale of ['en', 'zh-CN']) {
 		const zh = locale === 'zh-CN';
 		const labels = { add: zh ? '添加连接' : 'Add connection', account: zh ? '服务账号' : 'Service account', choose: zh ? '选择服务账号' : 'Choose a service account', token: zh ? '使用 API 令牌连接' : 'Connect with API token', cancel: zh ? '取消' : 'Cancel' };
+		test(`Connector accounts without a tool server stay usable alongside a rejected package in ${locale}`, async function () {
+			const { page } = browserTests;
+			await page.goto(`/extensions.html?classification&missingService&locale=${locale}`);
+			const account = { ...serviceAccount('native', 'Example Account', true), mcpDeclarationId: null };
+			await page.evaluate(entry => {
+				window.ashExtensionsIntegration.addMcpPackage();
+				window.ashExtensionsIntegration.setConnectors([entry]);
+			}, account);
+			const pane = page.locator('[data-view-id="ash.extensions.mcp"]');
+			await pane.locator('.ash-pane-view-header-button').press('ArrowRight');
+			await expect(pane.getByRole('status')).toContainText(zh ? 'example/web · 此版本的 Ash 无法提供所需服务。' : 'example/web · The required service is unavailable in this version of Ash.');
+			await expect(pane.getByRole('option').filter({ hasText: 'fixture-server' })).toHaveCount(0);
+			await pane.getByRole('option').filter({ hasText: account.displayName }).click();
+			const details = page.locator('.ash-extension-editor');
+			await expect(details.getByRole('tab', { name: labels.account, exact: true })).toBeVisible();
+			await expect(details.getByRole('heading', { name: account.displayName, exact: true })).toBeVisible();
+			await expect(details).not.toContainText('MCP');
+			await details.getByRole('button', { name: zh ? '登录' : 'Sign in', exact: true }).click();
+			await expect(details.getByRole('status')).toHaveText(zh ? '已连接 · OAuth user' : 'Connected · OAuth user');
+			await expect(details.getByRole('tab', { name: /MCP/u })).toHaveCount(0);
+		});
+
 		test(`Add connection authorizes a service account with a token even without MCP management in ${locale}`, async function () {
 			const { page } = browserTests;
 

@@ -36,7 +36,7 @@ async function openConnections(page: Page, agents: boolean): Promise<Locator> {
 		await commands.runCommand('sessions.open.customize');
 		const customize = page.locator('.ash-customize');
 		await showConnectionCatalog(page, true);
-		await customize.getByRole('tab', { name: 'Connectors', exact: true }).click();
+		await page.locator('.ash-customize-navigation').getByRole('treeitem', { name: 'Connections', exact: true }).or(customize.getByRole('tab', { name: 'Connectors', exact: true })).click();
 		return customize;
 	}
 	await commands.runCommand('ash.extensions.showInstalled');
@@ -62,6 +62,7 @@ async function addConnection(page: Page, pane: Locator, agents: boolean): Promis
 		await pane.getByRole('button', { name: 'Add', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Add connection', exact: true }).click();
 	} else {
+		await pane.getByRole('button', { name: 'Connections', exact: true }).hover();
 		await pane.getByRole('button', { name: 'Add connection', exact: true }).click();
 	}
 }
@@ -125,7 +126,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			const search = code.locator('.ash-extensions-view-container').getByRole('searchbox');
 			await search.fill('@plugins acme/account-smoke');
 			await search.press('Enter');
-			await code.locator('[data-view-id="ash.extensions.plugins"]').getByRole('option').filter({ hasText: 'acme/account-smoke' }).click();
+			await code.locator('[data-view-id="ash.extensions.plugins"]').getByRole('option', { name: /Account smoke/u }).click();
 			const packageDetails = code.locator('.ash-extension-editor:visible').filter({ hasText: 'acme/account-smoke' });
 			await packageDetails.getByRole('switch').press('Space');
 			await expect(packageDetails.getByRole('switch')).toBeChecked();
@@ -208,7 +209,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			let page = window === 'Code' ? workbench.page : await workbench.openAgentsWindow(target.kind);
 			const agents = window === 'Agents';
 			let mcp = await openConnections(page, agents);
-			const connections = agents ? mcp.getByRole('tab', { name: 'Connectors', exact: true }) : mcp.getByRole('button', { name: 'Connections', exact: true });
+			const connections = mcp.getByRole('button', { name: agents ? 'Add' : 'Connections', exact: true });
 			await connections.press('Alt+F1');
 			await expect(page.getByRole('dialog', { name: 'Accessibility Help', exact: true }).getByRole('textbox')).toHaveValue(/Add connection/ui);
 			await page.keyboard.press('Escape');

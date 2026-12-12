@@ -534,6 +534,56 @@ fn runtime_intents_override_durable_enablement_without_mutating_config() {
 }
 
 #[test]
+fn provider_owned_account_skips_mcp_even_when_connected_without_a_transport_secret() {
+    let id = ConnectorId::new("marketplace:marketplace.native@test:connector:github").unwrap();
+    let account = ConnectorDefinition::new(
+        id.clone(),
+        "GitHub",
+        "Native account",
+        ConnectorRuntimeBinding::Provider,
+    )
+    .unwrap();
+    let authority = ConnectorAuthority::in_memory([account]).unwrap();
+    let generation = ConnectorConnectionGeneration::new(1);
+    for (key, command) in [
+        (
+            "begin",
+            connectors::ConnectorAuthorityCommand::BeginConnect { generation },
+        ),
+        (
+            "complete",
+            connectors::ConnectorAuthorityCommand::CompleteConnect {
+                account: connectors::ConnectorAccount::new(
+                    ConnectorAccountId::new("octocat").unwrap(),
+                    "Octocat",
+                    connectors::ConnectorCredentialRef::new("native/account").unwrap(),
+                    generation,
+                )
+                .unwrap(),
+            },
+        ),
+    ] {
+        authority
+            .apply(connectors::ConnectorCommandRequest {
+                command_id: ConnectorCommandId::new(key).unwrap(),
+                expected_generation: authority.snapshot().generation(),
+                connector_id: id.clone(),
+                command,
+            })
+            .unwrap();
+    }
+    assert_eq!(authority.snapshot().ready_entries().count(), 1);
+    let mcp = materialize_connector_servers(
+        authority,
+        &MemorySecretStore::default(),
+        &TokenStdioProvider,
+    )
+    .unwrap();
+    assert!(mcp.definitions.is_empty());
+    assert!(mcp.authorities.is_empty());
+}
+
+#[test]
 fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_late_result() {
     let connector = ConnectorDefinition::new(
         ConnectorId::new("acme/github:connector:account").unwrap(),

@@ -135,7 +135,7 @@ impl ConnectorCatalog {
     pub fn ready_mcp_server_ids(&self) -> BTreeSet<&str> {
         self.snapshot
             .ready_entries()
-            .map(|entry| entry.definition().runtime_binding().mcp_server_id())
+            .filter_map(|entry| entry.definition().runtime_binding().mcp_server_id())
             .collect()
     }
 

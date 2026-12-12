@@ -2,6 +2,7 @@ use crate::JsonSchema;
 use crate::TS;
 use serde::Deserialize;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fmt;
 use zeroize::Zeroize;
 
@@ -63,9 +64,9 @@ pub struct ConnectorDto {
     pub id: String,
     pub display_name: String,
     pub description: String,
-    /// MCP declaration referenced by the Connector, not the account-bound runtime instance.
-    pub runtime_server_id: String,
-    /// Exact account-bound MCP runtime identity; absent for an invalid declaration binding.
+    /// Optional MCP declaration. Provider-owned accounts have no server identity.
+    pub runtime_server_id: Option<String>,
+    /// Exact account-bound MCP runtime identity when a tool service is bound.
     pub mcp_server_id: Option<String>,
     pub definition_digest: String,
     #[ts(type = "number")]
@@ -89,6 +90,16 @@ pub struct ConnectorSetEnabledParams {
     pub enabled: bool,
 }
 
+/// Localizable installation diagnostics. Paths and raw provider errors stay on the host.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectorPackageIssueDto {
+    PackageUnavailable,
+    InvalidDeclaration,
+    UnsupportedConnection,
+    MissingService,
+}
+
 /// Exact non-secret projection of the durable Connector authority.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +107,9 @@ pub struct ConnectorListResult {
     #[ts(type = "number")]
     pub generation: u64,
     pub connectors: Vec<ConnectorDto>,
+    /// Failures keyed by the installed package identity, separate from account states.
+    #[serde(default)]
+    pub package_issues: BTreeMap<String, ConnectorPackageIssueDto>,
 }
 
 /// Inbound-only API token that redacts diagnostics and clears its allocation on drop.

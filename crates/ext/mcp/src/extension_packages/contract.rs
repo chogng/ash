@@ -103,7 +103,9 @@ pub(super) fn parse_transport(
         } => {
             let endpoint =
                 Url::parse(&url).map_err(|_| "Extensions MCP endpoint is invalid".to_string())?;
-            if endpoint.scheme() != "https"
+            if !url.starts_with("https://")
+                || url.contains(['\r', '\n'])
+                || endpoint.scheme() != "https"
                 || !endpoint.username().is_empty()
                 || endpoint.password().is_some()
                 || endpoint.fragment().is_some()

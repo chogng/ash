@@ -14,8 +14,8 @@ export interface ConnectorView {
 	readonly id: string;
 	readonly displayName: string;
 	readonly description: string;
-	/** Exact declaration and runtime identities supplied by the backend MCP owner. */
-	readonly mcpDeclarationId: string;
+	/** Both identities are absent for a provider-managed account without a tool server. */
+	readonly mcpDeclarationId: string | null;
 	readonly mcpServerId: string | null;
 	readonly connectionGeneration: number;
 	/** Saved connection intent; account authorization and credentials survive disconnection. */
@@ -29,7 +29,10 @@ export interface ConnectorView {
 	readonly canRevokeOAuth: boolean;
 }
 
+export type ConnectorPackageIssue = 'packageUnavailable' | 'invalidDeclaration' | 'unsupportedConnection' | 'missingService';
+
 export interface ConnectorCatalogView {
+	readonly packageIssues: ReadonlyMap<string, ConnectorPackageIssue>;
 	readonly generation: number;
 	readonly connectors: readonly ConnectorView[];
 }

@@ -13,10 +13,8 @@
 
 ## 快速理解
 
-Connector 管理“外部服务是否已经连接以及连接对应哪个账号”。在 Core Plugins bundle
-提供外部服务的常见路径中，同一 package 的 Connector capability 引用 MCP capability，Connector
-在认证成功后发布就绪的 MCP 绑定。Legacy Plugin declaration 仍作为本地兼容来源。
-这是 declaration 和 runtime 之间的数据流，不是 Plugin 在运行时包含 Connector、MCP session 或 Tool。
+Connector 管理外部服务的连接状态和授权账号。市场插件可以用 `mcpServer` 引用同包 HTTP MCP 服务，认证成功后由宿主装配工具。也可以省略该字段，由宿主按完整连接器 ID 匹配已注册的 OAuth Provider。后者只提供账号操作，登录成功不会自动注册工具。Legacy Plugin declaration 仍作为本地兼容来源。
+
 Connector 不要求用户登录 Ash，连接的账号是 GitHub、Slack、Google Drive 等外部产品账号。
 
 Extensions 使用一个“连接”列表，服务账号和独立 MCP 服务器使用同一入口，列表不再按实现类型分组。
@@ -26,9 +24,9 @@ Extensions 使用一个“连接”列表，服务账号和独立 MCP 服务器�
 它们不再作为列表中的重复条目。相同显示名的独立服务器仍然保留，列表计数和搜索使用去重后的条目。
 搜索使用 `@connections`，原 `@connectors` 继续作为兼容别名。
 
-后端目录的 `runtimeServerId` 保留 MCP 声明标识语义，`mcpServerId` 是 MCP owner 解析出的账号运行实例标识；
-无效绑定时后者为 `null`。该只读关联与实际 materialization 使用同一身份函数，未连接账号也可用于去重；
-前端只按精确标识去重，运行状态独立读取 MCP snapshot，不能从账号已连接推断 MCP 已连接。
+后端目录的 `runtimeServerId` 表示 MCP 声明标识，`mcpServerId` 表示账号运行实例标识。仅由 Provider 管理的账号这两个值都为 `null`，详情只展示账号状态和可用操作。绑定 MCP 的账号按精确标识去重，运行状态从 MCP 快照独立读取。
+
+市场包管理器用同一份安装快照读取账号和工具声明。验证或装配失败时，`connector/list` 的 `packageIssues` 按包 ID 返回原因，该包的账号和工具都不进入运行目录。其他包继续生效。问题出现或解除时，目录代次随之更新。整体存储读取错误仍会传给调用方。
 
 | 用户场景                             | 系统发生什么                                                             | 不会自动发生什么                                  |
 | ------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------- |
@@ -36,7 +34,7 @@ Extensions 使用一个“连接”列表，服务账号和独立 MCP 服务器�
 | 启用 legacy GitHub Plugin            | 兼容 contribution 提供 GitHub Connector declaration                      | 不建立远端安装旁路                                |
 | 查看未连接的 GitHub                  | Connector 以 `Connect` candidate 出现在 discovery                        | 不向 Agent 暴露 GitHub tools                      |
 | 完成 GitHub OAuth                    | 认证 owner 保存 secret，并向 Connector 发布 non-secret account/reference | Connector 不读取 token bytes                      |
-| Connector 成为 connected             | ready MCP binding 可以由 host materialize                                | 不绕过 MCP policy 或 Tool approval                |
+| 服务账号登录成功                     | 可查看账号并管理授权。绑定 MCP 时宿主可按策略启动对应服务                | 不自动获得工具调用权限                            |
 | 用户取消连接 GitHub                  | 保存 `enabled = false`，推进 connection generation，撤销 ready binding   | 保留账号授权、凭据、Plugin package 和 Thread 历史 |
 | 用户直接配置 MCP server              | 经过配置、凭据和策略解析后直接进入 MCP runtime                           | 不必须伪造 Plugin 或 Connector                    |
 
@@ -62,13 +60,14 @@ flowchart TD
         PO["Skill / static asset / other contributions"]
     end
 
-    PC -. "references" .-> PM
+    PC -. "optional mcpServer" .-> PM
     PC --> CP["Connector definition + Plugin provenance"]
     CP --> C["Connector runtime：account / state / generation"]
     A["Auth adapter + Secrets owner"] -->|"account + credential reference"| C
-    C -->|"connected"| B["Ready MCP binding"]
+    C -->|"connected + enabled + mcpServer"| B["Ready MCP binding"]
+    C -->|"provider only"| PA["Account operations"]
     C -->|"disconnected"| D["Catalog discovery：Connect"]
-    PM -->|"standalone activation"| M["MCP runtime：session / list_tools / call_tool"]
+    PM -->|"unbound and validated"| M["MCP runtime：session / list_tools / call_tool"]
     PM --> B
     U["User / Directory MCP configuration"] --> M
     B --> M
@@ -76,10 +75,7 @@ flowchart TD
     PO --> O["Corresponding contribution consumer"]
 ```
 
-图中的连线表示合法的声明与运行时组合，不表示安装 Plugin 后会自动执行后续阶段。Plugin 可以没有
-Connector；Plugin 或 User/Directory 也可以独立声明 MCP server。只有“该 MCP server 需要一个已连接的
-外部账号”时，才经过 Connector 路径；该路径只有在 connected 状态下才能发布 ready binding。
-当前 binding 使用 MCP server declaration，但 Connector domain 不拥有 MCP transport/session。
+安装插件只登记声明。仅由宿主 Provider 管理的账号可以登录和断开，MCP 运行时会跳过这类账号，连凭据也不会读取。绑定了 MCP 的账号需要已连接且已启用，宿主才会装配对应的工具服务。通过校验且未绑定账号的 MCP 服务可以独立启动。
 
 ### 1.1 关系是组合，不是运行时包含
 
@@ -105,7 +101,7 @@ adapter；不得成为 `ConnectorId`、connection generation 或本地 runtime r
 
 ## 3. 当前执行路径
 
-当前 API-token 路径为：
+以下流程适用于支持 API 令牌的连接器。仅由宿主 Provider 管理的账号使用注册的 OAuth 流程，拒绝手动提交 API 令牌。
 
 1. Extensions 路径由 Manager 返回同一 digest 内的 exact Connector/MCP capabilities；legacy 路径由 `PluginActivationSnapshot::resolve` 固定不可变激活快照。两者在扩展内转为带 package digest 的 `ConnectorDefinition`。
 2. App Server 通过 `connector/list` 返回不含 credential reference 的状态；`connector/connect/apiToken` 接收一次性 secret DTO。

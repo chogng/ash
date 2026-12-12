@@ -30,6 +30,7 @@ pub use identity::ConnectorCredentialRef;
 pub use identity::ConnectorId;
 pub use identity::ConnectorSnapshotGeneration;
 pub use snapshot::ConnectorEntry;
+pub use snapshot::ConnectorPackageIssue;
 pub use snapshot::ConnectorSnapshot;
 
 pub use auth::ConnectorApiTokenConnectRequest;

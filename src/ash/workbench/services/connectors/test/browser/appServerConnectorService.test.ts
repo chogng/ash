@@ -5,13 +5,15 @@ import type { IConnectorApi } from '../../../../../platform/connectors/common/co
 import { AppServerConnectorService } from '../../browser/appServerConnectorService.js';
 
 test('Connector adapter preserves distinct declaration and runtime identities including unavailable bindings', async () => {
+	let declarationId: string | null = 'declaration-42';
 	let runtimeId: string | null = 'runtime-91';
 	const api: Pick<IConnectorApi, 'list'> = {
 		list: async () => ({
 			generation: 3,
+			packageIssues: { 'broken@test': 'missingService' },
 			connectors: [{
 				id: 'account-7', displayName: 'Example service', description: 'Example tools',
-				runtimeServerId: 'declaration-42', mcpServerId: runtimeId,
+				runtimeServerId: declarationId, mcpServerId: runtimeId,
 				definitionDigest: 'sha256:definition', connectionGeneration: 2,
 				enabled: false, state: { status: 'disconnected' }, availableActions: ['connectApiToken'], oauthMethods: [], credentialCleanupPending: false,
 			}],
@@ -20,6 +22,7 @@ test('Connector adapter preserves distinct declaration and runtime identities in
 	using service = new AppServerConnectorService(api as IConnectorApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual(await service.list(), {
 		generation: 3,
+		packageIssues: new Map([['broken@test', 'missingService']]),
 		connectors: [{
 			id: 'account-7', displayName: 'Example service', description: 'Example tools',
 			mcpDeclarationId: 'declaration-42', mcpServerId: 'runtime-91', connectionGeneration: 2,
@@ -29,6 +32,8 @@ test('Connector adapter preserves distinct declaration and runtime identities in
 	});
 	runtimeId = null;
 	assert.equal((await service.list()).connectors[0].mcpServerId, null);
+	declarationId = null;
+	assert.equal((await service.list()).connectors[0].mcpDeclarationId, null);
 });
 
 

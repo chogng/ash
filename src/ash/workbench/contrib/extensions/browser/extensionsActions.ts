@@ -7,7 +7,7 @@ import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/c
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID, OPEN_INSTALLED_EXTENSIONS_COMMAND_ID, type ExtensionsEditorExtensionPolicy } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID, OPEN_INSTALLED_EXTENSIONS_COMMAND_ID, type ExtensionsEditorExtensionPolicy, type ExtensionsInstalledPackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
@@ -18,12 +18,41 @@ import { ExtensionsInputSource, type ExtensionsInput, type ExtensionsCapabilityT
 import { IExtensionIgnoredRecommendationsService, IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
 import { IExtensionRecommendationNotificationService } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
 import type { McpServerRuntimeState } from '../../../../platform/mcp/common/mcpServerStatusService.js';
-import type { ConnectorState, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
+import type { ConnectorCatalogView, ConnectorPackageIssue, ConnectorState, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import type { IMcpServerManagementService, McpServerConfiguration, McpServerConfigurationSnapshot } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 
 /** Matches the marketplace MCP declaration identity supplied by the backend. */
 export function getMarketplaceMcpServerId(packageId: string, capabilityId: string): string {
 	return `marketplace:${packageId}:mcp:${capabilityId}`;
+}
+
+export function getMarketplaceConnectorId(packageId: string, capabilityId: string): string {
+	return `marketplace:${packageId}:connector:${capabilityId}`;
+}
+
+/** A rejected package can still have an installed declaration or a stale server status. */
+export function getHiddenMcpServerIds(installations: readonly ExtensionsInstalledPackage[], catalog: ConnectorCatalogView | undefined): ReadonlySet<string> {
+	const hidden = new Set<string>();
+	for (const connector of catalog?.connectors ?? []) {
+		if (connector.mcpDeclarationId) { hidden.add(connector.mcpDeclarationId); }
+		if (connector.mcpServerId) { hidden.add(connector.mcpServerId); }
+	}
+	for (const installation of installations) {
+		if (!catalog?.packageIssues.has(installation.package.id)) { continue; }
+		for (const capability of installation.capabilities) {
+			if (capability.kind === 'mcp') { hidden.add(getMarketplaceMcpServerId(installation.package.id, capability.id)); }
+		}
+	}
+	return hidden;
+}
+
+export function describeConnectorPackageIssue(issue: ConnectorPackageIssue): string {
+	switch (issue) {
+		case 'packageUnavailable': return localize({ bundle: 'ash.extensions', key: 'connectorIssuePackageUnavailable' }, 'Ash could not verify this package.');
+		case 'invalidDeclaration': return localize({ bundle: 'ash.extensions', key: 'connectorIssueInvalidDeclaration' }, 'The connection or tool declaration is invalid.');
+		case 'unsupportedConnection': return localize({ bundle: 'ash.extensions', key: 'connectorIssueUnsupportedConnection' }, 'Ash does not support this connection method.');
+		case 'missingService': return localize({ bundle: 'ash.extensions', key: 'connectorIssueMissingService' }, 'The required service is unavailable in this version of Ash.');
+	}
 }
 
 /** The sidebar and detail header share the same concise, localized Skill description. */

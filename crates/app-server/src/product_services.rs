@@ -198,10 +198,7 @@ fn validate_unique_configuration(
 ) -> Result<(), OpenAppServerError> {
     let connector_ids = connector_oauth
         .iter()
-        .map(|configuration| match configuration {
-            ProductConnectorOAuthConfig::GitHubBrokered { connector_id, .. }
-            | ProductConnectorOAuthConfig::GitHubDevice { connector_id, .. } => connector_id,
-        })
+        .map(ProductConnectorOAuthConfig::connector_id)
         .collect::<BTreeSet<_>>();
     if connector_ids.len() != connector_oauth.len() {
         return Err(product_config_error(()));
@@ -219,6 +216,16 @@ pub(crate) enum ProductConnectorOAuthConfig {
         connector_id: ConnectorId,
         config: GitHubDeviceOAuthConfig,
     },
+}
+
+impl ProductConnectorOAuthConfig {
+    pub(crate) fn connector_id(&self) -> &ConnectorId {
+        match self {
+            Self::GitHubBrokered { connector_id, .. } | Self::GitHubDevice { connector_id, .. } => {
+                connector_id
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]

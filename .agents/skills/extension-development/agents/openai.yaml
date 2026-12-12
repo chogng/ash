@@ -1,3 +1,4 @@
 interface:
-  display_name: "Ash 扩展开发"
-  short_description: "从功能归属和公开 SDK 到独立扩展实现、打包与 Ash 实机验证"
+  display_name: "Ash 扩展设计与开发"
+  short_description: "设计插件与连接器，划分宿主职责，使用公开 SDK 实现并验证跨仓交付"
+  default_prompt: "用 $extension-development 设计一个 Ash 插件，说明用户操作、源码归属、所需能力和验证方式。"

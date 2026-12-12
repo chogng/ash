@@ -4790,6 +4790,30 @@ const UI_TRANSLATIONS: &[Translation] = &[
     ),
     translation("Fast", "高速", "加速", "Rapide"),
     translation("Unavailable", "利用不可", "不可用", "Indisponible"),
+    translation(
+        "Package verification failed",
+        "パッケージの検証に失敗しました",
+        "扩展包验证失败",
+        "Échec de la vérification du paquet",
+    ),
+    translation(
+        "Invalid connection or tool declaration",
+        "接続またはツールの宣言が無効です",
+        "连接或工具声明无效",
+        "Déclaration de connexion ou d’outil invalide",
+    ),
+    translation(
+        "Unsupported connection method",
+        "サポートされていない接続方法です",
+        "不支持此连接方式",
+        "Méthode de connexion non prise en charge",
+    ),
+    translation(
+        "Required service is unavailable",
+        "必要なサービスを利用できません",
+        "所需服务不可用",
+        "Le service requis est indisponible",
+    ),
     translation("Ultra Fast", "超高速", "超快速", "Ultra rapide"),
     translation(
         "Acceleration option is unavailable for this model connection",

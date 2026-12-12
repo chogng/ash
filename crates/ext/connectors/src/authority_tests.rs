@@ -19,6 +19,36 @@ use crate::ConnectorCommandDisposition;
 use crate::ConnectorCommandId;
 use crate::ConnectorCommandRequest;
 
+#[test]
+fn package_failures_advance_the_catalog_without_retiring_healthy_accounts() {
+    let connector = definition("plugin:acme/github:mcp:github");
+    let authority = ConnectorAuthority::in_memory([connector.clone()]).unwrap();
+    let before = authority.snapshot();
+    let issues = std::collections::BTreeMap::from([(
+        "bad@test".to_string(),
+        crate::ConnectorPackageIssue::MissingService,
+    )]);
+    let next = authority
+        .reconcile_definitions([connector.clone()], issues.clone())
+        .unwrap();
+    assert!(next > before.generation());
+    assert_eq!(authority.snapshot().package_issues(), &issues);
+    assert_eq!(authority.snapshot().entries(), before.entries());
+    assert_eq!(
+        authority
+            .reconcile_definitions([connector.clone()], issues)
+            .unwrap(),
+        next
+    );
+    assert!(
+        authority
+            .reconcile_definitions([connector], Default::default())
+            .unwrap()
+            > next
+    );
+    assert!(authority.snapshot().package_issues().is_empty());
+}
+
 fn definition(server: &str) -> ConnectorDefinition {
     ConnectorDefinition::new(
         ConnectorId::new("acme/github:connector:account").unwrap(),
@@ -241,11 +271,15 @@ fn catalog_reconcile_retires_and_restores_exact_connector_state() {
     let authority = ConnectorAuthority::in_memory([connector.clone()]).unwrap();
     let connection_generation = connect(&authority);
 
-    let removed_generation = authority.reconcile_definitions(std::iter::empty()).unwrap();
+    let removed_generation = authority
+        .reconcile_definitions(std::iter::empty(), Default::default())
+        .unwrap();
     assert!(authority.snapshot().entry(&connector_id).is_none());
     assert!(removed_generation.get() > 1);
 
-    authority.reconcile_definitions([connector]).unwrap();
+    authority
+        .reconcile_definitions([connector], Default::default())
+        .unwrap();
     let restored = authority.snapshot();
     let entry = restored.entry(&connector_id).unwrap();
     assert_eq!(entry.connection().generation(), connection_generation);
@@ -263,7 +297,10 @@ fn catalog_reconcile_requires_reauthorization_for_a_changed_definition() {
     connect(&authority);
 
     authority
-        .reconcile_definitions([definition("plugin:acme/github:mcp:github-v2")])
+        .reconcile_definitions(
+            [definition("plugin:acme/github:mcp:github-v2")],
+            Default::default(),
+        )
         .unwrap();
     assert!(matches!(
         authority
@@ -312,7 +349,9 @@ fn sqlite_authority_persists_catalog_only_generations() {
     let path = directory.path().join("connectors.sqlite3");
     let generation = {
         let authority = ConnectorAuthority::open_sqlite(&path, [definition("server")]).unwrap();
-        authority.reconcile_definitions(std::iter::empty()).unwrap()
+        authority
+            .reconcile_definitions(std::iter::empty(), Default::default())
+            .unwrap()
     };
 
     let reopened = ConnectorAuthority::open_sqlite(&path, std::iter::empty()).unwrap();

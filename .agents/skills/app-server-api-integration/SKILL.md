@@ -5,7 +5,7 @@ description: Integrate Ash desktop domain services with the shared Rust app-serv
 
 # App-server API 对接
 
-目标是保留 TypeScript 编辑器前端与桌面平台，通过 Rust app-server 接入共享核心服务和可选扩展 Provider。后台状态不自动归入核心：通用机制与权威执行由共享后端拥有，服务商认证/API 等业务由 Provider 唯一拥有。编辑器模型、Workbench UI、扩展 API 的客户端对象和 Electron 平台能力留在前端；TS/JS 与独立 Rust 扩展的执行/监管按 [扩展架构](../extension-architecture/SKILL.md) 决定。前端公共接口继续按领域组织，renderer 通过领域 adapter 使用 app-server；生成协议只存在于 adapter 和 protocol client 边界。
+目标是保留 TypeScript 编辑器前端与桌面平台，通过 Rust app-server 接入共享核心服务和可选扩展 Provider。后台状态不自动归入核心：通用机制与权威执行由共享后端拥有，服务商认证/API 等业务由 Provider 唯一拥有。编辑器模型、Workbench UI、扩展 API 的客户端对象和 Electron 平台能力留在前端；TS/JS 与独立 Rust 扩展的执行/监管按 [扩展架构](../extension-development/references/architecture.md) 决定。前端公共接口继续按领域组织，renderer 通过领域 adapter 使用 app-server；生成协议只存在于 adapter 和 protocol client 边界。
 
 本 skill 只约束桌面前后端接入和迁移。单独修复 `ash-app-server-daemon` 的进程管理、CLI 启动或版本更新缺陷时，按对应 owner 与测试规范处理，不套用下面的跨端迁移门禁和完成标准。
 

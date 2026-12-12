@@ -21,6 +21,7 @@ use ash_app_server_protocol::protocol::connectors::ConnectorOAuthMethodDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorOAuthRefreshParams;
 use ash_app_server_protocol::protocol::connectors::ConnectorOAuthStartParams;
 use ash_app_server_protocol::protocol::connectors::ConnectorOAuthStartResult;
+use ash_app_server_protocol::protocol::connectors::ConnectorPackageIssueDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorSecretDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorSetEnabledParams;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -44,6 +45,8 @@ use connectors::ConnectorOAuthError;
 use connectors::ConnectorOAuthErrorKind;
 use connectors::ConnectorOAuthFlowId;
 use connectors::ConnectorOAuthStartRequest;
+use connectors::ConnectorPackageIssue;
+use connectors::ConnectorRuntimeBinding;
 use connectors::ConnectorSnapshotGeneration;
 use serde_json::Value;
 
@@ -102,6 +105,27 @@ impl ConnectorRequestProcessor {
         result(&ConnectorListResult {
             generation: snapshot.generation().get(),
             connectors,
+            package_issues: snapshot
+                .package_issues()
+                .iter()
+                .map(|(id, issue)| {
+                    let reason = match issue {
+                        ConnectorPackageIssue::PackageUnavailable => {
+                            ConnectorPackageIssueDto::PackageUnavailable
+                        }
+                        ConnectorPackageIssue::InvalidDeclaration => {
+                            ConnectorPackageIssueDto::InvalidDeclaration
+                        }
+                        ConnectorPackageIssue::UnsupportedConnection => {
+                            ConnectorPackageIssueDto::UnsupportedConnection
+                        }
+                        ConnectorPackageIssue::MissingService => {
+                            ConnectorPackageIssueDto::MissingService
+                        }
+                    };
+                    (id.clone(), reason)
+                })
+                .collect(),
         })
     }
 
@@ -389,20 +413,22 @@ fn connector_dto(
     let oauth_refresh_supported = browser_oauth_supported;
     let oauth_revoke_supported = browser_oauth_supported
         || device_oauth.is_some_and(|oauth| oauth.supports_remote_revoke(entry.definition().id()));
-    let connect_action = if oauth_supported {
-        ConnectorAvailableActionDto::ConnectOAuth
-    } else {
-        ConnectorAvailableActionDto::ConnectApiToken
-    };
-    let reauthorize_action = if oauth_supported {
-        ConnectorAvailableActionDto::ReauthorizeOAuth
-    } else {
-        ConnectorAvailableActionDto::ReauthorizeApiToken
-    };
+    let (connect_action, reauthorize_action) =
+        match (oauth_supported, entry.definition().runtime_binding()) {
+            (true, _) => (
+                Some(ConnectorAvailableActionDto::ConnectOAuth),
+                Some(ConnectorAvailableActionDto::ReauthorizeOAuth),
+            ),
+            (false, ConnectorRuntimeBinding::McpServer { .. }) => (
+                Some(ConnectorAvailableActionDto::ConnectApiToken),
+                Some(ConnectorAvailableActionDto::ReauthorizeApiToken),
+            ),
+            (false, ConnectorRuntimeBinding::Provider) => (None, None),
+        };
     let (state, available_actions) = match entry.connection().state() {
         ConnectorConnectionState::Disconnected => (
             ConnectorConnectionStateDto::Disconnected,
-            vec![connect_action],
+            connect_action.into_iter().collect(),
         ),
         ConnectorConnectionState::Connecting => (
             ConnectorConnectionStateDto::Connecting,
@@ -421,7 +447,10 @@ fn connector_dto(
             ConnectorConnectionStateDto::Unavailable {
                 reason: reason.clone(),
             },
-            vec![connect_action, ConnectorAvailableActionDto::Disconnect],
+            connect_action
+                .into_iter()
+                .chain([ConnectorAvailableActionDto::Disconnect])
+                .collect(),
         ),
         ConnectorConnectionState::ReauthorizationRequired {
             account,
@@ -431,7 +460,10 @@ fn connector_dto(
                 account: account_dto(account),
                 previous_definition: previous_definition.as_str().to_string(),
             },
-            vec![reauthorize_action, ConnectorAvailableActionDto::Disconnect],
+            reauthorize_action
+                .into_iter()
+                .chain([ConnectorAvailableActionDto::Disconnect])
+                .collect(),
         ),
     };
     ConnectorDto {
@@ -442,9 +474,10 @@ fn connector_dto(
             .definition()
             .runtime_binding()
             .mcp_server_id()
-            .to_string(),
+            .map(str::to_string),
         mcp_server_id: ash_mcp_extension::connector_mcp_server_id(entry.definition())
             .ok()
+            .flatten()
             .map(|id| id.as_str().to_string()),
         definition_digest: entry.definition().digest().as_str().to_string(),
         connection_generation: entry.connection().generation().get(),

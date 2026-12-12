@@ -53,8 +53,11 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import {
 	addConnection,
+	describeConnectorPackageIssue,
 	describeConnectorState,
 	describeMcpServerState,
+	getHiddenMcpServerIds,
+	getMarketplaceConnectorId,
 	getMarketplaceMcpServerId,
 	getSkillSummary,
 } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
@@ -893,27 +896,26 @@ export class CustomizeEditorPane extends EditorPane {
 			this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
 			this.extensions.listInstalled(),
 		]);
-		const connectors = accounts.status === 'fulfilled' ? accounts.value.connectors : [];
+		const catalog = accounts.status === 'fulfilled' ? accounts.value : undefined;
+		const connectors = catalog?.connectors ?? [];
 		const installations = packages.status === 'fulfilled' ? packages.value : [];
 		const packageServers = new Map(installations.flatMap(installation => installation.capabilities
 			.filter(capability => capability.kind === 'mcp')
 			.map(capability => [getMarketplaceMcpServerId(installation.package.id, capability.id), { installation, capability }] as const)));
-		const linked = new Set(
-			connectors.flatMap(connector => [
-				connector.mcpDeclarationId,
-				...(connector.mcpServerId ? [connector.mcpServerId] : []),
-			]),
-		);
+		const linked = getHiddenMcpServerIds(installations, catalog);
 		const cards = new Map<string, Card>();
 		for (const connector of connectors) {
-			const owner = packageServers.get(connector.mcpDeclarationId)
-				?? (connector.mcpServerId ? packageServers.get(connector.mcpServerId) : undefined);
+			const owner = connector.mcpDeclarationId
+				? packageServers.get(connector.mcpDeclarationId)?.installation
+				?? (connector.mcpServerId ? packageServers.get(connector.mcpServerId)?.installation : undefined)
+				: installations.find(installation => installation.capabilities.some(capability => capability.kind === 'connector'
+					&& getMarketplaceConnectorId(installation.package.id, capability.id) === connector.id));
 			cards.set(`connector/${connector.id}`, {
 				id: `connector/${connector.id}`,
 				name: connector.displayName,
 				description: connector.description,
 				metadata: [describeConnectorState(connector.state, connector.enabled),
-				owner && localize('customize.connectionFromPlugin', 'From {0}', owner.installation.package.id),
+				owner && localize('customize.connectionFromPlugin', 'From {0}', owner.package.id),
 				].filter(Boolean).join(' · '),
 				open: () =>
 					this.openInput(new ExtensionsCapabilityInput({ kind: 'connector', connectorId: connector.id })),
@@ -967,6 +969,7 @@ export class CustomizeEditorPane extends EditorPane {
 			cards: [...cards.values()],
 			note: [accounts, configuration, runtime, packages]
 				.flatMap(result => (result.status === 'rejected' ? [String(result.reason)] : []))
+				.concat(Array.from(catalog?.packageIssues ?? [], ([id, issue]) => `${id} · ${describeConnectorPackageIssue(issue)}`))
 				.join('\n'),
 		};
 	}

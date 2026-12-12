@@ -123,6 +123,10 @@ pub(crate) fn materialize_connector_servers(
         let ConnectorConnectionState::Connected(account) = entry.connection().state() else {
             continue;
         };
+        // Native accounts never materialize an MCP transport or load an MCP credential.
+        let Some(server_id) = connector_mcp_server_id(entry.definition())? else {
+            continue;
+        };
         let secret_key = SecretKey::new(account.credential_reference().as_str().to_string())
             .map_err(|_| McpToolCompositionError::new("invalid Connector credential reference"))?;
         let credential = secrets
@@ -131,7 +135,6 @@ pub(crate) fn materialize_connector_servers(
             .ok_or_else(|| McpToolCompositionError::new("Connector credential is unavailable"))?;
         let credential = project_runtime_credential(credential)
             .map_err(|_| McpToolCompositionError::new("Connector credential is invalid"))?;
-        let server_id = connector_mcp_server_id(entry.definition())?;
         let transport = provider
             .materialize(entry.definition(), credential)
             .map_err(|error| McpToolCompositionError::new(error.to_string()))?;
@@ -182,8 +185,11 @@ pub(crate) fn materialize_connector_servers(
 /// including before the service account has connected.
 pub fn connector_mcp_server_id(
     definition: &ConnectorDefinition,
-) -> Result<McpServerId, McpToolCompositionError> {
-    let contribution = McpServerId::new(definition.runtime_binding().mcp_server_id().to_string())
+) -> Result<Option<McpServerId>, McpToolCompositionError> {
+    let Some(server_id) = definition.runtime_binding().mcp_server_id() else {
+        return Ok(None);
+    };
+    let contribution = McpServerId::new(server_id.to_string())
         .map_err(|error| McpToolCompositionError::new(error.to_string()))?;
     let local = contribution
         .as_str()
@@ -193,5 +199,6 @@ pub fn connector_mcp_server_id(
             McpToolCompositionError::new("invalid Connector MCP contribution identity")
         })?;
     McpServerId::new(format!("{}:mcp:{local}", definition.id().as_str()))
+        .map(Some)
         .map_err(|error| McpToolCompositionError::new(error.to_string()))
 }

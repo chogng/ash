@@ -6,6 +6,16 @@ use crate::ConnectorError;
 use crate::ConnectorErrorKind;
 use crate::ConnectorId;
 use crate::ConnectorSnapshotGeneration;
+use std::collections::BTreeMap;
+
+/// A rejected package contributes neither accounts nor tools to this catalog generation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConnectorPackageIssue {
+    PackageUnavailable,
+    InvalidDeclaration,
+    UnsupportedConnection,
+    MissingService,
+}
 
 /// One Connector definition and its independently evolving account connection.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -44,6 +54,7 @@ impl ConnectorEntry {
 pub struct ConnectorSnapshot {
     generation: ConnectorSnapshotGeneration,
     entries: Vec<ConnectorEntry>,
+    pub(crate) package_issues: BTreeMap<String, ConnectorPackageIssue>,
 }
 
 impl ConnectorSnapshot {
@@ -71,6 +82,7 @@ impl ConnectorSnapshot {
         Ok(Self {
             generation,
             entries,
+            package_issues: BTreeMap::new(),
         })
     }
 
@@ -92,6 +104,7 @@ impl ConnectorSnapshot {
         Ok(Self {
             generation,
             entries,
+            package_issues: BTreeMap::new(),
         })
     }
 
@@ -101,6 +114,10 @@ impl ConnectorSnapshot {
 
     pub fn entries(&self) -> &[ConnectorEntry] {
         &self.entries
+    }
+
+    pub fn package_issues(&self) -> &BTreeMap<String, ConnectorPackageIssue> {
+        &self.package_issues
     }
 
     pub fn entry(&self, id: &ConnectorId) -> Option<&ConnectorEntry> {

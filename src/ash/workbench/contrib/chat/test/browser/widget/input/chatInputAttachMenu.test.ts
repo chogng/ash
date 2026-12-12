@@ -312,12 +312,12 @@ suite('ChatInputAttachMenu', () => {
 		assert.equal(f.popup('Add connector'), null);
 		trigger.click();
 
-		await first.complete({ generation: 1, connectors: [] });
+		await first.complete({ generation: 1, connectors: [], packageIssues: new Map() });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		const submenu = f.popup('Add connector')!;
 		assert.equal(menuItem(submenu, 'Loading…').disabled, true);
 
-		await second.complete({ generation: 2, connectors: [] });
+		await second.complete({ generation: 2, connectors: [], packageIssues: new Map() });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(f.document.activeElement, menuItem(submenu, 'Browse connectors…'));
 	});

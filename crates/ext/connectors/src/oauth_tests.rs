@@ -386,13 +386,16 @@ fn oauth_callback_rejects_a_changed_connector_definition_before_exchange() {
     oauth
         .credentials
         .authority()
-        .reconcile_definitions([ConnectorDefinition::new(
-            connector_id,
-            "GitHub changed",
-            "Connect GitHub.",
-            ConnectorRuntimeBinding::mcp_server("plugin:acme/github:mcp:github-v2").unwrap(),
+        .reconcile_definitions(
+            [ConnectorDefinition::new(
+                connector_id,
+                "GitHub changed",
+                "Connect GitHub.",
+                ConnectorRuntimeBinding::mcp_server("plugin:acme/github:mcp:github-v2").unwrap(),
+            )
+            .unwrap()],
+            Default::default(),
         )
-        .unwrap()])
         .unwrap();
     let state = Url::parse(&authorization.authorization_url)
         .unwrap()

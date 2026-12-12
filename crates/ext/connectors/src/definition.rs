@@ -57,7 +57,12 @@ impl fmt::Display for ConnectorDefinitionDigest {
 /// contains no live MCP session, transport, credential bytes, or execution authority.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ConnectorRuntimeBinding {
-    McpServer { server_id: String },
+    /// A host provider resolves the exact Connector ID and owns account operations.
+    /// This declaration alone contributes no tools.
+    Provider,
+    McpServer {
+        server_id: String,
+    },
 }
 
 impl ConnectorRuntimeBinding {
@@ -67,9 +72,10 @@ impl ConnectorRuntimeBinding {
         Ok(Self::McpServer { server_id })
     }
 
-    pub fn mcp_server_id(&self) -> &str {
+    pub fn mcp_server_id(&self) -> Option<&str> {
         match self {
-            Self::McpServer { server_id } => server_id,
+            Self::Provider => None,
+            Self::McpServer { server_id } => Some(server_id),
         }
     }
 }
@@ -103,7 +109,10 @@ impl ConnectorDefinition {
             &description,
             MAX_DISPLAY_TEXT_BYTES,
         )?;
-        let authorization_revision = format!("binding:{}", runtime_binding.mcp_server_id());
+        let authorization_revision = match &runtime_binding {
+            ConnectorRuntimeBinding::Provider => "provider".into(),
+            ConnectorRuntimeBinding::McpServer { server_id } => format!("binding:{server_id}"),
+        };
         Ok(Self {
             id,
             display_name,
@@ -159,6 +168,7 @@ impl ConnectorDefinition {
         update_digest_field(&mut digest, self.id.as_str());
         update_digest_field(&mut digest, &self.authorization_revision);
         match &self.runtime_binding {
+            ConnectorRuntimeBinding::Provider => update_digest_field(&mut digest, "provider"),
             ConnectorRuntimeBinding::McpServer { server_id } => {
                 update_digest_field(&mut digest, "mcp-server");
                 update_digest_field(&mut digest, server_id);

@@ -166,7 +166,7 @@ impl ConnectorCredentialService {
         runtime_secret: SecretValue,
     ) -> Result<ConnectorCommandResult, ConnectorCredentialServiceError> {
         request.token = encode_oauth_credential(runtime_secret, request.token)?;
-        self.connect_api_token(request)
+        self.store_authorized_credential(request)
     }
 
     pub(crate) fn begin_connect_attempt(
@@ -214,12 +214,28 @@ impl ConnectorCredentialService {
         request: ConnectorApiTokenConnectRequest,
     ) -> Result<ConnectorCommandResult, ConnectorCredentialServiceError> {
         let snapshot = self.authority.snapshot();
-        snapshot.entry(&request.connector_id).ok_or_else(|| {
+        let entry = snapshot.entry(&request.connector_id).ok_or_else(|| {
             ConnectorCredentialServiceError::new(
                 ConnectorCredentialServiceErrorKind::Authority,
                 "connector is unavailable",
             )
         })?;
+        if matches!(
+            entry.definition().runtime_binding(),
+            crate::ConnectorRuntimeBinding::Provider
+        ) {
+            return Err(ConnectorCredentialServiceError::new(
+                ConnectorCredentialServiceErrorKind::Authority,
+                "connector requires its registered account provider",
+            ));
+        }
+        self.store_authorized_credential(request)
+    }
+
+    fn store_authorized_credential(
+        &self,
+        request: ConnectorApiTokenConnectRequest,
+    ) -> Result<ConnectorCommandResult, ConnectorCredentialServiceError> {
         let secret_key = credential_key(&request.connector_id)?;
         let credential_reference = ConnectorCredentialRef::new(secret_key.as_str().to_string())?;
         let account = ConnectorAccount::new(

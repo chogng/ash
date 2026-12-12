@@ -964,6 +964,8 @@ use crate::protocol::connectors::ConnectorOAuthStartParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::connectors::ConnectorOAuthStartResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::connectors::ConnectorPackageIssueDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::connectors::ConnectorSecretDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::connectors::ConnectorSetEnabledParams;
@@ -7118,6 +7120,7 @@ typescript_bindings! {
     ConnectorOAuthMethodDto,
     ConnectorConnectionStateDto,
     ConnectorDto,
+    ConnectorPackageIssueDto,
     ConnectorListResult,
     ConnectorSecretDto,
     ConnectorApiTokenConnectParams,

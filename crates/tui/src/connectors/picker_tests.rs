@@ -7,10 +7,12 @@ use ash_app_server_protocol::protocol::connectors::ConnectorOAuthMethodDto;
 use super::ConnectorSelectionAction;
 use super::connector_choices;
 use crate::widgets::list_selection::ListSelectionState;
+use ash_app_server_protocol::protocol::connectors::ConnectorPackageIssueDto;
 
 #[test]
 fn connected_connector_is_actionable_while_disconnected_connector_is_read_only() {
     let catalog = ConnectorListResult {
+        package_issues: Default::default(),
         generation: 3,
         connectors: vec![
             connector(
@@ -43,6 +45,25 @@ fn connected_connector_is_actionable_while_disconnected_connector_is_read_only()
 }
 
 #[test]
+fn package_issues_are_localized_and_read_only_without_other_connectors() {
+    let view = connector_choices(&ConnectorListResult {
+        package_issues: [("docs@test".into(), ConnectorPackageIssueDto::MissingService)].into(),
+        generation: 3,
+        connectors: Vec::new(),
+    });
+    let mut state = ListSelectionState::new(view.model);
+    state.localize(crate::nls::Language::Chinese);
+    let item = state.selected_item().unwrap();
+    assert_eq!(item.label(), "docs@test");
+    assert_eq!(item.description(), Some("所需服务不可用"));
+    assert_eq!(view.actions.len(), 1);
+    assert!(matches!(
+        view.actions.values().next(),
+        Some(ConnectorSelectionAction::Extensions)
+    ));
+}
+
+#[test]
 fn disconnected_device_oauth_connector_is_actionable() {
     let mut github = connector(
         "github",
@@ -51,6 +72,7 @@ fn disconnected_device_oauth_connector_is_actionable() {
     );
     github.oauth_methods = vec![ConnectorOAuthMethodDto::Device];
     let view = connector_choices(&ConnectorListResult {
+        package_issues: Default::default(),
         generation: 4,
         connectors: vec![github],
     });
@@ -74,7 +96,7 @@ fn connector(
         id: id.into(),
         display_name: id.into(),
         description: format!("Connect {id}."),
-        runtime_server_id: format!("plugin:acme/{id}:mcp:{id}"),
+        runtime_server_id: Some(format!("plugin:acme/{id}:mcp:{id}")),
         mcp_server_id: Some(format!("acme/{id}:connector:account:mcp:{id}")),
         definition_digest: "sha256:definition".into(),
         connection_generation: 1,
@@ -99,6 +121,7 @@ fn retained_authorization_reconnects_without_a_new_oauth_flow() {
     );
     github.enabled = false;
     let view = connector_choices(&ConnectorListResult {
+        package_issues: Default::default(),
         generation: 4,
         connectors: vec![github],
     });
