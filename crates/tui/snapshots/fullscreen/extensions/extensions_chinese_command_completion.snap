@@ -24,7 +24,7 @@ expression: "format!(\"{}\\n\\n{hint}\", completion.trim_end_matches(' '))"
                                                                                                     
   ─────────────────────────────────────────────────────────────────────────────────────────── 1/8   
   /extensions                查 找 和 安 装 扩 展 中 的 包                                                   ┃
-  /export                    将 此 对 话 导 出 为  Markdown                                               ┃
+  /export                    将 此 会 话 导 出 为  Markdown                                               ┃
   /connectors                显 示 外 部 服 务 连 接                                                       ┃
   /usage                     查 看 上 下 文 用 量 和 账 户 额 度                                               ┃
   /ide                       启 用 或 关 闭  Ash IDE 编 辑 器 上 下 文                                        ┃

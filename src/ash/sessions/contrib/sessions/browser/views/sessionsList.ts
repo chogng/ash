@@ -314,10 +314,14 @@ export class SessionsList extends DomWidget {
 			this.createProjectAction.icon = Lxicon.add;
 		}
 		this.foldProjectsAction = this._register(new Action('sessions.list.toggleProjectExpansion', '', '', true, () => this.toggleProjectExpansion()));
-		const filterLabel = this.projectsOnly ? localize('projects.filter', 'Filter projects') : localize('sessions.list.moreActions', 'More Sessions Actions');
+		const filterLabel = this.projectsOnly ? localize('projects.filter', 'Filter projects')
+			: mode === 'chat' ? localize('sessions.list.moreChatActions', 'More Chat Actions')
+				: localize('sessions.list.moreActions', 'More Sessions Actions');
 		this.filterAction = { id: 'sessions.list.filters', label: filterLabel, tooltip: filterLabel, icon: Lxicon.listFilter, enabled: true, run() { } };
 		this.listToolbar = this._register(new WorkbenchToolBar(this.projectsView?.toolbarHost ?? h(ownerDocument, 'div'), contextMenus, {
-			ariaLabel: this.projectsOnly ? localize('projects.toolbar', 'Project actions') : localize('sessions.list.headerActions', 'Sessions List Actions'),
+			ariaLabel: this.projectsOnly ? localize('projects.toolbar', 'Project actions')
+				: mode === 'chat' ? localize('sessions.list.chatHeaderActions', 'Chat List Actions')
+					: localize('sessions.list.headerActions', 'Sessions List Actions'),
 			actionViewItemProvider: (action, options) => {
 				const iconOptions = { ...options, iconOnly: true };
 				if (action === this.createProjectAction) return new CreateProjectActionViewItem(action, iconOptions);
@@ -492,12 +496,18 @@ export class SessionsList extends DomWidget {
 						model.showComparisonGroups, () => model.setShowComparisonGroups(!model.showComparisonGroups)),
 					new Separator(),
 				] : []),
-				choice('sessions.list.showAutomationRuns', localize('sessions.list.showAutomationRuns', 'Include Task Run Conversations'),
+				choice('sessions.list.showAutomationRuns', this.mode === 'chat'
+					? localize('sessions.list.showAutomationRunsChat', 'Include Task Run Chats')
+					: localize('sessions.list.showAutomationRuns', 'Include Task Run Sessions'),
 					model.showAutomationRuns, () => model.setShowAutomationRuns(!model.showAutomationRuns)),
 				new Separator(),
-				choice('sessions.list.toggleAutomationSessions', localize('sessions.list.showAutomationSessions', 'Always Show Task Run Conversations'),
+				choice('sessions.list.toggleAutomationSessions', this.mode === 'chat'
+					? localize('sessions.list.showAutomationSessionsChat', 'Always Show Task Run Chats')
+					: localize('sessions.list.showAutomationSessions', 'Always Show Task Run Sessions'),
 					automation === 'always', () => model.setAutomationSessionsMode(automation === 'always' ? 'never' : 'always')),
-				choice('sessions.list.showAutomationSessionsAfterReply', localize('sessions.list.showAutomationSessionsAfterReply', 'Show Task Run Conversations After Reply'),
+				choice('sessions.list.showAutomationSessionsAfterReply', this.mode === 'chat'
+					? localize('sessions.list.showAutomationSessionsAfterReplyChat', 'Show Task Run Chats After Reply')
+					: localize('sessions.list.showAutomationSessionsAfterReply', 'Show Task Run Sessions After Reply'),
 					automation === 'afterReply', () => model.setAutomationSessionsMode(automation === 'afterReply' ? 'never' : 'afterReply')),
 			]),
 		], [...contributed], [{
@@ -1330,7 +1340,7 @@ export class SessionsList extends DomWidget {
 				const leading = kind === 'conversation'
 					? this.instantiation.createInstance(SessionLeadingIcon, ownerDocument, '', forkReference ? undefined : setIcon)
 					: undefined;
-				item = this.items.set(key, new SessionListItem(ownerDocument, this.contextMenus, statusIcons, icon, leading,
+				item = this.items.set(key, new SessionListItem(ownerDocument, this.contextMenus, this.mode, statusIcons, icon, leading,
 					(item, id) => this.revealAfterPin(item, { catalogId: id })));
 			}
 			item.domNode.dataset.item = key;
@@ -1519,7 +1529,7 @@ export class SessionsList extends DomWidget {
 				// Keep the project expandable while its first page is in flight.
 				else if (project.loading) this.catalogProjects.set(key, {});
 				const action = project.history ?? (project.loadMore && {
-					label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreProjectConversations' }, 'Load more conversations'), action: project.loadMore,
+					label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: project.loadMore,
 				});
 				if (action) {
 					const item = itemFor(`${key}:history`, 'command');
@@ -1541,7 +1551,7 @@ export class SessionsList extends DomWidget {
 					project: project.localProject, catalogProjectId: project.key, projectAppearance: project.appearance,
 					startChat: project.startChat,
 					showEmptyProject: historyComplete,
-					preview: { kind: 'project', title: project.title, details: preview },
+					preview: { kind: 'project', mode: 'chat', title: project.title, details: preview },
 					projectOperations: project.operations && {
 						...project.operations,
 						archive: project.operations.archive && (() => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.key, 'catalog')),
@@ -1622,7 +1632,7 @@ export class SessionsList extends DomWidget {
 				if (previous?.session !== session || previous.projectName !== projectName) {
 					this.nativeRows.set(child, { session, projectName });
 					child.target = { sessionId: session.sessionId, threadId: chat.threadId };
-					child.update(chat.title || localize('sessions.list.untitledChat', 'Untitled Chat'), selected,
+					child.update(chat.title || localize('sessions.list.untitledTask', 'Untitled Task'), selected,
 						() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
 					this.updateSessionPreview(child, chat, projectName);
 					child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
@@ -1665,7 +1675,7 @@ export class SessionsList extends DomWidget {
 					project,
 					select: () => { void this.commands.executeCommand('sessions.open.projects', project.id).catch(error => this.notifications.error(String(error))); },
 					preview: {
-						kind: 'project', title: project.name,
+						kind: 'project', mode: 'chat', title: project.name,
 						details: {
 							description: project.description, conversationCount: project.sessionCount, updatedAt: project.updatedAtMs,
 							descriptionSource: project.description === undefined ? {
@@ -1753,7 +1763,10 @@ export class SessionsList extends DomWidget {
 			// A filtered or collapsed first page may not fill a viewport. Keep the cursor keyboard-accessible.
 			if (!this.catalog && !loading && this.sessionService.hasMoreSessions?.(false)) {
 				const more = itemFor('history:next', 'command');
-				more.update(localize({ bundle: 'ash.sessions', key: 'sessions.list.moreProjectConversations' }, 'Load more conversations'), false, () => {
+				const label = this.mode === 'code'
+					? localize({ bundle: 'ash.sessions', key: 'sessions.list.moreSessions' }, 'Load more sessions')
+					: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats');
+				more.update(label, false, () => {
 					void this.sessionService.loadMoreSessions?.(false).catch(error => this.notifications.error(toErrorMessage(error)));
 				});
 				ordered.push(more.domNode);
@@ -1897,7 +1910,7 @@ class SessionListItem extends AbstractDisposable {
 		};
 	}
 
-	constructor(ownerDocument: Document, contextMenus: IContextMenuService, private readonly statusIcons: typeof managementIcons,
+	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code', private readonly statusIcons: typeof managementIcons,
 		icon: ThemeIcon | undefined, readonly leadingIcon: SessionLeadingIcon | undefined,
 		private readonly didPinCatalogRow: (item: SessionListItem, id: string) => void,
 	) {
@@ -1907,7 +1920,7 @@ class SessionListItem extends AbstractDisposable {
 		this.button = this.row.button;
 		this.preview = new SessionListPreview(this.button, this.domNode);
 		this.actions = new WorkbenchToolBar(this.domNode, contextMenus, {
-			ariaLabel: localize('sessions.list.actions', 'Chat actions'),
+			ariaLabel: mode === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'),
 		});
 		this.moreAction = rowMoreAction(() => this.contextMenu?.(this.actions.element), false);
 		this.actions.element.classList.add('ash-sessions-list-actions');
@@ -2020,7 +2033,7 @@ class SessionListItem extends AbstractDisposable {
 		if (!previous || hadForks !== !!toggleForks || !!previous.setPinned !== !!entry.setPinned || previous.pinned !== entry.pinned) {
 			const actions: IAction[] = [];
 			if (toggleForks) {
-				const label = localize('sessions.list.forkTree', 'Conversation branches');
+				const label = localize('sessions.list.forkTree', 'Chat branches');
 				actions.push({
 					id: 'sessions.list.forkTree', label, tooltip: label, enabled: true,
 					icon: Lxicon.gitBranch, run: () => this.toggleForks?.(),

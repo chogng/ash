@@ -16,7 +16,7 @@ registerAction2(class RepairArchivedProjects extends Action2 {
 	constructor() {
 		super({
 			id: 'projects.repairArchived',
-			title: localize2('projects.repairArchived', 'Archive Conversations in Archived Projects…'),
+			title: localize2('projects.repairArchived', 'Archive Sessions in Archived Projects…'),
 			category: localize2('projects.title', 'Projects'),
 			f1: true,
 		});
@@ -48,7 +48,7 @@ registerAction2(class RepairArchivedProjects extends Action2 {
 				}] : [];
 			});
 		};
-		const selected = await reviewRepairs(input, notifications, load, localize('projects.repairArchivePick', 'Select conversations to archive'));
+		const selected = await reviewRepairs(input, notifications, load, localize('projects.repairArchivePick', 'Select sessions to archive'));
 		for (const item of selected) await sessions.archiveSession(item.sessionId);
 	}
 });
@@ -57,7 +57,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 	constructor() {
 		super({
 			id: 'projects.repairCodeFolders',
-			title: localize2('projects.repairCodeFolders', 'Link Unassigned Code Conversations to Folder Projects…'),
+			title: localize2('projects.repairCodeFolders', 'Link Unassigned Code Sessions to Folder Projects…'),
 			category: localize2('projects.title', 'Projects'),
 			f1: true,
 			precondition: AgentWindowModeContext.isEqualTo('code'),
@@ -101,7 +101,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 				}];
 			});
 		};
-		const selected = await reviewRepairs(input, notifications, load, localize('projects.repairFolderPick', 'Select Code conversations to link'));
+		const selected = await reviewRepairs(input, notifications, load, localize('projects.repairFolderPick', 'Select Code sessions to link'));
 		if (contextKeys.getValue(AgentWindowModeContext.key) !== 'code') return;
 		const updated = new Map<string, Project>();
 		for (const { key, resource, target, sessionId } of selected) {
@@ -122,7 +122,7 @@ async function createRepairFolderProject(projects: IProjectService, resource: UR
 
 function activePrimarySessions(sessions: ISessionsManagementService) {
 	if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) {
-		throw new Error(localize('projects.repairCatalogUnavailable', 'Could not load all local conversations. Try again when the host is available.'));
+		throw new Error(localize('projects.repairCatalogUnavailable', 'Could not load all local sessions. Try again when the host is available.'));
 	}
 	return sessions.sessions.filter(session => !session.backendSessionId && session.status === 'active');
 }
@@ -132,13 +132,13 @@ async function reviewRepairs<T extends IQuickPickItem & { id: string; }>(
 ): Promise<readonly T[]> {
 	const candidates = await load();
 	if (!candidates.length) {
-		notifications.info(localize('projects.repairNoCandidates', 'No conversations are available for this repair.'));
+		notifications.info(localize('projects.repairNoCandidates', 'No sessions are available for this repair.'));
 		return [];
 	}
 	using resources = new DisposableStore();
 	const picker = resources.add(input.createQuickPick<T>());
 	picker.ariaLabel = picker.title = title;
-	picker.placeholder = localize('projects.repairPickInstructions', 'Use Space to select conversations and Enter to apply the selected changes.');
+	picker.placeholder = localize('projects.repairPickInstructions', 'Use Space to select sessions and Enter to apply the selected changes.');
 	picker.canSelectMany = true;
 	picker.items = candidates;
 	const picked = await new Promise<readonly T[]>(resolve => {
@@ -156,5 +156,5 @@ async function reviewRepairs<T extends IQuickPickItem & { id: string; }>(
 }
 
 function repairCandidatesChanged(): Error {
-	return new Error(localize('projects.repairCandidatesChanged', 'The selected conversations or projects changed. Run the repair command again to review them.'));
+	return new Error(localize('projects.repairCandidatesChanged', 'The selected sessions or projects changed. Run the repair command again to review them.'));
 }

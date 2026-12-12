@@ -134,7 +134,7 @@ export class SessionListSection extends Disposable {
 
 	updateCodeProjectPreview(hoverService: IHoverService | undefined, project: ProjectSummary, conversationCount: number): void {
 		this.preview?.update(hoverService, {
-			kind: 'project',
+			kind: 'project', mode: 'code',
 			title: project.name,
 			details: { conversationCount, updatedAt: project.updatedAtMs },
 			paths: {
@@ -151,7 +151,9 @@ export class SessionListSection extends Disposable {
 		return this.projectPlaceholder ??= h(this.domNode.ownerDocument, 'p', {
 			className: 'ash-sessions-list-project-empty',
 			attributes: { 'data-item': `empty:${this.domNode.dataset.section}` },
-		}, localize('sessions.list.emptyProject', 'No conversations in this project'));
+		}, this.mode === 'code'
+			? localize('sessions.list.emptyCodeProject', 'No sessions in this project')
+			: localize('sessions.list.emptyChatProject', 'No chats in this project'));
 	}
 
 	setContextMenu(menu: ((anchor: ContextMenuAnchor) => void) | undefined): void {
@@ -197,7 +199,7 @@ export class SessionListSection extends Disposable {
 		this.startSession = run;
 		if (!this.actions || !this.moreAction || !changed) return;
 		const label = this.mode === 'code'
-			? localize('sessions.list.newProjectConversation', 'New conversation in this project')
+			? localize('sessions.list.newProjectSession', 'New session in this project')
 			: localize('sessions.list.newProjectChat', 'New chat in this project');
 		this.actions.setTrailingActions(run ? [this.moreAction, {
 			id: 'sessions.list.newProjectSession', label, tooltip: label, icon: Lxicon.add, enabled: true, run: async () => this.startSession?.(),

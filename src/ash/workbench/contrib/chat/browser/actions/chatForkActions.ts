@@ -21,7 +21,7 @@ export function registerCodeRequestForkMenu(): void {
 	MenusRegistry.appendMenuItem(MenuId.ChatMessageCheckpoint, {
 		command: {
 			id: ForkConversationActionId,
-			title: localize2('chat.forkConversation.tooltip', 'Fork conversation from this point'),
+			title: localize2('chat.forkConversation.tooltip', 'Fork chat from this point'),
 			icon: Lxicon.fork,
 		},
 		group: '2_conversation',
@@ -50,7 +50,7 @@ export class ForkConversationAction extends Action2 {
 		};
 		super({
 			id: ForkConversationActionId,
-			title: localize2('chat.forkConversation.label', 'Fork Conversation'),
+			title: localize2('chat.forkConversation.label', 'Fork Chat'),
 			shortTitle: localize2('chat.forkConversation.response', 'Fork'),
 			icon: Lxicon.fork,
 			precondition: ChatContextKeys.enabled.isEqualTo(true),
@@ -123,7 +123,7 @@ export class ForkConversationAction extends Action2 {
 				const address = await navigation.prepareConversationLink(result.sessionId, result.threadId);
 				if (isReplyCurrent()) await opener.open(buildOpenSessionLinkUri(address.sessionId, address.threadId, address.connectionAuthority));
 			}
-			accessibility.status(localize('chat.forked.done', 'Conversation forked.'));
+			accessibility.status(localize('chat.forked.done', 'Chat forked.'));
 		})();
 		this.pending.set(key, operation);
 		try { await operation; } finally { this.pending.delete(key); }

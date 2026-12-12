@@ -87,8 +87,8 @@ export const SessionsConfiguration = Object.freeze({
 			control: 'percentageSlider',
 			minimum: chatWidth.minimum,
 			maximum: chatWidth.maximum,
-			get title() { return localize('sessions.chat.width.title', 'Conversation width (%)'); },
-			get description() { return localize('sessions.chat.width.description', 'Set the width of messages and the input box in Chat and Code as a percentage of the Agents window. The conversation shrinks to fit the available space.'); },
+			get title() { return localize('sessions.chat.width.title', 'Chat width (%)'); },
+			get description() { return localize('sessions.chat.width.description', 'Set the width of messages and the input box in Chat and Code as a percentage of the Agents window. The chat area shrinks to fit the available space.'); },
 		},
 	}),
 	chatInputLayout: configurationRegistry.registerConfiguration<'compact' | 'stacked'>({
@@ -147,7 +147,7 @@ export const SessionsConfiguration = Object.freeze({
 			included: false,
 			valueType: 'select',
 			get title() { return localize('sessions.backgroundColor.title', 'Background color'); },
-			get description() { return localize('sessions.backgroundColor.description', 'Choose a warm or pure white background for the conversation and editor area in light themes.'); },
+			get description() { return localize('sessions.backgroundColor.description', 'Choose a warm or pure white background for the chat and editor area in light themes.'); },
 			get options() {
 				return [
 					{ value: 'warm', label: localize('sessions.backgroundColor.warm', 'Warm') },
@@ -202,7 +202,7 @@ export const SessionsConfiguration = Object.freeze({
 			included: false,
 			valueType: 'boolean',
 			get title() { return localize('sessions.sessionActivityBar.title', 'Session Activity Bar'); },
-			get description() { return localize('sessions.sessionActivityBar.description', 'Show Code tool shortcuts beside the conversation.'); },
+			get description() { return localize('sessions.sessionActivityBar.description', 'Show Code tool shortcuts beside the session.'); },
 		},
 	}),
 	layoutStyle: configurationRegistry.registerConfiguration<SessionsLayoutStyle>({

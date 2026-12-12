@@ -51,7 +51,7 @@ registerAction2(class RunCodeReviewInNewConversationAction extends Action2 {
 	constructor() {
 		super({
 			id: 'sessions.codeReview.runInNewConversation',
-			title: localize2('sessions.codeReview.runInNewConversation', 'Run Code Review in New Conversation'),
+			title: localize2('sessions.codeReview.runInNewConversation', 'Run Code Review in New Session'),
 			icon: Lxicon.codeReview,
 			f1: true,
 			precondition: canRunCodeReview,

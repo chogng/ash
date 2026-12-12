@@ -166,7 +166,7 @@ fn render_details(result: &SessionResult) -> DetailList {
             ));
             if let Some(recap) = &thread.recap {
                 rows.push(DetailListRow::with_raw_value(
-                    "Conversation recap",
+                    "Session recap",
                     format!("{indent}{recap}"),
                 ));
             }

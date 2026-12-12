@@ -51,7 +51,7 @@ export class ChatInputSessionLinkProvider extends Disposable implements Language
 				links.push({
 					range: new Range(index + 1, match.index + 1, index + 1, match.index + target.length + 1),
 					target,
-					tooltip: artifact ? localize('chat.artifactLink.open', 'Open artifact') : localize('chat.sessionLink.open', 'Open conversation'),
+					tooltip: artifact ? localize('chat.artifactLink.open', 'Open artifact') : localize('chat.sessionLink.open', 'Open session'),
 				});
 			}
 		}

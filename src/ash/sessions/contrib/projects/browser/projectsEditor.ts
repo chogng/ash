@@ -232,7 +232,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 				h(document, 'span'), h(document, 'span'), h(document, 'span'),
 			),
 			h(document, 'h2', {}, localize('projects.noSelection', 'No project selected')),
-			h(document, 'p', {}, localize('projects.welcomeDescription', 'Projects keep conversations, files, and instructions together.')),
+			h(document, 'p', {}, localize('projects.welcomeDescription', 'Projects keep chats, files, and instructions together.')),
 		);
 		this._register(new Button(emptyState, {
 			...defaultButtonStyles,

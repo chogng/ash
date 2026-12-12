@@ -258,7 +258,7 @@ export function parseAgentTrace(value: unknown): AgentTrace {
 
 export function mergeAgentTrace(previous: AgentTrace | undefined, page: AgentTrace): AgentTrace {
 	if (!previous) { return page; }
-	if (previous.sessionId !== page.sessionId) { throw new Error(localize('agentTrace.changedSession', 'Trace belongs to another conversation.')); }
+	if (previous.sessionId !== page.sessionId) { throw new Error(localize('agentTrace.changedSession', 'Trace belongs to another session.')); }
 	const threads = new Map(previous.threads.map(thread => [thread.threadId, thread]));
 	for (const thread of page.threads) {
 		const existing = threads.get(thread.threadId);
@@ -274,7 +274,7 @@ export function mergeAgentTrace(previous: AgentTrace | undefined, page: AgentTra
 /** Checks pagination progress before a reader can advance its durable cursors. */
 export function parseAgentTracePage(value: unknown, cursors: unknown, hasMore: unknown, sessionId: string, after: Readonly<Record<string, number>>): AgentTracePage {
 	const trace = parseAgentTrace(value);
-	if (trace.sessionId !== sessionId) { throw new Error(localize('agentTrace.changedSession', 'Trace belongs to another conversation.')); }
+	if (trace.sessionId !== sessionId) { throw new Error(localize('agentTrace.changedSession', 'Trace belongs to another session.')); }
 	const invalid = (): never => { throw new Error(localize('agentTrace.invalidPage', 'Invalid trace cursors or pagination progress.')); };
 	if (!isRecord(cursors) || typeof hasMore !== 'boolean' || Object.keys(cursors).length !== trace.threads.length) { return invalid(); }
 	let progressed = false;

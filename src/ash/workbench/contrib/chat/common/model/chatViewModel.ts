@@ -300,7 +300,7 @@ export function chatTranscriptListItems(
 			const usage = result.usage as { inputTokens?: number; outputTokens?: number; } | undefined;
 			const details = [
 				typeof result.question === 'string' ? result.question : undefined,
-				typeof result.sourceSequence === 'number' ? localize('chat.advisor.sequence', 'Conversation sequence {0}', result.sourceSequence) : undefined,
+				typeof result.sourceSequence === 'number' ? localize('chat.advisor.sequence', 'Session sequence {0}', result.sourceSequence) : undefined,
 				usage ? localize('chat.advisor.tokens', 'Tokens: {0} input · {1} output',
 					usage.inputTokens ?? localize('chat.advisor.unknown', 'unknown'),
 					usage.outputTokens ?? localize('chat.advisor.unknown', 'unknown')) : undefined,
@@ -460,7 +460,7 @@ function turnErrorPresentation(turnId: string, error: TurnError): { readonly lab
 		case 'invalidResponse':
 			return retry(localize('chat.turnError.response.label', 'Invalid response'), localize('chat.turnError.response.detail', 'The model returned a response Ash could not use.'));
 		case 'completionPersistenceFailed':
-			return retry(localize('chat.turnError.save.label', 'Save failed'), localize('chat.turnError.save.detail', 'The Turn completion could not be saved. Review the conversation before retrying.'));
+			return retry(localize('chat.turnError.save.label', 'Save failed'), localize('chat.turnError.save.detail', 'The Turn completion could not be saved. Review the session before retrying.'));
 		case 'interactionDeadlineElapsed':
 			return retry(localize('chat.turnError.expired.label', 'Interaction expired'), localize('chat.turnError.expired.detail', 'The requested interaction expired before it received a response.'));
 		case 'toolRepetition':

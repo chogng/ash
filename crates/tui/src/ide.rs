@@ -97,16 +97,16 @@ pub(crate) fn open_conversation<T: JsonRpcTransport>(
         transfer_running,
     })? {
         IdeResult::ConversationOpened {} => {
-            "Conversation opened in Ash desktop. Output appears in both views."
+            "Session opened in Ash desktop. Output appears in both views."
         }
         IdeResult::ConversationOpenedKeepSource {} => {
-            "Conversation opened in Ash desktop. Keep this terminal open while work is active."
+            "Session opened in Ash desktop. Keep this terminal open while work is active."
         }
         IdeResult::ConversationBusy {} => {
             "Finish or stop the current task and clear queued messages, then run /desktop."
         }
         IdeResult::ConversationUnavailable {} => {
-            "Open this project in Ash IDE and connect with /ide, then run /desktop. Desktop handoff requires a local active conversation."
+            "Open this project in Ash IDE and connect with /ide, then run /desktop. Desktop handoff requires a local active session."
         }
         _ => {
             return Err(ClientError::Protocol(

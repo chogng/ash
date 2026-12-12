@@ -62,7 +62,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 		const configuration = accessor.get(IConfigurationService);
 		const source = argument === undefined ? views.activeSelection : resolveSessionThreadSelection(sessions, argument);
 		if (source?.kind !== 'session' || source.active.session.status !== 'active') {
-			notifications.warn(localize('sessions.compare.openChat', 'Open an active conversation to compare agents.'));
+			notifications.warn(localize('sessions.compare.openChat', 'Open an active session to compare agents.'));
 			return;
 		}
 		const { session, threadId } = source.active;
@@ -120,7 +120,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 		}
 		const task = await quickInput.input({
 			title: localize('sessions.compare.taskTitle', 'Task for all selected agents'),
-			placeHolder: localize('sessions.compare.taskPrompt', 'Each agent receives this task and the source conversation’s text history.'),
+			placeHolder: localize('sessions.compare.taskPrompt', 'Each agent receives this task and the source session’s text history.'),
 			validateInput: async value => value.trim() ? undefined : localize('sessions.compare.emptyTask', 'Enter a task.'),
 		});
 		if (!task?.trim() || views.navigationRevision !== revision || configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
@@ -129,7 +129,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 		if (views.navigationRevision !== revision || providers.getProvider(provider.id) !== provider || configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		const isolated = execution.isolated;
 		if (isolated && !snapshot.directory) {
-			notifications.warn(localize('sessions.compare.gitRequired', 'Code comparison requires a conversation with a Git workspace.'));
+			notifications.warn(localize('sessions.compare.gitRequired', 'Code comparison requires a session with a Git workspace.'));
 			return;
 		}
 		const report = (name: string, error: unknown) => {
@@ -209,7 +209,7 @@ export async function startSessionComparison(
 		}
 	})).join('\n\n');
 	const contexts = isolated ? undefined : [
-		...(history ? [{ name: localize('sessions.compare.history', 'Source conversation'), content: history }] : []),
+		...(history ? [{ name: localize('sessions.compare.history', 'Source session'), content: history }] : []),
 		{ name: localize('sessions.compare.evidence', 'Comparison evidence'), content: '{"schema":"ash.attempt-comparison.v1","role":"attempt"}' },
 	];
 	const batch = createUuid();
@@ -245,7 +245,7 @@ export async function startSessionComparison(
 			// Admission is independent of which result pane is currently focused.
 			const send = chat.readThread(targetSession, targetThread).then(async ({ thread }): Promise<ComparisonAttempt> => {
 				if (options.signal) throwIfCancelled(options.signal);
-				if (!threadService && thread.turns.length) throw new Error(localize('sessions.compare.targetUsed', 'The comparison conversation already has a task.'));
+				if (!threadService && thread.turns.length) throw new Error(localize('sessions.compare.targetUsed', 'The comparison session already has a task.'));
 				await chat.startTurn({
 					sessionId: targetSession, threadId: targetThread, expectedSequence: thread.sequence,
 					...settings, text: isolated ? task : `/ask ${task}`, contexts,

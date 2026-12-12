@@ -33,7 +33,7 @@ export class ChatRequestOriginPart extends Disposable {
 			const resource = current.read(reader);
 			const origin = resource && sideChats.observeSideChatOrigin(resource).read(reader);
 			node.hidden = !origin;
-			button.label = origin?.sourceTitle ? localize('chat.btw.backTitle', 'Back to {0}', origin.sourceTitle) : localize('chat.btw.back', 'Back to Source Conversation');
+			button.label = origin?.sourceTitle ? localize('chat.btw.backTitle', 'Back to {0}', origin.sourceTitle) : localize('chat.btw.back', 'Back to Source Chat');
 		}));
 		this._register(toDisposable(() => node.remove()));
 	}

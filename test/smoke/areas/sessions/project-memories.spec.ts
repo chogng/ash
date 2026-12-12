@@ -236,7 +236,7 @@ test('Code and Chat recall separate memories from the same project', { tag: ['@e
 		await turn(second, followUp);
 		await active.getByRole('button', { name: '打开记忆引用 1', exact: true }).press('Enter');
 		await expect(memories.getByRole('textbox', { name: '记忆内容', exact: true })).toHaveValue(note);
-		await memories.getByRole('button', { name: '打开来源对话', exact: true }).press('Enter');
+		await memories.getByRole('button', { name: '打开来源聊天', exact: true }).press('Enter');
 		await expect(active).toHaveAttribute('data-thread-id', first.threadId);
 
 		const expectNoRecall = async (identity: typeof first) => {

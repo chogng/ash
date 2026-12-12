@@ -231,7 +231,7 @@ export function registerChatHistoryActions(): void {
 export function registerChatEditingActions(): void {
 	registerAction2(class RenameChatAction extends Action2 {
 		constructor() {
-			super({ id: 'workbench.action.chat.rename', title: localize2('chat.rename.label', 'Chat: Rename Conversation'), f1: true });
+			super({ id: 'workbench.action.chat.rename', title: localize2('chat.rename.label', 'Chat: Rename Chat'), f1: true });
 		}
 
 		public override async run(accessor: ServicesAccessor): Promise<void> {
@@ -240,12 +240,12 @@ export function registerChatEditingActions(): void {
 			const chat = accessor.get(IChatService);
 			const current = await chat.readThread(source.sessionId, source.threadId, { type: 'latest', turnLimit: 1 });
 			const title = await accessor.get(IQuickInputService).input({
-				title: localize('chat.rename.prompt', 'Conversation name'), value: current.thread.title,
+				title: localize('chat.rename.prompt', 'Chat name'), value: current.thread.title,
 				validateInput: async value => !value.trim() || Array.from(value.trim()).length > 256 ? localize('chat.rename.invalid', 'Enter a name with 1 to 256 characters.') : undefined,
 			});
 			if (title === undefined) return;
 			await chat.renameThread(source.sessionId, source.threadId, title.trim());
-			status(localize('chat.rename.done', 'Conversation renamed.'));
+			status(localize('chat.rename.done', 'Chat renamed.'));
 		}
 	});
 }
@@ -253,7 +253,7 @@ export function registerChatEditingActions(): void {
 /** The composer can lag behind the current checkpoint before review starts. */
 class ThreadChangesNotCurrentError extends Error {
 	constructor() {
-		super(localize('chat.changes.checkpointChanged', 'The conversation changed while loading. Open Changes again to review its current checkpoint.'));
+		super(localize('chat.changes.checkpointChanged', 'The session changed while loading. Open Changes again to review its current checkpoint.'));
 	}
 }
 
@@ -302,9 +302,9 @@ export async function readThreadChangesComparison(chat: IChatService, sessionId:
 	if (target?.path !== undefined && !selectedResource) throw new ThreadChangesNotCurrentError();
 	// A history move between the final file read and publication must not publish a stale review.
 	if (items.length && (await read(chat.readThreadChanges(sessionId, threadId))).revision !== summary.revision) {
-		throw new Error(localize('chat.changes.checkpointChanged', 'The conversation changed while loading. Open Changes again to review its current checkpoint.'));
+		throw new Error(localize('chat.changes.checkpointChanged', 'The session changed while loading. Open Changes again to review its current checkpoint.'));
 	}
-	const label = selectedResource ? items[0].label : localize('chat.changes.conversationTitle', 'Conversation Changes');
+	const label = selectedResource ? items[0].label : localize('chat.changes.conversationTitle', 'Session Changes');
 	const input = createMultiDiffEditorInput(
 		selectedResource ?? URI.from({ scheme: 'ash-multi-diff', path: `/conversation/${sessionId}/${threadId}`, query: summary.revision, fragment: target?.repositoryId }),
 		items, summary.warnings.length ? localize('sessions.changes.previewWarnings', '{0} — Review: {1}', label, summary.warnings.join('; ')) : label,
@@ -322,12 +322,12 @@ export function registerChatChangesActions(): void {
 			return;
 		}
 		if (typeof sessionId !== 'string' || !sessionId || typeof threadId !== 'string' || !threadId) {
-			throw new Error(localize('chat.changes.invalidIdentity', 'Changes require a conversation.'));
+			throw new Error(localize('chat.changes.invalidIdentity', 'Changes require a session.'));
 		}
 		const sessions = accessor.get(IAgentSessionActionsService);
 		const session = sessions.sessions.find(candidate => candidate.sessionId === sessionId);
 		if (!session || !session.threadIds.includes(threadId)) {
-			throw new Error(localize('chat.changes.unavailable', 'This conversation is no longer available.'));
+			throw new Error(localize('chat.changes.unavailable', 'This session is no longer available.'));
 		}
 		if (revision !== undefined && typeof revision !== 'string') throw new TypeError('Invalid changes revision');
 		let target: ChatChangedFileTarget | undefined;

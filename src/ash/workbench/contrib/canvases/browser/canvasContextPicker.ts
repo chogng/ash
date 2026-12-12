@@ -43,7 +43,7 @@ export function registerCanvasContextPicker(accessor: ServicesAccessor) {
 				return context?.definitionProvider && canvases.enabled.read(reader) && isCurrent() ? { owner: context.owner, listCanvases: () => context.definitionProvider!.listCanvases() } : undefined;
 			}, 'Canvas context picker'));
 			return {
-				placeholder: localize('canvas.pick', 'Open a Canvas from a visible conversation'), dispose: () => lifetime.dispose(),
+				placeholder: localize('canvas.pick', 'Open a Canvas from a visible chat'), dispose: () => lifetime.dispose(),
 				picks: () => derived(reader => {
 					invalidated.read(reader);
 					const live = context && canvases.enabled.read(reader) && isCurrent() ? context.canvases.read(reader)?.filter(canvas => canvas.source) ?? [] : [];
@@ -79,7 +79,7 @@ export async function showCanvasContextPicker(accessor: ServicesAccessor): Promi
 	}, 'Canvas picker'));
 	type Item = { label: string; description?: string; detail?: string; run(): Promise<void>; };
 	const picker = resources.add(accessor.get(IQuickInputService).createQuickPick<Item>());
-	picker.placeholder = picker.ariaLabel = localize('canvas.pick', 'Open a Canvas from a visible conversation');
+	picker.placeholder = picker.ariaLabel = localize('canvas.pick', 'Open a Canvas from a visible chat');
 	resources.add(autorun(reader => {
 		invalidated.read(reader);
 		if (!canvases.enabled.read(reader) || !isCurrent(reader)) { picker.hide(); return; }

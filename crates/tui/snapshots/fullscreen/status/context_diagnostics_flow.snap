@@ -21,7 +21,7 @@ Diagnostics overview
             │  ■ Tool definitions                                         5k (5.0%)   │             
             │  ■ Memory / instruction files                              300 (0.3%) + │             
             │  ■ Skills (41)                                            1.5k (1.5%) + │             
-            │  ■ Conversation and tool results                            4k (4.0%) + │             
+            │  ■ Session and tool results                                 4k (4.0%) + │             
             │                                                                         │             
             │  Tool definition details ────────────────────────────────────────────── │             
             │  read_file                                                  5k (5.0%) + │             
@@ -67,7 +67,7 @@ Expanded memory source
             │> ■ Memory / instruction files                              300 (0.3%) - │             
             │    AGENTS.md · 300 tokens                                               │             
             │  ■ Skills (41)                                            1.5k (1.5%) + │             
-            │  ■ Conversation and tool results                            4k (4.0%) + │             
+            │  ■ Session and tool results                                 4k (4.0%) + │             
             │                                                                         │             
             │  Tool definition details ────────────────────────────────────────────── │             
             │  read_file                                                  5k (5.0%) + │             
@@ -113,7 +113,7 @@ Expanded skill count
             │  ■ Memory / instruction files                              300 (0.3%) + │             
             │> ■ Skills (41)                                            1.5k (1.5%) - │             
             │    41 skills · 1.5k tokens                                              │             
-            │  ■ Conversation and tool results                            4k (4.0%) + │             
+            │  ■ Session and tool results                                 4k (4.0%) + │             
             │                                                                         │             
             │  Tool definition details ────────────────────────────────────────────── │             
             │  read_file                                                  5k (5.0%) + │             
@@ -151,7 +151,7 @@ Expanded tool definition
             │  ■ Tool definitions                                         5k (5.0%)   │             
             │  ■ Memory / instruction files                              300 (0.3%) + │             
             │  ■ Skills (41)                                            1.5k (1.5%) + │             
-            │  ■ Conversation and tool results                            4k (4.0%) + │             
+            │  ■ Session and tool results                                 4k (4.0%) + │             
             │                                                                         │             
             │  Tool definition details ────────────────────────────────────────────── │             
             │> read_file                                                  5k (5.0%) - │             

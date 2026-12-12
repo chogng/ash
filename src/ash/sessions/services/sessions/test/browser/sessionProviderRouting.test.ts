@@ -217,7 +217,7 @@ test('the editor link opener selects the remote conversation and sends its follo
 	await chat.startTurn(followUp);
 	assert.deepEqual(sent, [{ sessionId: 'same', threadId: 'thread', text: 'Continue' }]);
 	context.registration.dispose();
-	await assert.rejects(open!(link), /connection for this conversation link is unavailable/i);
+	await assert.rejects(open!(link), /connection for this chat link is unavailable/i);
 	await assert.rejects(chat.startTurn(followUp), isCancellationError);
 });
 
@@ -415,7 +415,7 @@ test('long provider conversation links preserve short backend coordinates and ca
 	assert.deepEqual(opened, [{ sessionId, threadId }]);
 	assert.deepEqual(reads, [{ sessionId: 'same', threadId: 'thread' }, { sessionId: 'same', threadId: 'thread' }, { sessionId: 'same', threadId: 'thread' }]);
 	registration.dispose();
-	await assert.rejects(links.open(parsed, view), /connection for this conversation link is unavailable/i);
+	await assert.rejects(links.open(parsed, view), /connection for this chat link is unavailable/i);
 	assert.equal(opened.length, 1);
 });
 

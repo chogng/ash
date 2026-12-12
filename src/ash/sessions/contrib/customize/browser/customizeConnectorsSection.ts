@@ -27,7 +27,7 @@ export const connectorsSection: CustomizeSectionContribution = {
 	label: localize('customize.connectors', 'Connectors'),
 	installedLabel: localize('customize.connections', 'Connections'),
 	icon: Lxicon.connectors,
-	title: localize('customize.connectorsTitle', 'Bring your tools into the conversation'),
+	title: localize('customize.connectorsTitle', 'Bring your tools into the chat'),
 	description: localize('customize.connectorsDescription', 'Connect your services and MCP servers to work with the context you need.'),
 	sidebarOrder: 30,
 	showInstalledInSidebar: false,

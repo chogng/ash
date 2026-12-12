@@ -17,7 +17,7 @@ export const sessionsConversationBackground = registerColor('sessions.conversati
 	hcDark: editorBackground,
 	hcLight: editorBackground,
 }, {
-	description: localize('sessions.conversation.background', 'Background of the main conversation in the Sessions window.'),
+	description: localize('sessions.conversation.background', 'Background of the main chat in the Sessions window.'),
 	owner: 'sessions.chat',
 });
 

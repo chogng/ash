@@ -121,7 +121,7 @@ pub(super) fn finish_product_command_request(
 }
 
 fn subscription_error(error: ClientError) -> String {
-    format!("the command changed the conversation, but the TUI could not subscribe to it: {error}")
+    format!("the command changed the session, but the TUI could not subscribe to it: {error}")
 }
 
 pub(super) fn apply_request_completion(
@@ -339,7 +339,7 @@ pub(super) fn apply_request_completion(
                     app.update_for_panel(
                         panel_generation,
                         ThreadEvent::FailureReported(
-                            "conversation command completed without a subscription result".into(),
+                            "session command completed without a subscription result".into(),
                         ),
                     );
                     return;

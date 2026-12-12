@@ -100,7 +100,7 @@ test('Ash Chat opens persisted fork Threads from its sidebar tree', { tag: ['@el
 		const sidebar = page.locator('[data-part="sidebar"] .ash-chat-navigation-list');
 		const original = sidebar.locator(`[data-item="ash:${sessionId}"]`);
 		const title = original.getByRole('button', { name: 'Native fork origin', exact: true });
-		const branches = original.getByRole('button', { name: 'Conversation branches', exact: true });
+		const branches = original.getByRole('button', { name: 'Chat branches', exact: true });
 		const nested = sidebar.getByRole('button', { name: 'Nested native fork', exact: true });
 		const chat = page.locator('.ash-native-chat-widget .ash-chat');
 		await expect(original.locator('[data-ash-icon-id="chat-session"]')).toBeVisible();

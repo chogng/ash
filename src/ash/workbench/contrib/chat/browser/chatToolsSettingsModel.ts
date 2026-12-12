@@ -42,8 +42,8 @@ export abstract class ChatToolsSettingsModel extends Disposable implements Setti
 		this.header = {
 			itemId: 'chat.tools.catalog', categoryId: 'chat-tools', groupId: null, presentation: 'catalog', showDescription: true,
 			get title() { return localize({ bundle: 'ash.settings', key: 'toolCatalog.title' }, 'Registered tools'); },
-			get description() { return localize({ bundle: 'ash.settings', key: 'toolCatalog.description' }, 'Changes apply to new messages in all windows. Availability depends on other settings, the conversation and permissions.'); },
-			get help() { return localize({ bundle: 'ash.settings', key: 'toolCatalog.help' }, 'Search by tool name, category or source. Press Enter to expand a group or tool details and Space to toggle a switch. Configure Tools can further limit the current conversation.'); },
+			get description() { return localize({ bundle: 'ash.settings', key: 'toolCatalog.description' }, 'Changes apply to new messages in all windows. Availability depends on other settings, the session and permissions.'); },
+			get help() { return localize({ bundle: 'ash.settings', key: 'toolCatalog.help' }, 'Search by tool name, category or source. Press Enter to expand a group or tool details and Space to toggle a switch. Configure Tools can further limit the current session.'); },
 			get ariaBusy() { return settings.loading || settings.saving; },
 			get fields() { return settings.fields; },
 		};

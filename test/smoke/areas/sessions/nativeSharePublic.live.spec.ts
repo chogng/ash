@@ -18,7 +18,7 @@ test('Ash Chat and Code control the lifetime of a share for an unsigned recipien
 	const { sessionId, threadId, title, request, reply, privateContext } = await seedNativeChatShare(application, workbench, testWorkspace.directory);
 	const settings = await readUserSettings(workbench.page);
 	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.chat.shareServiceUrl': origin }), settings.revision);
-	const share = (target: Page) => target.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
+	const share = (target: Page) => target.getByRole('toolbar', { name: '会话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
 	const row = (target: Page) => target.locator(`[data-item="ash:${sessionId}"] .ash-sessions-list-item`);
 	let page = await workbench.openAgentsWindow('electron');
 	await row(page).click();
@@ -90,7 +90,7 @@ test('Ash Chat and Code control the lifetime of a share for an unsigned recipien
 		const receiver = await context.newPage();
 		const response = await receiver.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
 		expect(response?.status()).toBe(200);
-		await expect(receiver.getByText('由 Ash 分享的只读对话', { exact: true })).toBeVisible();
+		await expect(receiver.getByText('由 Ash 分享的只读聊天', { exact: true })).toBeVisible();
 		await expect(receiver.getByText(request, { exact: true })).toBeVisible();
 		await expect(receiver.getByText(reply, { exact: true })).toBeVisible();
 		await expect(receiver.getByText(privateContext, { exact: true })).toHaveCount(0);
@@ -113,7 +113,7 @@ test('Ash Chat and Code control the lifetime of a share for an unsigned recipien
 		const confirmation = page.getByRole('dialog').filter({ hasText: '接收方将无法再访问此快照。' });
 		await confirmation.getByRole('button', { name: '撤销链接', exact: true }).click();
 		await expect.poll(async () => (await receiver.reload({ waitUntil: 'domcontentloaded' }))?.status(), { timeout: 22000 }).toBe(404);
-		await expect(receiver.getByText('此 Ash 对话分享链接不可用。', { exact: true })).toBeVisible();
+		await expect(receiver.getByText('此 Ash 聊天分享链接不可用。', { exact: true })).toBeVisible();
 		await expect(receiver.getByText(reply, { exact: true })).toHaveCount(0);
 		await receiver.screenshot({ path: join(evidence, 'guest-revoked.png') });
 		console.log('Code recovered the share after reopening the window and revoked it; the unsigned browser received HTTP 404.');

@@ -595,7 +595,7 @@ fn preview_replies_with_equal_generations_stay_with_the_requesting_mode() {
     );
     assert_eq!(
         app.session_preview().unwrap().notice(),
-        Some("Loading conversation…")
+        Some("Loading session…")
     );
     crate::tui_assert_snapshot!(app = &app; "inline_preview_ignores_other_mode_reply", render(&app));
     switch(&mut app, ScreenMode::Fullscreen);

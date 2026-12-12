@@ -59,7 +59,7 @@ function sameConversationDestination(left: ConversationCompletionDestination, ri
 }
 
 function conversationCompletionTitle(title: string): string {
-	return title.replace(/\s+/gu, ' ').trim() || localize('chat.input.completion.untitledConversation', 'Untitled conversation');
+	return title.replace(/\s+/gu, ' ').trim() || localize('chat.input.completion.untitledConversation', 'Untitled session');
 }
 
 /** Resolves conversation references through the host catalog and the current draft owner. */
@@ -110,13 +110,13 @@ export class ChatConversationCompletions extends Disposable {
 					if (query && !matches.length) return [];
 					const selection: ConversationCompletionSelection = { sessionId: source.sessionId, threadId: source.threadId, destination, mention, start, end, text };
 					const updated = source.updatedAt === undefined ? undefined : new Date(source.updatedAt).toLocaleString(getNLSLanguage());
-					const detail = current ? [localize('chat.input.completion.currentConversation', 'Current conversation'), updated].filter(Boolean).join(' · ')
+					const detail = current ? [localize('chat.input.completion.currentConversation', 'Current session'), updated].filter(Boolean).join(' · ')
 						: mention ? source.providerLabel ?? updated : updated;
 					return [{
 						id: JSON.stringify([source.sessionId, source.threadId]), label: title, labelMatchIndices: matches,
 						kind: LanguageCompletionItemKind.Reference, range, insertText: text, filterText: token,
 						detail,
-						group: mention ? { order: 0, label: localize('chat.input.completion.conversations', 'Conversations') } : undefined,
+						group: mention ? { order: 0, label: localize('chat.input.completion.conversations', 'Sessions') } : undefined,
 						command: { id: 'ash.chat.acceptConversationCompletion', title: localize('chat.context.add', 'Add context'), arguments: [selection] },
 					}];
 				});

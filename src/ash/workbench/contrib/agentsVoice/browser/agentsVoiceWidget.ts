@@ -61,7 +61,7 @@ export class AgentsVoiceWidget extends Disposable {
 		this.element = h(document, 'section');
 		this.element.className = 'ash-agents-voice';
 		if (options.inputBoxLayout) this.element.style.cssText = 'height:auto;flex:0 0 auto';
-		this.element.setAttribute('aria-label', localize('agentsVoice.title', 'Voice conversation'));
+		this.element.setAttribute('aria-label', localize('agentsVoice.title', 'Voice chat'));
 		// The sheet belongs to this component and travels with it into an auxiliary document.
 		const style = h(document, 'style');
 		style.textContent = `
@@ -138,7 +138,7 @@ export class AgentsVoiceWidget extends Disposable {
 		const header = h(document, 'div');
 		header.className = 'ash-agents-voice-header';
 		const title = h(document, 'h2');
-		title.textContent = localize('agentsVoice.title', 'Voice conversation');
+		title.textContent = localize('agentsVoice.title', 'Voice chat');
 		header.append(title);
 		if (options.showClose !== false) this._register(new Button(header, {
 			...defaultButtonStyles,
@@ -195,7 +195,7 @@ export class AgentsVoiceWidget extends Disposable {
 		}));
 		if (!options.inputBoxLayout) this._register(new Button(controls, {
 			...defaultButtonStyles,
-			label: localize('agentsVoice.sessions', 'Conversations'),
+			label: localize('agentsVoice.sessions', 'Chats'),
 			onClick: callbacks.showSessionsPicker,
 		}));
 		this.transcript = h(document, 'div');
@@ -242,7 +242,7 @@ export class AgentsVoiceWidget extends Disposable {
 		this._register(addDisposableListener(this.element, 'focusin', () => {
 			focused.set(true);
 			if (configuration.getValue<boolean>(AccessibilityVerbositySettingId.AgentsVoice) !== false) {
-				this.element.setAttribute('aria-description', localize('agentsVoice.helpHint', 'Use the accessibility help command for voice conversation controls.'));
+				this.element.setAttribute('aria-description', localize('agentsVoice.helpHint', 'Use the accessibility help command for voice chat controls.'));
 			} else this.element.removeAttribute('aria-description');
 		}));
 		this._register(addDisposableListener(this.element, 'focusout', event => {
@@ -259,7 +259,7 @@ export class AgentsVoiceWidget extends Disposable {
 					if (!this.element.contains(focusedElement)) return undefined;
 					return new AccessibleContentProvider(AccessibleViewProviderId.AgentsVoice, { type },
 						() => type === AccessibleViewType.Help
-							? (options.inputBoxLayout ? localize('agentsVoice.inputBoxHelp', 'Use Tab and Shift+Tab to move between voice controls. Interrupt reply stops the spoken reply. Disconnect ends voice while preserving your Chat task, draft and attachments. Escape returns focus to the Chat input.') : localize('agentsVoice.help', 'Use Tab and Shift+Tab to move between voice controls. Enter or Space activates a button. Open Chat returns to the conversation where you can start voice and choose a provider, model and voice. Interrupt reply stops the current spoken reply. Disconnect ends voice without interrupting a Chat task. Conversations opens the conversation picker. The transcript contains the original spoken text and can be read in the accessible view. Escape closes this window; the voice conversation continues in Chat.')) + '\n' + localize('agentsVoice.inputHelp', 'Mute microphone closes audio input while keeping the connection and spoken replies. Switch between open microphone and push to talk. In push to talk mode, focus Hold to speak and hold Space or Enter to record; release to finish. Losing focus, cancelling the pointer or closing the window also ends this recording. The push to talk shortcut is <keybinding:agentsVoice.pushToTalk>.')
+							? (options.inputBoxLayout ? localize('agentsVoice.inputBoxHelp', 'Use Tab and Shift+Tab to move between voice controls. Interrupt reply stops the spoken reply. Disconnect ends voice while preserving your Chat task, draft and attachments. Escape returns focus to the Chat input.') : localize('agentsVoice.help', 'Use Tab and Shift+Tab to move between voice controls. Enter or Space activates a button. Open Chat returns to the chat where you can start voice and choose a provider, model and voice. Interrupt reply stops the current spoken reply. Disconnect ends voice without interrupting a Chat task. Chats opens the chat picker. The transcript contains the original spoken text and can be read in the accessible view. Escape closes this window; the voice chat continues in Chat.')) + '\n' + localize('agentsVoice.inputHelp', 'Mute microphone closes audio input while keeping the connection and spoken replies. Switch between open microphone and push to talk. In push to talk mode, focus Hold to speak and hold Space or Enter to record; release to finish. Losing focus, cancelling the pointer or closing the window also ends this recording. The push to talk shortcut is <keybinding:agentsVoice.pushToTalk>.')
 							: `${this.status.textContent}\n\n${this.rows.size ? [...this.rows.values()].map(row => row.textContent).join('\n\n') : this.transcript.textContent}`,
 						() => { if (focusedElement instanceof document.defaultView!.HTMLElement && focusedElement.isConnected) focusedElement.focus(); },
 						AccessibilityVerbositySettingId.AgentsVoice);

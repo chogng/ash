@@ -35,7 +35,7 @@ test('Ash opens a private share link as a read-only snapshot in a second desktop
 	await trustTestCertificate(sender, origin!);
 	await senderPage.locator(`[data-item="ash:${chat.sessionId}"] .ash-sessions-list-item`).click();
 	await expect(senderPage.locator('.ash-native-chat-widget .ash-chat')).toHaveAttribute('data-thread-id', chat.threadId);
-	await senderPage.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true }).press('Enter');
+	await senderPage.getByRole('toolbar', { name: '会话操作', exact: true }).getByRole('button', { name: '分享', exact: true }).press('Enter');
 	const preview = senderPage.getByRole('dialog', { name: '预览分享内容', exact: true });
 	await expect(preview).toContainText('可访问内网服务且持有链接的人');
 	await expect(preview).toHaveClass(/\bash-dialog-form-confirmation\b/u);
@@ -62,7 +62,7 @@ test('Ash opens a private share link as a read-only snapshot in a second desktop
 			app.emit('open-url', { preventDefault() { } }, value);
 		}, url);
 		await openShare();
-		const label = `分享的对话：${chat.title}（只读）`;
+		const label = `分享的聊天：${chat.title}（只读）`;
 		const doc = page.getByRole('tabpanel', { name: label, exact: true });
 		await expect(doc.locator('.view-lines')).toContainText(chat.request);
 		await expect(doc.locator('.view-lines')).toContainText(chat.reply);

@@ -14,7 +14,7 @@ suite('Sessions list toolbar', () => {
 			await page.goto('/sessions.html?catalog&search&locale=en');
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
-			const toolbar = page.locator('[data-section="projects"]').getByRole('toolbar', { name: 'Sessions List Actions', exact: true });
+			const toolbar = page.locator('[data-section="projects"]').getByRole('toolbar', { name: 'Chat List Actions', exact: true });
 			await expect(toolbar).toHaveCSS('opacity', '1');
 			await expect(toolbar).toHaveCSS('pointer-events', 'auto');
 		} finally {
@@ -84,6 +84,8 @@ suite('Sessions list toolbar', () => {
 		});
 
 		for (const mode of ['chat', 'code']) {
+			const toolbarName = mode === 'chat' ? (chinese ? '聊天列表操作' : 'Chat List Actions') : (chinese ? '会话列表操作' : 'Sessions List Actions');
+			const moreName = mode === 'chat' ? (chinese ? '更多聊天操作' : 'More Chat Actions') : (chinese ? '更多会话操作' : 'More Sessions Actions');
 			suite(`${mode} (${locale})`, () => {
 				setup(async () => {
 					const { page } = browser;
@@ -100,7 +102,7 @@ suite('Sessions list toolbar', () => {
 					const row = page.locator(`.ash-sessions-list[data-mode="${mode}"] [data-project-id="search-project"]`);
 					const toolbar = row.getByRole('toolbar');
 					const moreName = chinese ? '更多项目操作' : 'More project actions';
-					const newName = mode === 'code' ? (chinese ? '在此项目中新建对话' : 'New conversation in this project')
+					const newName = mode === 'code' ? (chinese ? '在此项目中新建会话' : 'New session in this project')
 						: (chinese ? '在此项目中新建聊天' : 'New chat in this project');
 					const start = toolbar.getByRole('button', { name: newName, exact: true });
 					await expect(toolbar).toHaveCSS('opacity', '0');
@@ -135,7 +137,7 @@ suite('Sessions list toolbar', () => {
 					const projectRow = list.locator('[data-project-id="search-project"]');
 					const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
 					const titleLabel = title.locator('.ash-sidebar-title-label');
-					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+					const toolbar = projects.getByRole('toolbar', { name: toolbarName, exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
 
@@ -215,7 +217,7 @@ suite('Sessions list toolbar', () => {
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[data-section="projects"]');
 					const projectRow = list.locator('[data-project-id="search-project"]');
-					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+					const toolbar = projects.getByRole('toolbar', { name: toolbarName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
 					const titlebar = page.locator('.ash-sessions-titlebar');
 					const globalSearch = titlebar.getByRole('button', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
@@ -246,7 +248,7 @@ suite('Sessions list toolbar', () => {
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[data-section="projects"]');
 					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
-					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+					const toolbar = projects.getByRole('toolbar', { name: toolbarName, exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
 

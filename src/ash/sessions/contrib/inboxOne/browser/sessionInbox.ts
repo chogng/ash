@@ -241,7 +241,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		const empty = view === 'dismissed'
 			? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.noDismissed' }, 'No dismissed notifications.')
 			: loading ? localize('sessions.empty.loading', 'Loading sessions')
-				: view === 'attention' ? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.empty' }, 'No conversations need your attention.')
+				: view === 'attention' ? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.empty' }, 'No sessions need your attention.')
 					: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.noSessions' }, 'No sessions in this view.');
 		panel.replaceChildren(heading, ...(rows.length ? rows : [h(document, 'p', empty)]));
 		if (focused) (rows.find(row => row.dataset.inboxEntry === focused) ?? rows[0] ?? panel).focus();

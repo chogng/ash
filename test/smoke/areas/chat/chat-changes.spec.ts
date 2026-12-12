@@ -31,7 +31,7 @@ test('Chat changes follow the selected conversation, history cursor and workspac
 	const summary = (conversation: Conversation) => client.request(methods['turnChanges/summary'], identity(conversation));
 	const expectChanges = async (conversation: Conversation, additions: number) => {
 		await expect.poll(async () => (await summary(conversation)).statistics, { timeout: 30_000 }).toEqual({ files: additions ? 1 : 0, additions, deletions: 0 });
-		if (additions) await expect(pill).toHaveAttribute('aria-label', `Open Conversation Changes: 1 files, ${additions} lines added, 0 lines removed`);
+		if (additions) await expect(pill).toHaveAttribute('aria-label', `Open Session Changes: 1 files, ${additions} lines added, 0 lines removed`);
 		else await expect(pill).toBeHidden();
 	};
 	const shell = async (conversation: Conversation, command: string, commandId: string) => {

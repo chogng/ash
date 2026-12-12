@@ -19,7 +19,7 @@ import type { IBrowserViewInfo } from '../../../../src/ash/platform/browserView/
 import { Menus } from '../../../automation/menus.js';
 
 for (const locale of ['en', 'zh-CN'] as const) {
-	test.describe('Conversation Canvases ' + locale, () => {
+	test.describe('Chat Canvases ' + locale, () => {
 		test.use({ electronUserSettings: { 'workbench.locale': locale } });
 		test('Canvases retain their native page across tab dismissal and isolate conversation switching in ' + locale,
 			{ tag: ['@electron-app-server'] }, async ({ application, webAppServer, workbench, testWorkspace }, testInfo) => {
@@ -143,7 +143,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 							await canvas.locator('.ash-session-canvas-page').focus();
 							await page.keyboard.press('Alt+F1');
 							const help = page.getByRole('dialog');
-							await expect(help.getByRole('textbox')).toHaveValue(locale === 'en' ? /interactive page owned by its conversation/ : /所属会话的交互页面/);
+							await expect(help.getByRole('textbox')).toHaveValue(locale === 'en' ? /interactive page owned by its chat/ : /所属会话的交互页面/);
 							await help.press('Escape');
 							await canvas.locator('.ash-session-canvas-page').focus();
 							await page.keyboard.press('Alt+F2');
@@ -461,7 +461,7 @@ exports.activate = context => {
 			await expectPinnedCanvasBounds(application as ElectronApplication, agents, native);
 			// The sole live Canvas would take the direct-open path if it were still eligible.
 			await activity.click();
-			await expect(commands.input).toHaveAccessibleName('Open a Canvas from a visible conversation');
+			await expect(commands.input).toHaveAccessibleName('Open a Canvas from a visible chat');
 			await expect(commands.items).toHaveCount(1);
 			await expect(commands.items).toContainText('Alternate Canvas');
 			await expect(pinnedPage).toBeVisible();

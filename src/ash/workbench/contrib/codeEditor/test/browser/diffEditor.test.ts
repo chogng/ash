@@ -859,7 +859,7 @@ suite('diff browser component', () => {
 		await first.getByRole('button', { name: localized(locale, 'Open File', '打开文件'), exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionOpenedFiles())).toEqual(['file:///workspace/file-0.ts']);
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change', 'disabled'));
-		await expect(message).toHaveText(localized(locale, 'No changes in this conversation.', '当前对话没有更改。'));
+		await expect(message).toHaveText(localized(locale, 'No changes in this session.', '当前会话没有更改。'));
 		expect(errors).toEqual([]);
 	});
 
@@ -893,7 +893,7 @@ suite('diff browser component', () => {
 		const count = () => label.evaluate(element => getComputedStyle(element, '::after').content);
 		await expect.poll(count).toBe('"8"');
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('empty'));
-		await expect(page.locator('#session-changes .ash-sessions-editor-message')).toHaveText(localized(locale, 'No changes in this conversation.', '当前对话没有更改。'));
+		await expect(page.locator('#session-changes .ash-sessions-editor-message')).toHaveText(localized(locale, 'No changes in this session.', '当前会话没有更改。'));
 		await expect.poll(count).toBe('"0"');
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('failed'));
 		await expect(page.locator('#session-changes .ash-sessions-editor-message')).toContainText('Unavailable');

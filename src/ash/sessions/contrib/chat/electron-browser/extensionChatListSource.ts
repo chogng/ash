@@ -197,7 +197,7 @@ class ExtensionChatSession extends Disposable {
 			this.changed.fire();
 		} catch {
 			if (task.signal.aborted) return;
-			this.catalogError = localize('sessions.extensionChat.listFailed', 'Could not load conversations from {0}.', this.provider.title);
+			this.catalogError = localize('sessions.extensionChat.listFailed', 'Could not load chats from {0}.', this.provider.title);
 			this.changed.fire();
 		}
 	}
@@ -266,7 +266,7 @@ class ExtensionChatSession extends Disposable {
 			const session = await this.sessions.getOrCreateChatSession(item.resource, combined);
 			if (!combined.aborted) this.attach(session);
 		} catch {
-			if (!combined.aborted) this.error = localize('sessions.extensionChat.readFailed', 'Could not open the conversation in {0}.', this.provider.title);
+			if (!combined.aborted) this.error = localize('sessions.extensionChat.readFailed', 'Could not open the chat in {0}.', this.provider.title);
 		} finally {
 			if (this.opening === task) {
 				this.opening = undefined;

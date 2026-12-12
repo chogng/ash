@@ -75,11 +75,11 @@ export class AutomationDialog extends Disposable {
 			const directory = this.directory = this.input(this.form, localize('automations.directory', 'Directory'));
 			directory.value = initial?.target?.directory ?? '';
 			const advanced = h(document, 'details');
-			advanced.append(h(document, 'summary', {}, localize('automations.conversation', 'Conversation')));
+			advanced.append(h(document, 'summary', {}, localize('automations.conversation', 'Session')));
 			this.form.append(advanced);
-			const conversation = this.conversation = this.select(advanced, localize('automations.conversation', 'Conversation'), []);
+			const conversation = this.conversation = this.select(advanced, localize('automations.conversation', 'Session'), []);
 			const updateConversations = (): void => {
-				conversation.replaceChildren(this.option(localize('automations.newConversation', 'New conversation for each run'), 'new'));
+				conversation.replaceChildren(this.option(localize('automations.newConversation', 'New session for each run'), 'new'));
 				for (const item of conversations) {
 					// A destination without an owner must never be offered on a different host.
 					if (item.providerId !== this.provider.value) { continue; }
@@ -95,7 +95,7 @@ export class AutomationDialog extends Disposable {
 			if (initial?.target?.session.type === 'continue') {
 				advanced.open = true;
 				const value = JSON.stringify(initial.target.session);
-				if (![...conversation.options].some(option => option.value === value)) conversation.append(this.option(localize('automations.savedConversation', 'Saved conversation'), value));
+				if (![...conversation.options].some(option => option.value === value)) conversation.append(this.option(localize('automations.savedConversation', 'Saved session'), value));
 				conversation.value = value;
 			}
 		}

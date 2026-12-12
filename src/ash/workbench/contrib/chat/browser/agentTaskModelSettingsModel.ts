@@ -27,8 +27,8 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 			: ['commit', 'model', 'commit message', 'git'];
 	}
 	public get title(): string {
-		if (this.kind === 'threadRecapModel') { return localize('threadRecap.settings.title', 'Conversation recap'); }
-		if (this.kind === 'threadTitleModel') { return localize('threadTitle.settings.title', 'Conversation titles'); }
+		if (this.kind === 'threadRecapModel') { return localize('threadRecap.settings.title', 'Session recap'); }
+		if (this.kind === 'threadTitleModel') { return localize('threadTitle.settings.title', 'Session titles'); }
 		if (this.kind === 'commitMessageModel') {
 			return localize('commitMessage.settings.title', 'Commit');
 		}
@@ -36,10 +36,10 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 	}
 	public get description(): string {
 		if (this.kind === 'threadRecapModel') {
-			return localize('threadRecap.settings.description', 'Choose the model for /recap and automatic conversation recaps. Automatic model selection uses a recommended low-cost model from the conversation provider when available.');
+			return localize('threadRecap.settings.description', 'Choose the model for /recap and automatic session recaps. Automatic model selection uses a recommended low-cost model from the session provider when available.');
 		}
 		if (this.kind === 'threadTitleModel') {
-			return localize('threadTitle.settings.description', 'Generate a short title from the first message. Automatic uses a recommended low-cost model from the conversation provider when available.');
+			return localize('threadTitle.settings.description', 'Generate a short title from the first message. Automatic uses a recommended low-cost model from the session provider when available.');
 		}
 		if (this.kind === 'commitMessageModel') {
 			return localize('commitMessage.settings.description', 'Changing the model requires authorizing directories again.');
@@ -48,13 +48,13 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 	}
 	public get help(): string {
 		if (this.kind === 'threadRecapModel') {
-			return localize('threadRecap.settings.help', 'Conversation recap settings\nUse Tab to reach Generate recaps automatically and Space to toggle it. Automatic recaps require at least three completed turns and 30 minutes with the conversation idle and unfocused. Use Tab to reach Model, Enter or Space to open it, and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Use /recap in an idle conversation to request a recap at any time. Escape closes this help and returns focus.');
+			return localize('threadRecap.settings.help', 'Session recap settings\nUse Tab to reach Generate recaps automatically and Space to toggle it. Automatic recaps require at least three completed turns and 30 minutes with the session idle and unfocused. Use Tab to reach Model, Enter or Space to open it, and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Use /recap in an idle session to request a recap at any time. Escape closes this help and returns focus.');
 		}
 		if (this.kind === 'threadTitleModel') {
-			return localize('threadTitle.settings.help', 'Conversation title settings\nUse Tab to reach Model. Press Enter or Space to open the menu and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Automatic uses a recommended low-cost model from the conversation provider when available. Escape closes this help and returns focus.');
+			return localize('threadTitle.settings.help', 'Session title settings\nUse Tab to reach Model. Press Enter or Space to open the menu and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Automatic uses a recommended low-cost model from the session provider when available. Escape closes this help and returns focus.');
 		}
 		if (this.kind === 'commitMessageModel') {
-			return localize('commitMessage.settings.help', 'Commit message settings\nUse Tab to reach Automatically generate commit messages and Space to toggle it. Turning it off keeps the selected model. Use Tab to reach Model. Press Enter or Space to open it, use the arrow keys to select a model, and press Enter to save immediately. Inherit conversation model uses the model from the conversation turn that produced the changes, even if you later change the conversation model. If that model is unavailable, choose a dedicated model. Changing the selection clears directory authorizations; authorize the resolved model before its source changes can be sent. Models and connections are managed in Models. Escape closes this help and returns focus.');
+			return localize('commitMessage.settings.help', 'Commit message settings\nUse Tab to reach Automatically generate commit messages and Space to toggle it. Turning it off keeps the selected model. Use Tab to reach Model. Press Enter or Space to open it, use the arrow keys to select a model, and press Enter to save immediately. Inherit session model uses the model from the turn that produced the changes, even if you later change the session model. If that model is unavailable, choose a dedicated model. Changing the selection clears directory authorizations; authorize the resolved model before its source changes can be sent. Models and connections are managed in Models. Escape closes this help and returns focus.');
 		}
 		return localize('codeReview.settings.help', 'Review model settings\nUse Tab to reach the model selector. Press Enter or Space to open it and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Follow Current Model clears the code-review override. The selection applies to future code reviews, including current, staged, branch and custom reviews from Find Issues. Models and connections are managed in Models. An unavailable saved model remains visible; choose an available model before reviewing. Escape closes this help and returns focus.');
 	}
@@ -88,7 +88,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 			: this.kind === 'threadTitleModel'
 				? [ModelPurpose.ThreadTitle, 'thread-title-model', localize('threadTitle.settings.automatic', 'Automatic')]
 				: this.kind === 'commitMessageModel'
-					? [ModelPurpose.Commit, 'commit-message-model', localize('commitMessage.settings.inherit', 'Inherit conversation model')]
+					? [ModelPurpose.Commit, 'commit-message-model', localize('commitMessage.settings.inherit', 'Inherit session model')]
 					: [ModelPurpose.Review, 'code-review-model', localize('codeReview.settings.follow', 'Follow Current Model')];
 		const recommended = modelsRecommendedFor(this.models, purpose);
 		const candidates = this.kind === 'threadRecapModel'

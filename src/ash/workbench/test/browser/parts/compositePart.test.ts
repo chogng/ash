@@ -1015,14 +1015,14 @@ suite('composite browser component', () => {
 		await page.waitForFunction(() => !!window.ashCompositeIntegration);
 		await page.evaluate(() => window.ashCompositeIntegration.openEditor('alpha'));
 		const host = page.locator('#chat-tabs-host');
-		const title = host.getByRole('button', { name: 'Switch conversation: Chat alpha', exact: true });
+		const title = host.getByRole('button', { name: 'Switch session: Chat alpha', exact: true });
 		await expect(host.getByRole('tab')).toHaveCount(0);
 		await title.focus();
 		await title.press('Enter');
 		await expect(title).toHaveAttribute('aria-expanded', 'true');
 		await page.keyboard.press('ArrowDown');
 		await page.keyboard.press('Enter');
-		const selected = host.getByRole('button', { name: 'Switch conversation: Chat beta', exact: true });
+		const selected = host.getByRole('button', { name: 'Switch session: Chat beta', exact: true });
 		await expect(selected).toBeFocused();
 		await expect(selected).toHaveAttribute('aria-expanded', 'false');
 		for (const style of ['pill', 'connected'] as const) {
@@ -1051,7 +1051,7 @@ suite('composite browser component', () => {
 		await page.waitForFunction(() => !!window.ashChatTitleIntegration);
 		const host = page.locator('#chat-tabs-host');
 		const title = host.locator('.ash-chat-view-title-button');
-		const copyLabel = locale === 'en' ? 'Copy Conversation Link' : '复制对话链接';
+		const copyLabel = locale === 'en' ? 'Copy Chat Link' : '复制聊天链接';
 		const copy = page.getByRole('menuitem', { name: copyLabel, exact: true });
 		await title.click({ button: 'right' });
 		await expect(copy).toBeVisible();
@@ -1192,7 +1192,7 @@ suite('composite browser component', () => {
 		const editorPart = editorHost.locator('.ash-workbench-editor');
 		const chatPart = chatHost.locator('.ash-workbench-auxiliarybar');
 		const editorTab = editorHost.getByRole('tab', { name: 'alpha.ts', exact: true });
-		const chatTab = chatHost.getByRole('button', { name: 'Switch conversation: Chat alpha', exact: true });
+		const chatTab = chatHost.getByRole('button', { name: 'Switch session: Chat alpha', exact: true });
 		// A contrasting backdrop exposes paint escaping any rounded outer corner.
 		for (const host of [editorHost, chatHost]) {
 			await host.evaluate(element => { element.style.background = 'rgb(255, 0, 255)'; });

@@ -1590,7 +1590,7 @@ test('Chinese Sessions draft recovery and accessibility help use the product lan
 		assert.match(content, /首次发送时会创建所选的工作树或启动所选开发容器/u);
 		assert.match(content, /停止任务/u);
 		const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
-		assert.match(chinese.bundles.ash['chat.sessions.help'], /新聊天和已有对话的输入区都保持可见/u);
+		assert.match(chinese.bundles.ash['chat.sessions.help'], /新聊天和已有会话的输入区都保持可见/u);
 		assert.match(chinese.bundles.ash['chat.sessions.help'], /关闭标签页会保留会话、草稿和运行中的任务/u);
 		assert.match(chinese.bundles.ash['chat.sessions.presentation.description'], /以标签页显示已打开的会话/u);
 	} finally { resetNlsResolver(); }
@@ -2405,12 +2405,13 @@ test('Chat history selects an active Thread through Quick Pick', async () => {
 	await nextTask();
 	assert.deepEqual(
 		currentQuickPickItems(quickInput).map(item => item.label),
-		['First Chat', 'Second Chat'],
+		['First Chat', 'Second Chat', 'Load more'],
 	);
 	const input = dom.window.document.querySelector<HTMLInputElement>(
 		'.ash-quick-pick-input input',
 	);
 	assert.ok(input);
+	assert.equal(input.placeholder, 'Select a chat or session');
 	input.dispatchEvent(new dom.window.KeyboardEvent('keydown', {
 		bubbles: true,
 		cancelable: true,
@@ -4310,6 +4311,8 @@ test('ChatWidgetModel dispatches compact as a standalone server command', async 
 	}]);
 });
 
+const unboundToolSelection = { type: 'toolSelection', disabled: ['read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'] };
+
 test('History and workflow commands keep an unsent Code draft', async () => {
 	const fake = fakeApi();
 	using chat = createChatService(fake.api);
@@ -4323,7 +4326,7 @@ test('History and workflow commands keep an unsent Code draft', async () => {
 	for (const [name, argument] of [
 		['team', ''], ['team', 'status'], ['team', 'resume use the prior decision'], ['team', 'cancel'],
 	]) {
-		await assert.rejects(model.executeServerCommand(name, argument), /Open a conversation with an existing task/);
+		await assert.rejects(model.executeServerCommand(name, argument), /Open a session with an existing task/);
 	}
 	assert.equal(model.untitledSessionId, untitled.untitledSessionId);
 	assert.equal(fake.createSessionRequests.length, 0);
@@ -4347,9 +4350,8 @@ test('Code workflow and task commands submit to the originating Thread', async (
 		await model.executeServerCommand(name, argument);
 	}
 	assert.equal(fake.createSessionRequests.length, 0);
-	const toolSelection = { type: 'toolSelection', disabled: ['read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'] };
 	assert.deepEqual(fake.turnStartRequests.map(request => [request.sessionId, request.threadId, request.input]),
-		commands.map(([name, argument]) => ['session-1', 'thread-1', [toolSelection, { type: 'text', text: `/${name} ${argument}` }]]));
+		commands.map(([name, argument]) => ['session-1', 'thread-1', [unboundToolSelection, { type: 'text', text: `/${name} ${argument}` }]]));
 });
 
 test('ChatWidgetModel queues a task command while keeping the active Turn unchanged', async () => {
@@ -6447,7 +6449,7 @@ test('Chat welcome follows draft navigation in Chinese', async () => {
 });
 
 for (const locale of ['en', 'zh-CN']) {
-	test(`Chat history recovery preserves the draft and attachments without sending in ${locale}`, async () => {
+	test(`Code session history recovery preserves the draft and attachments without sending in ${locale}`, async () => {
 		initializeTestLocalization(locale);
 		try {
 			let subscriptions = 0;
@@ -6464,8 +6466,8 @@ for (const locale of ['en', 'zh-CN']) {
 			const recovery = chatPane.querySelector<HTMLElement>('.ash-chat-history-status')!;
 			await waitFor(() => !recovery.hidden);
 			const retry = recovery.querySelector<HTMLButtonElement>('button')!;
-			assert.equal(retry.textContent, locale === 'en' ? 'Retry loading chat' : '重新加载聊天');
-			assert.match(recovery.textContent!, locale === 'en' ? /Could not load chat history/u : /无法加载聊天历史/u);
+			assert.equal(retry.textContent, locale === 'en' ? 'Retry loading session' : '重新加载会话');
+			assert.match(recovery.textContent!, locale === 'en' ? /Could not load session history/u : /无法加载会话历史/u);
 			typeChatText(dom.window, input, 'Keep this draft');
 			pane.addContext({ id: 'history-file', kind: 'file', name: 'fixture.txt', resolve: async () => ({ name: 'fixture.txt', content: 'Synthetic context' }) });
 			const originalDraft = input.value;
@@ -6487,7 +6489,7 @@ for (const locale of ['en', 'zh-CN']) {
 			assert.deepEqual((await pane.captureActiveDraft())?.draft.contexts?.map(context => context.name), ['fixture.txt']);
 			assert.equal(fake.turnStartRequests.length, 0);
 			await pane.acceptInput();
-			assert.deepEqual(fake.turnStartRequests.map(request => request.input), [[{ type: 'text', text: 'Keep this draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]]);
+			assert.deepEqual(fake.turnStartRequests.map(request => request.input), [[unboundToolSelection, { type: 'text', text: 'Keep this draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]]);
 		} finally { resetNlsResolver(); }
 	});
 }
@@ -6505,7 +6507,7 @@ test('archived Chat shows its transcript and blocks the composer in Chinese', as
 		const { pane, fake, chatPane } = fixture;
 		const banner = chatPane.querySelector<HTMLElement>('.ash-chat-readonly-banner')!;
 		await waitFor(() => !banner.hidden);
-		assert.equal(banner.querySelector('[role="status"]')?.textContent, '此对话已归档。');
+		assert.equal(banner.querySelector('[role="status"]')?.textContent, '已归档');
 		assert.equal(chatPane.classList.contains('ash-chat-readonly'), true);
 		assert.equal(banner.querySelector('button')?.hidden, true);
 		await pane.acceptInput();
@@ -7526,7 +7528,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await configuration.updateValue(ChatAIDisabledSettingId, false);
 			await pane.acceptInput();
 			assert.equal(fake.turnStartRequests.length, 1);
-			assert.deepEqual(fake.turnStartRequests[0]!.input, [{ type: 'text', text: 'Keep this AI-disabled draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]);
+			assert.deepEqual(fake.turnStartRequests[0]!.input, [unboundToolSelection, { type: 'text', text: 'Keep this AI-disabled draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]);
 		} finally { resetNlsResolver(); }
 	});
 }
@@ -7869,7 +7871,7 @@ for (const locale of ['en', 'zh-CN']) for (const state of ['pagination', 'pagina
 			assert.equal(providers.length, 1);
 			using provider = providers[0]!;
 			if (state === 'recovery') {
-				assert.match(provider.provideContent(), locale === 'en' ? /Retry loading chat/u : /重新加载聊天/u);
+				assert.match(provider.provideContent(), locale === 'en' ? /Retry loading session/u : /重新加载会话/u);
 			} else {
 				assert.match(provider.provideContent(), locale === 'en' ? /earlier messages/u : /更早的消息/u);
 			}

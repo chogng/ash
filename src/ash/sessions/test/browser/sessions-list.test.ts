@@ -314,26 +314,26 @@ test('Code sidebar groups and counts project conversations without reading proje
 		assert.ok(hover && typeof hover !== 'string');
 		assert.equal(hover.querySelector('.ash-sessions-list-preview-count')?.textContent, label);
 	};
-	assertProjectConversations(1, '1 chat');
+	assertProjectConversations(1, '1 session');
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
 	assert.equal(emptyRow(), null);
 	pendingArchives.set(new Set(['member']), undefined);
-	assertProjectConversations(0, '0 chats');
+	assertProjectConversations(0, '0 sessions');
 	currentSession = { ...session, status: 'archived' };
 	sessionsChanged.fire();
 	pendingArchives.set(new Set(), undefined);
-	assertProjectConversations(0, '0 chats');
+	assertProjectConversations(0, '0 sessions');
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
-	assert.equal(emptyRow()?.textContent, 'No conversations in this project');
+	assert.equal(emptyRow()?.textContent, 'No sessions in this project');
 	assert.equal(emptyRow()?.closest('[role="treeitem"]')?.getAttribute('aria-disabled'), 'true');
 	projectButton.click();
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'false');
 	assert.equal(emptyRow(), null);
 	projectButton.click();
-	assert.equal(emptyRow()?.textContent, 'No conversations in this project');
+	assert.equal(emptyRow()?.textContent, 'No sessions in this project');
 	currentSession = session;
 	sessionsChanged.fire();
-	assertProjectConversations(1, '1 chat');
+	assertProjectConversations(1, '1 session');
 	assert.equal(emptyRow(), null);
 	assert.deepEqual(listScopes, ['code']);
 	assert.equal(detailReads, 0);
@@ -538,7 +538,7 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	project.click();
 	snapshot.set(catalog(row, 'New project name', updatedAt.getTime(), []), undefined);
 	assert.equal(project.getAttribute('aria-expanded'), 'true');
-	assert.equal(list.domNode.querySelector('.ash-sessions-list-project-empty')?.textContent, 'No conversations in this project');
+	assert.equal(list.domNode.querySelector('.ash-sessions-list-project-empty')?.textContent, 'No chats in this project');
 	assert.deepEqual([...preview(project).children].slice(1).map(child => child.textContent), ['Project notes', '0 chats']);
 });
 
@@ -559,13 +559,13 @@ test('Session preview requests Code branch metadata on open and preserves projec
 	const code = renderCode(CancellationToken.None);
 	assert.deepEqual(branchHistoryReads, [true]);
 	const chatProject = createSessionPreviewHover(document, {
-		kind: 'project', title: 'Research', details: {
+		kind: 'project', mode: 'chat', title: 'Research', details: {
 			conversationCount: 2,
 			descriptionSource: { key: 'description', load: () => description.p },
 		},
 	})(CancellationToken.None);
 	const codeProject = createSessionPreviewHover(document, {
-		kind: 'project', title: 'Research', details: { conversationCount: 15, updatedAt: timestamp },
+		kind: 'project', mode: 'code', title: 'Research', details: { conversationCount: 15, updatedAt: timestamp },
 		paths: {
 			folders: [URI.file('/home/test/work/research')],
 			formatPath: () => ({ label: '~/work/research', basename: 'research' }),
@@ -588,7 +588,7 @@ test('Session preview requests Code branch metadata on open and preserves projec
 	assert.deepEqual(fields(chatProject), ['Research', 'Project notes', '2 chats']);
 	assert.equal(codeProject.querySelector('.ash-sessions-list-preview-heading > strong')?.textContent, 'Research');
 	assert.equal(codeProject.querySelector<HTMLTimeElement>('.ash-sessions-list-preview-heading > time')?.dateTime, new Date(timestamp).toISOString());
-	assert.deepEqual(fields(codeProject).slice(1), ['~/work/research', '15 chats']);
+	assert.deepEqual(fields(codeProject).slice(1), ['~/work/research', '15 sessions']);
 	const path = codeProject.querySelector('.ash-sessions-list-preview-path-text');
 	assert.equal(path?.querySelector('.ash-sessions-list-preview-path-home')?.textContent, '~/');
 	assert.deepEqual([...path!.querySelector('.ash-sessions-list-preview-path-components')!.children].map(part => part.textContent), ['work', '/research']);
@@ -629,7 +629,7 @@ test('Conversation branches expand independently and keep their state through re
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
 	using list = makeList();
 	const item = (list: TestSessionsList, id: string) => [...list.domNode.querySelectorAll<HTMLElement>('[data-item]')].find(row => row.dataset.item === id);
-	const toggle = (list: TestSessionsList, id: string) => item(list, id)?.querySelector<HTMLButtonElement>('button[aria-label="对话分支"]');
+	const toggle = (list: TestSessionsList, id: string) => item(list, id)?.querySelector<HTMLButtonElement>('button[aria-label="聊天分支"]');
 	const shortcut = (root: SessionsCatalogRow, child: SessionsCatalogRow) => JSON.stringify(['fork', root.id, child.id]);
 	const press = (button: HTMLElement, key: string) => {
 		button.focus();
@@ -1018,7 +1018,7 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	row.focus();
 	row.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	const action = menu?.getActions().find(action => action.id === 'sessions.list.moveChatToSession');
-	assert.equal(action?.label, 'Move Conversation to Session…');
+	assert.equal(action?.label, 'Move to Another Session…');
 	await action?.run();
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
@@ -1352,12 +1352,12 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	};
 	const filter = (list: SessionsList): IAction => {
 		const action = submenuAction(list, 'sessions.list.show', 'sessions.list.toggleAutomationSessions');
-		assert.equal(action.label, '始终显示任务运行会话');
+		assert.equal(action.label, list.domNode.dataset.mode === 'chat' ? '始终显示任务生成的聊天' : '始终显示任务生成的会话');
 		return action;
 	};
 	const includeRuns = (list: SessionsList): IAction => {
 		const action = submenuAction(list, 'sessions.list.show', 'sessions.list.showAutomationRuns');
-		assert.equal(action.label, '包含任务运行会话');
+		assert.equal(action.label, list.domNode.dataset.mode === 'chat' ? '包含任务生成的聊天' : '包含任务生成的会话');
 		return action;
 	};
 

@@ -28,7 +28,7 @@ export class BlockedSessionsCIFixModel {
 		if (!this.operations.tryStart(key)) return;
 		try {
 			using connection = this.navigation.captureConnection?.(sessionId);
-			if (!connection) throw new Error(localize('chat.sessionLink.connection', 'The connection for this conversation link is unavailable.'));
+			if (!connection) throw new Error(localize('chat.sessionLink.connection', 'The connection for this chat link is unavailable.'));
 			const { thread } = await this.chat.readThread(sessionId, item.threadId);
 			await connection.assertCurrent();
 			if (thread.status !== 'active' || !isCurrent(item)) return;
@@ -40,7 +40,7 @@ export class BlockedSessionsCIFixModel {
 				else await this.chat.startTurn(submission);
 			} catch {
 				this.operations.markUncertain(key);
-				throw new Error(localize('sessions.changes.checkFixUncertain', 'The CI fix request could not be confirmed. Check the initiating conversation before sending it again.'));
+				throw new Error(localize('sessions.changes.checkFixUncertain', 'The CI fix request could not be confirmed. Check the initiating session before sending it again.'));
 			}
 		} finally {
 			this.operations.finish(key);

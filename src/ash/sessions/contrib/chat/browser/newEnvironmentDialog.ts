@@ -178,7 +178,7 @@ export class NewEnvironmentDialog extends Disposable {
 				throw new Error(localize('sessions.workspace.absolutePath', 'Enter an absolute folder path.'));
 			}
 			host ??= await target.resolve(workspace);
-			if (!host && !this.isDisposed) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this conversation.'));
+			if (!host && !this.isDisposed) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this session.'));
 			return host;
 		};
 		const list = doc.createElement('div');

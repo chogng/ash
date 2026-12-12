@@ -193,8 +193,11 @@ impl AppServer {
                                     None => {
                                         observed.status = AutomationRunStatus::Failed;
                                         observed.finished_at = Some(now);
-                                        observed.message =
-                                            Some(format!("Conversation creation failed: {error}"));
+                                        observed.message = Some(if chat {
+                                            format!("Chat creation failed: {error}")
+                                        } else {
+                                            format!("Session creation failed: {error}")
+                                        });
                                         return Ok(observed);
                                     }
                                 }
@@ -679,7 +682,7 @@ impl AppServer {
             thread_id,
         } = &run.definition.session
         else {
-            return Err("Missing Agent Merge source conversation".into());
+            return Err("Missing Agent Merge source session".into());
         };
         self.validate_follow_up_account(condition)?;
         let Some(turn) = self

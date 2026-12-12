@@ -48,7 +48,7 @@ fn actual_tui_keeps_local_commands_available_while_the_app_server_reconnects() {
     process.send(b"status");
     process.wait_for_stable_screen("/status");
     process.send(b"\r");
-    process.wait_for_stable_screen("No conversation was open.");
+    process.wait_for_stable_screen("No session was open.");
 
     std::fs::write(fixture.profile().join("allow-reconnect"), []).unwrap();
     process.wait_for_stable_screen("draft survives disconnect");

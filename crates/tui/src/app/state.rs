@@ -3978,7 +3978,7 @@ impl App {
                         }
                     })
                 } else if self.starts_new_session() {
-                    Some("Send a message in this conversation first.")
+                    Some("Send a message in this session first.")
                 } else {
                     None
                 };

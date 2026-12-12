@@ -117,7 +117,7 @@ registerAction2(class ShowConversationAction extends Action2 {
 	constructor() {
 		super({
 			id: 'ash.sessions.showConversation',
-			title: localize2({ bundle: 'ash', key: 'sessions.layout.showConversation' }, 'Show main conversation'),
+			title: localize2({ bundle: 'ash', key: 'sessions.layout.showConversation' }, 'Show main chat'),
 			icon: Lxicon.chat,
 			f1: true,
 			precondition: ConversationCoveredContext.isEqualTo(true),

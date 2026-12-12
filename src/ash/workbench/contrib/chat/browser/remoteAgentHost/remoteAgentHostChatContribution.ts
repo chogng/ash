@@ -27,10 +27,10 @@ export class RemoteAgentHostContribution extends Disposable {
 		try {
 			link = parseOpenSessionLinkUri(resource);
 		} catch {
-			throw new Error(localize('chat.sessionLink.invalid', 'This conversation link is invalid.'));
+			throw new Error(localize('chat.sessionLink.invalid', 'This chat link is invalid.'));
 		}
 		if (!this.navigation.openConversationLink) {
-			throw new Error(localize('chat.sessionLink.connection', 'The connection for this conversation link is unavailable.'));
+			throw new Error(localize('chat.sessionLink.connection', 'The connection for this chat link is unavailable.'));
 		}
 		await this.navigation.openConversationLink(link);
 		if (this.isDisposed) {

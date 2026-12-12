@@ -161,7 +161,7 @@ class ChatParagraphSourcesEditor extends EditorPane {
 			const selection = input.selection.read(reader);
 			presentation.clear();
 			this.content.replaceChildren();
-			this.count.textContent = !selection ? localize('sessions.chat.paragraphSources.empty', 'Choose a source label in the conversation to see the links from its paragraph.')
+			this.count.textContent = !selection ? localize('sessions.chat.paragraphSources.empty', 'Choose a source label in the chat to see the links from its paragraph.')
 				: selection.sources.length === 1 ? localize('sessions.chat.paragraphSources.single', 'This paragraph · 1 link')
 					: localize('sessions.chat.paragraphSources.multiple', 'This paragraph · {0} links', selection.sources.length);
 			if (!selection) return;

@@ -202,9 +202,7 @@ fn read_thread<T: JsonRpcTransport>(
         || &thread.session_id != scope.session_id()
         || Some(&thread.origin) != summary.origin.as_ref()
     {
-        return Err(
-            "The follow-up has changed. Reopen the source conversation and try again.".into(),
-        );
+        return Err("The follow-up has changed. Reopen the source session and try again.".into());
     }
     Ok(read)
 }

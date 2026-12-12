@@ -3285,7 +3285,7 @@ fn at_composer_groups_and_attaches_conversations_with_workspace_context() {
         .map(str::trim_end)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(render.contains("Conversations"));
+    assert!(render.contains("Sessions"));
     assert!(render.contains("Files"));
     assert!(render.contains("Folders"));
     crate::tui_assert_snapshot!(app = &app; "grouped_context_completion", render);

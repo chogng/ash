@@ -125,10 +125,10 @@ export class CreatePullRequestContextView extends Disposable {
 				const selected = this.sessions.activeSelection;
 				if (selected?.kind !== 'session' || this.isDisposed) { throw new CancellationError(); }
 				const chat = selected.active.session.chats.find(chat => chat.threadId === selected.active.threadId);
-				if (!chat) { throw new Error(localize('sessions.changes.prMissingChat', 'The initiating conversation is no longer available.')); }
+				if (!chat) { throw new Error(localize('sessions.changes.prMissingChat', 'The initiating session is no longer available.')); }
 				await this.instantiation.createInstance(CreatePullRequestChatRequest).send(selected.active.session, request, operation, chat);
 				if (!this.isDisposed) { this.formContextView.hide(); }
-				this.notifications.info(localize('sessions.changes.prSent', 'Pull request request submitted to the initiating conversation.'));
+				this.notifications.info(localize('sessions.changes.prSent', 'Pull request request submitted to the initiating session.'));
 			} : undefined,
 		};
 		const widget = this.instantiation.createInstance(CreatePullRequestWidget, options, anchor.ownerDocument);

@@ -1022,7 +1022,7 @@ suite('chatRenderer browser component', () => {
 			assert.equal(await page.evaluate(() => document.getSelection()!.toString()), '第一段引用。\n\n第二段引用。');
 			await reply.locator('p').last().click();
 			await drag();
-			const add = toolbar.getByRole('button', { name: '添加到对话', exact: true });
+			const add = toolbar.getByRole('button', { name: '添加到聊天', exact: true });
 			if (mode === 'Chat') {
 				await add.click();
 			} else {
@@ -1075,7 +1075,7 @@ suite('chatRenderer browser component', () => {
 		await expect(footer.getByRole('button', { name: 'View loaded Skills (2)', exact: true })).toBeVisible();
 		const buttons = await footer.getByRole('button').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')));
 		const index = buttons.indexOf('View loaded Skills (2)');
-		assert.equal(buttons[index - 1], 'Copy Conversation Link');
+		assert.equal(buttons[index - 1], 'Copy Chat Link');
 		assert.equal(buttons[index + 1], 'More Actions');
 		await trigger.focus();
 		await page.keyboard.press('Enter');

@@ -44,6 +44,7 @@ export type SessionListPreviewContent =
 	| (ConversationPreview & { readonly kind: 'codeConversation'; readonly branch?: ISessionGitBranch; })
 	| {
 		readonly kind: 'project';
+		readonly mode: 'chat' | 'code';
 		readonly title: string;
 		readonly details?: SessionProjectPreview;
 		readonly paths?: {
@@ -152,7 +153,7 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 				if (paths) {
 					for (const folder of paths.folders) insertDetail(detail(createPreviewPath(document, paths.formatPath(folder)), 'path'));
 				}
-				const count = detail(formatPreviewChatCount(details.conversationCount), 'count');
+				const count = detail(formatProjectCount(preview.mode, details.conversationCount), 'count');
 				insertDetail(count);
 				if (details.description === undefined && details.descriptionSource) {
 					insertLoadedDetail(details.descriptionSource, description => h(document, 'div', description), count);
@@ -181,11 +182,16 @@ function createPreviewPath(document: Document, { label, basename }: PreviewPathL
 	return row;
 }
 
-function formatPreviewChatCount(count: number): string {
+function formatProjectCount(mode: 'chat' | 'code', count: number): string {
 	const formattedCount = new Intl.NumberFormat(getNLSLanguage()).format(count);
+	if (mode === 'code') {
+		return count === 1
+			? localize('sessions.hover.sessionCountOne', '{0} session', formattedCount)
+			: localize('sessions.hover.sessionCount', '{0} sessions', formattedCount);
+	}
 	return count === 1
-		? localize('sessions.hover.conversationCountOne', '{0} chat', formattedCount)
-		: localize('sessions.hover.conversationCount', '{0} chats', formattedCount);
+		? localize('sessions.hover.chatCountOne', '{0} chat', formattedCount)
+		: localize('sessions.hover.chatCount', '{0} chats', formattedCount);
 }
 
 function createPreviewTime(document: Document, timestamp: number | undefined): HTMLElement | undefined {

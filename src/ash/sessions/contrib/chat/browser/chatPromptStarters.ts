@@ -8,7 +8,7 @@ import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/w
 import './media/chatPromptStarters.css';
 
 export function getChatPromptStartersHelp(): string {
-	return localize('sessions.chat.starters.help', 'In an empty Chat draft, Tab to Conversation starters and choose a category. Focus a suggestion to preview it. Press Enter or Space to put it in your draft, or Escape to return to the categories.');
+	return localize('sessions.chat.starters.help', 'In an empty Chat draft, Tab to Chat starters and choose a category. Focus a suggestion to preview it. Press Enter or Space to put it in your draft, or Escape to return to the categories.');
 }
 
 function getCategories() {
@@ -58,7 +58,7 @@ export class ChatPromptStarters extends Disposable {
 		this.element = h(document, 'div', { className: 'ash-chat-prompt-starters', properties: { hidden: true } });
 		this.categories = h(document, 'div', { className: 'ash-chat-prompt-starter-categories' });
 		this.categories.setAttribute('role', 'group');
-		this.categories.setAttribute('aria-label', localize('sessions.chat.starters.label', 'Conversation starters'));
+		this.categories.setAttribute('aria-label', localize('sessions.chat.starters.label', 'Chat starters'));
 		this.element.append(this.categories);
 		container.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
@@ -98,7 +98,7 @@ export class ChatPromptStarters extends Disposable {
 		this.element.append(panel);
 		this.panel.add(toDisposable(() => panel.remove()));
 		this.panel.add(new Button(heading, {
-			...defaultButtonStyles, label: localize('sessions.chat.starters.close', 'Close conversation starters'),
+			...defaultButtonStyles, label: localize('sessions.chat.starters.close', 'Close chat starters'),
 			icon: Lxicon.close, iconOnly: true, size: 'small', onClick: () => this.closeCategory(true),
 		}));
 		this.panel.add(addDisposableListener(panel, 'keydown', event => {

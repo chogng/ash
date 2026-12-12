@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 const TITLE: &str = "Diff";
-const EMPTY: &str = "No recorded changes in this conversation.";
+const EMPTY: &str = "No recorded changes in this session.";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Scope {
@@ -287,7 +287,7 @@ impl Panel {
                 }
             }
             Event::Loaded(Err(error)) => {
-                self.files = file_picker(Vec::new(), "Could not load conversation changes.");
+                self.files = file_picker(Vec::new(), "Could not load session changes.");
                 self.files.state_mut().localize(self.language);
                 self.files
                     .state_mut()
@@ -315,9 +315,9 @@ impl Panel {
                     Err(FileError::Truncated) => {
                         self.notice(Text::from("File is too large to show a complete diff."))
                     }
-                    Err(FileError::Stale) => self.notice(Text::from(
-                        "The conversation changed. Reopen /diff to refresh.",
-                    )),
+                    Err(FileError::Stale) => {
+                        self.notice(Text::from("The session changed. Reopen /diff to refresh."))
+                    }
                     Err(FileError::Unavailable(error)) => self.notice(Text::template(
                         "Could not open the diff: {0}",
                         vec![Text::literal(terminal_text(&error))],

@@ -65,7 +65,7 @@ export function registerCanvasCommands(accessor: ServicesAccessor): IDisposable 
 			using resources = new DisposableStore();
 			const picker = resources.add(accessor.get(IQuickInputService).createQuickPick<typeof items[number]>());
 			picker.items = items;
-			picker.placeholder = picker.ariaLabel = localize('canvas.pick', 'Open a Canvas from a visible conversation');
+			picker.placeholder = picker.ariaLabel = localize('canvas.pick', 'Open a Canvas from a visible chat');
 			resources.add(canvases.reopenableCanvases.onDidChange(() => {
 				picker.items = canvases.reopenableCanvases.get().map(target => ({
 					label: target.canvas.title,

@@ -77,7 +77,7 @@ function continuationPrompt(snapshot: ThreadRead, recap: string | undefined): st
 		? localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.prompt' }, 'Continue the task from “{0}” in this folder. Check the current files before continuing.', title)
 		: localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.untitledPrompt' }, 'Continue the previous task in this folder. Check the current files before continuing.')];
 	if (thread.goal?.objective) sections.push(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.goal' }, 'Task goal\n{0}', bounded(thread.goal.objective)));
-	if (recap?.trim()) sections.push(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.recap' }, 'Conversation recap\n{0}', bounded(recap)));
+	if (recap?.trim()) sections.push(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.recap' }, 'Session recap\n{0}', bounded(recap)));
 	if (request?.item.type === 'userMessage') sections.push(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.request' }, 'Latest request\n{0}', bounded(request.item.text)));
 	if (reply?.item.type === 'agentMessage') sections.push(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.reply' }, 'Latest completed reply\n{0}', bounded(reply.item.text)));
 	return sections.join('\n\n');
@@ -111,7 +111,7 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 		const current = resolveSessionThreadSelection(management, argument)?.active;
 		const folder = current && continuationFolder(current, project);
 		if (!current || !folder || snapshot.thread.status !== 'active') {
-			notifications.info(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.unavailable' }, 'This conversation has no new primary folder to continue in.'));
+			notifications.info(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.unavailable' }, 'This session has no new primary folder to continue in.'));
 			return;
 		}
 

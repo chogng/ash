@@ -239,7 +239,7 @@ suite('Chat transcript navigation', () => {
 		const help = page.getByRole('dialog').getByRole('textbox');
 		await expect(help).toHaveValue(/悬停在左侧时间线/u);
 		await expect(help).toHaveValue(/点击标记即可跳转到预览的提问/u);
-		await expect(help).toHaveValue(/固定在对话顶部[\s\S]*用户提问之间移动[\s\S]*聚焦待确认控件/u);
+		await expect(help).toHaveValue(/固定在聊天顶部[\s\S]*用户提问之间移动[\s\S]*聚焦待确认控件/u);
 		await expect(help).not.toHaveValue(/Use |<keybinding:/u);
 		await help.press('Escape');
 		await expect(page.locator('[data-item-id="reply-second"]')).toBeFocused();

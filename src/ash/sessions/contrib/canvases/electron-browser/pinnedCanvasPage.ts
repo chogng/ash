@@ -31,8 +31,8 @@ export class PinnedCanvasPage extends AbstractCustomView {
 		container.classList.add('ash-pinned-canvas-page');
 		this.view = this._register(this.instantiation.createInstance(CanvasView, container, container.ownerDocument.defaultView!, {
 			logPrefix: '[PinnedCanvasPage]',
-			notPresentableMessage: constObservable(localize('pinnedCanvasPage.unavailable', 'This Canvas is unavailable. Return to its conversation or try reconnecting.')),
-			getHelpContent: () => localize('pinnedCanvasPage.help', 'This Canvas is pinned to the sidebar and stays owned by its conversation. It stays live while you work in other conversations. Selecting an unavailable Canvas tries to reopen its saved instance. Tab moves through page controls. Use <keybinding:workbench.action.focusNextPart> to leave the page. The page header offers Go to Chat, Reconnect Canvas, Remove from Sidebar and Close Canvas. Removing a pin keeps the page open in its conversation. Close Canvas ends the page. Escape closes the accessible view and returns focus to the Canvas.'),
+			notPresentableMessage: constObservable(localize('pinnedCanvasPage.unavailable', 'This Canvas is unavailable. Return to its chat or try reconnecting.')),
+			getHelpContent: () => localize('pinnedCanvasPage.help', 'This Canvas is pinned to the sidebar and stays owned by its chat. It stays live while you work in other chats. Selecting an unavailable Canvas tries to reopen its saved instance. Tab moves through page controls. Use <keybinding:workbench.action.focusNextPart> to leave the page. The page header offers Go to Chat, Reconnect Canvas, Remove from Sidebar and Close Canvas. Removing a pin keeps the page open in its chat. Close Canvas ends the page. Escape closes the accessible view and returns focus to the Canvas.'),
 		}));
 		const message = h(container.ownerDocument, 'p', { className: 'ash-pinned-canvas-message', attributes: { role: 'status' } });
 		container.append(message);
@@ -48,7 +48,7 @@ export class PinnedCanvasPage extends AbstractCustomView {
 			message.hidden = !!reference;
 			message.textContent = pin?.reconnecting.read(reader)
 				? localize('pinnedCanvasPage.reconnecting', 'Waiting for the Canvas host to reconnect…')
-				: localize('pinnedCanvasPage.unavailable', 'This Canvas is unavailable. Return to its conversation or try reconnecting.');
+				: localize('pinnedCanvasPage.unavailable', 'This Canvas is unavailable. Return to its chat or try reconnecting.');
 			this.view!.setVisible(!!pin);
 		}));
 	}

@@ -21,7 +21,7 @@ export const NativeChatModelPreferences = Object.freeze({
 		},
 		setting: {
 			get title() { return localize('sessions.chat.defaultModel.title', 'Default Chat model'); },
-			get description() { return localize('sessions.chat.defaultModel.description', 'The model for new Ash Chat conversations. Enter auto or a provider/model ID.'); },
+			get description() { return localize('sessions.chat.defaultModel.description', 'The model for new chats in Ash Chat. Enter auto or a provider/model ID.'); },
 			valueType: 'text',
 			get placeholder() { return localize('sessions.chat.defaultModel.placeholder', 'auto or provider/model'); },
 		},

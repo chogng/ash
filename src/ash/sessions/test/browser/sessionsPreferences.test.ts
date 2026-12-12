@@ -1683,7 +1683,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(window.document.querySelector('[data-settings-tree-group-id="voice-mode"]'), null);
 		assert.equal(window.document.querySelector('[data-settings-item-id="dictation.voiceMode.status"]'), null);
 		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.model"] [role="combobox"]')?.getAttribute('aria-label'), '语音模型');
-		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.showButton"][role="switch"]')?.getAttribute('aria-label'), '显示语音对话按钮');
+		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.showButton"][role="switch"]')?.getAttribute('aria-label'), '显示语音聊天按钮');
 		assert.ok(window.document.querySelector('[data-configuration-key="dictation.backend"]'));
 		await preferences.open({ section: 'dictation' });
 		await new Promise<void>(resolve => setImmediate(resolve));
@@ -1880,7 +1880,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		const memory = window.document.querySelector('.ash-sessions-settings-page .ash-memories')!;
 		assert.ok(memory.querySelector('.ash-settings-card > .ash-settings-field-row > button[aria-label="管理指令"]'));
 		assert.ok(memory.querySelector('.ash-settings-card > .ash-settings-field-row > button[aria-label="管理 AGENTS.md"]'));
-		assert.ok(memory.querySelector('.ash-settings-field-row .ash-select-box-field [role="combobox"][aria-label="对话上下文"]'));
+		assert.ok(memory.querySelector('.ash-settings-field-row .ash-select-box-field [role="combobox"][aria-label="聊天上下文"]'));
 		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="memory.chat.enabled"] input[aria-label="聊天记忆"]')?.getAttribute('aria-checked'), 'true');
 		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="memory.code.enabled"] input[aria-label="代码记忆"]')?.getAttribute('aria-checked'), 'false');
 		settingsPage()?.querySelector<HTMLInputElement>('[data-settings-tree-item-id="memory.code.enabled"] input')!.click();
@@ -1927,7 +1927,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(settingsPage()?.querySelector('.ash-sessions-settings-page .ash-memories'));
 	assert.equal(window.document.querySelectorAll('.ash-memories').length, 1);
 	assert.equal(editorReveals, revealsBeforeRestore, 'memory management preserves the current document layout');
-	const manageDefaults = settingsPage()!.querySelector<HTMLButtonElement>('button[aria-label="Manage Code conversation defaults"]')!;
+	const manageDefaults = settingsPage()!.querySelector<HTMLButtonElement>('button[aria-label="Manage Code session defaults"]')!;
 	manageDefaults.focus();
 	manageDefaults.click();
 	await new Promise(resolve => setImmediate(resolve));
@@ -1957,7 +1957,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const [chatArchiveTab, codeArchiveTab] = settingsToolbar.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Archive scope"] [role="tab"]');
 	assert.deepEqual([chatArchiveTab.textContent, codeArchiveTab.textContent], ['Chat', 'Code']);
 	const [sessionsArchiveTab, projectsArchiveTab] = archivePanel().querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Archived content"] [role="tab"]');
-	assert.deepEqual([sessionsArchiveTab.textContent, projectsArchiveTab.textContent], ['Sessions', 'Projects']);
+	assert.deepEqual([sessionsArchiveTab.textContent, projectsArchiveTab.textContent], ['Chats', 'Projects']);
 	const collectionPanel = window.document.getElementById(projectsArchiveTab.getAttribute('aria-controls')!)!;
 	assert.equal(collectionPanel.getAttribute('aria-labelledby'), sessionsArchiveTab.id);
 	const tabPanel = window.document.getElementById(chatArchiveTab.getAttribute('aria-controls')!)!;
@@ -1979,6 +1979,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.activeElement, codeArchiveTab);
 	assert.equal(chatArchiveTab.getAttribute('aria-selected'), 'true');
 	codeArchiveTab.click();
+	assert.equal(sessionsArchiveTab.textContent, 'Sessions');
 	assert.equal(window.document.activeElement, codeArchiveTab);
 	assert.equal(codeArchiveTab.getAttribute('aria-selected'), 'true');
 	assert.equal(tabPanel.getAttribute('aria-labelledby'), codeArchiveTab.id);
@@ -1999,22 +2000,22 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	deleteArchive.click();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.deepEqual(deleted, ['archived-code']);
-	const deleteAllArchived = async () => {
+	const deleteAllArchived = async (label: string) => {
 		const trigger = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
 		assert.equal(trigger.getAttribute('aria-haspopup'), 'menu');
 		trigger.click();
-		const item = [...window.document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent === 'Delete all chats')!;
+		const item = [...window.document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent === label)!;
 		assert.ok(item.classList.contains('ash-menu-destructive-action'));
 		item.click();
 		await new Promise<void>(resolve => setImmediate(resolve));
 	};
-	await deleteAllArchived();
-	assert.deepEqual(archiveConfirmations, ['Delete all archived chats in Code?']);
+	await deleteAllArchived('Delete all sessions');
+	assert.deepEqual(archiveConfirmations, ['Delete all archived sessions in Code?']);
 	assert.deepEqual(bulkLocalRemoved, []);
 	confirmArchiveDeletion = true;
-	await deleteAllArchived();
+	await deleteAllArchived('Delete all sessions');
 	assert.deepEqual(bulkLocalRemoved, ['standalone-code']);
-	assert.equal(tabPanel.querySelector('[role="status"]')?.textContent, 'No archived chats');
+	assert.equal(tabPanel.querySelector('[role="status"]')?.textContent, 'No archived sessions');
 	chatArchiveTab.click();
 	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Unarchive Archived Chat fixture"]')!.click();
 	await new Promise(resolve => setTimeout(resolve, 0));
@@ -2034,7 +2035,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	archiveScope.set('Bulk account archive', undefined);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.match(tabPanel.querySelector('[data-settings-tree-group-id="archivedChats.project.external.remote-project"]')?.textContent ?? '', /Remote project.*remote-first/u);
-	await deleteAllArchived();
+	await deleteAllArchived('Delete all chats');
 	assert.equal(archiveConfirmations.at(-1), 'Delete all archived chats in Chat?');
 	assert.deepEqual(bulkRemoteRemoved, ['remote-first', 'remote-next']);
 	assert.deepEqual(bulkRemoteOffsets, [0, 0, 1, 0]);

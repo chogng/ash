@@ -41,7 +41,7 @@ registerBotItemAction({
 		if (!isCurrent()) return;
 		const question = await quickInput.input({
 			title: localize('sessions.bots.askAdvisor', 'Ask Advisor'),
-			placeHolder: localize('sessions.bots.advisorQuestion', 'Enter a question about the current Code conversation'),
+			placeHolder: localize('sessions.bots.advisorQuestion', 'Enter a question about the current Code session'),
 			validateInput: async value => value.trim() ? undefined : localize('sessions.bots.advisorQuestionRequired', 'Enter a question.'),
 		}, token);
 		if (!question?.trim() || !isCurrent()) return;

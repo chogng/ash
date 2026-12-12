@@ -61,7 +61,7 @@ export class ChatSideChatService extends Disposable implements IChatSideChatServ
 
 	private getProvider(resource: URI, presentation?: 'inline'): IChatSideChatProvider {
 		const provider = this.providers.get().find(provider => provider.canAskInSideChat(resource, presentation));
-		if (!provider) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
+		if (!provider) throw new Error(localize('chat.btw.unavailable', 'Send a message in this chat before starting a side chat.'));
 		return provider;
 	}
 

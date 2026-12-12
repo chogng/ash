@@ -210,12 +210,12 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 async function confirmProjectAction(dialogs: IDialogService, title: string, action: 'archive' | 'remove'): Promise<boolean> {
 	const result = await dialogs.confirm(action === 'remove' ? {
 		message: localize('projects.removeProjectConfirm', 'Remove project "{0}"?', title),
-		detail: localize('projects.removeProjectDetail', 'The project will be permanently removed. Its conversations will be archived.'),
+		detail: localize('projects.removeProjectDetail', 'The project will be permanently removed. Its sessions will be archived.'),
 		primaryButton: localize('projects.removeProjectButton', 'Remove'),
 		destructive: true,
 	} : {
-		message: localize('projects.archiveConfirm', 'Archive project "{0}" and its conversations?', title),
-		detail: localize('projects.archiveDetail', 'This archives every active conversation in the project. Restoring the project leaves those conversations archived.'),
+		message: localize('projects.archiveConfirm', 'Archive project "{0}" and its chats?', title),
+		detail: localize('projects.archiveDetail', 'This archives every active chat in the project. Restoring the project leaves those chats archived.'),
 		primaryButton: localize('projects.archive', 'Archive'),
 	});
 	return result.confirmed;
@@ -281,8 +281,8 @@ export async function confirmProjectDelete(dialogs: IDialogService, title: strin
 	const result = await dialogs.confirm({
 		message: localize('projects.deleteConfirm', 'Delete project "{0}"?', title),
 		detail: removesContents
-			? localize('projects.deleteContentsDetail', 'This permanently deletes the project, its conversations and instructions, and files stored only in the project.')
-			: localize('projects.deleteDetail', 'The project and its material references will be removed. Conversations and source files will be kept.'),
+			? localize('projects.deleteContentsDetail', 'This permanently deletes the project, its chats and instructions, and files stored only in the project.')
+			: localize('projects.deleteDetail', 'The project and its material references will be removed. Chats and source files will be kept.'),
 		primaryButton: localize('projects.delete', 'Delete'),
 		destructive: true,
 	});

@@ -145,7 +145,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 			await this.sessionService.resolveSessions?.([reference.sessionId]);
 			if (this.isDisposed || this.chatSelection.get() !== reference || this.getChatSelection()) return;
 			if (!this.sessionService.primaryCatalogReady) {
-				throw new Error(this.sessionService.error ?? localize('sessions.chat.ashHistoryUnavailable', 'This Ash Chat conversation is unavailable.'));
+				throw new Error(this.sessionService.error ?? localize('sessions.chat.ashHistoryUnavailable', 'This chat is unavailable in Ash Chat.'));
 			}
 		}
 		if (this.getChatSelection()) return;

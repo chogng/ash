@@ -209,7 +209,7 @@ suite('Agent host completion browser input', () => {
 		const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
 		await input.pressSequentially('@');
 		const list = page.locator('.stanza-editor-completion.visible');
-		await expect(list.getByRole('option').and(list.locator('[aria-description="对话"]')).filter({ hasText: 'Earlier design' })).toBeVisible();
+		await expect(list.getByRole('option').and(list.locator('[aria-description="会话"]')).filter({ hasText: 'Earlier design' })).toBeVisible();
 		await expect(list.getByRole('option').and(list.locator('[aria-description="文件"]')).filter({ hasText: 'nested.txt' })).toBeVisible();
 		await expect(list.getByRole('option').and(list.locator('[aria-description="文件夹"]')).filter({ hasText: 'src/' })).toBeVisible();
 		await input.pressSequentially('Earlier');

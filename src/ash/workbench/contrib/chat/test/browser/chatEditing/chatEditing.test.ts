@@ -22,7 +22,7 @@ suite('chatEditing browser component', () => {
 			const restore = page.getByRole('button', { name: 'Restore checkpoint', exact: true });
 			await restore.click();
 			const picker = page.getByRole('combobox');
-			await expect(picker).toHaveAttribute('aria-label', locale === 'en' ? 'Choose a checkpoint to restore into a new chat' : '选择要恢复到新对话的检查点');
+			await expect(picker).toHaveAttribute('aria-label', locale === 'en' ? 'Choose a checkpoint to restore into a new chat' : '选择要恢复到新聊天的检查点');
 			await page.keyboard.press('Escape');
 			await expect(restore).toBeFocused();
 			await expect.poll(() => page.evaluate(() => window.ashChatEditingIntegration.checkpointState())).toEqual({ requests: [], opened: [] });
@@ -56,7 +56,7 @@ suite('chatEditing browser component', () => {
 			const reject = page.getByRole('button', { name: 'Reject this chat' });
 			await reject.click();
 			const picker = page.getByRole('combobox');
-			await expect(picker).toHaveAttribute('aria-label', locale === 'en' ? 'Choose a chat to review its Agent changes' : '选择要审阅智能体更改的对话');
+			await expect(picker).toHaveAttribute('aria-label', locale === 'en' ? 'Choose a chat to review its Agent changes' : '选择要审阅智能体更改的聊天');
 			await expect(picker).toBeFocused();
 			await page.keyboard.press('Escape');
 			await expect(picker).toHaveCount(0);
@@ -80,15 +80,15 @@ suite('chatEditing browser component', () => {
 			await page.keyboard.press('Enter');
 			await expect(page.getByRole('status', { name: 'Review error' })).toHaveText(locale === 'en'
 				? 'These changes include edits from other chats. Review the shared file or change set separately.'
-				: '这些更改包含其他对话的编辑。请单独审阅共享文件或更改集。');
+				: '这些更改包含其他聊天的编辑。请单独审阅共享文件或更改集。');
 			await expect.poll(() => page.evaluate(() => window.ashChatEditingIntegration.snapshot().entries.length)).toBe(2);
 			await page.getByRole('button', { name: 'Review changes' }).click();
 			await picker.fill('first-chat');
 			await page.keyboard.press('Enter');
 			await expect(page.locator('.ash-quick-pick-row-label')).toHaveText(['first.txt']);
-			await expect(page.locator('.ash-quick-pick-row-detail')).toContainText(locale === 'en' ? 'Shared changes from 2 chats' : '来自 2 个对话的共享更改');
-			const accept = page.getByRole('button', { name: locale === 'en' ? 'Accept changes from 2 chats' : '接受来自 2 个对话的更改', exact: true });
-			const reject = page.getByRole('button', { name: locale === 'en' ? 'Reject changes from 2 chats' : '拒绝来自 2 个对话的更改', exact: true });
+			await expect(page.locator('.ash-quick-pick-row-detail')).toContainText(locale === 'en' ? 'Shared changes from 2 chats' : '来自 2 个聊天的共享更改');
+			const accept = page.getByRole('button', { name: locale === 'en' ? 'Accept changes from 2 chats' : '接受来自 2 个聊天的更改', exact: true });
+			const reject = page.getByRole('button', { name: locale === 'en' ? 'Reject changes from 2 chats' : '拒绝来自 2 个聊天的更改', exact: true });
 			await page.keyboard.press('Tab');
 			await expect(accept).toBeFocused();
 			await page.keyboard.press('ArrowRight');

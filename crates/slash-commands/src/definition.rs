@@ -142,7 +142,7 @@ impl ProductSlashCommand {
             ),
             Self::Side => (
                 "side",
-                "Open a side conversation without adding to the current chat",
+                "Open a side chat without adding to the current chat",
                 Some("<question>"),
             ),
             Self::Btw => (

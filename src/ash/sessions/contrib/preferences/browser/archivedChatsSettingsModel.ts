@@ -41,7 +41,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	readonly title = archivedChatsSettingsTitle();
 	readonly hideInnerTitle = true;
 	readonly description = '';
-	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.archive.help' }, 'Choose Chat or Code, then Sessions or Projects. Use the Left and Right Arrow keys to move between tabs and Enter or Space to activate. In Sessions, use Tab to reach Unarchive or Delete. More actions can delete the archived sessions in the current scope after confirmation. In Chat, choose Load more when available to show more archived conversations. In Projects, use Restore to return a project to its sidebar.');
+	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.archive.help' }, 'Choose Chat or Code, then select Chats, Sessions or Projects. Use the Left and Right Arrow keys to move between tabs and Enter or Space to activate. In Chats or Sessions, use Tab to reach Unarchive or Delete. More actions can delete all archived chats or sessions in the current view after confirmation. In Chat, choose Load more when available to show more archived chats. In Projects, use Restore to return a project to its sidebar.');
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -64,10 +64,6 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	private readonly kinds = [
 		{ id: 'chat', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.chat' }, 'Chat') },
 		{ id: 'code', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.code' }, 'Code') },
-	] as const;
-	private readonly collections = [
-		{ id: 'sessions', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.sessions' }, 'Sessions') },
-		{ id: 'projects', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.projects' }, 'Projects') },
 	] as const;
 
 	constructor(
@@ -109,6 +105,15 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	get fields(): readonly ManagementFormField[] {
 		const loading = this.pending || !!this.externalRequest;
 		const kind = this.kind;
+		const collections = [
+			{
+				id: 'sessions',
+				label: kind === 'chat'
+					? localize({ bundle: 'ash.sessions', key: 'sessions.archive.chats' }, 'Chats')
+					: localize({ bundle: 'ash.sessions', key: 'sessions.archive.sessions' }, 'Sessions'),
+			},
+			{ id: 'projects', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.projects' }, 'Projects') },
+		] as const;
 		const external = kind === 'chat' ? this.external : undefined;
 		const moreLocal = this.sessions.hasMoreSessions?.(true) ?? false;
 		const showProjects = this.collection === 'projects';
@@ -129,7 +134,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			{
 				kind: 'tabs', id: 'collection', placement: 'content',
 				label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.collection' }, 'Archived content'),
-				value: this.collection, options: this.collections,
+				value: this.collection, options: collections,
 				setValue: value => {
 					if (value !== 'sessions' && value !== 'projects' || value === this.collection) return;
 					this.bulkRequest?.abort();
@@ -144,7 +149,9 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				hidden: showProjects,
 				actions: [{
 					id: 'archivedChats.deleteAll',
-					label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAll' }, 'Delete all chats'),
+					label: kind === 'chat'
+						? localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAll' }, 'Delete all chats')
+						: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllSessions' }, 'Delete all sessions'),
 					tooltip: '', destructive: true,
 					enabled: !this.busy && !loading && (this.rows.length > 0 || this.nextOffset !== undefined || !!this.externalError),
 					run: () => this.deleteAll(kind, external),
@@ -153,11 +160,9 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			{
 				kind: 'status', id: 'status',
 				text: showProjects ? this.projectStatus(rows) : this.actionError || this.localError || this.externalError
-					|| (this.bulkRequest ? localize({ bundle: 'ash.sessions', key: 'sessions.archive.updating' }, 'Updating archived chats…')
-						: loading ? localize({ bundle: 'ash.sessions', key: 'sessions.archive.loading' }, 'Loading archived chats…')
-							: this.rows.length ? '' : localize({ bundle: 'ash.sessions', key: 'sessions.archive.empty' }, 'No archived chats')),
+					|| this.archiveStatus(loading),
 			},
-			{ kind: 'list', id: 'conversations', projectRows: true, label: this.collections.find(tab => tab.id === this.collection)!.label, rows, actionsEnabled: !this.busy },
+			{ kind: 'list', id: 'conversations', projectRows: true, label: collections.find(tab => tab.id === this.collection)!.label, rows, actionsEnabled: !this.busy },
 			{
 				kind: 'action', id: 'more', nodeId: 'archivedChats.loadMore', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.more' }, 'Load more'),
 				hidden: showProjects || !moreLocal && this.nextOffset === undefined,
@@ -222,6 +227,23 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		return rows.length ? '' : localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsEmpty' }, 'No archived projects');
 	}
 
+	private archiveStatus(loading: boolean): string {
+		if (this.bulkRequest) {
+			return this.kind === 'chat'
+				? localize({ bundle: 'ash.sessions', key: 'sessions.archive.updating' }, 'Updating archived chats…')
+				: localize({ bundle: 'ash.sessions', key: 'sessions.archive.updatingSessions' }, 'Updating archived sessions…');
+		}
+		if (loading) {
+			return this.kind === 'chat'
+				? localize({ bundle: 'ash.sessions', key: 'sessions.archive.loading' }, 'Loading archived chats…')
+				: localize({ bundle: 'ash.sessions', key: 'sessions.archive.loadingSessions' }, 'Loading archived sessions…');
+		}
+		if (this.rows.length) { return ''; }
+		return this.kind === 'chat'
+			? localize({ bundle: 'ash.sessions', key: 'sessions.archive.empty' }, 'No archived chats')
+			: localize({ bundle: 'ash.sessions', key: 'sessions.archive.emptySessions' }, 'No archived sessions');
+	}
+
 	private async load(): Promise<void> {
 		if (this.pending) return;
 		this.pending = true;
@@ -231,7 +253,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			await this.sessions.initialize();
 			if (this.sessions.hasMoreSessions?.(true)) await this.sessions.loadMoreSessions?.(true);
 		}
-		catch { this.localError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.loadFailed' }, 'Could not load archived chats.'); }
+		catch { this.localError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.loadFailed' }, 'Could not load the archive.'); }
 		finally {
 			this.pending = false;
 			if (this.visible && !this.isDisposed) this.updateRows();
@@ -361,8 +383,10 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				if (request.signal.aborted || !sessions.length && !entries.length) return;
 				const tab = this.kinds.find(tab => tab.id === kind)!.label;
 				const confirmation = await this.dialogs.confirm({
-					message: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllConfirm' }, 'Delete all archived chats in {0}?', tab),
-					detail: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllDetail' }, 'This permanently deletes the archived conversations and their history.'),
+					message: kind === 'chat'
+						? localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllConfirm' }, 'Delete all archived chats in {0}?', tab)
+						: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllSessionsConfirm' }, 'Delete all archived sessions in {0}?', tab),
+					detail: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllDetail' }, 'This permanently deletes the selected items and their history.'),
 					primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deletePermanently' }, 'Delete permanently'),
 					destructive: true,
 				});
@@ -381,7 +405,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 					catch { failures++; }
 				}
 				if (failures && !request.signal.aborted) {
-					this.actionError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllPartial' }, 'Some archived chats could not be deleted.');
+					this.actionError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllPartial' }, 'Some archived items could not be deleted.');
 				}
 			} catch {
 				if (!request.signal.aborted) {

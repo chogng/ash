@@ -331,7 +331,7 @@ export class CodeReviewService extends Disposable {
 				if (!state.draft.comments.length) return;
 				const { thread } = await this.chat.readThread(target.sessionId, target.threadId);
 				if (!isCurrent()) return;
-				if (thread.status === 'archived') throw new Error(localize('sessions.codeReview.archived', 'This conversation is archived.'));
+				if (thread.status === 'archived') throw new Error(localize('sessions.codeReview.archived', 'This session is archived.'));
 				if (thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status))) {
 					throw new Error(localize('sessions.codeReview.agentBusy', 'Wait for the current agent turn to finish before sending review comments.'));
 				}
@@ -376,11 +376,11 @@ export class CodeReviewService extends Disposable {
 				this.replaceBatch(target, { ...batch, pending: undefined });
 				return destination;
 			}
-			if (thread.status === 'archived') throw new Error(localize('sessions.codeReview.archived', 'This conversation is archived.'));
+			if (thread.status === 'archived') throw new Error(localize('sessions.codeReview.archived', 'This session is archived.'));
 			if (batch.pending?.expectedSequence !== undefined && batch.pending.expectedSequence !== thread.sequence) {
 				// Preserve the snapshot even when the recorded send can no longer be retried.
 				this.replaceBatch(target, { ...batch, pending: undefined });
-				throw new Error(localize('sessions.codeReview.changed', 'The conversation changed before this submission could be confirmed. Your review is still available here.'));
+				throw new Error(localize('sessions.codeReview.changed', 'The session changed before this submission could be confirmed. Your review is still available here.'));
 			}
 			if (thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status))) {
 				throw new Error(localize('sessions.codeReview.agentBusy', 'Wait for the current agent turn to finish before sending review comments.'));

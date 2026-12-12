@@ -66,7 +66,7 @@ test('Inbox triage keeps keyboard focus near the handled notification', { tag: [
 	await expect(row('Newest reply')).toBeFocused();
 	await row('Newest reply').press('Shift+F10');
 	await page.getByRole('menuitem', { name: 'Put Session on Hold', exact: true }).press('Enter');
-	await expect(inbox).toContainText('No conversations need your attention.');
+	await expect(inbox).toContainText('No sessions need your attention.');
 	await expect(inbox).toBeFocused();
 	await expect(foreground).toHaveAttribute('data-session-id', foregroundId);
 });

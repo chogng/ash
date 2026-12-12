@@ -891,9 +891,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
     ) -> Result<String, core_api::CoreError> {
         self.thread_recaps
             .as_ref()
-            .ok_or_else(|| {
-                core_api::CoreError::Execution("Conversation recaps are unavailable.".into())
-            })?
+            .ok_or_else(|| core_api::CoreError::Execution("Recaps are unavailable.".into()))?
             .manual(thread)
     }
     fn change_session_directory_request(

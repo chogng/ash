@@ -216,7 +216,7 @@ export function registerChatEntityDetails(): void {
 				const details = accessor.get(IChatEntityDetails);
 				const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
 				return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type }, () => type === AccessibleViewType.Help
-					? localize('sessions.chat.entityHelp', 'Entity details opens next to the conversation. Use Tab to reach images and source links. Use the Left and Right Arrow keys in a gallery to change images. Press Enter to open the preview, where the image viewport and gallery controls also support the Left and Right Arrow keys. Press Escape to return to the current image. Press Escape again or use the Close details button in the pane title bar to return to the entity. Open Accessible View to read the details as text.')
+					? localize('sessions.chat.entityHelp', 'Entity details opens next to the chat. Use Tab to reach images and source links. Use the Left and Right Arrow keys in a gallery to change images. Press Enter to open the preview, where the image viewport and gallery controls also support the Left and Right Arrow keys. Press Escape to return to the current image. Press Escape again or use the Close details button in the pane title bar to return to the entity. Open Accessible View to read the details as text.')
 					: [details.state.get()?.label, ...details.state.get()?.items.map(item => renderChatRichContentText(item.text, item.markdown?.richContent)) ?? []].filter(Boolean).join('\n\n'),
 					() => focused?.focus(), AccessibilityVerbositySettingId.Chat);
 			},

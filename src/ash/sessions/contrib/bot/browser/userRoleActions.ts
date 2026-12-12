@@ -20,7 +20,7 @@ class UserBotManagement {
 	async remove(role: AgentRoleDefinition, { bot, isCurrent, restoreFocus }: IBotItemActionContext): Promise<void> {
 		const confirmation = await this.dialogs.confirm({
 			message: localize('sessions.bots.deleteUserBotConfirm', 'Delete Bot "{0}"?', role.name),
-			detail: localize('sessions.bots.deleteUserBotDetail', 'This removes the Bot from its projects. Ash takes over wherever this Bot was the default. Existing conversations stay in Code.'),
+			detail: localize('sessions.bots.deleteUserBotDetail', 'This removes the Bot from its projects. Ash takes over wherever this Bot was the default. Existing sessions stay in Code.'),
 			primaryButton: localize('sessions.bots.deleteUserBot', 'Delete Bot'), destructive: true,
 		});
 		if (!isCurrent()) return;

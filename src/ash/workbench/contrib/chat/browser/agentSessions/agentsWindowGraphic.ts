@@ -32,7 +32,7 @@ export function renderAgentsWindowGraphic(document: Document, design: AgentsWind
 		{
 			agents: true,
 			title: localize('editorWelcome.agentsWindow', 'Agents window'),
-			description: localize('editorWelcome.agentsDescription', 'Bring your projects and agent conversations together.'),
+			description: localize('editorWelcome.agentsDescription', 'Bring your projects and agent sessions together.'),
 		},
 	];
 	for (const window of windows) {

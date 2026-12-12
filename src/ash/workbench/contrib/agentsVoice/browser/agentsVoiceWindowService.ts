@@ -57,7 +57,7 @@ export class AgentsVoiceWindowService extends Disposable implements IAgentsVoice
 	}
 
 	private async open(generation: number): Promise<void> {
-		const window = await this.windows.open({ title: localize('agentsVoice.title', 'Voice conversation'), width: 400, height: 480 });
+		const window = await this.windows.open({ title: localize('agentsVoice.title', 'Voice chat'), width: 400, height: 480 });
 		if (this.isDisposed || generation !== this.generation) { window.dispose(); return; }
 		this.window = window;
 		const controls = new DisposableStore();
@@ -213,8 +213,8 @@ export class AgentsVoiceWindowService extends Disposable implements IAgentsVoice
 	private run(operation: () => Promise<unknown> | undefined): void {
 		const generation = this.generation;
 		try {
-			void operation()?.catch(error => { if (!this.isDisposed && this.isOpen && generation === this.generation) this.notifications.error(localize('agentsVoice.operationFailed', 'Voice conversation: {0}', String(error))); });
-		} catch (error) { if (!this.isDisposed) this.notifications.error(localize('agentsVoice.operationFailed', 'Voice conversation: {0}', String(error))); }
+			void operation()?.catch(error => { if (!this.isDisposed && this.isOpen && generation === this.generation) this.notifications.error(localize('agentsVoice.operationFailed', 'Voice chat: {0}', String(error))); });
+		} catch (error) { if (!this.isDisposed) this.notifications.error(localize('agentsVoice.operationFailed', 'Voice chat: {0}', String(error))); }
 	}
 
 	protected override disposeCore(): void { this.closeWindow(); super.disposeCore(); }

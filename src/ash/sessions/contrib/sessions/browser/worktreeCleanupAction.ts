@@ -80,7 +80,7 @@ export class WorktreeCleanupAction extends Action2 {
 			const { confirmed } = await dialogs.confirm({
 				message: localize({ bundle: 'ash.sessions', key: 'sessions.storage.confirmCleanup' }, 'Clean up selected worktrees?'),
 				primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.storage.confirmRemove' }, 'Clean up'),
-				detail: localize({ bundle: 'ash.sessions', key: 'sessions.storage.cleanupDetail' }, 'Save open files in the selected worktrees first. Ash keeps the conversation history and skips worktrees with uncommitted changes or a changed detached HEAD. Files ignored by Git may be removed.'),
+				detail: localize({ bundle: 'ash.sessions', key: 'sessions.storage.cleanupDetail' }, 'Save open files in the selected worktrees first. Ash keeps the session history and skips worktrees with uncommitted changes or a changed detached HEAD. Files ignored by Git may be removed.'),
 				destructive: true,
 			});
 			if (!confirmed || !isCode()) return;

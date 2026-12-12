@@ -49,7 +49,7 @@ export class ChatContextUsageDetails extends Disposable {
 			systemTools: localize('chat.input.context.systemTools', 'Tools'),
 			memoryFiles: localize('chat.input.context.memoryFiles', 'Memory files'),
 			skills: localize('chat.input.context.skills', 'Skills'),
-			conversation: localize('chat.input.context.conversation', 'Conversation'),
+			conversation: localize('chat.input.context.conversation', 'Session'),
 		};
 		body.replaceChildren();
 		const summary = h(document, 'p');

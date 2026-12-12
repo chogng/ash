@@ -639,7 +639,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await expect(first).toHaveCount(0);
 
 		await page.evaluate(() => window.ashChatGPTIntegration.showFind());
-		await page.getByRole('textbox', { name: 'Find in conversation' }).fill('Detail 1.');
+		await page.getByRole('textbox', { name: 'Find in chat' }).fill('Detail 1.');
 		await expect(first).toBeInViewport();
 		const closeFind = page.getByRole('button', { name: 'Close Find' });
 		for (const button of [closeFind, page.getByRole('button', { name: 'Match case' })]) {
@@ -720,9 +720,9 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		const more = toolbar.getByRole('button', { name: '更多操作', exact: true });
 		const fork = toolbar.getByRole('button', { name: '分叉', exact: true });
 		const shareResponse = toolbar.getByRole('button', { name: '分享回复', exact: true });
-		const openOriginal = page.getByRole('menuitem', { name: '在 ChatGPT 中打开对话', exact: true });
+		const openOriginal = page.getByRole('menuitem', { name: '在 ChatGPT 中打开聊天', exact: true });
 		await expect(toolbar.getByRole('button')).toHaveCount(5);
-		await expect(toolbar.getByRole('button', { name: '在 ChatGPT 中打开对话' })).toHaveCount(0);
+		await expect(toolbar.getByRole('button', { name: '在 ChatGPT 中打开聊天' })).toHaveCount(0);
 		await expect(toolbar).toHaveText('', { useInnerText: true });
 		const copyCode = reply.locator('.ash-chat-code-block-toolbar').getByRole('button', { name: '复制', exact: true });
 		for (const button of [copyCode, copy, readAloud, shareResponse, fork, more]) {
@@ -1355,7 +1355,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				const attach = composer.locator('.ash-chat-input-attachment-toolbar button');
 				const model = composer.locator('.ash-chat-input-model-action');
 				const dictation = composer.locator('.ash-chat-input-mic-action');
-				const voice = composer.getByRole('button', { name: /^(Voice conversation|语音对话)$/u });
+				const voice = composer.getByRole('button', { name: /^(Voice chat|语音聊天)$/u });
 				const send = composer.getByRole('button', { name: /^(Send|发送)$/u });
 				await expect(input).toBeEnabled();
 				await expect(editor).toHaveCSS('height', '20px');
@@ -1538,7 +1538,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await expect(replies.locator('li')).toHaveText('Example / Alluvium：使用 Rust。');
 		await expect(replies.getByRole('link', { name: 'Example / Alluvium' })).toHaveAttribute('href', 'https://example.test/alluvium');
 		await replies.getByRole('toolbar', { name: 'Response actions' }).getByRole('button', { name: 'More Actions', exact: true }).press('Enter');
-		await expect(page.getByRole('menuitem', { name: 'Open conversation in ChatGPT', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Open chat in ChatGPT', exact: true })).toBeVisible();
 	});
 
 	test('ChatGPT hides execution activity while waiting for a streamed answer', async () => {

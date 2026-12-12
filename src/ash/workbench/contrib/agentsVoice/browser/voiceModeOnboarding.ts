@@ -58,7 +58,7 @@ class VoiceModeOnboardingBanner extends Disposable implements IChatInputOnboardi
 			accessibility: {
 				priority: 120,
 				verbositySettingKey: AccessibilityVerbositySettingId.AgentsVoice,
-				getHelp: () => getChatInputNoticeHelp() + '\n' + localize('agentsVoice.introduction.help', 'Use Tab to reach Got it. Got it acknowledges this introduction so it no longer opens automatically. Escape closes it without acknowledgement. Showing the introduction does not open a microphone or start a voice conversation.'),
+				getHelp: () => getChatInputNoticeHelp() + '\n' + localize('agentsVoice.introduction.help', 'Use Tab to reach Got it. Got it acknowledges this introduction so it no longer opens automatically. Escape closes it without acknowledgement. Showing the introduction does not open a microphone or start a voice chat.'),
 			},
 		}));
 		const hint = accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.AgentsVoice);
@@ -67,7 +67,7 @@ class VoiceModeOnboardingBanner extends Disposable implements IChatInputOnboardi
 		const heading = h(document, 'h2');
 		heading.textContent = localize('agentsVoice.introduction.title', 'Talk with your agent');
 		const description = h(document, 'p');
-		description.textContent = localize('agentsVoice.introduction.description', 'Start a voice conversation from Chat and choose a provider, model and voice. Audio goes to that provider. Spoken requests use the same Chat mode and approval controls. Your unsent message stays in the composer.');
+		description.textContent = localize('agentsVoice.introduction.description', 'Start a voice chat from Chat and choose a provider, model and voice. Audio goes to that provider. Spoken requests use the same Chat mode and approval controls. Your unsent message stays in the composer.');
 		this.notice.domNode.append(heading, description);
 		this._register(new Button(this.notice.domNode, {
 			...defaultButtonStyles,

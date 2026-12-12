@@ -216,7 +216,7 @@ fn details_localize_the_recap_label_and_keep_the_saved_text() {
     let row = detail
         .rows()
         .iter()
-        .find(|row| row.label() == "对话回顾")
+        .find(|row| row.label() == "会话回顾")
         .unwrap();
     assert_eq!(row.value(), "Working");
 }

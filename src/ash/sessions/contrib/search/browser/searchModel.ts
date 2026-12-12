@@ -67,7 +67,7 @@ export class SessionsSearchModel extends Disposable {
 					if (!request.signal.aborted) history.set({ hits, loading: false });
 				}, () => {
 					if (!request.signal.aborted) history.set({
-						hits: [], loading: false, error: localize('sessions.search.historyFailed', 'Could not search the conversation history.'),
+						hits: [], loading: false, error: localize('sessions.search.historyFailed', 'Could not search the session history.'),
 					});
 				});
 			}, 120));

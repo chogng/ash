@@ -100,7 +100,7 @@ export class CanvasService extends Disposable implements ICanvasService {
 			if (this.isDisposed) { return; }
 			this.initialized = true;
 			for (const event of this.buffered.splice(0)) { this.acceptEvent(event); }
-			this.notifications.error(localize('canvas.initializeFailed', 'Could not load conversation Canvases: {0}', String(error)));
+			this.notifications.error(localize('canvas.initializeFailed', 'Could not load chat Canvases: {0}', String(error)));
 		});
 	}
 

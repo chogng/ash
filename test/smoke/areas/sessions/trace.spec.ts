@@ -34,7 +34,7 @@ test('Workbench opens the shared Execution Trace editor and imports a capture', 
 	await workbench.quickaccess.runCommand('workbench.action.chat.openAgentDebugPanel');
 	const viewer = workbench.page.locator('.ash-agent-trace');
 	await expect(viewer).toBeVisible();
-	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('Open a saved conversation');
+	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('Open a saved session');
 	await expect((await inspectTraceAction(viewer, application, 'Export trace')).enabled).toBe(false);
 	await viewer.page().keyboard.press('Escape');
 	const trace = { formatVersion: 3, sessionId: 'workbench-import', threads: [], historyPrefixes: [] };
@@ -167,7 +167,7 @@ test('Execution Trace command and help use Chinese in the real Sessions window',
 	await page.keyboard.press('Escape');
 	await expect(viewer.getByRole('tab', { name: '输入', exact: true })).toBeVisible();
 	await expect(viewer.getByRole('tab', { name: '关系', exact: true })).toBeVisible();
-	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('打开已保存的对话');
+	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('打开已保存的会话');
 	const trace = { formatVersion: 3, sessionId: 'loop-zh', historyPrefixes: [], threads: [{ threadId: 'root', events: [{ eventId: 'loop', sequence: 1, recordedAt: 1, event: { type: 'modelResponseEvaluated', threadId: 'root', turnId: 'turn', decision: { action: 'continue', reason: 'nonterminalMessage', stopReason: { type: 'completed' }, messagePhases: ['commentary'], toolCallCount: 0 } } }] }] };
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'loop-zh.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(trace)) });
 	await expect(viewer.locator('.ash-agent-trace-tree')).toContainText('循环决策 · 继续生成 · 当前消息尚未结束任务 · 停止原因：本次生成完成 · 消息阶段：进度说明');

@@ -4808,7 +4808,7 @@ suite('chatInput browser component', () => {
 			return counters.map(counter => ({ text: counter.textContent, marker: getComputedStyle(counter, '::after').content, animations: counter.getAnimations({ subtree: true }).length }));
 		});
 		expect(transition).toEqual([{ text: '+100', marker: '"*"', animations: 3 }, { text: '−10', marker: '"*"', animations: 3 }]);
-		await expect(changes).toHaveAccessibleName('Open Conversation Changes: 2 files, 100 lines added, 10 lines removed. Line counts exclude files that cannot be compared as text.');
+		await expect(changes).toHaveAccessibleName('Open Session Changes: 2 files, 100 lines added, 10 lines removed. Line counts exclude files that cannot be compared as text.');
 		await expect(changes).toBeFocused();
 		await expect(changes.locator('.ash-chat-changes-statistics')).toHaveAttribute('aria-hidden', 'true');
 		await page.evaluate(() => window.ashChatInputIntegration.setChangesError('Repository unavailable'));
@@ -4841,7 +4841,7 @@ suite('chatInput browser component', () => {
 					await page.evaluate(() => window.ashChatInputIntegration.setChanges({ files: 3, additions: 677, deletions: 31 }));
 					await expect(changes).toBeVisible();
 					await expect(changes).toHaveText(locale === 'en' ? '3 files+677 −31' : '3 个文件+677 −31');
-					await expect(changes).toHaveAccessibleName(locale === 'en' ? 'Open Conversation Changes: 3 files, 677 lines added, 31 lines removed' : '打开会话变更：3 个文件，新增 677 行，删除 31 行');
+					await expect(changes).toHaveAccessibleName(locale === 'en' ? 'Open Session Changes: 3 files, 677 lines added, 31 lines removed' : '打开会话变更：3 个文件，新增 677 行，删除 31 行');
 					for (const width of [240, 450]) {
 						await page.locator('main').evaluate((element, width) => { element.style.width = `${width}px`; }, width);
 						const button = (await changes.boundingBox())!;

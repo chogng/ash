@@ -169,7 +169,7 @@ suite('Accessibility signals', () => {
 			await configuration.updateValue(signal.settingsKey, signal.announcementMessage ? { sound: 'off', announcement: 'auto' } : { sound: 'off' });
 			await services.get(IAccessibilitySignalService).playSignal(signal);
 		}
-		assert.deepEqual(announcements, ['进行中', '任务已完成', '任务失败', '命令执行成功', '命令执行失败', '终端响铃', '文件已保存', '格式化已完成', '终端已清空', '已发送对话请求', '对话需要你操作', '调试器已暂停', '光标位置有错误', '光标位置有警告', '当前行有错误', '当前行有警告', '当前行有断点', '折叠区域', '对话已修改文件', '已保留修改', '已撤销修改', '已触发代码操作', '已应用代码操作']);
+		assert.deepEqual(announcements, ['进行中', '任务已完成', '任务失败', '命令执行成功', '命令执行失败', '终端响铃', '文件已保存', '格式化已完成', '终端已清空', '已发送聊天请求', '聊天需要你操作', '调试器已暂停', '光标位置有错误', '光标位置有警告', '当前行有错误', '当前行有警告', '当前行有断点', '折叠区域', '聊天已修改文件', '已保留修改', '已撤销修改', '已触发代码操作', '已应用代码操作']);
 	});
 
 	test('a canceled play promise cannot clear a newer cue', async () => {

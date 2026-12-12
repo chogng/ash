@@ -27,7 +27,7 @@ export class SideChatSlashCommandContribution extends Disposable {
 			if (!prompt.trim()) throw new Error(localize('chat.btw.missingPrompt', 'Enter a question after /side.'));
 			const source = LocalChatSessionUri.parse(resource);
 			const widget = source && widgets.getAllWidgets().find(widget => widget.visible && widget.sessionId === source.sessionId && widget.threadId === source.threadId);
-			if (!sideChats.canAskInSideChat(resource)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
+			if (!sideChats.canAskInSideChat(resource)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this chat before starting a side chat.'));
 			await sideChats.askInSideChat(resource, prompt, captureSideChatSelection(widget), options);
 		}));
 	}

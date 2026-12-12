@@ -252,7 +252,7 @@ export class CanvasView extends Disposable {
 				text = result || localize('canvas.noAccessibleContent', 'This page has no accessible content.');
 				changed.fire();
 			}, () => {
-				if (isCurrent()) { text = localize('canvas.readFailed', 'Could not read this Canvas. Return to its conversation and try again.'); changed.fire(); }
+				if (isCurrent()) { text = localize('canvas.readFailed', 'Could not read this Canvas. Return to its chat and try again.'); changed.fire(); }
 			});
 		} else if (type === AccessibleViewType.View) {
 			text = localize('canvas.waitingSource', 'This Canvas is reconnecting…');

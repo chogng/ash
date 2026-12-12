@@ -78,7 +78,7 @@ suite('Agents banner', () => {
 			const banner = createAgentsBanner(dom.window.document, { onButtonClick: () => { } });
 			using disposables = banner.disposables;
 			assert.deepEqual([...banner.element.querySelectorAll('h2')].map(title => title.textContent), ['编辑器窗口', '智能体窗口']);
-			assert.deepEqual([...banner.element.querySelectorAll('p')].map(description => description.textContent), ['浏览代码，与 AI 一起专注开发。', '集中管理项目和智能体对话。']);
+			assert.deepEqual([...banner.element.querySelectorAll('p')].map(description => description.textContent), ['浏览代码，与 AI 一起专注开发。', '集中管理项目和智能体会话。']);
 			assert.deepEqual([...banner.element.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['新建编辑器窗口', '打开智能体窗口']);
 		} finally {
 			resetNlsResolver();

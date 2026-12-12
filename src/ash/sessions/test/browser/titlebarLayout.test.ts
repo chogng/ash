@@ -460,7 +460,7 @@ suite('Sessions native titlebar layout', () => {
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const conversation = page.locator('[data-part="sessions"]');
 		const editor = page.locator('[data-part="editor"]');
-		const actions = titlebar.getByRole('toolbar', { name: 'Conversation actions', exact: true });
+		const actions = titlebar.getByRole('toolbar', { name: 'Session actions', exact: true });
 		const info = actions.getByRole('button', { name: 'Toggle session information', exact: true });
 		const share = actions.getByRole('button', { name: 'Share', exact: true });
 		const expectShareInsetFromDivider = async (): Promise<void> => {
@@ -566,9 +566,10 @@ suite('Sessions native titlebar layout', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
 		const widget = page.locator('.ash-sessions-titlebar-widget');
-		const button = widget.getByRole('button', { name: '更多聊天操作（Task from Host B）' });
+		const button = widget.getByRole('button', { name: '更多会话操作（Task from Host B）' });
 		const title = widget.locator('.ash-sessions-titlebar-conversation-title');
 		const rename = page.getByRole('menuitem', { name: '重命名', exact: true });
 		const input = widget.getByRole('textbox', { name: '会话名称' });
@@ -578,7 +579,7 @@ suite('Sessions native titlebar layout', () => {
 		const titleBounds = (await title.boundingBox())!;
 		const buttonBounds = (await button.boundingBox())!;
 		const contentBounds = (await titlebarContent.boundingBox())!;
-		const toolbar = widget.getByRole('toolbar', { name: '对话操作', exact: true });
+		const toolbar = widget.getByRole('toolbar', { name: '会话操作', exact: true });
 		const toolbarBounds = (await toolbar.boundingBox())!;
 		const leftInset = titleBounds.x - contentBounds.x;
 		expect(leftInset).toBeCloseTo(4, 0);
@@ -645,7 +646,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(input).toBeEditable();
 		await expect(input).toHaveValue(longTitle);
 		await input.press('Enter');
-		const renamedButton = widget.getByRole('button', { name: `更多聊天操作（${longTitle}）` });
+		const renamedButton = widget.getByRole('button', { name: `更多会话操作（${longTitle}）` });
 		await expect(renamedButton).toBeVisible();
 		await expect(renamedButton).toBeFocused();
 		await expect(page.locator('.ash-sessions-list-item[aria-current="page"]')).toContainText(longTitle);

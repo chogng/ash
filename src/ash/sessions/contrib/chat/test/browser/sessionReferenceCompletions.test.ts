@@ -19,7 +19,7 @@ suite('Session reference completions', () => {
 		const composer = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor');
 		const input = composer.getByRole('textbox');
 		await input.pressSequentially('@');
-		const conversations = composer.getByRole('option').and(composer.locator('[aria-description="对话"]'));
+		const conversations = composer.getByRole('option').and(composer.locator('[aria-description="会话"]'));
 		await expect(conversations.filter({ hasText: 'Host B' })).toHaveCount(2);
 		await expect(conversations.filter({ hasText: 'Host A' })).toHaveCount(0);
 		await input.pressSequentially('Foll');
@@ -45,7 +45,7 @@ suite('Session reference completions', () => {
 		const content = composer.locator('.view-lines');
 		await input.pressSequentially('Review #sess');
 		await expect(options).toHaveCount(2);
-		await expect(options.filter({ hasText: '当前对话' })).toHaveCount(1);
+		await expect(options.filter({ hasText: '当前会话' })).toHaveCount(1);
 		await expect(options.filter({ hasText: 'Host B' })).toHaveCount(0);
 		await input.pressSequentially('ion:Foll');
 		await expect(options).toHaveCount(1);
@@ -57,7 +57,7 @@ suite('Session reference completions', () => {
 		await input.press('ControlOrMeta+a');
 		await input.pressSequentially('Review @Foll');
 		await expect(options).toHaveCount(1);
-		await expect(options.first()).toHaveAccessibleDescription('对话');
+		await expect(options.first()).toHaveAccessibleDescription('会话');
 		await expect(options.first()).toContainText('Follow-up chat');
 		await input.press('Enter');
 		const attachment = composer.getByRole('button', { name: '打开 Follow-up chat', exact: true });

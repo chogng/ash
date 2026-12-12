@@ -236,7 +236,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 					: page.evaluate(() => navigator.clipboard.readText());
 				const previousClipboard = await readClipboard();
 				try {
-					await toolbar.getByRole('button', { name: 'Copy Conversation Link', exact: true }).press('Enter');
+					await toolbar.getByRole('button', { name: 'Copy Chat Link', exact: true }).press('Enter');
 					await expect.poll(async () => {
 						const link = await readClipboard();
 						return link.startsWith('agent-host-session:') ? parseOpenSessionLinkUri(URI.parse(link)) : undefined;
@@ -364,7 +364,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 			}
 			if (needsCheckpoint) {
 				const messages = transcript.locator('.ash-chat-user-message');
-				const action = { name: scenario === 'restore' ? 'Restore checkpoint' : 'Fork conversation from this point', exact: true };
+				const action = { name: scenario === 'restore' ? 'Restore checkpoint' : 'Fork chat from this point', exact: true };
 				const initial = messages.filter({ hasText: 'Original request' });
 				await expect(initial).toBeVisible();
 				await expect(initial.getByRole('button', action)).toHaveCount(0);
@@ -406,7 +406,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				: await page.evaluate(() => navigator.clipboard.readText());
 			try {
 				const responseActions = transcript.getByRole('toolbar', { name: 'Response actions', exact: true });
-				await expect(responseActions.getByRole('button', { name: 'Open conversation in ChatGPT', exact: true })).toHaveCount(0);
+				await expect(responseActions.getByRole('button', { name: 'Open chat in ChatGPT', exact: true })).toHaveCount(0);
 				await expect(responseActions.getByRole('button', { name: 'Share ChatGPT response', exact: true })).toHaveCount(0);
 				const copyMessage = responseActions.getByRole('button', { name: 'Copy message', exact: true });
 				await copyMessage.press('Enter');

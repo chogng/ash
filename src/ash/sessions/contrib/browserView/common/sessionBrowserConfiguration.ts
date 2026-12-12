@@ -19,7 +19,7 @@ registry.registerConfiguration<boolean>({
 		included: false,
 		valueType: 'boolean',
 		get title() { return localize({ bundle: 'ash', key: 'sessions.browser.followSession' }, 'Browser follows session'); },
-		get description() { return localize({ bundle: 'ash', key: 'sessions.browser.followSession.description' }, 'Keep separate browser tabs for each conversation in Chat.'); },
+		get description() { return localize({ bundle: 'ash', key: 'sessions.browser.followSession.description' }, 'Keep separate browser tabs for each chat in Chat.'); },
 	},
 });
 /** Browser-only snapshots written before Code browser tabs joined editor working sets. */

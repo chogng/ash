@@ -288,7 +288,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 							? localize('chat.history.paginationHelp', 'Chat initially shows recent messages. Use Tab to reach Load earlier messages, then Enter or Space to load another page. Loading preserves your draft, active approvals and reading position. If it fails, use Retry earlier messages. Live messages remain available while older history loads.')
 							: [this.olderHistoryButton.label, this.olderHistoryMessage.textContent].filter(Boolean).join('\n')
 						: type === AccessibleViewType.Help
-							? localize('chat.history.recoveryHelp', 'When chat history or updates cannot load, use Tab to reach Retry loading chat and Enter or Space to retry. Recovery preserves your draft and attachments and never sends a message. Sending stays unavailable until loading succeeds. Closing accessibility help returns focus to recovery, or to the message input when recovery is complete.')
+							? localize('chat.history.recoveryHelp', 'If history or updates fail to load, press Tab to focus {0}, then press Enter or Space. Recovery preserves your draft and attachments and never sends a message. Sending stays unavailable until loading succeeds. Closing accessibility help returns focus to recovery, or to the message input when recovery is complete.', this.historyAction.label)
 							: [this.model.historyStatus?.message, this.model.historyStatus?.action.label].filter(Boolean).join('\n'),
 						() => { if (!this.isDisposed) { if ((pagination ? this.olderHistoryElement : this.historyStatusElement).hidden) this.focus(); else focused.focus(); } }, AccessibilityVerbositySettingId.Chat);
 					provider.onDidChangeContent = this.model.onDidChange;
@@ -738,7 +738,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	private appContextId(source: Parameters<IChatMcpAppDelegate['sendMessage']>[0]): string {
-		if (this.isDisposed || source.sessionId !== this.model.sessionId || source.threadId !== this.model.threadId) throw new Error(localize('chat.mcpApp.chatUnavailable', 'The App conversation is no longer available.'));
+		if (this.isDisposed || source.sessionId !== this.model.sessionId || source.threadId !== this.model.threadId) throw new Error(localize('chat.mcpApp.chatUnavailable', 'The App chat is no longer available.'));
 		return JSON.stringify(['mcpApp', source.sessionId, source.threadId, source.itemId, source.contentIndex]);
 	}
 
@@ -862,7 +862,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private renderReadOnlyBanner(): void {
 		const sessionId = this.model.canRestoreArchivedSession ? this.model.sessionId : undefined;
 		const notice: ChatReadOnlyNotice | undefined = this.model.thread?.status === 'archived' ? {
-			message: localize('chatReadOnlyBanner.archivedMessage', 'This conversation is archived.'),
+			message: localize('chatReadOnlyBanner.archived', 'Archived'),
 			action: sessionId ? {
 				label: localize('chatSession.restore', 'Restore'),
 				run: async () => { await this.commandService.executeCommand(RestoreAgentSessionActionId, sessionId); },

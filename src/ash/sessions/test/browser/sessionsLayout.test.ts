@@ -390,7 +390,7 @@ suite('sessions browser component', () => {
 		await expect(newSession).not.toHaveAttribute('aria-current');
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-session');
 		await expect(sessionTitle.locator('.ash-sessions-titlebar-conversation-title')).toHaveText('Task from Host A');
-		await expect(sessionTitle.getByRole('button', { name: '更多聊天操作（Task from Host A）', exact: true })).toBeVisible();
+		await expect(sessionTitle.getByRole('button', { name: '更多会话操作（Task from Host A）', exact: true })).toBeVisible();
 		await newSession.click();
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-environment-picker')).toContainText('Host A');
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker')).toContainText('inherited-project');
@@ -701,7 +701,7 @@ suite('sessions browser component', () => {
 		expect(second!.x).toBe(first!.x);
 		expect(second!.y).toBeGreaterThan(first!.y);
 		await page.setViewportSize(viewport);
-		await expect(shortcuts.getByRole('heading', { name: chinese ? '新建 Code 会话' : 'New Code Conversation' })).toBeVisible();
+		await expect(shortcuts.getByRole('heading', { name: chinese ? '新建 Code 会话' : 'New Code Session' })).toBeVisible();
 		const picker = shortcuts.getByRole('listitem').filter({ hasText: chinese ? '聚焦项目选择器' : 'Focus Project Picker' });
 		await expect(picker.locator('kbd')).toHaveCount(4);
 		for (const [heading, command, keyCount] of chinese ? [
@@ -736,7 +736,7 @@ suite('sessions browser component', () => {
 		await search.fill('primary+k');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(2);
 		await search.fill('primary + k primary + f');
-		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '新建 Code 会话' : 'New Code Conversation');
+		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '新建 Code 会话' : 'New Code Session');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 		await expect(picker).toBeVisible();
 		if ((await picker.locator('kbd').allTextContents()).includes('⌘')) {
@@ -1950,7 +1950,7 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 
 		const titlebar = page.locator('[data-part="titlebar"]');
-		const tools = titlebar.getByRole('toolbar', { name: 'Conversation actions', exact: true });
+		const tools = titlebar.getByRole('toolbar', { name: 'Session actions', exact: true });
 		const editor = page.locator('[data-part="editor"]');
 		await titlebar.locator('[data-action-id="ash.sessions.toggleSidebar"] button').click();
 		await page.evaluate(() => window.ashSessionsIntegration.showEmptyEditorArea!());
@@ -2594,7 +2594,7 @@ suite('sessions browser component', () => {
 		await expect(second.getByText('主要', { exact: true })).toBeVisible();
 		await dialog.getByRole('button', { name: '取消', exact: true }).click();
 		await project.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: /新建.*对话/u }).click();
+		await page.getByRole('menuitem', { name: /新建.*会话/u }).click();
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker'))
 			.toHaveAttribute('aria-label', /[\\/]workspace[\\/]second$/u);
 	});
@@ -2612,16 +2612,12 @@ suite('sessions browser component', () => {
 				await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			});
 
-			test('hands off from the Chat Projects heading and returns focus to the Projects sidebar', async () => {
+			test('keeps the Chat project dialog in Chat and returns focus to the create button', async () => {
 				const { page } = browserTests;
-				const projectsName = chinese ? '项目' : 'Projects';
 				const navigation = page.locator('.ash-sessions-navigation');
-				const projects = navigation.getByRole('button', { name: projectsName, exact: true });
-				const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
 				const section = page.locator('.ash-sessions-list[data-mode="chat"]:visible [data-section="projects"]');
-				const chatToolbar = section.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+				const chatToolbar = section.getByRole('toolbar', { name: chinese ? '聊天列表操作' : 'Chat List Actions', exact: true });
 				const createFromChat = chatToolbar.getByRole('button', { name: createName, exact: true });
-				const projectToolbar = title.getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 				const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
 				await expect(navigation.getByRole('button', { name: createName, exact: true })).toHaveCount(0);
 				await expect(createFromChat.locator('[data-ash-icon-id="add"]')).toBeVisible();
@@ -2629,7 +2625,7 @@ suite('sessions browser component', () => {
 				await createFromChat.hover();
 				await expect(createFromChat).toHaveCSS('background-color', 'rgba(90, 93, 94, 0.16)');
 				const sectionBounds = (await section.boundingBox())!;
-				const moreBounds = (await chatToolbar.getByRole('button', { name: chinese ? '更多会话操作' : 'More Sessions Actions', exact: true }).boundingBox())!;
+				const moreBounds = (await chatToolbar.getByRole('button', { name: chinese ? '更多聊天操作' : 'More Chat Actions', exact: true }).boundingBox())!;
 				const createBounds = (await createFromChat.boundingBox())!;
 				expect(createBounds.width).toBe(24);
 				expect(createBounds.height).toBe(24);
@@ -2639,8 +2635,8 @@ suite('sessions browser component', () => {
 				await expect(dialog.getByRole('textbox', { name: projectName, exact: true })).toBeFocused();
 				await page.keyboard.press('Escape');
 				await expect(dialog).toHaveCount(0);
-				await expect(projects).toHaveAttribute('aria-current', 'page');
-				await expect(projectToolbar.getByRole('button', { name: createName, exact: true })).toBeFocused();
+				await expect(section).toBeVisible();
+				await expect(createFromChat).toBeFocused();
 			});
 
 			test('confirms discarding a changed form and returns focus to its trigger', async () => {

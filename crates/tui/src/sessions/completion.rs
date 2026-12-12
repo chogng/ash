@@ -163,8 +163,7 @@ impl CommandRequest {
                 }
                 let result = current
                     .ok_or_else(|| {
-                        "Send a message in this conversation before starting a side chat."
-                            .to_owned()
+                        "Send a message in this session before starting a side chat.".to_owned()
                     })
                     .and_then(|current| {
                         let title = submission
@@ -412,7 +411,7 @@ pub(crate) fn create_manager_session_and_start(
 }
 
 pub(crate) fn subscription_error(error: ClientError) -> String {
-    format!("the command changed the conversation, but the TUI could not subscribe to it: {error}")
+    format!("the command changed the session, but the TUI could not subscribe to it: {error}")
 }
 
 pub(crate) struct ForkCompletion {

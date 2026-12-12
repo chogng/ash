@@ -8,7 +8,7 @@ import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation } from
 
 class UncertainChatRequestError extends Error {
 	constructor(error: unknown) {
-		super(localize('sessions.changes.prAgentUncertain', 'The agent request could not be confirmed. Check the initiating conversation before sending it again.'), { cause: error });
+		super(localize('sessions.changes.prAgentUncertain', 'The agent request could not be confirmed. Check the initiating session before sending it again.'), { cause: error });
 	}
 }
 
@@ -24,7 +24,7 @@ export class CreatePullRequestChatRequest {
 	public async send(session: ISession, options: ISessionPullRequestChatOptions, creation: ISessionPullRequestCreation, chat: IChat): Promise<void> {
 		if (!creation.prepareChatRequest) { throw new Error(localize('sessions.changes.prAgentUnavailable', 'This repository cannot prepare a pull request request for the agent.')); }
 		const { thread } = await this.chatService.readThread(session.sessionId, chat.threadId);
-		if (session.status === 'archived' || thread.status === 'archived') { throw new Error(localize('sessions.changes.prReadOnly', 'Cannot send a pull request request to an archived conversation.')); }
+		if (session.status === 'archived' || thread.status === 'archived') { throw new Error(localize('sessions.changes.prReadOnly', 'Cannot send a pull request request to an archived session.')); }
 		const commandId = options.agentMerge && !options.draft ? generateUuid() : undefined;
 		const message = createPullRequestMessage(options, this.configuration.getValue<string>(sessionsPullRequestInstructions));
 		const publish = this.configuration.getValue<boolean>('git.alwaysPushWithLease')
@@ -65,7 +65,7 @@ export function createPullRequestMessage(options: ISessionPullRequestChatOptions
 			localize('sessions.changes.prAgentInstructions', 'Follow these user instructions for the title or description you generate:\n{0}', instructions),
 		] : []),
 		localize('sessions.changes.prAgentPublish', 'Review the changes, commit the intended files, and push the source branch as needed. Follow the ordinary permission and approval requirements.'),
-		localize('sessions.changes.prRecordArtifact', 'After creation, use {0} to record the actual pull request in this conversation.', 'record_pull_request_artifact'),
+		localize('sessions.changes.prRecordArtifact', 'After creation, use {0} to record the actual pull request in this session.', 'record_pull_request_artifact'),
 		options.autoMergeMethod && !options.draft
 			? localize('sessions.changes.prAgentAuto', 'Enable GitHub auto-merge using {0}. Wait for required checks and approvals; do not bypass them.', options.autoMergeMethod)
 			: localize('sessions.changes.prAgentManual', 'Do not merge the pull request or enable auto-merge.'),

@@ -75,9 +75,9 @@ test('Voice introduction is profile-owned and opening the window never starts me
 	const first = await firstPopupPromise;
 	await first.getByRole('button', { name: 'Got it' }).click();
 	await expect(first.locator('.ash-agents-voice-introduction')).toBeHidden();
-	await first.getByRole('button', { name: 'Conversations', exact: true }).click();
-	await page.getByRole('combobox', { name: 'Conversations' }).fill('Other');
-	await page.getByRole('combobox', { name: 'Conversations' }).press('Enter');
+	await first.getByRole('button', { name: 'Chats', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Chats' }).fill('Other');
+	await page.getByRole('combobox', { name: 'Chats' }).press('Enter');
 	await expect.poll(() => page.evaluate(() => window.ashAgentsVoice.navigations())).toEqual(['second/second-thread']);
 	await first.getByRole('button', { name: 'Close window' }).click();
 	const secondPopupPromise = page.waitForEvent('popup');

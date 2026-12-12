@@ -197,7 +197,7 @@ export class ChatWindowGrid extends Disposable {
 		this.body.setViewVisible(this.mainIndex, this.mainVisible);
 		if (this.stacked) {
 			this.body.getSash(0)?.element.setAttribute('aria-label',
-				localize({ bundle: 'ash.workbench', key: 'chatWindow.conversationSash' }, 'Resize Chat Conversation'));
+				localize({ bundle: 'ash.workbench', key: 'chatWindow.conversationSash' }, 'Resize Chat'));
 			this.topology.add(this.body.onDidSashChange(() => {
 				if (!this.canToggleConversation) return;
 				const size = this.body.getViewLayoutSize(this.chatIndex);

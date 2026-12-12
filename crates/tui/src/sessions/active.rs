@@ -98,7 +98,7 @@ impl ActiveConversation {
             })
         {
             return Err(ClientError::Protocol(format!(
-                "The requested conversation {session_id}/{thread_id} is unavailable."
+                "The requested session {session_id}/{thread_id} is unavailable."
             )));
         }
         let snapshot = client
@@ -110,7 +110,7 @@ impl ActiveConversation {
             .thread;
         if snapshot.session_id != session_id || snapshot.thread_id != thread_id {
             return Err(ClientError::Protocol(
-                "The server returned a different conversation.".into(),
+                "The server returned a different session.".into(),
             ));
         }
         Ok(Self {
@@ -295,7 +295,7 @@ impl ActiveConversation {
                 .thread
                 .turns
                 .pop()
-                .ok_or_else(|| SessionsError("Send a message in this conversation first.".into()))
+                .ok_or_else(|| SessionsError("Send a message in this session first.".into()))
                 .map(|turn| turn.turn_id),
         }
     }

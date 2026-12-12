@@ -289,7 +289,7 @@ export function pendingCreationStatus(state: ChatGPTState): string {
 		return localize('sessions.chatgpt.creationQueued', 'Saved on this device. Ash will send it when the connection is available.');
 	}
 	if (state.pendingCreation === 'submitted') {
-		return localize('sessions.chatgpt.creationChecking', 'Waiting for ChatGPT to confirm this conversation.');
+		return localize('sessions.chatgpt.creationChecking', 'Waiting for ChatGPT to confirm this chat.');
 	}
 	return '';
 }
@@ -1182,7 +1182,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			await this.assignConversationToProject(id, projectId, signal);
 			return true;
 		});
-		if (!moved) throw new Error(this.model.get().error || localize('sessions.chatgpt.projectMoveFailed', 'Could not move this conversation. Try again.'));
+		if (!moved) throw new Error(this.model.get().error || localize('sessions.chatgpt.projectMoveFailed', 'Could not move this chat. Try again.'));
 	}
 
 	public async createProject(details: ChatGPTProjectEdit['details'], conversationId?: string): Promise<ChatGPTProjectCreation> {
@@ -1204,7 +1204,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			if (details.memoryMode && details.memoryMode !== memoryMode) {
 				return {
 					id: project.id, warning: conversationId
-						? localize('sessions.chatgpt.projectMemoryCreateMoveUnconfirmed', 'Created {0}, but its memory mode could not be confirmed. The conversation was not moved.', details.name)
+						? localize('sessions.chatgpt.projectMemoryCreateMoveUnconfirmed', 'Created {0}, but its memory mode could not be confirmed. The chat was not moved.', details.name)
 						: localize('sessions.chatgpt.projectMemoryCreateUnconfirmed', 'Created {0}, but its memory mode could not be confirmed. Check the project settings.', details.name)
 				};
 			}
@@ -1277,7 +1277,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		const seen = new Set<string>();
 		let cursor = history.olderCursor;
 		while (cursor) {
-			if (seen.has(cursor)) throw new Error(localize('sessions.chatgpt.copyHistoryUnavailable', 'Could not read the complete conversation.'));
+			if (seen.has(cursor)) throw new Error(localize('sessions.chatgpt.copyHistoryUnavailable', 'Could not read the complete chat.'));
 			seen.add(cursor);
 			const page = await this.client.olderHistory(id, cursor, signal);
 			pages.push(page.messages);
@@ -2802,7 +2802,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			}
 			return undefined;
 		} catch (error) {
-			return { error: localize('sessions.chatgpt.newProjectMoveFailed', 'The message was sent, but the conversation could not be added to the project: {0}', this.errorText(error)) };
+			return { error: localize('sessions.chatgpt.newProjectMoveFailed', 'The message was sent, but the chat could not be added to the project: {0}', this.errorText(error)) };
 		}
 	}
 
@@ -2897,7 +2897,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			const request = { text: chatGPTRequestText(text, creationKind), model: preset.model, thinkingEffort: preset.thinkingEffort, conversationId, projectId, parentId, messageId: replacementId, files };
 			for await (const event of this.replyBackend.streamReply(request, signal, async () => { stream.submitted = true; })) {
 				if (event.conversationId && event.conversationId !== conversationId) {
-					throw new Error(localize('sessions.chatgpt.editUnconfirmed', 'Reload the conversation to check whether ChatGPT accepted the edit.'));
+					throw new Error(localize('sessions.chatgpt.editUnconfirmed', 'Reload the chat to check whether ChatGPT accepted the edit.'));
 				}
 				if (event.message?.role === 'assistant' && !event.message.activity) stream.replyId = event.message.id;
 			}
@@ -2988,7 +2988,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		});
 		this.watchLinkedTasks();
 		if (result.stopped && !result.uncertain) throw canceled();
-		throw new ChatReplyError(result.error || localize('sessions.chatgpt.projectSendUnconfirmed', 'ChatGPT did not confirm a new conversation. Check your recent chats before starting another conversation.'),
+		throw new ChatReplyError(result.error || localize('sessions.chatgpt.projectSendUnconfirmed', 'ChatGPT did not confirm a new chat. Check your recent chats before starting another chat.'),
 			result.error && !result.uncertain ? 'rejected' : 'uncertain', false, {});
 	}
 
@@ -3134,7 +3134,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 					await this.replyBackend.stopReply(state.conversationId, stream.replyId, AbortSignal.timeout(10_000));
 					if (this.stream === stream) this.update({ stopped: true });
 				} else if (this.stream === stream && stream.submitted) {
-					this.update({ uncertain: true, error: localize('sessions.chatgpt.stopUnconfirmed', 'The request was interrupted before ChatGPT confirmed this reply. Reload the conversation or check recent conversations before sending it again.') });
+					this.update({ uncertain: true, error: localize('sessions.chatgpt.stopUnconfirmed', 'The request was interrupted before ChatGPT confirmed this reply. Reload the chat or check recent chats before sending it again.') });
 				} else if (this.stream === stream) {
 					this.update({ stopped: true });
 				}

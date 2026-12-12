@@ -962,7 +962,9 @@ export class ChatWidgetModel extends Disposable {
 			this.requireCurrentOperation(operation);
 			if (this.historyStatus) throw new Error(this.historyStatus.message);
 			if (this._thread?.status === 'archived') {
-				throw new Error(localize('chatReadOnlyBanner.archivedMessage', 'This conversation is archived.'));
+				throw new Error(this.session?.kind === 'chat'
+					? localize('chatReadOnlyBanner.archivedMessage', 'This chat is archived.')
+					: localize('chatReadOnlyBanner.archivedSession', 'This session is archived.'));
 			}
 			this.assertAIEnabled();
 			const mention = resolveAgentBotMention(text, !!contexts?.length, () => this.listAgentBots());
@@ -1160,7 +1162,7 @@ export class ChatWidgetModel extends Disposable {
 				|| active.session.sessionId !== this.sessionId || active.threadId !== this.threadId) throw canceled();
 			const chat = active.session.chats.find(chat => chat.threadId === active.threadId);
 			if (!chat || !chatExecutionWorkspace(active.session, chat)) {
-				throw new Error(localize('sessions.git.reviewNeedsConversation', 'Open a Code conversation with a working directory before running /review.'));
+				throw new Error(localize('sessions.git.reviewNeedsConversation', 'Open a Code session with a working directory before running /review.'));
 			}
 			await this.reviewCommands.executeCommand(SessionsRunCodeReviewCommandId, URI.from({
 				scheme: 'ash-session', path: `/${active.session.sessionId}`,
@@ -1171,18 +1173,18 @@ export class ChatWidgetModel extends Disposable {
 		if (this.commandInterpretation !== 'literal' && name === 'recap') {
 			const operation = this.captureOperation({ signal: submissionSignal });
 			const active = this.activeSession;
-			if (!active || !this.chatService.generateRecap) throw new Error(localize('chat.recap.needsConversation', 'Finish a conversation turn before using /recap.'));
+			if (!active || !this.chatService.generateRecap) throw new Error(localize('chat.recap.needsConversation', 'Finish a turn before using /recap.'));
 			const recap = await this.chatService.generateRecap(active.session.sessionId, active.threadId);
 			this.requireCurrentOperation(operation);
 			return recap;
 		}
 		if (this.commandInterpretation !== 'literal' && !this.activeSession) {
-			if (name === 'compact') throw new Error(localize('chat.compact.needsHistory', 'Send a message in this conversation before compacting context.'));
+			if (name === 'compact') throw new Error(localize('chat.compact.needsHistory', 'Send a message in this session before compacting context.'));
 			if (name === 'team') {
 				const verb = argumentsText.trim().split(/\s/u, 1)[0];
 				// These actions address work or history in an existing conversation.
 				if (!verb || ['status', 'resume', 'cancel', 'accept', 'revise'].includes(verb)) {
-					throw new Error(localize('chat.workflow.needsConversation', 'Open a conversation with an existing task before running this workflow command.'));
+					throw new Error(localize('chat.workflow.needsConversation', 'Open a session with an existing task before running this workflow command.'));
 				}
 			}
 		}
@@ -1251,7 +1253,7 @@ export class ChatWidgetModel extends Disposable {
 				throw new Error(localize('chat.compact.waitForTurn', 'Wait for the active turn to finish before compacting context.'));
 			}
 			if (!thread.turns.length) {
-				throw new Error(localize('chat.compact.needsHistory', 'Send a message in this conversation before compacting context.'));
+				throw new Error(localize('chat.compact.needsHistory', 'Send a message in this session before compacting context.'));
 			}
 			await this.chatService.compactContext({
 				sessionId: active.session.sessionId,
@@ -1942,13 +1944,20 @@ export class ChatWidgetModel extends Disposable {
 		if (!active || isCancellationError(error)) return;
 		const generation = this.generation;
 		let recovery: Promise<void> | undefined;
+		const chat = active.session.kind === 'chat';
 		const status: IChatSessionHistoryStatus = {
 			kind,
 			message: kind === 'history'
-				? localize('chat.history.loadFailed', 'Could not load chat history: {0}', String(error))
-				: localize('chat.history.updateFailed', 'Could not refresh this chat: {0}', String(error)),
+				? chat
+					? localize('chat.history.loadFailed', 'Could not load chat history: {0}', String(error))
+					: localize('chat.history.sessionLoadFailed', 'Could not load session history: {0}', String(error))
+				: chat
+					? localize('chat.history.updateFailed', 'Could not refresh this chat: {0}', String(error))
+					: localize('chat.history.sessionUpdateFailed', 'Could not refresh this session: {0}', String(error)),
 			action: {
-				label: localize('chat.history.retry', 'Retry loading chat'),
+				label: chat
+					? localize('chat.history.retry', 'Retry loading chat')
+					: localize('chat.history.sessionRetry', 'Retry loading session'),
 				run: () => {
 					if (recovery) return recovery;
 					// A retained action must never recover a different selection or a newer connection.

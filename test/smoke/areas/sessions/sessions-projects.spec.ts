@@ -51,7 +51,7 @@ test('sidebar project menus share actions and retain appearance across window re
 		let page = await workbench.openAgentsWindow(target.kind);
 		const header = (name: string) => page.getByRole('button', { name, exact: true });
 		const expectChatProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['Pin', 'Project settings', 'Project memory', 'Archive', 'Delete']);
-		const expectCodeProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['New conversation in this project', 'Pin', 'Edit', 'Manage Bots', 'Remove project']);
+		const expectCodeProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['New session in this project', 'Pin', 'Edit', 'Manage Bots', 'Remove project']);
 		const projectRow = (id: string) => page.locator(`.ash-sessions-list:visible [data-project-id="${id}"]`);
 		const more = (id: string) => projectRow(id).getByRole('button', { name: 'More project actions', exact: true });
 		const setPinned = async (id: string, name: string, pinned: boolean) => {
@@ -114,7 +114,7 @@ test('sidebar project menus share actions and retain appearance across window re
 		await header(code.name).press('Tab');
 		await expect(more(code.projectId)).toBeFocused();
 		await page.keyboard.press('Tab');
-		await expect(projectRow(code.projectId).getByRole('button', { name: 'New conversation in this project', exact: true })).toBeFocused();
+		await expect(projectRow(code.projectId).getByRole('button', { name: 'New session in this project', exact: true })).toBeFocused();
 		await more(code.projectId).press('Enter');
 		await expectCodeProjectMenu();
 		await page.getByRole('menuitem', { name: 'Edit', exact: true }).press('Enter');
@@ -158,7 +158,7 @@ test('sidebar project menus share actions and retain appearance across window re
 		await renamed.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Remove project', exact: true }).press('Enter');
 		const confirmation = page.getByRole('dialog').filter({ hasText: 'Remove project "Renamed Code project"?' });
-		await expect(confirmation).toContainText('The project will be permanently removed. Its conversations will be archived.');
+		await expect(confirmation).toContainText('The project will be permanently removed. Its sessions will be archived.');
 		await confirmation.getByRole('button', { name: 'Remove', exact: true }).click();
 		await expect(renamed).toHaveCount(0);
 		await expect(read(code.projectId)).rejects.toThrow('ProjectNotFound');
@@ -200,9 +200,9 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		const mode = page.locator('.ash-window-mode-control');
 		const menus = new Menus(page);
 		const listActions = page.locator('[data-part="sidebar"] .ash-sessions-list:visible')
-			.getByRole('toolbar', { name: 'Sessions List Actions', exact: true });
+			.getByRole('toolbar', { name: /^(Chat|Sessions) List Actions$/ });
 		const createProjectAction = listActions.getByRole('button', { name: 'Create project', exact: true });
-		const moreSessionsActions = listActions.getByRole('button', { name: 'More Sessions Actions', exact: true });
+		const moreSessionsActions = listActions.getByRole('button', { name: /^More (Chat|Sessions) Actions$/ });
 		const grouping = async (selected: string, next: string) => {
 			await moreSessionsActions.press('Enter');
 			await page.getByRole('menuitem', { name: `Group By ${selected}`, exact: true }).press('ArrowRight');
@@ -216,7 +216,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 				await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
 			}
 			await expect(page.getByRole('menuitem', { name: 'Compare Agents…', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
-			await expect(page.getByRole('menuitem', { name: 'Show Conversation Recap', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
+			await expect(page.getByRole('menuitem', { name: 'Show Session Recap', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
 			await expect(page.getByRole('menuitem', { name: 'Open in new window', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
 			if (mode === 'code') {
 				await expect(page.getByRole('menuitem', { name: 'Continue in Code', exact: true })).toHaveCount(0);
@@ -318,7 +318,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(conversation).toHaveAttribute('aria-current', 'page');
 		const titleBar = page.locator('.ash-sessions-titlebar');
 		await expect(titleBar.locator('.ash-sessions-titlebar-page-content')).toBeHidden();
-		await expect(titleBar.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: `More chat actions (${title})`, exact: true })).toBeVisible();
+		await expect(titleBar.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: `More session actions (${title})`, exact: true })).toBeVisible();
 		await expect(code).toBeVisible();
 		await conversation.click({ button: 'right' });
 		await expectConversationMenu('code');
@@ -789,10 +789,10 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			const projectRow = () => page.locator(`[data-project-id="${project.projectId}"]`);
 			const header = () => projectRow().getByRole('button', { name: project.name, exact: true });
 			const toolbar = projectRow().getByRole('toolbar');
-			const newConversation = toolbar.getByRole('button', { name: '在此项目中新建对话', exact: true });
+			const newConversation = toolbar.getByRole('button', { name: '在此项目中新建会话', exact: true });
 			const more = toolbar.getByRole('button', { name: '更多项目操作', exact: true });
 			const expectProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText([
-				'在此项目中新建对话', '置顶', '编辑', '机器人管理', '归档', '删除',
+				'在此项目中新建会话', '置顶', '编辑', '机器人管理', '归档', '删除',
 			]);
 			await header().press('Tab');
 			await expect(more).toBeFocused();
@@ -820,7 +820,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 
 			const row = page.locator(`[data-item="session:${sessionIds[0]}"]`).locator(':scope > button.ash-sessions-list-item');
 			await row.press('Shift+F10');
-			for (const name of ['重命名', '从项目中移除', '比较 Agent…', '显示对话回顾']) {
+			for (const name of ['重命名', '从项目中移除', '比较 Agent…', '显示会话回顾']) {
 				await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
 			}
 			await page.keyboard.press('Escape');
@@ -1189,7 +1189,7 @@ test('Sessions Projects card actions persist pins, merge gallery edits, archive 
 		expect((await client.request(APP_SERVER_METHODS['project/read'], { projectId: first.projectId })).project.status).toBe('archived');
 		await (await openMenu(second.name)).getByRole('menuitem', { name: 'Delete', exact: true }).click();
 		const confirm = page.getByRole('dialog', { name: 'Confirm', exact: true });
-		await expect(confirm).toContainText('Conversations and source files will be kept.');
+		await expect(confirm).toContainText('Chats and source files will be kept.');
 		await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(rowFor(second.name)).toHaveCount(1);
 		await (await openMenu(second.name)).getByRole('menuitem', { name: 'Delete', exact: true }).click();

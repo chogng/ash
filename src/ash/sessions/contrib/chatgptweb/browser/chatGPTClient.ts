@@ -715,7 +715,7 @@ export class ChatGPTClient {
 	private async messageVersionGraph(id: string, messageId: string, expectedHead: string, signal: AbortSignal) {
 		const { mapping, head, value } = await this.conversationGraph(id, signal);
 		if (head !== expectedHead || value.is_archived === true) {
-			throw new Error(localize('sessions.chatgpt.editHistoryChanged', 'Reload the ChatGPT conversation before editing this message.'));
+			throw new Error(localize('sessions.chatgpt.editHistoryChanged', 'Reload the ChatGPT chat before editing this message.'));
 		}
 		for (const node of activeNodes(mapping, head)) {
 			if (isRecord(node.message) && node.message.id === messageId && typeof node.parent === 'string' && Object.hasOwn(mapping, node.parent)) {
@@ -747,7 +747,7 @@ export class ChatGPTClient {
 			const history = await this.history(id, signal);
 			if (history.messages.some(message => message.id === replacementId && message.role === 'user')) return history;
 			if (history.parentId !== previousHead || Date.now() >= deadline) {
-				throw new Error(localize('sessions.chatgpt.editUnconfirmed', 'Reload the conversation to check whether ChatGPT accepted the edit.'));
+				throw new Error(localize('sessions.chatgpt.editUnconfirmed', 'Reload the chat to check whether ChatGPT accepted the edit.'));
 			}
 			await waitForChatGPTRequest(signal);
 		}
@@ -871,7 +871,7 @@ export class ChatGPTClient {
 			} catch (error) {
 				if (!(error instanceof ChatGPTRequestError) || error.status !== 404 || !messageId) { throw error; }
 			}
-			if (Date.now() >= deadline) { throw new Error(localize('sessions.chatgpt.voiceHistoryPending', 'The voice conversation has not finished saving. Reload it before sending another message.')); }
+			if (Date.now() >= deadline) { throw new Error(localize('sessions.chatgpt.voiceHistoryPending', 'The voice chat has not finished saving. Reload it before sending another message.')); }
 			await waitForChatGPTRequest(signal);
 		}
 	}
@@ -1024,7 +1024,7 @@ export class ChatGPTClient {
 			const now = Date.now();
 			const retryAt = Math.max(error.retryAt ?? now + chatGPTHistoryCooldownMs, this.historyLimits.get(history)?.retryAt ?? 0);
 			const message = history === 'conversation'
-				? localize('sessions.chatgpt.conversationRateLimited', 'ChatGPT conversation sync is temporarily paused. Try again later.')
+				? localize('sessions.chatgpt.conversationRateLimited', 'ChatGPT chat sync is temporarily paused. Try again later.')
 				: error.message;
 			const rateLimit = new ChatGPTRequestError(429, message, retryAt);
 			this.historyLimits.set(history, rateLimit);
@@ -1458,7 +1458,7 @@ export async function* decodeChatGPTStream(stream: ReadableStream<Uint8Array>, s
 					if (data === '[DONE]') { done = true; break; }
 					const value: unknown = JSON.parse(data);
 					if (!isRecord(value)) { continue; }
-					if (value.error) { throw new Error(localize('sessions.chatgpt.streamFailed', 'ChatGPT could not finish this reply. The message may already have been sent. Reload the conversation before trying again.')); }
+					if (value.error) { throw new Error(localize('sessions.chatgpt.streamFailed', 'ChatGPT could not finish this reply. The message may already have been sent. Reload the chat before trying again.')); }
 					if (sidebar) {
 						const message = sidebar.apply(value);
 						if (message) { yield { message }; }
@@ -1496,7 +1496,7 @@ export async function* decodeChatGPTStream(stream: ReadableStream<Uint8Array>, s
 				events.length = 0;
 			}
 			if (chunk.done) {
-				if (!done) { throw new Error(localize('sessions.chatgpt.streamFailed', 'ChatGPT could not finish this reply. The message may already have been sent. Reload the conversation before trying again.')); }
+				if (!done) { throw new Error(localize('sessions.chatgpt.streamFailed', 'ChatGPT could not finish this reply. The message may already have been sent. Reload the chat before trying again.')); }
 				break;
 			}
 		}

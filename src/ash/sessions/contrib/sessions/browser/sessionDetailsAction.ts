@@ -68,7 +68,7 @@ registerAction2(class ShowConversationRecapAction extends Action2 {
 	constructor() {
 		super({
 			id: 'sessions.showConversationRecap',
-			title: localize2({ bundle: 'ash.sessions', key: 'sessions.recap.command' }, 'Show Conversation Recap'),
+			title: localize2({ bundle: 'ash.sessions', key: 'sessions.recap.command' }, 'Show Session Recap'),
 			f1: true,
 			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
 			precondition: canShowSessionDetails,
@@ -85,8 +85,8 @@ registerAction2(class ShowConversationRecapAction extends Action2 {
 		const recap = current.chats.find(chat => chat.threadId === threadId)?.recap;
 		await accessor.get(IEditorService).openEditor({
 			resource: URI.from({ scheme: 'ash-session-details', path: '/recap.txt', query: generateUuid() }),
-			label: localize({ bundle: 'ash.sessions', key: 'sessions.recap.editorTitle' }, 'Conversation Recap'),
-			initialText: recap ?? localize({ bundle: 'ash.sessions', key: 'sessions.recap.empty' }, 'A recap is not available for this conversation yet.'),
+			label: localize({ bundle: 'ash.sessions', key: 'sessions.recap.editorTitle' }, 'Session Recap'),
+			initialText: recap ?? localize({ bundle: 'ash.sessions', key: 'sessions.recap.empty' }, 'A recap is not available for this session yet.'),
 			languageId: 'plaintext',
 			readOnly: true,
 			showBreadcrumbs: false,

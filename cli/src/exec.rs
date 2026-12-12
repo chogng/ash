@@ -29,7 +29,7 @@ pub(super) fn ask(prompt: String) -> Result<(), CliError> {
     }
     run_headless(HeadlessCliOptions {
         entry: HeadlessEntry::New,
-        title: "CLI conversation".into(),
+        title: "CLI session".into(),
         prompt,
         output: ExecOutputMode::Human,
         approval: HeadlessApprovalMode::DenyInteractiveRequests,

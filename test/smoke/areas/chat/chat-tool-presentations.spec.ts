@@ -110,7 +110,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
 		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 		const tool = chat.locator('.ash-chat-tool-invocation').first();
 		await tool.locator(':scope > summary').click();
-		await tool.getByRole('button', { name: 'Open conversation', exact: true }).click();
+		await tool.getByRole('button', { name: 'Open session', exact: true }).click();
 		await expect(page.locator('.ash-sessions-chat-slot.active:visible .ash-chat')).toHaveAttribute('data-thread-id', destination.threadId);
 		await first?.dispose();
 	} finally {

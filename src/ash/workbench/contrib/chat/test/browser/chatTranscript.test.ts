@@ -311,7 +311,7 @@ suite('chatTranscript browser component', () => {
 			await expect(page.locator('[data-item-id="request-1"]').getByRole('button', action)).toHaveCount(0);
 			const restore = page.locator('[data-item-id="request-2"]').getByRole('button', action);
 			await restore.press('Enter');
-			const picker = page.getByRole('combobox', { name: locale === 'en' ? 'Choose a checkpoint to restore into a new chat' : '选择要恢复到新对话的检查点' });
+			const picker = page.getByRole('combobox', { name: locale === 'en' ? 'Choose a checkpoint to restore into a new chat' : '选择要恢复到新聊天的检查点' });
 			await expect(picker).toBeFocused();
 			await expect(page.getByRole('option')).toHaveCount(2);
 			await picker.press('Escape');
@@ -332,7 +332,7 @@ suite('chatTranscript browser component', () => {
 				window.ashChatTranscriptIntegration.setTheme(locale === 'en' ? 'light' : 'hc');
 				window.ashChatTranscriptIntegration.prepareMessageFork();
 			}, locale);
-			const label = locale === 'en' ? 'Fork conversation from this point' : '从此处创建分支对话';
+			const label = locale === 'en' ? 'Fork chat from this point' : '从此处创建分支聊天';
 			const fork = page.getByRole('button', { name: label, exact: true });
 			await page.evaluate(() => window.ashChatTranscriptIntegration.setMessageForkEnabled(false));
 			await expect(fork).toHaveCount(0);

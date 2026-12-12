@@ -80,7 +80,7 @@ export function registerChatWindowLayoutActions(): void {
 	});
 	register({
 		id: 'workbench.action.chatWindow.toggleConversation',
-		title: localize2({ bundle: 'ash.workbench', key: 'chatWindow.toggleConversation' }, 'Toggle Chat Conversation'),
+		title: localize2({ bundle: 'ash.workbench', key: 'chatWindow.toggleConversation' }, 'Toggle Chat'),
 	}, (_accessor, window) => window.toggleConversation(), CanToggleChatWindowConversationContext.isEqualTo(true));
 	for (const edge of chatWindowEdges) {
 		register({ id: `workbench.action.chatWindow.moveEditor.${edge}`, title: edgeCommands[edge]() },

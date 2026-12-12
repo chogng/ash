@@ -43,7 +43,7 @@ export class OpenSessionInAshAction extends Action2 {
 	constructor() {
 		super({
 			id: OpenSessionInAshAction.ID,
-			title: localize2({ bundle: 'ash', key: 'sessions.menu.openConversationInIde' }, 'Open Conversation in IDE'),
+			title: localize2({ bundle: 'ash', key: 'sessions.menu.openConversationInIde' }, 'Open Session in IDE'),
 			f1: true,
 			precondition: AgentWindowModeContext.isEqualTo('code'),
 		});
@@ -96,7 +96,7 @@ export class OpenSessionInAshAction extends Action2 {
 		const unavailableAmbientLink = link && link.connectionAuthority === AMBIENT_AGENT_HOST_AUTHORITY
 			&& ambientConnection?.kind !== 'local' && !sameSshHost;
 		if (unavailableAmbientLink || (workspace && !folder)) {
-			notifications.info(localize({ bundle: 'ash.sessions', key: 'openInAsh.workspaceUnavailable' }, 'The IDE cannot open this conversation’s working directory.'));
+			notifications.info(localize({ bundle: 'ash.sessions', key: 'openInAsh.workspaceUnavailable' }, 'The IDE cannot open this session’s working directory.'));
 		}
 		if (unavailableAmbientLink) return;
 		if (folder || conversation) {

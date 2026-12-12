@@ -23,7 +23,7 @@ registerSingleton(ICanvasService, CanvasService, InstantiationType.Delayed);
 registerSingleton(IAgentHostCanvasCollection, AgentHostCanvasCollection, InstantiationType.Delayed);
 
 for (const [key, title, description] of [
-	[CanvasesEnabledSettingId, localize('canvas.settingTitle', 'Conversation Canvases'), localize('canvas.settingDescription', 'Show interactive pages opened by the agent beside their conversations.')],
+	[CanvasesEnabledSettingId, localize('canvas.settingTitle', 'Chat Canvases'), localize('canvas.settingDescription', 'Show interactive pages opened by the agent beside their chats.')],
 	[AccessibilityVerbositySettingId.SessionCanvas, localize('canvas.verbosityTitle', 'Canvas accessibility help'), localize('canvas.verbosityDescription', 'Announce how to open accessibility help when a Canvas receives focus.')],
 ]) {
 	Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({

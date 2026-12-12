@@ -59,7 +59,7 @@ class Provider extends Disposable implements ISessionsProvider {
 	async interrupt(session: ISession, threadId: string) { this.calls.push(`interrupt:${session.sessionId}:${threadId}`); }
 }
 
-test('moving a chat refreshes both sessions without reading an unrelated provider', async () => {
+test('moving a task stays within Code sessions and skips unrelated providers', async () => {
 	using registry = new SessionsProvidersService();
 	class MovableProvider extends Provider {
 		canMoveChat(): boolean { return true; }
@@ -79,6 +79,7 @@ test('moving a chat refreshes both sessions without reading an unrelated provide
 	primary.items = [
 		{ ...source, chats: [{ ...source.chats[0]!, threadId: 'source' }, moving] },
 		{ ...source, sessionId: 'destination', chats: [{ ...source.chats[0]!, threadId: 'destination' }] },
+		{ ...source, kind: 'chat', sessionId: 'chat', chats: [{ ...moving, threadId: 'chat' }, { ...moving, threadId: 'chat-child' }] },
 	];
 	using primaryRegistration = registry.registerProvider(primary);
 	using remoteRegistration = registry.registerProvider(remote);
@@ -86,6 +87,9 @@ test('moving a chat refreshes both sessions without reading an unrelated provide
 	await management.initialize();
 	let remoteLists = 0;
 	remote.list = async () => { remoteLists++; throw new Error('Remote host unavailable'); };
+	assert.deepEqual(management.getChatMoveDestinations('chat', 'chat-child'), []);
+	assert.deepEqual(management.getChatMoveDestinations('source', 'source'), []);
+	assert.deepEqual(management.getChatMoveDestinations('source', 'moving').map(session => session.sessionId), ['destination']);
 	await management.moveChat('source', 'moving', 'destination');
 	assert.equal(remoteLists, 0);
 	assert.deepEqual(management.sessions.find(session => session.sessionId === 'source')?.chats.map(chat => chat.threadId), ['source']);

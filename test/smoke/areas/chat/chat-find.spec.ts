@@ -82,7 +82,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 			await page.keyboard.insertText('Unsent needle draft');
 			await page.keyboard.press('ControlOrMeta+f');
 			const find = chat.getByRole('search', { name: 'Find in Chat', exact: true });
-			const query = find.getByRole('textbox', { name: 'Find in conversation', exact: true });
+			const query = find.getByRole('textbox', { name: 'Find in chat', exact: true });
 			await expect(query).toBeFocused();
 			if (agents) {
 				const actions = find.getByRole('button', { name: /^(Match case|Whole word|Regular expression|Previous match|Next match|Close Find)$/u });

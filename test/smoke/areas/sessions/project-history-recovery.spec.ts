@@ -122,23 +122,23 @@ test('Project history survives an interrupted catalog, repair and Desktop restar
 				await page.keyboard.press('Enter');
 				await expect(picker.element).toBeHidden();
 			};
-			await pick('projects.repairArchived', 'Select conversations to archive', 'Archive repair selected', 'Archive repair unselected');
+			await pick('projects.repairArchived', 'Select sessions to archive', 'Archive repair selected', 'Archive repair unselected');
 			await apply();
 			await expect.poll(() => statuses(archivedSelected, archivedUnselected)).toEqual(['archived', 'active']);
 
-			await pick('projects.repairCodeFolders', 'Select Code conversations to link', 'Folder repair selected', 'Folder repair unselected');
+			await pick('projects.repairCodeFolders', 'Select Code sessions to link', 'Folder repair selected', 'Folder repair unselected');
 			const archivedTarget = (await request().request(APP_SERVER_METHODS['project/archive'], {
 				commandId: randomUUID(), projectId: folder.projectId, expectedRevision: folder.revision,
 			})).project;
 			expect(archivedTarget.revision).toBeGreaterThan(folder.revision);
 			await apply();
-			await expect(page.getByText('The selected conversations or projects changed. Run the repair command again to review them.', { exact: true }).first()).toBeVisible();
+			await expect(page.getByText('The selected sessions or projects changed. Run the repair command again to review them.', { exact: true }).first()).toBeVisible();
 			expect(await read(folder.projectId)).toEqual(archivedTarget);
 
 			await request().request(APP_SERVER_METHODS['project/restore'], {
 				commandId: randomUUID(), projectId: folder.projectId, expectedRevision: archivedTarget.revision,
 			});
-			await pick('projects.repairCodeFolders', 'Select Code conversations to link', 'Folder repair selected', 'Folder repair unselected');
+			await pick('projects.repairCodeFolders', 'Select Code sessions to link', 'Folder repair selected', 'Folder repair unselected');
 			await apply();
 			await expect.poll(async () => (await read(folder.projectId)).sessionIds).toEqual([folderSelected]);
 			expect(await statuses(folderSelected, folderUnselected)).toEqual(['active', 'active']);

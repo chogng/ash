@@ -578,7 +578,7 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 				if (!focused || (!this.header.contains(focused) && focused.getAttribute('role') !== 'separator')) return undefined;
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsChat, { type: AccessibleViewType.Help },
-					() => localize({ bundle: 'ash.workbench', key: 'chatWindow.help' }, 'Use Left and Right Arrow to navigate chat tabs. Drag an editor tab to a window edge, or use a Move Editor to Window Edge command. In stacked layout, drag the separator down or use its arrow keys to show only the chat input. The title bar can show the conversation again and change the terminal position. Return to main window moves the chats and editors back.'),
+					() => localize({ bundle: 'ash.workbench', key: 'chatWindow.help' }, 'Use Left and Right Arrow to navigate chat tabs. Drag an editor tab to a window edge, or use a Move Editor to Window Edge command. In stacked layout, drag the separator down or use its arrow keys to show only the chat input. The title bar can show the chat again and change the terminal position. Return to main window moves the chats and editors back.'),
 					() => focused.focus(), AccessibilityVerbositySettingId.Chat,
 				);
 			},
@@ -634,7 +634,7 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 		this.terminalPosition = terminalPosition;
 		this.conversation.element.hidden = !canToggle;
 		this.conversation.label = inputOnly
-			? localize({ bundle: 'ash.workbench', key: 'chatWindow.showConversation' }, 'Show Chat Conversation')
+			? localize({ bundle: 'ash.workbench', key: 'chatWindow.showConversation' }, 'Show Chat')
 			: localize({ bundle: 'ash.workbench', key: 'chatWindow.showInputOnly' }, 'Show Chat Input Only');
 		this.conversation.element.setAttribute('aria-expanded', String(!inputOnly));
 	}

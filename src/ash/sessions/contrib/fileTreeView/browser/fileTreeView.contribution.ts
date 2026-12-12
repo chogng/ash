@@ -110,7 +110,7 @@ registerAction2(class BrowseGitHubRepositoryFilesAction extends Action2 {
 				const visible = widgets.getAllWidgets().filter(widget => widget.visible);
 				const widget = widgets.lastFocusedWidget ?? (visible.length === 1 ? visible[0] : undefined);
 				if (!widget) {
-					notifications.warn(localize('github.files.noAgent', 'Open an Agent conversation before adding a file.'));
+					notifications.warn(localize('github.files.noAgent', 'Open an Agent session before adding a file.'));
 					return;
 				}
 				const resource = item.resource;

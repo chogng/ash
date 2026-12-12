@@ -132,7 +132,7 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 		this.model = this._register(new ChatFindModel(() => host.getItems(), () => host.getViewportAnchorItemId()));
 		this.view = this._register(new SimpleFindWidget(host.element, {
 			label: localize('chat.find', 'Find in Chat'),
-			placeholder: localize('chat.find.input', 'Find in conversation'),
+			placeholder: localize('chat.find.input', 'Find in chat'),
 			previousLabel: localize('chat.find.previous', 'Previous match'),
 			nextLabel: localize('chat.find.next', 'Next match'),
 			closeLabel: localize('chat.find.close', 'Close Find'),

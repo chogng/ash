@@ -84,8 +84,8 @@ test('Chat bounded history response comparison uses the same decoded content and
 for (const locale of ['en', 'zh-CN']) for (const cowork of [false, true]) {
 	test(`${cowork ? 'Cowork' : 'Chat'} Voice mute and push to talk preserve the composer in ${locale}`, async ({ page }) => {
 		await page.goto(`/chatTranscript.html?locale=${locale}`); await page.evaluate(cowork => window.ashChatTranscriptIntegration.showChatApp(true, cowork), cowork);
-		const chat = page.locator('#app-chat'); await chat.getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true }).click();
-		const choices = page.getByRole('combobox', { name: locale === 'en' ? 'Voice conversation options' : '语音对话选项' }); await choices.fill('marin'); await choices.press('Enter');
+		const chat = page.locator('#app-chat'); await chat.getByRole('button', { name: locale === 'en' ? 'Voice chat' : '语音聊天', exact: true }).click();
+		const choices = page.getByRole('combobox', { name: locale === 'en' ? 'Voice chat options' : '语音聊天选项' }); await choices.fill('marin'); await choices.press('Enter');
 		const draft = chat.locator(cowork ? '.stanza-editor-input' : '.ash-chat-input-part textarea'); if (cowork) { await draft.focus(); await page.keyboard.insertText('Private draft'); } else await draft.fill('Private draft');
 		const controls = chat.locator('.ash-agents-voice'); await controls.getByRole('button', { name: locale === 'en' ? 'Mute microphone' : '静音麦克风', exact: true }).click();
 		await controls.getByRole('button', { name: locale === 'en' ? 'Use push to talk' : '使用按住说话', exact: true }).click();
@@ -742,9 +742,9 @@ test('MCP App cannot submit messages after its original Chat identity has been r
 	await expect(frame.locator('#input')).toContainText('"value":7');
 	await page.evaluate(() => window.ashChatTranscriptIntegration.retireChat());
 	await frame.getByRole('button', { name: 'Send Chat message', exact: true }).click();
-	await expect(frame.locator('#error')).toContainText('conversation is no longer available');
+	await expect(frame.locator('#error')).toContainText('chat is no longer available');
 	await frame.getByRole('button', { name: 'Update context', exact: true }).click();
-	await expect(frame.locator('#error')).toContainText('conversation is no longer available');
+	await expect(frame.locator('#error')).toContainText('chat is no longer available');
 	expect(await page.evaluate(() => window.ashChatTranscriptIntegration.chatMessages())).toEqual([]);
 });
 
@@ -870,15 +870,15 @@ for (const locale of ['en', 'zh-CN']) {
 			await page.goto(`/chatTranscript.html?locale=${locale}`);
 			await page.evaluate(cowork => window.ashChatTranscriptIntegration.showChatApp(true, cowork), cowork);
 			const chat = page.locator('#app-chat');
-			const start = chat.getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true });
+			const start = chat.getByRole('button', { name: locale === 'en' ? 'Voice chat' : '语音聊天', exact: true });
 			await expect(start).toBeEnabled(); await start.focus(); await start.press('Enter');
-			const options = page.getByRole('combobox', { name: locale === 'en' ? 'Voice conversation options' : '语音对话选项', exact: true });
+			const options = page.getByRole('combobox', { name: locale === 'en' ? 'Voice chat options' : '语音聊天选项', exact: true });
 			await expect(options).toBeFocused();
 			await expect(page.getByRole('option', { name: /other-voice/u })).toHaveCount(0);
 			await options.fill('marin'); await options.press('Enter');
 			await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.voiceSelection())).toEqual({ connectionId: 'fixture', modelId: 'gpt-live-1', voice: 'marin' });
 			await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.voiceState())).toEqual(['start']);
-			await expect(chat.getByRole('button', { name: locale === 'en' ? 'Stop voice conversation' : '停止语音对话', exact: true })).toBeFocused();
+			await expect(chat.getByRole('button', { name: locale === 'en' ? 'Stop voice chat' : '停止语音聊天', exact: true })).toBeFocused();
 			const draft = chat.locator(cowork ? '.stanza-editor-input' : '.ash-chat-input-part textarea');
 			if (cowork) { await draft.focus(); await page.keyboard.insertText('Unsent user draft'); } else await draft.fill('Unsent user draft');
 			await page.evaluate(() => window.ashChatTranscriptIntegration.addUserContext());
@@ -941,8 +941,8 @@ for (const locale of ['en', 'zh-CN']) {
 	test(`Voice choice cancellation and Chat replacement create no media in ${locale}`, async ({ page }) => {
 		const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
 		await page.goto(`/chatTranscript.html?locale=${locale}`); await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true));
-		const button = page.locator('#app-chat').getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true });
-		const picker = page.getByRole('combobox', { name: locale === 'en' ? 'Voice conversation options' : '语音对话选项', exact: true });
+		const button = page.locator('#app-chat').getByRole('button', { name: locale === 'en' ? 'Voice chat' : '语音聊天', exact: true });
+		const picker = page.getByRole('combobox', { name: locale === 'en' ? 'Voice chat options' : '语音聊天选项', exact: true });
 		await button.click(); await expect(picker).toBeFocused(); await picker.press('Escape'); await expect(picker).toBeHidden();
 		expect(await page.evaluate(() => window.ashChatTranscriptIntegration.voiceState())).toEqual([]); await expect(button).toBeEnabled();
 		await button.click(); await expect(picker).toBeFocused(); await page.evaluate(() => window.ashChatTranscriptIntegration.retireChat()); await expect(picker).toBeHidden();
@@ -1153,8 +1153,8 @@ for (const locale of ['en', 'zh-CN']) {
 			await page.goto(`/chatTranscript.html?locale=${locale}`);
 			await page.evaluate(cowork => window.ashChatTranscriptIntegration.showChatApp(true, cowork, true), cowork);
 			const chat = page.locator('#app-chat');
-			await chat.getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true }).click();
-			const options = page.getByRole('combobox', { name: locale === 'en' ? 'Voice conversation options' : '语音对话选项', exact: true });
+			await chat.getByRole('button', { name: locale === 'en' ? 'Voice chat' : '语音聊天', exact: true }).click();
+			const options = page.getByRole('combobox', { name: locale === 'en' ? 'Voice chat options' : '语音聊天选项', exact: true });
 			await options.fill('marin'); await options.press('Enter');
 			await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.voiceState())).toEqual(['start']);
 			if (cowork) { await chat.locator('.stanza-editor-input').focus(); await page.keyboard.insertText('Retained draft'); } else await chat.locator('.ash-chat-input-part textarea').fill('Retained draft');

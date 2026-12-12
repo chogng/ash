@@ -692,7 +692,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 							() => focused?.isConnected ? focused.focus() : this.focus(), AccessibilityVerbositySettingId.Chat);
 					}
 					if (focused && this.canvasPills?.domNode.contains(focused)) {
-						const provider = new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type }, () => type === AccessibleViewType.View ? this.canvasPills!.getAccessibleContent() : localize('canvas.pillHelp', 'Canvas buttons open interactive pages from this conversation. Use Tab to reach an Open Canvas or Close Canvas button, and Enter or Space to activate it. Close Canvas ends its page. Closing the editor tab only hides it; use its Canvas button or Open Canvas to reopen it. Canvas actions do not attach content to the message.'), () => focused.isConnected ? focused.focus() : this.focus(), AccessibilityVerbositySettingId.Chat);
+						const provider = new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type }, () => type === AccessibleViewType.View ? this.canvasPills!.getAccessibleContent() : localize('canvas.pillHelp', 'Canvas buttons open interactive pages from this chat. Use Tab to reach an Open Canvas or Close Canvas button, and Enter or Space to activate it. Close Canvas ends its page. Closing the editor tab only hides it; use its Canvas button or Open Canvas to reopen it. Canvas actions do not attach content to the message.'), () => focused.isConnected ? focused.focus() : this.focus(), AccessibilityVerbositySettingId.Chat);
 						provider.onDidChangeContent = this.canvasPills.onDidChangeContent;
 						return provider;
 					}
@@ -1414,7 +1414,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			}
 			if (options?.sideChat || input.kind === 'command' && input.binding.origin === 'client') {
 				const widget = this.executionContext().widget;
-				if (!widget?.sessionId || !widget.threadId) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
+				if (!widget?.sessionId || !widget.threadId) throw new Error(localize('chat.btw.unavailable', 'Send a message in this chat before starting a side chat.'));
 				const offset = input.kind === 'command' ? Math.max(0, draft.text.indexOf(input.argumentsText, input.invokedName.length + 1)) : 0;
 				const query = draft.text.slice(offset);
 				const attachedContext = requestContexts.map(context => context.reference ? { ...context, reference: context.reference.start >= offset ? { start: context.reference.start - offset, end: context.reference.end - offset } : undefined } : context);
@@ -1950,9 +1950,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			state.agentName === this.toolbarState.agentName &&
 			state.canSelectAgent === this.toolbarState.canSelectAgent
 		) return;
-		if (state.voiceConnected && !this.toolbarState.voiceConnected) announceStatus(localize('chat.voice.connected', 'Voice conversation connected.'));
-		else if (state.voiceActive && !this.toolbarState.voiceActive) announceStatus(localize('chat.voice.connecting', 'Connecting voice conversation.'));
-		else if (!state.voiceActive && this.toolbarState.voiceActive) announceStatus(localize('chat.voice.stopped', 'Voice conversation stopped.'));
+		if (state.voiceConnected && !this.toolbarState.voiceConnected) announceStatus(localize('chat.voice.connected', 'Voice chat connected.'));
+		else if (state.voiceActive && !this.toolbarState.voiceActive) announceStatus(localize('chat.voice.connecting', 'Connecting voice chat.'));
+		else if (!state.voiceActive && this.toolbarState.voiceActive) announceStatus(localize('chat.voice.stopped', 'Voice chat stopped.'));
 		this.toolbarState = state;
 		this.updatePlaceholder();
 		this.executeContext.bufferChangeEvents(() => {
@@ -2070,9 +2070,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			const icon = this.toolbarState.inputKind === 'command' ? Lxicon.arrowUp : Lxicon.enter;
 			trailingActions.push(new ChatInputAction('ash.chat.input.send', label, tooltip, icon, this.toolbarState.canSubmit || canSubmitDictation, 'send', () => this.inputContainer.requestSubmit()));
 		} else if (!recording && showIdleVoice) {
-			const label = voice?.isActive ? localize('chat.voice.stop', 'Stop voice conversation') : localize('chat.input.voice', 'Voice conversation');
+			const label = voice?.isActive ? localize('chat.voice.stop', 'Stop voice chat') : localize('chat.input.voice', 'Voice chat');
 			const enabled = voice?.isActive === true || this.toolbarState.voiceAvailable && (!this.speechToText.isBusy || this.dictationSession.isActive);
-			trailingActions.push(new ChatInputAction('ash.chat.input.voice', label, this.toolbarState.voiceAvailable || voice?.isActive ? label : localize('chat.input.voiceUnavailable', 'Voice conversation is unavailable'), Lxicon.voiceMode, enabled, 'voice', () => this.toggleVoiceInput()));
+			trailingActions.push(new ChatInputAction('ash.chat.input.voice', label, this.toolbarState.voiceAvailable || voice?.isActive ? label : localize('chat.input.voiceUnavailable', 'Voice chat is unavailable'), Lxicon.voiceMode, enabled, 'voice', () => this.toggleVoiceInput()));
 		}
 		if (this.toolbarState.canInterrupt) {
 			const label = this.state.interruptKind === 'reply' ? localize('chat.input.stopReply', 'Stop') : localize('chat.input.stopTask', 'Stop task');
@@ -2085,15 +2085,15 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 					if (voice.isConnecting !== undefined && (this.toolbarState.voiceConnecting || this.toolbarState.voiceConnected)) {
 						const connecting = this.toolbarState.voiceConnecting;
 						const label = connecting ? localize('chat.voice.cancel', 'Cancel') : localize('chat.voice.stopLabel', 'Stop');
-						const tooltip = connecting ? localize('chat.voice.cancelConnection', 'Cancel voice connection') : localize('chat.voice.stop', 'Stop voice conversation');
+						const tooltip = connecting ? localize('chat.voice.cancelConnection', 'Cancel voice connection') : localize('chat.voice.stop', 'Stop voice chat');
 						trailingActions.push(new ChatInputAction('ash.chat.input.voiceStop', label, tooltip, undefined, true, 'voice-session', stop));
 					} else {
-						const label = localize('chat.voice.stop', 'Stop voice conversation');
+						const label = localize('chat.voice.stop', 'Stop voice chat');
 						trailingActions.push(new ChatInputAction('ash.chat.input.voiceStop', label, label, Lxicon.primitiveSquareFilled, true, 'voice', stop));
 					}
 				}
 			} else {
-				if (this.toolbarState.hasInput && !segmentedVoice) trailingActions.push(new ChatInputAction('ash.chat.input.voiceStop', localize('chat.voice.stop', 'Stop voice conversation'), localize('chat.voice.stop', 'Stop voice conversation'), Lxicon.voiceMode, true, 'voice', () => this.delegate.voiceConversation?.toggle()));
+				if (this.toolbarState.hasInput && !segmentedVoice) trailingActions.push(new ChatInputAction('ash.chat.input.voiceStop', localize('chat.voice.stop', 'Stop voice chat'), localize('chat.voice.stop', 'Stop voice chat'), Lxicon.voiceMode, true, 'voice', () => this.delegate.voiceConversation?.toggle()));
 				trailingActions.push(new ChatInputAction('ash.chat.input.voiceInterrupt', localize('chat.voice.interrupt', 'Interrupt voice reply'), localize('chat.voice.interrupt', 'Interrupt voice reply'), Lxicon.close, this.toolbarState.voiceConnected, 'voice', () => this.delegate.voiceConversation?.interrupt()));
 			}
 		}
@@ -2107,7 +2107,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const dictationActions: IAction[] = [];
 		if (segmentedVoice) {
 			dictationActions.push(new ChatInputAction(
-				'workbench.action.chat.voiceInputMode', localize('chat.input.voice', 'Voice conversation'), '', Lxicon.voiceMode,
+				'workbench.action.chat.voiceInputMode', localize('chat.input.voice', 'Voice chat'), '', Lxicon.voiceMode,
 				voice?.isActive === true || !this.speechToText.isBusy || this.dictationSession.isActive, 'voice', () => this.toggleVoiceInput(),
 			));
 		} else if (recording) {

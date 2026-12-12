@@ -259,7 +259,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(info.getByRole('heading', { name: '资源' })).toHaveCount(0);
 		await expect(detail.getByRole('tab')).toHaveText(['概览', '功能', '权限', '技能']);
 		const overview = detail.getByRole('tabpanel', { name: '概览' });
-		await expect(overview).toContainText('在对话中粘贴拉取请求链接');
+		await expect(overview).toContainText('在聊天中粘贴拉取请求链接');
 		await expect(overview).not.toContainText('处理议题和拉取请求，查看 CI 状态。');
 		const connector = overview.locator('.extension-connector');
 		await expect(connector.locator('.extension-connector-row')).not.toContainText('未连接');

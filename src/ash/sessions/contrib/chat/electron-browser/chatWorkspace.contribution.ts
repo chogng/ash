@@ -206,7 +206,7 @@ export function registerChatWorkspaceNavigation(): IDisposable {
 			if (!isHTMLElement(target) || !target.closest('.ash-chat-navigation-list')) return undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type: AccessibleViewType.Help },
 				() => [
-					localize('sessions.chat.sidebarAccessibilityHelp', 'Use Up and Down Arrow to move through the Chat sidebar. Press Enter to open a conversation. Use Right and Left Arrow to expand and collapse projects. On a project row, press Tab to reach New chat in this project. Press Shift+F10 to open row actions. Use New to start a draft, or open Projects from the navigation to manage projects.'),
+					localize('sessions.chat.sidebarAccessibilityHelp', 'Use Up and Down Arrow to move through the Chat sidebar. Press Enter to open a chat. Use Right and Left Arrow to expand and collapse projects. On a project row, press Tab to reach New chat in this project. Press Shift+F10 to open row actions. Use New to start a draft, or open Projects from the navigation to manage projects.'),
 					getSessionsListGroupingHelp(),
 					getSessionsListAttentionHelp(),
 				].join('\n\n'),
@@ -309,7 +309,7 @@ export class ChatWorkspaceContribution extends Disposable {
 				if (session?.kind !== 'chat' || session.backendSessionId !== undefined) return false;
 				if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== agentWindow.newSessionCommand) throw canceled();
 				if (session.status !== 'active' || !session.chats.some(thread => thread.threadId === address.threadId && thread.status === 'active')) {
-					throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+					throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 				}
 				if (!sessions.sessions.some(candidate => candidate.sessionId === address.sessionId
 					&& candidate.status === 'active' && candidate.chats.some(thread => thread.threadId === address.threadId && thread.status === 'active'))) {
@@ -336,19 +336,19 @@ function registerAshChatAccessibility(hasAdditionalModels: boolean): void {
 				const model = widget.model;
 				return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type },
 					() => type === AccessibleViewType.Help
-						? localize('sessions.chat.ashAccessibilityHelp', 'Ash Chat has its own conversation history and drafts. Use Tab to reach the model picker and Enter to open it. Enter sends a message, Shift+Enter inserts a line break, and Stop interrupts a reply. Open Accessible View to read the transcript. The Chat sidebar opens saved conversations. New Chat starts a draft.')
+						? localize('sessions.chat.ashAccessibilityHelp', 'Ash Chat has its own chat history and drafts. Use Tab to reach the model picker and Enter to open it. Enter sends a message, Shift+Enter inserts a line break, and Stop interrupts a reply. Open Accessible View to read the transcript. The Chat sidebar opens saved chats. New Chat starts a draft.')
 						+ (hasAdditionalModels ? '\n\n' + localize('sessions.chat.additionalModelsHelp', 'In an unsent draft without a project, selecting a model from another source opens a draft in that source.') : '')
-						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'For a saved conversation without a workspace, focus it in the sidebar and press Shift+F10, then choose Set Workspace. The input footer shows the bound folder. Once a folder is set, choose Continue in Code from the same menu to open the conversation and its history in Code.')
+						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'For a saved chat without a workspace, focus it in the sidebar and press Shift+F10, then choose Set Workspace. The input footer shows the bound folder. Once a folder is set, choose Continue in Code from the same menu to open the chat and its history in Code.')
 						+ '\n\n' + getChatDraftProjectPickerHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()
 						+ '\n\n' + getChatRequestAccessibilityHelp(true)
-						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. Copy Conversation Link copies an address that opens the saved conversation in Ash. Fork starts a new Ash conversation through this response.')
+						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. Copy Chat Link copies an address that opens the saved chat in Ash. Fork starts a new Ash chat through this response.')
 						+ '\n\n' + getChatCodeBlockCardAccessibilityHelp()
 						+ '\n\n' + getChatTableAccessibilityHelp()
 						+ '\n\n' + getChatParagraphSourcesAccessibilityHelp()
 						+ '\n\n' + getChatBrowserAccessibilityHelp()
-						+ '\n\n' + localize('sessions.chat.versionsHelp', 'For a conversation with edits, open More actions on its sidebar row and choose Conversation versions. Use Right Arrow to open the submenu and Enter to open a version.')
-						+ '\n\n' + localize('sessions.list.forkSidebarHelp', 'In the sidebar, Tab to the Fork icon and press Enter to open its source conversation. Focus Conversation branches and press Enter to expand or collapse that conversation’s branches. On a conversation row, Right Arrow expands it or moves to its first branch. Left Arrow collapses it or moves to its parent.')
+						+ '\n\n' + localize('sessions.chat.versionsHelp', 'For a chat with edits, open More actions on its sidebar row and choose Chat versions. Use Right Arrow to open the submenu and Enter to open a version.')
+						+ '\n\n' + localize('sessions.list.forkSidebarHelp', 'In the sidebar, Tab to the Fork icon and press Enter to open its source chat. Focus Chat branches and press Enter to expand or collapse that chat’s branches. On a chat row, Right Arrow expands it or moves to its first branch. Left Arrow collapses it or moves to its parent.')
 						+ '\n\n' + localize('sessions.titlebar.ashChatHelp', 'For a saved chat, focus More chat actions in the title bar and press Enter or Down Arrow to open the menu. Choose Rename or double-click the title to edit it in place. Press Enter to save or Escape to cancel. The menu also offers pin, archive, and delete actions when available.')
 						+ '\n\n' + getAshShareAccessibilityHelp()
 						: model.items.filter(item => !item.transient).map(item => item.text).filter(Boolean).join('\n\n'),

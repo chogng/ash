@@ -119,7 +119,7 @@ pub(crate) fn execute(
                 .map_err(|error| error.to_string()),
         },
         Command::Start { .. } => {
-            return Err("Issue creation requires conversation ownership".into());
+            return Err("Issue creation requires session ownership".into());
         }
     })
 }

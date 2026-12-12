@@ -215,7 +215,7 @@ impl Voices {
                 existing.status().state,
                 VoiceConnectionState::Ended | VoiceConnectionState::Failed
             ) {
-                return Err(failed("Stop the current voice conversation first"));
+                return Err(failed("Stop the current voice chat first"));
             }
         }
         if sessions.iter().any(|((connection, id), session)| {
@@ -226,7 +226,7 @@ impl Voices {
                     VoiceConnectionState::Ended | VoiceConnectionState::Failed
                 )
         }) {
-            return Err(failed("This connection already owns a voice conversation"));
+            return Err(failed("This connection already has a voice chat"));
         }
         let mut started = self
             .started
@@ -238,7 +238,7 @@ impl Voices {
         }
         if operations.len() >= 1024 {
             return Err(failed(
-                "Voice start identity limit reached; reconnect before starting another conversation",
+                "Voice start identity limit reached. Reconnect before starting another voice chat.",
             ));
         }
         operations.insert(spec.operation_id.clone());
@@ -301,7 +301,7 @@ impl Voices {
             .map_err(|_| failed("Voice state unavailable"))?
             .get(&(owner, resource.into()))
             .cloned()
-            .ok_or_else(|| failed("Voice conversation not found"))
+            .ok_or_else(|| failed("Voice chat not found"))
     }
     pub(super) fn close(&self, owner: u64) {
         if let Ok(mut sessions) = self.sessions.lock() {

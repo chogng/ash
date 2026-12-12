@@ -114,7 +114,7 @@ suite('Copy conversation', () => {
 		await operation;
 		assert.deepEqual(f.reads, [{ sessionId: 'chosen', threadId: 'child', history: undefined }]);
 		assert.deepEqual(f.copied, ['User: Earlier **question**\n\nAssistant: ```ts\nconst answer = 42;\n```\n\nUser: Spoken follow-up']);
-		assert.deepEqual(f.announcements, ['Conversation copied to clipboard']);
+		assert.deepEqual(f.announcements, ['Chat copied to clipboard']);
 	});
 
 	test('targets the last focused visible Chat and keeps an explicit draft or empty conversation out of the clipboard', async () => {
@@ -179,7 +179,7 @@ suite('Copy conversation', () => {
 			f.readWith(async (sessionId, threadId) => snapshot(sessionId, threadId, messages));
 			await f.copy();
 			assert.match(f.copied[0]!, /^用户: Earlier \*\*question\*\*[\s\S]*助手: ```ts/u);
-			assert.deepEqual(f.announcements, ['对话已复制到剪贴板']);
+			assert.deepEqual(f.announcements, ['聊天已复制到剪贴板']);
 		} finally {
 			resetNlsResolver();
 		}

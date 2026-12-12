@@ -142,8 +142,8 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 		(Object.keys(groupAreas) as ShortcutGroupId[]).map(id => [id, []]),
 	);
 	const names: Record<ShortcutGroupId, string> = {
-		conversations: localize('sessions.shortcuts.conversations', 'Conversations'),
-		newCode: localize('sessions.shortcuts.newCodeConversation', 'New Code Conversation'),
+		conversations: localize('sessions.shortcuts.conversations', 'Sessions'),
+		newCode: localize('sessions.shortcuts.newCodeConversation', 'New Code Session'),
 		navigation: localize('sessions.shortcuts.navigation', 'Navigation and Layout'),
 		files: localize('sessions.files.title', 'Files'),
 		terminal: localize('sessions.shortcuts.terminal', 'Terminal in Code'),

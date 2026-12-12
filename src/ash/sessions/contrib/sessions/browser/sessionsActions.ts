@@ -184,7 +184,7 @@ export const MOVE_CHAT_TO_SESSION_ACTION_ID = 'sessions.list.moveChatToSession';
 registerAction2(class MoveChatToSessionAction extends Action2 {
 	constructor() {
 		super({
-			id: MOVE_CHAT_TO_SESSION_ACTION_ID, title: localize2({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move Conversation to Session…'),
+			id: MOVE_CHAT_TO_SESSION_ACTION_ID, title: localize2({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
 			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuCanMoveConversationContext.isEqualTo(true) },
 		});
 	}
@@ -198,7 +198,7 @@ registerAction2(class MoveChatToSessionAction extends Action2 {
 		const destinations = sessions.getChatMoveDestinations?.(sessionId, threadId);
 		const moveChat = sessions.moveChat?.bind(sessions);
 		if (!destinations?.length || !moveChat) return;
-		const selected = await pickSessionDestination(input, localize({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move Conversation to Session…'),
+		const selected = await pickSessionDestination(input, localize({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
 			destinations.map(session => ({ label: session.title, id: session.sessionId, description: session.workspace?.root })));
 		if (!selected) return;
 		await runSessionsListMove(view, sessionId, threadId, selected.id, moveChat);

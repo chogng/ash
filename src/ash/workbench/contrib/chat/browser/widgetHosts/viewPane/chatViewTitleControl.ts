@@ -205,7 +205,7 @@ export class ChatViewTitleControl extends Disposable {
 		const label = title?.trim() || localize('chat.title.default', 'Chat');
 		this.titleLabel.textContent = label;
 		this.titleButton.title = label;
-		this.titleButton.setAttribute('aria-label', localize('chat.title.switch', 'Switch conversation: {0}', label));
+		this.titleButton.setAttribute('aria-label', localize('chat.title.switch', 'Switch session: {0}', label));
 		if (panelId) this.titleButton.setAttribute('aria-controls', panelId);
 		else this.titleButton.removeAttribute('aria-controls');
 	}

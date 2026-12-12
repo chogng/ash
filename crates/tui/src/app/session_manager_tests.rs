@@ -557,7 +557,7 @@ fn session_manager_preview_reads_conversation_and_restores_focus_without_editing
     app.finish_session_preview(app.screen_mode(), generation, Err("stale error".into()));
     assert_eq!(
         app.session_preview().unwrap().notice(),
-        Some("Loading conversation…")
+        Some("Loading session…")
     );
     assert!(app.transcript_views().is_empty());
 }

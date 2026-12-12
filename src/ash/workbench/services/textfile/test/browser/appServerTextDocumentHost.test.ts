@@ -593,7 +593,7 @@ test('chat review sessions decide only their own files and release their final e
 
 for (const [locale, message] of [
 	['en', 'These changes include edits from other chats. Review the shared file or change set separately.'],
-	['zh-CN', '这些更改包含其他对话的编辑。请单独审阅共享文件或更改集。'],
+	['zh-CN', '这些更改包含其他聊天的编辑。请单独审阅共享文件或更改集。'],
 ] as const) {
 	test(`shared text reviews retain one baseline, require a combined decision and preserve user edits (${locale})`, async () => {
 		initializeTestLocalization(locale);

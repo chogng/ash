@@ -217,7 +217,7 @@ class MemoriesEditor extends Disposable {
 					if (!(focused instanceof HTMLElement) || !this.element.contains(focused)) { return undefined; }
 					return new AccessibleContentProvider(AccessibleViewProviderId.Memories, { type },
 						() => type === AccessibleViewType.Help
-							? localize({ bundle: 'ash.settings', key: 'memory.help' }, 'Manage Instructions or AGENTS.md to create or open guidance files in the editor. Chats and Code have separate memory switches. Choose a conversation and scope to control reading and model saving for that scope. Choose Manage under Saved memories, then use Tab to move through memories and Enter to open one. <keybinding:ash.memories.save> saves memory changes. Closing the manager or Settings asks whether to discard unsaved memory changes. Escape closes this help and returns focus.')
+							? localize({ bundle: 'ash.settings', key: 'memory.help' }, 'Manage Instructions or AGENTS.md to create or open guidance files in the editor. Chats and Code have separate memory switches. Choose a chat and scope to control reading and model saving for that scope. Choose Manage under Saved memories, then use Tab to move through memories and Enter to open one. <keybinding:ash.memories.save> saves memory changes. Closing the manager or Settings asks whether to discard unsaved memory changes. Escape closes this help and returns focus.')
 							: [this.status.textContent, this.titleInput.value, this.body.value].filter(Boolean).join('\n'),
 						() => { if (focused.isConnected) { focused.focus(); } }, verbosity);
 				},
@@ -245,14 +245,14 @@ class MemoriesEditor extends Disposable {
 			localize({ bundle: 'ash.settings', key: 'memory.agentsDescription' }, 'Create or edit the guidance Ash loads from your profile or workspace root.'));
 
 		const permissions = h(document, 'div', { className: 'ash-settings-card ash-settings-item-list' });
-		this.context = this.selectRow(permissions, localize({ bundle: 'ash.settings', key: 'memory.context' }, 'Conversation context'));
+		this.context = this.selectRow(permissions, localize({ bundle: 'ash.settings', key: 'memory.context' }, 'Chat context'));
 		this.scope = this.selectRow(permissions, localize('memories.scope', 'Memory scope'));
 		this.reading = this.switchRow(permissions,
 			localize({ bundle: 'ash.settings', key: 'memory.reading' }, 'Use saved memories'),
-			localize({ bundle: 'ash.settings', key: 'memory.readingDescription' }, 'Let Ash use saved memories from this scope in conversations.'));
+			localize({ bundle: 'ash.settings', key: 'memory.readingDescription' }, 'Let Ash use saved memories from this scope in chats.'));
 		this.saving = this.switchRow(permissions,
 			localize({ bundle: 'ash.settings', key: 'memory.allowSaving' }, 'Let the model save memories'),
-			localize({ bundle: 'ash.settings', key: 'memory.savingDescription' }, 'Allow the model to save information from conversations to this scope.'));
+			localize({ bundle: 'ash.settings', key: 'memory.savingDescription' }, 'Allow the model to save information from chats to this scope.'));
 		this.element.append(permissions);
 
 		const saved = h(document, 'section');
@@ -324,7 +324,7 @@ class MemoriesEditor extends Disposable {
 		detail.append(detailActions);
 		this.save = this.button(detailActions, localize('memories.saveAction', 'Save memory'), () => this.saveMemory(), 'primary');
 		this.remove = this.button(detailActions, localize({ bundle: 'ash.settings', key: 'memory.delete' }, 'Delete memory'), () => this.deleteMemory(), 'danger');
-		this.openSource = this.button(detailActions, localize('memories.openSource', 'Open source conversation'), async () => {
+		this.openSource = this.button(detailActions, localize('memories.openSource', 'Open source chat'), async () => {
 			const origin = this.selected?.origin ?? this.referenceOrigin;
 			if (!origin || !await this.discardDraft()) { return; }
 			if (await this.closeSettings() === false) { return; }
@@ -424,7 +424,7 @@ class MemoriesEditor extends Disposable {
 		options.set('', {
 			value: '', label: this.namespace === 'code'
 				? localize('memories.personalContext', 'Personal memories')
-				: localize('memories.chooseChatConversation', 'Choose a project conversation')
+				: localize('memories.chooseChatConversation', 'Choose a project chat')
 		});
 		for (const conversation of this.sessions.getConversations()) {
 			if (conversation.kind !== this.namespace || options.has(conversation.threadId)) { continue; }
@@ -597,7 +597,7 @@ class MemoriesEditor extends Disposable {
 		if (!this.selected || !(await this.dialogs.confirm({
 			title: localize({ bundle: 'ash.settings', key: 'memory.delete' }, 'Delete memory'),
 			message: localize({ bundle: 'ash.settings', key: 'memory.deletePrompt' }, 'Delete “{0}”?', this.selected.title),
-			detail: localize({ bundle: 'ash.settings', key: 'memory.deleteDetail' }, 'This removes the saved memory and keeps the conversation history.'),
+			detail: localize({ bundle: 'ash.settings', key: 'memory.deleteDetail' }, 'This removes the saved memory and keeps the chat history.'),
 			primaryButton: localize({ bundle: 'ash.settings', key: 'memory.deleteAction' }, 'Delete'),
 		})).confirmed) { return; }
 		await this.memories.delete(this.selected, this.mutationId);

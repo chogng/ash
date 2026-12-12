@@ -155,7 +155,7 @@ impl ReconnectView {
         let status = match self.message {
             Message::Waiting => localize(language, "Reconnecting to App Server…").into_owned(),
             Message::Status => recovery.map_or_else(
-                || localize(language, "No conversation was open.").into_owned(),
+                || localize(language, "No session was open.").into_owned(),
                 |recovery| format!("{} {}", localize(language, "Thread"), recovery.thread_id()),
             ),
             Message::RequiresConnection => {

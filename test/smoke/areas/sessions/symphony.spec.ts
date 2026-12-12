@@ -633,7 +633,7 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 	await expect(reviewCard).toBeVisible({ timeout: 20_000 });
 	expect(symphonyModel.requests[0]).toContain('team lead, Project manager');
 	expect(symphonyModel.requests[0]).toContain('explicit human confirmation');
-	await expect(details.getByRole('button', { name: 'Open conversation', exact: true })).toBeVisible();
+	await expect(details.getByRole('button', { name: 'Open session', exact: true })).toBeVisible();
 	await expect(details.getByRole('button', { name: 'Link pull request', exact: true })).toBeVisible();
 	await expect(details.getByRole('region', { name: 'Messages', exact: true })).toContainText('Symphony task finished');
 
@@ -664,7 +664,7 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 	await details.getByRole('button', { name: 'Complete', exact: true }).click();
 	await expect(board.getByRole('list', { name: 'Done', exact: true }).getByRole('button', { name: /Review the delivery/ })).toBeVisible();
 	await expect(reviewCard).toHaveCount(0);
-	await details.getByRole('button', { name: 'Open conversation', exact: true }).click();
+	await details.getByRole('button', { name: 'Open session', exact: true }).click();
 	const transcript = page.getByRole('region', { name: 'Review the delivery', exact: true }).getByRole('log', { name: 'Chat transcript' });
 	await expect(transcript.getByText('Symphony task finished', { exact: true })).toBeVisible();
 });
@@ -1177,7 +1177,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		const approval = settings.getByRole('combobox', { name: 'Default approval mode' });
 		await expect(approval).toBeEnabled();
 		await approval.focus(); await page.keyboard.press('Alt+F1');
-		await expect(page.getByRole('dialog', { name: 'Accessibility Help', exact: true }).getByRole('textbox')).toHaveValue(/New chats and workflows/);
+		await expect(page.getByRole('dialog', { name: 'Accessibility Help', exact: true }).getByRole('textbox')).toHaveValue(/New chats, sessions, and workflows/);
 		await page.keyboard.press('Escape'); await expect(approval).toBeFocused();
 		await approval.click(); await page.getByRole('option', { name: 'Auto', exact: true }).click();
 		const files = settings.getByRole('combobox', { name: 'Command file access' });

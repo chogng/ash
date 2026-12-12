@@ -245,7 +245,7 @@ export function registerAgentSessionActions(): void {
 						return true;
 					},
 				};
-				detail = localize('chatSession.archive.detail', 'Running work in this session will be interrupted. You can restore its root conversation later.');
+				detail = localize('chatSession.archive.detail', 'Running work in this session will be interrupted. You can restore its main chat later.');
 			}
 			const wording = getChatSessionArchiveActionWording(configuration);
 			const action = getChatSessionArchiveActionPresentation(wording).archive;
@@ -331,7 +331,7 @@ export function registerAgentSessionActions(): void {
 				await sessions.restoreSession(id);
 				if (!shouldOpen()) return;
 				const root = sessions.sessions.find(session => session.sessionId === id)?.rootThreadId;
-				if (!root) throw new Error(localize('chatSession.restore.rootMissing', 'The restored root conversation is unavailable.'));
+				if (!root) throw new Error(localize('chatSession.restore.rootMissing', 'The restored main chat is unavailable.'));
 				await navigation.openConversation(id, root);
 			};
 			if (typeof argument === 'string') {
@@ -419,7 +419,7 @@ export function registerAgentSessionActions(): void {
 				}
 				const target = sessions.resolveCatalogDeleteTarget(catalogId, preferenceKey);
 				await confirmSessionDeletion(dialogs, target.title,
-					localize('chatSession.delete.conversationDetail', 'This conversation and its history will be permanently deleted.'), target.remove);
+					localize('chatSession.delete.conversationDetail', 'This chat and its history will be permanently deleted.'), target.remove);
 				return;
 			}
 			const requested = getAgentSessionId(argument);
@@ -443,7 +443,7 @@ export function registerAgentSessionActions(): void {
 			const session = sessions.sessions.find(candidate => candidate.sessionId === id);
 			if (!session) throw new Error(localize('chatSession.archived.missing', 'Archived session is unavailable: {0}', id));
 			await confirmSessionDeletion(dialogs, session.title,
-				localize('chatSession.delete.detail', 'This removes the session and its conversation history and cannot be undone. Any resumed work in this session will be stopped. Other sessions and unsent drafts are kept.'),
+				localize('chatSession.delete.detail', 'This removes the session and its history and cannot be undone. Any resumed work in this session will be stopped. Other sessions and unsent drafts are kept.'),
 				() => sessions.deleteSession(session.sessionId));
 		}
 	});

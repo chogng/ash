@@ -849,7 +849,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	async moveChat(sessionId: SessionId, threadId: ThreadId, destination: SessionId): Promise<void> {
 		if (!this.getChatMoveDestinations(sessionId, threadId).some(session => session.sessionId === destination)) {
-			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.list.moveChatUnavailable' }, 'This conversation cannot be moved to that session.'));
+			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.list.moveChatUnavailable' }, 'This task cannot be moved to that session.'));
 		}
 		const provider = this.owner(sessionId);
 		const identity = (id: string) => parseSessionIdentity(id, this.defaultProviderId).backendSessionId;
@@ -954,7 +954,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				if (options?.token.isCancellationRequested) throw canceled();
 				const source = this.activeSession(forkSource.sessionId);
 				if (!source?.chats.some(chat => chat.threadId === forkSource.threadId && chat.status === 'active') || this.owner(source.sessionId) !== provider || !provider.forkChat) {
-					throw new Error(localize('sessions.nestedChat.sourceUnavailable', 'The source conversation is unavailable.'));
+					throw new Error(localize('sessions.nestedChat.sourceUnavailable', 'The source session is unavailable.'));
 				}
 				created = await provider.forkChat(backendSession(source, this.defaultProviderId).sessionId,
 					parseSessionIdentity(forkSource.threadId, this.defaultProviderId).backendSessionId, title, creationId);

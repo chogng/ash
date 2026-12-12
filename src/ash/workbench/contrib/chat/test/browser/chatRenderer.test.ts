@@ -327,7 +327,7 @@ test('clearing response media origin cancels an outstanding read and cannot fall
 	assert.equal(signal?.aborted, true);
 	widget.element.querySelector<HTMLButtonElement>('.ash-chat-media button')!.click();
 	assert.equal(reads, 1);
-	assert.match(widget.element.querySelector('figcaption')!.textContent!, /original conversation/);
+	assert.match(widget.element.querySelector('figcaption')!.textContent!, /original chat/);
 	await pending.complete({ bytes: new Uint8Array(), mimeType: 'image/png' });
 	assert.equal(widget.element.querySelector('img')!.hasAttribute('src'), false);
 });
@@ -643,7 +643,7 @@ for (const locale of ['en', 'zh-CN']) {
 			const completed = chatTranscriptListItems([call, result])[0];
 			assert.equal(completed.text, raw);
 			assert.equal(completed.label, locale === 'en' ? 'Advisor · provider-I/model-Ω' : '顾问 · provider-I/model-Ω');
-			assert.equal(completed.detail, locale === 'en' ? '问题原文 · Conversation sequence 3 · Tokens: 12 input · unknown output' : '问题原文 · 对话序号 3 · 令牌：输入 12 · 输出 未知');
+			assert.equal(completed.detail, locale === 'en' ? '问题原文 · Session sequence 3 · Tokens: 12 input · unknown output' : '问题原文 · 会话序号 3 · 令牌：输入 12 · 输出 未知');
 			const output = chatTranscriptListItem({ type: 'toolOutput', entryId: 'orphan', turnId: 'turn', toolCallId: 'missing', stream: 'stderr', text: raw });
 			assert.equal(output.label, locale === 'en' ? 'Tool stderr' : '工具标准错误');
 			assert.equal(output.text, raw);

@@ -3,7 +3,7 @@ import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../../../test/fixtures/browser/sessions.page.js';
 
-suite('New Chat in Current Session', () => {
+suite('New Parallel Task in Current Session', () => {
 	const browser = useBrowserTests();
 
 	test('opens an unsent child draft and forks only when the first message is sent', async () => {
@@ -17,9 +17,9 @@ suite('New Chat in Current Session', () => {
 			await fixture.newChatInSession();
 		});
 		const active = page.locator('.ash-sessions-chat-slot.active');
-		await expect(active.getByText('使用当前对话的 Agent、代码和历史开始一条并行对话。')).toBeVisible();
+		await expect(active.getByText('并行任务会沿用当前会话的 Agent、代码和历史记录。')).toBeVisible();
 		await expect(active.locator('.ash-chat-input-agent-action')).toHaveCount(0);
-		const draftRow = page.getByRole('treeitem', { name: '新对话（草稿）', exact: true });
+		const draftRow = page.getByRole('treeitem', { name: '新并行任务（草稿）', exact: true });
 		await expect(draftRow).toBeVisible();
 		await expect(draftRow).toHaveAttribute('aria-level', '3');
 		const relevantCalls = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'fork' || call.method === 'send'));
@@ -33,9 +33,9 @@ suite('New Chat in Current Session', () => {
 			{ host: 'Host A', method: 'send', sessionId: 'same', threadId: 'side' },
 		]);
 		await expect(page.locator('.ash-sessions-chat-slot:visible')).toHaveCount(2);
-		const chatRow = page.getByRole('treeitem', { name: '新对话', exact: true });
+		const chatRow = page.getByRole('treeitem', { name: '新并行任务', exact: true });
 		await expect(chatRow).toHaveAttribute('aria-level', '3');
-		await expect(chatRow.getByRole('button', { name: '新对话', exact: true })).toHaveAttribute('aria-current', 'page');
+		await expect(chatRow.getByRole('button', { name: '新并行任务', exact: true })).toHaveAttribute('aria-current', 'page');
 	});
 
 	test('forks the source conversation after restoring an older draft with a different Agent', async () => {

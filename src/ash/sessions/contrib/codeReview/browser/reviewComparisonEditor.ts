@@ -112,7 +112,7 @@ export class ReviewComparisonEditor extends EditorPane implements IEditorPaneWit
 		this.scope = h(document, 'select', {
 			className: 'ash-session-code-review-select',
 			attributes: { 'aria-label': localize('sessions.codeReview.compare', 'Comparison') },
-		}, h(document, 'option', { properties: { value: 'thread' } }, localize('sessions.codeReview.threadChanges', 'Conversation changes')),
+		}, h(document, 'option', { properties: { value: 'thread' } }, localize('sessions.codeReview.threadChanges', 'Session changes')),
 			h(document, 'option', { properties: { value: 'lastTurn' } }, localize('sessions.codeReview.lastTurn', 'Last Turn')));
 		this.files = h(document, 'select', {
 			className: 'ash-session-code-review-select ash-session-code-review-file-picker',
@@ -178,7 +178,7 @@ export class ReviewComparisonEditor extends EditorPane implements IEditorPaneWit
 		this.saved.hidden = !history;
 		this.latest.hidden = !history;
 		if (!target) {
-			this.message.textContent = localize('sessions.codeReview.selectConversation', 'Open a conversation with code changes to start a review.');
+			this.message.textContent = localize('sessions.codeReview.selectConversation', 'Open a session with code changes to start a review.');
 			return;
 		}
 		const state: ReviewComparison = {

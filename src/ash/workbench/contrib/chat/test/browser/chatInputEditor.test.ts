@@ -1421,9 +1421,9 @@ test('Session link detection uses its captured snapshot and leaves nested, malfo
 	const request = createLanguageFeatureRequest(model, model.getLanguageId(), cancellation.signal);
 	composer.editor.value = 'Changed after the request';
 	assert.deepEqual(provider.provideLinks(request, cancellation.signal), [
-		{ range: new Range(1, 2, 1, target.length + 2), target, tooltip: 'Open conversation' },
-		{ range: new Range(6, 1, 6, target.length + 1), target, tooltip: 'Open conversation' },
-		{ range: new Range(7, 2, 7, target.length + 2), target, tooltip: 'Open conversation' },
+		{ range: new Range(1, 2, 1, target.length + 2), target, tooltip: 'Open session' },
+		{ range: new Range(6, 1, 6, target.length + 1), target, tooltip: 'Open session' },
+		{ range: new Range(7, 2, 7, target.length + 2), target, tooltip: 'Open session' },
 	]);
 	cancellation.abort();
 	assert.deepEqual(provider.provideLinks(request, cancellation.signal), []);
@@ -1649,7 +1649,7 @@ suite('Chat command hint browser behavior', () => {
 			await expect(message).toBeFocused();
 			const help = await page.evaluate(() => window.ashChatInputIntegration.contextAccessibility());
 			assert.ok(help.help?.includes(locale === 'zh-CN' ? '斜杠命令接受参数时' : 'After a slash command that accepts arguments'));
-			assert.ok(help.help?.includes(locale === 'zh-CN' ? '会话或作品链接' : 'conversation or artifact link'));
+			assert.ok(help.help?.includes(locale === 'zh-CN' ? '会话或作品链接' : 'chat or artifact link'));
 			assert.equal(await page.evaluate(() => window.ashChatInputIntegration.dropState().text), '/review ');
 			const colors = await placeholder.evaluate(element => {
 				const probe = element.ownerDocument.createElement('span');
@@ -1805,7 +1805,7 @@ suite('Chat context completion browser behavior', () => {
 		const message = page.getByRole('textbox', { name: 'Chat message', exact: true });
 		await message.pressSequentially(`${prefix}edited`);
 		const help = await page.evaluate(() => window.ashChatInputIntegration.contextAccessibility());
-		assert.ok(help.help?.includes(locale === 'zh-CN' ? '输入 @ 查找当前主机上的对话' : 'Type @ to find conversations on the current host'));
+		assert.ok(help.help?.includes(locale === 'zh-CN' ? '输入 @ 查找当前主机上的会话' : 'Type @ to find sessions on the current host'));
 		await expect(page.locator('.stanza-editor-completion-option').filter({ hasText: 'edited.ts' })).toBeVisible();
 		await message.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('edited.ts ');

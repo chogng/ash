@@ -91,7 +91,7 @@ mod mention {
                         },
                     ));
                     let category = match mention_match.kind {
-                        MentionMatchKind::Conversation => Some("Conversation"),
+                        MentionMatchKind::Conversation => Some("Session"),
                         MentionMatchKind::Folder => Some("Folder"),
                         MentionMatchKind::Plugin => Some("plugin"),
                         MentionMatchKind::File => None,
@@ -167,7 +167,7 @@ mod mention {
                 kind = Some(item.kind);
                 groups += 1;
                 let label = match item.kind {
-                    MentionMatchKind::Conversation => "Conversations",
+                    MentionMatchKind::Conversation => "Sessions",
                     MentionMatchKind::File => "Files",
                     MentionMatchKind::Folder => "Folders",
                     MentionMatchKind::Plugin => "Plugins",

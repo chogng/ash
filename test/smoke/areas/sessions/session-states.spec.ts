@@ -119,7 +119,7 @@ test.describe('Saved conversations shared with the IDE', () => {
 		await expect(ideChat).toContainText('Shared reply 2');
 
 		await new Editor(codeChat).input.press('Alt+F1');
-		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/已保存的 Ash 对话可以在代码模式或 IDE 中继续，包括没有文件夹的对话。/u);
+		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/已保存的 Ash 会话可以在代码模式或 IDE 中继续，包括没有文件夹的会话。/u);
 		await page.keyboard.press('Escape');
 		await new QuickAccess(page).runCommand('sessions.showSessionsPicker');
 		await expect(page.getByRole('option').filter({ hasText: title })).toBeVisible();

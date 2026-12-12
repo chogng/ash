@@ -75,7 +75,7 @@ export class OpenChatInWorkspaceAction extends Action2 {
 	constructor() {
 		super({
 			id: 'workbench.action.chat.openInWorkspace',
-			title: localize2('chat.transfer.openInWorkspace', 'Chat: Open Conversation in Another Workspace'),
+			title: localize2('chat.transfer.openInWorkspace', 'Chat: Open Chat in Another Workspace'),
 			f1: true,
 			precondition: ChatContextKeys.enabled.isEqualTo(true),
 		});
@@ -106,7 +106,7 @@ export class OpenChatInWorkspaceAction extends Action2 {
 		}
 		using lifetime = new DisposableStore();
 		const picker = lifetime.add(input.createQuickPick<typeof candidates[number]>());
-		picker.placeholder = localize('chat.transfer.pickWorkspace', 'Select a trusted workspace to open this conversation');
+		picker.placeholder = localize('chat.transfer.pickWorkspace', 'Select a trusted workspace to open this chat');
 		picker.items = candidates;
 		const selected = await new Promise<typeof candidates[number] | undefined>(resolve => {
 			lifetime.add(picker.onDidAccept(() => { resolve(picker.selectedItems[0]); picker.hide(); }));

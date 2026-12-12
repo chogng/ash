@@ -144,8 +144,8 @@ emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard togg
 		await more.press('Enter');
 		await page.getByRole('menuitem', { name: 'Show', exact: true }).press('ArrowRight');
 	};
-	const includeRuns = page.getByRole('menuitemcheckbox', { name: 'Include Task Run Conversations', exact: true });
-	const alwaysShowRuns = page.getByRole('menuitemcheckbox', { name: 'Always Show Task Run Conversations', exact: true });
+	const includeRuns = page.getByRole('menuitemcheckbox', { name: 'Include Task Run Sessions', exact: true });
+	const alwaysShowRuns = page.getByRole('menuitemcheckbox', { name: 'Always Show Task Run Sessions', exact: true });
 	await openShowMenu();
 	await expect(includeRuns).not.toBeChecked();
 	await includeRuns.press('Enter');

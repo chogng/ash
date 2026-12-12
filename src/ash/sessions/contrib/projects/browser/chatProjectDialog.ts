@@ -35,7 +35,7 @@ import { createProjectFormDialog } from './projectFormDialog.js';
 function projectMemoryOptions() {
 	return [
 		{ value: 'default', label: localize('projects.defaultMemory', 'Default memory'), description: localize('projects.defaultMemoryDescription', 'Uses your account’s memory settings.') },
-		{ value: 'projectOnly', label: localize('projects.projectOnlyMemory', 'Project-only memory'), description: localize('projects.projectOnlyMemoryDescription', 'References conversations only within this project.') },
+		{ value: 'projectOnly', label: localize('projects.projectOnlyMemory', 'Project-only memory'), description: localize('projects.projectOnlyMemoryDescription', 'References chats only within this project.') },
 	] satisfies readonly { value: CatalogProjectMemoryMode; label: string; description: string; }[];
 }
 

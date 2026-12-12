@@ -137,7 +137,7 @@ class ChatPreviewPane extends ChatViewPane {
 				sessionId: undefined, threadId: undefined, untitledSessionId: id, goal: undefined,
 				items: index === 0 ? [
 					{ id: 'request', type: 'userMessage', text: localize('themeEditor.previewChatRequest', 'How do the Chat background and tabs fit this theme?'), transient: false },
-					{ id: 'response', type: 'agentMessage', text: localize('themeEditor.previewChatResponse', 'In Tabs mode, the conversation shares the selected tab’s editor background. In List mode, it uses the background of its host panel.\n\nTry changing the background, text and input colors. This sample never sends messages.'), transient: false },
+					{ id: 'response', type: 'agentMessage', text: localize('themeEditor.previewChatResponse', 'In Tabs mode, the chat shares the selected tab’s editor background. In List mode, it uses the background of its host panel.\n\nTry changing the background, text and input colors. This sample never sends messages.'), transient: false },
 				] : [],
 				inputState: {
 					queuedMessages: 0, phase: 'ready', inputBlocked: true,

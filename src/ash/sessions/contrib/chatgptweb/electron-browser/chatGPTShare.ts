@@ -11,14 +11,14 @@ export function chatGPTConversationUrl(id: string): string {
 
 export async function copyChatGPTConversationLink(clipboard: IClipboardService, id: string): Promise<void> {
 	await clipboard.writeText(chatGPTConversationUrl(id));
-	status(localize('chat.sessionLink.copied', 'Conversation link copied to clipboard'));
+	status(localize('chat.sessionLink.copied', 'Chat link copied to clipboard'));
 }
 
 export async function shareChatGPTConversation(
 	chat: IChatGPTService, container: HTMLElement, clipboard: IClipboardService,
 	{ conversationId, title, accountScope, messageId }: { conversationId: string; title: string; accountScope: string; messageId?: string; },
 ): Promise<void> {
-	await showChatShareLink(container, clipboard, localize('sessions.chatgpt.shareTitle', 'Share conversation'), {
+	await showChatShareLink(container, clipboard, localize('sessions.chatgpt.shareTitle', 'Share chat'), {
 		message: messageId
 			? localize('sessions.chatgpt.shareResponseConfirm', 'Share through this response in “{0}”?', title)
 			: localize('sessions.chatgpt.shareConfirm', 'Share “{0}”?', title),

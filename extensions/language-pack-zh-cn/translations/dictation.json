@@ -5,7 +5,7 @@
     "dictation.modelLoadTiming.onDemand": "首次使用时",
     "dictation.modelLoadTiming.startup": "启动后",
     "dictation.finalizationTimeout": "转写超时，未返回文字。请重新录音。",
-    "dictation.chatCommandHelp": "“启动语音模式”会在最近聚焦且可见的 Chat 中开启实时模型对话。听写只会录入文字。短按听写快捷键 {0} 可开始或停止录音，按住至少半秒后松开可结束录音。按 Escape 放弃录音。",
+    "dictation.chatCommandHelp": "“启动语音模式”会在最近聚焦且可见的 Chat 中开启实时模型聊天。听写只会录入文字。短按听写快捷键 {0} 可开始或停止录音，按住至少半秒后松开可结束录音。按 Escape 放弃录音。",
     "dictation.downloadingModel": "正在下载听写模型…",
     "dictation.loadingModel": "正在加载听写模型…",
     "dictation.connectingService": "正在连接听写服务…",

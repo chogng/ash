@@ -313,7 +313,7 @@ export class SessionsChatService extends Disposable implements IChatService {
 	generateRecap(sessionId: SessionId, threadId: ThreadId): Promise<string> {
 		return this.run(sessionId, async scope => {
 			const recap = await scope.services.chat.generateRecap?.(scope.backendIdentity(sessionId), scope.backendIdentity(threadId));
-			if (!recap) throw new Error(localize('chat.recap.unavailable', 'A recap is unavailable. Finish a conversation turn and check the recap model in Agents settings.'));
+			if (!recap) throw new Error(localize('chat.recap.unavailable', 'A recap is unavailable. Finish a turn and check the recap model in Agents settings.'));
 			return recap;
 		});
 	}

@@ -197,13 +197,16 @@ where
         && text.is_none()
         && submission.display_text.trim().split_whitespace().next() == Some("/compact")
     {
-        return Err(ClientError::Protocol("Compaction retention instructions must be text; send attachments to the conversation before compacting.".into()));
+        return Err(ClientError::Protocol("Compaction retention instructions must be text; send attachments to the session before compacting.".into()));
     }
     if matches!(source, SubmissionSource::Composer)
         && text.is_none()
         && submission.display_text.trim().starts_with("/advisor ")
     {
-        return Err(ClientError::Protocol("Advisor questions must be text; send attachments to the conversation before consulting.".into()));
+        return Err(ClientError::Protocol(
+            "Advisor questions must be text; send attachments to the session before consulting."
+                .into(),
+        ));
     }
     let (ide_window_id, ide) = if command.is_none() {
         match client.request_ide(

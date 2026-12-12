@@ -166,7 +166,7 @@ export class CanvasInput extends EditorInput {
 
 	getName(): string { return this.canvas.get().title; }
 	getDescription(): string {
-		return localize('canvas.description', 'Closing this tab hides the Canvas. Use Open Canvas to reopen it beside its conversation.');
+		return localize('canvas.description', 'Closing this tab hides the Canvas. Use Open Canvas to reopen it beside its chat.');
 	}
 
 	setCanvas(canvas: ICanvas): void {
@@ -176,6 +176,6 @@ export class CanvasInput extends EditorInput {
 	}
 
 	canMove(_sourceGroup: number, targetGroup: number): true | string {
-		return this.groups.getGroup(targetGroup) ? true : localize('canvas.mainWindowOnly', 'Keep the Canvas in its conversation window.');
+		return this.groups.getGroup(targetGroup) ? true : localize('canvas.mainWindowOnly', 'Keep the Canvas in its chat window.');
 	}
 }

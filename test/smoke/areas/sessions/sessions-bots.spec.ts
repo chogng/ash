@@ -200,7 +200,7 @@ test.describe('Localized Bots', () => {
 			const bounds = (await bots.boundingBox())!;
 			const conversation = (await bots.locator('.ash-bots-conversation').boundingBox())!;
 			expect(Math.abs(conversation.y - bounds.y)).toBeLessThan(2);
-			await expect(bots.getByRole('button', { name: '新建对话', exact: true })).toHaveCount(0);
+			await expect(bots.getByRole('button', { name: '新建会话', exact: true })).toHaveCount(0);
 			const composer = (await bots.locator('.ash-chat-input-part').boundingBox())!;
 			expect(bounds.y + bounds.height - composer.y - composer.height).toBeLessThan(24);
 			const notice = page.locator('.ash-notification-close:visible').first();
@@ -237,7 +237,7 @@ test.describe('Localized Bots', () => {
 
 			await open('draft-helper');
 			await tree.getByText('draft-helper', { exact: true }).click({ button: 'right' });
-			await page.getByRole('menuitem', { name: '新建对话', exact: true }).click();
+			await page.getByRole('menuitem', { name: '新建会话', exact: true }).click();
 			await input.waitForEditorFocus();
 			await input.waitForTypeInEditor('@Advisor Check the next step');
 			await input.input.press('Enter');
@@ -251,7 +251,7 @@ test.describe('Localized Bots', () => {
 			await expect(bots.getByRole('log')).toContainText("requires inactive Skill 'builtin:skill-source:ash-release/code-review'");
 			await open('我的机器人');
 			await tree.getByText('我的机器人', { exact: true }).click({ button: 'right' });
-			await page.getByRole('menuitem', { name: '新建对话', exact: true }).click();
+			await page.getByRole('menuitem', { name: '新建会话', exact: true }).click();
 			await expect(bots.getByRole('log')).not.toContainText(message);
 			expect((await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.filter(session => session.title === 'draft-helper')).toHaveLength(2);
 			await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
@@ -308,7 +308,7 @@ test.describe('Localized Bots', () => {
 			await page.keyboard.press('Escape');
 			await item('议题').click({ button: 'right' });
 			const iconPositions = [];
-			for (const [label, icon] of [['打开机器人', 'bot'], ['新建对话', 'new-chat'], ['开始处理议题', 'issues'], ['更换头像', 'image-simple']]) {
+			for (const [label, icon] of [['打开机器人', 'bot'], ['新建会话', 'new-chat'], ['开始处理议题', 'issues'], ['更换头像', 'image-simple']]) {
 				const row = action(label);
 				const slot = row.locator('.ash-menu-leading-slot');
 				const glyph = slot.locator(`[data-ash-icon-id="${icon}"]`);
@@ -331,7 +331,7 @@ test.describe('Localized Bots', () => {
 			if (await collection.getAttribute('aria-expanded') === 'false') await tree.press('ArrowRight');
 			const personal = item('menu-helper');
 			await personal.click({ button: 'right' });
-			await expect(action('新建对话')).toBeVisible();
+			await expect(action('新建会话')).toBeVisible();
 			await action('编辑机器人').click();
 			const edit = page.getByRole('dialog', { name: '编辑机器人' });
 			await expect(edit.getByRole('textbox', { name: '机器人名称' })).toHaveValue('menu-helper');
@@ -562,7 +562,7 @@ test.describe('Localized Bots', () => {
 				return team.members.find(member => member.agentId === team.coordinatorId)?.name;
 			}).toBe(botName);
 			await project.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
+			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 			await send(chat, 'Use the personal role instructions in the project');
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
@@ -600,7 +600,7 @@ test.describe('Localized Bots', () => {
 			expect((await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: sessionId!, threadId: sessionId! })).thread.agentId).toBe(teamBeforeEdit.coordinatorId);
 
 			await project.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
+			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
 			await send(chat, 'Use the personal role instructions in a new project task');
 			await expect(chat.getByRole('log')).toContainText('Personal helper used its updated instructions.');
 			expect((await readProject()).sessionIds).toHaveLength(2);
@@ -612,7 +612,7 @@ test.describe('Localized Bots', () => {
 			const remove = botRow(botName).getByRole('button', { name: `移除 ${botName}`, exact: true });
 			await remove.press('Enter');
 			const confirmRemoval = page.getByRole('dialog').filter({ has: page.getByText(`从项目中移除 ${botName}？`, { exact: true }) });
-			await expect(confirmRemoval).toContainText('Ash 将接手新任务。已有任务和对话会保留。');
+			await expect(confirmRemoval).toContainText('Ash 将接手新任务。已有任务和会话会保留。');
 			await page.keyboard.press('Escape');
 			await expect(confirmRemoval).toBeHidden();
 			await expect(remove).toBeFocused();
@@ -629,7 +629,7 @@ test.describe('Localized Bots', () => {
 			expect((await readUserRole())?.description).toBe('Updated personal engineering helper');
 			expect((await readProject()).sessionIds).toEqual(originalTasks);
 			await project.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
+			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
 			await send(chat, 'Verify project fallback');
 			await expect(chat.getByRole('log')).toContainText('Source-only answer');
 			const fallbackSession = (await readProject()).sessionIds.find(id => !originalTasks.includes(id));
@@ -667,7 +667,7 @@ test.describe('Localized Bots', () => {
 			await botTree().press('Shift+F10');
 			await page.getByRole('menuitem', { name: '删除机器人', exact: true }).press('Enter');
 			const confirmDelete = page.getByRole('dialog').filter({ hasText: `删除机器人「${botName}」？` });
-			await expect(confirmDelete).toContainText('已有对话仍可在代码页面打开。');
+			await expect(confirmDelete).toContainText('已有会话仍可在代码页面打开。');
 			await testInfo.attach('delete-personal-bot', { body: await confirmDelete.screenshot(), contentType: 'image/png' });
 			await confirmDelete.getByRole('button', { name: '删除机器人', exact: true }).click();
 			await expect(personalBot).toHaveCount(0);
@@ -756,7 +756,7 @@ test.describe('Localized Bots', () => {
 			expect(team.members.some(member => member.name === '审查员')).toBe(false);
 			await manager.getByRole('button', { name: '完成', exact: true }).click();
 			await project.getByRole('button', { name: 'Project Bots fixture', exact: true }).press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
+			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 			const composer = new Editor(chat.locator('.ash-chat-input-part'));
 			await composer.waitForEditorFocus();
@@ -946,7 +946,7 @@ test.describe('Localized inline follow-ups', () => {
 			await submit('Verify isolated main');
 			await expect(main().getByRole('log')).toContainText('The main context is isolated.');
 			await expect(main().getByRole('log')).toHaveAttribute('aria-busy', 'false');
-			await followUp().getByRole('button', { name: '引用到主对话', exact: true }).last().click();
+			await followUp().getByRole('button', { name: '引用到主聊天', exact: true }).last().click();
 			await submit('Use the referenced reply');
 			await expect(main().getByRole('log')).toContainText('The main context received the explicit reference.');
 			await expect(main().getByRole('log')).toHaveAttribute('aria-busy', 'false');
@@ -996,8 +996,8 @@ test.describe('Code slash commands with a saved review preference', () => {
 			const draftId = (await chat.getAttribute('data-untitled-session-id'))!;
 			const errors = page.locator('.ash-notification-host');
 			for (const [command, error] of [
-				['/compact keep the decision', 'Send a message in this conversation before compacting context.'],
-				['/team status', 'Open a conversation with an existing task before running this workflow command.'],
+				['/compact keep the decision', 'Send a message in this session before compacting context.'],
+				['/team status', 'Open a session with an existing task before running this workflow command.'],
 			]) {
 				await composer.waitForEditorFocus();
 				await composer.waitForTypeInEditor(command);

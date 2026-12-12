@@ -125,7 +125,7 @@ async function selectMessage(accessor: ServicesAccessor, value?: unknown, immedi
 		if (!message) throw new Error(localize('chat.queue.conflict', 'This queued message changed or has already started. Choose it again from the queue.'));
 		return { message, widget };
 	}
-	if (!messages.length) { notifications.info(localize('chat.queue.empty', 'This conversation has no queued messages.')); return; }
+	if (!messages.length) { notifications.info(localize('chat.queue.empty', 'This chat has no queued messages.')); return; }
 	using lifetime = new DisposableStore();
 	const picker = lifetime.add(quickInput.createQuickPick<IQuickPickItem & { message: QueuedMessage; }>());
 	picker.title = localize('chat.queue.choose', 'Choose a queued message');

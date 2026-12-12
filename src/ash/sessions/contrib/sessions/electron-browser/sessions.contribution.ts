@@ -74,7 +74,7 @@ registry.registerConfiguration({
 		additionalProperties: false,
 		properties: {
 			inputNeeded: { type: 'boolean', default: true, description: localize({ bundle: 'ash.sessions', key: 'sessions.applicationBadge.inputNeeded' }, 'Count sessions waiting for input or approval.') },
-			ciFailing: { type: 'boolean', default: false, description: localize({ bundle: 'ash.sessions', key: 'sessions.applicationBadge.ciFailing' }, 'Count inactive conversations with failing checks on an open pull request.') },
+			ciFailing: { type: 'boolean', default: false, description: localize({ bundle: 'ash.sessions', key: 'sessions.applicationBadge.ciFailing' }, 'Count inactive sessions with failing checks on an open pull request.') },
 		},
 	},
 	parse: value => {

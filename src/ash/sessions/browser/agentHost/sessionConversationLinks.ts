@@ -46,7 +46,7 @@ export class SessionConversationLinks {
 		using connection = this.captureConnection(sessionId);
 		const result = await scope.services.chat.readThread(backendSessionId, backendThreadId);
 		await connection.assertCurrent();
-		if (result.thread.sessionId !== backendSessionId || result.thread.threadId !== backendThreadId) throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+		if (result.thread.sessionId !== backendSessionId || result.thread.threadId !== backendThreadId) throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 		return {
 			link: { connectionAuthority: sessionProviderAuthority(scope.providerId, this.defaultProviderId), sessionId: backendSessionId, threadId: backendThreadId },
 			directory: result.directory,
@@ -71,7 +71,7 @@ export class SessionConversationLinks {
 		} catch (error) {
 			if (!isCancellationError(error)) throw error;
 			if (!await options?.connectMissingHost?.(providerId, assertCurrent)) {
-				throw new Error(localize('chat.sessionLink.connection', 'The connection for this conversation link is unavailable.'));
+				throw new Error(localize('chat.sessionLink.connection', 'The connection for this chat link is unavailable.'));
 			}
 			assertCurrent();
 			this.scopes.getProviderScope(providerId);

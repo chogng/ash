@@ -346,7 +346,7 @@ suite('Chat Find browser presentation', () => {
 			window.ashChatTranscriptIntegration.showFind('测试');
 		});
 		const find = page.getByRole('search', { name: '在聊天中查找', exact: true });
-		const query = find.getByRole('textbox', { name: '在对话中查找', exact: true });
+		const query = find.getByRole('textbox', { name: '在聊天中查找', exact: true });
 		await expect(query).toBeFocused();
 		await expect(find.getByRole('status')).toHaveText('第 1 个，共 1 个匹配');
 		const ime = await page.context().newCDPSession(page);

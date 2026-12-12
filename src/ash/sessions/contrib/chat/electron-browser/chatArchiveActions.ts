@@ -136,7 +136,7 @@ export class ChatArchiveActions extends Disposable {
 			}
 			const result = await this.dialogs.confirm({
 				custom: true, message: localize('sessions.archive.confirm', 'Import history with {0}?', this.provider.title),
-				detail: localize('sessions.archive.details', 'The local plugin will read the contents of the selected JSON files ({0}). This replaces the previous import in this profile. It does not change online conversations.', files.length),
+				detail: localize('sessions.archive.details', 'The local plugin will read the contents of the selected JSON files ({0}). This replaces the previous import in this profile. It does not change online chats.', files.length),
 				primaryButton: localize('sessions.archive.confirmButton', 'Import'),
 			});
 			if (!result.confirmed || !this.active) return;
@@ -146,7 +146,7 @@ export class ChatArchiveActions extends Disposable {
 			}, () => this.provider.archive.replace(files, signal), () => cancel.abort());
 			if (!this.isDisposed) this.notifications.status(localize('sessions.archive.done', 'The Chat sidebar now shows {0} history ({1} imported).', this.provider.title, count), { hideAfter: 5000 });
 		} catch {
-			if (!signal.aborted) this.notifications.error(localize('sessions.archive.invalid', 'Could not import history. Select the exported conversation JSON files and check that the plugin is running. The previous import was kept.'));
+			if (!signal.aborted) this.notifications.error(localize('sessions.archive.invalid', 'Could not import history. Select the exported chat JSON files and check that the plugin is running. The previous import was kept.'));
 		} finally {
 			this.busy = false;
 		}
@@ -159,7 +159,7 @@ export class ChatArchiveActions extends Disposable {
 			const result = await this.dialogs.confirm({
 				custom: true, destructive: true,
 				message: localize('sessions.archive.remove', 'Clear imported history from {0}?', this.provider.title),
-				detail: localize('sessions.archive.removeDetails', 'This removes local copies in this profile. The original files and online conversations stay unchanged.'),
+				detail: localize('sessions.archive.removeDetails', 'This removes local copies in this profile. The original files and online chats stay unchanged.'),
 				primaryButton: localize('sessions.archive.removeButton', 'Clear'),
 			});
 			if (this.active && result.confirmed) await this.provider.archive.clear(this.controller.signal);

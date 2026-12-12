@@ -20,7 +20,7 @@ pub use workflow::Workflow;
 pub enum Error {
     #[error("invalid workflow: {0}")]
     Invalid(String),
-    #[error("workflow or conversation not found")]
+    #[error("workflow or session not found")]
     NotFound,
     #[error("workflow command conflicts with an earlier command")]
     Conflict,

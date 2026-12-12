@@ -223,7 +223,7 @@ export class ChangesViewPane extends ViewPane {
 			ariaLabel: localize('sessions.changes.title', 'Changes'),
 			group: (row: ChangesListFile) => 'summary' in row
 				? { id: `turn:${row.summary.changeSetId}`, label: localize('sessions.changes.turn', 'Turn {0}', row.turnNumber) }
-				: { id: `repository:${row.repositoryId}`, label: row.repositoryLabel ?? localize('sessions.changes.conversationChanges', 'Conversation Changes') },
+				: { id: `repository:${row.repositoryId}`, label: row.repositoryLabel ?? localize('sessions.changes.conversationChanges', 'Session Changes') },
 			renderDetails: (element: HTMLElement, row: ChangesListFile) => this.renderFileDetails(element, row),
 		}));
 		this._register(autorun(reader => {
@@ -477,7 +477,7 @@ export class ChangesViewPane extends ViewPane {
 		if (!this.loading) {
 			const message = rows.length ? localize('sessions.changes.count', '{0} changed files', rows.length)
 				: repositoryId ? localize('sessions.changes.repositoryEmpty', 'No changes in this repository.')
-					: localize('sessions.changes.empty', 'No changes in this conversation.');
+					: localize('sessions.changes.empty', 'No changes in this session.');
 			const blocked = this.blockedCheckout;
 			const unavailable = this.turns.some(turn => (!repositoryId || turn.repositoryId === repositoryId) && turn.commitState === 'recoveryUnavailable');
 			if (!blocked && this.retryCheckout.element === this.contentElement.ownerDocument.activeElement) {
@@ -646,7 +646,7 @@ export class ChangesViewPane extends ViewPane {
 		const options = document.createDocumentFragment();
 		const all = h(document, 'option');
 		all.value = '';
-		all.textContent = localize('sessions.changes.conversationChanges', 'Conversation Changes');
+		all.textContent = localize('sessions.changes.conversationChanges', 'Session Changes');
 		options.append(all);
 		for (const [index, turn] of this.turns.entries()) {
 			const option = h(document, 'option');

@@ -123,7 +123,7 @@ export class ChatChangesPill extends Disposable {
 		this.button.label = getChangesStatsFilesLabel(statistics.files);
 		let label = this.scope === 'workspace'
 			? localize('chat.changes.openWorkspace', 'Open Workspace Changes: {0} files, {1} lines added, {2} lines removed', statistics.files, statistics.additions, statistics.deletions)
-			: localize('chat.changes.openConversation', 'Open Conversation Changes: {0} files, {1} lines added, {2} lines removed', statistics.files, statistics.additions, statistics.deletions);
+			: localize('chat.changes.openConversation', 'Open Session Changes: {0} files, {1} lines added, {2} lines removed', statistics.files, statistics.additions, statistics.deletions);
 		if (statistics.partial) label = localize('chat.changes.partialStatistics', '{0}. Line counts exclude files that cannot be compared as text.', label);
 		if (this.button.element.getAttribute('aria-label') !== label) {
 			this.button.element.setAttribute('aria-label', label);

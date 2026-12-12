@@ -65,7 +65,7 @@ export class AgentSessionsPicker {
 		}
 		picker.sortByLabel = false;
 		picker.ariaLabel = localize({ bundle: 'ash.sessions', key: 'command.ShowChatHistoryAction' }, 'Show Chat History');
-		picker.placeholder = localize('sessions.history.placeholder', 'Select a conversation');
+		picker.placeholder = localize('sessions.history.placeholder', 'Select a chat or session');
 		const refresh = (preferredId = picker.activeItems[0]?.id): void => {
 			if (suspended || picker.ignoreFocusOut || disposables.isDisposed) return;
 			const items = this.items();

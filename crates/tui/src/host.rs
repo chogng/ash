@@ -119,10 +119,10 @@ fn export_transcript(
     markdown: String,
 ) -> Event {
     let result = if markdown.is_empty() {
-        Err("there is no conversation to export".to_owned())
+        Err("there is no session to export".to_owned())
     } else {
         transcript_export::write(&root, requested_path.as_deref(), &markdown)
-            .map(|path| format!("Exported conversation to {}", path.display()))
+            .map(|path| format!("Exported session to {}", path.display()))
     };
     Event::OperationCompleted(result)
 }

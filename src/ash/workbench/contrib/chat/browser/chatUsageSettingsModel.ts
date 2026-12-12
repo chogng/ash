@@ -61,7 +61,7 @@ export class ChatUsageSettingsModel extends Disposable implements ManagementForm
 			['systemTools', localize('chat.input.context.systemTools', 'Tools')],
 			['memoryFiles', localize('chat.input.context.memoryFiles', 'Memory files')],
 			['skills', localize('chat.input.context.skills', 'Skills')],
-			['conversation', localize('chat.input.context.conversation', 'Conversation')],
+			['conversation', localize('chat.input.context.conversation', 'Session')],
 		];
 		const usage = snapshot?.usage;
 		return [

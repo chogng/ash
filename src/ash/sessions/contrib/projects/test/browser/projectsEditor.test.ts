@@ -141,7 +141,7 @@ suite('Projects toolbar', () => {
 			await expect(projects).toHaveAttribute('aria-label', 'Local research');
 			await expect(projects.locator('.ash-projects-composer')).toBeVisible();
 			await expect(projects.getByRole('tab', { name: chinese ? '概览' : 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
-			await expect(projects.getByRole('heading', { name: chinese ? '项目对话' : 'Project conversations', exact: true })).toHaveCount(0);
+			await expect(projects.getByRole('heading', { name: chinese ? '项目聊天' : 'Project chats', exact: true })).toHaveCount(0);
 			for (const name of chinese ? ['指令', '记忆'] : ['Instructions', 'Memory']) {
 				const heading = projects.getByRole('heading', { name, exact: true });
 				await expect(heading).toBeVisible();
@@ -575,7 +575,7 @@ suite('Projects toolbar', () => {
 			await expect(time).toHaveText(chinese ? '3天前' : '3 days ago');
 			await expect(time).toHaveAttribute('datetime', updatedAt.toISOString());
 			await expect(preview.getByText('Synthetic project for Search navigation', { exact: true })).toBeVisible();
-			await expect(preview.locator('.ash-sessions-list-preview-count')).toHaveText(chinese ? '0 个对话' : '0 chats');
+			await expect(preview.locator('.ash-sessions-list-preview-count')).toHaveText(chinese ? '0 个聊天' : '0 chats');
 			await page.screenshot({ path: info.outputPath(`projects-hover-preview-${locale}.png`) });
 			await page.mouse.move(700, 100);
 			await expect(preview).toHaveCount(0);

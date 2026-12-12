@@ -160,13 +160,13 @@ suite('Voice input mode browser', () => {
 		const { page } = browser;
 		await page.goto(`/chatInput.html?inlineCode&dictation&voiceInput&locale=${locale}`);
 		const group = page.getByRole('group', { name: locale === 'en' ? 'Voice input' : '语音输入' });
-		const power = page.getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true });
+		const power = page.getByRole('button', { name: locale === 'en' ? 'Voice chat' : '语音聊天', exact: true });
 		await expect(power).toBeVisible();
 		await power.focus();
 		await power.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState().starts)).toBe(1);
 		await page.evaluate(() => window.ashChatInputIntegration.appendToDraft('Keep this draft'));
-		const stop = group.getByRole('button', { name: locale === 'en' ? 'Stop voice conversation' : '停止语音对话', exact: true });
+		const stop = group.getByRole('button', { name: locale === 'en' ? 'Stop voice chat' : '停止语音聊天', exact: true });
 		await stop.focus();
 		await stop.press('ArrowRight');
 		const mute = group.getByRole('button', { name: locale === 'en' ? 'Mute microphone' : '麦克风静音', exact: true });
@@ -202,8 +202,8 @@ suite('Voice input mode browser', () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?inlineCode&dictation&voiceInput&hideOnVoiceStop');
 		const group = page.getByRole('group', { name: 'Voice input' });
-		await page.getByRole('button', { name: 'Voice conversation', exact: true }).click();
-		await expect(group.getByRole('button', { name: 'Stop voice conversation', exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'Voice chat', exact: true }).click();
+		await expect(group.getByRole('button', { name: 'Stop voice chat', exact: true })).toBeVisible();
 		await group.getByRole('button', { name: 'Dictate message', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState().stops)).toBe(1);
 		expect(await page.evaluate(() => window.ashChatInputIntegration.isDictationReady())).toBe(false);
@@ -213,12 +213,12 @@ suite('Voice input mode browser', () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?inlineCode&dictation&voiceInput&hideDictation');
 		const group = page.getByRole('group', { name: 'Voice input' });
-		await expect(page.getByRole('button', { name: 'Voice conversation', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Voice chat', exact: true })).toBeVisible();
 		await expect(group).toHaveCount(0);
-		await page.getByRole('button', { name: 'Voice conversation', exact: true }).click();
+		await page.getByRole('button', { name: 'Voice chat', exact: true }).click();
 		await expect(group).toBeVisible();
 		await expect(group.getByRole('button')).toHaveCount(2);
-		await group.getByRole('button', { name: 'Stop voice conversation', exact: true }).click();
+		await group.getByRole('button', { name: 'Stop voice chat', exact: true }).click();
 		await expect(group).toHaveCount(0);
 	});
 
@@ -227,15 +227,15 @@ suite('Voice input mode browser', () => {
 		await page.goto('/chatInput.html?inlineCode&dictation&voiceInput&hideVoice');
 		await expect(page.getByRole('button', { name: 'Dictate message', exact: true })).toBeVisible();
 		await expect(page.getByRole('group', { name: 'Voice input' })).toHaveCount(0);
-		await expect(page.getByRole('button', { name: 'Voice conversation', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Voice chat', exact: true })).toHaveCount(0);
 	});
 
 	for (const theme of ['dark', 'light', 'hcDark', 'hcLight']) test(`segmented controls keep geometry and focus in ${theme}`, async () => {
 		const { page } = browser;
 		await page.goto(`/chatInput.html?inlineCode&dictation&voiceInput&theme=${theme}`);
 		const group = page.getByRole('group', { name: 'Voice input' });
-		await page.getByRole('button', { name: 'Voice conversation', exact: true }).click();
-		const power = group.getByRole('button', { name: 'Stop voice conversation', exact: true });
+		await page.getByRole('button', { name: 'Voice chat', exact: true }).click();
+		const power = group.getByRole('button', { name: 'Stop voice chat', exact: true });
 		await power.focus();
 		await power.press('ArrowLeft');
 		await expect(group.getByRole('button', { name: 'Dictate message', exact: true })).toBeFocused();

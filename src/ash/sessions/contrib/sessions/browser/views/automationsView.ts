@@ -81,6 +81,10 @@ function automationPlansLabel(kind: 'chat' | 'code'): string {
 	return kind === 'chat' ? localize('scheduled.plans', 'Your scheduled tasks') : localize('automations.plans', 'Your routines');
 }
 
+function openRunLabel(kind: 'chat' | 'code'): string {
+	return kind === 'chat' ? localize('scheduled.openChat', 'Open chat') : localize('automations.openSession', 'Open session');
+}
+
 class AutomationsNavigationView extends ViewPane {
 	private readonly plans: Button;
 
@@ -238,7 +242,7 @@ export class AutomationsCardsWidget extends Disposable {
 		appendIcon(Lxicon.clockface, emptyIcon);
 		empty.append(emptyIcon,
 			h(document, 'h3', {}, chat ? localize('scheduled.emptyTitle', 'Create your first scheduled task') : localize('automations.emptyTitle', 'Create your first routine')),
-			h(document, 'p', {}, chat ? localize('scheduled.emptyDescription', 'Give Chat instructions and a schedule. Each run starts a new conversation.') : localize('automations.emptyDescription', 'Give your agent a task and a schedule. Start from a template, or create your own.')));
+			h(document, 'p', {}, chat ? localize('scheduled.emptyDescription', 'Give Chat instructions and a schedule. Each run starts a new chat.') : localize('automations.emptyDescription', 'Give your agent a task and a schedule. Start from a template, or create your own.')));
 		this.templates = chat ? [] : this.createTemplates(empty);
 		const noMatches = h(document, 'div', { className: 'ash-automation-no-matches' });
 		noMatches.append(h(document, 'p', { attributes: { role: 'status' } }, chat
@@ -483,7 +487,7 @@ export class AutomationsCardsWidget extends Disposable {
 		void this.perform(run.id, async () => {
 			if (this.sessionKind === 'chat') {
 				const opened = await this.opener.open(buildOpenSessionLinkUri(sessionId, threadId, 'local'));
-				if (!opened) throw new Error(localize('scheduled.conversationUnavailable', 'This scheduled conversation is unavailable.'));
+				if (!opened) throw new Error(localize('scheduled.conversationUnavailable', 'This scheduled chat is unavailable.'));
 			} else {
 				await this.navigation.openConversation(sessionId, threadId, providerId);
 			}
@@ -527,7 +531,7 @@ export class AutomationsCardsWidget extends Disposable {
 				element.append(actions);
 				const open = lifetime.add(new Button(actions, {
 					...defaultButtonStyles,
-					label: localize('automations.openConversation', 'Open conversation'),
+					label: openRunLabel(this.sessionKind),
 					onClick: () => {
 						const current = this.automations.runs.get().find(item => item.id === run.id);
 						if (current) this.openRunConversation(current);
@@ -566,7 +570,7 @@ export class AutomationsCardsWidget extends Disposable {
 			row.time.textContent = new Date(run.scheduledAt).toLocaleString(getNLSLanguage());
 			row.text.textContent = run.message ?? '';
 			row.text.hidden = !run.message;
-			row.open.label = run.status === 'needsInput' ? localize('automations.continueChat', 'Continue in Chat') : localize('automations.openConversation', 'Open conversation');
+			row.open.label = run.status === 'needsInput' ? localize('automations.continueChat', 'Continue in Chat') : openRunLabel(this.sessionKind);
 			row.open.element.hidden = !run.sessionId || !run.threadId;
 			const session = this.runSession(run);
 			row.visibility.element.hidden = !session;
@@ -795,7 +799,7 @@ export class AutomationsCardsWidget extends Disposable {
 			}));
 			const open = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
-				label: localize('automations.openConversation', 'Open conversation'),
+				label: openRunLabel(this.sessionKind),
 				onClick: () => {
 					const run = this.automations.runs.get().find(run => run.id === selected.id);
 					if (run) this.openRunConversation(run);
@@ -831,7 +835,7 @@ export class AutomationsCardsWidget extends Disposable {
 				scheduled.textContent = time(run?.scheduledAt);
 				started.textContent = time(run?.startedAt);
 				finished.textContent = time(run?.finishedAt);
-				notice.textContent = displayRun?.message ?? (displayRun?.status === 'needsInput' ? localize('automations.inputNeeded', 'This run is waiting for your input. Open its conversation to review the request and respond.') : '');
+				notice.textContent = displayRun?.message ?? (displayRun?.status === 'needsInput' ? localize('automations.inputNeeded', 'This run is waiting for your input. Open the run to review the request and respond.') : '');
 				notice.hidden = !notice.textContent;
 				open.hidden = !run?.sessionId || !run.threadId;
 				stop.hidden = !run || !this.automations.canStopRun(run);
@@ -919,7 +923,7 @@ export class AutomationsCustomView extends AbstractCustomView {
 		super();
 		this.title = constObservable(sessionKind === 'chat' ? localize('scheduled.title', 'Scheduled') : localize('automations.title', 'Routines'));
 		this.description = constObservable(sessionKind === 'chat'
-			? localize('scheduled.description', 'Schedule work in Ash Chat and open the conversation for each run.')
+			? localize('scheduled.description', 'Schedule work in Ash Chat and open the chat for each run.')
 			: localize('automations.pageDescription', 'Run recurring work in Code. Manage routines and review their results here.'));
 	}
 

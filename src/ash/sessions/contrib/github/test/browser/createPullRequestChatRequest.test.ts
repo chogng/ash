@@ -73,7 +73,7 @@ test('a lost agent submission reply is explicitly uncertain and is never replaye
 	const creation = { prepareChatRequest: async (message: string) => message } as unknown as ISessionPullRequestCreation;
 	await assert.rejects(services.createInstance(CreatePullRequestChatRequest).send(session, options, creation, chat), error => {
 		assert.equal(CreatePullRequestChatRequest.isSubmissionUncertain(error), true);
-		assert.match(String(error), /Check the initiating conversation/u);
+		assert.match(String(error), /Check the initiating session/u);
 		return true;
 	});
 	assert.equal(submissions, 1);

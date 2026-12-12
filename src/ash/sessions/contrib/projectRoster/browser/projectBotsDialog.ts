@@ -165,7 +165,7 @@ export class ProjectBotsDialog {
 							if (isDefault) {
 								const answer = await dialogs.confirm({
 									message: localize('sessions.projectBots.confirmRemoveDefault', 'Remove {0} from this project?', name),
-									detail: localize('sessions.projectBots.removeDefaultDetail', 'Ash will take over new tasks. Existing tasks and conversations are kept.'),
+									detail: localize('sessions.projectBots.removeDefaultDetail', 'Ash will take over new tasks. Existing tasks and sessions are kept.'),
 									primaryButton: removeTitle, destructive: true,
 								});
 								if (closed || !answer.confirmed) return;

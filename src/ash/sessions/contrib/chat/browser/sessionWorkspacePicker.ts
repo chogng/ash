@@ -863,7 +863,7 @@ export class SessionWorkspacePicker extends Disposable {
 					const root = await this.quickInput.input({
 						title: localize('sessions.workspace.browseTitle', 'Choose a folder'),
 						value: source.root,
-						placeHolder: localize('sessions.workspace.remotePath', 'Absolute folder path on this conversation’s host'),
+						placeHolder: localize('sessions.workspace.remotePath', 'Absolute folder path on this session’s host'),
 						validateInput: async value => value.startsWith('/') && !value.includes('\0') ? undefined
 							: localize('sessions.workspace.absolutePath', 'Enter an absolute folder path.'),
 					}, cancellation.token);
@@ -936,7 +936,7 @@ export class SessionWorkspacePicker extends Disposable {
 				? { devContainer: this.draft?.devContainer, branchName: this.draft?.branchName, projectId: draft.projectId ?? project?.id }
 				: { projectId: projectId ?? project?.id });
 			status(this.isCode ? localize({ bundle: 'ash.sessions', key: 'sessions.project.folderSelected' }, 'Project folder: {0}', target.root)
-				: localize('sessions.workspace.selected', 'Conversation folder: {0}', target.root));
+				: localize('sessions.workspace.selected', 'Session folder: {0}', target.root));
 			if (mode !== 'worktree') await this.recordRecentFolder(draft.providerId, target);
 		} catch (error) {
 			if (!cancellation.token.isCancellationRequested && !isCancellationError(error)) { this.notifications.error(getErrorMessage(error)); }

@@ -72,7 +72,7 @@ registerAction2(class NewChatInSessionAction extends Action2 {
 	constructor() {
 		super({
 			id: 'sessions.chat.newInSession',
-			title: localize2('sessions.nestedChat.action', 'New Chat in Current Session'),
+			title: localize2('sessions.nestedChat.action', 'New Parallel Task in Current Session'),
 			f1: true,
 			precondition: AgentWindowModeContext.isEqualTo('code'),
 		});
@@ -87,7 +87,7 @@ registerAction2(class NewChatInSessionAction extends Action2 {
 		const { providerId } = parseSessionIdentity(session.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID);
 		const provider = accessor.get(ISessionsProvidersService).getProvider(providerId);
 		if (!provider || !provider.forkChat) return;
-		views.openNewSession(localize('sessions.nestedChat.title', 'New Chat'), {
+		views.openNewSession(localize('sessions.nestedChat.title', 'New Parallel Task'), {
 			sideBySide: true,
 			providerId,
 			forkSource: { sessionId: session.sessionId, threadId },
@@ -104,7 +104,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).updateConfiguratio
 		properties: {
 			[AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING]: {
 				type: 'boolean', default: true,
-				description: localize('sessions.chat.scopedInputHistory', 'Recall input history from the current Session in Code conversations.'),
+				description: localize('sessions.chat.scopedInputHistory', 'Recall input history from the current Code session.'),
 			},
 			[NEW_SESSION_WELCOME_PHRASES_SETTING]: {
 				type: 'boolean', default: true,

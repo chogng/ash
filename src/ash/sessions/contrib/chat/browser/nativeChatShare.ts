@@ -43,7 +43,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 		valueType: 'text',
 		placeholder: defaultShareOrigin,
 		title: localize('sessions.chat.shareServiceTitle', 'Ash share service'),
-		description: localize('sessions.chat.shareServiceDescription', 'The service that hosts read-only snapshots of native Ash conversations.'),
+		description: localize('sessions.chat.shareServiceDescription', 'The service that hosts read-only snapshots of native Ash chats.'),
 	},
 });
 
@@ -154,11 +154,11 @@ export class NativeChatShare extends Disposable {
 			const origin = handle?.origin ?? privateOrigin ?? parseChatShareOrigin(this.configuration.getValue(serviceSetting));
 			if (!origin) throw serviceUnavailable();
 			using connection = this.navigation.captureConnection?.(sessionId);
-			if (!connection) throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+			if (!connection) throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 			const source = await this.chat.readThread(sessionId, threadId);
 			await connection.assertCurrent();
 			if (source.thread.sessionId !== sessionId || source.thread.threadId !== threadId) {
-				throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+				throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 			}
 			const messages: ChatShareSnapshot['messages'][number][] = [];
 			for (const entry of source.transcript.entries) {
@@ -168,12 +168,12 @@ export class NativeChatShare extends Disposable {
 				const text = toPortableMarkdown(item.text);
 				if (text.trim()) messages.push({ role: item.type === 'userMessage' ? 'user' : 'assistant', text });
 			}
-			if (!messages.length) throw new Error(localize('sessions.chat.shareEmpty', 'This conversation has no messages to share yet.'));
+			if (!messages.length) throw new Error(localize('sessions.chat.shareEmpty', 'This chat has no messages to share yet.'));
 			const title = source.thread.title.trim().slice(0, 256) || localize('sessions.list.untitledChat', 'Untitled Chat');
 			const snapshot: ChatShareSnapshot = { version: 1, title, messages };
 			const body = JSON.stringify(snapshot);
 			if (messages.length > chatShareMaxMessages || encoder.encode(body).byteLength > chatShareMaxBytes) {
-				throw new Error(localize('sessions.chat.shareTooLarge', 'This conversation exceeds the share limit of 1 MiB or 2,000 messages.'));
+				throw new Error(localize('sessions.chat.shareTooLarge', 'This chat exceeds the share limit of 1 MiB or 2,000 messages.'));
 			}
 			const labels = chatSharePageLabels();
 			const preview = messages.map(message => `${message.role === 'user' ? labels.user : labels.assistant}\n${message.text}`).join('\n\n');
@@ -216,7 +216,7 @@ export class NativeChatShare extends Disposable {
 		const picker = resources.add(this.quickInput.createQuickPick<(typeof items)[number]>());
 		const selected = new DeferredPromise<(typeof items)[number] | undefined>();
 		picker.items = items;
-		picker.placeholder = localize('sessions.chat.shareChoose', 'Choose a shared conversation');
+		picker.placeholder = localize('sessions.chat.shareChoose', 'Choose a shared chat');
 		resources.add(picker.onDidAccept(() => { void selected.complete(picker.selectedItems[0]); }));
 		resources.add(picker.onDidHide(() => { void selected.complete(undefined); }));
 		picker.show();

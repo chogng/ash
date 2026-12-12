@@ -132,8 +132,8 @@ impl TuiSlashCommandAction {
             Self::Btw => return ProductSlashCommand::Btw.definition(),
             Self::Connectors => "show external service connections",
             Self::Ide => "turn Ash IDE context on or off",
-            Self::Desktop => "continue this conversation in Ash desktop",
-            Self::Diff => "view file differences in the current conversation",
+            Self::Desktop => "continue this session in Ash desktop",
+            Self::Diff => "view file differences in the current session",
             Self::Resume => "list or resume a saved session",
             Self::Archive => "archive the current session and start a new chat",
             Self::Rewind => "return to an earlier message checkpoint",
@@ -141,14 +141,14 @@ impl TuiSlashCommandAction {
             Self::Home => "return to the home page",
             Self::AddDir => "add or manage a session directory",
             Self::Cd => "move this session to a new working directory",
-            Self::Branch => "copy this conversation and switch to the new branch",
+            Self::Branch => "copy this session and switch to the new branch",
             Self::Fork => {
                 "copy to an independent session; optionally run a prompt in the background"
             }
             Self::Help => "show shortcuts and commands",
             Self::Shortcuts => "browse and customize terminal shortcuts",
-            Self::Export => "export this conversation as Markdown",
-            Self::Recap => "Generate a recap of this conversation",
+            Self::Export => "export this session as Markdown",
+            Self::Recap => "Generate a recap of this session",
             Self::Model => "show or set the preferred provider/model",
             Self::Effort => "set thinking effort",
             Self::Permission => return ProductSlashCommand::Permission.definition(),

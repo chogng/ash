@@ -119,7 +119,7 @@ CommandsRegistry.register('sessions.copyWorkingDirectory', async (accessor, targ
 	const session = management.sessions.find(session => session.sessionId === target.sessionId);
 	const chat = session?.chats.find(chat => chat.threadId === target.threadId);
 	const workspace = session && chat && chatExecutionWorkspace(session, chat);
-	if (!workspace) throw new Error(localize('sessions.copy.directoryUnavailable', 'This conversation has no working directory.'));
+	if (!workspace) throw new Error(localize('sessions.copy.directoryUnavailable', 'This session has no working directory.'));
 	await accessor.get(IClipboardService).writeText(workspace.root);
 	accessor.get(IAccessibilityService).status(localize('sessions.copy.directoryCopied', 'Working directory copied.'));
 });

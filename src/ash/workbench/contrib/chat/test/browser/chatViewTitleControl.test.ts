@@ -43,7 +43,7 @@ test('Conversation title keeps one history picker open and restores focus when d
 		const label = button.querySelector('span');
 		control.update('Another conversation', 'other-panel');
 		assert.equal(button.querySelector('span'), label);
-		assert.equal(button.getAttribute('aria-label'), 'Switch conversation: Another conversation');
+		assert.equal(button.getAttribute('aria-label'), 'Switch session: Another conversation');
 		button.blur();
 		await dismissed.complete();
 		await new Promise<void>(resolve => setImmediate(resolve));

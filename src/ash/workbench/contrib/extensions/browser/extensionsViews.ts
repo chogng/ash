@@ -712,7 +712,7 @@ export class SkillsViewPane extends ExtensionsListViewPane {
 		if (this.isDiscovering) { return readMarketplaceItems(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, this.searchQuery, signal, this.marketplaceOptions); }
 		const sessionId = this.sessions.getActiveConversation()?.sessionId;
 		const snapshot = await this.prompts.readSkillManagement(sessionId);
-		if (sessionId !== this.sessions.getActiveConversation()?.sessionId) { throw new Error(localize({ bundle: 'ash.extensions', key: 'skillScopeChanged' }, 'The active conversation changed. Refresh Skills.')); }
+		if (sessionId !== this.sessions.getActiveConversation()?.sessionId) { throw new Error(localize({ bundle: 'ash.extensions', key: 'skillScopeChanged' }, 'The active session changed. Refresh Skills.')); }
 		return {
 			note: snapshot.diagnostics.map(entry => `${entry.source}${entry.subject ? ` / ${entry.subject}` : ''}: ${entry.message}`).join('\n'), items: snapshot.catalog.skills.map(skill => ({
 				target: { kind: 'skill', source: skill.id.source, name: skill.id.name, sessionId }, name: skill.name, description: getSkillSummary(skill),

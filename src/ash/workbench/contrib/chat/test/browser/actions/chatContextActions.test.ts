@@ -730,7 +730,7 @@ suite('chatContextActions browser component', () => {
 				const remove = page.getByRole('button', { name: chinese ? '移除 Earlier design' : 'Remove Earlier design', exact: true });
 				await expect(source).toBeVisible();
 				const help = await page.evaluate(() => window.ashChatInputIntegration.contextAccessibility().help);
-				assert.match(help!, chinese ? /打开所引用的会话/u : /open the referenced conversation/u);
+				assert.match(help!, chinese ? /打开所引用的会话/u : /open the referenced session/u);
 				assert.match(help!, chinese ? /排队消息在开始执行时读取/u : /when a queued message starts/u);
 				await message.press('Tab');
 				await expect(source).toBeFocused();

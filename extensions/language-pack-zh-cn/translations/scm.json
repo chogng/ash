@@ -185,7 +185,7 @@
     "scm.review.customInstructions": "审查当前仓库中所有已暂存、未暂存和未跟踪的更改。不要修改文件或索引。额外审查重点：{0}",
     "scm.review.starting": "正在启动审查…",
     "scm.review.sessionTitle": "代码审查：{0}",
-    "scm.review.noThread": "无法创建审查对话。",
+    "scm.review.noThread": "无法创建审查会话。",
     "scm.review.started": "已在聊天中启动审查。",
     "scm.review.failed": "无法启动审查，请重试。",
     "scm.review.selectBranch": "选择审查时用于比较的基准分支",

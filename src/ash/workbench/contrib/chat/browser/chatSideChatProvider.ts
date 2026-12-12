@@ -58,7 +58,7 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		const source = LocalChatSessionUri.parse(resource);
 		const widget = this.widget(resource);
 		const model = widget?.model;
-		if (!source || !widget || !model || !this.canAskInSideChat(resource, presentation)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
+		if (!source || !widget || !model || !this.canAskInSideChat(resource, presentation)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this chat before starting a side chat.'));
 		const generation = model.composerGeneration;
 		const isCurrent = () => !this.isDisposed && widget.visible && model.composerGeneration === generation
 			&& widget.sessionId === source.sessionId && widget.threadId === source.threadId;
@@ -88,14 +88,14 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 	async askInSideChat(resource: URI, query: string, selection?: IChatSideChatSelection, options?: IChatSideChatRequestOptions): Promise<void> {
 		const presentation = options?.presentation;
 		const { source, widget, model, isCurrent } = this.captureSource(resource, presentation);
-		if (!query.trim()) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
+		if (!query.trim()) throw new Error(localize('chat.btw.unavailable', 'Send a message in this chat before starting a side chat.'));
 		const current = (): void => {
 			if (!isCurrent() || options?.token?.isCancellationRequested || options?.signal?.aborted) throw canceled();
 		};
 		const state = model.inputState;
 		const sourceTurnId = options?.sourceTurnId ?? model.thread!.turns.at(-1)!.turnId;
 		const contexts = await Promise.all((options?.attachedContext ?? []).map(resolveChatContextAttachment));
-		if (selection?.text.trim()) contexts.push({ name: localize('chat.btw.selection', 'Selected conversation text'), content: selection.text });
+		if (selection?.text.trim()) contexts.push({ name: localize('chat.btw.selection', 'Selected chat text'), content: selection.text });
 		current();
 		const modelOptions = {
 			model: state.isAutomaticModel ? undefined : state.selectedModel,

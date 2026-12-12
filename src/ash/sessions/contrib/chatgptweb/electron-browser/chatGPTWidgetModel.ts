@@ -246,7 +246,7 @@ export class ChatGPTWidgetModel extends Disposable implements ICompactChatModel 
 			interruptKind: 'reply',
 			error: state.error || undefined,
 			// The destination row shows loading, and the composer announces voice connection changes.
-			status: state.voice === 'stopping' ? localize('sessions.chatgpt.voiceStopping', 'Finishing voice conversation…')
+			status: state.voice === 'stopping' ? localize('sessions.chatgpt.voiceStopping', 'Finishing voice chat…')
 				: loading || voice ? ''
 					: state.sending ? localize('sessions.chatgpt.replying', 'ChatGPT is replying…')
 						: state.stopped ? localize('sessions.chatgpt.replyStopped', 'Reply stopped') : pendingCreationStatus(state),

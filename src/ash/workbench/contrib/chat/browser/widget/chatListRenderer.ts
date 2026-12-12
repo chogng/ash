@@ -877,7 +877,7 @@ export class ChatListItemRenderer extends Disposable {
 				const text = input.value;
 				if (pending || !text.trim() || this.isDisposed || !this.options.isVisible()) return;
 				if (!this.options.canEditRequest()) {
-					feedback.textContent = localize('chat.edit.blocked', 'The conversation is currently unavailable for editing.');
+					feedback.textContent = localize('chat.edit.blocked', 'The chat is currently unavailable for editing.');
 					return;
 				}
 				if (attempt?.text !== text) attempt = { text, commandId: createUuid() };

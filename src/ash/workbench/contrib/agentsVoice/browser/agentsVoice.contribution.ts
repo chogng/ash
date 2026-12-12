@@ -38,7 +38,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	setting: {
 		valueType: 'select',
 		get title() { return localize('agentsVoice.model.title', 'Voice model'); },
-		get description() { return localize('agentsVoice.model.description', 'Choose the model used by the voice conversation button. You can choose a voice when starting a conversation.'); },
+		get description() { return localize('agentsVoice.model.description', 'Choose the model used by the voice chat button. You can choose a voice when starting a chat.'); },
 		options: voiceModels,
 	},
 });
@@ -53,8 +53,8 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 	setting: {
 		valueType: 'boolean',
-		get title() { return localize({ bundle: 'ash', key: 'voiceInputMode.showButton' }, 'Show voice conversation button'); },
-		get description() { return localize({ bundle: 'ash', key: 'voiceInputMode.showButtonDescription' }, 'Show the voice conversation control in Chat inputs.'); },
+		get title() { return localize({ bundle: 'ash', key: 'voiceInputMode.showButton' }, 'Show voice chat button'); },
+		get description() { return localize({ bundle: 'ash', key: 'voiceInputMode.showButtonDescription' }, 'Show the voice chat control in Chat inputs.'); },
 	},
 });
 
@@ -78,7 +78,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	parse: value => { if (typeof value !== 'boolean') throw new TypeError(localize('agentsVoice.verbosity.invalid', 'Voice accessibility verbosity must be boolean.')); return value; },
 	setting: {
 		valueType: 'boolean',
-		get title() { return localize('agentsVoice.verbosity.title', 'Voice conversation accessibility help'); },
+		get title() { return localize('agentsVoice.verbosity.title', 'Voice chat accessibility help'); },
 		get description() { return localize('agentsVoice.verbosity.description', 'Announce how to access help when the voice controls receive focus.'); },
 	},
 });
@@ -135,7 +135,7 @@ registerAction2(class PushToTalk extends Action2 {
 });
 
 registerAction2(class OpenVoiceWindow extends Action2 {
-	constructor() { super({ id: '_agentsVoice.openWindow', title: localize2('agentsVoice.command.window', 'Voice: Open Conversation Window'), f1: true }); }
+	constructor() { super({ id: '_agentsVoice.openWindow', title: localize2('agentsVoice.command.window', 'Voice: Open Chat Window'), f1: true }); }
 	run(accessor: ServicesAccessor): Promise<void> { return accessor.get(IAgentsVoiceWindowService).openWindow(); }
 });
 

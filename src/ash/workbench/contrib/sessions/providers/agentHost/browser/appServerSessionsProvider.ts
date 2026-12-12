@@ -457,12 +457,12 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const epoch = this.connectionEpoch;
 		const target = await this.agentConnection.thread.fork({ sessionId, threadId, title, commandId: creationId, target: 'thread' });
 		this.assertCurrentConnection(generation, epoch);
-		if (target.sessionId !== sessionId) throw new Error(localize('sessions.nestedChat.unavailable', 'The new conversation is unavailable.'));
+		if (target.sessionId !== sessionId) throw new Error(localize('sessions.nestedChat.unavailable', 'The new parallel task is unavailable.'));
 		const result = await this.sessionApi.read({ sessionId });
 		this.assertCurrentConnection(generation, epoch);
 		const session = this.toSession(result.session, this.sessionArtifacts(sessionId), [], undefined, result.agentTree.roots);
 		if (session.sessionId !== sessionId || !session.chats.some(chat => chat.threadId === target.threadId)) {
-			throw new Error(localize('sessions.nestedChat.unavailable', 'The new conversation is unavailable.'));
+			throw new Error(localize('sessions.nestedChat.unavailable', 'The new parallel task is unavailable.'));
 		}
 		return { session, threadId: target.threadId };
 	}
@@ -517,7 +517,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.subscribed.add(created.session.sessionId);
 		if (options?.kind === 'chat' && created.session.kind !== 'chat') {
 			await this.unsubscribe(created.session.sessionId);
-			throw new Error(localize('sessions.create.chatSurfaceUnavailable', 'This host cannot create an Ash Chat conversation.'));
+			throw new Error(localize('sessions.create.chatSurfaceUnavailable', 'This host cannot start a chat in Ash Chat.'));
 		}
 		// session/create already starts the root Thread atomically. A second createThread
 		// would add an unrelated peer chat and leave the root empty on every first send.

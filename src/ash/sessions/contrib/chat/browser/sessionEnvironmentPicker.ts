@@ -296,7 +296,7 @@ export class SessionEnvironmentPicker extends Disposable {
 				const authority = await this.commands.executeCommand<string | undefined>('sessions.action.connectTunnelAgentHost', endpoint);
 				if (!authority || !this.isCurrent(draft)) return;
 				const provider = this.catalog.findRemoteProvider(this.providers.getProviders(), authority);
-				if (!provider) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this conversation.'));
+				if (!provider) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this session.'));
 				await this.select(draft, provider);
 			},
 		})));
@@ -343,7 +343,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			group: { title: '', icon: Lxicon.cloud }, disabled: true,
 		}, { kind: ActionListItemKind.Separator, label: '' }, {
 			kind: ActionListItemKind.Action, id: 'newEnvironment', label: localize('sessions.environment.newEnvironment', 'New Environment'),
-			detail: localize('sessions.environment.newEnvironmentHelp', 'Save a reusable environment for this conversation.'),
+			detail: localize('sessions.environment.newEnvironmentHelp', 'Save a reusable environment for this session.'),
 			group: { title: '', icon: Lxicon.add },
 			item: openNewEnvironment,
 		});
@@ -570,7 +570,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			await this.remoteHosts.connect(target, controller.signal);
 			if (controller.signal.aborted || !this.isCurrent(draft)) return;
 			const provider = this.catalog.findSSHProvider(target, this.providers.getProviders());
-			if (!provider) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this conversation.'));
+			if (!provider) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this session.'));
 			await this.select(draft, provider);
 		} catch (error) {
 			if (!controller.signal.aborted && !isCancellationError(error)) throw error;

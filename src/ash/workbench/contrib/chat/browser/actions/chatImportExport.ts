@@ -102,7 +102,7 @@ export function registerChatExportActions(): DisposableStore {
 	store.add(registerAction2(class ExportChatAction extends Action2 {
 		constructor() {
 			super({
-				id: 'workbench.action.chat.export', title: localize2('chat.transfer.export', 'Chat: Export Conversation Transcript'),
+				id: 'workbench.action.chat.export', title: localize2('chat.transfer.export', 'Chat: Export Chat Transcript'),
 				shortTitle: localize2('chat.transfer.export.label', 'Export Transcript'),
 				f1: true, precondition: ChatContextKeys.enabled.isEqualTo(true),
 				menu: { id: MenuId.ChatTitle, when: ChatContextKeys.enabled.isEqualTo(true), group: '1_cutcopypaste', order: 9 },
@@ -139,7 +139,7 @@ export function registerChatExportActions(): DisposableStore {
 				}
 			} finally { connection?.dispose(); }
 			const resource = await dialogs.showSaveDialog({
-				title: localize('chat.transfer.export', 'Chat: Export Conversation Transcript'),
+				title: localize('chat.transfer.export', 'Chat: Export Chat Transcript'),
 				filters: [{ name: localize('chat.transfer.file', 'Ash Chat Transcript'), extensions: ['json'] }]
 			});
 			if (resource) { await files.writeFile({ resource, content }); }

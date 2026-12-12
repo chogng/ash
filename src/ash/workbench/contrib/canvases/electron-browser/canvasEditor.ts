@@ -31,8 +31,8 @@ export class CanvasEditor extends EditorPane {
 	override create(parent: HTMLElement): void {
 		this.view = this._register(this.instantiation.createInstance(CanvasView, parent, parent.ownerDocument.defaultView!, {
 			logPrefix: '[CanvasEditor]',
-			notPresentableMessage: constObservable(localize('canvas.hiddenOwner', 'Open this Canvas’s conversation to view its content.')),
-			getHelpContent: () => localize('canvas.help', 'This Canvas is an interactive page owned by its conversation. Tab moves through page controls. Use <keybinding:workbench.action.focusNextPart> to leave the page. Closing the tab hides the Canvas. Use <keybinding:workbench.action.chat.reopenCanvas> to reopen it. Close Canvas ends the page. Escape closes this accessible view and returns focus to the Canvas.'),
+			notPresentableMessage: constObservable(localize('canvas.hiddenOwner', 'Open this Canvas’s chat to view its content.')),
+			getHelpContent: () => localize('canvas.help', 'This Canvas is an interactive page owned by its chat. Tab moves through page controls. Use <keybinding:workbench.action.focusNextPart> to leave the page. Closing the tab hides the Canvas. Use <keybinding:workbench.action.chat.reopenCanvas> to reopen it. Close Canvas ends the page. Escape closes this accessible view and returns focus to the Canvas.'),
 		}));
 		super.create(this.view.element);
 	}

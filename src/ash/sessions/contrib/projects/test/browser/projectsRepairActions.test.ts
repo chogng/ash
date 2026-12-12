@@ -117,7 +117,7 @@ test('archived project repair previews local members and archives only the selec
 	initializeTestLocalization('zh-CN');
 	using locale = toDisposable(resetNlsResolver);
 	const { picker, completion, items } = await fixture.review(archivedRepair);
-	assert.equal(picker.title, '选择要归档的对话');
+	assert.equal(picker.title, '选择要归档的会话');
 	assert.deepEqual(items.map(item => [item.label, item.description]), [['missed', 'archived'], ['restored', 'archived']]);
 	assert.deepEqual(fixture.archived, []);
 	picker.selectedItems = [items[0]!];
@@ -155,13 +155,13 @@ test('repair rejects an unavailable primary catalog and rechecks a restored proj
 	fixture.projects = [project('archived', ['missed'], true)];
 	fixture.sessions = [session('missed')];
 	fixture.primaryReady = false;
-	await assert.rejects(fixture.run(archivedRepair), /Could not load all local conversations/);
+	await assert.rejects(fixture.run(archivedRepair), /Could not load all local sessions/);
 	fixture.primaryReady = true;
 	const { picker, completion, items } = await fixture.review(archivedRepair);
 	fixture.projects = [project('archived', ['missed'])];
 	picker.selectedItems = items;
 	await picker.accept();
-	await assert.rejects(completion, /selected conversations or projects changed/);
+	await assert.rejects(completion, /selected sessions or projects changed/);
 	assert.deepEqual(fixture.archived, []);
 });
 

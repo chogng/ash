@@ -45,6 +45,16 @@ suite('Workbench localization', () => {
 	setup(() => initializeTestLocalization('en'));
 	teardown(() => resetNlsResolver());
 
+	test('product messages use chat or session terminology', () => {
+		for (const { locale, bundles } of productLanguagePackCatalogs) {
+			for (const [bundle, messages] of Object.entries(bundles)) {
+				for (const [key, message] of Object.entries(messages)) {
+					assert.doesNotMatch(message, /\bconversations?\b/iu, `${locale} ${bundle}/${key}`);
+				}
+			}
+		}
+	});
+
 	test('shared permission originals remain English while their window renders Chinese', () => {
 		initializeTestLocalization('zh-CN');
 		using localization = new WorkbenchLocalizationService();
@@ -117,7 +127,7 @@ suite('Workbench localization', () => {
 			['辅助侧栏默认可见性', '在工作区中最大化', '启动时最大化辅助侧栏'],
 		);
 		assert.match(localize('accessibility.editorPanel', ''), /将焦点移入面板[\s\S]*恢复编辑器区域/u);
-		assert.match(localize('accessibility.editorAuxiliaryBar', ''), /最大化辅助侧栏[\s\S]*保留会话和草稿/u);
+		assert.match(localize('accessibility.editorAuxiliaryBar', ''), /最大化辅助侧栏[\s\S]*保留聊天和草稿/u);
 	});
 
 	test('Code session layout errors and navigation help use the selected Chinese catalog', () => {
@@ -849,7 +859,7 @@ suite('Workbench localization', () => {
 		using transcription = new NullLocalTranscriptionService();
 		await assert.rejects(transcription.start(), { message: '语音输入连接不可用' });
 		assert.equal(localize('chat.agentPicker.selected', 'Agent: {0}', 'reviewer'), '智能体：reviewer');
-		assert.equal(localize('chat.input.voice', 'Voice conversation'), '语音对话');
+		assert.equal(localize('chat.input.voice', 'Voice chat'), '语音聊天');
 		assert.equal(localize('chat.providerKeys.inputTitle', 'API key for {0}', 'OpenAI'), 'OpenAI 的 API 密钥');
 		assert.equal(localize('onboarding.stepProgress', 'Step {0} of {1}', 2, 3), '第 2 步，共 3 步');
 		assert.equal(

@@ -253,7 +253,7 @@ suite('Bundled ChatGPT client', () => {
 				return json({ title: 'Conversation', current_node: 'answer', mapping: {} });
 			}) as typeof fetch);
 			await assert.rejects(client.conversations(0, signal()), { status: 429, retryAt: 1_090_000 });
-			await assert.rejects(client.history('one', signal()), { status: 429, retryAt: 1_026_000, message: /conversation sync is temporarily paused/u });
+			await assert.rejects(client.history('one', signal()), { status: 429, retryAt: 1_026_000, message: /chat sync is temporarily paused/u });
 			await assert.rejects(client.conversations(50, signal()), { status: 429 });
 			await assert.rejects(client.history('two', signal()), { status: 429 });
 			assert.deepEqual([listReads, detailReads], [1, 1]);
@@ -678,7 +678,7 @@ suite('Bundled ChatGPT client', () => {
 		assert.deepEqual(history.messages.map(item => item.text), ['Question', 'Selected answer']);
 		assert.equal(history.messages[0]?.editableText, 'Question');
 		assert.deepEqual(await client.prepareMessageEdit('chat-one', 'user', 'reply-two', signal()), { parentId: 'root', files: [], creationKind: 'slides' });
-		await assert.rejects(client.prepareMessageEdit('chat-one', 'user', 'reply-one', signal()), /Reload the ChatGPT conversation/u);
+		await assert.rejects(client.prepareMessageEdit('chat-one', 'user', 'reply-one', signal()), /Reload the ChatGPT chat/u);
 		await assert.rejects(client.prepareMessageEdit('chat-one', 'reply-one', 'reply-two', signal()), /unavailable for editing/u);
 		const output = await collect(client.send({ text: 'Follow up', model: 'fixture-model', parentId: history.parentId, conversationId: history.id, messageId: 'new-user' }, signal()));
 		assert.equal(output[0]!.message!.text, 'Next answer');

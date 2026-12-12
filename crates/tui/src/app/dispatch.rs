@@ -95,9 +95,7 @@ where
                 })
                 .map_err(|error| CommandExecutionError(error.to_string()))?;
             let SessionRequestResult::Recap(result) = result else {
-                return Err(CommandExecutionError(
-                    "Expected a conversation recap".into(),
-                ));
+                return Err(CommandExecutionError("Expected a session recap".into()));
             };
             output.events.push(
                 crate::thread::Event::CommandCompleted {
@@ -233,7 +231,7 @@ where
             let Some(conversation) = conversation.as_ref() else {
                 output.events.push(
                     crate::ide::Event::Notice(
-                        "Start or resume a conversation before running /desktop.".into(),
+                        "Start or resume a session before running /desktop.".into(),
                     )
                     .into(),
                 );

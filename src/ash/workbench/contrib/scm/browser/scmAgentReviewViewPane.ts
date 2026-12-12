@@ -147,7 +147,7 @@ export class ScmAgentReviewViewPane extends ViewPane {
 			}
 			const thread = created.session.threads.find(item => item.status === 'active' && !item.parentThreadId && !item.forkedFromId);
 			if (!thread) {
-				throw new Error(localize('scm.review.noThread', 'The review conversation could not be created.'));
+				throw new Error(localize('scm.review.noThread', 'The review session could not be created.'));
 			}
 			const sessionId = created.session.sessionId;
 			// Open first so Chat owns the live subscription and any reviewer interactions.

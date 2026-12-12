@@ -106,8 +106,8 @@ export class CopyChatSessionLinkAction extends Action2 {
 	constructor() {
 		super({
 			id: 'workbench.action.chat.copySessionLink',
-			title: localize2('chat.copySessionLink', 'Chat: Copy Conversation Link'),
-			shortTitle: localize2('chat.copySessionLink.label', 'Copy Conversation Link'),
+			title: localize2('chat.copySessionLink', 'Chat: Copy Chat Link'),
+			shortTitle: localize2('chat.copySessionLink.label', 'Copy Chat Link'),
 			icon: Lxicon.share,
 			f1: true,
 			menu: [
@@ -128,7 +128,7 @@ export class CopyChatSessionLinkAction extends Action2 {
 		const selected = context === undefined ? navigation.getActiveConversation() : getCompletedChatResponseSource(context) ?? context;
 		if (!selected || typeof selected !== 'object' || !('sessionId' in selected) || !('threadId' in selected)
 			|| typeof selected.sessionId !== 'string' || !selected.sessionId || typeof selected.threadId !== 'string' || !selected.threadId) {
-			throw new Error(localize('chat.sessionLink.draft', 'Send a message in this conversation before copying its link.'));
+			throw new Error(localize('chat.sessionLink.draft', 'Send a message in this chat before copying its link.'));
 		}
 		// Capture the command target before asynchronous reads; later selection changes cannot redirect it.
 		const { sessionId, threadId } = selected;
@@ -141,7 +141,7 @@ export class CopyChatSessionLinkAction extends Action2 {
 			await withChatConversation(accessor.get(IChatService), accessor.get(IAppServerApi), sessionId, threadId,
 				() => clipboard.writeText(buildOpenSessionLinkUri(sessionId, threadId, connectionAuthority).toString()));
 		}
-		accessibility.status(localize('chat.sessionLink.copied', 'Conversation link copied to clipboard'));
+		accessibility.status(localize('chat.sessionLink.copied', 'Chat link copied to clipboard'));
 	}
 }
 
@@ -151,7 +151,7 @@ export function registerChatCopyActions(): void {
 			constructor() {
 				super({
 					id: finalResponse ? 'workbench.action.chat.copyFinalResponse' : 'workbench.action.chat.copyAll',
-					title: finalResponse ? localize2('chat.copyFinalResponse', 'Chat: Copy Final Response') : localize2('chat.copyAll', 'Chat: Copy Conversation'),
+					title: finalResponse ? localize2('chat.copyFinalResponse', 'Chat: Copy Final Response') : localize2('chat.copyAll', 'Chat: Copy Chat'),
 					precondition: ChatContextKeys.enabled.isEqualTo(true),
 					f1: true,
 				});
@@ -193,7 +193,7 @@ export function registerChatCopyActions(): void {
 					}
 					if (messages.length) {
 						await clipboard.writeText(toPortableMarkdown(messages.join('\n\n')));
-						accessibility.status(finalResponse ? localize('chat.copyFinalResponse.copied', 'Final response copied to clipboard') : localize('chat.copyAll.copied', 'Conversation copied to clipboard'));
+						accessibility.status(finalResponse ? localize('chat.copyFinalResponse.copied', 'Final response copied to clipboard') : localize('chat.copyAll.copied', 'Chat copied to clipboard'));
 					}
 				};
 				const connection = navigation.captureConnection?.(sessionId);

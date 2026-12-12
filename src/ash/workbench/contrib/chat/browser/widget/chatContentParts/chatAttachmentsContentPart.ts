@@ -367,7 +367,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 		if (row.part.type === 'resource') { await this.loadResource(row); return; }
 		if (!row.source) {
 			row.imageReveal.clear();
-			row.status.textContent = localize('chat.media.noThread', 'Open this media in its original conversation.');
+			row.status.textContent = localize('chat.media.noThread', 'Open this media in its original chat.');
 			return;
 		}
 		row.loading = true;

@@ -137,9 +137,9 @@ test.describe('Settings in Simplified Chinese', () => {
 		await search.press('Escape');
 		await expect(settings.getByRole('heading', { name: 'Git', exact: true, level: 1 })).toBeVisible();
 		await navigation.getByRole('button', { name: '你的 Ash', exact: true }).click();
-		const codeDefaults = settings.getByRole('button', { name: '管理 Code 对话默认值', exact: true });
+		const codeDefaults = settings.getByRole('button', { name: '管理 Code 会话默认值', exact: true });
 		await codeDefaults.click();
-		const defaultsDialog = page.getByRole('dialog', { name: 'Code 对话默认值', exact: true });
+		const defaultsDialog = page.getByRole('dialog', { name: 'Code 会话默认值', exact: true });
 		await expect(defaultsDialog.getByRole('combobox', { name: '个人默认模型', exact: true })).toBeVisible();
 		await defaultsDialog.getByRole('button', { name: '取消', exact: true }).click();
 		await expect(codeDefaults).toBeFocused();

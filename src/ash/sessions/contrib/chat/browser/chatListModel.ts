@@ -389,7 +389,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				const parent = threads.get(thread.origin.parentThreadId);
 				if (!parent) return {
 					id: `ash:unlisted-thread:${thread.origin.parentThreadId}`,
-					title: localize('sessions.list.forkSourceUnavailable', 'Source conversation unavailable'),
+					title: localize('sessions.list.forkSourceUnavailable', 'Source chat unavailable'),
 				};
 				return {
 					id: parent.id, title: parent.thread.title || parent.session.title,
@@ -404,7 +404,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				const thread = roots.get(session.sessionId);
 				if (!thread) continue;
 				const id = session.sessionId;
-				const title = session.title || localize('sessions.list.untitled', 'Untitled Session');
+				const title = session.title || localize('sessions.list.untitledChat', 'Untitled Chat');
 				const selectedThreadId = selectedId === id ? selectedThread : undefined;
 				const isPinned = list.isSessionPinned(session);
 				const open: ChatListEntry['open'] = (signal, threadId = thread.threadId, sidebarContainerId) => openThread(signal, id, threadId, sidebarContainerId);
@@ -450,10 +450,10 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						// The catalog projects both forks and rewrites as branches.
 						const branches = saved?.chats.filter(chat => chat.status === 'active' && (chat.origin.type === 'fork' || chat.origin.type === 'rewind')) ?? [];
 						if (thread.origin.type === 'root' && branches.length) {
-							workspaceActions.push(new SubmenuAction('sessions.chat.versions', localize('sessions.chat.versions', 'Conversation versions'),
+							workspaceActions.push(new SubmenuAction('sessions.chat.versions', localize('sessions.chat.versions', 'Chat versions'),
 								[thread, ...branches].map((version, index) => ({
 									id: `sessions.chat.version.${version.threadId}`,
-									label: index ? localize('sessions.chat.versionNumber', 'Version {0}', index) : localize('sessions.chat.originalVersion', 'Original conversation'),
+									label: index ? localize('sessions.chat.versionNumber', 'Version {0}', index) : localize('sessions.chat.originalVersion', 'Original chat'),
 									tooltip: '', enabled: true, checked: version.threadId === selectedThreadId,
 									run: () => open(signal, version.threadId, sidebarContainerId),
 								}))));
@@ -729,7 +729,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			},
 			history: retry ? { label: localize('sessions.chatList.retryProjectChats', 'Could not load project chats. Retry'), action: retry }
 				: history?.state === 'more' && history.manual
-					? { label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreProjectConversations' }, 'Load more conversations'), action: history.load }
+					? { label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: history.load }
 					: undefined,
 			onExpand: history?.state === 'idle' ? history.load : undefined,
 			loadMore: history?.state === 'more' && !history.manual ? history.load : undefined,

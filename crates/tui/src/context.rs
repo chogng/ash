@@ -362,7 +362,7 @@ fn category_label(category: ModelContextCategory) -> &'static str {
         ModelContextCategory::SystemTools => "Tool definitions",
         ModelContextCategory::MemoryFiles => "Memory / instruction files",
         ModelContextCategory::Skills => "Skills",
-        ModelContextCategory::Conversation => "Conversation and tool results",
+        ModelContextCategory::Conversation => "Session and tool results",
     }
 }
 

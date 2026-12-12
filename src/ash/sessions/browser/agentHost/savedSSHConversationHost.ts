@@ -25,7 +25,7 @@ export class SavedSSHConversationHost {
 		const target = matches[0]!;
 		const result = await this.dialogs.confirm({
 			custom: true,
-			message: localize({ bundle: 'ash.workbench', key: 'agentHosts.openConversation.confirm' }, 'Connect to {0} and open the conversation?', target.name),
+			message: localize({ bundle: 'ash.workbench', key: 'agentHosts.openConversation.confirm' }, 'Connect to {0} and open the session?', target.name),
 			detail: localize({ bundle: 'ash.workbench', key: 'agentHosts.openConversation.target' }, 'SSH host: {0}\nWorkspace: {1}', target.host, target.workspace),
 			primaryButton: localize({ bundle: 'ash.workbench', key: 'agentHosts.openConversation.connect' }, 'Connect and Open'),
 		});

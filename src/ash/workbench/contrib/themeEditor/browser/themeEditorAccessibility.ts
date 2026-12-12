@@ -81,7 +81,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 						' ' +
 						localize(
 							'themeEditor.chatPreviewHelp',
-							'In the IDE preview, choose Chat to inspect sample conversations with the real Chat tabs, transcript and input. Tabs mode uses editor.background for the conversation; List mode inherits its host panel background. The preview follows your Chat presentation preference. Color edits update the sample immediately. Sample drafts remain local and messages cannot be sent.',
+							'In the IDE preview, choose Chat to inspect sample chats with the real Chat tabs, transcript and input. Tabs mode uses editor.background for the chat; List mode inherits its host panel background. The preview follows your Chat presentation preference. Color edits update the sample immediately. Sample drafts remain local and messages cannot be sent.',
 						) +
 						' ' +
 						localize(

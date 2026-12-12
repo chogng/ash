@@ -417,7 +417,7 @@ suite('Execution Trace editor', () => {
 			await pending;
 			assert.equal(released.size, 1);
 			assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
-			assert.match(pane.getAccessibleContent(), /Open a saved conversation/);
+			assert.match(pane.getAccessibleContent(), /Open a saved session/);
 		} finally { dom.window.close(); }
 	});
 	for (const scenario of [

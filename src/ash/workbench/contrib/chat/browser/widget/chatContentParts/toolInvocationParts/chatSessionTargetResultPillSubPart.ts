@@ -25,7 +25,7 @@ export class ChatSessionTargetResultPillSubPart extends BaseChatToolInvocationSu
 		label.textContent = target.label;
 		this.controls = h(document, 'div');
 		this.domNode.append(label, this.controls);
-		this.addOpenAction(localize('chat.tool.openSessionResult', 'Open conversation'));
+		this.addOpenAction(localize('chat.tool.openSessionResult', 'Open session'));
 		this._register(toDisposable(() => this.controller.abort()));
 	}
 

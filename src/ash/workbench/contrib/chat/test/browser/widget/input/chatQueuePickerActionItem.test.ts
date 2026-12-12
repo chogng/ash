@@ -59,9 +59,9 @@ suite('Chat follow-up picker', () => {
 		const editor = page.locator('.ash-chat-input-container .stanza-editor-input');
 		await editor.pressSequentially('Menu question');
 		await page.getByRole('button', { name: locale === 'en' ? 'More Send Options' : '更多发送选项' }).click();
-		const side = page.getByRole('menuitem', { name: locale === 'en' ? 'Ask in Side Chat' : '在旁支对话中提问', exact: true });
+		const side = page.getByRole('menuitem', { name: locale === 'en' ? 'Ask in Side Chat' : '在旁支聊天中提问', exact: true });
 		await expect(side).toBeVisible();
-		await expect(page.locator('.ash-action-widget')).toContainText(locale === 'en' ? 'Open a side conversation without adding to the current chat' : '打开旁支对话，不写入当前对话');
+		await expect(page.locator('.ash-action-widget')).toContainText(locale === 'en' ? 'Open a side chat without adding to the current chat' : '打开旁支聊天，不写入当前聊天');
 		await page.screenshot({ path: browserTests.info.outputPath(`side-chat-menu-${locale}.png`) });
 		await side.click();
 		await editor.pressSequentially('/');

@@ -37,7 +37,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		const providerId = LOCAL_AGENT_HOST_PROVIDER_ID;
 		const session = this.sessions.sessions.find(session => session.sessionId === caller.sessionId && (session.providerId ?? providerId) === providerId);
 		if (!session || session.status !== 'active' || !session.chats.some(chat => chat.threadId === caller.threadId && chat.status === 'active')) {
-			throw new Error(localize('sessions.compare.tools.callerUnavailable', 'The conversation that requested this evaluation is unavailable.'));
+			throw new Error(localize('sessions.compare.tools.callerUnavailable', 'The session that requested this evaluation is unavailable.'));
 		}
 
 		switch (operation.type) {
@@ -65,7 +65,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 				throwIfCancelled(signal);
 				const isolated = operation.workspaceMode === 'worktree';
 				if (isolated && !snapshot.directory) {
-					throw new Error(localize('sessions.compare.gitRequired', 'Code comparison requires a conversation with a Git workspace.'));
+					throw new Error(localize('sessions.compare.gitRequired', 'Code comparison requires a session with a Git workspace.'));
 				}
 				const candidates = isolated ? models.filter(model => model.capabilities?.agentMode !== 'unsupported') : models;
 				if (operation.type === 'getComparisonModels') {
@@ -104,7 +104,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		const turn = snapshot.thread.turns.find(turn => turn.turnId === caller.turnId);
 		if (!turn || this.groups.getGroups().some(group => group.kind === 'comparison' && group.sessionIds.includes(caller.sessionId))
 			|| turn.items.some(item => item.type === 'userContext' && isComparisonContext(item.content))) {
-			throw new Error(localize('sessions.compare.tools.participant', 'Only an initiating conversation can launch an evaluation.'));
+			throw new Error(localize('sessions.compare.tools.participant', 'Only an initiating session can launch an evaluation.'));
 		}
 
 		const select = (selection: ModelEvaluationSelection) => {

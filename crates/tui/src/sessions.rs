@@ -47,7 +47,7 @@ use ash_protocol::SessionId;
 /// The backend projects the first-message preview until a name is saved.
 fn session_title(session: &Session) -> &str {
     if session.title.is_empty() {
-        "TUI conversation"
+        "TUI session"
     } else {
         &session.title
     }

@@ -102,7 +102,7 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 	}
 
 	async createNewConversation(options?: { readonly focus?: boolean; readonly providerId?: string; readonly agent?: ChatAgent; }): Promise<boolean> {
-		if (options?.providerId !== undefined && options.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This conversation belongs to another Agent host.'));
+		if (options?.providerId !== undefined && options.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This session belongs to another Agent host.'));
 		const draft = this.sessions.createUntitledSession();
 		if (options?.agent) this.sessions.setUntitledSessionAgent(draft.untitledSessionId, options.agent);
 		return options?.focus ? this.views.focusView(CHAT_VIEW_ID) : true;
@@ -138,7 +138,7 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 				kind: session.kind,
 				sessionId: session.sessionId,
 				threadId: chat.threadId,
-				title: `${session.title} · ${chat.title ?? 'Conversation'}`,
+				title: chat.title ? `${session.title} · ${chat.title}` : session.title || (session.kind === 'chat' ? localize('sessions.list.untitledChat', 'Untitled Chat') : localize('sessions.list.untitled', 'Untitled Session')),
 			})));
 	}
 
@@ -156,7 +156,7 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 
 	async openConversation(sessionId: string, threadId: string, providerId?: string): Promise<void> {
 		if (providerId !== undefined && providerId !== parseSessionIdentity(sessionId, LOCAL_AGENT_HOST_PROVIDER_ID).providerId) {
-			throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This conversation belongs to another Agent host.'));
+			throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This session belongs to another Agent host.'));
 		}
 		await this.sessions.openThread(sessionId, threadId);
 		await this.focusConversation(sessionId, threadId);

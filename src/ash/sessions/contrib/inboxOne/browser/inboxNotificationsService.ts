@@ -15,7 +15,7 @@ import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLi
 import type { SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { isInlineFollowUp } from '../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
@@ -52,21 +52,37 @@ const descriptions = {
 	[InboxNotificationKind.PullRequestMerged]: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.pullRequestMerged' }, 'Pull request merged'),
 };
 
-const actions: readonly IInboxNotificationAction[] = [{
-	id: 'openSession',
-	kind: InboxNotificationActionKind.OpenSession,
-	label: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.openConversation' }, 'Open Conversation'),
-	primary: true,
-}, {
-	id: 'dismiss',
-	kind: InboxNotificationActionKind.Dismiss,
-	label: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.dismiss' }, 'Dismiss Notification'),
-}];
-const markDoneAction: IInboxNotificationAction = {
-	id: 'markDone',
-	kind: InboxNotificationActionKind.MarkDone,
-	label: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.markDone' }, 'Mark Session Done'),
-};
+function inboxActions(mode: InboxMode) {
+	const open: IInboxNotificationAction = {
+		id: 'openSession',
+		kind: InboxNotificationActionKind.OpenSession,
+		label: mode === 'chat'
+			? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.openChat' }, 'Open Chat')
+			: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.openConversation' }, 'Open Session'),
+		primary: true,
+	};
+	const dismiss: IInboxNotificationAction = {
+		id: 'dismiss',
+		kind: InboxNotificationActionKind.Dismiss,
+		label: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.dismiss' }, 'Dismiss Notification'),
+	};
+	const markDone: IInboxNotificationAction = {
+		id: 'markDone',
+		kind: InboxNotificationActionKind.MarkDone,
+		label: mode === 'chat'
+			? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.markChatDone' }, 'Mark Chat Done')
+			: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.markDone' }, 'Mark Session Done'),
+	};
+	return { notification: [open, dismiss], ready: [open, markDone], default: [open] } as const;
+}
+
+const actions = { chat: inboxActions('chat'), code: inboxActions('code') };
+
+function inboxTitle(session: ISession): string {
+	return session.title.trim() || (session.kind === 'chat'
+		? localize('sessions.list.untitledChat', 'Untitled Chat')
+		: localize('sessions.list.untitled', 'Untitled Session'));
+}
 
 /** Projects Thread read state and GitHub associations into the window's Inbox. */
 export class InboxNotificationsService extends Disposable implements IInboxNotificationsService {
@@ -178,12 +194,12 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 						id: JSON.stringify([chatResource.toString(), kind, timestamp]),
 						kind,
 						priority: priorities[kind],
-						title: thread.title?.trim() || session.title.trim() || localize('sessions.list.untitled', 'Untitled Session'),
+						title: thread.title?.trim() || inboxTitle(session),
 						description: descriptions[kind],
 						timestamp,
 						sessionResource: resource ??= sessionResource('session', session.sessionId),
 						chatResource,
-						actions,
+						actions: actions[session.kind].notification,
 					});
 				}
 			}
@@ -273,11 +289,11 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 					source.push({
 						id: JSON.stringify([resource.toString(), kind, [...group].map(([key, event]) => JSON.stringify([key, event.revision])).sort()]),
 						kind, priority: priorities[kind], description: descriptions[kind],
-						title: session.title.trim() || localize('sessions.list.untitled', 'Untitled Session'),
+						title: inboxTitle(session),
 						timestamp: timestamps.length ? Math.max(...timestamps) : updatedAt,
 						sessionResource: resource,
 						chatResource,
-						actions,
+						actions: actions[session.kind].notification,
 					});
 				}
 				const notifications = source.filter(item => !dismissed.has(item.id)).sort(compareInboxNotifications);
@@ -342,7 +358,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 					: preference?.done === occurrence ? InboxTab.Done
 						: notifications.length ? attentionTab : working ? InboxTab.Working : InboxTab.Done;
 				const lead = notifications[0];
-				const sessionTitle = session.title.trim() || localize('sessions.list.untitled', 'Untitled Session');
+				const sessionTitle = inboxTitle(session);
 				rows.push({
 					id, tab, occurrence, notifications, sessionTitle,
 					title: sessionTitle,
@@ -352,7 +368,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 					timestamp: lead?.timestamp ?? root.management?.statusChangedAtUnixMs ?? root.updatedAt?.getTime() ?? 0,
 					sessionResource: resource,
 					chatResource: lead?.chatResource ?? sessionResource('thread', session.sessionId, root.threadId),
-					actions: tab === InboxTab.ReadyForYou || tab === InboxTab.ReadyToMerge ? [actions[0], markDoneAction] : [actions[0]],
+					actions: tab === InboxTab.ReadyForYou || tab === InboxTab.ReadyToMerge ? actions[session.kind].ready : actions[session.kind].default,
 					hasImages: false,
 				});
 			}

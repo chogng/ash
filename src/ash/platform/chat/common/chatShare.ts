@@ -124,9 +124,9 @@ export async function readChatShareSnapshot(stream: SnapshotStream | null): Prom
 
 export function chatSharePageLabels(translations?: Readonly<Record<string, string>>) {
 	return {
-		snapshot: translations?.['sessions.chat.sharePageTitle'] ?? localize('sessions.chat.sharePageTitle', 'Read-only conversation shared from Ash'),
+		snapshot: translations?.['sessions.chat.sharePageTitle'] ?? localize('sessions.chat.sharePageTitle', 'Read-only chat shared from Ash'),
 		user: translations?.['sessions.chat.shareSpeakerUser'] ?? localize('sessions.chat.shareSpeakerUser', 'User'),
 		assistant: translations?.['sessions.chat.shareSpeakerAssistant'] ?? localize('sessions.chat.shareSpeakerAssistant', 'Assistant'),
-		unavailable: translations?.['sessions.chat.sharePageUnavailable'] ?? localize('sessions.chat.sharePageUnavailable', 'This Ash conversation share is unavailable.'),
+		unavailable: translations?.['sessions.chat.sharePageUnavailable'] ?? localize('sessions.chat.sharePageUnavailable', 'This Ash chat share is unavailable.'),
 	};
 }

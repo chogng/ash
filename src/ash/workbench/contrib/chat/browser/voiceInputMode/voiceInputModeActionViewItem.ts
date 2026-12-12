@@ -80,7 +80,7 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 			dictation.element.dataset.selected = String(selected === 'dictation');
 			power.hidden = !this.modes.voiceAvailable.read(reader) && !voiceActive;
 			power.enabled = this.action.enabled && (voiceActive || !this.dictation.isBusy || ownsDictation);
-			power.label = voiceActive ? localize('chat.voice.stop', 'Stop voice conversation') : localize('chat.input.voice', 'Voice conversation');
+			power.label = voiceActive ? localize('chat.voice.stop', 'Stop voice chat') : localize('chat.input.voice', 'Voice chat');
 			power.checked = voiceActive;
 			power.element.dataset.selected = String(selected === 'voice');
 			power.element.setAttribute('aria-busy', String(voiceActive && state?.state === 'connecting'));

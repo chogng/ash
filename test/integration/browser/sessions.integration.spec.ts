@@ -1278,7 +1278,7 @@ test('the new Session composer keeps its pickers and dictation in keyboard navig
 	await expect(dictation).toBeFocused();
 	const actions = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-toolbars.ash-chat-input-inline-toolbar');
 	const send = actions.locator('.ash-chat-input-send-action');
-	const voice = actions.getByRole('button', { name: 'Voice conversation', exact: true });
+	const voice = actions.getByRole('button', { name: 'Voice chat', exact: true });
 	await expect(voice).toBeDisabled();
 	await expect(voice.locator('[data-ash-icon-id="voice-mode"]')).toBeVisible();
 	await expect(send).toHaveCount(0);

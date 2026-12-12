@@ -28,7 +28,7 @@ chinese('IDE extension details show available authoring tools and the bundled sk
 	for (const name of ['ash_extension_create', 'ash_extension_check', 'ash_extension_run']) {
 		await expect(details.locator('.extension-capabilities')).toContainText(name);
 	}
-	await expect(details.locator('.extension-capabilities')).toContainText('保留当前对话');
+	await expect(details.locator('.extension-capabilities')).toContainText('保留当前聊天');
 	await details.getByRole('tab', { name: '技能', exact: true }).click();
 	await details.getByRole('button', { name: 'ash-extension-development', exact: true }).press('Enter');
 	await details.getByRole('tab', { name: '说明', exact: true }).click();

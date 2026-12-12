@@ -336,22 +336,22 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		};
 		const actions = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-conversation-actions' });
 		element.append(actions);
-		const more = localize('sessions.titlebar.moreChatActions', 'More chat actions');
+		const more = (surface: 'chat' | 'code') => surface === 'code'
+			? localize('sessions.titlebar.moreSessionActions', 'More session actions')
+			: localize('sessions.titlebar.moreChatActions', 'More chat actions');
 		const moreButton = this.moreButton = this._register(new Button(actions, {
 			...defaultButtonStyles,
 			presentation: 'quiet',
 			size: 'small',
 			icon: Lxicon.ellipsis,
 			iconOnly: true,
-			label: more,
-			title: more,
+			label: more(mode.get()),
 			onClick: event => { void showMenu(event.detail === 0).catch(onUnexpectedError); },
 		}));
 		moreButton.element.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-more');
 		moreButton.element.setAttribute('aria-haspopup', 'menu');
 		moreButton.element.setAttribute('aria-expanded', 'false');
-		this._register(instantiation.createInstance(MenuWorkbenchToolBar, actions, Menus.SessionTitleBar, {
-			ariaLabel: localize('sessions.titlebar.actions', 'Conversation actions'),
+		const titleToolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, actions, Menus.SessionTitleBar, {
 			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
 			menuOptions: { shouldForwardArgs: true },
@@ -372,7 +372,9 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 
 		const folders = observableFromEvent(this, workspace.onDidChangeWorkspaceFolders, () => workspace.getWorkspace().folders);
 		this._register(autorun(reader => {
-			mode.read(reader);
+			const surface = mode.read(reader);
+			titleToolbar.setAriaLabel(surface === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'));
+			moreButton.setTitle(more(surface));
 			picker.clear();
 		}));
 		this._register(autorun(reader => {
@@ -454,7 +456,9 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			button.label = contextLabel;
 			button.element.setAttribute('aria-label', localize('sessions.titlebar.showHistory', 'Show Session History ({0})', contextLabel));
 			conversationTitle.textContent = title;
-			moreButton.element.setAttribute('aria-label', localize('sessions.titlebar.chatActions', 'More chat actions ({0})', title));
+			moreButton.element.setAttribute('aria-label', codeMode
+				? localize('sessions.titlebar.sessionActions', 'More session actions ({0})', title)
+				: localize('sessions.titlebar.chatActions', 'More chat actions ({0})', title));
 			const workspaceDetails = path && branch ? localize('sessions.titlebar.branch', '{0} · {1}', path, branch) : path || contextLabel;
 			const hoverContent = () => {
 				const titleLabel = showConversationTitle ? conversationTitle : button.element.querySelector('.ash-button-label');

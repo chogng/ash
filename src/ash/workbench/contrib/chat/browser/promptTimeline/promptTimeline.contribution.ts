@@ -17,7 +17,7 @@ registry.registerConfiguration<boolean>({
 	setting: {
 		valueType: 'boolean',
 		get title() { return localize('chat.stickyScroll.title', 'Sticky scroll'); },
-		get description() { return localize('chat.stickyScroll.enabled', 'Pin the current user message to the top of the conversation while scrolling.'); },
+		get description() { return localize('chat.stickyScroll.enabled', 'Pin the current user message to the top of the chat while scrolling.'); },
 	},
 });
 

@@ -510,7 +510,7 @@ suite('changes browser component', () => {
 			window.ashChangesIntegration.checkpoint({ sequence: 8, revision: 'net-empty', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] });
 		});
 		const picker = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
-		await expect(picker.locator('option').first()).toHaveText(locale === 'en' ? 'Conversation Changes' : '对话更改');
+		await expect(picker.locator('option').first()).toHaveText(locale === 'en' ? 'Session Changes' : '会话更改');
 		const repositories = page.getByRole('combobox', { name: locale === 'en' ? 'Choose a session repository' : '选择会话仓库' });
 		await expect(repositories).toBeHidden();
 		await expect(page.getByRole('treeitem')).toHaveCount(0);

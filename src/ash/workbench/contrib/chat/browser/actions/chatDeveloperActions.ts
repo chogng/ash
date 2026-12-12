@@ -118,7 +118,7 @@ class InspectChatModelAction extends Action2 {
 				return;
 			}
 			if (snapshot.thread.sessionId !== sessionId || snapshot.thread.threadId !== threadId) {
-				throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+				throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 			}
 			// A slow read must not open an editor over the user's next conversation.
 			if (configuration.getValue<boolean>(ChatAIDisabledSettingId) || navigation.revision !== revision

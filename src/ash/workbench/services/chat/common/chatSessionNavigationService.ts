@@ -78,7 +78,7 @@ export async function withChatConversation(
 			throw canceled();
 		}
 		if (result.thread.sessionId !== sessionId || result.thread.threadId !== threadId) {
-			throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+			throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 		}
 		await operation(result);
 	} finally {

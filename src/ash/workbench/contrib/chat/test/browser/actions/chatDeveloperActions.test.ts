@@ -89,7 +89,7 @@ suite('Chat developer commands', () => {
 		const labels = MenusRegistry.getMenuItems(MenuId.CommandPalette).flatMap(item => 'command' in item && ids.includes(item.command.id) ? [commandActionLabel(item.command.title)] : []);
 		assert.deepEqual(labels, ['开发人员：记录聊天输入历史', '开发人员：记录聊天索引', '开发人员：检查聊天模型']);
 		setNlsMessages('zh-CN', chineseCatalog.bundles);
-		try { assert.match(getChatInputAccessibilityHelp('', false, false), /新的 JSON 编辑器.*保留草稿和当前对话/u); }
+		try { assert.match(getChatInputAccessibilityHelp('', false, false), /新的 JSON 编辑器.*保留草稿和当前聊天/u); }
 		finally { resetNlsResolver(); }
 	});
 

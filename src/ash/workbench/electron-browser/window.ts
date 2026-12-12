@@ -60,7 +60,7 @@ export class ElectronWindow extends Disposable {
 				const resource = URI.parse(value, true);
 				parseOpenSessionLinkUri(resource);
 				if (!await this.opener.open(resource)) {
-					throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+					throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 				}
 			}).catch(error => {
 				if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(getErrorMessage(error));

@@ -180,7 +180,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			const motion = cards.getByRole('button', { name: '动效', exact: true });
 			await motion.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/打开新的聊天草稿/u);
-			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/返回创建它的对话/u);
+			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/返回创建它的聊天/u);
 			await page.keyboard.press('Escape');
 			await expect(motion).toBeFocused();
 			await motion.press('Enter');

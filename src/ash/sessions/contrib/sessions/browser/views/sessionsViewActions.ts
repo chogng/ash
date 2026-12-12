@@ -92,7 +92,7 @@ registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 	constructor() {
 		super({
 			id: NEW_CODE_SESSION_IN_PROJECT_COMMAND,
-			title: localize2('sessions.list.newProjectConversation', 'New conversation in this project'),
+			title: localize2('sessions.list.newProjectSession', 'New session in this project'),
 			icon: Lxicon.add,
 			menu: { id: Menus.SidebarCodeProjectContext, group: 'navigation' },
 		});

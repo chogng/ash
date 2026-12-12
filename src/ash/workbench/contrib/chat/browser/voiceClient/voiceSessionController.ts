@@ -86,8 +86,8 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 	}
 
 	public async connect(window: Window & typeof globalThis, select?: (connections: readonly AgentVoiceConnectionChoice[], signal: AbortSignal) => Promise<AgentVoiceSelection | undefined>): Promise<void> {
-		if (!window?.navigator.userActivation?.isActive) throw new Error(localize('chat.voice.userAction', 'Start voice conversation from a user action.'));
-		if (!this.isAvailable || !this.voice) throw new Error(localize('chat.voice.unavailable', 'Voice conversation is unavailable in this host.'));
+		if (!window?.navigator.userActivation?.isActive) throw new Error(localize('chat.voice.userAction', 'Start voice chat from a user action.'));
+		if (!this.isAvailable || !this.voice) throw new Error(localize('chat.voice.unavailable', 'Voice chat is unavailable in this host.'));
 		if (this.controller) return;
 		const originalTarget = this.target ? { ...this.target } : undefined; const originalIdentity = this.targetIdentity; const controller = new AbortController();
 		let starting: Promise<AgentVoiceSessionState> | undefined;
@@ -162,8 +162,8 @@ export function pickVoiceConversation(quickInput: IQuickInputService, connection
 	const resources = new DisposableStore();
 	const picker = resources.add(quickInput.createQuickPick<IQuickPickItem & { readonly selection: AgentVoiceSelection; }>());
 	picker.items = items; picker.sortByLabel = false;
-	picker.placeholder = localize('chat.voice.selection.hint', 'Choose a voice and provider for this conversation.');
-	picker.ariaLabel = localize('chat.voice.selection.label', 'Voice conversation options');
+	picker.placeholder = localize('chat.voice.selection.hint', 'Choose a voice and provider for this chat.');
+	picker.ariaLabel = localize('chat.voice.selection.label', 'Voice chat options');
 	picker.activeItems = [items.find(item => item.picked) ?? items[0]!].filter(Boolean);
 	return new Promise(resolve => {
 		let settled = false;

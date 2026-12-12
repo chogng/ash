@@ -48,7 +48,7 @@ impl ConversationPreview {
 
     pub(crate) fn notice(&self) -> Option<&str> {
         if self.loading {
-            Some("Loading conversation…")
+            Some("Loading session…")
         } else {
             self.error.as_deref()
         }
@@ -68,7 +68,7 @@ impl ConversationPreview {
             || result.transcript.session_id != self.request.session_id
             || result.transcript.thread_id != self.request.thread_id
         {
-            self.error = Some("Preview response belongs to another conversation".into());
+            self.error = Some("Preview response belongs to another session".into());
             return;
         }
         let Some(boundary) = result.history else {

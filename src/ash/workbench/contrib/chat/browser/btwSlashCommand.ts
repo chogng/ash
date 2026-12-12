@@ -26,7 +26,7 @@ export class BtwSlashCommandContribution extends Disposable {
 		}, async (prompt, resource, options) => {
 			if (!prompt.trim()) throw new Error(localize('chat.btw.inlineMissingPrompt', 'Enter a question after /btw.'));
 			if (!sideChats.canAskInSideChat(resource, 'inline')) {
-				throw new Error(localize('chat.btw.inlineUnavailable', 'An inline follow-up needs a conversation with history on a supported host.'));
+				throw new Error(localize('chat.btw.inlineUnavailable', 'An inline follow-up needs a chat with history on a supported host.'));
 			}
 			const source = LocalChatSessionUri.parse(resource);
 			const widget = source && widgets.getAllWidgets().find(widget => widget.visible && widget.sessionId === source.sessionId && widget.threadId === source.threadId);

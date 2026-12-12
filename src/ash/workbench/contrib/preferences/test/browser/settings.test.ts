@@ -2077,7 +2077,7 @@ test('font preferences show translated labels and the actual platform defaults',
 		assert.equal(tools.groups[0].settings.find(setting => setting.id === 'chat.tools.autoExpandFailures')?.title, '展开失败命令的输出');
 		assert.equal(appearance.descriptor.label, '外观');
 		assert.equal(appearance.descriptor.description, '设置聊天消息、消息输入框和代码块的显示方式。');
-		assert.deepEqual(appearance.groups.map(group => group.title), ['消息正文', '消息输入', '代码块', '对话']);
+		assert.deepEqual(appearance.groups.map(group => group.title), ['消息正文', '消息输入', '代码块', '聊天']);
 		assert.deepEqual(appearance.groups[0]!.settings.map(setting => setting.id), ['chat.upvoteAnimation', 'chat.fontFamily', 'chat.fontSize']);
 		assert.deepEqual(
 			appearance.groups[1]!.settings.map(setting => [setting.id, setting.title, setting.configuration?.defaultValue]),
@@ -3602,7 +3602,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector('[data-settings-category-id="chat-code-blocks"]'), null);
 	assert.deepEqual(
 		[...root.querySelectorAll('.ash-settings-content-tree h4')].map(heading => heading.textContent),
-		['Appearance', 'Messages', 'Message input', 'Code blocks', 'Conversation'],
+		['Appearance', 'Messages', 'Message input', 'Code blocks', 'Chat'],
 	);
 	for (const key of ['chat.fontFamily', 'chat.fontSize', 'chat.input.fontFamily', 'chat.input.fontSize', 'chat.input.lineHeight', 'chat.editor.fontFamily', 'chat.editor.fontSize', 'chat.editor.lineHeight', 'chat.editor.wordWrap', 'chat.upvoteAnimation']) {
 		assert.ok(root.querySelector(`[data-settings-item-id="${key}"]`), key);

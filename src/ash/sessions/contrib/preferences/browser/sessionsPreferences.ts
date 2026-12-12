@@ -332,7 +332,7 @@ export class SessionsPreferences extends Disposable {
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project file copies sets the folder for files Ash downloads from project sources.') : '')
 						+ ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
 						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API keys. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', modelsTitle()) + '\n\n'
-						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.') + ' '
+						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
 						+ localize('sessions.settings.notificationsHelp', 'Use Notifications to control reminders for successful automation runs. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
@@ -1438,8 +1438,8 @@ export class ExecutionSettingsModel extends Disposable implements ManagementForm
 	readonly showDescription = true;
 	readonly hideInnerTitle = true;
 	get title(): string { return localize({ bundle: 'ash.settings', key: 'execution.title' }, 'Execution and permissions'); }
-	get description(): string { return localize({ bundle: 'ash.settings', key: 'execution.description' }, 'Defaults for ordinary chats and Symphony. Directory grants control which host directories tools can access.'); }
-	get help(): string { return localize({ bundle: 'ash.settings', key: 'execution.help' }, 'Execution and permissions settings\nUse Tab to choose the default approval mode, command file access and command network access, then Save execution defaults. New chats and workflows without an explicit approval mode inherit this default. Conversation choices and workflow approval settings override it. Command defaults apply after backend reload to newly prepared commands; running commands are not stopped. Approval or configured execution rules may permit broader command access. Directory grants remain required. Managed network rules still apply. On a trusted desktop host, enter an absolute directory path, choose its file and command permissions and Save directory permissions. Other directory capabilities are preserved. Select a saved directory to review or revoke its grant. Revocation blocks subsequent operations after backend reload; it does not stop already running commands. Web connections can show execution defaults but cannot grant host directory access. Refresh or switching session hosts discards drafts. Changes elsewhere require refreshing before saving. Closing settings releases listeners and ignores late results. Escape closes this help and returns focus.'); }
+	get description(): string { return localize({ bundle: 'ash.settings', key: 'execution.description' }, 'Defaults for chats, sessions, and Symphony. Directory grants control which host directories tools can access.'); }
+	get help(): string { return localize({ bundle: 'ash.settings', key: 'execution.help' }, 'Execution and permissions settings\nUse Tab to choose the default approval mode, command file access and command network access, then Save execution defaults. New chats, sessions, and workflows without an explicit approval mode inherit this default. Session choices and workflow approval settings override it. Command defaults apply after backend reload to newly prepared commands; running commands are not stopped. Approval or configured execution rules may permit broader command access. Directory grants remain required. Managed network rules still apply. On a trusted desktop host, enter an absolute directory path, choose its file and command permissions and Save directory permissions. Other directory capabilities are preserved. Select a saved directory to review or revoke its grant. Revocation blocks subsequent operations after backend reload; it does not stop already running commands. Web connections can show execution defaults but cannot grant host directory access. Refresh or switching session hosts discards drafts. Changes elsewhere require refreshing before saving. Closing settings releases listeners and ignores late results. Escape closes this help and returns focus.'); }
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private snapshot: ExecutionSettingsSnapshot | undefined;
@@ -1526,7 +1526,7 @@ export class ExecutionSettingsModel extends Disposable implements ManagementForm
 			{ id: 'files', parent: defaults, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.files' }, 'Command file access'), value: this.draft.commandFileAccess, options: [{ value: 'readOnly', label: localize({ bundle: 'ash.settings', key: 'execution.readOnly' }, 'Read only') }, { value: 'directoryWrite', label: localize({ bundle: 'ash.settings', key: 'execution.directoryWrite' }, 'Write in authorized directories') }], enabled: editable, setValue: value => { if (value === 'readOnly' || value === 'directoryWrite') this.edit({ ...this.draft, commandFileAccess: value }); } },
 			{ id: 'network', parent: defaults, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.network' }, 'Command network access'), value: this.draft.commandNetworkAccess, options: [{ value: 'denied', label: localize({ bundle: 'ash.settings', key: 'execution.denied' }, 'Blocked') }, { value: 'allowed', label: localize({ bundle: 'ash.settings', key: 'execution.allowed' }, 'Allowed') }], enabled: editable, setValue: value => { if (value === 'denied' || value === 'allowed') this.edit({ ...this.draft, commandNetworkAccess: value }); } },
 			{ id: 'saved', parent: defaults, kind: 'status', text: this.savedText },
-			{ id: 'application', parent: defaults, kind: 'status', text: localize({ bundle: 'ash.settings', key: 'execution.application' }, 'New chats and workflows inherit approval unless overridden. Command defaults apply to newly prepared commands after backend reload. Running commands continue. Approval and execution rules may permit broader command access; directory grants and managed network rules still apply.') },
+			{ id: 'application', parent: defaults, kind: 'status', text: localize({ bundle: 'ash.settings', key: 'execution.application' }, 'New chats, sessions, and workflows inherit approval unless overridden. Command defaults apply to newly prepared commands after backend reload. Running commands continue. Approval and execution rules may permit broader command access; directory grants and managed network rules still apply.') },
 			{ id: 'save', parent: defaults, kind: 'action', label: localize({ bundle: 'ash.settings', key: 'execution.save' }, 'Save execution defaults'), enabled: editable && this.dirty && !this.stale, run: () => this.saveDefaults() },
 			{ id: grants, kind: 'group', nodeId: 'execution.directoryGrants', label: localize({ bundle: 'ash.settings', key: 'execution.directories' }, 'Saved directory grants') },
 			{ id: 'directories', parent: grants, kind: 'select', label: localize({ bundle: 'ash.settings', key: 'execution.directories' }, 'Saved directory grants'), value: this.directories?.entries.find(entry => entry.path === this.path)?.dir, options: this.directories?.entries.map(entry => ({ value: entry.dir, label: entry.path ?? entry.dir })) ?? [], enabled: directoryEditable, setValue: value => { const entry = this.directories?.entries.find(entry => entry.dir === value); if (entry?.path) this.selectDirectory(entry.path); } },
@@ -1605,7 +1605,7 @@ export class ExecutionSettingsModel extends Disposable implements ManagementForm
 		this.busy = true; this.changed.fire();
 		try {
 			if (draft.approvalMode !== snapshot.settings.approvalMode && approvalModeDefinition(draft.approvalMode).requiresConfirmation) {
-				const result = await this.dialogs.confirm({ message: localize({ bundle: 'ash.settings', key: 'execution.confirmBypass' }, 'Skip most approvals by default?'), detail: localize({ bundle: 'ash.settings', key: 'execution.confirmBypassDetail' }, 'New chats and workflows may change files and perform external actions without asking. Directory and network access limits still apply.'), primaryButton: localize({ bundle: 'ash.settings', key: 'execution.save' }, 'Save execution defaults') });
+				const result = await this.dialogs.confirm({ message: localize({ bundle: 'ash.settings', key: 'execution.confirmBypass' }, 'Skip most approvals by default?'), detail: localize({ bundle: 'ash.settings', key: 'execution.confirmBypassDetail' }, 'New chats, sessions, and workflows may change files and perform external actions without asking. Directory and network access limits still apply.'), primaryButton: localize({ bundle: 'ash.settings', key: 'execution.save' }, 'Save execution defaults') });
 				if (!this.current(generation) || !result.confirmed) return;
 			}
 			if (!this.current(generation)) return;
@@ -1800,7 +1800,7 @@ class GitInstructionsSettings extends Disposable implements ManagementFormModel 
 	}
 }
 
-const codeConversationDefaultsTitle = () => localize('sessions.code.defaults.title', 'Code conversation defaults');
+const codeConversationDefaultsTitle = () => localize('sessions.code.defaults.title', 'Code session defaults');
 
 function sameSelection(left: CodeConversationModel | undefined, right: CodeConversationModel | undefined): boolean {
 	return left?.effort === right?.effort
@@ -1815,10 +1815,10 @@ export class CodeConversationDefaultsSettings extends Disposable implements Mana
 	get description(): string {
 		const { key, path } = this.workspace;
 		return key && path
-			? localize('sessions.code.defaults.workspacePath', 'Workspace defaults apply to new Code conversations in {0}.', path)
+			? localize('sessions.code.defaults.workspacePath', 'Workspace defaults apply to new Code sessions in {0}.', path)
 			: localize('sessions.code.defaults.workspaceMissing', 'Select a workspace in Code to set its defaults.');
 	}
-	get help(): string { return localize('sessions.code.defaults.help', 'Use Tab to reach each model or effort selector. Choose Inherit last selection to reuse your last choices. Choose Use personal defaults to clear the workspace override. Select Save to apply the changes to new Code conversations, or Cancel to close without saving.'); }
+	get help(): string { return localize('sessions.code.defaults.help', 'Use Tab to reach each model or effort selector. Choose Inherit last selection to reuse your last choices. Choose Use personal defaults to clear the workspace override. Select Save to apply the changes to new Code sessions, or Cancel to close without saving.'); }
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly workspace: { readonly key?: string; readonly path?: string; };
@@ -1867,7 +1867,7 @@ export class CodeConversationDefaultsSettings extends Disposable implements Mana
 	get isSaving(): boolean { return this.saving; }
 
 	private get status(): string {
-		if (this.saveFailed) return localize('sessions.code.defaults.saveFailed', 'Could not save conversation defaults.');
+		if (this.saveFailed) return localize('sessions.code.defaults.saveFailed', 'Could not save session defaults.');
 		if (this.loading) return localize('sessions.code.defaults.loading', 'Loading models…');
 		if (this.loadFailed) return localize('sessions.code.defaults.loadFailed', 'Could not load models.');
 		return '';
@@ -2002,7 +2002,7 @@ class CodeConversationDefaultsEntry extends Disposable implements ManagementForm
 	}
 
 	get title(): string { return codeConversationDefaultsTitle(); }
-	get description(): string { return localize('sessions.code.defaults.description', 'Choose the model and effort for new Code conversations.'); }
+	get description(): string { return localize('sessions.code.defaults.description', 'Choose the model and effort for new Code sessions.'); }
 	get help(): string { return this.description; }
 	get keywords(): readonly string[] {
 		return [codeConversationDefaultsSetting, localize('sessions.code.defaults.workspaceModel', 'Workspace model')];
@@ -2011,7 +2011,7 @@ class CodeConversationDefaultsEntry extends Disposable implements ManagementForm
 		return [{
 			id: 'manage', kind: 'action', presentation: 'setting', label: this.title, enabled: true,
 			description: this.summary(), actionLabel: localize('sessions.code.defaults.manage', 'Manage'),
-			ariaLabel: localize('sessions.code.defaults.manageLabel', 'Manage Code conversation defaults'),
+			ariaLabel: localize('sessions.code.defaults.manageLabel', 'Manage Code session defaults'),
 			hasPopup: 'dialog', run: this.openForm,
 		}];
 	}

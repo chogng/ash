@@ -83,7 +83,7 @@ export class AgentTraceOutput extends Disposable implements IAgentTraceOutput {
 
 	showCurrent(): void {
 		const selected = this.sessions.activeSelection;
-		if (selected?.kind !== 'session') throw new Error(localize('agentOutput.selectSession', 'Select an Agent conversation to show its output.'));
+		if (selected?.kind !== 'session') throw new Error(localize('agentOutput.selectSession', 'Select an Agent session to show its output.'));
 		this.select(selected.active.session);
 		this.channel.value!.show();
 	}
@@ -100,7 +100,7 @@ export class AgentTraceOutput extends Disposable implements IAgentTraceOutput {
 			this.suppressTrace ||= this.pendingRead === 'trace' || !this.traceCaughtUp;
 			this.suppressDiagnostics ||= this.pendingRead === 'diagnostics' || !this.diagnosticsCaughtUp;
 		});
-		if (!this.target) this.channel.value.appendLine({ text: localize('agentOutput.selectSession', 'Select an Agent conversation to show its output.') });
+		if (!this.target) this.channel.value.appendLine({ text: localize('agentOutput.selectSession', 'Select an Agent session to show its output.') });
 	}
 
 	private select(target: { readonly sessionId: string; readonly title: string; }): void {

@@ -625,7 +625,7 @@ voiceTest('ChatGPT can stop pending voice negotiation and rejects a late or inva
 		release = async () => { await route.fulfill({ contentType: 'application/sdp', body: 'Invalid SDP answer' }).catch(() => { }); };
 	});
 	await page.goto('/chatgptNavigation.html?locale=en');
-	const voice = page.getByRole('button', { name: 'Voice conversation', exact: true });
+	const voice = page.getByRole('button', { name: 'Voice chat', exact: true });
 	const placeholder = page.locator('.ash-chat-input-editor .stanza-editor-placeholder-text');
 	await expect(voice).toBeEnabled();
 	await expect(placeholder).toHaveText('Describe a task or ask a question');
@@ -759,7 +759,7 @@ voiceTest('ChatGPT WebRTC exchanges audio and releases the microphone on stop an
 			await route.fulfill({ contentType: 'application/sdp', body: answer });
 		});
 		await page.goto('/chatgptNavigation.html?locale=en');
-		const voice = page.getByRole('button', { name: 'Voice conversation', exact: true });
+		const voice = page.getByRole('button', { name: 'Voice chat', exact: true });
 		const welcome = page.locator('.ash-chatgpt-widget .ash-chat-welcome');
 		const placeholder = page.locator('.ash-chat-input-editor .stanza-editor-placeholder-text');
 		const room = { type: 'startup_telemetry', payload: { conversation_id: 'voice-room' } };
@@ -768,7 +768,7 @@ voiceTest('ChatGPT WebRTC exchanges audio and releases the microphone on stop an
 		const connectedPeer = { connection: 'connected', ice: expect.stringMatching(/^(connected|completed)$/u), channel: 'open' };
 		await expect.poll(() => remote.evaluate(remote => remote.state())).toEqual([connectedPeer]);
 		await expect(page.locator('.ash-chat-status')).toBeHidden();
-		const stop = page.getByRole('button', { name: 'Stop voice conversation', exact: true });
+		const stop = page.getByRole('button', { name: 'Stop voice chat', exact: true });
 		await expect(stop).toHaveText('Stop');
 		await expect(stop.locator('.ash-chat-input-voice-connecting-dots > span')).toHaveCount(3);
 		await expect(placeholder).toHaveText('Listening…');

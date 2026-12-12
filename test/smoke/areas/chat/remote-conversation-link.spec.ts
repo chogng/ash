@@ -244,7 +244,7 @@ test('Open Conversation in IDE hands off the selected SSH project and worktree t
 			await expect.poll(folder).toBe(expectedUri);
 			const permission = directoryPermissionPrompt(destination);
 			const chat = destination.locator('.ash-chat-view-pane .ash-chat:visible');
-			const reconnect = destination.getByRole('dialog').filter({ hasText: `Connect to ${definition.name} and open the conversation?` });
+			const reconnect = destination.getByRole('dialog').filter({ hasText: `Connect to ${definition.name} and open the session?` });
 			await expect(permission.or(chat).or(reconnect).first()).toBeVisible({ timeout: 30_000 });
 			if (await permission.isVisible()) await permission.getByRole('button', { name: 'Trust Folder', exact: true }).click();
 			await expect(chat.or(reconnect).first()).toBeVisible({ timeout: 30_000 });
@@ -386,7 +386,7 @@ test('IDE opens an SSH conversation link and sends the first turn after SSH reco
 		await page.keyboard.press('ArrowLeft');
 		const connectionsBeforeConfirm = ssh.connectionCount;
 		await quickaccess.runCommand('editor.action.openLink');
-		const confirm = page.getByRole('dialog').filter({ hasText: 'Connect to link-ssh-host and open the conversation?' });
+		const confirm = page.getByRole('dialog').filter({ hasText: 'Connect to link-ssh-host and open the session?' });
 		await expect(confirm).toContainText(ssh.host);
 		await expect(confirm).toContainText(remoteRoot);
 		await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();

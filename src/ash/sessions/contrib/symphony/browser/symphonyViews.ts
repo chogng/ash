@@ -498,7 +498,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 		this.domNode.append(details);
 		const heading = h(document, 'h2');
 		const metadata = h(document, 'p', { className: 'ash-symphony-muted' });
-		metadata.title = localize('symphony.cumulative', 'Totals include every run, resume and retry in this conversation. Runtime excludes paused time.');
+		metadata.title = localize('symphony.cumulative', 'Totals include every run, resume and retry in this session. Runtime excludes paused time.');
 		const actions = h(document, 'div', { className: 'ash-symphony-actions' });
 		details.append(heading, metadata, actions);
 		const control = (value: SymphonyControl): void => {
@@ -531,7 +531,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			onClick: () => control('complete'),
 		}));
 		const openConversation = this._register(new Button(actions, {
-			...defaultButtonStyles, label: localize('symphony.openConversation', 'Open conversation'), presentation: 'secondary',
+			...defaultButtonStyles, label: localize('symphony.openConversation', 'Open session'), presentation: 'secondary',
 			onClick: () => {
 				const item = this.selectedTask();
 				if (item?.sessionId && item.threadId) void this.sessions.openSession(item.sessionId, item.threadId, { reveal: 'code' }).catch(error => this.reportError(error));
@@ -670,7 +670,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 				? [localize('symphony.workflowError', '{0}: {1}', sourceName(workflow), workflow.error)] : []) ?? [];
 			error.textContent = [state.error, item?.error, ...workflowErrors].filter(Boolean).join('\n');
 			error.hidden = !error.textContent;
-			blocked.textContent = item?.status === 'blocked' ? localize('symphony.blockedHint', 'This conversation is waiting for approval or input. Respond in its Chat to continue.') : '';
+			blocked.textContent = item?.status === 'blocked' ? localize('symphony.blockedHint', 'This session is waiting for approval or input. Respond in its Chat to continue.') : '';
 			blocked.hidden = !blocked.textContent;
 			const requests = item ? requestsFor(item) : [];
 			const requestKey = JSON.stringify([item?.id, requests.map(request => [request.uri.toString(), getPullRequestLabel(request)])]);

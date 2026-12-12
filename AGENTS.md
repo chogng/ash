@@ -45,6 +45,7 @@
 
 ## Learnings
 
+- 产品文案中，Chat 里的聊天用 `chat`（聊天），Code 里的会话用 `session`（会话）。共享界面按操作对象选词，不用 `conversation`（对话）统称两者。
 - 替换未发布的实现前，确认旧契约无外部消费者且无须保留持久数据。确认后同批切换调用方，删除退役接口、服务、配置和测试夹具，不为旧开发版本保留兼容层或迁移代码。
 - 受管 Windows 会话的 `exec_command` 使用 `shell: "C:\\Windows\\System32\\cmd.exe"` 和 `login: false`。需要 PowerShell 时从该 shell 调用系统 Windows PowerShell。Node 子进程报 `EPERM` 时，用同一可执行文件分别验证 `stdio: 'inherit'` 和 `stdio: 'pipe'`，区分启动与管道 IPC 故障。
 

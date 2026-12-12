@@ -94,7 +94,7 @@ export function registerChatGPTResponseActions(): void {
 		constructor() {
 			super({
 				id: 'sessions.chatgpt.response.openOriginal',
-				title: localize2('sessions.chatgpt.openConversationOnWeb', 'Open conversation in ChatGPT'),
+				title: localize2('sessions.chatgpt.openConversationOnWeb', 'Open chat in ChatGPT'),
 				icon: Lxicon.openai,
 				menu: { id: MenuId.ChatMessageFooter, group: '1_conversation', order: 1, when: canOpenOriginal },
 			});
@@ -105,7 +105,7 @@ export function registerChatGPTResponseActions(): void {
 			if (!target?.canOpenOriginal) return;
 			const url = chatGPTConversationUrl(target.conversationId);
 			if (!await accessor.get(IOpenerService).open(url, { openExternal: true, fromUserGesture: true })) {
-				throw new Error(localize('sessions.chatgpt.openConversationOnWebFailed', 'Could not open the conversation in ChatGPT.'));
+				throw new Error(localize('sessions.chatgpt.openConversationOnWebFailed', 'Could not open the chat in ChatGPT.'));
 			}
 		}
 	});

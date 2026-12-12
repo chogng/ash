@@ -168,5 +168,5 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 }
 
 export function getChatDraftProjectPickerHelp(): string {
-	return localize('sessions.chat.projectPicker.help', 'In a new chat, use the project picker below the input or choose Add to project in the attachment menu. Use the arrow keys to choose a project and press Enter. Use Tab to reach Clear project and press Enter to remove it from the draft. Sending adds the conversation to the selected project.');
+	return localize('sessions.chat.projectPicker.help', 'In a new chat, use the project picker below the input or choose Add to project in the attachment menu. Use the arrow keys to choose a project and press Enter. Use Tab to reach Clear project and press Enter to remove it from the draft. Sending adds the chat to the selected project.');
 }

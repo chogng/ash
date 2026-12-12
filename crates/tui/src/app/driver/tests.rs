@@ -1141,7 +1141,7 @@ fn ide_desktop_handoff_keeps_the_terminal_subscribed_and_preserves_its_draft() {
             driver.app_mut().handle_paste(draft.into());
         }
         let notice = crate::ide::Event::Notice(
-            "Conversation opened in Ash desktop. Output appears in both views.".into(),
+            "Session opened in Ash desktop. Output appears in both views.".into(),
         );
         let output = super::super::dispatch::ProductCommandOutput {
             conversation: Some(active.clone()),

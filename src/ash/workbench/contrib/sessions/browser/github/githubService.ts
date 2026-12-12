@@ -367,14 +367,14 @@ export class GitHubService extends Disposable implements IGitHubService {
 		}
 		actions.push({
 			id: 'review', label: localize('sessions.github.requestReview', 'Ask agent to review'),
-			description: localize('sessions.github.reviewEffect', 'Send a review request for commit {0} to this conversation.', target.pr.headCommit),
+			description: localize('sessions.github.reviewEffect', 'Send a review request for commit {0} to this session.', target.pr.headCommit),
 			preparePrompt: async () => {
 				const current = await readTarget();
 				if (current.account.id !== target.account.id || current.account.credentialRevision !== target.account.credentialRevision
 					|| current.pr.headCommit !== target.pr.headCommit || current.pr.baseBranch !== target.pr.baseBranch) {
 					throw new Error(localize('sessions.github.artifactTargetChanged', 'The pull request or GitHub account changed. Open its actions again.'));
 				}
-				return localize('sessions.github.reviewPrompt', 'Review the changes in pull request {0} at commit {1}. Report findings in this conversation.', artifact.resource, current.pr.headCommit);
+				return localize('sessions.github.reviewPrompt', 'Review the changes in pull request {0} at commit {1}. Report findings in this session.', artifact.resource, current.pr.headCommit);
 			},
 		});
 		return { id, artifact, actions, unavailableReason, details: { title: artifact.label, description: target.pr.title } };

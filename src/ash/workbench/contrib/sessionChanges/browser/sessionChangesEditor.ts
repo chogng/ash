@@ -213,7 +213,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		return this.comparisonInput?.items.map(item => item.unavailableMessage
 			? `${item.label}\n${item.unavailableMessage}`
 			: localize('sessions.changes.editorComparison', '{0}\nBefore:\n{1}\nAfter:\n{2}', item.label, item.original.initialText ?? '', item.modified.initialText ?? '')).join('\n\n')
-			?? (this.messageDomNode.hidden ? localize('sessions.changes.empty', 'No changes in this conversation.') : this.messageDomNode.textContent);
+			?? (this.messageDomNode.hidden ? localize('sessions.changes.empty', 'No changes in this session.') : this.messageDomNode.textContent);
 	}
 
 	public override setVisible(visibility: boolean): void {
@@ -478,7 +478,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		const message = this.gitComparison?.comparison.kind === 'branch'
 			? localize('sessions.changes.noBranchChanges', 'There are no changes between these branches.')
 			: this.gitComparison ? localize('sessions.changes.noUncommittedChanges', 'There are no uncommitted changes.')
-				: localize('sessions.changes.empty', 'No changes in this conversation.');
+				: localize('sessions.changes.empty', 'No changes in this session.');
 		if (this.messageDomNode.textContent !== message) this.messageDomNode.textContent = message;
 		this.messageDomNode.hidden = false;
 		if (hadFocus && !this.domNode.contains(this.domNode.ownerDocument.activeElement)) this.domNode.focus();

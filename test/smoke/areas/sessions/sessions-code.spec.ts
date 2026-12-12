@@ -569,7 +569,7 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	await expect(comparison.getByRole('status')).toHaveCount(0);
 	await comparison.focus();
 	await page.keyboard.press('Alt+F2');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue('No changes in this conversation.');
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue('No changes in this session.');
 	await page.keyboard.press('Escape');
 	await expect(comparison).toBeFocused();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();

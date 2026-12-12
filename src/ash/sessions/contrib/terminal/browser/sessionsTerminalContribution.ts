@@ -268,7 +268,7 @@ export function registerSessionsTerminalContribution(
 				const { link, directory } = await navigation.prepareConversation(selected.sessionId, selected.threadId);
 				if (disposables.isDisposed || revision !== navigation.revision || !contextKeys.contextMatchesRules(canContinue)) return;
 				if (link.connectionAuthority !== 'local' || directory?.type !== 'local') {
-					throw new Error(localize('sessions.chat.continueInTerminalLocal', 'Continue in Terminal requires a conversation in a local folder.'));
+					throw new Error(localize('sessions.chat.continueInTerminalLocal', 'Continue in Terminal requires a session in a local folder.'));
 				}
 				// The user invokes the independently installed CLI. Pass IDs as process
 				// arguments so opaque conversation identities never become shell input.

@@ -120,8 +120,8 @@ pub(crate) fn present_turn_error(error: &StableTurnError) -> String {
         },
         StableTurnErrorCode::ModelInvocationFailed => "Request failed. Try again.".into(),
         StableTurnErrorCode::ContextOverflow => {
-            "The conversation is too large for the configured model. Compact the context or start \
-             a new thread, then try again."
+            "The session is too large for the configured model. Compact the context or start \
+             a new session, then try again."
                 .into()
         }
         StableTurnErrorCode::ProviderAuth => {

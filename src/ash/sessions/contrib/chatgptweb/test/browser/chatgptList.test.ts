@@ -125,7 +125,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await expect(heading.locator('strong')).toHaveText('Preview project');
 		await expect(time).toHaveText('3天前');
 		await expect(time).toHaveAttribute('datetime', new Date(updatedAt).toISOString());
-		await expect(details).toHaveText(['Project notes', '0 个对话']);
+		await expect(details).toHaveText(['Project notes', '0 个聊天']);
 		expect(projectHistoryReads).toBe(0);
 
 		await project.click();
@@ -133,7 +133,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await page.mouse.move(700, 100);
 		await project.hover();
 		await expect(time).toHaveText('3天前');
-		await expect(details).toHaveText(['Project notes', '1 个对话']);
+		await expect(details).toHaveText(['Project notes', '1 个聊天']);
 		expect(projectHistoryReads).toBe(1);
 	});
 
@@ -205,7 +205,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		const list = page.locator('#navigation .ash-chat-navigation-list');
 		const remote = list.getByRole('button', { name: 'Research', exact: true });
 		const chat = list.getByRole('button', { name: 'Research chat', exact: true });
-		const more = page.locator('#navigation .ash-sessions-list-more').getByRole('button', { name: '更多会话操作', exact: true });
+		const more = page.locator('#navigation .ash-sessions-list-more').getByRole('button', { name: '更多聊天操作', exact: true });
 		await remote.press('ArrowRight');
 		// A previously saved Files-only filter must not hide the project's conversations.
 		await expect(chat).toBeVisible();
@@ -331,7 +331,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await page.getByRole('menuitem', { name: '归档', exact: true }).click();
 		};
 		await openArchive();
-		await expect(confirm).toContainText('这会归档项目中的所有活跃对话');
+		await expect(confirm).toContainText('这会归档项目中的所有活跃聊天');
 		await confirm.getByRole('button', { name: '取消', exact: true }).click();
 		expect(requests).toEqual([]);
 		await openArchive();
@@ -452,7 +452,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		const dialog = page.getByRole('dialog');
 		await project('Writing').click({ button: 'right' });
 		await action('删除').click();
-		await expect(dialog).toContainText('这会永久删除项目、其中的对话和说明');
+		await expect(dialog).toContainText('这会永久删除项目、其中的聊天和说明');
 		await dialog.getByRole('button', { name: '取消', exact: true }).click();
 		await expect(project('Writing')).toBeVisible();
 		expect(deleted).toEqual([]);
@@ -641,7 +641,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		const offline = () => page.evaluate(() => window.dispatchEvent(new Event('offline')));
 		const online = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
 		await offline();
-		await expect.poll(() => historyNotices(page)).toEqual(['ChatGPT 当前离线，仍可查看已加载的会话。']);
+		await expect.poll(() => historyNotices(page)).toEqual(['ChatGPT 当前离线，仍可查看已加载的聊天。']);
 		await conversation.click();
 		await expect(chat).toContainText('Synthetic answer');
 		await online();
@@ -738,7 +738,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await expect(time).toHaveText('3天前');
 		await expect(time).toHaveAttribute('datetime', new Date(updatedAt).toISOString());
 		await expect(preview.getByText('Project notes', { exact: true })).toBeVisible();
-		await expect(preview.locator('.ash-sessions-list-preview-count')).toHaveText('0 个对话');
+		await expect(preview.locator('.ash-sessions-list-preview-count')).toHaveText('0 个聊天');
 		expect(detailsReads).toBe(1);
 		expect(historyReads).toBe(0);
 		await created.hover();
@@ -782,7 +782,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const list = page.locator('.ash-chat-navigation-list');
 			const projects = list.locator('[data-section="projects"]');
 			const toolbar = projects.getByRole('toolbar');
-			const more = toolbar.getByRole('button', { name: chinese ? '更多会话操作' : 'More Sessions Actions', exact: true });
+			const more = toolbar.getByRole('button', { name: chinese ? '更多聊天操作' : 'More Chat Actions', exact: true });
 			const rows = list.locator('[data-parent-section="recent"] .ash-chat-navigation-item');
 			await expect(rows).toHaveText(['Echo', 'Zulu', 'Alpha']);
 			await expect(projects.getByRole('heading')).toHaveText(chinese ? '项目' : 'Projects');
@@ -934,7 +934,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 				const destinationRow = navigation.locator('[data-item="chatgpt:fixture-chat"]');
 				const destination = destinationRow.locator('.ash-chat-navigation-item');
 				await expect(destination).toBeEnabled();
-				await expect(destination).toHaveAccessibleName(locale === 'zh-CN' ? /正在加载对话…/u : /Loading conversation…/u);
+				await expect(destination).toHaveAccessibleName(locale === 'zh-CN' ? /正在加载聊天…/u : /Loading chat…/u);
 				await expect(destinationRow.locator('.ash-session-status-icon-progress')).toBeVisible();
 				await expect(editor.locator('.ash-chat-status')).toBeHidden();
 				await expect(editor.locator('.ash-chat-transcript')).toContainText('Previous answer');
@@ -1750,7 +1750,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await expect(research).toHaveAttribute('aria-busy', 'true');
 			expect(emptyReads).toBe(0);
 			releaseNextPage();
-			await expect.poll(() => historyNotices(page)).toEqual([zh ? '无法同步 ChatGPT 历史，仍可查看已加载的会话。' : 'Could not sync ChatGPT history. Previously loaded chats are still available.']);
+			await expect.poll(() => historyNotices(page)).toEqual([zh ? '无法同步 ChatGPT 历史，仍可查看已加载的聊天。' : 'Could not sync ChatGPT history. Previously loaded chats are still available.']);
 			await expect(research).toHaveAttribute('aria-busy', 'false');
 			await page.evaluate(() => window.ashChatGPTIntegration.retryHistory());
 			const olderChat = rows.getByText('Older research chat', { exact: true });
@@ -1771,7 +1771,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await writing.press('Enter');
 			await expect.poll(() => emptyReads).toBe(1);
 			await expect(writing).toHaveAttribute('aria-busy', 'true');
-			const emptyProject = tree.getByText(zh ? '此项目没有对话' : 'No conversations in this project', { exact: true });
+			const emptyProject = tree.getByText(zh ? '此项目没有聊天' : 'No chats in this project', { exact: true });
 			await expect(emptyProject).toHaveCount(0);
 			releaseEmptyPage();
 			await expect(writing).toHaveAttribute('aria-expanded', 'true');
@@ -2264,7 +2264,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const sidebar = projectsSidebar(page);
 			const project = sidebar.getByRole('button', { name: 'Research', exact: true });
 			await project.press('ArrowRight');
-			const more = sidebar.getByRole('button', { name: zh ? '加载更多对话' : 'Load more conversations', exact: true });
+			const more = sidebar.getByRole('button', { name: zh ? '加载更多聊天' : 'Load more chats', exact: true });
 			await expect(more).toBeVisible();
 			await more.focus();
 			await expect(more).toBeFocused();

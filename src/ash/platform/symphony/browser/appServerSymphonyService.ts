@@ -183,7 +183,7 @@ function explain(error: unknown): never {
 	if (error instanceof AppServerRemoteError) {
 		switch (error.errorName) {
 			case 'SymphonyUnavailable': throw new Error(localize('symphony.backendUnavailable', 'This host does not support the built-in Symphony scheduler.'));
-			case 'SymphonyNotFound': throw new Error(localize('symphony.notFound', 'This source or conversation no longer exists. Refresh Symphony.'));
+			case 'SymphonyNotFound': throw new Error(localize('symphony.notFound', 'This source or session no longer exists. Refresh Symphony.'));
 			case 'SymphonyConflict': throw new Error(localize('symphony.conflict', 'This command conflicts with an earlier request. Refresh Symphony and try again.'));
 			case 'SymphonyInvalid': throw new Error(localize('symphony.invalidSource', 'Check the repository and the execution folder on the App Server host.'));
 			case 'SymphonyOperationFailed': throw new Error(localize('symphony.storageFailure', 'Symphony could not save this change. Try again.'));

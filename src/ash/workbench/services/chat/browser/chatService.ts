@@ -170,7 +170,7 @@ export class ChatService extends Disposable implements IChatService {
 			description: Object.hasOwn(taskDescriptions, command.name) ? taskDescriptions[command.name] : command.description,
 		}));
 		if (this.threadApi.generateRecap && !definitions.some(command => command.name === 'recap')) {
-			definitions.push({ name: 'recap', argumentMode: 'none', description: localize('chat.recap.commandDescription', 'Generate a recap of this conversation') });
+			definitions.push({ name: 'recap', argumentMode: 'none', description: localize('chat.recap.commandDescription', 'Generate a recap of this session') });
 		}
 		return definitions;
 	}
@@ -435,7 +435,7 @@ export class ChatService extends Disposable implements IChatService {
 
 	async generateRecap(sessionId: SessionId, threadId: ThreadId): Promise<string> {
 		const recap = await this.threadApi.generateRecap?.({ sessionId, threadId, commandId: commandId('recap') });
-		if (!recap) throw new Error(localize('chat.recap.unavailable', 'A recap is unavailable. Finish a conversation turn and check the recap model in Agents settings.'));
+		if (!recap) throw new Error(localize('chat.recap.unavailable', 'A recap is unavailable. Finish a turn and check the recap model in Agents settings.'));
 		return recap;
 	}
 

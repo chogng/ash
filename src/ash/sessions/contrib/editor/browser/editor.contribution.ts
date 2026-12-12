@@ -146,7 +146,7 @@ export function registerAddFileAsContextAction(sessions: Pick<SessionsGridConten
 				if (!isCancellationError(error)) throw error;
 				return [];
 			});
-			if (accepted.length) status(localize({ bundle: 'ash.workbench', key: 'sessions.editor.filesAttached' }, 'Added {0} file(s) to the conversation draft.', accepted.length));
+			if (accepted.length) status(localize({ bundle: 'ash.workbench', key: 'sessions.editor.filesAttached' }, 'Added {0} file(s) to the session draft.', accepted.length));
 		}
 	});
 }

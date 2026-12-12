@@ -87,7 +87,7 @@ test('Sessions commands retain offline Trace inspection without a navigation des
 	viewer = page.locator('.ash-agent-trace:visible');
 	await expect(viewer).toBeVisible();
 	await expect(page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Trace', exact: true })).toHaveCount(0);
-	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('Open a saved conversation');
+	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('Open a saved session');
 });
 
 test('Agent Output and Trace commands preserve reviewed Session and locate exact execution events', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {

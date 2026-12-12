@@ -31,8 +31,8 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	const modelButton = (id: string) => settings.locator('[data-settings-item-id="' + id + '"] button[aria-haspopup="menu"]');
 	const advisor = modelButton('chat.advisor');
 	await expect(advisor).toBeVisible();
-	await expect(settings.getByRole('heading', { name: 'Conversation titles', exact: true })).toBeVisible();
-	await expect(settings.getByRole('heading', { name: 'Conversation recap', exact: true })).toBeVisible();
+	await expect(settings.getByRole('heading', { name: 'Session titles', exact: true })).toBeVisible();
+	await expect(settings.getByRole('heading', { name: 'Session recap', exact: true })).toBeVisible();
 	const autoRecap = settings.getByRole('switch', { name: 'Generate recaps automatically' });
 	await expect(autoRecap).toBeVisible();
 	for (const id of ['chat.threadTitle', 'chat.threadRecap']) await expect(modelButton(id)).toBeVisible();
@@ -136,8 +136,8 @@ test.describe('Agents Chinese interface', () => {
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: '智能体', exact: true }).click();
 		const panel = settings.locator('[data-settings-tree-item-id="agents.teams"]');
-		await expect(settings.getByRole('heading', { name: '对话标题', exact: true })).toBeVisible();
-		await expect(settings.getByRole('heading', { name: '对话回顾', exact: true })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: '会话标题', exact: true })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: '会话回顾', exact: true })).toBeVisible();
 		await settings.screenshot({ path: testInfo.outputPath('agents-settings-zh-CN.png') });
 		await expect(panel.getByRole('heading', { name: '团队', exact: true })).toBeVisible();
 		await expect(settings.getByRole('button', { name: '刷新定义', exact: true })).toBeEnabled();

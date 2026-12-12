@@ -123,7 +123,8 @@ fn draw_content(
         );
         if let Some(notice) = preview.notice() {
             frame.render_widget(
-                Paragraph::new(notice).style(Style::default().fg(context.muted())),
+                Paragraph::new(context.localize(notice))
+                    .style(Style::default().fg(context.muted())),
                 areas.session.tipline,
             );
         }

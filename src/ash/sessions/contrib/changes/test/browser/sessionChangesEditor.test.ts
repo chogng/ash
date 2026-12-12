@@ -105,7 +105,7 @@ suite('Changes editor overlapping opens', () => {
 		changes.fire({ sessionId: 'a', threadId: 'a-thread' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(requests, 3);
-		assert.equal(pane.getAccessibleContent(), 'No changes in this conversation.');
+		assert.equal(pane.getAccessibleContent(), 'No changes in this session.');
 		assert.deepEqual(counts, [undefined, undefined, 0, undefined, 0]);
 		pane.dispose();
 		await assert.rejects(pane.setInput(input, new AbortController().signal), { name: 'CancellationError' });
@@ -155,7 +155,7 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 	pane.setVisible(true);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(requests, 2);
-	assert.equal(pane.getAccessibleContent(), 'No changes in this conversation.');
+	assert.equal(pane.getAccessibleContent(), 'No changes in this session.');
 	assert.equal((await decorations!.provideDecorations(resource, CancellationToken.None))?.letter, '0');
 	services.registerInstance(IEditorPart, { activePane: pane } as unknown as IEditorPart);
 	const accessibility = AccessibleViewRegistry.getImplementations().filter(provider => provider.name.startsWith('sessionsChangesEditor.'));
@@ -317,7 +317,7 @@ test('the default Changes editor reviews the backend checkpoint, resolves exact 
 	history.fire({ sessionId: 'session', threadId: 'thread', durableSequence: 3, update: { type: 'committed', event: { type: 'threadHistoryMoved' } } });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(counts.at(-1), 0);
-	assert.equal(pane.getAccessibleContent(), 'No changes in this conversation.');
+	assert.equal(pane.getAccessibleContent(), 'No changes in this session.');
 });
 
 test('a Turn Changes editor includes every repository capture for that turn and excludes other turns', async () => {

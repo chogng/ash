@@ -525,7 +525,7 @@ suite('notifications browser component', () => {
 			const label = locale === 'zh' ? '在智能体窗口中继续' : 'Continue in Agents Window';
 			const action = toast.getByRole('button', { name: label, exact: true });
 			await expect(action).toBeVisible();
-			await expect(toast.locator('.ash-notification-message')).toHaveText(locale === 'zh' ? '在智能体窗口中继续，统一查看各个项目的智能体对话。' : 'Continue in the Agents Window to keep track of your agent conversations across projects.');
+			await expect(toast.locator('.ash-notification-message')).toHaveText(locale === 'zh' ? '在智能体窗口中继续，统一查看各个项目的智能体会话。' : 'Continue in the Agents Window to keep track of your agent sessions across projects.');
 			await expect.poll(() => page.evaluate(() => window.ashNotificationsIntegration.invitation().lastShown?.editorSessionCount)).toBe(1);
 			for (let theme = 0; theme < 4; theme++) {
 				await page.evaluate(index => window.ashNotificationsIntegration.theme(index), theme);

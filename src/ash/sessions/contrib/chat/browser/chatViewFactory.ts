@@ -39,7 +39,7 @@ import { localize } from '../../../../nls.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 
 export function getChatBrowserAccessibilityHelp(): string {
-	return localize({ bundle: 'ash', key: 'sessions.chat.browserHelp' }, 'Press Enter on a web link to open it in the browser beside Chat. Each conversation keeps its own browser tabs by default. Close the last browser tab to return to the full conversation. The browser toolbar also offers Open in External Browser. In Settings > Browser, turn off Browser follows session to share tabs across conversations.');
+	return localize({ bundle: 'ash', key: 'sessions.chat.browserHelp' }, 'Press Enter on a web link to open it in the browser beside Chat. Each chat keeps its own browser tabs by default. Close the last browser tab to return to the full chat. The browser toolbar also offers Open in External Browser. In Settings > Browser, turn off Browser follows session to share tabs across chats.');
 }
 
 export interface ICompactChatModel extends IChatWidgetModel, ChatCreationModel {

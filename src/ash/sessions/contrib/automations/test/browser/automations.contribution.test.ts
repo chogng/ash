@@ -736,7 +736,7 @@ suite('automations browser component', () => {
 			await expect(create).toBeFocused();
 			expect(await page.locator('.ash-custom-view-page').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-cards.png') });
-			await page.getByRole('button', { name: zh ? '打开对话' : 'Open conversation', exact: true }).press('Enter');
+			await page.getByRole('button', { name: zh ? '打开会话' : 'Open session', exact: true }).press('Enter');
 			await expect.poll(() => page.evaluate(() => window.ashAutomations.opened)).toEqual([['background-session', 'background-thread']]);
 			await expect(page.locator('[data-part="customview"]')).toBeHidden();
 			expect(await page.evaluate(() => window.ashAutomations.stops())).toBe(1);

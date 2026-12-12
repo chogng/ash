@@ -28,7 +28,7 @@ suite('Sessions Chat accessibility help', () => {
 			expect(text).toMatch(locale === 'en' ? /Enable model evaluation tools in Settings/ : /在设置中启用模型评测工具/);
 			expect(text).toMatch(locale === 'en' ? /Open Add context \(\+\) and choose Pull Request/ : /打开添加上下文（\+），选择拉取请求/);
 			expect(text).toMatch(locale === 'en' ? /Open Add context \(\+\) and choose Issue/ : /打开添加上下文（\+），选择 Issue/);
-			expect(text).toMatch(locale === 'en' ? /Type @ and part of a conversation title.*selected host/ : /输入 @ 和部分对话标题可查找所选主机上的对话/);
+			expect(text).toMatch(locale === 'en' ? /Type @ and part of a session title.*selected host/ : /输入 @ 和部分会话标题可查找所选主机上的会话/);
 			expect(text).toMatch(locale === 'en' ? /you can also use #session: before the title/ : /也可在标题前输入 #session:/);
 			expect(text).toMatch(locale === 'en' ? /reach Browsers above the input/ : /聚焦输入框上方的浏览器页签按钮/);
 			expect(text).toMatch(locale === 'en' ? /Press Enter or Space on Autopilot or Activities/ : /在“自动跟进”或“活动”上按 Enter 或空格/);
@@ -36,7 +36,7 @@ suite('Sessions Chat accessibility help', () => {
 			const worktreeHelp = locale === 'en' ? /Use Enter or Space on New worktree to toggle it/ : /在“新建工作树”上按 Enter 或空格可切换开关/;
 			expect(text).toMatch(worktreeHelp);
 			expect(text).toMatch(locale === 'en' ? /Use Global Search in the title bar or press Control\+F or Command\+F while focus is in the sidebar/ : /使用标题栏中的「全局搜索」，或在焦点位于侧栏时按 Ctrl\+F 或 Command\+F/);
-			expect(text).toMatch(locale === 'en' ? /For a saved conversation without a workspace.*Choose Set Workspace/ : /对于尚未绑定工作区的已保存对话.*选择“设置工作区”/);
+			expect(text).toMatch(locale === 'en' ? /For a saved session without a workspace.*Choose Set Workspace/ : /对于尚未绑定工作区的已保存会话.*选择“设置工作区”/);
 			expect(text).toMatch(locale === 'en' ? /Focus Project Picker or Focus Environment Picker/ : /聚焦项目选择器.*聚焦环境选择器/);
 			expect(text.match(locale === 'en' ? /Chat: Configure Tools/g : /聊天：配置工具/g)).toHaveLength(1);
 			await page.keyboard.press('Escape');

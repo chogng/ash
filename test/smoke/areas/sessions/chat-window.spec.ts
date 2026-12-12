@@ -219,21 +219,21 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	await expect(popup.locator(edgeSelector('bottom'))).toHaveCount(0);
 
 	await popup.getByRole('button', { name: 'Toggle Chat Window Split Layout', exact: true }).click();
-	const sash = popup.getByRole('separator', { name: 'Resize Chat Conversation' });
+	const sash = popup.getByRole('separator', { name: 'Resize Chat' });
 	const sashBounds = await bounds(sash);
 	const chatBounds = await bounds(chat);
 	await popup.mouse.move(sashBounds.x + sashBounds.width / 2, sashBounds.y + sashBounds.height / 2);
 	await popup.mouse.down();
 	await popup.mouse.move(sashBounds.x + sashBounds.width / 2, chatBounds.y + chatBounds.height - 5, { steps: 12 });
 	await popup.mouse.up();
-	await expect(popup.getByRole('button', { name: 'Show Chat Conversation', exact: true })).toBeVisible();
+	await expect(popup.getByRole('button', { name: 'Show Chat', exact: true })).toBeVisible();
 	await expect(chat.getByRole('textbox', { name: 'Chat message', exact: true })).toBeVisible();
 	const collapsedHeight = (await bounds(chat)).height;
 	await sash.press('ArrowUp');
 	await expect(popup.getByRole('button', { name: 'Show Chat Input Only', exact: true })).toBeVisible();
 	await expect.poll(async () => (await bounds(chat)).height).toBeGreaterThan(collapsedHeight + 40);
 	await popup.getByRole('button', { name: 'Show Chat Input Only', exact: true }).press('Enter');
-	await expect(popup.getByRole('button', { name: 'Show Chat Conversation', exact: true })).toBeVisible();
+	await expect(popup.getByRole('button', { name: 'Show Chat', exact: true })).toBeVisible();
 	await expect.poll(async () => Math.abs((await bounds(chat)).height - collapsedHeight)).toBeLessThan(6);
 	await expect(chat.locator('.ash-chat-list-widget')).toBeHidden();
 	await testInfo.attach('chat-window-before-restart', { body: await popup.screenshot(), contentType: 'image/png' });
@@ -247,7 +247,7 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	const documentTab = restored.getByRole('tab', { name: /chat-window\.txt/ });
 	await expect(documentTab).toHaveCount(2);
 	await expect(restored.locator(edgeSelector('right')).getByRole('tab', { name: /chat-window\.txt/ })).toBeVisible();
-	await expect(restored.getByRole('button', { name: '显示聊天对话', exact: true })).toBeVisible();
+	await expect(restored.getByRole('button', { name: '显示聊天区域', exact: true })).toBeVisible();
 	await expect(restored.locator(chats)).toContainText('Second restored draft');
 	const restoredChat = restored.locator(chats);
 	const editorBounds = await bounds(documentTab.first());

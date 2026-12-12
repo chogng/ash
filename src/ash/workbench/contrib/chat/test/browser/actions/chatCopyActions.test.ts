@@ -105,7 +105,7 @@ suite('Conversation links', () => {
 			assert.ok(event.defaultPrevented);
 			assert.deepEqual(menu!.getAnchor(), { x: 40, y: 60, targetWindow: dom.window });
 			const copy = menu!.getActions().find(action => action.id === 'workbench.action.chat.copySessionLink')!;
-			assert.equal(copy.label, 'Copy Conversation Link');
+			assert.equal(copy.label, 'Copy Chat Link');
 			f.select({ sessionId: 'later', threadId: 'later-peer' });
 			await copy.run();
 			assert.deepEqual(f.copied.map(value => parseOpenSessionLinkUri(URI.parse(value))), [{ connectionAuthority: 'local', sessionId: 'active', threadId: 'root' }]);
@@ -155,7 +155,7 @@ suite('Conversation links', () => {
 		f.select({ sessionId: 'other', threadId: 'other-root' });
 		await pending.complete({ thread: { sessionId: 'chosen', threadId: 'peer/%?#' } });
 		await copying;
-		assert.deepEqual(f.announcements, ['Conversation link copied to clipboard']);
+		assert.deepEqual(f.announcements, ['Chat link copied to clipboard']);
 		assert.deepEqual(f.copied.map(value => parseOpenSessionLinkUri(URI.parse(value))), [{ connectionAuthority: 'local', sessionId: 'chosen', threadId: 'peer/%?#' }]);
 		f.readWith(async (sessionId, threadId) => ({ thread: { sessionId, threadId } }));
 		assert.equal(await f.open(URI.parse(f.copied[0]!)), true);
@@ -225,14 +225,14 @@ suite('Conversation links', () => {
 				let menu: IContextMenuDelegate | undefined;
 				f.title(dom.window.document.body, value => { menu = value; });
 				dom.window.document.querySelector<HTMLButtonElement>('.ash-chat-view-title-button')!.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true }));
-				assert.equal(menu!.getActions().find(action => action.id === 'workbench.action.chat.copySessionLink')!.label, '复制对话链接');
+				assert.equal(menu!.getActions().find(action => action.id === 'workbench.action.chat.copySessionLink')!.label, '复制聊天链接');
 			} finally {
 				ModifierKeyEmitter.disposeInstance(dom.window as unknown as Window);
 				dom.window.close();
 			}
 			f.select(undefined);
-			await assert.rejects(f.copy(), { message: '请先在此对话中发送消息，再复制链接。' });
-			await assert.rejects(f.open(buildOpenSessionLinkUri('active', 'root', 'remote')), { message: '此对话链接所属的连接不可用。' });
+			await assert.rejects(f.copy(), { message: '请先在此聊天中发送消息，再复制链接。' });
+			await assert.rejects(f.open(buildOpenSessionLinkUri('active', 'root', 'remote')), { message: '此聊天链接所属的连接不可用。' });
 		} finally {
 			resetNlsResolver();
 		}

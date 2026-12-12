@@ -61,9 +61,12 @@ impl ThreadRecaps {
             });
         let result = self.generate(thread_id, false, &source.token());
         timeout.abort();
-        result?.ok_or_else(|| CoreError::InvalidInput(
-            "A recap requires an idle conversation with a completed reply and an available recap model.".into(),
-        ))
+        result?.ok_or_else(|| {
+            CoreError::InvalidInput(
+                "A recap requires a completed reply, no active task, and an available recap model."
+                    .into(),
+            )
+        })
     }
 
     fn generate(
@@ -89,7 +92,7 @@ impl ThreadRecaps {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !in_flight.insert(thread_id.clone()) {
             return Err(CoreError::InvalidInput(
-                "A conversation recap is already being generated.".into(),
+                "A recap is already being generated.".into(),
             ));
         }
         drop(in_flight);

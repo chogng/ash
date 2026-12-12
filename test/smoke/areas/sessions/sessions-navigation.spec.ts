@@ -172,7 +172,7 @@ sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity 
 	await expect(sidebar.getByText('No review threads yet.', { exact: true })).toHaveCount(0);
 	await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
 	await tree.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Select a role to open its conversation/);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Select a role to open its session/);
 	await page.keyboard.press('Escape');
 	await expect(tree).toBeFocused();
 	await back.click();

@@ -19,7 +19,7 @@ const enabledContext = new Set([ChatContextKeys.enabled.key]);
 export class ChatForkActionViewItem extends Disposable {
 	private readonly button: Button;
 	private readonly spinner = this._register(new MutableDisposable<IPixelSpinner>());
-	private readonly label = localize('chat.forkConversation.tooltip', 'Fork conversation from this point');
+	private readonly label = localize('chat.forkConversation.tooltip', 'Fork chat from this point');
 
 	constructor(
 		container: HTMLElement,
@@ -59,7 +59,7 @@ export class ChatForkActionViewItem extends Disposable {
 
 	private async run(toSide: boolean): Promise<void> {
 		if (this.spinner.value || this.button.hidden || !this.isVisible()) return;
-		const progress = localize('chat.forkConversation.running', 'Forking conversation');
+		const progress = localize('chat.forkConversation.running', 'Forking chat');
 		const button = this.button.element;
 		this.spinner.value = createPixelSpinner(button, { variant: 'ring' });
 		button.setAttribute('aria-busy', 'true');
@@ -70,7 +70,7 @@ export class ChatForkActionViewItem extends Disposable {
 			await this.commands.executeCommand(ForkConversationActionId, { ...this.source, toSide });
 		} catch (error) {
 			if (!this.isDisposed && !isCancellationError(error)) {
-				this.notifications.error(localize('chat.forkConversation.failed', 'Could not fork the conversation: {0}', String(error)));
+				this.notifications.error(localize('chat.forkConversation.failed', 'Could not fork the chat: {0}', String(error)));
 			}
 		} finally {
 			if (!this.isDisposed) {

@@ -38,7 +38,7 @@ impl Default for SlashCommandCatalog {
                 },
                 SlashCommandDefinition {
                     name: "compact".into(),
-                    description: "Summarize conversation history to free context space".into(),
+                    description: "Summarize session history to free context space".into(),
                     argument_mode: SlashCommandArgumentMode::Optional,
                     argument_hint: None,
                 },

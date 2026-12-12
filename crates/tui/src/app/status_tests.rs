@@ -877,7 +877,7 @@ fn exercise_low_usage_order(mode: ScreenMode) -> String {
         "工具定义",
         "记忆／指令文件",
         "技能",
-        "对话／工具",
+        "会话／工具",
         "剩余空间",
         "自动压缩 buffer",
     ];

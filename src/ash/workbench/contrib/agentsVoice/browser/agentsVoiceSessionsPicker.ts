@@ -19,11 +19,11 @@ export class AgentsVoiceSessionsPicker extends Disposable {
 		const picker = lifetime.add(this.quickInput.createQuickPick<IQuickPickItem & { readonly sessionId: string; readonly threadId: string; }>());
 		const active = this.navigation.getActiveConversation();
 		const items = this.navigation.getConversations().map(conversation => ({
-			...conversation, label: conversation.title || localize('agentsVoice.untitled', 'Untitled conversation'),
+			...conversation, label: conversation.title || localize('agentsVoice.untitled', 'Untitled chat'),
 			picked: conversation.sessionId === active?.sessionId && conversation.threadId === active.threadId,
 		}));
-		picker.placeholder = localize('agentsVoice.sessions.hint', 'Open a conversation to start voice there.');
-		picker.ariaLabel = localize('agentsVoice.sessions', 'Conversations');
+		picker.placeholder = localize('agentsVoice.sessions.hint', 'Open a chat to start voice there.');
+		picker.ariaLabel = localize('agentsVoice.sessions', 'Chats');
 		picker.items = items;
 		picker.activeItems = items.filter(item => item.picked);
 		lifetime.add(picker.onDidAccept(() => {
@@ -31,7 +31,7 @@ export class AgentsVoiceSessionsPicker extends Disposable {
 			if (!selected) return;
 			picker.hide();
 			void this.navigation.openConversation(selected.sessionId, selected.threadId).catch(error => {
-				if (!this.isDisposed) this.notifications.error(localize('agentsVoice.operationFailed', 'Voice conversation: {0}', String(error)));
+				if (!this.isDisposed) this.notifications.error(localize('agentsVoice.operationFailed', 'Voice chat: {0}', String(error)));
 			});
 		}));
 		lifetime.add(picker.onDidHide(() => this.pickers.clear()));

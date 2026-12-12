@@ -63,7 +63,7 @@ export function groupChatTools(catalog: ILanguageModelToolCatalog, includeHidden
 		agent: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.agent' }, 'Delegate work and coordinate agents.'),
 		plan: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.plan' }, 'Track goals and update task plans.'),
 		workbench: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.workbench' }, 'Navigate Ash and work with the current window.'),
-		sessions: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.sessions' }, 'Find, read and manage conversations.'),
+		sessions: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.sessions' }, 'Find, read and manage sessions.'),
 		projects: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.projects' }, 'Find projects and inspect their workspaces.'),
 		automations: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.automations' }, 'Create, run and manage scheduled tasks.'),
 		app: localize({ bundle: 'ash.settings', key: 'toolCatalog.summary.app' }, 'Work with application features and shared artifacts.'),

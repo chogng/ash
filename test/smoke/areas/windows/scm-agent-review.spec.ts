@@ -57,7 +57,7 @@ test('SCM split review starts reviewer Turns for each scope and keeps the curren
 		await expect(workbench.page.getByRole('heading', { name: 'Review model', exact: true })).toHaveCount(1);
 		await workbench.page.screenshot({ path: testInfo.outputPath('code-review-model-settings.png') });
 		const commitSelector = workbench.page.locator('[data-settings-item-id="chat.commitMessage"]').getByRole('combobox');
-		await expect(commitSelector).toHaveText('Inherit conversation model');
+		await expect(commitSelector).toHaveText('Inherit session model');
 		await commitSelector.press('Enter');
 		await workbench.page.getByRole('option', { name: reviewModel.model, exact: true }).click();
 		await expect.poll(async () => (await client.request(methods['config/read'], {})).commitMessageModel).toEqual(reviewModel);
@@ -73,7 +73,7 @@ test('SCM split review starts reviewer Turns for each scope and keeps the curren
 		expect((await client.request(methods['config/read'], {})).codeReviewModel).toEqual(reviewModel);
 		await expect(commitSelector).toBeEnabled();
 		await commitSelector.press('Enter');
-		await workbench.page.getByRole('option', { name: 'Inherit conversation model', exact: true }).click();
+		await workbench.page.getByRole('option', { name: 'Inherit session model', exact: true }).click();
 		await expect.poll(async () => (await client.request(methods['config/read'], {})).commitMessageModel ?? null).toBeNull();
 		expect((await client.request(methods['config/read'], {})).model).toEqual(model);
 		await workbench.page.locator('.ash-modal-editor-close').click();

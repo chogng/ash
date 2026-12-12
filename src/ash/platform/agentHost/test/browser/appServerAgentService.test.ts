@@ -1019,8 +1019,8 @@ test('Fork and edit dispatch existing typed session operations and keep their re
 		{ method: 'session/request', params: { sessionId: 'source', commandId: 'command', request: { type: 'rewriteThread', parentThreadId: 'original', beforeTurnId: 'old-turn', title: 'New history', input: [{ type: 'text', text: '/swarm Reviewed as text' }], commandInterpretation: 'literal' } } },
 	]);
 	wrongSession = true;
-	await assert.rejects(service.fork({ ...base, target: 'thread' }), /different conversation/);
-	await assert.rejects(service.rewrite({ ...base, beforeTurnId: 'turn', input: [{ type: 'text', text: 'Edited' }] }), /different conversation/);
+	await assert.rejects(service.fork({ ...base, target: 'thread' }), /different session/);
+	await assert.rejects(service.rewrite({ ...base, beforeTurnId: 'turn', input: [{ type: 'text', text: 'Edited' }] }), /different session/);
 });
 
 test('Directory operations respect the host contracts and keep the Session identity', async () => {
@@ -1071,7 +1071,7 @@ test('Moving a conversation checks both the destination and the original Thread 
 	await service.moveThreadToSession!(params);
 	assert.deepEqual(requests, [{ method: 'session/request', params: { sessionId: 'source', commandId: 'move', request: { type: 'moveThreadToSession', threadId: 'original', destinationSessionId: 'target' } } }]);
 	threadId = 'replacement';
-	await assert.rejects(service.moveThreadToSession!(params), /different conversation/);
+	await assert.rejects(service.moveThreadToSession!(params), /different session/);
 });
 
 test('Queue adapters preserve durable identity and revision and map guarded mutations without transport objects', async () => {

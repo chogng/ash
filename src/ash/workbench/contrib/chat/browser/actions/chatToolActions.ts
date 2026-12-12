@@ -52,7 +52,7 @@ class ConfigureSessionMcpServersAction extends Action2 {
 	constructor() {
 		super({
 			id: 'workbench.action.chat.configureSessionMcpServers',
-			title: localize2('chat.tools.sessionMcpCommand', 'Chat: Configure MCP Servers for This Conversation'),
+			title: localize2('chat.tools.sessionMcpCommand', 'Chat: Configure MCP Servers for This Chat'),
 			f1: true,
 			precondition: ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(true), ContextKeyExpr.not(ChatContextKeys.replyOnlyInput.key)),
 		});
@@ -64,7 +64,7 @@ class ConfigureSessionMcpServersAction extends Action2 {
 		const service = widget?.sessionMcpServers;
 		const sessionId = widget?.sessionId;
 		if (!widget?.visible || widget.input.replyOnly || !sessionId || !service) {
-			notifications.info(localize('chat.tools.sessionMcpUnavailable', 'MCP server selection is unavailable for this conversation.'));
+			notifications.info(localize('chat.tools.sessionMcpUnavailable', 'MCP server selection is unavailable for this chat.'));
 			return;
 		}
 		const scope = accessor.getOptional(ISessionProviderScopeService)?.getScope(sessionId);
@@ -73,7 +73,7 @@ class ConfigureSessionMcpServersAction extends Action2 {
 		const picker = lifetime.add(accessor.get(IQuickInputService).createQuickPick<IQuickPickItem & { server: SessionMcpServer; }>());
 		lifetime.add(widget.onDidHide(() => picker.hide()));
 		lifetime.add(widget.onDidChangeViewModel(() => { if (widget.sessionId !== sessionId) picker.hide(); }));
-		picker.title = localize('chat.tools.sessionMcpTitle', 'MCP Servers for This Conversation');
+		picker.title = localize('chat.tools.sessionMcpTitle', 'MCP Servers for This Chat');
 		picker.placeholder = localize('chat.tools.sessionMcpPlaceholder', 'Select a server to toggle it for future turns');
 		const showServers = (servers: readonly SessionMcpServer[], activeId?: string): void => {
 			const items = servers.map(server => ({

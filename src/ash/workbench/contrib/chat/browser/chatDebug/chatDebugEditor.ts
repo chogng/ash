@@ -616,7 +616,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.filterKey = filterKey;
 		this.count.setCount(this.viewModel.shownCount);
 		this.emptyTree.hidden = this.viewModel.shownCount !== 0;
-		this.emptyTree.textContent = this.trace ? localize('agentTrace.noMatches', 'No matching execution events.') : localize('agentTrace.empty', 'Open a saved conversation or import an evaluation trace.');
+		this.emptyTree.textContent = this.trace ? localize('agentTrace.noMatches', 'No matching execution events.') : localize('agentTrace.empty', 'Open a saved session or import an evaluation trace.');
 		this.summaryDomNode.textContent = this.trace ? localize('agentTrace.summary', '{0} Threads · {1} shown / {2} events.', this.trace.threads.length, this.viewModel.shownCount, this.viewModel.eventCount) : '';
 		this.overview.render(this.trace);
 		this.overview.setSession(this.activeView === 'overview' ? this.sessionDetails : undefined, this.activeView === 'overview' ? this.sessionDetailsError : undefined);

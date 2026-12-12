@@ -58,7 +58,7 @@ export class BrowserPermissionsFeature extends Disposable {
 		const choices = this.conversations.getConversations();
 		const result = await this.dialogService.prompt<readonly string[]>({
 			title: localize({ bundle: 'ash.workbench', key: 'browser.share' }, 'Share with Agent'),
-			message: localize({ bundle: 'ash.workbench', key: 'browser.shareDescription' }, 'Allow a conversation to observe this page, including its signed-in content. Agent input and navigation require an isolated Agent page. Access ends when you revoke it or this connection closes.'),
+			message: localize({ bundle: 'ash.workbench', key: 'browser.shareDescription' }, 'Allow a chat to observe this page, including its signed-in content. Agent input and navigation require an isolated Agent page. Access ends when you revoke it or this connection closes.'),
 			detail: audience.length ? localize({ bundle: 'ash.workbench', key: 'browser.shared' }, 'This page is currently shared.') : localize({ bundle: 'ash.workbench', key: 'browser.private' }, 'This page is private.'),
 			buttons: [
 				...choices.map(choice => ({ label: choice.title, run: () => [choice.threadId] })),

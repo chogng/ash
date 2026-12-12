@@ -52,7 +52,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 	readonly onDidRetirePreferenceIdentity = this.retiredPreferences.event;
 	private readonly nativeSelected;
 	private readonly loadingStatus: ISessionStatusIcon = {
-		label: localize('sessions.loadingConversation', 'Loading conversation…'),
+		label: localize('sessions.loadingConversation', 'Loading chat…'),
 		kind: 'inProgress',
 		icon: Lxicon.sync,
 	};
@@ -187,7 +187,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 						}).join('\n\n');
 						if (!markdown) return;
 						await this.clipboard.writeText(toPortableMarkdown(markdown));
-						status(localize('chat.copyAll.copied', 'Conversation copied to clipboard'));
+						status(localize('chat.copyAll.copied', 'Chat copied to clipboard'));
 					} : undefined,
 				} : undefined;
 				return {
@@ -244,7 +244,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 						creator: this.projectCreator(state.catalogScope, id),
 						move: async destination => {
 							if (state.catalogScope !== this.chat.state.get().catalogScope) {
-								throw new Error(localize('sessions.chatgpt.projectMoveFailed', 'Could not move this conversation. Try again.'));
+								throw new Error(localize('sessions.chatgpt.projectMoveFailed', 'Could not move this chat. Try again.'));
 							}
 							await this.chat.moveToProject(id, destination ?? null);
 						},

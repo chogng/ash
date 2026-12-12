@@ -176,7 +176,7 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params,
 				params.root === null ? { type: 'clearDirectory' } : params.expectedRoot === undefined ? { type: 'bindDirectory', root: params.root }
 					: { type: 'changeDirectory', root: params.root, expectedRoot: params.expectedRoot })));
-			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 		},
 		onDidChangeSession: Event.any((listener, thisArgs) => connection.onNotification(event => {
 			if (event.method === 'session/changed') {
@@ -361,12 +361,12 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 			)
 				.then(sessionThreadResult)
 				.then((result) => {
-					if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+					if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 					return { session: toAgentSession(result.session, remoteHost), threadId: result.threadId };
 				}),
 		rename: async params => {
 			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'renameSession', title: params.title })));
-			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.rename.wrongIdentity', 'The server returned a different conversation while renaming. Refresh and try again.'));
+			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.rename.wrongIdentity', 'The server returned a different session while renaming. Refresh and try again.'));
 			return toSessionResult(result, remoteHost);
 		},
 		delete: async params => {
@@ -427,7 +427,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 				type: 'moveThreadToSession', threadId: params.threadId, destinationSessionId: params.destinationSessionId,
 			})));
 			if (result.session.sessionId !== params.destinationSessionId || result.threadId !== params.threadId) {
-				throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+				throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 			}
 		},
 		createSideChat: async params => {
@@ -436,7 +436,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 				title: params.title, ...(params.selection ? { selection: params.selection } : {}),
 				...(params.presentation && { presentation: params.presentation }),
 			})));
-			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 			return { sessionId: result.session.sessionId, threadId: result.threadId };
 		},
 		fork: async params => {
@@ -454,7 +454,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 						: { type: params.target === 'session' ? 'forkSession' as const : 'forkThread' as const }),
 				parentThreadId: params.threadId, title: params.title,
 			})));
-			if (params.target !== 'session' && result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+			if (params.target !== 'session' && result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 			return { sessionId: result.session.sessionId, threadId: result.threadId };
 		},
 		rewrite: async (params, signal) => {
@@ -462,12 +462,12 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 				type: 'rewriteThread', parentThreadId: params.threadId, beforeTurnId: params.beforeTurnId, title: params.title,
 				input, ...(params.commandInterpretation && { commandInterpretation: params.commandInterpretation }),
 			})), signal);
-			if (result.type !== 'rewrite' || result.value.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+			if (result.type !== 'rewrite' || result.value.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 			return { sessionId: result.value.session.sessionId, threadId: result.value.threadId };
 		},
 		rename: async params => {
 			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'renameThread', threadId: params.threadId, title: params.title, source: params.source })));
-			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.rename.wrongIdentity', 'The server returned a different conversation while renaming. Refresh and try again.'));
+			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.rename.wrongIdentity', 'The server returned a different session while renaming. Refresh and try again.'));
 		},
 		onDidOfferInteraction: Event.any<AgentInteractionOffer>((listener, thisArgs) => connection.onNotification(event => {
 			if (event.method === 'agent/request') listener.call(thisArgs, {
@@ -705,7 +705,7 @@ export function createAppServerAgentTurnService(connection: AppServerProtocolCli
 					selection: params.selection, approvalMode: params.approvalMode ?? undefined, model: params.model ?? undefined,
 					modelRouting: params.modelRouting, reasoningEffort: params.reasoningEffort ?? undefined, input,
 				})));
-				if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
+				if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 				return { sessionId: result.session.sessionId, threadId: result.threadId };
 			}, signal),
 		startReview: (params) => {
@@ -1292,7 +1292,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 	public async start(source: AgentVoiceSource, selection: AgentVoiceSelection, signal?: AbortSignal): Promise<AgentVoiceSessionState> {
 		this.assertAvailable();
 		if (signal?.aborted) throw canceled();
-		if (this.starting || this.current && !['ended', 'failed'].includes(this.current.state)) throw new Error(localize('chat.voice.alreadyActive', 'Stop the current voice conversation first.'));
+		if (this.starting || this.current && !['ended', 'failed'].includes(this.current.state)) throw new Error(localize('chat.voice.alreadyActive', 'Stop the current voice chat first.'));
 		const generation = this.client.generation;
 		const resourceId = createUuid(); const operationId = createUuid();
 		this.resource = resourceId; this.source = { ...source }; this.current = undefined;
@@ -1323,7 +1323,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 			this.accept(status);
 			if (signal?.aborted) { await this.stop(); throw canceled(); }
 			const current = this.state;
-			if (current?.state !== 'connected') throw new Error(localize('chat.voice.startFailed', 'Could not start the voice conversation: {0}', current?.error ?? current?.state ?? status.state));
+			if (current?.state !== 'connected') throw new Error(localize('chat.voice.startFailed', 'Could not start the voice chat: {0}', current?.error ?? current?.state ?? status.state));
 			return current;
 		} catch (error) {
 			if (signal?.aborted || this.isDisposed || generation !== this.client.generation) throw canceled();
@@ -1402,7 +1402,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 	}
 
 	protected override disposeCore(): void { void this.stop().catch(() => undefined); super.disposeCore(); }
-	private assertAvailable(): void { if (!this.isAvailable) throw new Error(localize('chat.voice.unavailable', 'Voice conversation is unavailable in this host.')); }
+	private assertAvailable(): void { if (!this.isAvailable) throw new Error(localize('chat.voice.unavailable', 'Voice chat is unavailable in this host.')); }
 	private accept(status: VoiceStatus): void {
 		if (this.isDisposed || status.resourceId !== this.resource || status.sessionId !== this.source?.sessionId || status.threadId !== this.source.threadId) return;
 		if (this.current && (status.mediaEpoch < this.current.mediaEpoch || status.mediaEpoch === this.current.mediaEpoch && status.sequence <= this.current.sequence)) return;

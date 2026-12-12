@@ -399,12 +399,12 @@ test('Sessions contributes Turn changes and commit actions to the shared multi-d
 	const openChanges = CommandsRegistry.getCommand(OPEN_CHAT_CHANGES_COMMAND_ID)!;
 	await openChanges(services, 'session', 'thread');
 	const changesInput = opened.pop()!;
-	assert.equal(changesInput.label, 'Conversation Changes');
+	assert.equal(changesInput.label, 'Session Changes');
 	assert.equal(changesInput.items[0]?.original.initialText, 'before');
-	await assert.rejects(() => createThreadMultiDiffEditorInput(chat, 'session', 'thread', 'stale'), /conversation changed/);
+	await assert.rejects(() => createThreadMultiDiffEditorInput(chat, 'session', 'thread', 'stale'), /session changed/);
 	assert.equal(changesInput.items[0]?.modified.initialText, 'after');
 	await assert.rejects(async () => openChanges(services, 'session', 'unknown-thread'), /no longer available/);
-	await assert.rejects(async () => openChanges(services, undefined, 'thread'), /require a conversation/);
+	await assert.rejects(async () => openChanges(services, undefined, 'thread'), /require a session/);
 	let managedChangesOpened = 0;
 	using managedChanges = CommandsRegistry.register('workbench.agentSessions.action.viewChanges', () => { managedChangesOpened++; });
 	services.registerInstance(ICommandService, { executeCommand: async (id: string) => CommandsRegistry.getCommand(id)!(services) } as unknown as ICommandService);
@@ -444,7 +444,7 @@ test('Conversation review keeps identical paths in different repositories and re
 	const filtered = await createThreadMultiDiffEditorInput(chat, 'session', 'thread', undefined, undefined, 'second');
 	assert.deepEqual(filtered.items.map(item => item.modified.initialText), ['second']);
 	moveWhileReading = true;
-	await assert.rejects(() => createThreadMultiDiffEditorInput(chat, 'session', 'thread'), /conversation changed/);
+	await assert.rejects(() => createThreadMultiDiffEditorInput(chat, 'session', 'thread'), /session changed/);
 });
 
 test('Composer file review opens one exact repository and checkpoint through the changes command', async () => {
@@ -468,7 +468,7 @@ test('Composer file review opens one exact repository and checkpoint through the
 	services.registerInstance(IEditorService, { openEditor: async (input: MultiDiffEditorInput) => { opened.push(input); } } as unknown as IEditorService);
 	const open = CommandsRegistry.getCommand(OPEN_CHAT_CHANGES_COMMAND_ID)!;
 	const target = { repositoryId: 'second', path: file.path };
-	await assert.rejects(async () => open(services, 'session', 'thread', 'stale', target), /conversation changed/);
+	await assert.rejects(async () => open(services, 'session', 'thread', 'stale', target), /session changed/);
 	assert.deepEqual(reads, []);
 	await open(services, 'session', 'thread', 'current', target);
 	assert.deepEqual(reads, [['session', 'thread', 'current', 'second', file.path]]);
@@ -533,7 +533,7 @@ test('Chat opens the current checkpoint when composer counts arrive before its f
 	assert.equal(opened[0].items[0].label, 'b-only.txt');
 	assert.equal(opened[0].items[0].modified.initialText, 'B only\n'.repeat(7));
 	moveWhileReading = true;
-	await assert.rejects(async () => open(services, 'session', 'B', 'capturing'), /conversation changed/);
+	await assert.rejects(async () => open(services, 'session', 'B', 'capturing'), /session changed/);
 	assert.equal(opened.length, 1, 'a checkpoint that changes during file loading must not open');
 });
 
