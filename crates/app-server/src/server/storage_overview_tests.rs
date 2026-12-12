@@ -7,9 +7,56 @@ use ash_protocol::SessionKind;
 use ash_protocol::ThreadArchiveReason;
 use core_api::AgentRuntime;
 use core_api::StartThreadRequest;
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
+
+#[test]
+fn storage_measures_only_the_active_project_folder_without_double_counting() {
+    let fixture = tempfile::tempdir().unwrap();
+    let profile = fixture.path().join("profile");
+    let database = profile.join("state.sqlite3");
+    let worktrees = profile.join("worktrees");
+    let default_copies = profile.join("Project Files");
+    let external_copies = fixture.path().join("external");
+    let nested_copies = worktrees.join("copies");
+    for (folder, name, size) in [
+        (&profile, "state.sqlite3", 10),
+        (&profile, "settings.json", 20),
+        (&default_copies, "paper.pdf", 30),
+        (&worktrees, "checkout.txt", 40),
+        (&external_copies, "notes.txt", 50),
+        (&nested_copies, "research.txt", 60),
+    ] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join(name), vec![0_u8; size]).unwrap();
+    }
+    let cancellation = CancellationSource::new();
+    let measure = |copies: &Path| {
+        let overview = super::measure(
+            &profile,
+            &database,
+            &worktrees,
+            Some(copies),
+            Vec::new(),
+            &cancellation.token(),
+        )
+        .unwrap();
+        assert!(overview.complete);
+        assert_eq!(overview.session_bytes, 10);
+        (
+            overview.worktree_bytes,
+            overview.project_files_bytes,
+            overview.other_bytes,
+        )
+    };
+    assert_eq!(measure(&default_copies), (100, 30, 20));
+    assert_eq!(measure(&external_copies), (100, 50, 50));
+    assert_eq!(measure(&nested_copies), (40, 60, 50));
+    assert_eq!(measure(&profile.join("missing")), (100, 0, 50));
+    assert_eq!(measure(&profile), (100, 50, 0));
+}
 
 #[test]
 fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() {
@@ -115,6 +162,7 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
     let overview = storage_host
         .storage_overview(
             &storage_host.product_host_connection(),
+            Default::default(),
             &CancellationSource::new().token(),
         )
         .unwrap();

@@ -7,7 +7,7 @@ import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { projectMaterialFilesLocation, projectMaterialFilesRoot, projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
+import { projectMaterialFilesLocation, projectMaterialFilesScheme, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration, type ProjectMaterialFilesDirectory } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorIdentifier } from '../../../../workbench/common/editor.js';
@@ -19,14 +19,14 @@ import { ProjectMaterialFileOperations, ProjectMaterialFiles } from './projectMa
 
 export const IProjectMaterialFileService = createServiceIdentifier<IProjectMaterialFileService>('projectMaterialFileService');
 export interface IProjectMaterialFileService {
-	readonly fileRoot: IObservable<URI | undefined>;
-	copies(key: string, root?: URI): ProjectMaterialFiles | undefined;
+	readonly directory: IObservable<ProjectMaterialFilesDirectory | undefined>;
+	copies(key: string, directory?: ProjectMaterialFilesDirectory): ProjectMaterialFiles | undefined;
 	removeCopy(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }, replacement?: URI): Promise<void>;
 	readCopyForTransfer(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }): Promise<Uint8Array | undefined>;
 }
 
 export class ProjectMaterialFileService extends Disposable implements IProjectMaterialFileService {
-	readonly fileRoot: IObservable<URI | undefined>;
+	readonly directory: IObservable<ProjectMaterialFilesDirectory | undefined>;
 	private readonly operations: ProjectMaterialFileOperations;
 
 	constructor(
@@ -40,7 +40,7 @@ export class ProjectMaterialFileService extends Disposable implements IProjectMa
 	) {
 		super();
 		this.operations = this._register(new ProjectMaterialFileOperations(files));
-		this.fileRoot = observableFromEvent(this, listener => combinedDisposable(
+		this.directory = observableFromEvent(this, listener => combinedDisposable(
 			configuration.onDidChangeConfiguration(event => {
 				if (event.affectsConfiguration(projectMaterialFilesLocation)) listener(undefined);
 			}),
@@ -50,12 +50,12 @@ export class ProjectMaterialFileService extends Disposable implements IProjectMa
 		), () => {
 			const profile = environment.userRoamingDataHome;
 			return profile && files.hasProvider(URI.from({ scheme: projectMaterialFilesScheme }))
-				? projectMaterialFilesRoot(profile, configuration.getValue<string>(projectMaterialFilesLocation)) : undefined;
+				? resolveProjectMaterialFilesDirectory(profile, configuration.getValue<ProjectMaterialFilesConfiguration>(projectMaterialFilesLocation)) : undefined;
 		});
 	}
 
-	public copies(key: string, root = this.fileRoot.get()): ProjectMaterialFiles | undefined {
-		return root ? new ProjectMaterialFiles(this.operations, root, key) : undefined;
+	public copies(key: string, directory = this.directory.get()): ProjectMaterialFiles | undefined {
+		return directory ? new ProjectMaterialFiles(this.operations, directory, key) : undefined;
 	}
 
 	public removeCopy(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }, replacement?: URI): Promise<void> {

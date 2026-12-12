@@ -4,16 +4,26 @@ import { test } from 'mocha';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { URI } from '../../../../base/common/uri.js';
 import type { IChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import type { AppServerProtocolClient } from '../../../agentHost/browser/appServerProtocolClient.js';
-import type { DesktopStorageUsage } from '../../common/profileStorageService.js';
+import { InMemoryConfigurationService } from '../../../configuration/common/inMemoryConfigurationService.js';
+import { projectMaterialFilesLocation, resolveProjectMaterialFilesDirectory } from '../../../projects/common/projectMaterialFiles.js';
+import type { DesktopStorageMeasureRequest, DesktopStorageUsage } from '../../common/profileStorageService.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../common/storage.js';
 import { DesktopProfileStorageService } from '../../electron-browser/desktopProfileStorageService.js';
+
+const profile = URI.file('/profile');
+const defaultProjectFilesRoot = resolveProjectMaterialFilesDirectory(profile, undefined).root.fsPath;
+const newProjectFilesRoot = URI.file('/new project files').fsPath;
+const savedUsageKey = 'sessions.deviceStorage.usage.v2';
 
 function storageFixture(changes: Event<void>) {
 	let serverReads = 0;
 	let cachedBytes = 4_000;
 	let blockedRead: DeferredPromise<DesktopStorageUsage> | undefined;
+	const serverProjectFilesRoots: Array<string | undefined> = [];
+	const desktopRequests: DesktopStorageMeasureRequest[] = [];
 	const desktop: IChannel = {
 		listen: <T>(event: string): Event<T> => {
 			assert.equal(event, 'watchOverview');
@@ -23,12 +33,13 @@ function storageFixture(changes: Event<void>) {
 				return subscription;
 			};
 		},
-		call: async <T>(command: string): Promise<T> => {
+		call: async <T>(command: string, value?: DesktopStorageMeasureRequest): Promise<T> => {
 			if (command === 'clearCache') {
 				cachedBytes = 0;
 				return undefined as T;
 			}
 			assert.equal(command, 'measure');
+			desktopRequests.push(value!);
 			if (blockedRead) {
 				const pending = blockedRead;
 				blockedRead = undefined;
@@ -39,17 +50,19 @@ function storageFixture(changes: Event<void>) {
 	};
 	const connection = {
 		onStateChange: () => Disposable.None,
-		request: async (method: { readonly method: string; }) => {
+		request: async (method: { readonly method: string; }, input: { readonly projectFilesRoot?: string; }) => {
 			assert.equal(method.method, 'storage/overview');
 			serverReads++;
+			serverProjectFilesRoots.push(input.projectFilesRoot);
 			return {
 				profileRoot: '/profile', worktreeRoot: '/worktrees', worktreeBytes: 1_000,
-				sessionBytes: 2_000, otherBytes: 3_000, complete: true, worktrees: [],
+				sessionBytes: 2_000, projectFilesBytes: input.projectFilesRoot === newProjectFilesRoot ? 7_000 : 500,
+				otherBytes: 3_000, complete: true, worktrees: [],
 			};
 		},
 	} as unknown as AppServerProtocolClient;
 	return {
-		desktop, connection,
+		desktop, connection, serverProjectFilesRoots, desktopRequests,
 		get reads() { return serverReads; },
 		set bytes(value: number) { cachedBytes = value; },
 		blockNextRead: () => blockedRead = new DeferredPromise<DesktopStorageUsage>(),
@@ -79,7 +92,8 @@ test('device storage reuses a snapshot and only measures again after grouped cha
 	using restoreTimers = toDisposable(() => mock.timers.reset());
 	using changes = new Emitter<void>();
 	const fixture = storageFixture(changes.event);
-	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, savedUsage().storage);
+	using configuration = new InMemoryConfigurationService();
+	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, profile, savedUsage().storage, configuration);
 	const signal = new AbortController().signal;
 	let updates = 0;
 	using listener = storage.overview.onDidChange(() => { updates++; });
@@ -116,7 +130,8 @@ test('manual refresh and cache cleanup measure immediately and discard supersede
 	using restoreTimers = toDisposable(() => mock.timers.reset());
 	using changes = new Emitter<void>();
 	const fixture = storageFixture(changes.event);
-	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, savedUsage().storage);
+	using configuration = new InMemoryConfigurationService();
+	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, profile, savedUsage().storage, configuration);
 	await storage.readOverview(new AbortController().signal);
 
 	fixture.bytes = 8_000;
@@ -143,19 +158,22 @@ test('a restarted storage service shows saved totals while it checks for offline
 	const saved = savedUsage();
 	const signal = new AbortController().signal;
 	const first = storageFixture(Event.None);
+	using configuration = new InMemoryConfigurationService();
 	{
-		using storage = new DesktopProfileStorageService(first.desktop, first.connection, saved.storage);
+		using storage = new DesktopProfileStorageService(first.desktop, first.connection, profile, saved.storage, configuration);
 		await storage.readOverview(signal);
 		assert.equal(first.reads, 1);
 	}
 
-	const record = JSON.parse(saved.values.get('sessions.deviceStorage.usage.v1')!);
+	const record = JSON.parse(saved.values.get(savedUsageKey)!);
 	assert.equal(record.desktop.bytes, 4_000);
+	assert.equal(record.projectFilesBytes, 500);
+	assert.equal(record.projectFilesRoot, defaultProjectFilesRoot);
 	assert.equal('worktrees' in record, false);
 	assert.equal('worktreeAvailableBytes' in record, false);
 
 	const second = storageFixture(Event.None);
-	using restored = new DesktopProfileStorageService(second.desktop, second.connection, saved.storage);
+	using restored = new DesktopProfileStorageService(second.desktop, second.connection, profile, saved.storage, configuration);
 	assert.equal(second.reads, 0);
 	assert.equal(restored.overview.get()?.desktop?.bytes, 4_000);
 	const pending = second.blockNextRead();
@@ -165,22 +183,48 @@ test('a restarted storage service shows saved totals while it checks for offline
 	await pending.complete({ root: '/desktop', bytes: 9_000, complete: true });
 	assert.equal((await checked).desktop?.bytes, 9_000);
 	assert.equal(restored.overview.get()?.desktop?.bytes, 9_000);
-	assert.equal(JSON.parse(saved.values.get('sessions.deviceStorage.usage.v1')!).desktop.bytes, 9_000);
+	assert.equal(JSON.parse(saved.values.get(savedUsageKey)!).desktop.bytes, 9_000);
 	await restored.readOverview(signal);
 	assert.equal(second.reads, 1);
 });
 
 test('invalid saved totals are ignored and replaced by the first measurement', async () => {
 	const saved = savedUsage();
-	const key = 'sessions.deviceStorage.usage.v1';
-	saved.values.set(key, JSON.stringify({
+	saved.values.set(savedUsageKey, JSON.stringify({
 		profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: { root: '/desktop', bytes: -1 },
-		worktreeBytes: 1_000, sessionBytes: 2_000, otherBytes: 3_000, complete: true,
+		worktreeBytes: 1_000, sessionBytes: 2_000, projectFilesRoot: defaultProjectFilesRoot, projectFilesBytes: 500, otherBytes: 3_000, complete: true,
 	}));
 	const fixture = storageFixture(Event.None);
-	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, saved.storage);
+	using configuration = new InMemoryConfigurationService();
+	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, profile, saved.storage, configuration);
 	assert.equal(storage.overview.get(), undefined);
 	await storage.readOverview(new AbortController().signal);
 	assert.equal(storage.overview.get()?.desktop?.bytes, 4_000);
-	assert.equal(JSON.parse(saved.values.get(key)!).desktop.bytes, 4_000);
+	assert.equal(JSON.parse(saved.values.get(savedUsageKey)!).desktop.bytes, 4_000);
+});
+
+test('changing the copy directory immediately replaces the estimate and cancels a scan of the previous path', async () => {
+	const saved = savedUsage();
+	const fixture = storageFixture(Event.None);
+	using configuration = new InMemoryConfigurationService();
+	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, profile, saved.storage, configuration);
+	const signal = new AbortController().signal;
+	assert.equal((await storage.readOverview(signal)).projectFilesBytes, 500);
+	const pending = fixture.blockNextRead();
+	const superseded = assert.rejects(storage.refreshOverview(), { name: 'CancellationError' });
+	await flushPromises();
+
+	await configuration.updateValue(projectMaterialFilesLocation, { path: newProjectFilesRoot, authority: resolveProjectMaterialFilesDirectory(profile, undefined).authority });
+	assert.equal(storage.overview.get(), undefined);
+	assert.equal((await storage.readOverview(signal)).projectFilesBytes, 7_000);
+	assert.deepEqual(fixture.serverProjectFilesRoots, [defaultProjectFilesRoot, defaultProjectFilesRoot, newProjectFilesRoot]);
+	assert.deepEqual(fixture.desktopRequests.map(request => request.projectFilesRoot), fixture.serverProjectFilesRoots);
+	await pending.complete({ root: '/desktop', bytes: 600, complete: true });
+	await superseded;
+	assert.equal(storage.overview.get()?.desktop?.bytes, 4_000);
+	assert.equal(JSON.parse(saved.values.get(savedUsageKey)!).projectFilesRoot, newProjectFilesRoot);
+
+	using defaultConfiguration = new InMemoryConfigurationService();
+	using restored = new DesktopProfileStorageService(fixture.desktop, fixture.connection, profile, saved.storage, defaultConfiguration);
+	assert.equal(restored.overview.get(), undefined, 'an estimate from a different folder is never shown at startup');
 });

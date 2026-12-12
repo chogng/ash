@@ -5,6 +5,11 @@ export const IProfileStorageService = createDecorator<IProfileStorageService>('p
 export const desktopStorageChannelName = 'desktopStorage';
 export type DesktopStorageWatchEvent = 'ready' | 'changed';
 
+export interface DesktopStorageMeasureRequest {
+	readonly worktreeRoot: string;
+	readonly projectFilesRoot?: string;
+}
+
 export interface DesktopStorageUsage {
 	readonly root: string;
 	readonly bytes: number;
@@ -18,6 +23,7 @@ export interface ProfileStorageUsage {
 	readonly desktop: Pick<DesktopStorageUsage, 'root' | 'bytes'> | undefined;
 	readonly worktreeBytes: number;
 	readonly sessionBytes: number;
+	readonly projectFilesBytes: number;
 	readonly otherBytes: number;
 	readonly complete: boolean;
 }

@@ -206,7 +206,7 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 			return registerLocalTranscriptionService(transcriptionServices, localClient);
 		}], { window: 'agentWindow', browser: true, textDocuments: true, appTools: true, agentHosts: true, backupClientId: 'ash-sessions' }, workspaceTrust, mainProcessService);
 		sessions.add(api);
-		serviceCollection.set(IProfileStorageService, new SyncDescriptor(DesktopProfileStorageService, [desktopStorage, localBrowserClient]));
+		serviceCollection.set(IProfileStorageService, new SyncDescriptor(DesktopProfileStorageService, [desktopStorage, localBrowserClient, api.userDataHome]));
 		const profileFiles = sessions.add(profileServices.createInstance(FileService));
 		sessions.add(profileFiles.registerProvider(api.userDataHome.scheme, api.localFiles));
 		profileServices.registerInstance(IFileService, profileFiles);

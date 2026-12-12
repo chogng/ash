@@ -12,6 +12,7 @@ import { projectMaterialFilesKey, projectMaterialFilesScheme } from '../../../..
 import { ProjectMaterialFileOperations, ProjectMaterialFiles } from '../../browser/projectMaterialFiles.js';
 
 const root = URI.file('/project-files');
+const directory = { root, authority: projectMaterialFilesKey(root.fsPath) };
 const project = 'project';
 const missing = { id: 'missing', name: 'missing.txt' };
 const saved = { id: 'saved', name: 'saved.txt' };
@@ -35,7 +36,7 @@ suite('Project material files', () => {
 		using store = new DisposableStore();
 		const files = createFileService(store);
 		const operations = store.add(new ProjectMaterialFileOperations(files));
-		const materials = store.add(new ProjectMaterialFiles(operations, root, project));
+		const materials = store.add(new ProjectMaterialFiles(operations, directory, project));
 		const target = resource(saved);
 		await files.createDirectory(dirname(target));
 		await files.writeFileBytes(target, new TextEncoder().encode('saved copy'));
@@ -62,7 +63,7 @@ suite('Project material files', () => {
 		const files = createFileService(store);
 		const operations = store.add(new ProjectMaterialFileOperations(files));
 		using scope = new MutableDisposable<ProjectMaterialFiles>();
-		const materials = scope.value = new ProjectMaterialFiles(operations, root, project);
+		const materials = scope.value = new ProjectMaterialFiles(operations, directory, project);
 		const started = new DeferredPromise<AbortSignal>();
 		const response = new DeferredPromise<Blob>();
 		const active = assert.rejects(materials.ensure(missing, signal => {
@@ -71,7 +72,7 @@ suite('Project material files', () => {
 		}), CancellationError);
 		const queued = assert.rejects(materials.ensure(saved, async () => assert.fail('A retired scope should skip queued downloads')), CancellationError);
 		const signal = await started.p;
-		const retry = scope.value = new ProjectMaterialFiles(operations, root, project);
+		const retry = scope.value = new ProjectMaterialFiles(operations, directory, project);
 		await Promise.all([active, queued]);
 		assert.equal(signal.aborted, true);
 		await response.complete(new Blob(['old response']));
@@ -93,8 +94,8 @@ suite('Project material files', () => {
 		using store = new DisposableStore();
 		const files = createFileService(store);
 		const operations = store.add(new ProjectMaterialFileOperations(files));
-		const view = store.add(new ProjectMaterialFiles(operations, root, project));
-		const action = store.add(new ProjectMaterialFiles(operations, root, project));
+		const view = store.add(new ProjectMaterialFiles(operations, directory, project));
+		const action = store.add(new ProjectMaterialFiles(operations, directory, project));
 		await files.createDirectory(dirname(resource(missing)));
 		const started = new DeferredPromise<AbortSignal>();
 		const response = new DeferredPromise<Blob>();
@@ -123,8 +124,8 @@ suite('Project material files', () => {
 			}
 		}());
 		const operations = store.add(new ProjectMaterialFileOperations(files));
-		const view = store.add(new ProjectMaterialFiles(operations, root, project));
-		const action = store.add(new ProjectMaterialFiles(operations, root, project));
+		const view = store.add(new ProjectMaterialFiles(operations, directory, project));
+		const action = store.add(new ProjectMaterialFiles(operations, directory, project));
 		await files.createDirectory(dirname(resource(missing)));
 		const downloading = assert.rejects(view.ensure(missing, async signal => {
 			signal.addEventListener('abort', () => void cancelled.complete(), { once: true });

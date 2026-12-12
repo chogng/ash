@@ -3,7 +3,17 @@ use ash_protocol::ThreadId;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// Logical file sizes under the local profile and configured worktree root.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorageOverviewParams {
+    /// The desktop client's configured directory for project file copies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "export"), ts(optional))]
+    pub project_files_root: Option<String>,
+}
+
+/// Logical file sizes under the local profile and the configured storage roots.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -15,8 +25,10 @@ pub struct StorageOverview {
     #[cfg_attr(any(test, feature = "export"), ts(type = "number"))]
     pub session_bytes: u64,
     #[cfg_attr(any(test, feature = "export"), ts(type = "number"))]
+    pub project_files_bytes: u64,
+    #[cfg_attr(any(test, feature = "export"), ts(type = "number"))]
     pub other_bytes: u64,
-    /// False when part of either root could not be read.
+    /// False when part of the storage could not be read.
     pub complete: bool,
     pub worktrees: Vec<StorageWorktree>,
 }

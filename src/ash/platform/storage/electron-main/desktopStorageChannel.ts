@@ -4,16 +4,17 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { RunOnceScheduler } from '../../../base/common/async.js';
 import { CancellationToken, throwIfCancelled } from '../../../base/common/cancellation.js';
 import type { Event } from '../../../base/common/event.js';
-import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
+import { isRecord } from '../../../base/common/types.js';
 import { URI } from '../../../base/common/uri.js';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
 import { DiskFileSystemProvider } from '../../files/node/diskFileSystemProvider.js';
-import type { DesktopStorageUsage, DesktopStorageWatchEvent } from '../common/profileStorageService.js';
+import type { DesktopStorageMeasureRequest, DesktopStorageUsage, DesktopStorageWatchEvent } from '../common/profileStorageService.js';
 
 /** Owns desktop storage operations. The shared backend accounts for the profile and worktrees. */
 export class DesktopStorageChannel extends Disposable implements IServerChannel {
 	private clearingCache: Promise<void> | undefined;
-	private readonly watches = this._register(new DisposableMap<string, DisposableStore & { setWorktreeRoot(root: string): void; }>());
+	private readonly watches = this._register(new DisposableMap<string, DisposableStore & { setExternalRoots(roots: readonly string[]): void; }>());
 
 	constructor(
 		private readonly userDataRoot: string,
@@ -25,10 +26,9 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 	) { super(); }
 
 	async call<T>(context: string, command: string, value: unknown, token = CancellationToken.None): Promise<T> {
-		if (command === 'measure' && typeof value === 'string' && isAbsolute(value) && value.length <= 32_768 && !value.includes('\0')) {
-			throwIfCancelled(token);
-			this.watches.get(context)?.setWorktreeRoot(value);
-			return await this.measure(value, token) as T;
+		if (command === 'measure' && this.canWatch(context) && isRecord(value) && isStorageRoot(value.worktreeRoot)
+			&& (value.projectFilesRoot === undefined || isStorageRoot(value.projectFilesRoot))) {
+			return await this.measure(context, { worktreeRoot: value.worktreeRoot, projectFilesRoot: value.projectFilesRoot }, token) as T;
 		}
 		if (command === 'clearCache' && value === undefined) {
 			throwIfCancelled(token);
@@ -59,15 +59,16 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 				if (ready.isScheduled()) ready.flush();
 				else changed();
 			}));
-			const external = lifetime.add(new MutableDisposable<DisposableStore>());
-			let worktreeRoot: string | undefined;
+			const external = lifetime.add(new DisposableMap<string, DisposableStore>());
 			this.watches.set(context, Object.assign(lifetime, {
-				setWorktreeRoot: (root: string) => {
-					if (root === worktreeRoot) return;
-					worktreeRoot = root;
-					// Observe the same worktree root used by this window's storage measurement.
-					external.value = isWithin(root, this.profileRoot) || roots.some(parent => isWithin(parent, root))
-						? undefined : this.watchRoots([root], changed);
+				setExternalRoots: (paths: readonly string[]) => {
+					const externalRoots = new Set(paths.filter(path => !roots.some(root => isWithin(root, path))));
+					for (const root of external.keys()) {
+						if (!externalRoots.has(root)) external.deleteAndDispose(root);
+					}
+					for (const root of externalRoots) {
+						if (!external.has(root)) external.set(root, this.watchRoots([root], changed));
+					}
 				},
 			}));
 			const subscription = toDisposable(() => this.watches.deleteAndDispose(context));
@@ -120,12 +121,19 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 		if (failures.length) throw new AggregateError(failures, 'Failed to clear some Chromium caches');
 	}
 
-	private async measure(worktreeRoot: string, token: CancellationToken): Promise<DesktopStorageUsage> {
-		const [root, profile, worktrees] = await Promise.all([
+	private async measure(context: string, { worktreeRoot, projectFilesRoot }: DesktopStorageMeasureRequest, token: CancellationToken): Promise<DesktopStorageUsage> {
+		throwIfCancelled(token);
+		const [root, profile, worktrees, projectFiles] = await Promise.all([
 			realpath(this.userDataRoot), realpath(this.profileRoot), realpath(worktreeRoot).catch(() => undefined),
+			projectFilesRoot === undefined ? undefined : realpath(projectFilesRoot).catch(() => undefined),
 		]);
+		throwIfCancelled(token);
 		const covered = [profile];
 		if (worktrees && !isWithin(worktrees, profile)) covered.push(worktrees);
+		if (projectFiles) covered.push(projectFiles);
+		const externalRoots = [worktrees && isWithin(worktrees, profile) ? undefined : worktrees ?? worktreeRoot, projectFiles ?? projectFilesRoot]
+			.filter((path): path is string => path !== undefined && !isWithin(root, path) && !isWithin(profile, path));
+		this.watches.get(context)?.setExternalRoots(externalRoots);
 		const stats = worktrees && await statfs(worktrees).catch(() => undefined);
 		let bytes = 0;
 		let complete = true;
@@ -150,6 +158,10 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 		}
 		return { root, bytes, complete, ...(stats ? { worktreeAvailableBytes: stats.bavail * stats.bsize } : {}) };
 	}
+}
+
+function isStorageRoot(value: unknown): value is string {
+	return typeof value === 'string' && value.length <= 32_768 && !value.includes('\0') && isAbsolute(value);
 }
 
 function isWithin(parent: string, path: string): boolean {

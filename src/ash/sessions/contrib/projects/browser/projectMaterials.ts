@@ -35,7 +35,7 @@ import { ByteSize, FileKind, IFileService } from '../../../../platform/files/com
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
+import { projectMaterialFilesScheme, type ProjectMaterialFilesDirectory } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import type { Project, ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -77,7 +77,7 @@ const previewCopyLimit = 64 * 1024 * 1024;
 
 /** Presents project references and delegates their storage and file access to the owning services. */
 export class ProjectMaterials extends Disposable {
-	readonly fileRoot;
+	readonly directory;
 	private readonly localFiles = this._register(new MutableDisposable<ProjectMaterialFiles>());
 	// A native selection can preview its File without granting the referenced directory to the agent.
 	private readonly selectedFiles = new LRUCache<string, File>(64);
@@ -110,14 +110,14 @@ export class ProjectMaterials extends Disposable {
 		super();
 		this.fileActions = this.instantiation.createInstance(ProjectFileActions);
 		this._register(toDisposable(() => this.selectedFiles.clear()));
-		this.fileRoot = projectFiles.fileRoot;
+		this.directory = projectFiles.directory;
 	}
 
-	setProject(key: string | undefined, root: URI | undefined): void {
-		const scope = key !== undefined && root ? JSON.stringify([key, root.toString()]) : undefined;
+	setProject(key: string | undefined, directory: ProjectMaterialFilesDirectory | undefined): void {
+		const scope = key !== undefined && directory ? JSON.stringify([key, directory.root.toString(), directory.authority]) : undefined;
 		if (scope === this.fileScope) return;
 		this.fileScope = scope;
-		this.localFiles.value = key !== undefined && root ? this.projectFiles.copies(key, root) : undefined;
+		this.localFiles.value = key !== undefined && directory ? this.projectFiles.copies(key, directory) : undefined;
 	}
 
 	renderCatalog(target: HTMLElement, key: string,

@@ -5,13 +5,16 @@ import { structuralEquals } from '../../../base/common/equals.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../base/common/observable.js';
 import { isRecord } from '../../../base/common/types.js';
+import type { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { IChannel } from '../../../base/parts/ipc/common/ipc.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
-import type { DesktopStorageUsage, DesktopStorageWatchEvent, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
+import { IConfigurationService } from '../../configuration/common/configuration.js';
+import { projectMaterialFilesLocation, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration } from '../../projects/common/projectMaterialFiles.js';
+import type { DesktopStorageMeasureRequest, DesktopStorageUsage, DesktopStorageWatchEvent, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../common/storage.js';
 
-const overviewStorageKey = 'sessions.deviceStorage.usage.v1';
+const overviewStorageKey = 'sessions.deviceStorage.usage.v2';
 
 export class DesktopProfileStorageService extends Disposable implements IProfileStorageService {
 	declare readonly _serviceBrand: undefined;
@@ -29,10 +32,18 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 	constructor(
 		private readonly desktop: IChannel,
 		private readonly localConnection: AppServerProtocolClient | undefined,
+		private readonly profile: URI,
 		@IStorageService private readonly storage: IStorageService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
-		this.latestOverview.set(readSavedOverview(storage.get(overviewStorageKey, StorageScope.APPLICATION)));
+		this.latestOverview.set(readSavedOverview(storage.get(overviewStorageKey, StorageScope.APPLICATION), this.projectFilesRoot()));
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (!event.affectsConfiguration(projectMaterialFilesLocation)) return;
+			this.latestOverview.set(undefined);
+			// The previous estimate includes different files and must not be reused for the new folder.
+			if (this.watch.value) void this.refreshOverview().catch(() => undefined);
+		}));
 		this._register(localConnection?.onStateChange(state => { if (state === 'ready') this.invalidate(); }));
 		this._register(toDisposable(() => this.measurement?.controller.abort()));
 	}
@@ -72,13 +83,13 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 		this.backgroundRefresh.cancel();
 		this.dirty = false;
 		const controller = new AbortController();
-		const result = this.measureOverview(connection, controller.signal).then(overview => {
+		const projectFilesRoot = this.projectFilesRoot();
+		const result = this.measureOverview(connection, projectFilesRoot, controller.signal).then(overview => {
 			throwIfCancelled(controller.signal);
 			if (!structuralEquals(this.latestOverview.get(), overview)) {
 				this.latestOverview.set(overview);
-				const { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, otherBytes, complete } = overview;
-				const usage: ProfileStorageUsage = { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, otherBytes, complete };
-				this.storage.store(overviewStorageKey, JSON.stringify(usage), StorageScope.APPLICATION, StorageTarget.MACHINE);
+				const { worktreeAvailableBytes: _, worktrees: _worktrees, ...usage } = overview;
+				this.storage.store(overviewStorageKey, JSON.stringify({ ...usage, projectFilesRoot }), StorageScope.APPLICATION, StorageTarget.MACHINE);
 			}
 			return overview;
 		}).finally(() => {
@@ -96,17 +107,22 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 		if (!this.measurement && !this.backgroundRefresh.isScheduled()) this.backgroundRefresh.schedule();
 	}
 
-	private async measureOverview(connection: AppServerProtocolClient, signal: AbortSignal): Promise<ProfileStorageOverview> {
+	private projectFilesRoot(): string {
+		return resolveProjectMaterialFilesDirectory(this.profile, this.configuration.getValue<ProjectMaterialFilesConfiguration>(projectMaterialFilesLocation)).root.fsPath;
+	}
+
+	private async measureOverview(connection: AppServerProtocolClient, projectFilesRoot: string, signal: AbortSignal): Promise<ProfileStorageOverview> {
 		if (!this.watchReady.isSettled) await raceCancellationError(this.watchReady.p, signal);
 		throwIfCancelled(signal);
-		const { worktrees, ...overview } = await connection.request(APP_SERVER_METHODS['storage/overview'], {}, { signal });
+		const { worktrees, ...overview } = await connection.request(APP_SERVER_METHODS['storage/overview'], { projectFilesRoot }, { signal });
 		throwIfCancelled(signal);
 		using cancellation = new CancellationTokenSource();
 		const cancel = () => cancellation.cancel();
 		signal.addEventListener('abort', cancel, { once: true });
 		let desktop: DesktopStorageUsage | undefined;
 		try {
-			desktop = await this.desktop.call<DesktopStorageUsage>('measure', overview.worktreeRoot, cancellation.token);
+			const request: DesktopStorageMeasureRequest = { worktreeRoot: overview.worktreeRoot, projectFilesRoot };
+			desktop = await this.desktop.call<DesktopStorageUsage>('measure', request, cancellation.token);
 		} catch {
 			throwIfCancelled(signal);
 		} finally {
@@ -148,21 +164,21 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 	}
 }
 
-function readSavedOverview(raw: string | undefined): ProfileStorageUsage | undefined {
+function readSavedOverview(raw: string | undefined, projectFilesRoot: string): ProfileStorageUsage | undefined {
 	if (!raw) return undefined;
 	try {
 		const value: unknown = JSON.parse(raw);
-		if (!isRecord(value)) return undefined;
-		const { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, otherBytes, complete } = value;
+		if (!isRecord(value) || value.projectFilesRoot !== projectFilesRoot) return undefined;
+		const { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, projectFilesBytes, otherBytes, complete } = value;
 		if (!isStoragePath(profileRoot) || !isStoragePath(worktreeRoot) || typeof complete !== 'boolean'
-			|| !isByteCount(worktreeBytes) || !isByteCount(sessionBytes) || !isByteCount(otherBytes)) return undefined;
+			|| !isByteCount(worktreeBytes) || !isByteCount(sessionBytes) || !isByteCount(projectFilesBytes) || !isByteCount(otherBytes)) return undefined;
 		let desktopUsage: ProfileStorageUsage['desktop'];
 		if (desktop !== undefined) {
 			if (!isRecord(desktop) || !isStoragePath(desktop.root) || !isByteCount(desktop.bytes)) return undefined;
 			desktopUsage = { root: desktop.root, bytes: desktop.bytes };
 		}
 		if (complete && !desktopUsage) return undefined;
-		return { profileRoot, worktreeRoot, desktop: desktopUsage, worktreeBytes, sessionBytes, otherBytes, complete };
+		return { profileRoot, worktreeRoot, desktop: desktopUsage, worktreeBytes, sessionBytes, projectFilesBytes, otherBytes, complete };
 	} catch {
 		return undefined;
 	}

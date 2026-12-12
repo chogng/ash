@@ -7,6 +7,7 @@ use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::storage::ManagedWorktreeDto;
 use ash_app_server_protocol::protocol::storage::StorageOverview;
+use ash_app_server_protocol::protocol::storage::StorageOverviewParams;
 use ash_app_server_protocol::protocol::storage::StorageWorktree;
 use ash_app_server_protocol::protocol::storage::StorageWorktreeCleanupParams;
 use ash_app_server_protocol::protocol::storage::StorageWorktreeConfigureParams;
@@ -37,9 +38,17 @@ impl AppServer {
     pub(super) fn storage_overview(
         &self,
         connection: &ConnectionState,
+        params: StorageOverviewParams,
         cancellation: &CancellationToken,
     ) -> Result<serde_json::Value, RpcError> {
         require_local_storage(connection)?;
+        let project_files = params.project_files_root.as_deref().map(Path::new);
+        if project_files.is_some_and(|path| {
+            let value = path.as_os_str().as_encoded_bytes();
+            !path.is_absolute() || value.len() > 32_768 || value.contains(&0)
+        }) {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
         let state = self
             .environment_state
             .runtime()
@@ -60,6 +69,7 @@ impl AppServer {
             state.profile_root(),
             state.database_path(),
             &manager.settings().root,
+            project_files,
             candidates,
             cancellation,
         )?;
@@ -334,6 +344,7 @@ fn measure(
     profile: &Path,
     database: &Path,
     worktrees: &Path,
+    project_files: Option<&Path>,
     mut candidates: Vec<StorageWorktree>,
     cancellation: &CancellationToken,
 ) -> Result<StorageOverview, RpcError> {
@@ -350,6 +361,7 @@ fn measure(
         worktree_root: worktrees.to_string_lossy().into_owned(),
         worktree_bytes: 0,
         session_bytes: 0,
+        project_files_bytes: 0,
         other_bytes: 0,
         complete: true,
         worktrees: Vec::new(),
@@ -362,8 +374,33 @@ fn measure(
             None
         }
     };
+    let project_files = match project_files.map(dunce::canonicalize) {
+        Some(Ok(root)) if root.is_dir() => Some(root),
+        None => None,
+        Some(Err(error)) if error.kind() == io::ErrorKind::NotFound => None,
+        _ => {
+            overview.complete = false;
+            None
+        }
+    };
+    if let Some(root) = &project_files {
+        // A containing folder must leave the existing worktree and session roots in their own buckets.
+        let excluded = worktrees
+            .iter()
+            .cloned()
+            .chain(session_entries.iter().map(|name| profile.join(name)))
+            .filter(|path| path.starts_with(root))
+            .collect();
+        overview.project_files_bytes =
+            directory_bytes(root, &excluded, cancellation, &mut overview.complete)?;
+    }
     if let Some(root) = &worktrees {
         overview.worktree_root = root.to_string_lossy().into_owned();
+        let project_exclusion: HashSet<_> = project_files
+            .iter()
+            .filter(|path| *path != root && path.starts_with(root))
+            .cloned()
+            .collect();
         let mut measured = HashSet::new();
         candidates
             .retain(|candidate| Path::new(&candidate.identity.checkout_root).starts_with(root));
@@ -374,16 +411,32 @@ fn measure(
             }
             let mut complete = true;
             let bytes = directory_bytes(&checkout, &HashSet::new(), cancellation, &mut complete)?;
-            overview.worktree_bytes += bytes;
+            // The cleanup inventory still reports the full checkout size when it contains copies.
+            overview.worktree_bytes += if project_exclusion
+                .iter()
+                .any(|path| path.starts_with(&checkout) || checkout.starts_with(path))
+            {
+                directory_bytes(
+                    &checkout,
+                    &project_exclusion,
+                    cancellation,
+                    &mut overview.complete,
+                )?
+            } else {
+                bytes
+            };
             overview.complete &= complete;
             candidate.size_bytes = complete.then_some(bytes);
         }
+        measured.extend(project_exclusion);
         overview.worktree_bytes +=
             directory_bytes(root, &measured, cancellation, &mut overview.complete)?;
         overview.worktrees = candidates;
     }
 
-    let excluded = worktrees.into_iter().collect::<HashSet<_>>();
+    let worktree_exclusion = worktrees.into_iter().collect::<HashSet<_>>();
+    let mut storage_exclusions = worktree_exclusion.clone();
+    storage_exclusions.extend(project_files.iter().cloned());
     let entries = fs::read_dir(&profile).map_err(storage_error)?;
     for entry in entries {
         let Ok(entry) = entry else {
@@ -391,11 +444,20 @@ fn measure(
             continue;
         };
         let path = entry.path();
-        let bytes = directory_bytes(&path, &excluded, cancellation, &mut overview.complete)?;
-        if session_entries
+        let is_session = session_entries
             .iter()
-            .any(|name| entry.file_name() == name.as_str())
+            .any(|name| entry.file_name() == name.as_str());
+        let exclusions = if is_session
+            && project_files
+                .as_ref()
+                .is_some_and(|root| path.starts_with(root))
         {
+            &worktree_exclusion
+        } else {
+            &storage_exclusions
+        };
+        let bytes = directory_bytes(&path, exclusions, cancellation, &mut overview.complete)?;
+        if is_session {
             overview.session_bytes += bytes;
         } else {
             overview.other_bytes += bytes;
@@ -410,6 +472,9 @@ fn directory_bytes(
     cancellation: &CancellationToken,
     complete: &mut bool,
 ) -> Result<u64, RpcError> {
+    if excluded.iter().any(|path| root.starts_with(path)) {
+        return Ok(0);
+    }
     let mut paths = vec![root.to_path_buf()];
     let mut bytes = 0_u64;
     while let Some(path) = paths.pop() {

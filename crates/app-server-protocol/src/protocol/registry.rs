@@ -2647,6 +2647,8 @@ use crate::protocol::storage::ManagedWorktreeDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageOverview;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::storage::StorageOverviewParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageWorktree;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageWorktreeCleanupParams;
@@ -4209,7 +4211,7 @@ client_methods! {
     VoiceOptions => "voice/options" { params: EmptyParams, response: VoiceOptions, serialization: GlobalSharedRead, },
     SpeechInstructionsRead => "speech/instructions/read" { params: SpeechInstructionsReadParams, response: SpeechInstructionsDocument, serialization: GlobalSharedRead, },
     SpeechInstructionsWrite => "speech/instructions/write" { params: SpeechInstructionsWriteParams, response: SpeechInstructionsWriteResult, serialization: GlobalExclusive, },
-    StorageOverview => "storage/overview" { params: EmptyParams, response: StorageOverview, serialization: None, },
+    StorageOverview => "storage/overview" { params: StorageOverviewParams, response: StorageOverview, serialization: None, },
     StorageWorktrees => "storage/worktree/list" { params: EmptyParams, response: StorageWorktrees, serialization: GlobalSharedRead, },
     StorageWorktreeConfigure => "storage/worktree/configure" { params: StorageWorktreeConfigureParams, response: (), serialization: GlobalExclusive, },
     StorageWorktreeCleanup => "storage/worktree/cleanup" { params: StorageWorktreeCleanupParams, response: (), serialization: SessionExclusive, },
@@ -7329,6 +7331,7 @@ typescript_bindings! {
     SpeechInstructionsWriteParams,
     SpeechInstructionsWriteResult,
     StorageOverview,
+    StorageOverviewParams,
     StorageWorktrees,
     ManagedWorktreeDto,
     StorageWorktreeConfigureParams,

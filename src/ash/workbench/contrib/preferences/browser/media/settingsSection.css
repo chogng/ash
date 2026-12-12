@@ -237,6 +237,11 @@
 	background-color: var(--ash-charts-purple);
 }
 
+.ash-settings-breakdown-chart > [data-series="4"],
+.ash-settings-breakdown-legend [data-series="4"] {
+	background-color: var(--ash-charts-orange);
+}
+
 .ash-settings-breakdown-legend > li > span {
 	inline-size: var(--ash-spacing-size80);
 	block-size: var(--ash-spacing-size80);

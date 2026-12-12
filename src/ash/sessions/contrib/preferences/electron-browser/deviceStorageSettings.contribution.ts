@@ -2,24 +2,32 @@ import { archivedChatsSettingsTitle } from '../browser/archivedChatsSettingsMode
 import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { projectMaterialFilesChannel, projectMaterialFilesLocation, projectMaterialFilesSetting, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration, type ProjectMaterialFilesRelocationResult } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import { localize } from '../../../../nls.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
+import { URI } from '../../../../base/common/uri.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import type { INativeHostApi } from '../../../../platform/native/common/nativeHost.js';
 import { INativeHostService } from '../../../../workbench/common/services.js';
 import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
+import { IWorkbenchEnvironmentService } from '../../../../workbench/services/environment/common/environmentService.js';
+import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 
 class DeviceStorageSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = 'storage';
 	readonly groupId = null;
 	readonly title = localize({ bundle: 'ash.sessions', key: 'sessions.storage.usage' }, 'Disk space used');
 	readonly description = '';
-	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Use Refresh to measure storage now. Use Open Location beside a directory to show it in the system file manager. Use Clear cache to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure to open Worktrees settings or Manage to open Archived.');
+	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Use Refresh to measure storage now. Use Open Location beside a directory to show it in the system file manager. Use Clear cache to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure to open Worktrees settings or Manage to open Archived. Under Project file copies, use Change to move existing copies and their PDF annotations to a new folder. Disk usage updates after the move.');
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -29,17 +37,28 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	private measurementError = '';
 	private clearingCache = false;
 	private cacheStatus = '';
+	private isChangingProjectFilesFolder = false;
 
 	constructor(
 		@IProfileStorageService private readonly storage: IProfileStorageService,
 		@ICommandService private readonly commands: ICommandService,
 		@INativeHostService private readonly nativeHost: INativeHostApi,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IWorkbenchEnvironmentService private readonly environment: IWorkbenchEnvironmentService,
+		@INotificationService private readonly notifications: INotificationService,
+		@IMainProcessService private readonly mainProcess: IMainProcessService,
+		@IWorkingCopyService private readonly workingCopies: IWorkingCopyService,
 	) {
 		super();
 		this._register(toDisposable(() => this.read?.abort()));
 		this._register(autorun(reader => {
 			if (this.storage.overview.read(reader)) this.measurementError = '';
-			if (this.visible) this.changed.fire();
+			if (this.visible && !this.isChangingProjectFilesFolder) this.changed.fire();
+		}));
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (!event.affectsConfiguration(projectMaterialFilesLocation) || this.isChangingProjectFilesFolder) return;
+			if (this.visible) void this.readOverview();
+			else this.changed.fire();
 		}));
 	}
 
@@ -58,15 +77,17 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			if (overview.desktop) {
 				entries.push({ label: desktop, weight: overview.desktop.bytes });
 			}
+			entries.push({ label: projectMaterialFilesSetting.title, weight: overview.projectFilesBytes });
 			const formatted = formatStorageBytes(entries.reduce((bytes, entry) => bytes + entry.weight, 0));
 			total = overview.complete ? formatted : localize({ bundle: 'ash.sessions', key: 'sessions.storage.partial' }, 'At least {0}', formatted);
 		}
 		const measuring = this.refreshing || !!this.read && !overview;
+		const projectFilesFolder = this.projectFilesFolder();
 		return [
 			{ kind: 'group', id: 'measurement', nodeId: 'deviceStorage.usage', label: this.title },
 			{ kind: 'breakdown', id: 'usage', parent: 'measurement', label: this.title, total, entries: entries.map(entry => ({ ...entry, value: formatStorageBytes(entry.weight) })) },
 			{
-				kind: 'action', id: 'refresh', parent: 'usage', enabled: !measuring,
+				kind: 'action', id: 'refresh', parent: 'usage', enabled: !measuring && !this.isChangingProjectFilesFolder,
 				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.refresh' }, 'Refresh'),
 				run: () => this.refresh(),
 			},
@@ -104,7 +125,56 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			{ kind: 'status', id: 'cache-status', parent: 'desktop-data', text: this.cacheStatus },
 			this.location('profileLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.profileRoot' }, 'Ash profile directory'), overview?.profileRoot),
 			this.location('desktopLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktopRoot' }, 'Desktop app data directory'), overview?.desktop?.root),
+			{
+				kind: 'action', id: 'project-files', nodeId: projectMaterialFilesLocation, presentation: 'setting',
+				label: projectMaterialFilesSetting.title,
+				description: [projectMaterialFilesSetting.description, projectFilesFolder?.fsPath].filter(Boolean).join('\n'),
+				actionLabel: this.isChangingProjectFilesFolder ? localize('projects.localFilesChanging', 'Changing…') : localize('projects.localFilesChange', 'Change'),
+				ariaLabel: localize('projects.localFilesChangeAria', 'Change the folder for project file copies'),
+				hasPopup: 'dialog',
+				enabled: true,
+				run: () => this.changeProjectFilesFolder(),
+			},
 		];
+	}
+
+	private projectFilesFolder(): URI | undefined {
+		const profile = this.environment.userRoamingDataHome;
+		return profile && resolveProjectMaterialFilesDirectory(profile, this.configuration.getValue<ProjectMaterialFilesConfiguration>(projectMaterialFilesLocation)).root;
+	}
+
+	private async changeProjectFilesFolder(): Promise<void> {
+		// Keep the button focusable while the native picker is open.
+		if (this.isChangingProjectFilesFolder) return;
+		const profile = this.environment.userRoamingDataHome;
+		if (profile && this.workingCopies.isDirty(URI.joinPath(profile, 'settings.json'))) {
+			this.notifications.error(localize('projects.localFilesSettingsDirty', 'Save changes to settings.json before moving project file copies.'));
+			return;
+		}
+		this.isChangingProjectFilesFolder = true;
+		this.changed.fire();
+		try {
+			const result = await this.mainProcess.getChannel(projectMaterialFilesChannel).call<ProjectMaterialFilesRelocationResult>('relocate');
+			if (this.isDisposed) return;
+			if (result.kind === 'moved') {
+				await this.configuration.reloadConfiguration(ConfigurationTarget.USER_LOCAL);
+				if (this.isDisposed) return;
+				// Present the new location and its usage after Main has finished relocating the copies.
+				if (this.visible) await this.readOverview();
+				if (this.isDisposed) return;
+				status(localize('projects.localFilesChanged', 'Project file copies moved to {0}.', result.path));
+				if (!result.cleanupComplete) this.notifications.warn(localize('projects.localFilesCleanupIncomplete', 'Project file copies moved, but some files could not be removed from the old folder.'));
+			} else if (result.kind === 'conflict') {
+				this.notifications.error(localize('projects.localFilesMoveConflict', 'The chosen folder contains conflicting project copies. Choose another folder.'));
+			} else if (result.kind === 'sourceChanged') {
+				this.notifications.error(localize('projects.localFilesSourceChanged', 'The project files folder changed during the move. Try again.'));
+			}
+		} catch {
+			if (!this.isDisposed) this.notifications.error(localize('projects.localFilesChangeFailed', 'Could not move project file copies.'));
+		} finally {
+			this.isChangingProjectFilesFolder = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
 	}
 
 	private location(id: string, label: string, path: string | undefined): ManagementFormField {
@@ -128,6 +198,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	}
 
 	private async readOverview(): Promise<void> {
+		this.read?.abort();
 		const request = this.read = new AbortController();
 		this.changed.fire();
 		try {

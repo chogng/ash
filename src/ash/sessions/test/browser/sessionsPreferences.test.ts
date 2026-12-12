@@ -1,5 +1,4 @@
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
-import '../../contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
 import '../../contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../../contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
@@ -17,6 +16,7 @@ import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW, IAgentModelsService, type AgentMod
 import { ITeamsManagementService } from '../../../workbench/services/teams/common/teamsManagement.js';
 import { autorun, constObservable, observableValue } from '../../../base/common/observable.js';
 import { DeferredPromise } from '../../../base/common/async.js';
+import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
 import '../../../workbench/contrib/advisor/browser/advisor.contribution.js';
 import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
 import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../platform/codebase/common/codebaseService.js';
@@ -51,6 +51,8 @@ import { IWorkspaceTrustApi } from '../../../platform/workspace/common/workspace
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { IOpenerService } from '../../../platform/opener/common/opener.js';
 import type { INativeHostApi } from '../../../platform/native/common/nativeHost.js';
+import { IMainProcessService } from '../../../platform/ipc/common/mainProcessService.js';
+import { projectMaterialFilesChannel, projectMaterialFilesLocation, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration, type ProjectMaterialFilesRelocationResult } from '../../../platform/projects/common/projectMaterialFiles.js';
 import { INativeHostService } from '../../../workbench/common/services.js';
 import { ITraceSettingsService } from '../../../platform/trace/common/traceSettingsService.js';
 import { IFileDialogService, type IOpenDialogOptions } from '../../../platform/dialogs/common/dialogs.js';
@@ -113,7 +115,7 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 	mock.timers.enable({ apis: ['setTimeout'] });
 	using timers = toDisposable(() => mock.timers.reset());
 	const overview: ProfileStorageOverview = {
-		profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: undefined, worktreeBytes: 1024, sessionBytes: 0, otherBytes: 0, complete: true,
+		profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: undefined, worktreeBytes: 1024, sessionBytes: 0, projectFilesBytes: 0, otherBytes: 0, complete: true,
 		worktreeAvailableBytes: 1024, worktrees: [{ sessionId: 'session', threadId: 'thread', revision: 1, path: '/worktrees/one', title: 'Archived', sizeBytes: 1024 }],
 	};
 	const sessions = {
@@ -191,6 +193,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	using restoreErrorHandler = toDisposable(() => errorHandler.setUnexpectedErrorHandler(previousErrorHandler));
 	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://sessions-preferences.test/' });
 	const { window } = browser;
+	using aria = setARIAContainer(window.document.body);
 	for (const [name, value] of Object.entries({ window, document: window.document, Node: window.Node, Element: window.Element, HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement, HTMLTextAreaElement: window.HTMLTextAreaElement, Event: window.Event, MouseEvent: window.MouseEvent })) {
 		Object.defineProperty(globalThis, name, { configurable: true, value });
 	}
@@ -582,13 +585,29 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	let cacheCleanups = 0;
 	const revealedStoragePaths: string[] = [];
 	const selectedProjectFilesFolder = URI.file('/new project files').fsPath;
+	const projectFilesDirectory = () => resolveProjectMaterialFilesDirectory(projectFilesProfile, configuration.getValue<ProjectMaterialFilesConfiguration>(projectMaterialFilesLocation));
+	const allowProjectFilesMove = new DeferredPromise<void>();
+	let projectFilesMoveConflicts = true;
 	services.registerInstance(INativeHostService, {
 		revealFile: async path => { revealedStoragePaths.push(path); },
-		showOpenDialog: async (options): ReturnType<INativeHostApi['showOpenDialog']> => {
-			assert.deepEqual(options.properties, ['openDirectory']);
-			return { canceled: false, filePaths: [selectedProjectFilesFolder] };
-		},
 	} as INativeHostApi);
+	services.registerInstance(IMainProcessService, {
+		_serviceBrand: undefined,
+		registerChannel: () => assert.fail('Unexpected Main channel registration'),
+		getChannel: name => {
+			assert.equal(name, projectMaterialFilesChannel);
+			return {
+				listen: () => Event.None,
+				call: async <T>(command: string): Promise<T> => {
+					assert.equal(command, 'relocate');
+					if (projectFilesMoveConflicts) return { kind: 'conflict' } satisfies ProjectMaterialFilesRelocationResult as T;
+					await allowProjectFilesMove.p;
+					await configuration.updateValue(projectMaterialFilesLocation, { path: selectedProjectFilesFolder, authority: projectFilesDirectory().authority });
+					return { kind: 'moved', path: selectedProjectFilesFolder, cleanupComplete: true } satisfies ProjectMaterialFilesRelocationResult as T;
+				},
+			};
+		},
+	});
 	const archivedWorktrees = ['archived-checkout'].map(id => ({
 		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
 	}));
@@ -596,11 +615,15 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	let worktreePreferences: WorktreePreferences = { root: null, fetchBeforeCreate: false, autoCleanupEnabled: true, keepCount: 15, confirmDelete: true };
 	let rejectRootChange = false;
 	const storageOverview = observableValue<ProfileStorageOverview | undefined>('device storage', undefined);
+	let measuredProjectFilesFolder: string | undefined;
 	const measureStorage = async (): Promise<ProfileStorageOverview> => {
 		storageReads++;
+		measuredProjectFilesFolder = projectFilesDirectory().root.fsPath;
+		const customFolder = measuredProjectFilesFolder === selectedProjectFilesFolder;
 		const snapshot: ProfileStorageOverview = {
 			profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: { root: '/desktop', bytes: 3_000 + storageReads * 1_000 },
-			worktreeBytes: 1_000, sessionBytes: 2_000, otherBytes: 3_000, complete: true, worktrees: archivedWorktrees,
+			worktreeBytes: 1_000, sessionBytes: 2_000, projectFilesBytes: customFolder ? 4_000 : 1_000,
+			otherBytes: customFolder ? 3_000 : 2_000, complete: true, worktrees: archivedWorktrees,
 		};
 		storageOverview.set(snapshot);
 		return snapshot;
@@ -608,7 +631,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IProfileStorageService, {
 		_serviceBrand: undefined,
 		overview: storageOverview,
-		readOverview: async () => storageOverview.get() ?? measureStorage(),
+		readOverview: async () => measuredProjectFilesFolder === projectFilesDirectory().root.fsPath
+			? storageOverview.get() ?? measureStorage() : measureStorage(),
 		refreshOverview: measureStorage,
 		clearDesktopCache: async () => { cacheCleanups++; await measureStorage(); },
 		readWorktrees: async () => ({
@@ -1590,32 +1614,47 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		const kb = (bytes: number) => new Intl.NumberFormat(undefined, { style: 'unit', unit: 'kilobyte', unitDisplay: 'short' }).format(bytes / 1000);
 		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
 		assert.deepEqual([...storagePanel.querySelectorAll('.ash-settings-breakdown-legend > li')].map(row => row.textContent), [
-			`工作树 · ${kb(1_000)}`, `会话数据 · ${kb(2_000)}`, `其他 Ash 资料 · ${kb(3_000)}`, `桌面应用数据 · ${kb(4_000)}`,
+			`工作树 · ${kb(1_000)}`, `会话数据 · ${kb(2_000)}`, `其他 Ash 资料 · ${kb(2_000)}`, `桌面应用数据 · ${kb(4_000)}`,
+			`项目文件副本 · ${kb(1_000)}`,
 		]);
 		assert.equal(settingsPage()?.querySelector(startupWindow), null);
-		const projectFiles = settingsPage()!.querySelector<HTMLElement>(projectFilesItem)!;
-		assert.match(projectFiles.textContent ?? '', /项目文件/u);
-		assert.equal(projectFiles.querySelector('[role="status"]')?.textContent, URI.joinPath(projectFilesProfile, 'Project Files').fsPath);
-		assert.ok(storagePanel.compareDocumentPosition(projectFiles) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-		const changeProjectFilesFolder = projectFiles.querySelector('button')!;
+		const management = storagePanel.querySelector('.ash-settings-card')!;
+		const projectFiles = management.querySelector<HTMLElement>(projectFilesItem)!;
+		assert.ok(projectFiles.matches('.ash-settings-action-row'));
+		const changeProjectFilesFolder = projectFiles.querySelector<HTMLButtonElement>('button[aria-label="更改项目文件副本目录"]')!;
+		const projectFilesDescription = window.document.getElementById(changeProjectFilesFolder.getAttribute('aria-describedby')!)!;
+		const projectFilesExplanation = '保存 Ash 从项目「来源」下载的文件副本，例如 ChatGPT 项目中的 PDF 和其他文档。';
+		assert.equal(projectFilesDescription.textContent, `${projectFilesExplanation}\n${URI.joinPath(projectFilesProfile, 'Project Files').fsPath}`);
 		assert.equal(changeProjectFilesFolder.textContent, '更改');
+		assert.equal(changeProjectFilesFolder.getAttribute('aria-haspopup'), 'dialog');
 		changeProjectFilesFolder.click();
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.equal(configuration.getValue(projectFilesItemId), selectedProjectFilesFolder);
-		assert.equal(projectFiles.querySelector('[role="status"]')?.textContent, selectedProjectFilesFolder);
+		assert.equal(storageReads, 1, 'a conflicted migration leaves the old location and estimate active');
+		assert.equal(projectFilesDirectory().root.fsPath, URI.joinPath(projectFilesProfile, 'Project Files').fsPath);
+		assert.ok(notifications.model.getNotifications().some(item => item.message.includes('所选目录中有同名但内容不同的项目副本')));
+		projectFilesMoveConflicts = false;
+		changeProjectFilesFolder.click();
+		assert.equal(changeProjectFilesFolder.textContent, '正在更改…');
+		assert.equal(storageReads, 1, 'disk usage follows the committed location');
+		await allowProjectFilesMove.complete();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(projectFilesDirectory().root.fsPath, selectedProjectFilesFolder);
+		assert.equal(projectFilesDescription.textContent, `${projectFilesExplanation}\n${selectedProjectFilesFolder}`);
+		assert.equal(storageReads, 2, 'changing the directory measures the new location without refreshing');
+		assert.equal(breakdown.querySelector('.ash-settings-breakdown-legend > li:last-child')?.textContent, `项目文件副本 · ${kb(4_000)}`);
 		await preferences.open({ section: 'general' });
 		await preferences.open({ section: 'storage' });
-		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
-		assert.equal(storageReads, 1, 'returning to storage shows the previous measurement');
+		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(15_000));
+		assert.equal(storageReads, 2, 'returning to storage shows the previous measurement');
 		const header = breakdown.querySelector('.ash-settings-breakdown-header')!;
-		assert.equal(header.querySelector('.ash-settings-breakdown-total')?.textContent, kb(10_000));
+		assert.equal(header.querySelector('.ash-settings-breakdown-total')?.textContent, kb(15_000));
 		const refresh = header.querySelector('button')!;
 		assert.equal(refresh.textContent?.trim(), '刷新');
 		refresh.click();
 		assert.equal(refresh.disabled, true);
 		await new Promise(resolve => setTimeout(resolve, 0));
-		assert.equal(storageReads, 2);
-		assert.equal(header.querySelector('.ash-settings-breakdown-total')?.textContent, kb(11_000));
+		assert.equal(storageReads, 3);
+		assert.equal(header.querySelector('.ash-settings-breakdown-total')?.textContent, kb(16_000));
 		assert.equal(header.querySelector('button'), refresh);
 		assert.equal(refresh.disabled, false);
 		assert.equal(storagePanel.querySelector('details'), null);
@@ -1629,16 +1668,15 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		desktopLocation.click();
 		assert.deepEqual(revealedStoragePaths, ['/profile', '/desktop']);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
-		const management = storagePanel.querySelector('.ash-settings-card')!;
-		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录']);
-		assert.deepEqual([...management.querySelectorAll('.ash-settings-action-row > button')].map(button => button.textContent), ['配置', '管理', '清理缓存', '打开位置', '打开位置']);
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录', '项目文件副本']);
+		assert.deepEqual([...management.querySelectorAll('.ash-settings-action-row > button')].map(button => button.textContent), ['配置', '管理', '清理缓存', '打开位置', '打开位置', '更改']);
 		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
 		clearCache.click();
 		clearCache.click();
 		assert.equal(clearCache.disabled, true);
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(cacheCleanups, 1);
-		assert.equal(storageReads, 3, 'cleanup remeasures storage');
+		assert.equal(storageReads, 4, 'cleanup remeasures storage');
 		assert.equal(management.querySelectorAll('[role="status"]')[1]?.textContent, 'Chromium 缓存已清理。');
 		assert.equal(clearCache.disabled, false);
 		management.querySelector<HTMLButtonElement>('button[aria-label="打开工作树设置"]')!.click();
@@ -1698,7 +1736,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ query: '@id:window.startupWindow' });
 		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
 		await preferences.open({ query: `@id:${projectFilesItemId}` });
-		assert.ok(settingsPage()?.querySelector(projectFilesItem));
+		assert.equal(settingsPage()?.querySelector(projectFilesItem)?.querySelector('.ash-configuration-setting-title')?.textContent, '项目文件副本');
 		await preferences.open({ section: 'memory' });
 		assert.equal(archiveTabs.isConnected, false);
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');

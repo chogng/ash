@@ -244,6 +244,12 @@
 	overflow-wrap: anywhere;
 }
 
+.ash-sessions-settings-page
+	.ash-settings-action-row
+	.ash-configuration-setting-description {
+	white-space: pre-line;
+}
+
 .ash-sessions-settings-page .ash-configuration-setting-title {
 	font-weight: var(--ash-fontWeight-regular);
 }

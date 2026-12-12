@@ -1,6 +1,5 @@
 import { raceCancellationError, ResourceQueue, TaskQueue } from '../../../../base/common/async.js';
 import { CancellationError } from '../../../../base/common/errors.js';
-import { isValidBasename } from '../../../../base/common/extpath.js';
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
 import { extname } from '../../../../base/common/path.js';
 import { AbstractDisposable, Disposable } from '../../../../base/common/lifecycle.js';
@@ -8,7 +7,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { FileKind, FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileService } from '../../../../platform/files/common/files.js';
-import { projectMaterialFilesKey, projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
+import { isProjectMaterialFilename, projectMaterialFilesKey, projectMaterialFilesScheme, type ProjectMaterialFilesDirectory } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import type { ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
 import type { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 
@@ -161,7 +160,7 @@ export class ProjectMaterialFiles extends AbstractDisposable {
 
 	constructor(
 		private readonly operations: ProjectMaterialFileOperations,
-		private readonly root: URI,
+		private readonly directory: ProjectMaterialFilesDirectory,
 		private readonly projectKey: string,
 	) { super(); }
 
@@ -183,15 +182,15 @@ export class ProjectMaterialFiles extends AbstractDisposable {
 	private resource(file: { readonly id: string; readonly name: string; }): URI {
 		// Leave room for the disk provider's atomic write suffix and preserve the file's editor type.
 		const extension = /\.[a-z0-9]{1,16}$/iu.exec(file.name)?.[0] ?? '';
-		const name = isValidBasename(file.name, true) && new TextEncoder().encode(file.name).length <= 200 ? file.name : `file${extension}`;
+		const name = isProjectMaterialFilename(file.name) ? file.name : `file${extension}`;
 		return URI.from({
 			scheme: projectMaterialFilesScheme,
-			authority: projectMaterialFilesKey(this.root.fsPath),
+			authority: this.directory.authority,
 			path: `/${projectMaterialFilesKey(this.projectKey)}/${projectMaterialFilesKey(file.id)}/${name}`,
 		});
 	}
 
-	public localResource(resource: URI): URI { return URI.joinPath(this.root, resource.path); }
+	public localResource(resource: URI): URI { return URI.joinPath(this.directory.root, resource.path); }
 
 	public existing(file: { readonly id: string; readonly name: string; }): Promise<URI | undefined> {
 		return this.read(file, resource => resource);

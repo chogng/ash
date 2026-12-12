@@ -3651,8 +3651,7 @@ impl AppServer {
                 unreachable!("startup requests are handled before the initialization gate")
             }
             Some(ClientMethod::StorageOverview) => {
-                decode::<ash_app_server_protocol::protocol::common::EmptyParams>(&request.params)?;
-                self.storage_overview(connection, cancellation)
+                self.storage_overview(connection, decode(&request.params)?, cancellation)
             }
             Some(ClientMethod::StorageWorktrees) => {
                 decode::<ash_app_server_protocol::protocol::common::EmptyParams>(&request.params)?;

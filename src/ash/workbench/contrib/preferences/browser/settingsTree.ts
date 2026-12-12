@@ -1745,7 +1745,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		chart.replaceChildren();
 		legend.replaceChildren();
 		for (const [index, entry] of field.entries.entries()) {
-			const color = String(index % 4);
+			const color = String(index % 5);
 			if (entry.weight > 0) {
 				const bar = h(document, 'span', { attributes: { 'data-series': color } });
 				bar.style.flexGrow = String(entry.weight);

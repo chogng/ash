@@ -151,19 +151,19 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			const details = selected?.project?.details;
 			const load = this.catalogDetailsLoad.read(reader);
 			const data = details?.data.read(reader);
-			const root = this.projectMaterials.fileRoot.read(reader);
+			const directory = this.projectMaterials.directory.read(reader);
 			const shown = this.shown.read(reader);
 			const materialsKey = state.selected ? `local:${state.selected.id}` : details?.key;
-			this.projectMaterials.setProject(shown ? materialsKey : undefined, root);
+			this.projectMaterials.setProject(shown ? materialsKey : undefined, directory);
 			const loadedMaterials = shown && load?.key === details?.key && load?.phase === 'loaded'
 				? data?.materials?.filter(file => file.kind === 'file') : undefined;
 			this.render(state, groups, selected, data, load?.key === details?.key ? load?.phase : undefined);
 			const readableMaterials = loadedMaterials?.filter(file => file.read);
-			const materialSyncKey = root && details && readableMaterials?.length
-				? JSON.stringify([root.toString(), details.key, readableMaterials.map(file => [file.id, file.name])]) : undefined;
+			const materialSyncKey = directory && details && readableMaterials?.length
+				? JSON.stringify([directory.root.toString(), directory.authority, details.key, readableMaterials.map(file => [file.id, file.name])]) : undefined;
 			if (materialSyncKey !== this.catalogMaterialSyncKey) {
 				this.catalogMaterialSyncKey = materialSyncKey;
-				if (root && details && readableMaterials?.length) {
+				if (directory && details && readableMaterials?.length) {
 					void this.projectMaterials.syncCatalog(readableMaterials);
 				}
 			}

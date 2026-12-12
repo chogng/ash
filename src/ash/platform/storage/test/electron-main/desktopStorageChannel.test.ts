@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'mocha';
 import { DeferredPromise, timeout } from '../../../../base/common/async.js';
-import type { DesktopStorageWatchEvent } from '../../common/profileStorageService.js';
+import type { DesktopStorageUsage, DesktopStorageWatchEvent } from '../../common/profileStorageService.js';
 import { DesktopStorageChannel } from '../../electron-main/desktopStorageChannel.js';
 
 test('desktop cleanup clears only HTTP and code caches, joins concurrent requests, and can be retried', async () => {
@@ -68,12 +68,47 @@ test('storage watchers publish readiness, then detect desktop, profile and exter
 		await nextChange.p;
 		nextChange = new DeferredPromise<void>();
 
-		await channel.call('window:1', 'measure', worktrees);
+		await channel.call('window:1', 'measure', { worktreeRoot: worktrees });
 		await nextChange.p; // The external watch may have missed changes made during its registration.
 		nextChange = new DeferredPromise<void>();
 		await writeFile(join(worktrees, 'checkout-fixture'), 'worktree');
 		await nextChange.p;
 		assert.deepEqual(errors, []);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test('desktop storage excludes project copies inside desktop data and watches a relocated copy directory', async () => {
+	const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-desktop-project-usage-')));
+	const desktop = join(directory, 'desktop');
+	const profile = join(desktop, 'profile');
+	const desktopCopies = join(desktop, 'copies');
+	const externalCopies = join(directory, 'external copies');
+	const worktreeRoot = join(profile, 'worktrees');
+	try {
+		await Promise.all([mkdir(worktreeRoot, { recursive: true }), mkdir(desktopCopies, { recursive: true }), mkdir(externalCopies)]);
+		await Promise.all([writeFile(join(desktop, 'cache'), 'cache'), writeFile(join(desktopCopies, 'paper.pdf'), 'paper')]);
+		using channel = new DesktopStorageChannel(desktop, profile, join(desktop, 'workbench-state.json'), async () => [], context => context === 'window:1', error => assert.fail(error));
+		const request = { worktreeRoot, projectFilesRoot: desktopCopies };
+		await assert.rejects(channel.call('window:2', 'measure', request), TypeError);
+		await assert.rejects(channel.call('window:1', 'measure', { ...request, projectFilesRoot: 'relative' }), TypeError);
+		const initial = await channel.call<DesktopStorageUsage>('window:1', 'measure', request);
+		assert.equal(initial.bytes, 5);
+
+		const ready = new DeferredPromise<void>();
+		let changed = new DeferredPromise<void>();
+		using watcher = channel.listen<DesktopStorageWatchEvent>('window:1', 'watchOverview', undefined)(event => {
+			if (event === 'ready') void ready.complete();
+			else void changed.complete();
+		});
+		await ready.p;
+		const relocated = await channel.call<DesktopStorageUsage>('window:1', 'measure', { ...request, projectFilesRoot: externalCopies });
+		assert.equal(relocated.bytes, 10, 'the old location counts toward desktop data again');
+		await changed.p; // The newly watched root emits an event after attaching.
+		changed = new DeferredPromise<void>();
+		await writeFile(join(externalCopies, 'paper.pdf'), 'new copy');
+		await changed.p;
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

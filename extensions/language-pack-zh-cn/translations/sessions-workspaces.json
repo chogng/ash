@@ -295,7 +295,7 @@
     "sessions.storage.measured": "按文件大小估算。会话数据包含共享数据库和附件。",
     "sessions.storage.incomplete": "部分位置无法统计。",
     "sessions.storage.failed": "无法统计本地存储占用。请尝试刷新。",
-    "sessions.storage.help": "选择「刷新」可立即统计存储占用。选择目录旁的「打开位置」可在系统文件管理器中显示该目录。「清理缓存」会清理 Chromium 网页和代码缓存，保留登录状态和聊天记录。「配置」打开工作树设置，「管理」打开「已归档」。",
+    "sessions.storage.help": "选择「刷新」可立即统计存储占用。选择目录旁的「打开位置」可在系统文件管理器中显示该目录。「清理缓存」会清理 Chromium 网页和代码缓存，保留登录状态和聊天记录。「配置」打开工作树设置，「管理」打开「已归档」。在「项目文件副本」中选择「更改」，可将现有副本及其 PDF 批注迁移到新目录。迁移后自动更新磁盘占用。",
     "sessions.storage.configureWorktrees": "配置",
     "sessions.storage.openWorktreeSettings": "打开工作树设置",
     "sessions.storage.worktreesDescription": "设置工作树位置和保留规则。",

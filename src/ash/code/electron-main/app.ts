@@ -674,6 +674,16 @@ export class AshApplication extends Disposable {
 		this.mainProcessIpcServer.registerChannel(projectMaterialFilesChannel, this._register(this.windowServices.createInstance(
 			ProjectMaterialFilesChannel, URI.file(this.profileRoot),
 			(context: string) => this.isSessionsWindowContext(context),
+			async (context: string, defaultPath: string) => {
+				const window = this.sessionsWindow.value?.windowState?.window;
+				if (!window || window.isDestroyed() || context !== `window:${window.id}`) return undefined;
+				const result = await this.dialogs.showOpenDialog({
+					title: localize('projects.localFilesPick', 'Choose a folder for project file copies'),
+					defaultPath,
+					properties: ['openDirectory'],
+				}, window);
+				return result.canceled ? undefined : result.filePaths[0];
+			},
 		)));
 		this.mainProcessIpcServer.registerChannel('keyboardLayout', keyboardLayoutChannel(this.nativeKeyboardLayout));
 		this.mainProcessIpcServer.registerChannel('userKeyboardLayout', userKeyboardLayoutChannel(this.services.userKeyboardLayout));
