@@ -848,7 +848,7 @@ export class CustomizeEditorPane extends EditorPane {
 					metadata:
 						installation.state === 'pendingRemoval'
 							? localize('customize.removing', 'Removal pending')
-							: installation.package.version,
+							: undefined,
 					open: () =>
 						this.openInput(
 							new ExtensionsInput(
@@ -867,12 +867,6 @@ export class CustomizeEditorPane extends EditorPane {
 					id: `local/${plugin.id}/${plugin.digest}`,
 					name: plugin.displayName,
 					description: localize('customize.localPlugin', 'Local plugin'),
-					metadata: [
-						plugin.version,
-						plugin.enabled
-							? localize('customize.enabled', 'Enabled')
-							: localize('customize.disabled', 'Disabled'),
-					].join(' · '),
 					open: () =>
 						this.openInput(
 							new AgentPluginEditorInput(
@@ -985,6 +979,7 @@ export class CustomizeEditorPane extends EditorPane {
 		this.cardResources.clear();
 		this.grid.replaceChildren();
 		const query = this.search.value.trim().toLocaleLowerCase();
+		const showPluginRows = this.category === 'plugins' && this.collection === 'yours';
 		const cards = this.cards
 			.filter(
 				card =>
@@ -993,8 +988,14 @@ export class CustomizeEditorPane extends EditorPane {
 			)
 			.sort((left, right) => left.name.localeCompare(right.name) * (this.descending ? -1 : 1));
 		for (const card of cards) {
-			const article = h(this.grid.ownerDocument, 'article', { className: 'ash-customize-card' });
+			const article = h(this.grid.ownerDocument, 'article');
 			article.dataset.resourceId = card.id;
+			this.grid.append(article);
+			if (showPluginRows) {
+				this.renderPluginRow(article, card);
+				continue;
+			}
+			article.className = 'ash-customize-card';
 			const icon = h(this.grid.ownerDocument, 'div', {
 				className: 'ash-customize-card-icon',
 				attributes: { 'aria-hidden': 'true' },
@@ -1073,7 +1074,6 @@ export class CustomizeEditorPane extends EditorPane {
 			open.element.classList.add('ash-customize-card-open');
 			open.element.classList.toggle('installed', !!card.installed);
 			open.setTitle(open.label);
-			this.grid.append(article);
 		}
 		this.count.setCount(cards.length);
 		this.countContainer.hidden = false;
@@ -1098,6 +1098,26 @@ export class CustomizeEditorPane extends EditorPane {
 		}
 	}
 
+	private renderPluginRow(container: HTMLElement, plugin: Card): void {
+		const document = container.ownerDocument;
+		const row = this.cardResources.add(new Button(container, {
+			...defaultButtonStyles,
+			label: '',
+			ariaLabel: plugin.name,
+			onClick: () => this.openCard(plugin),
+		})).element;
+		row.classList.add('ash-customize-plugin-row');
+		appendIcon(Lxicon.extensions, row).classList.add('ash-customize-plugin-icon');
+
+		const descriptions = [plugin.description, plugin.metadata].filter((value): value is string => !!value);
+		row.append(h(document, 'span', { className: 'ash-customize-plugin-text' },
+			h(document, 'span', plugin.name),
+			...descriptions.map(description => h(document, 'span', { className: 'ash-customize-plugin-description' }, description)),
+		));
+		if (descriptions.length) row.setAttribute('aria-description', descriptions.join(' '));
+		appendIcon(Lxicon.arrowRight, row).classList.add('ash-customize-plugin-arrow');
+	}
+
 	private setMessage(text: string, visible = true): void {
 		this.message.textContent = text;
 		this.message.hidden = !text;
@@ -1107,8 +1127,9 @@ export class CustomizeEditorPane extends EditorPane {
 
 	private navigateCards(event: KeyboardEvent): void {
 		const button = event.target as HTMLElement;
-		if (!button.classList.contains('ash-customize-card-name')) return;
-		const buttons = [...this.grid.querySelectorAll<HTMLButtonElement>('.ash-customize-card-name')];
+		const selector = '.ash-customize-card-name, .ash-customize-plugin-row';
+		if (!button.matches(selector)) return;
+		const buttons = [...this.grid.querySelectorAll<HTMLButtonElement>(selector)];
 		const index = buttons.indexOf(button as HTMLButtonElement);
 		const columns = this.root.classList.contains('narrow') ? 1 : 2;
 		const next =
@@ -1226,7 +1247,7 @@ export class CustomizeEditorPane extends EditorPane {
 			const target = trigger?.element.isConnected
 				? trigger.element
 				: row?.querySelector<HTMLButtonElement>(
-					trigger?.action ? '.ash-customize-card-open' : '.ash-customize-card-name',
+					trigger?.action ? '.ash-customize-card-open' : 'button',
 				);
 			if (target?.getClientRects().length) target.focus({ preventScroll: true });
 			else this.searchActionViewItem.focus();
@@ -1396,7 +1417,7 @@ export class CustomizeEditorPane extends EditorPane {
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Choose Discover, an installed resource or Connections in the Customize sidebar. In Discover, use Left and Right Arrow on the category tabs, then Enter to select. When the sidebar is hidden, use the category tabs and switch between Yours and Discover here. Use Tab to reach the actions toolbar and resource cards. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, source filtering, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first card. Arrow keys, Home and End move between card names; Enter opens resource details within Customize for installation, authorization and enablement. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, Add offers catalog browsing and installation. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Choose Discover, an installed resource or Connections in the Customize sidebar. In Discover, use Left and Right Arrow on the category tabs, then Enter to select. When the sidebar is hidden, use the category tabs and switch between Yours and Discover here. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, source filtering, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results; Enter opens resource details within Customize for installation, authorization and enablement. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, Add offers catalog browsing and installation. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (

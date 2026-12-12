@@ -1,4 +1,5 @@
 .ash-customize {
+	--ash-customize-resource-icon-size: 48px;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -187,6 +188,36 @@
 	margin-bottom: var(--ash-spacing-size240);
 }
 
+.ash-button.ash-customize-plugin-row {
+	--ash-customize-resource-icon-size: 32px;
+	width: 100%;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size120);
+	color: var(--ash-sessions-customize-cardNameForeground);
+	text-align: start;
+}
+
+.ash-customize-plugin-icon {
+	font-size: var(--ash-customize-resource-icon-size);
+}
+
+.ash-customize-plugin-text {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+	gap: var(--ash-spacing-size40);
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.ash-customize-plugin-description {
+	color: var(--ash-sessions-customize-cardDescriptionForeground);
+}
+
+.ash-customize-plugin-arrow {
+	color: var(--ash-description-foreground);
+}
+
 .ash-customize-card {
 	display: flex;
 	align-items: flex-start;
@@ -210,8 +241,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	flex: 0 0 48px;
-	height: 48px;
+	flex: 0 0 var(--ash-customize-resource-icon-size);
+	height: var(--ash-customize-resource-icon-size);
 	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
 	border-radius: var(--ash-cornerRadius-large);
 	color: var(--ash-description-foreground);
