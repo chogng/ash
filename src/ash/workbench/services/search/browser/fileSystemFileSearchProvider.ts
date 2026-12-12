@@ -15,7 +15,7 @@ export class FileSystemFileSearchProvider extends Disposable implements ISearchR
 
 	constructor(@IInstantiationService instantiationService: IInstantiationService) {
 		super();
-		this.discovery = instantiationService.createInstance(BrowserFileSearchService);
+		this.discovery = this._register(instantiationService.createInstance(BrowserFileSearchService));
 	}
 
 	public async fileSearch(query: IFileQuery, token: CancellationToken = CancellationToken.None): Promise<ISearchComplete> {

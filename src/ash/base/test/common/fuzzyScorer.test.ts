@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
-import { scoreFuzzy } from '../../common/fuzzyScorer.js';
+import { fuzzyScoreValue, scoreFuzzy } from '../../common/fuzzyScorer.js';
 
 suite('Fuzzy scorer', () => {
+	test('ranking and highlighting agree across buffer reuse, ties and folded input', () => {
+		const first = scoreFuzzy('a---ab', 'ab', 'ab', true);
+		for (const [target, input] of [['A/b-C', 'a\\c'], ['a b', 'ab'], ['aabb', 'ab'], ['ab', 'ba'], ['İ😀', 'i😀'], ['FooBar', 'FB']] as const) {
+			const lower = input.toLowerCase();
+			assert.equal(fuzzyScoreValue(target, input, lower), scoreFuzzy(target, input, lower, true)[0]);
+		}
+		assert.deepEqual(first, [18, [4, 5]]);
+	});
 	test('selects a later contiguous word instead of the first possible subsequence', () => {
 		const [score, positions] = scoreFuzzy('a---ab', 'ab', 'ab', true);
 		assert.deepEqual(positions, [4, 5]);

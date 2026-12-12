@@ -238,7 +238,7 @@ instantiation.registerInstance(IContentSearchService, {
 		return { resultCount: 1, limitHit: false, error: undefined };
 	},
 });
-instantiation.registerInstance(IFileSearchService, new BrowserFileSearchService(editing.files));
+instantiation.registerSingleton(IFileSearchService, () => new BrowserFileSearchService(editing.files, instantiation.get(IWorkspaceContextService)));
 instantiation.registerInstance(ISearchService, store.add(instantiation.createInstance(SearchService)));
 const registry = store.add(new WorkbenchViewRegistry());
 registerSearchViews(registry);

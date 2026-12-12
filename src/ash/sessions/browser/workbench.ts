@@ -858,7 +858,7 @@ export abstract class Workbench extends Disposable {
 		const enabledExtensions = services.get(IExtensionApi);
 		const ownerDocument = options.container.ownerDocument;
 		services.registerInstance(IPluginManagementService, this._register(services.createInstance(AppServerPluginManagementService, options.api.plugins, options.api.events)));
-		if (!options.api.appServer.isAvailable) services.registerInstance(IFileSearchService, services.createInstance(BrowserFileSearchService));
+		if (!options.api.appServer.isAvailable) services.registerInstance(IFileSearchService, this._register(services.createInstance(BrowserFileSearchService)));
 		services.registerInstance(ISystemFileTransferService, files);
 		services.registerInstance(IResourceIconRenderer, themeService);
 		services.registerInstance(IDecorationsService, this._register(services.createInstance(DecorationsService, ownerDocument)));

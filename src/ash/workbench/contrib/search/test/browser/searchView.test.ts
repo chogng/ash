@@ -877,7 +877,7 @@ function createServices(store: DisposableStore, browser: JSDOM, search: ViewSear
 	const editing = store.add(new BulkEditTestServices([]));
 	services.registerInstance(ITextModelResourceService, editing.models);
 	services.registerInstance(IFileTextModelService, editing.models);
-	services.registerInstance(IFileSearchService, new BrowserFileSearchService(editing.files));
+	services.registerSingleton(IFileSearchService, () => new BrowserFileSearchService(editing.files, services.get(IWorkspaceContextService)));
 	services.registerInstance(ISearchService, store.add(services.createInstance(SearchService)));
 	services.registerInstance(IBulkEditService, editing.service);
 	services.registerInstance(IDialogService, editing.dialogs);

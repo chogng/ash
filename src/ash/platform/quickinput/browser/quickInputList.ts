@@ -1,5 +1,5 @@
 import { defaultCheckboxStyles, defaultKeybindingLabelStyles, defaultListStyles } from '../../theme/browser/defaultStyles.js';
-import { scoreFuzzy } from '../../../base/common/fuzzyScorer.js';
+import { fuzzyScoreValue } from '../../../base/common/fuzzyScorer.js';
 import { List } from '../../../base/browser/ui/list/listWidget.js';
 import { KeybindingLabel } from '../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { setRole } from '../../../base/browser/ui/aria/aria.js';
@@ -555,14 +555,15 @@ function scoreItem(
 	item: IQuickPickItem,
 	tokens: readonly string[],
 ): number {
-	const label = normalize(stripIcons(item.label));
-	const searchable = normalize(
-		[item.label, item.description, item.detail].filter(Boolean).map(value => stripIcons(value!)).join(' '),
-	);
+	const title = stripIcons(item.label);
+	const label = normalize(title);
+	const searchable = item.description || item.detail
+		? normalize([title, ...[item.description, item.detail].filter(Boolean).map(value => stripIcons(value!))].join(' '))
+		: label;
 	let score = 0;
 	for (const token of tokens) {
-		const [labelMatch] = scoreFuzzy(label, token, token, true);
-		const [searchableMatch] = scoreFuzzy(searchable, token, token, true);
+		const labelMatch = fuzzyScoreValue(label, token, token);
+		const searchableMatch = searchable === label ? labelMatch : fuzzyScoreValue(searchable, token, token);
 		const labelScore = labelMatch > 0 ? labelMatch - Math.max(0, label.length - token.length) / 100 : -1;
 		const searchableScore = searchableMatch > 0 ? searchableMatch - Math.max(0, searchable.length - token.length) / 100 : -1;
 		const tokenScore = labelScore >= 0

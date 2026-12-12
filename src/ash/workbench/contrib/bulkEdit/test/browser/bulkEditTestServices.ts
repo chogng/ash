@@ -130,6 +130,7 @@ export class MemoryResourceStore implements ITextResourceStore {
 }
 
 export class MemoryFileService implements IFileSystemProvider {
+	readonly onDidChangeFileSystemProviderRegistrations = Event.None;
 	public readonly capabilities = FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy | FileSystemProviderCapabilities.PathCaseSensitive;
 	public readonly onDidChangeCapabilities = Event.None;
 	public watch(): IDisposable { return Disposable.None; }

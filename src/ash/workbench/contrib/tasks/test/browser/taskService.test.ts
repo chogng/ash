@@ -516,7 +516,7 @@ function taskServices(owner: DisposableStore, files: IFileSystemProvider, worksp
 		[ITerminalService, terminals], [ILogService, new NullLoggerService()],
 	), owner);
 	services.registerSingleton(ICommandService, () => new CommandService(services));
-	services.registerInstance(IFileSearchService, services.createInstance(BrowserFileSearchService));
+	services.registerSingleton(IFileSearchService, () => services.createInstance(BrowserFileSearchService));
 	services.registerInstance(IMarkerService, owner.add(new MarkerService()));
 	registerTestExtensionService(owner, services);
 	registerTaskProfiles(services);
@@ -2795,7 +2795,7 @@ suite('Task instance policies through the execution owners', () => {
 		workspace.updateWorkspace({ id: 'policy', uri: root });
 		const files = new FakeFileService(root, { '.vscode/tasks.json': JSON.stringify({ version: '2.0.0', tasks: [{ label: 'Policy', type: 'process', command: 'compiler', runOptions }] }) }, fileChanges);
 		services.registerInstance(IFileService, owner.add(createTestFileService(files)));
-		services.registerInstance(IFileSearchService, services.createInstance(BrowserFileSearchService));
+		services.registerSingleton(IFileSearchService, () => services.createInstance(BrowserFileSearchService));
 		services.registerInstance(IPathService, testPathService(workspace));
 		services.registerInstance(ILogService, new NullLoggerService());
 		services.registerSingleton(ICommandService, () => new CommandService(services));

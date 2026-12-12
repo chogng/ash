@@ -186,7 +186,7 @@ if (parameters.has('fileSearch')) {
 		await files.writeFile({ resource: URI.file(path), content: 'fixture' }, { create: true, overwrite: false });
 	}
 	services.registerInstance(IWorkspaceContextService, resources.add(new TestWorkspaceService({ id: 'quick-access', folders: [{ id: 'folder', uri: URI.file('/workspace'), name: 'repo', index: 0 }] })));
-	services.registerInstance(IFileSearchService, services.createInstance(BrowserFileSearchService));
+	services.registerSingleton(IFileSearchService, () => services.createInstance(BrowserFileSearchService));
 	const provider = resources.add(services.createInstance(AgentHostFileSearchProvider));
 	services.registerInstance(ISearchService, {
 		registerSearchResultProvider: () => { throw new Error('Filename fixture does not register search providers'); },

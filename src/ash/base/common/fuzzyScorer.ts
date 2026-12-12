@@ -9,7 +9,92 @@ export type FuzzyScore = [number, number[]];
  * extension-provided labels cannot force quadratic work or storage per item.
  */
 export function scoreFuzzy(target: string, query: string, queryLower: string, allowNonContiguousMatches: boolean): FuzzyScore {
+	return score(target, query, queryLower, allowNonContiguousMatches, true);
+}
+
+/** Ranking does not need the predecessor matrix or the match highlights. */
+export function fuzzyScoreValue(target: string, query: string, queryLower: string): number {
+	return score(target, query, queryLower, true, false)[0];
+}
+
+// Synchronous, non-reentrant arithmetic only. Never let scratch storage escape with a result.
+let previousRow = new Int32Array(0);
+let nextRow = new Int32Array(0);
+let links = new Uint16Array(0);
+const nonAscii = /[^\x00-\x7f]/;
+const separators = /[\s._:/\\'"-]/;
+
+function scoreAscii(target: string, query: string, pattern: string, gaps: boolean, highlights: boolean): FuzzyScore {
+	const width = target.length;
+	const length = query.length;
+	if (width < length) return [0, []];
+	const lower = target.toLowerCase();
+	const text = lower.includes('\\') ? lower.replaceAll('\\', '/') : lower;
+	if (pattern.includes('\\')) pattern = pattern.replaceAll('\\', '/');
+	let first = 0;
+	for (let i = 0; i < length; i++) {
+		first = text.indexOf(pattern[i]!, first);
+		if (first < 0) return [0, []];
+		first++;
+	}
+	if (previousRow.length < width) {
+		previousRow = new Int32Array(width);
+		nextRow = new Int32Array(width);
+	}
+	if (highlights && links.length < width * length) links = new Uint16Array(width * length);
+	let best = 0;
+	let end = -1;
+	for (let i = 0; i < length; i++) {
+		const stop = width - length + i + 1;
+		let earlier = 0;
+		let parent = -1;
+		best = 0;
+		for (let j = i; j < stop; j++) {
+			if (gaps && i && j > i && previousRow[j - 2]! > earlier) {
+				earlier = previousRow[j - 2]!;
+				parent = j - 2;
+			}
+			nextRow[j] = 0;
+			if (text.charCodeAt(j) !== pattern.charCodeAt(i)) continue;
+			let value = earlier;
+			let predecessor = parent;
+			if (i) {
+				const adjacent = previousRow[j - 1]!;
+				if (adjacent && adjacent + 6 > value) {
+					value = adjacent + 6;
+					predecessor = j - 1;
+				}
+				if (!value) continue;
+				if (highlights) links[i * width + j] = predecessor;
+			}
+			const before = target.charCodeAt(j - 1);
+			const current = target.charCodeAt(j);
+			const boundary = !j || separators.test(target[j - 1]!) || (before >= 97 && before <= 122 && current >= 65 && current <= 90);
+			value += 2 + (boundary ? 6 : 0) + (current === query.charCodeAt(i) ? 1 : 0);
+			nextRow[j] = value;
+			if (value > best) { best = value; end = j; }
+		}
+		if (!best) return [0, []];
+		const swap = previousRow;
+		previousRow = nextRow;
+		nextRow = swap;
+	}
+	const positions: number[] = [];
+	if (highlights) {
+		for (let i = length - 1; i >= 0; i--) {
+			positions[i] = end;
+			if (i) end = links[i * width + end]!;
+		}
+	}
+	return [best, positions];
+}
+
+function score(target: string, query: string, queryLower: string, allowNonContiguousMatches: boolean, highlights: boolean): FuzzyScore {
 	if (!target || !query) return [0, []];
+	if (target.length * query.length <= 65_536 && queryLower.length === query.length
+		&& !nonAscii.test(query) && !nonAscii.test(target) && !nonAscii.test(queryLower)) {
+		return scoreAscii(target, query, queryLower, allowNonContiguousMatches, highlights);
+	}
 	const targetLower = target.toLowerCase();
 	const pattern = [...foldCharacters(query, queryLower)];
 	const firstMatch = findFirstMatch(foldCharacters(target, targetLower), pattern, allowNonContiguousMatches);
@@ -21,7 +106,7 @@ export function scoreFuzzy(target: string, query: string, queryLower: string, al
 			score += characterScore(character, pattern[index]!);
 			if (index > 0 && character.index === firstMatch[index - 1]!.index + 1) score += 6;
 		}
-		return [score, matchPositions(firstMatch)];
+		return [score, highlights ? matchPositions(firstMatch) : []];
 	}
 
 	const candidate = [...foldCharacters(target, targetLower)];
@@ -31,7 +116,7 @@ export function scoreFuzzy(target: string, query: string, queryLower: string, al
 	const predecessors: Int32Array[] = [];
 	for (let piece = 0; piece < pattern.length; piece++) {
 		const scores = new Float64Array(candidate.length).fill(Number.NEGATIVE_INFINITY);
-		const links = new Int32Array(candidate.length).fill(-1);
+		const rowLinks = highlights ? new Int32Array(candidate.length) : undefined;
 		let earlierScore = Number.NEGATIVE_INFINITY;
 		let earlierIndex = -1;
 		let matched = false;
@@ -57,12 +142,12 @@ export function scoreFuzzy(target: string, query: string, queryLower: string, al
 			}
 			if (!Number.isFinite(priorScore)) continue;
 			scores[position] = priorScore + characterScore(character, expected);
-			links[position] = priorIndex;
+			if (rowLinks) rowLinks[position] = priorIndex;
 			matched = true;
 		}
 		if (!matched) return [0, []];
 		previous = scores;
-		predecessors.push(links);
+		if (rowLinks) predecessors.push(rowLinks);
 	}
 
 	let end = 0;
@@ -70,6 +155,7 @@ export function scoreFuzzy(target: string, query: string, queryLower: string, al
 		if (previous[position]! > previous[end]!) end = position;
 	}
 	const score = previous[end]!;
+	if (!highlights) return [score, []];
 	const matchedCharacters: FoldedCharacter[] = [];
 	for (let piece = pattern.length - 1; piece >= 0; piece--) {
 		matchedCharacters.push(candidate[end]!);

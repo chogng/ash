@@ -927,7 +927,7 @@ export class Workbench extends Disposable {
 		const extensionReady = extensionService.start();
 		const editorDeclarationsReady = extensionService.whenEditorContributionsReady();
 		void extensionReady.catch(error => logService.error('extensions', 'Declarative extension activation failed', error));
-		services.registerInstance(IFileSearchService, api.appServer.isAvailable ? api.fileSearch : services.createInstance(BrowserFileSearchService));
+		services.registerInstance(IFileSearchService, api.appServer.isAvailable ? api.fileSearch : this._register(services.createInstance(BrowserFileSearchService)));
 		services.registerInstance(
 			IContentSearchService,
 			api.appServer.isAvailable ? new BrowserContentSearchService(api.contentSearch) : new FileContentSearchService(fileService),
