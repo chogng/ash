@@ -335,6 +335,23 @@ class SvgFontTests(unittest.TestCase):
                                            1.25, delta=1.5 * size / UPM)
                     for name in ("add", "code", "projects", "clockface"):
                         self.assertTrue(source["gvar"].variations[substitutions.get(name, name)])
+                    if size in (20, 24):
+                        glyphs = instance.getGlyphSet()
+                        # Sample away from the briefcase seam and other joins.
+                        # Cover variable strokes, SVG strokes and exported fills.
+                        for name in ("clockface", "briefcase", "inbox", "account", "new-session", "projects"):
+                            self.assertEqual(substitutions[name], f"{name}.size{size}")
+                            glyph = glyphs[substitutions[name]]
+                            self.assertEqual(glyph.width, UPM)
+                            width = 0
+                            for offset in range(3 * UPM // 16):
+                                # Projects has a horizontal top stroke. The others have a left edge.
+                                point = (UPM / 2, UPM - offset - 0.5) if name == "projects" else (offset + 0.5, 8.25 * UPM / 16)
+                                pen = PointInsidePen(glyphs, point)
+                                glyph.draw(pen)
+                                width += pen.getResult()
+                            self.assertAlmostEqual(width * size / UPM, 1.25, delta=0.04, msg=name)
+                        self.assertNotIn("new-session-filled", substitutions)
                     if size == 12:
                         self.assertEqual(substitutions["chevron-down"], substitutions["chevron-down-compact"])
                         # Probe either side of the diagonal through (4, 6),
