@@ -24,6 +24,8 @@ interface ArtifactContent {
 	readonly format: string;
 	readonly instructions: string;
 	readonly version?: string;
+	readonly operations?: readonly { readonly name: string; readonly description: string; }[];
+	readonly details?: unknown;
 	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact'; }>): Promise<void | { applied: true; saved: boolean; }>;
 }
 
@@ -46,10 +48,13 @@ export class ArtifactTools implements IArtifactTools {
 			case 'docs': {
 				if (resource.scheme === EXTERNAL_DOCUMENT_SCHEME) {
 					return this.services.get(IDocumentConnection).withDocument(resource, signal, view => applyArtifactOperation(kind, operation, {
-						content: view.content, version: resource.path, format: 'external-document',
+						content: view.content, version: resource.path + '\0' + view.revision, format: 'external-document',
+						operations: view.operations, details: view.details,
 						instructions: view.instructions,
 						commit: async edit => {
 							if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
+							const first = edit.edits[0];
+							if (first?.type === 'provider' && edit.edits.length === 1) return view.invoke(first.name, first.input);
 							return view.apply(documentEditRanges(view.content, edit.edits));
 						},
 					}, signal));
@@ -116,7 +121,11 @@ async function applyArtifactOperation(kind: string, operation: ArtifactToolOpera
 	const digest = await crypto.subtle.digest('SHA-256', target.version ? new TextEncoder().encode(target.version + '\0' + target.content) : content);
 	const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 	signal.throwIfAborted();
-	if (operation.type === 'readBoundArtifact') return { kind, revision, format: target.format, instructions: target.instructions, content: target.content };
+	if (operation.type === 'readBoundArtifact') return {
+		kind, revision, format: target.format, instructions: target.instructions, content: target.content,
+		...(target.operations?.length && { operations: target.operations }),
+		...(target.details !== undefined && { details: target.details }),
+	};
 	if (revision !== operation.revision) throw revisionConflict();
 	return await target.commit(operation) ?? { saved: true };
 }

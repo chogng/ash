@@ -388,7 +388,22 @@ The host sends an `action` and the fields shown below.
 | `connect`                                   | Pin the current document and return `{kind:"document", id, name}`. The host confirms the name before reading.                                                             |
 | `read`, `id`, `offset`, optional `revision` | Start at zero without a revision. Return `{kind:"text", content, revision, more, instructions}`. Serve the remaining pages from the same snapshot with that revision.     |
 | `edit`, `id`, `revision`, `changes`         | Check the live revision before applying 1–100 sorted, non-overlapping `{start, end, text}` changes. Return `{kind:"applied", saved}` where `saved` indicates persistence. |
+| `apply`, `id`, `revision`, `name`, `input`  | Validate one advertised operation and its object input against the live snapshot. Return `{kind:"applied", saved}` on success.                                            |
 | `disconnect`, `id`                          | Release the document and return `{kind:"disconnected"}`. Handle cancellation, idle expiry and process exit too.                                                           |
+
+The first read page may include `operations`, up to 32 unique entries with a
+`name` matching `^[a-zA-Z0-9_-]{1,64}$` and a single-line `description` of up to
+512 UTF-16 units. Describe the input fields and their types. Include optional
+`details` (up to 48 KiB of JSON) for relevant review state. Both are visible
+to the model. The provider's revision must cover changes to editable state
+including edits that leave the body text unchanged.
+
+The bound host tool accepts one `{type:"provider", name, input}` edit, where
+`input` is a JSON object encoded as a string of at most 128 KiB. The host checks
+the current advertisement and revision, parses the input and passes it to the
+same app-only provider. Plugins validate the operation and each input field.
+Do not accept paths, executable commands or requests to switch documents.
+Omit `operations` to offer only text edits.
 
 Use 64 lowercase hexadecimal characters for opaque random handles and revision
 tokens. Offsets and half-open ranges count UTF-16 code units. Keep a snapshot

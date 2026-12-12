@@ -600,6 +600,7 @@ impl Eq for AppServerOptions {}
 /// Host-provided Connector runtime ports used by the local App Server composition root.
 #[derive(Clone)]
 pub struct LocalConnectorRuntime {
+    tools_home: Option<PathBuf>,
     service: Arc<connectors::ConnectorCredentialService>,
     secrets: Arc<dyn SecretStore>,
     mcp: Arc<dyn ConnectorMcpRuntimeProvider>,
@@ -629,6 +630,7 @@ impl LocalConnectorRuntime {
             .map(|entry| entry.definition().clone())
             .collect();
         Self {
+            tools_home: None,
             service,
             secrets,
             mcp: Arc::clone(&mcp),
@@ -734,6 +736,7 @@ impl LocalConnectorRuntime {
             Arc::clone(&secrets),
         ));
         Ok(Self {
+            tools_home: None,
             service,
             secrets,
             mcp: Arc::clone(&mcp),
@@ -756,10 +759,12 @@ impl LocalConnectorRuntime {
 
     fn bind_sources(
         &mut self,
+        tools_home: &std::path::Path,
         apps: Arc<AppRegistry>,
         manager: Option<&Arc<ash_core_plugins::ExtensionPackageManager>>,
         product_connector_ids: BTreeSet<connectors::ConnectorId>,
     ) -> Result<(), OpenAppServerError> {
+        self.tools_home = Some(tools_home.to_owned());
         self.apps = apps;
         self.plugins_manager = manager.cloned();
         self.product_connector_ids = product_connector_ids;
@@ -802,31 +807,39 @@ impl LocalConnectorRuntime {
         }
         let mut issues = BTreeMap::new();
         if let Some(manager) = &self.plugins_manager {
-            let catalog = ash_mcp_extension::ExtensionsConnectorCatalog::from_manager_with_node(
-                Arc::clone(manager),
-                || {
-                    let node = ManagedNodeRuntime::from_install_context(&InstallContext::current())
-                        .ok()?;
-                    Some((
+            let home = self.tools_home.clone();
+            let catalog =
+                ash_mcp_extension::ExtensionsConnectorCatalog::from_manager_with_runtimes(
+                    Arc::clone(manager),
+                    || {
+                        let node =
+                            ManagedNodeRuntime::from_install_context(&InstallContext::current())
+                                .ok()?;
+                        Some((
                         node.verified_executable().ok()?.to_path_buf(),
                         node.source()
                             == ash_lsp_server_provider::ManagedNodeRuntimeSource::ElectronRunAsNode,
                     ))
-                },
-                |package| self.apps.accepts_package(package),
-                |id| {
-                    self.product_connector_ids.contains(id)
-                        || self
-                            .oauth
-                            .as_ref()
-                            .is_some_and(|provider| provider.supports(id))
-                        || self
-                            .device_oauth
-                            .as_ref()
-                            .is_some_and(|provider| provider.supports(id))
-                },
-            )
-            .map_err(OpenAppServerError)?;
+                    },
+                    move || {
+                        let python =
+                            ash_package_store::tools::resolve(home.as_deref()?, "python").ok()?;
+                        Some((python.path, Box::new(python.lease)))
+                    },
+                    |package| self.apps.accepts_package(package),
+                    |id| {
+                        self.product_connector_ids.contains(id)
+                            || self
+                                .oauth
+                                .as_ref()
+                                .is_some_and(|provider| provider.supports(id))
+                            || self
+                                .device_oauth
+                                .as_ref()
+                                .is_some_and(|provider| provider.supports(id))
+                    },
+                )
+                .map_err(OpenAppServerError)?;
             issues.clone_from(catalog.issues());
             definitions.extend(catalog.definitions().iter().cloned());
             mcp = ash_mcp_extension::combined_provider(mcp, catalog.provider());
@@ -1318,7 +1331,7 @@ impl LocalProfileRuntime {
                 Arc::clone(&self.secrets),
             )?,
         };
-        runtime.bind_sources(apps, manager, product_connector_ids)?;
+        runtime.bind_sources(&self.profile_root, apps, manager, product_connector_ids)?;
         let watcher = crate::server::connector_runtime::ConnectorWatcher::start(
             runtime.service.authority(),
             Arc::clone(&self.updates),
@@ -1721,7 +1734,12 @@ pub fn open_app_server_with_codebase_providers(
                 )?
             }
         };
-        runtime.bind_sources(apps, plugins_manager.as_ref(), product_connector_ids)?;
+        runtime.bind_sources(
+            state_runtime.profile_root(),
+            apps,
+            plugins_manager.as_ref(),
+            product_connector_ids,
+        )?;
         (Arc::new(Mutex::new(runtime)), None)
     };
     // OAuth adapters use this Directory's HTTP client and the shared credential service.

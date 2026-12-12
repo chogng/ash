@@ -7,6 +7,7 @@ import { expect, test as base } from '../../../automation/test.js';
 const distribution = process.env.ASH_DOCS_DISTRIBUTION;
 const trustedRoot = process.env.ASH_DOCS_TRUSTED_ROOT;
 const wordFixture = process.env.ASH_DOCS_WORD_FIXTURE;
+const docsVersion = '0.5.0';
 const test = base.extend({
 	backendFixture: async ({ testWorkspace }, use) => {
 		if (!distribution || !trustedRoot) throw new Error('Provide the signed Docs distribution and its trusted root.');
@@ -26,12 +27,12 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await page.locator('[data-action-id="sessions.open.customize"] button').click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
-	const row = root.locator(`[data-resource-id="${registry.packageId}/0.3.0"]`);
+	const row = root.locator(`[data-resource-id="${registry.packageId}/${docsVersion}"]`);
 	await expect(row.locator('.ash-customize-row-name')).toHaveText('Docs');
 	await expect(row.locator('img')).toBeVisible();
 	await row.getByRole('button', { name: '安装 Docs', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
-	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '0.3.0' }, state: 'installed' }]);
+	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: docsVersion }, state: 'installed' }]);
 	const [installed] = await registry.installations();
 	expect(installed.capabilities.map(capability => capability.descriptor.kind).sort()).toEqual(['connector', 'mcp', 'mcp', 'skill']);
 	await expect(page.getByRole('treeitem', { name: 'Docs', exact: true })).toBeVisible();
@@ -83,12 +84,14 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	}, file);
 	await reopened.locator('[data-action-id="sessions.open.customize"] button').click();
 	await new QuickAccess(reopened).runCommand('sessions.docs.connectLocal');
-	const paragraph = reopened.locator('.ash-docx-pages p[contenteditable]');
+	const paragraph = reopened.locator('.stanza-arkdown-prose');
 	await expect(paragraph).toHaveText('Friday report');
-	await paragraph.fill('Monday report');
+	await paragraph.click();
+	await paragraph.press('ControlOrMeta+a');
+	await reopened.keyboard.insertText('Monday report');
 	await expect.poll(async () => (await readFile(file)).includes('Monday report')).toBe(true);
 	await expect(reopened.locator('.ash-docx-status')).toContainText('已保存到本地');
-	await expect(reopened.getByRole('button', { name: '撤销', exact: true })).toBeEnabled();
+	await expect(paragraph).toBeFocused();
 	await paragraph.press('ControlOrMeta+z');
 	await expect(paragraph).toHaveText('Friday report');
 	await expect.poll(async () => (await readFile(file)).includes('Friday report')).toBe(true);
@@ -103,7 +106,7 @@ test('Signed Docs connects to the confirmed running Word application without a f
 	await customize.click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
-	const row = root.locator(`[data-resource-id="${registry.packageId}/0.3.0"]`);
+	const row = root.locator(`[data-resource-id="${registry.packageId}/${docsVersion}"]`);
 	await row.locator('.ash-customize-row-name').click();
 	await root.getByRole('button', { name: '安装', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();

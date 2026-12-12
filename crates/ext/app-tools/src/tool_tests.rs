@@ -415,7 +415,17 @@ fn artifact_edit_tools_require_a_revision_and_structured_operations() {
     let mut invalid_shape = canvas;
     invalid_shape["edits"][0]["shape"]["kind"] = json!("shape");
     assert!(AppToolService::operation(&call("edit_bound_canvas", invalid_shape)).is_err());
+    let provider = json!({"type":"provider","name":"highlight","input":r#"{"text":"draft"}"#});
+    assert!(
+        AppToolService::operation(&call(
+            "edit_bound_document",
+            json!({"revision":revision,"edits":[provider]})
+        ))
+        .is_ok()
+    );
     for arguments in [
+        json!({"revision":revision,"edits":[provider,provider]}),
+        json!({"revision":revision,"edits":[{"type":"provider","name":"highlight","input":"[]"}]}),
         json!({"revision": revision, "content": "full Markdown body"}),
         json!({"revision": revision, "edits": []}),
         json!({"revision": "wrong", "edits": [{"type":"append","text":"text"}]}),

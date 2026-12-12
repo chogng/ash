@@ -9,7 +9,8 @@ tools:
     input_schema: document_edit
     description: >-
       Edit the open document at the revision returned by read_bound_artifact. Follow its format and editing instructions.
-      Use plain text in a connected Word document and Markdown in a Markdown draft.
+      Use Markdown in a Markdown draft. For a connected document use only operations listed in the snapshot.
+      Submit a plugin operation as the only edit, with type provider, its name and input (a JSON object encoded as a string).
       Append to a blank document or replace a unique exact passage. To delete a passage, use an empty replacement.
       Edits address the same read snapshot. Re-read if the revision changed.
   edit_bound_table:

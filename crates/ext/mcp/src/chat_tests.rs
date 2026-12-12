@@ -83,7 +83,7 @@ fn archive_requests_are_bounded_and_never_accepted_as_connected_chat() {
 }
 
 #[test]
-fn document_provider_accepts_only_bound_text_operations() {
+fn document_provider_accepts_only_bound_document_operations() {
     let id = "d".repeat(64);
     let revision = "a".repeat(64);
     for request in [
@@ -92,6 +92,7 @@ fn document_provider_accepts_only_bound_text_operations() {
         json!({"action":"disconnect","id":id}),
         json!({"action":"read","id":id,"offset":0}),
         json!({"action":"read","id":id,"offset":12,"revision":revision}),
+        json!({"action":"apply","id":id,"revision":revision,"name":"highlight","input":{"text":"Hi"}}),
         json!({"action":"edit","id":id,"revision":revision,"changes":[{"start":2,"end":4,"text":"Hi"}]}),
     ] {
         let parsed: super::DocumentRequest = serde_json::from_value(request.clone()).unwrap();
@@ -100,6 +101,10 @@ fn document_provider_accepts_only_bound_text_operations() {
     }
     for request in [
         json!({"action":"connect","path":"elsewhere"}),
+        json!({"action":"apply","id":id,"name":"highlight","input":{}}),
+        json!({"action":"apply","id":id,"revision":revision,"name":"any/tool","input":{}}),
+        json!({"action":"apply","id":id,"revision":revision,"name":"highlight","input":{},"tool":"other"}),
+        json!({"action":"apply","id":id,"revision":revision,"name":"highlight","input":{"text":"a".repeat(131072)}}),
         json!({"action":"read","id":"file","offset":0}),
         json!({"action":"read","id":id,"offset":1}),
         json!({"action":"edit","id":id,"revision":revision,"changes":[]}),

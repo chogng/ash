@@ -2,6 +2,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 
 export type ArtifactDocumentEdit =
+	| { readonly type: 'provider'; readonly name: string; readonly input: string; }
 	| { readonly type: 'append'; readonly text: string; }
 	| { readonly type: 'replace'; readonly old: string; readonly text: string; };
 

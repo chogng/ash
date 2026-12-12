@@ -58,6 +58,7 @@ export type DocumentProviderRequest =
 	| { readonly action: 'describe' | 'connect'; }
 	| { readonly action: 'disconnect'; readonly id: string; }
 	| { readonly action: 'read'; readonly id: string; readonly offset: number; readonly revision?: string; }
+	| { readonly action: 'apply'; readonly id: string; readonly revision: string; readonly name: string; readonly input: Readonly<Record<string, JsonValue>>; }
 	| { readonly action: 'edit'; readonly id: string; readonly revision: string; readonly changes: readonly { readonly start: number; readonly end: number; readonly text: string; }[]; };
 
 export type ConnectorChatRequest =

@@ -125,6 +125,12 @@ enum DocumentRequest {
         revision: String,
         changes: Vec<TextChange>,
     },
+    Apply {
+        id: String,
+        revision: String,
+        name: String,
+        input: serde_json::Map<String, serde_json::Value>,
+    },
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -141,6 +147,20 @@ impl DocumentRequest {
         match self {
             Self::Describe {} | Self::Connect {} => true,
             Self::Disconnect { id } => token(id),
+            Self::Apply {
+                id,
+                revision,
+                name,
+                input,
+            } => {
+                token(id)
+                    && token(revision)
+                    && (1..=64).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    && serde_json::to_vec(input).is_ok_and(|data| data.len() <= 131_072)
+            }
             Self::Read {
                 id,
                 offset,

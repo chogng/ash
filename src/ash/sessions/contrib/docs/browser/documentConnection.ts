@@ -1,4 +1,5 @@
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { validateJsonValue, type JsonValue } from '../../../../base/common/jsonValue.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -47,6 +48,23 @@ function label(value: unknown): value is string {
 
 function token(value: unknown): value is string {
 	return typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
+}
+
+interface ProviderOperation {
+	readonly name: string;
+	readonly description: string;
+}
+
+function readOperations(value: unknown): ProviderOperation[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value) || value.length > 32) throw unavailable();
+	const seen = new Set<string>();
+	return value.map(item => {
+		if (!isRecord(item) || typeof item.name !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/u.test(item.name)
+			|| seen.has(item.name) || !label(item.description)) throw unavailable();
+		seen.add(item.name);
+		return { name: item.name, description: item.description };
+	});
 }
 
 function providerError(reply: Record<string, unknown>): Error {
@@ -173,7 +191,10 @@ export class DocumentConnection extends Disposable {
 	}
 
 	public async withDocument<T>(resource: URI, signal: AbortSignal, operation: (view: {
-		content: string; instructions: string;
+		content: string; instructions: string; revision: string;
+		operations: readonly ProviderOperation[];
+		details?: JsonValue;
+		invoke(name: string, input: string): Promise<{ applied: true; saved: boolean; }>;
 		apply(changes: readonly { start: number; end: number; text: string; }[]): Promise<{ applied: true; saved: boolean; }>;
 	}) => Promise<T>): Promise<T> {
 		const current = this.binding;
@@ -191,10 +212,18 @@ export class DocumentConnection extends Disposable {
 		};
 		return this.leased(provider, async () => {
 			let content = '', instructions = '', revision: string | undefined;
+			let operations: ProviderOperation[] = [], details: JsonValue | undefined;
 			for (let page = 0; ; page++) {
 				if (page >= 32) throw unavailable();
 				const response = await request({ action: 'read', id, offset: content.length, revision });
 				if (response.kind !== 'text') throw providerError(response);
+				if (!page) {
+					operations = readOperations(response.operations);
+					if (response.details !== undefined) {
+						details = validateJsonValue(response.details, { maxDepth: 6, maxNodes: 4096, maxStringLength: 16384 });
+						if (new TextEncoder().encode(JSON.stringify(details)).length > 49152) throw unavailable();
+					}
+				}
 				if (typeof response.content !== 'string' || typeof response.more !== 'boolean' || !token(response.revision)
 					|| (revision && revision !== response.revision) || !label(response.instructions)
 					|| (response.more && !response.content) || content.length + response.content.length > 524288) throw unavailable();
@@ -204,12 +233,19 @@ export class DocumentConnection extends Disposable {
 				if (!response.more) break;
 			}
 			const snapshot = revision;
+			const commit = async (input: DocumentProviderRequest) => {
+				const result = await request(input);
+				if (result.kind !== 'applied' || typeof result.saved !== 'boolean') throw providerError(result);
+				return { applied: true as const, saved: result.saved };
+			};
 			return operation({
-				content, instructions,
-				apply: async changes => {
-					const result = await request({ action: 'edit', id, changes, revision: snapshot });
-					if (result.kind !== 'applied' || typeof result.saved !== 'boolean') throw providerError(result);
-					return { applied: true, saved: result.saved };
+				content, instructions, revision: snapshot, operations, details,
+				apply: changes => commit({ action: 'edit', id, changes, revision: snapshot }),
+				invoke: async (name, encoded) => {
+					if (!operations.some(item => item.name === name) || new TextEncoder().encode(encoded).length > 131072) throw unavailable();
+					const input = validateJsonValue(JSON.parse(encoded), { maxDepth: 6, maxNodes: 4096, maxStringLength: 131072 });
+					if (!isRecord(input)) throw unavailable();
+					return commit({ action: 'apply', id, revision: snapshot, name, input });
 				},
 			});
 		});

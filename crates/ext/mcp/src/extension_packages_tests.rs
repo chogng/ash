@@ -141,6 +141,47 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
 }
 
 #[test]
+fn packaged_python_uses_the_supplied_runtime_and_retains_its_lease() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry))).unwrap(),
+    );
+    manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.reader@test".into(),
+            version: None,
+        })
+        .unwrap();
+    let lease = Arc::new(());
+    let marker = Arc::clone(&lease);
+    let python = root.path().join("python");
+    let interpreter = python.clone();
+    let catalog = ExtensionsConnectorCatalog::from_manager_with_runtimes(
+        Arc::clone(&manager),
+        || None,
+        move || Some((interpreter.clone(), Box::new(Arc::clone(&marker)))),
+        |_| true,
+        |_| false,
+    )
+    .unwrap();
+    let servers = catalog.provider().standalone_servers().unwrap();
+    drop(catalog);
+    assert_eq!(servers.len(), 1);
+    let McpServerTransport::Stdio(command) = servers[0].definition().transport() else {
+        panic!("expected stdio")
+    };
+    assert_eq!(command.program(), python.as_os_str());
+    assert_eq!(Arc::strong_count(&lease), 2);
+    drop(servers);
+    assert_eq!(Arc::strong_count(&lease), 1);
+    if cfg!(windows) {
+        let missing =
+            ExtensionsConnectorCatalog::from_manager(manager, |_| true, |_| false).unwrap();
+        assert!(missing.provider().standalone_servers().unwrap().is_empty());
+    }
+}
+
+#[test]
 fn document_provider_requires_a_same_package_stdio_binding() {
     let root = tempfile::tempdir().unwrap();
     let registry: Arc<dyn ExtensionSource> = Arc::new(Registry);
@@ -466,7 +507,7 @@ impl Payload {
                 "connectors/document-provider.json",
                 br#"{"schemaVersion":1,"id":"document-provider","displayName":"Sample writer","authentication":"none","mcpServer":"document-provider"}"#,
             );
-        } else if !writer && id != "marketplace.standalone" {
+        } else if !writer && id != "marketplace.standalone" && id != "marketplace.reader" {
             let connector: &[u8] = match id.as_str() {
                 "marketplace.echo" => br#"{"schemaVersion":1,"id":"chat-session","displayName":"Echo","description":"Example account","mcpServer":"chat-session"}"#,
                 "marketplace.broken" => br#"{"schemaVersion":1,"id":"github","displayName":"Broken","mcpServer":"missing"}"#,
@@ -480,7 +521,10 @@ impl Payload {
                 connector,
             );
         }
-        if id == "marketplace.remote-writer" {
+        if id == "marketplace.reader" {
+            add(CapabilityKind::Mcp, "mcp/reader.json", br#"{"schemaVersion":1,"transport":"stdio","command":"server/reader.py","args":[]}"#);
+            files.push(("server/reader.py", b"#!/usr/bin/env python3\n"));
+        } else if id == "marketplace.remote-writer" {
             add(CapabilityKind::Mcp, "mcp/writer.json", MCP);
         } else if writer {
             add(
@@ -536,7 +580,7 @@ impl ExtensionPackagePayload for Payload {
                 .map_err(|_| ExtensionsClientError::storage())?;
             fs::write(&file, contents).map_err(|_| ExtensionsClientError::storage())?;
             #[cfg(unix)]
-            if *path == "server/writer" {
+            if path.starts_with("server/") {
                 use std::os::unix::fs::PermissionsExt;
                 fs::set_permissions(file, fs::Permissions::from_mode(0o700))
                     .map_err(|_| ExtensionsClientError::storage())?;

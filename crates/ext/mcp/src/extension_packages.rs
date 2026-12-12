@@ -32,6 +32,8 @@ use self::contract::parse_transport;
 
 mod contract;
 
+type PythonRuntime = (std::path::PathBuf, Box<dyn Send + Sync>);
+
 pub struct ExtensionsConnectorCatalog {
     definitions: Vec<ConnectorDefinition>,
     issues: BTreeMap<String, ConnectorPackageIssue>,
@@ -90,14 +92,15 @@ impl ExtensionsConnectorCatalog {
         include_package: impl Fn(&str) -> bool,
         has_provider: impl Fn(&ConnectorId) -> bool,
     ) -> Result<Self, String> {
-        Self::from_manager_with_node(manager, || None, include_package, has_provider)
+        Self::from_manager_with_runtimes(manager, || None, || None, include_package, has_provider)
     }
 
-    /// The product supplies its verified Node executable and Electron mode.
+    /// The product supplies verified Node and Python executables and owns runtime selection.
     /// A package cannot select an interpreter on the host PATH.
-    pub fn from_manager_with_node(
+    pub fn from_manager_with_runtimes(
         manager: Arc<ExtensionPackageManager>,
         node: fn() -> Option<(std::path::PathBuf, bool)>,
+        python: impl Fn() -> Option<PythonRuntime> + Send + Sync + 'static,
         include_package: impl Fn(&str) -> bool,
         has_provider: impl Fn(&ConnectorId) -> bool,
     ) -> Result<Self, String> {
@@ -152,6 +155,7 @@ impl ExtensionsConnectorCatalog {
                 connector_servers: active.connector_servers,
                 referenced_servers,
                 node,
+                python: Box::new(python),
             }),
         })
     }
@@ -310,6 +314,7 @@ struct ExtensionsConnectorMcpRuntimeProvider {
     connector_servers: BTreeMap<ConnectorId, McpServerId>,
     referenced_servers: BTreeSet<McpServerId>,
     node: fn() -> Option<(std::path::PathBuf, bool)>,
+    python: Box<dyn Fn() -> Option<PythonRuntime> + Send + Sync>,
 }
 
 impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
@@ -336,7 +341,30 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
             .iter()
             .filter(|(id, _)| !self.referenced_servers.contains(*id))
             .filter_map(|(id, server)| {
+                let mut runtime_lease = None;
                 let transport = match &server.transport {
+                    ExtensionsMcpTransport::Stdio {
+                        executable,
+                        args,
+                        current_dir,
+                    } if executable.extension().is_some_and(|ext| ext == "py") => {
+                        // Windows cannot execute a shebang. Never fall back to a file
+                        // association or an interpreter chosen by the plugin.
+                        match (self.python)() {
+                            Some((python, lease)) => {
+                                runtime_lease = Some(lease);
+                                Ok(McpServerTransport::Stdio(
+                                    StdioServerCommand::new(python)
+                                        .with_args(["-I", "-B", "-X", "utf8"])
+                                        .with_arg(executable)
+                                        .with_args(args)
+                                        .with_current_dir(current_dir),
+                                ))
+                            }
+                            None if cfg!(windows) => return None,
+                            None => server.transport.materialize(None),
+                        }
+                    }
                     ExtensionsMcpTransport::Stdio {
                         executable,
                         args,
@@ -358,15 +386,16 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                     }
                     _ => server.transport.materialize(None),
                 };
-                Some((id, server, transport))
+                Some((id, server, transport, runtime_lease))
             })
-            .map(|(id, server, transport)| {
+            .map(|(id, server, transport, runtime_lease)| {
                 let definition =
                     McpServerDefinition::new(id.clone(), &server.display_name, transport?)
                         .map_err(|error| runtime_error(error.to_string()))?;
                 Ok(
                     StandaloneMcpServer::new(definition).with_invocation_fence(Arc::new(
                         ExtensionsInvocationFence {
+                            _runtime_lease: runtime_lease,
                             manager: Arc::clone(&self.manager),
                             tool_set: server.tool_set.clone(),
                             capability: server.capability.clone(),
@@ -386,6 +415,7 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
             .servers
             .get(self.connector_servers.get(connector.id())?)?;
         Some(Arc::new(ExtensionsInvocationFence {
+            _runtime_lease: None,
             manager: Arc::clone(&self.manager),
             tool_set: server.tool_set.clone(),
             capability: server.capability.clone(),
@@ -403,6 +433,7 @@ struct ExtensionsMcpServer {
 }
 
 struct ExtensionsInvocationFence {
+    _runtime_lease: Option<Box<dyn Send + Sync>>,
     tool_set: String,
     manager: Arc<ExtensionPackageManager>,
     capability: CapabilityRef,
