@@ -39,7 +39,8 @@ import { IMcpServerStatusService } from '../../../../platform/mcp/common/mcpServ
 import { IMcpServerManagementService } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { addConnection, describeConnectorPackageIssue, describeConnectorState, getHiddenMcpServerIds, describeMcpServerState, changeExtensionEnablement, extensionEnablementLabel, getMarketplaceMcpServerId, getSkillSummary } from './extensionsActions.js';
+import { getConnectorStatusLabel } from '../../chat/browser/aiCustomization/connectorPresentation.js';
+import { addConnection, describeConnectorPackageIssue, getHiddenMcpServerIds, describeMcpServerState, changeExtensionEnablement, extensionEnablementLabel, getMarketplaceMcpServerId, getSkillSummary } from './extensionsActions.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IExtensionManagementService, type ExtensionsOpenOptions, type ExtensionsPackageSummary, type ExtensionsInstalledPackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -806,7 +807,7 @@ export class McpServersViewPane extends ExtensionsListViewPane {
 				target: { kind: 'connector', connectorId: connector.id },
 				name: connector.displayName,
 				description: connector.description,
-				metadata: [describeConnectorState(connector.state, connector.enabled), connector.state.status === 'unavailable' ? connector.state.reason : ''].filter(Boolean).join(' · '),
+				metadata: [getConnectorStatusLabel(connector), connector.state.status === 'unavailable' ? connector.state.reason : ''].filter(Boolean).join(' · '),
 			});
 		}
 		for (const server of configured?.servers ?? []) {

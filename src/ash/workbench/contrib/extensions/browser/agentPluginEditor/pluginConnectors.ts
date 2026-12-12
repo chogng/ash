@@ -12,15 +12,16 @@ import { type ConnectorView, IConnectorService } from '../../../../../platform/c
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { getConnectorActionLabel } from '../../../chat/browser/aiCustomization/connectorPresentation.js';
 import { CopyActionViewItem } from '../../../chat/browser/widget/copyActionViewItem.js';
 import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
-import { describeConnectorState, promptConnectorAuthorization, promptConnectorApiToken } from '../extensionsActions.js';
+import { getConnectorActions } from '../extensionsActions.js';
 
 export interface PluginAccount {
 	readonly status: string;
 	readonly label: string;
 	readonly avatar?: string;
-	readonly run?: () => Promise<void>;
+	readonly run?: () => Promise<unknown>;
 }
 
 type PluginToolSource = { readonly kind: 'capability' | 'mcp'; readonly id: string; };
@@ -70,7 +71,7 @@ export class PluginConnectors extends Disposable {
 		row.append(h(doc, 'span', { className: 'extension-connector-name' }, item.name));
 		const button = this._register(new Button(row, {
 			...defaultButtonStyles, presentation: 'secondary', size: 'small', enabled: false,
-			label: localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect'),
+			label: getConnectorActionLabel('connect'),
 		}));
 		const toggleLabel = localize({ bundle: 'ash.extensions', key: 'pluginConnectorDetails' }, '{0} connector details', item.name);
 		const toggle = this._register(new Button(row, {
@@ -144,36 +145,9 @@ export class PluginConnectors extends Disposable {
 		} else if (item.account?.kind === 'local') {
 			update({ ...item.account, run: item.enabled ? item.account.run : undefined });
 		} else if (item.account && item.enabled) {
-			update(this.catalogAccount(item.account.connector, item.account.generation));
+			const { statusLabel, actionLabel, run } = getConnectorActions(this.connectors, this.dialogs, item.account.connector, item.account.generation, () => !this.isDisposed);
+			update({ status: statusLabel, label: actionLabel, run });
 		}
-	}
-
-	// The detail provider replaces the card when the catalog changes. Actions retain the displayed revision.
-	private catalogAccount(connector: ConnectorView, generation: number): PluginAccount {
-		const status = describeConnectorState(connector.state, connector.enabled);
-		const connect = localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect');
-		if (connector.state.status === 'connected') {
-			return {
-				status, label: connector.enabled ? localize({ bundle: 'ash.extensions', key: 'mcpDisconnect' }, 'Disconnect') : connect,
-				run: () => this.connectors.setEnabled(connector, generation, !connector.enabled),
-			};
-		}
-		if (!connector.canConnectOAuth && !connector.canConnectApiToken) { return { status, label: connect }; }
-		return {
-			status, label: connector.canConnectOAuth ? connect : localize({ bundle: 'ash.extensions', key: 'connectorConnectToken' }, 'Connect with API token'),
-			run: async () => {
-				if (connector.canConnectOAuth && connector.canConnectApiToken) {
-					const method = await promptConnectorAuthorization(this.dialogs, connector);
-					if (!method || this.isDisposed) { return; }
-					if (method === 'oauth') { return this.connectors.connectOAuth(connector, generation); }
-				} else if (connector.canConnectOAuth) {
-					await this.connectors.connectOAuth(connector, generation);
-					return;
-				}
-				const token = await promptConnectorApiToken(this.dialogs, connector.displayName);
-				if (token && !this.isDisposed) { await this.connectors.connectApiToken(connector, generation, token); }
-			},
-		};
 	}
 
 	private showTools(container: HTMLElement, source: PluginToolSource): void {

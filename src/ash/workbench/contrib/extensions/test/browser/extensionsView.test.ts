@@ -155,6 +155,30 @@ suite('extensions browser component', () => {
 			await expect(details.getByRole('tab', { name: /MCP/u })).toHaveCount(0);
 		});
 
+		test(`Connector switch offers both authorization methods and restores its state on cancel in ${locale}`, async function () {
+			const { page } = browserTests;
+			await page.goto(`/extensions.html?classification&locale=${locale}`);
+			const account = { ...serviceAccount('library', 'Team library', true), canConnectApiToken: true };
+			await page.evaluate(entry => window.ashExtensionsIntegration.setConnectors([entry]), account);
+			const pane = page.locator('[data-view-id="ash.extensions.mcp"]');
+			await pane.locator('.ash-pane-view-header-button').press('ArrowRight');
+			await pane.getByRole('option').filter({ hasText: account.displayName }).click();
+			const details = page.locator('.ash-extension-editor');
+			const toggle = details.getByRole('switch', { name: zh ? '连接服务' : 'Connect service', exact: true });
+			const dialog = page.getByRole('dialog', { name: account.displayName, exact: true });
+			await toggle.press('Space');
+			await dialog.getByRole('button', { name: labels.token, exact: true }).click();
+			await expect(dialog.getByPlaceholder(zh ? 'API 令牌' : 'API token', { exact: true })).toBeVisible();
+			await dialog.getByRole('button', { name: labels.cancel, exact: true }).click();
+			await expect(toggle).not.toBeChecked();
+			await expect(toggle).toBeFocused();
+			expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.filter(entry => Array.isArray(entry) && entry[0].startsWith('connector/')))).toEqual([]);
+			await toggle.press('Space');
+			await dialog.getByRole('button', { name: zh ? '登录' : 'Sign in', exact: true }).click();
+			await expect(details.getByRole('status')).toHaveText(zh ? '已连接 · OAuth user' : 'Connected · OAuth user');
+			await expect(toggle).toBeChecked();
+		});
+
 		test(`Add connection authorizes a service account with a token even without MCP management in ${locale}`, async function () {
 			const { page } = browserTests;
 

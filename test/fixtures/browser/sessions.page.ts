@@ -566,7 +566,8 @@ if (new URL(location.href).searchParams.has('customize')) {
 				id: withPackageConnector ? 'marketplace:fixture.package-0:connector:library' : 'fixture.connector', displayName: 'Team library', description: 'Search shared project documents.',
 				runtimeServerId: nativeAccount ? null : withPackageConnector ? 'marketplace:fixture.package-0:mcp:fixture.mcp' : 'fixture.mcp', mcpServerId: null,
 				definitionDigest: 'a'.repeat(64), connectionGeneration: 1, enabled: false, state: { status: 'disconnected' },
-				availableActions: [], oauthMethods: [], credentialCleanupPending: false,
+				availableActions: packageConnector === 'choice' ? ['connectOAuth', 'connectApiToken'] : [],
+				oauthMethods: packageConnector === 'choice' ? ['browser'] : [], credentialCleanupPending: false,
 			}],
 		}) },
 		extensions: digest ? {

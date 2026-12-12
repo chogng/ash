@@ -275,6 +275,33 @@ suite('Customize page', () => {
 		await expect(root.locator('img.ash-customize-resource-icon')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/u);
 	});
 
+	test('Connector card and connection details offer the same authorization choices in Customize', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&packageConnector=choice');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const nav = customizeNavigation(page);
+		const root = page.locator('.ash-customize');
+		const dialog = page.getByRole('dialog', { name: 'Team library', exact: true });
+		const cancelChoice = async () => {
+			await expect(dialog.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+			await expect(dialog.getByRole('button', { name: 'Connect with API token', exact: true })).toBeVisible();
+			await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+		};
+		await nav.getByRole('treeitem', { name: 'fixture.package-0', exact: true }).click();
+		const connect = root.locator('.extension-connector').getByRole('button', { name: 'Connect', exact: true });
+		await connect.press('Enter');
+		await cancelChoice();
+		await expect(connect).toBeEnabled();
+		await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();
+		await root.locator('.ash-customize-row-name').filter({ hasText: 'Team library' }).click();
+		const toggle = root.getByRole('switch', { name: 'Connect service', exact: true });
+		await toggle.press('Space');
+		await cancelChoice();
+		await expect(toggle).not.toBeChecked();
+		await expect(toggle).toBeFocused();
+	});
+
 	for (const variant of ['native', 'broken']) {
 		test(`Connector package details and connection rows agree for a ${variant} binding`, async () => {
 			const { page } = browser;

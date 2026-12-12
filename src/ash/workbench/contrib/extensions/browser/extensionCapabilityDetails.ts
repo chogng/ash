@@ -12,7 +12,7 @@ import { IPromptsService } from '../../chat/common/promptSyntax/service/promptsS
 import { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
 import { ExtensionsCapabilityInput, ExtensionsInput, type ExtensionsCapabilityTarget } from '../common/extensionsInput.js';
 import { extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailEnablement, type ExtensionDetailProvider, type ExtensionDetailSection, type ExtensionDetails } from './extensionDetails.js';
-import { configureMcpServer, describeConnectorState, describeMcpServerState, getSkillSummary, promptConnectorApiToken } from './extensionsActions.js';
+import { configureMcpServer, describeMcpServerState, getConnectorActions, getSkillSummary } from './extensionsActions.js';
 
 type SkillTarget = Extract<ExtensionsCapabilityTarget, { kind: 'skill'; }>;
 type ConnectorTarget = Extract<ExtensionsCapabilityTarget, { kind: 'connector'; }>;
@@ -111,13 +111,13 @@ class ConnectorDetailsProvider implements ExtensionDetailProvider {
 		}
 		const serverId = connector.mcpServerId ?? connector.mcpDeclarationId;
 		const account = connector.state.status === 'connected' || connector.state.status === 'reauthorizationRequired' ? connector.state.account : undefined;
-		const state = describeConnectorState(connector.state, connector.enabled);
+		const connection = getConnectorActions(this.connectors, this.dialogs, connector, catalog.generation, context.isCurrent);
 		let featuresLabel = localize({ bundle: 'ash.extensions', key: 'connectionAccount' }, 'Service account');
 		const sections: ExtensionDetailSection[] = [{
 			label: featuresLabel, rows: [
 				{ label: localize({ bundle: 'ash.extensions', key: 'connectorAccountId' }, 'Account ID'), value: account?.id ?? '' },
 				{ label: localize({ bundle: 'ash.extensions', key: 'connectorAccountName' }, 'Account name'), value: account?.displayName ?? '' },
-				{ label: localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status'), value: state },
+				{ label: localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status'), value: connection.statusLabel },
 			],
 		}];
 		const content = [
@@ -146,24 +146,9 @@ class ConnectorDetailsProvider implements ExtensionDetailProvider {
 				]
 			});
 		}
-		const connectWithToken = async () => {
-			const token = await promptConnectorApiToken(this.dialogs, connector.displayName);
-			if (!token || !context.isCurrent()) { return false; }
-			await this.connectors.connectApiToken(connector, catalog.generation, token);
-		};
-		const actions: ExtensionDetailAction[] = [];
-		if (connector.canConnectOAuth) {
-			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'mcpSignIn' }, 'Sign in'), run: () => context.refreshAfter(() => this.connectors.connectOAuth(connector, catalog.generation)) });
-		}
-		if (connector.canConnectApiToken) {
-			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'connectorConnectToken' }, 'Connect with API token'), run: () => context.refreshAfter(connectWithToken) });
-		}
-		if (connector.canRefreshOAuth) {
-			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'refresh' }, 'Refresh'), run: () => context.refreshAfter(() => this.connectors.refreshOAuth(connector)) });
-		}
-		if (connector.canRevokeOAuth) {
-			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'mcpSignOut' }, 'Sign out'), run: () => context.refreshAfter(() => this.connectors.revokeOAuth(connector, catalog.generation)) });
-		}
+		const actions: ExtensionDetailAction[] = connection.detailActions.map(({ label, run }) => ({
+			label, run: () => context.refreshAfter(run),
+		}));
 		const mcpServerId = connector.mcpServerId;
 		if (mcpServerId) {
 			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'connectionMcpDetails' }, 'Open MCP server details'), run: () => context.open(new ExtensionsCapabilityInput({ kind: 'mcp', serverId: mcpServerId })) });
@@ -174,18 +159,13 @@ class ConnectorDetailsProvider implements ExtensionDetailProvider {
 			description: context.target === ExtensionUiTarget.IDE ? [connector.description, overview].filter(Boolean).join('\n\n') : connector.description,
 			overview,
 			sections,
-			status: state,
+			status: connection.statusLabel,
 			tabs: [{ id: 'connection', label: featuresLabel, content: { kind: 'text', heading: featuresLabel, text: content.filter(Boolean).join('\n\n') } }],
 			actions,
 			enablement: {
 				label: localize({ bundle: 'ash.extensions', key: 'connectService' }, 'Connect service'),
-				checked: connector.enabled && (connector.state.status === 'connected' || connector.state.status === 'connecting'),
-				enabled: connector.state.status === 'connected' || connector.canConnectOAuth || connector.canConnectApiToken,
-				change: async checked => {
-					if (connector.state.status === 'connected') { return this.connectors.setEnabled(connector, catalog.generation, checked); }
-					if (connector.canConnectOAuth) { return this.connectors.connectOAuth(connector, catalog.generation); }
-					return connectWithToken();
-				},
+				checked: connection.checked,
+				change: connection.run,
 			},
 		});
 	}

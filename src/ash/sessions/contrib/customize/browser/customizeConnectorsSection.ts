@@ -8,10 +8,10 @@ import { IExtensionManagementService } from '../../../../platform/extensionManag
 import { IMcpServerManagementService } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 import { IMcpServerStatusService } from '../../../../platform/mcp/common/mcpServerStatusService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { getConnectorStatusLabel } from '../../../../workbench/contrib/chat/browser/aiCustomization/connectorPresentation.js';
 import {
 	addConnection,
 	describeConnectorPackageIssue,
-	describeConnectorState,
 	describeMcpServerState,
 	getHiddenMcpServerIds,
 	getMarketplaceConnectorId,
@@ -101,7 +101,7 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 				loadIcon: owner?.summary?.hasIcon ? () => this.extensions.getPackageIcon(owner.package.id, owner.package.version) : undefined,
 				description: connector.description,
 				metadata: [
-					describeConnectorState(connector.state, connector.enabled),
+					getConnectorStatusLabel(connector),
 					owner && localize('customize.connectionFromPlugin', 'From {0}', owner.summary?.displayName ?? owner.package.id),
 				].filter(Boolean).join(' · '),
 				getInput: () => new ExtensionsCapabilityInput({ kind: 'connector', connectorId: connector.id }),

@@ -23,7 +23,7 @@ import { createTestLanguageModelToolsService } from '../../../chat/test/common/t
 import type { IMcpServerStatusService } from '../../../../../platform/mcp/common/mcpServerStatusService.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
 import { PluginConnections, registerLocalPluginConnection } from '../../browser/agentPluginEditor/pluginConnections.js';
-import { getHiddenMcpServerIds } from '../../browser/extensionsActions.js';
+import { getConnectorActions, getHiddenMcpServerIds } from '../../browser/extensionsActions.js';
 import { builtInPluginRegistry } from '../../browser/agentPluginEditor/builtInPluginRegistry.js';
 import { getBuiltInAgentPlugin } from '../../browser/agentPluginEditor/agentPluginItems.js';
 import { PluginConnectors } from '../../browser/agentPluginEditor/pluginConnectors.js';
@@ -259,6 +259,40 @@ const team: ConnectorView = {
 	canConnectOAuth: true, canConnectApiToken: false, oauthMethods: ['browser'],
 	canDisconnect: false, canRefreshOAuth: false, canRevokeOAuth: false,
 };
+
+test('Connector actions keep refresh, sign-out and connection enablement distinct and ignore replaced details', async () => {
+	const calls: unknown[] = [];
+	const connectors = {
+		refreshOAuth: async entry => { calls.push(['refresh', entry.id]); },
+		revokeOAuth: async (entry, generation) => { calls.push(['revoke', entry.id, generation]); },
+		setEnabled: async (entry, generation, enabled) => { calls.push(['enable', entry.id, generation, enabled]); },
+		connectOAuth: async (entry, generation) => { calls.push(['oauth', entry.id, generation]); },
+	} as Partial<IConnectorService> as IConnectorService;
+	let current = true;
+	const dialogs = {
+		prompt: async <T>(options: IActionPromptOptions<T>) => {
+			current = false;
+			return { result: await options.buttons[0].run({}) };
+		},
+	} as Partial<IDialogService> as IDialogService;
+	const account = { id: 'one', displayName: 'Ada' };
+	const connected: ConnectorView = {
+		...team, enabled: true, state: { status: 'connected', account }, canConnectOAuth: false,
+		canDisconnect: true, canRefreshOAuth: true, canRevokeOAuth: true,
+	};
+	const actions = getConnectorActions(connectors, dialogs, connected, 7, () => current);
+	assert.deepEqual(actions.detailActions.map(action => action.label), ['Refresh', 'Sign out']);
+	for (const action of actions.detailActions) { await action.run(); }
+	await actions.run?.();
+	await getConnectorActions(connectors, dialogs, { ...connected, enabled: false }, 8, () => current).run?.();
+	const expired: ConnectorView = { ...team, state: { status: 'reauthorizationRequired', account } };
+	await getConnectorActions(connectors, dialogs, expired, 9, () => current).run?.();
+	const pending = getConnectorActions(connectors, dialogs, { ...expired, canConnectApiToken: true }, 10, () => current);
+	assert.equal(await pending.run?.(), false);
+	assert.deepEqual(calls, [
+		['refresh', team.id], ['revoke', team.id, 7], ['enable', team.id, 7, false], ['enable', team.id, 8, true], ['oauth', team.id, 9],
+	]);
+});
 
 function extensionReader(released: string[], url: string, installationId = installation.installationId): IExtensionManagementService {
 	return {

@@ -19,7 +19,8 @@ import { ExtensionsInputSource, type ExtensionsInput, type ExtensionsCapabilityT
 import { IExtensionIgnoredRecommendationsService, IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
 import { IExtensionRecommendationNotificationService } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
 import type { McpServerRuntimeState } from '../../../../platform/mcp/common/mcpServerStatusService.js';
-import type { ConnectorCatalogView, ConnectorPackageIssue, ConnectorState, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
+import { getConnectorActionLabel, getConnectorRowPresentation, getConnectorStatusLabel, type ConnectorAuthorizationMethod, type ConnectorDetailAction, type ConnectorRowAction } from '../../chat/browser/aiCustomization/connectorPresentation.js';
+import type { ConnectorApiTokenInput, ConnectorCatalogView, ConnectorPackageIssue, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import type { IMcpServerManagementService, McpServerConfiguration, McpServerConfigurationSnapshot } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 
 /** Matches the marketplace MCP declaration identity supplied by the backend. */
@@ -108,7 +109,7 @@ export async function addConnection(connectors: IConnectorService, mcp: IMcpServ
 	const selected = await pickExtensionItem(quickInput,
 		localize({ bundle: 'ash.extensions', key: 'connectionChooseService' }, 'Choose a service account'),
 		localize({ bundle: 'ash.extensions', key: 'connectionSearchServices' }, 'Search services to sign in or authorize with an API token'),
-		catalog.connectors.map(connector => ({ label: connector.displayName, description: describeConnectorState(connector.state, connector.enabled), detail: connector.description, connector })), signal);
+		catalog.connectors.map(connector => ({ label: connector.displayName, description: getConnectorStatusLabel(connector), detail: connector.description, connector })), signal);
 	if (!selected || signal.aborted) { return undefined; }
 	return authorizeConnector(connectors, dialogs, selected.connector.id, signal);
 }
@@ -119,33 +120,63 @@ export async function authorizeConnector(connectors: IConnectorService, dialogs:
 	if (signal.aborted) { return undefined; }
 	const connector = current.connectors.find(entry => entry.id === connectorId);
 	if (!connector) { throw new Error(localize({ bundle: 'ash.extensions', key: 'connectorMissing' }, 'This connection is no longer available. Refresh Connections.')); }
-	if (!connector.canConnectOAuth && !connector.canConnectApiToken) {
-		await dialogs.info(connector.displayName, [describeConnectorState(connector.state, connector.enabled), connector.state.status === 'unavailable' ? connector.state.reason : ''].filter(Boolean).join('\n\n'));
-		return { kind: 'connector', connectorId: connector.id };
-	}
-	const authorization = await promptConnectorAuthorization(dialogs, connector);
-	if (!authorization || signal.aborted) { return undefined; }
-	if (authorization === 'oauth') {
-		await connectors.connectOAuth(connector, current.generation);
-	} else {
-		const input = await promptConnectorApiToken(dialogs, connector.displayName);
-		if (!input || signal.aborted) { return undefined; }
-		await connectors.connectApiToken(connector, current.generation, input);
+	const actions = getConnectorActions(connectors, dialogs, connector, current.generation, () => !signal.aborted);
+	if (!actions.authorize) {
+		await dialogs.info(connector.displayName, [actions.statusLabel, connector.state.status === 'unavailable' ? connector.state.reason : ''].filter(Boolean).join('\n\n'));
+	} else if (!await actions.authorize()) {
+		return undefined;
 	}
 	return { kind: 'connector', connectorId: connector.id };
 }
 
-export async function promptConnectorAuthorization(dialogs: IDialogService, connector: ConnectorView): Promise<'oauth' | 'token' | undefined> {
-	const authorization = await dialogs.prompt<'oauth' | 'token'>({
-		title: connector.displayName,
-		message: localize({ bundle: 'ash.extensions', key: 'connectionChooseAuthorization' }, 'Choose how to authorize {0}.', connector.displayName),
-		detail: connector.description,
-		buttons: [
-			...(connector.canConnectOAuth ? [{ label: localize({ bundle: 'ash.extensions', key: 'mcpSignIn' }, 'Sign in'), run: () => 'oauth' as const }] : []),
-			...(connector.canConnectApiToken ? [{ label: localize({ bundle: 'ash.extensions', key: 'connectorConnectToken' }, 'Connect with API token'), run: () => 'token' as const }] : []),
-		],
-	});
-	return authorization.result;
+/** Bind every action to the displayed catalog revision. A dialog may outlive its card or editor. */
+export function getConnectorActions(connectors: IConnectorService, dialogs: IDialogService, connector: ConnectorView, generation: number, isCurrent: () => boolean) {
+	const { statusLabel, checked, action, actionLabel, authorizationMethods, detailActions } = getConnectorRowPresentation(connector);
+
+	async function authorize(method?: ConnectorAuthorizationMethod): Promise<boolean> {
+		if (!isCurrent()) { return false; }
+		if (!method) {
+			const choice = await dialogs.prompt<ConnectorAuthorizationMethod>({
+				title: connector.displayName,
+				message: localize({ bundle: 'ash.extensions', key: 'connectionChooseAuthorization' }, 'Choose how to authorize {0}.', connector.displayName),
+				detail: connector.description,
+				buttons: authorizationMethods.map(value => ({ label: getConnectorActionLabel(value), run: () => value })),
+			});
+			if (!choice.result || !isCurrent()) { return false; }
+			method = choice.result;
+		}
+		if (method === 'oauth') {
+			await connectors.connectOAuth(connector, generation);
+		} else {
+			const input = await promptConnectorApiToken(dialogs, connector.displayName);
+			if (!input || !isCurrent()) { return false; }
+			await connectors.connectApiToken(connector, generation, input);
+		}
+		return true;
+	}
+
+	async function run(value: ConnectorRowAction | ConnectorDetailAction): Promise<void | boolean> {
+		if (!isCurrent()) { return false; }
+		switch (value) {
+			case 'enable':
+			case 'disconnect': return connectors.setEnabled(connector, generation, value === 'enable');
+			case 'refresh': return connectors.refreshOAuth(connector);
+			case 'revoke': return connectors.revokeOAuth(connector, generation);
+			case 'oauth':
+			case 'token': return authorize(value);
+			case 'connect':
+			case 'reconnect':
+			case 'retry': return authorize(authorizationMethods.length === 1 ? authorizationMethods[0] : undefined);
+		}
+	}
+
+	return {
+		statusLabel, checked, actionLabel,
+		run: action ? () => run(action) : undefined,
+		detailActions: detailActions.map(value => ({ label: getConnectorActionLabel(value), run: () => run(value) })),
+		// Add connection always asks for explicit authorization, even for a single method.
+		authorize: authorizationMethods.length ? () => authorize() : undefined,
+	};
 }
 
 async function pickExtensionItem<T extends IQuickPickItem>(quickInput: IQuickInputService, label: string, placeholder: string, items: readonly T[], signal: AbortSignal): Promise<T | undefined> {
@@ -171,7 +202,7 @@ async function pickExtensionItem<T extends IQuickPickItem>(quickInput: IQuickInp
 }
 
 /** Shared credential boundary for the add flow and account details. Never retain a token in view state. */
-export async function promptConnectorApiToken(dialogs: IDialogService, displayName: string): Promise<{ readonly accountId: string; readonly accountDisplayName: string; readonly token: string; } | undefined> {
+async function promptConnectorApiToken(dialogs: IDialogService, displayName: string): Promise<ConnectorApiTokenInput | undefined> {
 	const result = await dialogs.input({
 		title: displayName,
 		message: localize({ bundle: 'ash.extensions', key: 'connectorTokenPrompt' }, 'Enter the account and API token for this connection.'),
@@ -180,7 +211,7 @@ export async function promptConnectorApiToken(dialogs: IDialogService, displayNa
 			{ placeholder: localize({ bundle: 'ash.extensions', key: 'connectorAccountName' }, 'Account name') },
 			{ type: 'password', placeholder: localize({ bundle: 'ash.extensions', key: 'connectorApiToken' }, 'API token') },
 		],
-		primaryButton: localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect'),
+		primaryButton: getConnectorActionLabel('connect'),
 	});
 	if (!result.confirmed) { return undefined; }
 	const [accountId, accountDisplayName, token] = result.values ?? [];
@@ -285,17 +316,6 @@ export function describeMcpServerState(state: McpServerRuntimeState): string {
 		case 'connected': return localize({ bundle: 'ash.extensions', key: 'mcpConnected' }, 'Connected');
 		case 'stale': return localize({ bundle: 'ash.extensions', key: 'mcpStale' }, 'Tool catalog out of date');
 		case 'unavailable': return localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
-	}
-}
-
-export function describeConnectorState(state: ConnectorState, enabled = true): string {
-	if (!enabled && state.status === 'connected') { return localize({ bundle: 'ash.extensions', key: 'mcpDisconnected' }, 'Disconnected'); }
-	switch (state.status) {
-		case 'disconnected': return localize({ bundle: 'ash.extensions', key: 'mcpDisconnected' }, 'Disconnected');
-		case 'connecting': return localize({ bundle: 'ash.extensions', key: 'connectorConnecting' }, 'Connecting');
-		case 'connected': return localize({ bundle: 'ash.extensions', key: 'connectorAccountConnected' }, 'Connected · {0}', state.account.displayName);
-		case 'unavailable': return localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
-		case 'reauthorizationRequired': return localize({ bundle: 'ash.extensions', key: 'connectorReauthorization' }, 'Sign in again · {0}', state.account.displayName);
 	}
 }
 
