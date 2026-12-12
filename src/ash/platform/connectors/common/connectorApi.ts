@@ -10,6 +10,7 @@ export interface ConnectorOAuthConnectParams {
 /** Transport-only Connector catalog and mutation operations. */
 export interface IConnectorApi {
 	list(): Promise<ConnectorListResult>;
+	requestChatSession(serverId: string, inputJson: string, signal: AbortSignal): Promise<string>;
 	connectApiToken(params: ConnectorApiTokenConnectParams): Promise<ConnectorCommandResultDto>;
 	connectOAuth(params: ConnectorOAuthConnectParams): Promise<ConnectorCommandResultDto>;
 	setEnabled(params: ConnectorSetEnabledParams): Promise<ConnectorCommandResultDto>;

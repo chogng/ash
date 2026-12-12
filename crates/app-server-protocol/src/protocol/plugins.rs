@@ -4,6 +4,14 @@ use crate::protocol::extension_packages::ExtensionsUiTargetDto;
 use serde::Deserialize;
 use serde::Serialize;
 
+/// Manifest bindings only. Activation, package grants and connector authorization are separate.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginMcpServerDto {
+    pub id: String,
+    pub connectors: Vec<String>,
+}
+
 /// Exact installed package plus each independent Plugin authority layer.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -12,6 +20,15 @@ pub struct PluginPackageDto {
     pub version: String,
     pub digest: String,
     pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub icon_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mcp_servers: Option<Vec<PluginMcpServerDto>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ui_targets: Option<Vec<ExtensionsUiTargetDto>>,

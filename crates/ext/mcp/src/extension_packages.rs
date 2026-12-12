@@ -187,6 +187,8 @@ impl PackageContributions {
                     display_name: format!("{}: {}", source.package().id, source.id()),
                     transport,
                     capability: source.capability().clone(),
+                    session_digest: matches!(source.id(), "chat-session" | "chat-archive")
+                        .then(|| source.package().digest.clone()),
                 },
             );
         }
@@ -309,6 +311,7 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                         ExtensionsInvocationFence {
                             manager: Arc::clone(&self.manager),
                             capability: server.capability.clone(),
+                            session_digest: server.session_digest.clone(),
                         },
                     )),
                 )
@@ -326,6 +329,7 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
         Some(Arc::new(ExtensionsInvocationFence {
             manager: Arc::clone(&self.manager),
             capability: server.capability.clone(),
+            session_digest: server.session_digest.clone(),
         }))
     }
 }
@@ -334,14 +338,20 @@ struct ExtensionsMcpServer {
     display_name: String,
     transport: ExtensionsMcpTransport,
     capability: CapabilityRef,
+    session_digest: Option<String>,
 }
 
 struct ExtensionsInvocationFence {
     manager: Arc<ExtensionPackageManager>,
     capability: CapabilityRef,
+    session_digest: Option<String>,
 }
 
 impl RuntimeInvocationFence for ExtensionsInvocationFence {
+    fn chat_session_digest(&self) -> Option<&str> {
+        self.session_digest.as_deref()
+    }
+
     fn authorizes(&self) -> bool {
         self.manager
             .list_installed(ListInstalledRequest {})

@@ -1,7 +1,7 @@
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
+import { getAllLxicons, Lxicon } from '../../../../base/common/lxicons.js';
 import type { ThemeIcon } from '../../../../base/common/themables.js';
 import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import type { ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -14,9 +14,16 @@ export enum ExtensionsInputSource {
 	Local = 'local',
 }
 
+// Marketplace metadata can name a bundled glyph. It never supplies markup, CSS or a URL.
+const marketplaceIcons = new Map(getAllLxicons().map(icon => [icon.id, icon]));
+
+export function getPackageIcon(iconSlug: string | undefined): ThemeIcon | undefined {
+	return iconSlug ? marketplaceIcons.get(iconSlug) : undefined;
+}
+
 /** Built-ins without licensed artwork use Ash monograms, never file-theme brand guesses. */
-export function getExtensionFallbackIcon(id: string, source = ExtensionsInputSource.Registry): ThemeIcon | URI {
-	if (source !== ExtensionsInputSource.BuiltIn) { return Lxicon.extensions; }
+export function getExtensionFallbackIcon(id: string, source = ExtensionsInputSource.Registry, iconSlug?: string): ThemeIcon | URI {
+	if (source !== ExtensionsInputSource.BuiltIn) { return getPackageIcon(iconSlug) ?? Lxicon.extensions; }
 	const name = id.split('.').at(-1) ?? id;
 	const abbreviations: Record<string, string> = { clojure: 'CLJ', coffeescript: 'COF', javascript: 'JS', typescript: 'TS' };
 	const words = name.split('-');
@@ -43,7 +50,7 @@ export class ExtensionsInput extends EditorInput {
 	constructor(public readonly summary: ExtensionsPackageSummary, public readonly installationId?: string, public readonly source = ExtensionsInputSource.Registry, resourceFragment?: string) {
 		super();
 		this.resource = URI.from({ scheme: Schemas.ashExtension, path: `/${source}/${installationId ?? summary.id}`, query: summary.version, fragment: resourceFragment });
-		this.fallbackIcon = getExtensionFallbackIcon(summary.id, source);
+		this.fallbackIcon = getExtensionFallbackIcon(summary.id, source, summary.iconSlug);
 	}
 
 	public getName(): string { return this.summary.displayName; }
@@ -77,6 +84,7 @@ export const extensionsInputSerializer: EditorInputSerializer = {
 			displayName: requireString(record.displayName, 'extension name'),
 			packageType: requireString(record.packageType, 'extension type'),
 			description: optionalString(record.description, 'extension description') ?? '',
+			iconSlug: optionalString(record.iconSlug, 'extension icon'),
 		}, optionalString(record.installationId, 'extension installation ID'), source as ExtensionsInputSource);
 	},
 };

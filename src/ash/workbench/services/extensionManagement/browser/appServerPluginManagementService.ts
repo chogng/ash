@@ -15,6 +15,7 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 	private readonly _onDidChange = this._register(new Emitter<number>());
 	readonly onDidChange = this._onDidChange.event;
 	private readonly gitInstalls = this._register(new DisposableStore());
+	private lastChange?: Pick<PluginCatalogView, 'revision' | 'activationGeneration'>;
 
 	constructor(
 		private readonly api: IPluginManagementApi,
@@ -25,9 +26,17 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 	) {
 		super();
 		const subscription = events.subscribe(event => {
-			if (event.method === 'plugin/changed') this._onDidChange.fire(event.params.revision);
+			if (event.method === 'plugin/changed') this.announceChange(event.params);
 		});
 		this._register(toDisposable(() => subscription.dispose()));
+	}
+
+	// A local mutation can finish before its broadcast reaches this window. Refresh
+	// commands immediately and coalesce the matching update in either arrival order.
+	private announceChange({ revision, activationGeneration }: Pick<PluginCatalogView, 'revision' | 'activationGeneration'>): void {
+		if (this.isDisposed || (this.lastChange?.revision === revision && this.lastChange.activationGeneration === activationGeneration)) return;
+		this.lastChange = { revision, activationGeneration };
+		this._onDidChange.fire(revision);
 	}
 
 	async list(): Promise<PluginCatalogView> {
@@ -41,6 +50,7 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 			dirId: development?.folder.id ?? null,
 			...(development?.previous && { replaceDevelopmentDigest: development.previous.digest }),
 		});
+		this.announceChange(result.command);
 		return { id: result.id, version: result.version, digest: result.digest };
 	}
 
@@ -65,6 +75,7 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 					path: packageName,
 					dirId: folder.id,
 				});
+				this.announceChange(result.command);
 				return { id: result.id, version: result.version, digest: result.digest };
 			});
 		} finally {
@@ -74,23 +85,23 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 	}
 
 	async enable(plugin: PluginPackageView, revision: number): Promise<void> {
-		await this.api.enable(command('enable', plugin, revision));
+		this.announceChange(await this.api.enable(command('enable', plugin, revision)));
 	}
 
 	async disable(plugin: PluginPackageView, revision: number): Promise<void> {
-		await this.api.disable(command('disable', plugin, revision));
+		this.announceChange(await this.api.disable(command('disable', plugin, revision)));
 	}
 
 	async grant(plugin: PluginPackageView, revision: number): Promise<void> {
-		await this.api.grant(command('grant', plugin, revision));
+		this.announceChange(await this.api.grant(command('grant', plugin, revision)));
 	}
 
 	async revokeGrant(plugin: PluginPackageView, revision: number): Promise<void> {
-		await this.api.revokeGrant(command('revoke', plugin, revision));
+		this.announceChange(await this.api.revokeGrant(command('revoke', plugin, revision)));
 	}
 
 	async uninstall(plugin: PluginPackageView, revision: number): Promise<void> {
-		await this.api.uninstall(command('uninstall', plugin, revision));
+		this.announceChange(await this.api.uninstall(command('uninstall', plugin, revision)));
 	}
 }
 

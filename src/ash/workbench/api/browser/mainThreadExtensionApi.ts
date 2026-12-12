@@ -1,3 +1,4 @@
+import { MainThreadChatSessions } from './mainThreadChatSessions.js';
 import { MainThreadImageEditors } from './mainThreadImageEditors.js';
 import { IExtensionService } from '../../services/extensions/common/extensionService.js';
 import type { ExtensionImageEditorCommand } from '../../services/extensions/common/extensionManifest.js';
@@ -137,6 +138,7 @@ export class MainThreadExtensionApi extends Disposable {
 	private readonly namedOutputCursors = new Map<string, ExtensionNamedOutputCursor>();
 	private readonly customEditors: MainThreadCustomEditors;
 	private imageEditors: MainThreadImageEditors | undefined;
+	private chatSessions: MainThreadChatSessions | undefined;
 	private chatContext: MainThreadChatContext | undefined;
 	private canvases: MainThreadCanvases | undefined;
 	private readonly documents: MainThreadDocuments;
@@ -227,6 +229,11 @@ export class MainThreadExtensionApi extends Disposable {
 			case 'backendRequest': return { result: 'value', value: await this.backendApi.handle(source, operation.capability, operation.method, operation.params, 0, signal, operation.progress) };
 			case 'backendState': return { result: 'value', value: await this.backendApi.handle(source, operation.capability, undefined, {}, operation.after, signal, undefined, operation.waitForChange === true) };
 			case 'editorOperation':
+				if (operation.payload && typeof operation.payload === 'object' && !Array.isArray(operation.payload) && 'method' in operation.payload
+					&& (operation.payload.method === 'chatSessionsChanged' || operation.payload.method === 'chatSessionProgress' || operation.payload.method === 'chatSessionRequest')) {
+					if (!this.chatSessions) throw new Error('Chat session providers are unavailable');
+					return { result: 'value', value: await this.chatSessions.handleEvent(operation.payload, source) ?? null };
+				}
 				if (operation.payload && typeof operation.payload === 'object' && !Array.isArray(operation.payload) && 'method' in operation.payload && operation.payload.method === 'chatContextChanged') {
 					if (!this.chatContext) throw new Error('Chat context providers are unavailable');
 					await this.chatContext.handleChange(operation.payload, source);
@@ -426,6 +433,9 @@ export class MainThreadExtensionApi extends Disposable {
 		this.projectOutput(snapshot);
 		this.updateOutputLevels(snapshot);
 		this.speechApi.update(snapshot);
+		if (this.chatSessions || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'chat.sessions.v1'))) {
+			(this.chatSessions ??= this._register(this.instantiation.createInstance(MainThreadChatSessions, this.invocationTimeoutMillis))).update(snapshot);
+		}
 		if (this.instantiation.getOptional(IAgentHostCanvasCollection) && (this.canvases || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'canvas.provider.v1')))) {
 			(this.canvases ??= this._register(this.instantiation.createInstance(MainThreadCanvases, this.invocationTimeoutMillis))).update(snapshot);
 		}
@@ -464,6 +474,7 @@ export class MainThreadExtensionApi extends Disposable {
 		this.speechApi.clear();
 		this.customEditors.clear();
 		this.imageEditors?.clear();
+		this.chatSessions?.clear();
 		this.chatContext?.clear();
 		this.canvases?.clear();
 		this.documents.clear();

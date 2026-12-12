@@ -29,6 +29,11 @@ pub struct ExtensionPackageCapability {
 /// Implementations must keep source paths private and may only copy into an empty
 /// Manager-owned staging directory.
 pub trait ExtensionPackagePayload: Send {
+    /// Presentation from the same verified release as the downloaded contents.
+    fn summary(&self) -> Option<&crate::PackageSummary> {
+        None
+    }
+
     fn package(&self) -> &crate::PackageRef;
     fn capabilities(&self) -> &[ExtensionPackageCapability];
     fn expected_file_count(&self) -> u64;
@@ -330,6 +335,10 @@ struct SourcePackage {
 }
 
 impl ExtensionPackagePayload for SourcePackage {
+    fn summary(&self) -> Option<&crate::PackageSummary> {
+        self.payload.summary()
+    }
+
     fn package(&self) -> &PackageRef {
         &self.package
     }

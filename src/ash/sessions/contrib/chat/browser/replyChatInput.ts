@@ -31,6 +31,7 @@ export interface ReplyChatDraftPicker extends IDisposable {
 }
 
 interface ReplyChatInputOptions {
+	readonly placeholder?: string;
 	readonly inputLabel?: string;
 	readonly explicitModelSelection?: true;
 	readonly useWorkbenchModelManagement?: true;
@@ -61,7 +62,7 @@ export class ReplyChatInputFactory {
 			openChanges: undefined,
 			readWorkspaceChanges: undefined,
 			selectApprovalMode: undefined,
-		}, localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'), {
+		}, options.placeholder ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'), {
 			replyOnly: true,
 			stageImages: !delegate.draft,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,

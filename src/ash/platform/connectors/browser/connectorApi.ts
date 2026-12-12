@@ -1,6 +1,6 @@
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { URI } from '../../../base/common/uri.js';
-import { timeout } from '../../../base/common/async.js';
+import { raceCancellationError, timeout } from '../../../base/common/async.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
@@ -21,6 +21,7 @@ export interface BrowserConnectorHostServices {
 export function createDisconnectedConnectorApi(unavailable: UnavailableOperation): IConnectorApi {
 	return {
 		list: () => unavailable('connectors.list'),
+		requestChatSession: () => unavailable('connectors.requestChatSession'),
 		connectApiToken: () => unavailable('connectors.connectApiToken'),
 		connectOAuth: () => unavailable('connectors.connectOAuth'),
 		setEnabled: () => unavailable('connectors.setEnabled'),
@@ -32,6 +33,24 @@ export function createDisconnectedConnectorApi(unavailable: UnavailableOperation
 export function createAppServerConnectorApi(connection: AppServerProtocolClient, hostServices: BrowserConnectorHostServices): IConnectorApi {
 	return {
 		list: () => appServerRequest(connection, 'connector/list', {}),
+		async requestChatSession(serverId, inputJson, signal) {
+			// A new account can be visible before its MCP server. Only poll readiness, never replay a turn.
+			for (const delay of [0, 100, 250, 500, 1000, 1500]) {
+				if (delay) await raceCancellationError(timeout(delay), signal);
+				signal.throwIfAborted();
+				const catalog = await raceCancellationError(appServerRequest(connection, 'mcp/server/status', {}), signal);
+				const server = catalog.servers.find(item => item.id === serverId);
+				if (server?.state.status === 'connected') {
+					signal.throwIfAborted();
+					const result = await raceCancellationError(appServerRequest(connection, 'mcp/chatProvider', {
+						serverId, catalogGeneration: server.catalogGeneration, inputJson,
+					}), signal);
+					return result.outputJson;
+				}
+				if (server?.state.status === 'unavailable') break;
+			}
+			throw new Error('Chat connector service is unavailable');
+		},
 		connectApiToken: params => appServerRequest(connection, 'connector/connect/apiToken', params),
 		connectOAuth: async params => {
 			const catalog = await appServerRequest(connection, 'connector/list', {});

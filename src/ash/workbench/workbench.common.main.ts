@@ -27,6 +27,7 @@ import './services/policies/browser/managedSettingsUpdateService.js';
 import './services/policies/browser/policyTelemetry.contribution.js';
 import './api/browser/mainThreadDataChannels.contribution.js';
 import './api/browser/mainThreadUriOpeners.js';
+import './contrib/chat/browser/chatSessions/chatSessions.contribution.js';
 import './contrib/bulkEdit/browser/bulkEditService.js';
 import './contrib/format/browser/format.contribution.js';
 import './contrib/localHistory/browser/localHistory.contribution.js';

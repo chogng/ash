@@ -48,7 +48,7 @@ import { resolveChatContextAttachment, type ResolvedChatContext } from '../../..
 import { addDisposableListener, getActiveWindow, h } from '../../../../../base/browser/dom.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { RestoreAgentSessionActionId } from '../agentSessions/agentSessionsActions.js';
-import { ChatReadOnlyBanner } from './chatReadOnlyBanner.js';
+import { ChatReadOnlyBanner, type ChatReadOnlyNotice } from './chatReadOnlyBanner.js';
 import { SessionBackgroundShellsControl } from '../sessionBackgroundShellsControl.js';
 import { ChatWindowBlurListener } from './chatWindowBlurListener.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -117,6 +117,7 @@ export interface IChatWidgetModel extends IDisposable {
 	getRequestVersions?(item: IChatListItem): Promise<readonly import('../chat.js').ChatRequestVersion[]>;
 	readonly historyStatus?: IChatSessionHistoryStatus;
 	readonly canRestoreArchivedSession?: boolean;
+	readonly readOnlyNotice?: ChatReadOnlyNotice;
 	readonly olderHistory?: { readonly loading: boolean; readonly error?: string; };
 	loadOlderHistory?(): Promise<void>;
 	prepareConversation?(signal?: AbortSignal): Promise<{ readonly sessionId: string; readonly threadId: string; }>;
@@ -182,7 +183,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		private readonly createUntitledSession: () => void,
 		contextMenuService: IContextMenuService,
 		contextViewService: IContextViewService,
-		commandService: ICommandService,
+		private readonly commandService: ICommandService,
 		accessibleViewService: IAccessibleViewService,
 		private readonly notifications: INotificationService,
 		openerService: IOpenerService | undefined,
@@ -245,12 +246,8 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			inQuickChat.set(contextKeys.getContext(this.element.parentElement).getValue<boolean>(ChatContextKeys.inQuickChat.key) === true);
 		}));
 		this.goalBanner = new ChatGoalBannerWidget(ownerDocument);
-		this.readOnlyBanner = this._register(new ChatReadOnlyBanner(ownerDocument, async sessionId => {
-			try {
-				await commandService.executeCommand(RestoreAgentSessionActionId, sessionId);
-			} catch (error) {
-				if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(String(error));
-			}
+		this.readOnlyBanner = this._register(new ChatReadOnlyBanner(ownerDocument, error => {
+			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(String(error));
 		}));
 		this.olderHistoryElement = h(ownerDocument, 'div');
 		this.olderHistoryElement.className = 'ash-chat-history-pagination';
@@ -863,14 +860,21 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	private renderReadOnlyBanner(): void {
-		const archived = this.model.thread?.status === 'archived';
-		const wasArchived = this.readOnlyBanner.visible;
+		const sessionId = this.model.canRestoreArchivedSession ? this.model.sessionId : undefined;
+		const notice: ChatReadOnlyNotice | undefined = this.model.thread?.status === 'archived' ? {
+			message: localize('chatReadOnlyBanner.archivedMessage', 'This conversation is archived.'),
+			action: sessionId ? {
+				label: localize('chatSession.restore', 'Restore'),
+				run: async () => { await this.commandService.executeCommand(RestoreAgentSessionActionId, sessionId); },
+			} : undefined,
+		} : this.model.readOnlyNotice;
+		const wasReadOnly = this.readOnlyBanner.visible;
 		const active = this.element.ownerDocument.activeElement;
-		const restoreFocus = archived ? this.input.element.contains(active) : this.readOnlyBanner.domNode.contains(active);
-		this.element.classList.toggle('ash-chat-readonly', archived);
-		this.readOnlyBanner.render(archived, archived && this.model.canRestoreArchivedSession ? this.model.sessionId : undefined);
-		if (archived === wasArchived) return;
-		this.input.setVisible(this.visible && !archived);
+		const restoreFocus = notice ? this.input.element.contains(active) : this.readOnlyBanner.domNode.contains(active);
+		this.element.classList.toggle('ash-chat-readonly', !!notice);
+		this.readOnlyBanner.render(notice);
+		if (!!notice === wasReadOnly) return;
+		this.input.setVisible(this.visible && !notice);
 		if (restoreFocus && this.visible) this.focusInput();
 	}
 
@@ -945,7 +949,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		this.element.classList.toggle('has-conversation', hasConversation);
 		const input = this.model.inputState;
 		const welcomeTitle = this.viewOptions?.welcomeTitle?.get();
-		const showWelcome = this.viewOptions?.showWelcome !== false && !hasConversation && !input.aiDisabled
+		const showWelcome = this.viewOptions?.showWelcome !== false && !hasConversation && !input.aiDisabled && !this.model.readOnlyNotice
 			&& (welcomeTitle === undefined ? this.model.untitledSessionId !== undefined && !input.inputBlocked : !!welcomeTitle)
 			&& (!this.voiceWidget || !this.voiceSessionController?.isActive);
 		// Let the host style the welcome state without watching transcript DOM mutations.

@@ -78,7 +78,10 @@ impl PluginConnectorMcpRuntimeProvider {
                 })
                 .transpose()?
                 .map(|fence| {
-                    Arc::new(PluginRuntimeInvocationFence(fence)) as Arc<dyn RuntimeInvocationFence>
+                    Arc::new(PluginRuntimeInvocationFence {
+                        fence,
+                        digest: package.package_digest().as_str().to_owned(),
+                    }) as Arc<dyn RuntimeInvocationFence>
                 });
             for contribution in &manifest.contributions.mcp_servers {
                 let server_id =
@@ -224,15 +227,22 @@ struct ActivatedStandaloneMcpServer {
     invocation_fence: Option<Arc<dyn RuntimeInvocationFence>>,
 }
 
-struct PluginRuntimeInvocationFence(PluginInvocationFence);
+struct PluginRuntimeInvocationFence {
+    fence: PluginInvocationFence,
+    digest: String,
+}
 
 impl RuntimeInvocationFence for PluginRuntimeInvocationFence {
+    fn chat_session_digest(&self) -> Option<&str> {
+        Some(&self.digest)
+    }
+
     fn authorizes(&self) -> bool {
-        self.0.authorizes()
+        self.fence.authorizes()
     }
 
     fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
-        self.0
+        self.fence
             .acquire()
             .map(|lease| Box::new(lease) as Box<dyn RuntimeInvocationLease>)
     }

@@ -112,13 +112,15 @@ impl ReloadableTools {
         (tools, sets)
     }
 
-    /// Freezes the eligible names from one registry generation for discovery and execution.
+    /// The turn executor can have an explicitly installed tool service. Its catalog
+    /// supplies eligible names, while the local registry owns window and MCP exclusions.
     pub(crate) fn restrict_turn_tools(
         &self,
         profile: &mut ash_protocol::ToolProfileSnapshot,
         disabled: &BTreeSet<String>,
         host: Option<&ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
-    ) {
+        active_catalog: impl FnOnce() -> AgentToolCatalog,
+    ) -> Result<(), CoreError> {
         let generation = self.current_generation();
         let mut denied = disabled_mcp_tools(&generation.catalog, disabled);
         // The catalog shown in the picker and the model's frozen scope must agree.
@@ -129,17 +131,23 @@ impl ReloadableTools {
             .then_some(tool.name.as_str())
         }));
         if denied.is_empty() && disabled.is_empty() {
-            return;
+            return Ok(());
+        }
+        let catalog = active_catalog();
+        // Do not combine a new tool catalog with exclusions from an earlier generation.
+        if !Arc::ptr_eq(&generation, &self.current_generation()) {
+            return Err(CoreError::Policy(
+                "Tool registry changed while resolving the turn scope".into(),
+            ));
         }
         profile.allowed_tools = Some(
-            generation
-                .tools
-                .agent_tool_catalog()
+            catalog
                 .tools
                 .into_iter()
                 .filter(|name| !denied.contains(name.as_str()) && profile.allows_tool(name))
                 .collect(),
         );
+        Ok(())
     }
 
     pub(crate) fn record_reconcile_failure(&self, error: impl Into<String>) {

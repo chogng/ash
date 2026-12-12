@@ -51,3 +51,35 @@ test('Connector enablement uses the non-destructive backend operation and retain
 		{ enabled: true, expectedGeneration: 5, connectorId: 'account-7' },
 	]);
 });
+
+test('connector chat binds package and account generation, excludes account data and rejects unavailable targets', async () => {
+	let calls = 0;
+	const request = { action: 'read', sessionId: 's' } as const;
+	const controller = new AbortController();
+	const api: Pick<IConnectorApi, 'requestChatSession'> = {
+		requestChatSession: async (server, input, signal) => {
+			calls++;
+			assert.equal(server, 'server');
+			assert.equal(signal, controller.signal);
+			assert.deepEqual(JSON.parse(input), { connectorId: 'account', connectionGeneration: 2, packageDigest: 'package', request });
+			return '[]';
+		},
+	};
+	using service = new AppServerConnectorService(api as IConnectorApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	const connector = {
+		id: 'account', enabled: true, mcpServerId: 'server', connectionGeneration: 2,
+		state: { status: 'connected', account: { id: 'one', displayName: 'Demo' } },
+	} as import('../../../../../platform/connectors/common/connectorService.js').ConnectorView;
+	const send = (target: typeof connector) => service.requestChatSession({ connector: target }, 'package', request, controller.signal);
+	assert.deepEqual(await send(connector), []);
+	await assert.rejects(service.requestChatSession({ connector }, 'package', { action: 'describe' }, controller.signal));
+	await assert.rejects(service.requestChatSession({ connector }, 'package', {
+		action: 'append', transferId: 'id', data: 'YQ==', index: 0, final: true,
+	}, controller.signal));
+	await assert.rejects(send({ ...connector, enabled: false }));
+	await assert.rejects(send({ ...connector, mcpServerId: null }));
+	await assert.rejects(send({ ...connector, state: { status: 'disconnected' } }));
+	controller.abort();
+	await assert.rejects(send(connector));
+	assert.equal(calls, 1);
+});

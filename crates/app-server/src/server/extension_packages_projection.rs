@@ -114,6 +114,7 @@ pub(super) fn artifact_handle(value: ArtifactHandle) -> ExtensionsArtifactHandle
 
 pub(super) fn installed_package(value: InstalledPackage) -> ExtensionsInstalledPackageDto {
     ExtensionsInstalledPackageDto {
+        summary: value.summary.map(package_summary),
         installation_id: value.installation_id,
         package: package_ref(value.package),
         state: match value.state {

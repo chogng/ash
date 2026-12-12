@@ -128,6 +128,20 @@ test('parses bounded chat context declarations and rejects invalid icons and dup
 	assert.throws(() => parse(Array.from({ length: 2 }, () => ({ id: 'same', displayName: 'Record', icon: '$(file)' }))));
 });
 
+test('parses bounded chat session declarations and rejects invalid icons and duplicate ids', () => {
+	const parse = (chatSessions: unknown) => parseExtensionManifest(JSON.stringify({ name: 'demo', publisher: 'ash', version: '1.0.0', contributes: { chatSessions } }), descriptor);
+	assert.deepEqual(parse([{ id: 'records', displayName: 'Records', icon: '$(file)' }]).contributes.chatSessions,
+		[{ id: 'records', displayName: 'Records', icon: '$(file)' }]);
+	const provider = { id: 'records', displayName: 'Records', icon: '$(file)' };
+	assert.equal(parse([{ ...provider, connector: 'records-1' }]).contributes.chatSessions[0].connector, 'records-1');
+	for (const connector of ['other/plugin:connector:records', 'Records', 'a--b', '-a', 'a'.repeat(65)]) {
+		assert.throws(() => parse([{ ...provider, connector }]));
+	}
+	assert.throws(() => parse([{ ...provider, icon: 'file' }]));
+	assert.throws(() => parse(Array.from({ length: 65 }, (_, index) => ({ id: String(index), displayName: 'Record', icon: '$(file)' }))));
+	assert.throws(() => parse(Array.from({ length: 2 }, () => ({ id: 'same', displayName: 'Record', icon: '$(file)' }))));
+});
+
 test('fails closed for invalid or escaping grammar contributions', () => {
 	assert.throws(() => parseExtensionManifest(JSON.stringify({
 		name: 'demo',

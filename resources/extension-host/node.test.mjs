@@ -1427,3 +1427,97 @@ test('Chat context SDK requires capability admission and declared explicit sourc
 		await h.request('shutdown').result;
 	}
 });
+
+test('chat session registrations stream in order, expose only contract fields and retire their handles', async t => {
+	const events = [];
+	const h = await host(t, `
+const ash = require('@ash/sdk');
+exports.activate = context => {
+ const changed = new ash.EventEmitter();
+ const provider = {
+  onDidChangeChatSessions: changed.event,
+  provideChatSessionItems() {
+   return { projects: [{ id: 'p', title: 'Project', internal: 1 }], sessions: [{ id: 's', title: 'Title', projectId: 'p', internal: 2 }] };
+  },
+  provideChatSessionContent(id) { return [{ id, role: 'assistant', text: 'History', internal: 3 }]; },
+  async provideChatResponse(input, stream, token) {
+   if (input.internal || token.isCancellationRequested) throw new Error('Unexpected input');
+   stream.markdown(input.text);
+   await stream.markdown(' response');
+   changed.fire();
+   return { sessionId: input.sessionId, internal: 4 };
+  }
+ };
+ const registration = ash.chat.registerSessionProvider('local', provider);
+ context.subscriptions.push(changed, registration, ash.commands.register('test.node', () => registration.dispose()));
+};`, 'extension.cjs', ['command', 'dataChannel'], frame => {
+		events.push(frame.operation.payload);
+		return { result: 'value', value: null };
+	}, {
+		manifest: {
+			contributes: {
+				commands: [{ command: 'test.node', title: 'Dispose' }],
+				chatSessions: [{ id: 'local', displayName: 'Local', icon: '$(file)' }],
+			}
+		}
+	});
+	const registrationId = h.registrations.find(item => item.channelId === 'chat.sessions.v1').registrationId;
+	const invoke = data => h.request('invoke', { extensionId: 'test.node', registrationId, operation: 'receiveData', payload: { data }, deadlineUnixMillis: Date.now() + 5000 }).result;
+	assert.deepEqual((await invoke({ action: 'list' })).body.body.payload, {
+		sessions: [{ id: 's', title: 'Title', projectId: 'p' }], projects: [{ id: 'p', title: 'Project' }], models: [],
+	});
+	assert.deepEqual((await invoke({ action: 'read', sessionId: 's' })).body.body.payload, [{ id: 's', role: 'assistant', text: 'History' }]);
+	const sent = await invoke({ action: 'respond', requestId: 'r', sessionId: 's', text: 'one', internal: true });
+	assert.equal(sent.status, 'success', JSON.stringify(sent));
+	assert.deepEqual(sent.body.body.payload, { sessionId: 's' });
+	assert.deepEqual(events, [
+		{ method: 'chatSessionProgress', registrationId, requestId: 'r', delta: 'one' },
+		{ method: 'chatSessionProgress', registrationId, requestId: 'r', delta: ' response' },
+		{ method: 'chatSessionsChanged', registrationId },
+	]);
+	assert.equal((await invoke({ action: 'read' })).status, 'failure');
+	await h.invoke('test.node', []).result;
+	assert.deepEqual((await h.registrationEvent(1)).chatSessionProviders, []);
+	assert.equal((await invoke({ action: 'list' })).status, 'failure');
+	await h.request('shutdown').result;
+});
+
+test('chat session registrations require both admission and a manifest declaration', async t => {
+	for (const admitted of [false, true]) {
+		const h = await host(t, `const ash = require('@ash/sdk');
+exports.activate = context => context.subscriptions.push(ash.commands.register('test.node', () => {
+ try { ash.chat.registerSessionProvider('unknown', {}); }
+ catch (error) { return error.message; }
+}));`, 'extension.cjs', admitted ? ['command', 'dataChannel'] : ['command']);
+		const response = await h.invoke('test.node', []).result;
+		assert.match(response.body.body.payload, admitted ? /declared in package.json/ : /admitted dataChannel/);
+		await h.request('shutdown').result;
+	}
+});
+
+test('connected sessions expose one request for the declared connector and omit any routing data', async t => {
+	const events = [];
+	const h = await host(t, `
+const ash = require('@ash/sdk');
+exports.activate = context => context.subscriptions.push(ash.chat.registerSessionProvider('demo', {
+ async provideChatSessionItems(_, connection) {
+  if (connection.id !== 'account' || connection.scope !== 'opaque' || Object.keys(connection).sort().join() !== 'id,request,scope') throw new Error('Unexpected connection');
+  const result = await connection.request();
+  try { await connection.request(); } catch { return result; }
+  throw new Error('Duplicate dispatch');
+ },
+ provideChatSessionContent() { return []; },
+ async provideChatResponse() { return { sessionId: 's' }; }
+}));`, 'extension.cjs', ['dataChannel'], frame => {
+		events.push(frame.operation.payload);
+		return { result: 'value', value: { sessions: [{ id: 's', title: 'Example' }] } };
+	}, { manifest: { contributes: { chatSessions: [{ id: 'demo', displayName: 'Demo', icon: '$(file)', connector: 'account' }] } } });
+	const registrationId = h.registrations.find(item => item.channelId === 'chat.sessions.v1').registrationId;
+	const invoke = connection => h.request('invoke', { extensionId: 'test.node', registrationId, operation: 'receiveData', payload: { data: { action: 'list', connection } }, deadlineUnixMillis: Date.now() + 5000 }).result;
+	const scope = { id: 'account', scope: 'opaque', requestId: 'r' };
+	assert.notEqual((await invoke(undefined)).status, 'success');
+	assert.notEqual((await invoke({ ...scope, id: 'other' })).status, 'success');
+	assert.deepEqual(events, []);
+	assert.deepEqual((await invoke(scope)).body.body.payload, { projects: [], models: [], sessions: [{ id: 's', title: 'Example' }] });
+	assert.deepEqual(events, [{ method: 'chatSessionRequest', registrationId, requestId: 'r' }]);
+});

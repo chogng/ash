@@ -22,13 +22,12 @@ export class SignedExtensionRegistry implements BackendFixture {
 	private server: Server | undefined;
 	public readonly requests: { path: string; release: number; status: number; bytes: number; }[] = [];
 
-	private constructor(private readonly root: string, releases: readonly Release[], public readonly packageId = 'ash.language-pack-zh-cn@ash', private readonly productRuntimePublishers: readonly string[] = [], private readonly allowedPublishers: readonly string[] = ['ash']) {
+	private constructor(private readonly root: string, releases: readonly Release[], public readonly packageId: string, private readonly productRuntimePublishers: readonly string[] = [], private readonly allowedPublishers: readonly string[] = ['ash']) {
 		this.productServicesPath = join(root, 'product-services.json');
 		this.releases = releases;
 	}
 
 	public static async createLanguagePack(root: string): Promise<SignedExtensionRegistry> {
-		await mkdir(root, { recursive: true });
 		const files = await readTree(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn'));
 		const releases = ['2.0.0', '3.0.0'].map((version, index) => {
 			const contents = new Map(files);
@@ -44,14 +43,22 @@ export class SignedExtensionRegistry implements BackendFixture {
 			// A partial installed catalog must retain the caller's English fallback.
 			delete catalog.bundles['ash.regions'].primarySidebar;
 			contents.set('localization/package.json', Buffer.from(JSON.stringify(catalog)));
-			const digest = createHash('sha256').update('marketplace-package-v1\0');
-			let size = 0;
-			for (const [path, bytes] of [...contents].sort(([left], [right]) => left < right ? -1 : 1)) {
-				digest.update(lengthBytes(Buffer.byteLength(path))).update(path).update(lengthBytes(bytes.length)).update(bytes);
-				size += bytes.length;
-			}
-			return { version, digest: 'sha256:' + digest.digest('hex'), archive: zip(contents), manifest, fileCount: contents.size, size };
+			return createRelease(version, manifest, contents);
 		});
+		return this.createDistribution(root, 'language-pack-zh-cn', releases);
+	}
+
+	public static async createPlugin(
+		root: string, name: string, manifest: Record<string, unknown> & { version: string; },
+		files: ReadonlyMap<string, Buffer>, executables: ReadonlySet<string>,
+	): Promise<SignedExtensionRegistry> {
+		const release = createRelease(manifest.version, { ...manifest, id: 'ash/' + name, schemaVersion: 2, source: 'official', packageType: 'plugin' }, files, executables);
+		return this.createDistribution(root, name, [release]);
+	}
+
+	private static async createDistribution(root: string, name: string, releases: readonly Release[]): Promise<SignedExtensionRegistry> {
+		if (!/^[a-z][a-z0-9-]*$/u.test(name)) throw new Error('Invalid test package name');
+		await mkdir(root, { recursive: true });
 		const key = generateKeyPairSync('ed25519');
 		const publicKey = { keytype: 'ed25519', scheme: 'ed25519', keyval: { public: key.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex') } };
 		const keyId = sha256(Buffer.from(canonical(publicKey)));
@@ -60,22 +67,22 @@ export class SignedExtensionRegistry implements BackendFixture {
 		const role = { keyids: [keyId], threshold: 1 };
 		const trustedRoot = envelope({ _type: 'root', spec_version: '1.0.0', version: 1, expires, consistent_snapshot: false, keys: { [keyId]: publicKey }, roles: { root: role, targets: role, snapshot: role, timestamp: role } });
 		await writeFile(join(root, 'root.json'), trustedRoot);
-		for (const count of [1, 2]) {
+		for (let count = 1; count <= releases.length; count++) {
 			const repository = join(root, `release-${count}`);
 			const metadata = join(repository, 'metadata');
 			const targetsDirectory = join(repository, 'targets');
 			await mkdir(metadata, { recursive: true });
-			await mkdir(join(targetsDirectory, 'packages', 'ash', 'language-pack-zh-cn'), { recursive: true });
+			await mkdir(join(targetsDirectory, 'packages', 'ash', name), { recursive: true });
 			await mkdir(join(targetsDirectory, 'marketplace'), { recursive: true });
 			await writeFile(join(metadata, '1.root.json'), trustedRoot);
 			const targets: Record<string, unknown> = {};
 			for (const release of releases.slice(0, count)) {
-				const target = `packages/ash/language-pack-zh-cn/${release.version}.zip`;
+				const target = `packages/ash/${name}/${release.version}.zip`;
 				await writeFile(join(targetsDirectory, target), release.archive);
 				targets[target] = {
 					...fileMetadata(release.archive),
 					custom: {
-						marketplacePackage: { schemaVersion: 1, id: 'ash/language-pack-zh-cn', version: release.version, packageDigest: release.digest },
+						marketplacePackage: { schemaVersion: 1, id: 'ash/' + name, version: release.version, packageDigest: release.digest },
 						marketplaceCatalog: { schemaVersion: 1, manifest: release.manifest, packageFileCount: release.fileCount, packageSizeBytes: release.size },
 					},
 				};
@@ -94,7 +101,7 @@ export class SignedExtensionRegistry implements BackendFixture {
 			await writeFile(join(metadata, 'snapshot.json'), snapshot);
 			await writeFile(join(metadata, 'timestamp.json'), envelope({ _type: 'timestamp', spec_version: '1.0.0', version: count, expires, meta: { 'snapshot.json': { version: count, ...fileMetadata(snapshot) } } }));
 		}
-		const registry = new SignedExtensionRegistry(root, releases);
+		const registry = new SignedExtensionRegistry(root, releases, 'ash.' + name + '@ash');
 		try { await registry.start(); } catch (error) { await registry.close(); throw error; }
 		return registry;
 	}
@@ -169,6 +176,16 @@ export class SignedExtensionRegistry implements BackendFixture {
 
 }
 
+function createRelease(version: string, manifest: Record<string, unknown>, contents: ReadonlyMap<string, Buffer>, executables?: ReadonlySet<string>): Release {
+	const digest = createHash('sha256').update('marketplace-package-v1\0');
+	let size = 0;
+	for (const [path, bytes] of [...contents].sort(([left], [right]) => left < right ? -1 : 1)) {
+		digest.update(lengthBytes(Buffer.byteLength(path))).update(path).update(lengthBytes(bytes.length)).update(bytes);
+		size += bytes.length;
+	}
+	return { version, digest: 'sha256:' + digest.digest('hex'), archive: zip(contents, executables), manifest, fileCount: contents.size, size };
+}
+
 async function readTree(root: string, prefix = ''): Promise<Map<string, Buffer>> {
 	const files = new Map<string, Buffer>();
 	for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
@@ -198,7 +215,7 @@ function fileMetadata(bytes: Buffer): { length: number; hashes: { sha256: string
 function lengthBytes(length: number): Buffer { const bytes = Buffer.alloc(8); bytes.writeBigUInt64BE(BigInt(length)); return bytes; }
 
 /** ZIP with stored entries keeps fixtures independent of shell tools and compression libraries. */
-export function zip(files: ReadonlyMap<string, Buffer>): Buffer {
+export function zip(files: ReadonlyMap<string, Buffer>, executables?: ReadonlySet<string>): Buffer {
 	const entries: Buffer[] = [];
 	const directory: Buffer[] = [];
 	let offset = 0;
@@ -217,6 +234,11 @@ export function zip(files: ReadonlyMap<string, Buffer>): Buffer {
 		const central = Buffer.alloc(46);
 		central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x800, 8);
 		central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(name.length, 28); central.writeUInt32LE(offset, 42);
+		if (executables?.has(path)) {
+			// The package manager preserves the Unix mode only for entries created on Unix.
+			central.writeUInt8(3, 5);
+			central.writeUInt32LE(0o100755 * 0x10000, 38);
+		}
 		directory.push(central, name);
 		offset += local.length + name.length + data.length;
 	}

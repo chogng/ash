@@ -217,6 +217,8 @@ pub enum InstallationState {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InstalledPackage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<PackageSummary>,
     pub installation_id: String,
     pub package: PackageRef,
     pub state: InstallationState,

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "ash/chat-sessions-example",
+  "version": "0.1.0",
+  "displayName": "Local chat example",
+  "license": "Apache-2.0",
+  "compatibility": { "ash": ">=0.1.0" },
+  "permissions": [],
+  "contributions": {
+    "editorExtensions": [
+      {
+        "id": "local-chat",
+        "runtime": "javascript",
+        "api": "ash",
+        "entrypoint": "extension.js",
+        "runtimeApiVersion": 1,
+        "activationEvents": [{ "type": "startup" }],
+        "capabilities": ["dataChannel"]
+      }
+    ]
+  }
+}

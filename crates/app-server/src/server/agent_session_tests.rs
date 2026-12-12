@@ -936,6 +936,7 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
         ToolSource::local(Arc::new(CatalogTools), Arc::new(UnusedPolicy)).unwrap(),
         ToolSource::from_mcp(McpToolComposition {
             plugin_tools: Default::default(),
+            chat_providers: Default::default(),
             tools: Arc::new(IssueMcpTools),
             policy: Arc::new(IssueMcpTools),
             status: McpRuntimeStatusSnapshot {

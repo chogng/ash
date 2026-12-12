@@ -2177,6 +2177,10 @@ use crate::protocol::language::LanguageTextDocumentEditDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageTextEditDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::mcp::McpChatProviderParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::mcp::McpChatProviderResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::mcp::McpOAuthCancelParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::mcp::McpOAuthCompleteParams;
@@ -2298,6 +2302,8 @@ use crate::protocol::plugins::PluginInstallLocalParams;
 use crate::protocol::plugins::PluginInstallLocalResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::plugins::PluginListResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::plugins::PluginMcpServerDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::plugins::PluginPackageCommandParams;
 #[cfg(any(test, feature = "export"))]
@@ -4731,6 +4737,11 @@ client_methods! {
     ConfigRead => "config/read" {
         params: EmptyParams,
         response: ConfigReadResult,
+        serialization: GlobalSharedRead,
+    },
+    McpChatProvider => "mcp/chatProvider" {
+        params: McpChatProviderParams,
+        response: McpChatProviderResult,
         serialization: GlobalSharedRead,
     },
     McpServerStatus => "mcp/server/status" {
@@ -7190,6 +7201,8 @@ typescript_bindings! {
     McpServerRuntimeStateDto,
     McpServerStatusDto,
     McpServerStatusResult,
+    McpChatProviderParams,
+    McpChatProviderResult,
     SessionMcpServersParams,
     SessionMcpServerEnablementParams,
     SessionMcpServersResult,
@@ -7261,6 +7274,7 @@ typescript_bindings! {
     ExtensionsReleaseCapabilityParams,
     ExtensionsOpenResourceParams,
     ExtensionsResourceContentDto,
+    PluginMcpServerDto,
     PluginPackageDto,
     PluginPermissionDto,
     PluginDirectoryAccessDto,

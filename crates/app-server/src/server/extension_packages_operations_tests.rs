@@ -327,6 +327,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         _: ash_core_plugins::InstallPackageRequest,
     ) -> Result<ash_core_plugins::InstalledPackage, ash_core_plugins::ExtensionsClientError> {
         Ok(ash_core_plugins::InstalledPackage {
+            summary: None,
             installation_id: "ins_opaque".to_owned(),
             package: ash_core_plugins::PackageRef {
                 id: "extensions/github".to_owned(),
@@ -367,6 +368,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
     ) -> Result<Vec<ash_core_plugins::InstalledPackage>, ash_core_plugins::ExtensionsClientError>
     {
         Ok(vec![ash_core_plugins::InstalledPackage {
+            summary: None,
             installation_id: "ins_opaque".to_owned(),
             package: ash_core_plugins::PackageRef {
                 id: "extensions/github".to_owned(),

@@ -122,6 +122,8 @@ struct UpdateCheckState {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct InstallationRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<crate::PackageSummary>,
     pub installation_id: String,
     pub package: PackageRef,
     pub state: InstallationState,
@@ -757,6 +759,12 @@ impl ExtensionPackageManager {
             })
             .collect::<Vec<_>>();
         let mut installation = InstallationRecord {
+            // Bind the display metadata to the same source-qualified identity as the payload.
+            summary: downloaded.summary().map(|summary| crate::PackageSummary {
+                id: artifact.package.id.clone(),
+                version: artifact.package.version.clone(),
+                ..summary.clone()
+            }),
             product_runtime_authority: None,
             generation: 0,
             installation_id: installation_id.clone(),
@@ -1166,6 +1174,7 @@ impl ExtensionPackageService for ExtensionPackageManager {
 impl InstallationRecord {
     fn public(&self) -> InstalledPackage {
         InstalledPackage {
+            summary: self.summary.clone(),
             installation_id: self.installation_id.clone(),
             package: self.package.clone(),
             state: self.state,

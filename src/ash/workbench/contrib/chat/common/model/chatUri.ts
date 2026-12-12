@@ -17,3 +17,18 @@ export namespace LocalChatSessionUri {
 		} catch { return undefined; }
 	}
 }
+
+/** Keep opaque IDs in a prefixed segment so "." and ".." survive URL normalization. */
+export namespace ContributedChatSessionUri {
+	export function forSession(scheme: string, id: string): URI {
+		return URI.from({ scheme, path: '/session-' + encodeURIComponent(id) });
+	}
+
+	export function forDraft(scheme: string, draftId: string): URI {
+		return URI.from({ scheme, path: '/draft-' + draftId });
+	}
+
+	export function sessionId(resource: URI): string | undefined {
+		return resource.path.startsWith('/session-') ? decodeURIComponent(resource.path.slice('/session-'.length)) : undefined;
+	}
+}

@@ -104,10 +104,14 @@ export async function addConnection(connectors: IConnectorService, mcp: IMcpServ
 		localize({ bundle: 'ash.extensions', key: 'connectionSearchServices' }, 'Search services to sign in or authorize with an API token'),
 		catalog.connectors.map(connector => ({ label: connector.displayName, description: describeConnectorState(connector.state, connector.enabled), detail: connector.description, connector })), signal);
 	if (!selected || signal.aborted) { return undefined; }
+	return authorizeConnector(connectors, dialogs, selected.connector.id, signal);
+}
+
+export async function authorizeConnector(connectors: IConnectorService, dialogs: IDialogService, connectorId: string, signal: AbortSignal): Promise<ExtensionsCapabilityTarget | undefined> {
 	// Selection can outlive a catalog update. Use fresh permissions and a matching generation for authorization.
 	const current = await connectors.list();
 	if (signal.aborted) { return undefined; }
-	const connector = current.connectors.find(entry => entry.id === selected.connector.id);
+	const connector = current.connectors.find(entry => entry.id === connectorId);
 	if (!connector) { throw new Error(localize({ bundle: 'ash.extensions', key: 'connectorMissing' }, 'This connection is no longer available. Refresh Connections.')); }
 	if (!connector.canConnectOAuth && !connector.canConnectApiToken) {
 		await dialogs.info(connector.displayName, [describeConnectorState(connector.state, connector.enabled), connector.state.status === 'unavailable' ? connector.state.reason : ''].filter(Boolean).join('\n\n'));

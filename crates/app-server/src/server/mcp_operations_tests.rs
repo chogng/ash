@@ -163,6 +163,35 @@ fn initialize_and_configure(server: &AppServer, connection: &mut crate::server::
 }
 
 #[test]
+fn chat_provider_rejects_malformed_requests_and_servers_without_an_app_route() {
+    let (server, _, _profile) = server();
+    let mut connection = server.connection();
+    initialize_and_configure(&server, &mut connection);
+    let request = serde_json::json!({
+        "serverId": "user:mcp:calendar",
+        "catalogGeneration": 1,
+        "inputJson": r#"{"version":1,"operation":"describe","data":{}}"#,
+    });
+    let mut id = 2;
+    let mut run = |params| {
+        id += 1;
+        call(&server, &mut connection, id, "mcp/chatProvider", params)["error"]["code"].clone()
+    };
+    assert_eq!(run(request.clone()), -32090);
+    let mut missing = request.clone();
+    missing["serverId"] = "marketplace:marketplace.chatgpt-web@ash:mcp:chat-provider".into();
+    assert_eq!(run(missing), -32090);
+    let mut arbitrary = request.clone();
+    arbitrary["tool"] = "another_tool".into();
+    assert_eq!(run(arbitrary), -32602);
+    for input in ["[".to_owned(), "[]".to_owned(), " ".repeat(262_143) + "{}"] {
+        let mut invalid = request.clone();
+        invalid["inputJson"] = input.into();
+        assert_eq!(run(invalid), -32602);
+    }
+}
+
+#[test]
 fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
     let (server, _, _profile) = server();
     let server = server.with_mcp_status_snapshot(McpRuntimeStatusSnapshot {

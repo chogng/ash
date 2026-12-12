@@ -1,16 +1,24 @@
+import { DeferredPromise, raceCancellationError } from '../../../../../base/common/async.js';
+import { throwIfCancelled } from '../../../../../base/common/cancellation.js';
+import { canceled } from '../../../../../base/common/errors.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
+import { ResourceMap } from '../../../../../base/common/map.js';
+import { autorun, observableValue } from '../../../../../base/common/observable.js';
+import type { URI } from '../../../../../base/common/uri.js';
 import { localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
+import { InstantiationType, registerSingleton } from '../../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { AuxiliaryBarHasActiveViewsContext, AuxiliaryBarVisibleContext, ChatPartVisibleContext, EditorAreaHiddenByChatContext, IsAuxiliaryWindowContext, TitleBarRightSideBarShowsChatContext } from '../../../../common/contextkeys.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
 import { IWorkbenchLayoutService } from '../../../../services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
+import { IChatSessionsService, type IChatSession, type IChatSessionContentProvider, type IChatSessionItemController } from '../../common/chatSessionsService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID, OPEN_CHAT_COMMAND_ID } from '../../common/chat.js';
 
@@ -118,3 +126,144 @@ export function registerChatSessionsActions(): void {
 		}
 	});
 }
+
+interface PendingSession {
+	readonly controller: AbortController;
+	readonly result: Promise<IChatSession>;
+	waiters: number;
+}
+
+export class ChatSessionsService extends Disposable implements IChatSessionsService {
+	readonly itemControllers = observableValue<readonly IChatSessionItemController[]>(this, []);
+	private readonly providers = new Map<string, IChatSessionContentProvider>();
+	private readonly sessions = new ResourceMap<{ session: IChatSession; listeners: DisposableStore; }>();
+	private readonly pending = new ResourceMap<PendingSession>();
+	private readonly registrations = this._register(new DisposableStore());
+
+	registerChatSessionItemController(type: string, controller: IChatSessionItemController): IDisposable {
+		if (type !== controller.chatSessionType || this.itemControllers.get().some(item => item.chatSessionType === type)) {
+			throw new Error('Invalid or duplicate chat session controller');
+		}
+		const store = this.registrations.add(new DisposableStore());
+		const invalidate = () => {
+			this.release(type);
+			controller.clear();
+		};
+		const connection = controller.connection;
+		if (connection) {
+			let scope = connection.scope.get();
+			store.add(autorun(reader => {
+				const next = connection.scope.read(reader);
+				if (next === scope) return;
+				scope = next;
+				invalidate();
+			}));
+		}
+		if (controller.archive) store.add(controller.onDidChangeChatSessionItems(invalidate));
+		store.add(toDisposable(() => {
+			this.itemControllers.set(this.itemControllers.get().filter(item => item !== controller), undefined);
+			invalidate();
+		}));
+		this.itemControllers.set([...this.itemControllers.get(), controller], undefined);
+		return toDisposable(() => {
+			this.registrations.delete(store);
+			store.dispose();
+		});
+	}
+
+	registerChatSessionContentProvider(scheme: string, provider: IChatSessionContentProvider): IDisposable {
+		this.assertNotDisposed();
+		if (this.providers.has(scheme)) throw new Error('Duplicate chat session content provider');
+		this.providers.set(scheme, provider);
+		return toDisposable(() => {
+			this.providers.delete(scheme);
+			this.release(scheme);
+		});
+	}
+
+	private release(scheme: string): void {
+		for (const [resource, pending] of this.pending) {
+			if (resource.scheme !== scheme) continue;
+			this.pending.delete(resource);
+			pending.controller.abort();
+		}
+		for (const [resource, entry] of this.sessions) {
+			if (resource.scheme !== scheme) continue;
+			// Host snapshots buffer events. A disposed emitter may never deliver onWillDispose.
+			this.sessions.delete(resource);
+			entry.listeners.dispose();
+			entry.session.dispose();
+		}
+	}
+
+	async getOrCreateChatSession(resource: URI, signal: AbortSignal): Promise<IChatSession> {
+		throwIfCancelled(signal);
+		const existing = this.sessions.get(resource);
+		if (existing) return existing.session;
+		const provider = this.providers.get(resource.scheme);
+		if (!provider || this.isDisposed) throw canceled();
+		let pending = this.pending.get(resource);
+		if (!pending) {
+			const controller = new AbortController();
+			const result = new DeferredPromise<IChatSession>();
+			pending = { controller, result: result.p, waiters: 0 };
+			this.pending.set(resource, pending);
+			result.settleWith(this.resolve(resource, provider, controller.signal));
+		}
+
+		// Each caller can leave independently. Only the last waiter cancels the shared read.
+		pending.waiters++;
+		try {
+			const session = await raceCancellationError(pending.result, AbortSignal.any([signal, pending.controller.signal]));
+			if (this.sessions.get(session.sessionResource)?.session !== session) throw canceled();
+			return session;
+		} finally {
+			if (--pending.waiters === 0 && this.pending.get(resource) === pending) {
+				this.pending.delete(resource);
+				pending.controller.abort();
+			}
+		}
+	}
+
+	private async resolve(resource: URI, provider: IChatSessionContentProvider, signal: AbortSignal): Promise<IChatSession> {
+		try {
+			const session = await provider.provideChatSessionContent(resource, signal);
+			if (signal.aborted) {
+				session.dispose();
+				throw canceled();
+			}
+			// A draft may have committed to this URI during the read.
+			const existing = this.sessions.get(resource);
+			if (existing) {
+				session.dispose();
+				return existing.session;
+			}
+			const listeners = new DisposableStore();
+			const entry = { session, listeners };
+			let key = resource;
+			this.sessions.set(key, entry);
+			listeners.add(session.onDidChange(() => {
+				// The first successful response assigns a durable resource to a draft.
+				if (key === session.sessionResource || this.sessions.has(session.sessionResource)) return;
+				this.sessions.delete(key);
+				key = session.sessionResource;
+				this.sessions.set(key, entry);
+			}));
+			listeners.add(session.onWillDispose(() => {
+				this.sessions.delete(key);
+				listeners.dispose();
+			}));
+			return session;
+		} finally {
+			if (this.pending.get(resource)?.controller.signal === signal) this.pending.delete(resource);
+		}
+	}
+
+	override dispose(): void {
+		for (const scheme of this.providers.keys()) this.release(scheme);
+		this.providers.clear();
+		super.dispose();
+	}
+}
+
+registerSingleton(IChatSessionsService, ChatSessionsService, InstantiationType.Delayed);

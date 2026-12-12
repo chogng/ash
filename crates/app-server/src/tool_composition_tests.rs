@@ -1656,6 +1656,36 @@ fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
 }
 
 #[test]
+fn turn_scope_uses_the_bound_service_and_rejects_a_concurrent_catalog_change() {
+    let server = crate::tests::server();
+    let mut profile = core_api::AgentRuntime::tool_profile(&server.agent_runtime()).unwrap();
+    let runtime = ReloadableTools::new(None);
+    let disabled = std::collections::BTreeSet::from(["user:mcp:archived".to_owned()]);
+    let direct = ToolName::new("explicit-service").unwrap();
+    let excluded = ToolName::new("excluded-service").unwrap();
+    let outside = ToolName::new("other-service").unwrap();
+    profile.allowed_tools = Some(vec![direct.clone(), excluded.clone()]);
+    profile.disabled_tools = vec![excluded.clone()];
+    let active = || {
+        core_api::AgentToolCatalog::from(vec![direct.clone(), excluded.clone(), outside.clone()])
+    };
+    runtime
+        .restrict_turn_tools(&mut profile, &disabled, None, active)
+        .unwrap();
+    assert_eq!(
+        profile.allowed_tools.as_deref(),
+        Some(std::slice::from_ref(&direct))
+    );
+    let before = profile.clone();
+    let result = runtime.restrict_turn_tools(&mut profile, &disabled, None, || {
+        runtime.replace(None);
+        active()
+    });
+    assert!(matches!(result, Err(CoreError::Policy(_))));
+    assert_eq!(profile, before);
+}
+
+#[test]
 fn capability_catalog_tracks_the_current_tool_generation() {
     let initial = compose_test_tools(vec![
         ToolSource::local(

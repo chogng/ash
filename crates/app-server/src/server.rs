@@ -2641,6 +2641,7 @@ impl AppServer {
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn with_mcp_status_snapshot(
         self,
         snapshot: ash_mcp_extension::McpRuntimeStatusSnapshot,
@@ -3205,7 +3206,9 @@ impl AppServer {
                 .transpose()?
                 .unwrap_or_default();
             let host = connection.and_then(|id| self.client_host.app_tools_capability(id));
-            ports.restrict_turn_tools(profile, &disabled, host.as_ref());
+            ports.restrict_turn_tools(profile, &disabled, host.as_ref(), || {
+                self.agent_runtime().agent_tool_catalog()
+            })?;
         }
         let route = session_execution_router::SessionExecutionRouter::new(&self.threads)
             .resolve(&record.session_id)?;
@@ -4698,6 +4701,9 @@ impl AppServer {
             Some(ClientMethod::McpServerSetEnablement) => self
                 .config_processor()
                 .mcp_server_set_enablement(&request.params),
+            Some(ClientMethod::McpChatProvider) => {
+                self.mcp_processor().chat_provider(&request.params)
+            }
             Some(ClientMethod::McpServerStatus) => self.mcp_processor().mcp_server_status(),
             Some(ClientMethod::SessionMcpServersRead) => {
                 let params: ash_app_server_protocol::protocol::mcp::SessionMcpServersParams =

@@ -1,9 +1,10 @@
+import { validateJsonValue, type JsonValue } from '../../../../base/common/jsonValue.js';
 import type { ConnectorConnectionStateDto, ConnectorDto } from '../../../../../../.build/protocol/typescript/index.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { IConnectorApi } from '../../../../platform/connectors/common/connectorApi.js';
-import type { ConnectorCatalogView, ConnectorState, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
+import type { ChatArchiveRequest, ChatSessionTarget, ConnectorCatalogView, ConnectorChatRequest, ConnectorState, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 
 export class AppServerConnectorService extends Disposable implements IConnectorService {
 	private readonly _onDidChange = this._register(new Emitter<number>());
@@ -24,6 +25,21 @@ export class AppServerConnectorService extends Disposable implements IConnectorS
 			connectors: result.connectors.map(connectorView),
 			packageIssues: new Map(Object.entries(result.packageIssues)),
 		};
+	}
+
+	async requestChatSession(target: ChatSessionTarget, packageDigest: string, request: ConnectorChatRequest | ChatArchiveRequest, signal: AbortSignal): Promise<JsonValue> {
+		signal.throwIfAborted();
+		const connector = 'connector' in target ? target.connector : undefined;
+		if (connector && ('transferId' in request || request.action === 'describe')) throw new Error('Chat archives require a local reader');
+		const serverId = 'serverId' in target ? target.serverId : target.connector.mcpServerId;
+		if (!serverId || connector && (!connector.enabled || connector.state.status !== 'connected')) throw new Error('Chat connector is disconnected');
+		const input = JSON.stringify({
+			...(connector && { connectorId: connector.id, connectionGeneration: connector.connectionGeneration }),
+			packageDigest, request,
+		});
+		const result = await this.api.requestChatSession(serverId, input, signal);
+		signal.throwIfAborted();
+		return validateJsonValue(JSON.parse(result), { maxDepth: 8, maxCollectionSize: 4096, maxNodes: 32768, maxStringLength: 262144 });
 	}
 
 	async connectApiToken(connector: ConnectorView, catalogGeneration: number, input: { readonly accountId: string; readonly accountDisplayName: string; readonly token: string; }): Promise<void> {

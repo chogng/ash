@@ -152,6 +152,15 @@ let heldOpen: Promise<void> | undefined;
 const configurationChanged = disposables.add(new Emitter<IConfigurationChangeEvent>());
 let discoveryEnabled = true;
 let installed: ExtensionsInstalledPackage[] = [];
+
+function installedDto({ summary, capabilities, ...entry }: ExtensionsInstalledPackage) {
+	return {
+		...entry,
+		summary: summary && { ...summary, uiTargets: summary.uiTargets && [...summary.uiTargets] },
+		capabilities: capabilities.map(capability => ({ ...capability, permissions: [...capability.permissions] })),
+	};
+}
+
 let generation = 1;
 const legacyUiTargets = new URLSearchParams(location.search).has('legacyUiTargets');
 const summary = { uiTargets: legacyUiTargets ? undefined : [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents], id: 'example/web', version: '1.0.0', packageType: 'plugin', displayName: 'Web tools', description: 'TypeScript server and review skill' };
@@ -337,7 +346,7 @@ const api: IExtensionManagementApi = {
 		if (!details) { throw new Error('Unknown package'); }
 		return { ...details, package: { ...details.package, version: params.version ?? '2.0.0' } };
 	},
-	listInstalled: async () => (managementReads.installed++, { instanceId: 'fixture', generation, packages: installed.map(entry => ({ ...entry, capabilities: entry.capabilities.map(capability => ({ ...capability, permissions: [...capability.permissions] })) })) }),
+	listInstalled: async () => (managementReads.installed++, { instanceId: 'fixture', generation, packages: installed.map(installedDto) }),
 	download: async () => { throw new Error('Install owns downloading'); },
 	install: async params => {
 		requests.push(['install', params]);
@@ -348,7 +357,7 @@ const api: IExtensionManagementApi = {
 	update: async params => {
 		requests.push(['update', params]);
 		const index = installed.findIndex(entry => entry.installationId === params.installationId);
-		installed[index] = { ...installed[index]!, installationId: 'updated-installation', package: { ...reference, version: params.version! } }; generation++; changed.fire(); return { ...installed[index]!, capabilities: installed[index]!.capabilities.map(capability => ({ ...capability, permissions: [...capability.permissions] })) };
+		installed[index] = { ...installed[index]!, installationId: 'updated-installation', package: { ...reference, version: params.version! } }; generation++; changed.fire(); return installedDto(installed[index]!);
 	},
 	uninstall: async params => { requests.push(['uninstall', params]); installed = installed.filter(entry => entry.installationId !== params.installationId); generation++; changed.fire(); },
 	acquireCapability: async () => { throw new Error('unused'); }, releaseCapability: async () => { }, openResource: async () => { throw new Error('unused'); },
@@ -415,6 +424,7 @@ services.registerInstance(IConnectorService, {
 	},
 	refreshOAuth: async () => { },
 	revokeOAuth: async () => { },
+	requestChatSession: async () => { throw new Error('Unexpected chat session'); },
 });
 services.registerInstance(ILanguageServerService, {
 	onDidChangeConfig: Event.None,

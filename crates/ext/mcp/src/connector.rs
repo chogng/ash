@@ -55,6 +55,11 @@ pub trait RuntimeInvocationFence: Send + Sync {
         None
     }
 
+    /// Identifies an admitted chat session package for the duration of this exact MCP lease.
+    fn chat_session_digest(&self) -> Option<&str> {
+        None
+    }
+
     fn authorizes(&self) -> bool;
 
     fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>>;

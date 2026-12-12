@@ -167,6 +167,7 @@ impl ExtensionHostProcess for TestProcess {
                         terminal_providers: vec![],
                         canvas_providers: vec![],
                         chat_context_providers: vec![],
+                        chat_session_providers: vec![],
                         tree_providers: vec![],
                         speech_providers: vec![RegistrationDescriptor {
                             registration_id: "starting.speech".into(),
@@ -184,6 +185,7 @@ impl ExtensionHostProcess for TestProcess {
                             terminal_providers: vec![],
                             canvas_providers: vec![],
                             chat_context_providers: vec![],
+                            chat_session_providers: vec![],
                             tree_providers: vec![],
                             speech_providers: vec![],
                         })
@@ -782,6 +784,7 @@ fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
         terminal_providers: vec![],
         canvas_providers: vec![],
         chat_context_providers: vec![],
+        chat_session_providers: vec![],
         tree_providers: vec![],
     };
     handler(event(HostEventContext::new(1, 9), 2, vec![speech.clone()])).unwrap();
@@ -871,6 +874,7 @@ fn starting_speech_updates_keep_the_observed_generation_after_the_activate_recei
             terminal_providers: vec![],
             canvas_providers: vec![],
             chat_context_providers: vec![],
+            chat_session_providers: vec![],
             tree_providers: vec![],
             speech_providers: vec![RegistrationDescriptor {
                 registration_id: "replacement".into(),
@@ -923,6 +927,7 @@ fn process_registration_callback_does_not_retain_its_supervisor() {
         terminal_providers: vec![],
         canvas_providers: vec![],
         chat_context_providers: vec![],
+        chat_session_providers: vec![],
         tree_providers: vec![],
         speech_providers: vec![],
     })
@@ -987,6 +992,7 @@ fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_authority
         terminal_providers,
         canvas_providers: vec![],
         chat_context_providers: vec![],
+        chat_session_providers: vec![],
         tree_providers: vec![],
     };
     handler(event(HostEventContext::new(1, 9), 1, providers.clone())).unwrap();
@@ -1025,7 +1031,7 @@ fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_authority
 
 #[test]
 fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handles() {
-    for channel in ["canvas.provider.v1", "chat.context.v1"] {
+    for channel in ["canvas.provider.v1", "chat.context.v1", "chat.sessions.v1"] {
         let launcher = Arc::new(TestLauncher::default());
         let host = supervisor_with_capabilities(
             launcher.clone(),
@@ -1062,6 +1068,11 @@ fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handl
                     vec![]
                 },
                 chat_context_providers: if channel == "chat.context.v1" {
+                    providers.clone()
+                } else {
+                    vec![]
+                },
+                chat_session_providers: if channel == "chat.sessions.v1" {
                     providers
                 } else {
                     vec![]

@@ -298,6 +298,10 @@ pub enum ExtensionsInstallationStateDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsInstalledPackageDto {
+    /// Catalog presentation bound to the installed release, available offline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub summary: Option<ExtensionsPackageSummaryDto>,
     pub installation_id: String,
     pub package: ExtensionsPackageRefDto,
     pub state: ExtensionsInstallationStateDto,

@@ -24,7 +24,7 @@ test('Extension update adapter reads authoritative snapshots and preserves polic
 
 test('Extensions paged adapter preserves source, cursor and filters without keeping a second catalog', async () => {
 	const requests: unknown[] = [];
-	const summary = { id: 'example/review@ash', version: '1.0.0', packageType: 'skill', displayName: 'Review', description: 'Review changes.', uiTargets: ['agents' as const] };
+	const summary = { id: 'example/review@ash', version: '1.0.0', packageType: 'skill', displayName: 'Review', description: 'Review changes.', hasIcon: true, uiTargets: ['agents' as const] };
 	const api: Pick<IExtensionManagementApi, 'searchPage'> = {
 		searchPage: async params => { requests.push(params); return { packages: [summary], total: 257n, nextCursor: 'backend-page-two' }; },
 	};
@@ -268,4 +268,26 @@ test('Registry icons share exact reads, isolate sources and reject non-SVG conte
 	assert.equal(await service.getPackageIcon('example.docs@other', '1.0.0'), undefined);
 	assert.equal(await service.getPackageIcon('example.docs@ash', '1.0.1'), undefined);
 	assert.deepEqual(requests, ['example.docs@ash/1.0.0', 'example.docs@other/1.0.0', 'example.docs@ash/1.0.1']);
+});
+
+test('installation summaries work offline and cannot describe a different package or version', async () => {
+	const summary = { id: 'example.echo@ash', version: '1.0.0', packageType: 'plugin', displayName: 'Echo', description: '', hasIcon: true, uiTargets: ['agents' as const] };
+	const entry = {
+		installationId: 'installed', package: { id: summary.id, version: summary.version, digest: 'digest' },
+		state: 'installed' as const, capabilities: [], summary,
+	};
+	const api: Pick<IExtensionManagementApi, 'listInstalled' | 'install' | 'update'> = {
+		listInstalled: async () => ({ instanceId: 'one', generation: 1, packages: [entry] }),
+		install: async () => entry,
+		update: async () => entry,
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	const expected = { ...summary, uiTargets: [ExtensionUiTarget.Agents] };
+	assert.deepEqual((await service.install(summary.id)).summary, expected);
+	assert.deepEqual((await service.update(entry.installationId)).summary, expected);
+	assert.deepEqual((await service.listInstalled())[0].summary, expected);
+	for (const change of [{ id: 'other' }, { version: '2.0.0' }]) {
+		entry.summary = { ...summary, ...change };
+		await assert.rejects(service.listInstalled(), /does not match/);
+	}
 });

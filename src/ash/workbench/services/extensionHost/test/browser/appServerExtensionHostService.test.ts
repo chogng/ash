@@ -6,6 +6,9 @@ import { ITerminalLinkProviderService } from '../../../../contrib/terminalContri
 import { TerminalLinkProviderService } from '../../../../contrib/terminalContrib/links/browser/terminalLinkProviderService.js';
 import { IAdapterManager, IDebugService, type IDebugConfigurationProvider, type DebugConfigurationProviderRegistration, type IDebugAdapterTrackerFactory, type DebugAdapterTrackerFactoryRegistration } from '../../../../contrib/debug/common/debug.js';
 import { AdapterManager } from '../../../../contrib/debug/browser/debugAdapterManager.js';
+import '../../../../contrib/chat/browser/chatSessions/chatSessions.contribution.js';
+import { IChatSessionsService } from '../../../../contrib/chat/common/chatSessionsService.js';
+import { ContributedChatSessionUri } from '../../../../contrib/chat/common/model/chatUri.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../../contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { ISpeechService } from '../../../../contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../../contrib/speech/browser/speechService.js';
@@ -69,6 +72,8 @@ import { CancellationTokenSource } from '../../../../../base/common/cancellation
 import { URI } from '../../../../../base/common/uri.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { CommandRegistry, CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
+import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { AppServerConnectionState } from '../../../../../platform/agentHost/common/appServerApi.js';
@@ -1925,6 +1930,49 @@ test('terminal link demand activates its exact dormant extension through the win
 	assert.equal(api.activations.length, 0);
 	await extensions.activateByEvent('onTerminal');
 	assert.deepEqual(api.activations.map(({ initialization, ...request }) => request), [{ extensionId: 'acme.demo', activationGeneration: 11, event: { type: 'capability', capability: 'terminalLinkProvider' } }]);
+});
+
+test('chat sessions replace content for a reused URI when the host replaces a registration', async () => {
+	const fleet = (generation: number) => snapshot(generation, 'acme.chat', [{
+		kind: 'dataChannel', channelId: 'chat.sessions.v1', registrationId: 'chat.session.' + generation + '.demo',
+	}]);
+	const api = new FakeExtensionHostApi(fleet(1));
+	using languages = new LanguageFeaturesService();
+	const manifestJson = JSON.stringify({
+		name: 'demo', publisher: 'acme', version: '1.0.0',
+		contributes: { chatSessions: [{ id: 'demo', displayName: 'Demo', icon: '$(file)' }] },
+	});
+	const extensionApi: IExtensionApi = {
+		resources: new ExtensionResourceLoaderService(async () => assert.fail()),
+		list: async () => ({
+			generation: 1, diagnostics: [], extensions: [{
+				id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'user',
+				manifestSha256: 'sha256:' + createHash('sha256').update(manifestJson).digest('hex'), packageSha256: DIGEST, manifestJson,
+			}]
+		}),
+	};
+	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>(), undefined, undefined, undefined, extensionApi);
+	services.registerCollection(new ServiceCollection(...getSingletonServiceDescriptors().filter(([id]) => id === IChatSessionsService)));
+	await services.get(IExtensionService).start();
+	using host = services.createInstance(AppServerExtensionHostService, new CommandRegistry(), 1_000);
+	await host.start();
+	const sessions = services.get(IChatSessionsService);
+	const [items] = sessions.itemControllers.get();
+	assert.equal(items.title, 'Demo');
+	const resource = ContributedChatSessionUri.forSession(items.chatSessionType, 'one');
+	const signal = new AbortController().signal;
+	api.invocationResult = Promise.resolve([{ id: 'm', role: 'assistant', text: 'first' }]);
+	const first = await sessions.getOrCreateChatSession(resource, signal);
+	assert.equal(first.history[0].text, 'first');
+	api.current = fleet(2);
+	await host.reload();
+	assert.notEqual(sessions.itemControllers.get()[0], items);
+	api.invocationResult = Promise.resolve([{ id: 'm', role: 'assistant', text: 'second' }]);
+	const next = await sessions.getOrCreateChatSession(resource, signal);
+	assert.equal(next.history[0].text, 'second');
+	await host.stop();
+	assert.deepEqual(sessions.itemControllers.get(), []);
+	await assert.rejects(sessions.getOrCreateChatSession(resource, signal));
 });
 
 test('terminal link registrations reach the shared owner and retire callbacks with their process and host', async () => {

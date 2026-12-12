@@ -62,6 +62,7 @@ export interface ExtensionsPackageSummary {
 	readonly displayName: string;
 	readonly description: string;
 	readonly uiTargets?: readonly ExtensionUiTarget[];
+	readonly iconSlug?: string;
 }
 
 export interface ExtensionsCapabilityDescriptor {
@@ -101,6 +102,7 @@ export interface ExtensionsPackageDetails {
 }
 
 export interface ExtensionsInstalledPackage {
+	readonly summary?: ExtensionsPackageSummary;
 	readonly installationId: string;
 	readonly package: ExtensionsPackageRef;
 	readonly state: 'installed' | 'pendingRemoval';

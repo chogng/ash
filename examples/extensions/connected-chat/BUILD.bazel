@@ -1,0 +1,1 @@
+exports_files([".ash-plugin/plugin.json", "mcp/chat.json", "mcp/server.cjs"], visibility = ["//crates/app-server:__pkg__"])

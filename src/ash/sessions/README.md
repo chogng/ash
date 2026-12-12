@@ -15,6 +15,42 @@ Ash contracts for catalog, editor, model and entry capabilities. The desktop
 build discovers renderer registrations, Main transport, verification assets,
 and translated messages from the adapter directory. The directory can be
 removed before building with the normal desktop build commands.
+
+Installed Node extensions can [register a native chat provider](../../../sdk/typescript/README.md#native-session-providers).
+The [extension bridge](../workbench/api/browser/mainThreadChatSessions.ts) checks
+the manifest and activation before registering a list controller and a content
+provider with the [Workbench chat sessions service](../workbench/contrib/chat/common/chatSessionsService.ts).
+The service shares pending reads and active conversations by URI. The
+[catalog source](contrib/chat/electron-browser/extensionChatListSource.ts) owns
+navigation, the composer and commands. Switching conversations detaches the
+composer while an active reply continues on its original resource. Retiring the
+registration cancels requests and releases its sessions and UI.
+
+A local plugin can [bind sessions to a connector](../../../sdk/typescript/README.md#connector-backed-sessions).
+[Connected Echo](../../../examples/extensions/connected-chat) declares an Agent
+Window target, a single connector and an MCP server named `chat-session`.
+The manifest and server are sufficient for native chat. An editor extension
+is optional for providers that need custom callbacks.
+The [connection](../workbench/contrib/chat/browser/chatSessions/chatSessionConnection.ts) tracks the
+authorized account and prompts on explicit user action. Changing that account
+invalidates active calls and clears the catalog, draft and transcript. App Server
+checks the package and connection generation before dispatching the current
+operation to the connector's app-only MCP tool.
+
+[MCP chat sessions](../workbench/contrib/chat/browser/chatSessions/mcpChatSessions.ts)
+use the same session registry and response validation. A signed plugin with an
+explicit Agent Window target can provide an app-only `chat_session` tool from
+its `chat-session` capability. Ash binds either the installed stdio process or
+the matching authorized connector. See the [marketplace contract](../../../sdk/typescript/README.md#native-chat-from-a-signed-marketplace-plugin).
+
+[Read-only imports](../workbench/contrib/chat/browser/chatSessions/mcpChatArchive.ts) use the same
+native sidebar and renderer. The standalone `chat-archive` process receives
+only the selected bytes on confirmation. Ash owns profile storage, the browser,
+cancellation and the [commands](contrib/chat/electron-browser/chatArchiveActions.ts).
+Effective local packages also contribute archives, including in F5 development
+windows. Package metadata supplies the display name and built-in icon. See the
+[archive protocol](../../../sdk/typescript/README.md#read-only-chat-archives).
+
 New defaults to an Ash draft. An explicit user preference can select a
 contributed entry at startup, and New inside Ash always creates an Ash draft.
 Restoration falls back to Ash when a contributed entry is unavailable.

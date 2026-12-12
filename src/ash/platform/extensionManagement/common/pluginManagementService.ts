@@ -8,6 +8,9 @@ export interface PluginPackageView {
 	readonly version: string;
 	readonly digest: string;
 	readonly displayName: string;
+	readonly description?: string;
+	readonly iconSlug?: string;
+	readonly mcpServers?: readonly { readonly id: string; readonly connectors: readonly string[]; }[];
 	readonly uiTargets?: readonly ExtensionUiTarget[];
 	readonly permissions: readonly PluginPermission[];
 	readonly hasEditorExtensions: boolean;

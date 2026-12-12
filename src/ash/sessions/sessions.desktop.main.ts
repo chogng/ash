@@ -1,3 +1,4 @@
+import { McpChatSessions } from '../workbench/contrib/chat/browser/chatSessions/mcpChatSessions.js';
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js';
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
@@ -58,7 +59,10 @@ registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverServic
 
 export function registerDesktopChatWorkspace(): readonly string[] {
 	const adapters = import.meta.glob<ChatWorkspaceAdapter>('./contrib/chatgptweb/electron-browser/chatGPTWeb.contribution.ts', { eager: true, import: 'chatGPTWorkspaceAdapter' });
-	return registerChatWorkspace(Object.values(adapters)[0]);
+	const ids = registerChatWorkspace(Object.values(adapters)[0]);
+	registerWorkbenchContribution(McpChatSessions.ID, WorkbenchPhase.BlockRestore,
+		accessor => accessor.get(IInstantiationService).createInstance(McpChatSessions));
+	return [...ids, McpChatSessions.ID];
 }
 
 // The selected conversation has its own workspace and directory IDs. Keep

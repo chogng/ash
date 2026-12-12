@@ -2545,6 +2545,10 @@ pub fn open_app_server_with_codebase_providers(
         mcp_updates.clone(),
     )
     .map_err(|error| OpenAppServerError(error.to_string()))?;
+    let chat_providers = mcp
+        .as_ref()
+        .map(|mcp| mcp.chat_providers.clone())
+        .unwrap_or_default();
     let mcp_status = mcp
         .as_ref()
         .map(|mcp| mcp.status.clone())
@@ -2553,7 +2557,7 @@ pub fn open_app_server_with_codebase_providers(
         .map(ToolSource::from_mcp)
         .transpose()
         .map_err(open_error)?;
-    server = server.with_mcp_status_snapshot(mcp_status);
+    mcp_runtime.publish_catalog(mcp_status, chat_providers);
     server = if let Some(watcher) = connector_watcher {
         server.with_profile_connector_service(connector_runtime.service, watcher)
     } else {
@@ -3049,18 +3053,23 @@ impl ToolConfigWatcher {
                         plugin_dirty = true;
                         continue;
                     }
-                    let (mcp, mcp_status) = match composition {
+                    let (mcp, mcp_status, chat_providers) = match composition {
                         Ok(Some(mcp)) => {
                             let status = mcp.status.clone();
+                            let chat = mcp.chat_providers.clone();
                             match ToolSource::from_mcp(mcp) {
-                                Ok(port) => (Some(port), status),
+                                Ok(port) => (Some(port), status, chat),
                                 Err(error) => {
                                     environment_tools.record_reconcile_failure(error.to_string());
                                     continue;
                                 }
                             }
                         }
-                        Ok(None) => (None, McpRuntimeStatusSnapshot::empty(catalog_generation)),
+                        Ok(None) => (
+                            None,
+                            McpRuntimeStatusSnapshot::empty(catalog_generation),
+                            Default::default(),
+                        ),
                         Err(error) => {
                             environment_tools.record_reconcile_failure(error.to_string());
                             continue;
@@ -3075,7 +3084,7 @@ impl ToolConfigWatcher {
                         environment_tools.record_reconcile_failure(error.to_string());
                         continue;
                     }
-                    mcp_runtime.publish_status(mcp_status);
+                    mcp_runtime.publish_catalog(mcp_status, chat_providers);
                     catalog_dirty = false;
                 }
             })

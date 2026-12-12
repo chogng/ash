@@ -126,6 +126,7 @@ pub struct McpAuthentication {
 
 pub struct McpToolComposition {
     pub plugin_tools: Arc<BTreeMap<String, PluginTool>>,
+    pub chat_providers: crate::McpChatProviders,
     pub tools: Arc<dyn ToolService>,
     pub policy: Arc<dyn ActionPolicyService>,
     pub status: McpRuntimeStatusSnapshot,
@@ -444,6 +445,7 @@ fn start_mcp_tools_with_updates(
     let plugin_tools = Arc::new(PluginTool::collect(&owner, &authorities));
     Ok(McpToolComposition {
         plugin_tools: Arc::clone(&plugin_tools),
+        chat_providers: crate::McpChatProviders::discover(&owner, &authorities),
         status: owner.status().clone(),
         tools: Arc::new(McpToolService {
             plugin_tools: Arc::clone(&plugin_tools),

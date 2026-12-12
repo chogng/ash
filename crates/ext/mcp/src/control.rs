@@ -23,6 +23,7 @@ pub struct McpRuntimeControl {
 }
 
 struct State {
+    chat_providers: crate::McpChatProviders,
     intents: BTreeMap<McpServerId, McpServerRuntimeIntent>,
     active: McpRuntimeStatusSnapshot,
     subscribers: Vec<mpsc::Sender<()>>,
@@ -31,6 +32,7 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            chat_providers: crate::McpChatProviders::default(),
             intents: BTreeMap::new(),
             active: McpRuntimeStatusSnapshot::empty(1),
             subscribers: Vec::new(),
@@ -77,8 +79,37 @@ impl McpRuntimeControl {
     }
 
     pub fn publish_status(&self, status: McpRuntimeStatusSnapshot) {
-        self.state().active = status;
+        self.publish_catalog(status, crate::McpChatProviders::default());
+    }
+
+    pub fn publish_catalog(
+        &self,
+        status: McpRuntimeStatusSnapshot,
+        chat_providers: crate::McpChatProviders,
+    ) {
+        let mut state = self.state();
+        state.active = status;
+        state.chat_providers = chat_providers;
         self.installed.notify_all();
+    }
+
+    /// Avoid holding the control mutex across stdio. A replacement catalog
+    /// retires the old result even if the process replied during the switch.
+    pub fn chat_provider(
+        &self,
+        server: &str,
+        generation: u64,
+        input: serde_json::Value,
+    ) -> Option<String> {
+        let providers = {
+            let state = self.state();
+            if state.active.catalog_generation != generation {
+                return None;
+            }
+            state.chat_providers.clone()
+        };
+        let output = providers.project(server, generation, input)?;
+        (self.state().active.catalog_generation == generation).then_some(output)
     }
 
     pub fn wait_for_disconnect(&self, server: &McpServerId, timeout: Duration) -> bool {

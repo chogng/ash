@@ -62,6 +62,242 @@ bindings retain their host-owned command contract. Context matching uses the
 existing Workbench keybinding service. Removing another package's binding with a `-command` entry
 is unsupported. See the optional [keymap package](../../extensions/keymap-sublime/package.json).
 
+## Agent Window chat providers
+
+### Native session providers
+
+A desktop extension can supply conversations directly to the Agent Window through
+`chat.registerSessionProvider(id, provider)`. The [local example](../../examples/extensions/chat-sessions)
+runs entirely in the Node extension host. It uses the existing `dataChannel`
+capability. No MCP process, model API or built-in provider binding is required.
+
+Declare a unique local ID, a display name and a product theme icon in `package.json`.
+
+```json
+{
+  "activationEvents": ["*"],
+  "contributes": {
+    "chatSessions": [{ "id": "local", "displayName": "Local Echo", "icon": "$(file)" }]
+  }
+}
+```
+
+In the local plugin envelope declare a JavaScript editor extension with the Ash
+API, startup activation and the `dataChannel` capability. Keep the returned
+registration in `context.subscriptions`. Ash scopes IDs by package and withdraws
+the menu, catalog and cached chat view when the registration retires.
+
+| Callback                                      | Contract                                                                                                                                                                                                    |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provideChatSessionItems(token)`              | Return a complete catalog of up to 4,096 sessions, 1,024 projects and 256 models. Use stable unique IDs within each collection. Each session's optional project must exist. The first model is the default. |
+| `provideChatSessionContent(sessionId, token)` | Return up to 4,096 messages in chronological order with stable IDs, a user or assistant role, and text.                                                                                                     |
+| `provideChatResponse(input, stream, token)`   | Receive the submitted text and applicable session, project and model IDs. Await each `stream.markdown(delta)` call. Return the new session ID on creation or the existing ID when continuing.               |
+| `onDidChangeChatSessions`                     | Optional event to refresh the catalog. Ash refreshes it after each turn as well.                                                                                                                            |
+
+Stop work when the cancellation token fires. Each delta may contain up to 65,536
+UTF-16 code units, with a maximum of 1,048,576 per reply. The extension owns
+history, persistence and service-specific behavior. The text contract excludes
+attachments, implicit workspace context and credentials. Ash discards late
+output and never retries a submission automatically. Use MCP separately for
+tools that agents should be able to invoke.
+
+### Connector-backed sessions
+
+For a local MCP plugin, declare `uiTargets: ["agents"]`, a server with ID
+`chat-session` and exactly one connector whose `mcpServer` names that server
+in `.ash-plugin/plugin.json`. [Connected Echo](../../examples/extensions/connected-chat)
+shows the complete manifest and an offline server. Once enabled and granted,
+the package supplies native chat directly. Ash checks the connector declaration,
+account and installed package before dispatch. A missing or ambiguous connector
+leaves live chat unavailable even if the plugin also declares an archive.
+
+For a custom editor callback, use a different MCP server ID and set `connector`
+to the connector's local ID in the editor extension's `package.json`.
+
+```json
+{
+  "contributes": {
+    "chatSessions": [
+      { "id": "demo", "displayName": "Connected Echo", "icon": "$(file)", "connector": "account" }
+    ]
+  }
+}
+```
+
+Ash waits for an enabled, connected account before invoking the provider. Choosing
+**New Chat with …** starts the connector's authorization flow if needed. Each
+callback receives a final `connection` argument with the local `id`, an opaque
+`scope` and a single-use `request()` method. Providers without a connector receive
+`undefined`. The editor callback receives no account details or credentials through
+this argument. The connector's MCP transport handles its declared authentication.
+
+`connection.request()` takes no arguments. Ash dispatches the current operation to
+the connector's MCP server, which must expose `chat_session` with
+`_meta.ui.visibility` set to `["app"]`. The tool returns a single MCP text block
+containing JSON. The following shapes are an Ash convention over MCP.
+
+| Operation | Tool arguments                                                  | JSON result                                                |
+| --------- | --------------------------------------------------------------- | ---------------------------------------------------------- |
+| Catalog   | `{ action: "list" }`                                            | `{ sessions, projects?, models? }`                         |
+| History   | `{ action: "read", sessionId }`                                 | Array of `{ id, role, text }` messages                     |
+| Reply     | `{ action: "respond", text, sessionId?, projectId?, modelId? }` | `{ sessionId, text }` with the original ID when continuing |
+
+The text and history in these operations are shared with the declared server.
+The request envelope and response are each limited to 262,144 bytes. A response
+callback can write the returned text to `stream.markdown` before returning the
+session ID. Only service data available under the account's granted permissions
+can be supplied.
+
+Scope is local to a registration and its current account. Discard cached data
+when it changes. Ash clears the conversation, drafts and catalog on disconnect
+or account replacement. Cancellation discards late output. An operation already
+accepted by a remote service can still complete there.
+
+### Native chat from a signed marketplace plugin
+
+Choose the capability by the data the package can supply.
+
+| MCP capability                                         | What the package supplies                                                         | What Ash provides                                               |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `chat-session`                                         | Projects and conversations via `list`, messages via `read`, replies via `respond` | Native sidebar and composer                                     |
+| [`chat-archive`](#read-only-chat-archives)             | A local reader for user-selected exports and an HTTPS homepage                    | Read-only history and confirmed navigation                      |
+| [`chat-provider`](#marketplace-mcp-metadata-providers) | Metadata for a matching desktop adapter                                           | The adapter handles online operations when present in the build |
+
+The [desktop smoke tests](../../test/smoke/areas/sessions/mcp-chat.spec.ts)
+exercise the same offline service through a local connector and a signed
+standalone package. Both paths work with the shared native chat UI. For an
+online service, verify that its authorization covers each operation before
+relying on it to replace a desktop adapter.
+
+A schema 2 marketplace plugin can register a session provider directly through
+MCP. The Agent Window watches installed packages. It checks the installation,
+package digest, plugin type and explicit `agents` target before registering
+**New Chat with …**. The release supplies its display name and optional
+signed SVG artwork via the catalog's `icon` field. The marketplace manager saves
+the verified summary with the installation, so discovery after a restart needs
+no catalog lookup. No editor extension, SDK callback or bundled desktop view is required.
+
+For a standalone package, include the following fields in the catalog entry.
+The command runs from the package and must implement the app-only `chat_session`
+tool and JSON operations described [above](#connector-backed-sessions).
+
+```json
+{
+  "packageType": "plugin",
+  "uiTargets": ["agents"],
+  "capabilities": [
+    { "kind": "mcp", "id": "chat-session", "path": "mcp/package.json" }
+  ]
+}
+```
+
+An example `mcp/package.json` for the [offline demo server](../../examples/extensions/connected-chat/mcp/server.cjs)
+follows. Include the executable with its path and execution permissions intact.
+
+```json
+{ "schemaVersion": 1, "transport": "stdio", "command": "mcp/server.cjs", "args": [] }
+```
+
+For a remote service, use an HTTPS MCP definition and add a connector in the
+same package. Both capabilities must have the local ID `chat-session`. The
+connector must point to that MCP declaration. A minimal capability list is
+
+```json
+[
+  { "kind": "connector", "id": "chat-session", "path": "connectors/account.json" },
+  { "kind": "mcp", "id": "chat-session", "path": "mcp/package.json" }
+]
+```
+
+Example `connectors/account.json` for a service using an API token
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "chat-session",
+  "displayName": "Example account",
+  "description": "Read and continue conversations on the example service.",
+  "mcpServer": "chat-session"
+}
+```
+
+An HTTPS definition has the following shape. Replace the example URL with the service's endpoint.
+
+```json
+{ "schemaVersion": 1, "transport": "http", "url": "https://example.org/mcp" }
+```
+
+An account-backed provider stays inactive until its matching connector is
+authorized and enabled. The host never retries a submission as an anonymous call.
+A package update, pending removal or uninstall retires its old actions and aborts
+in-flight UI work. Services decide what they persist and which account data they
+can serve. The native session contract currently carries whole text replies.
+It cannot grant additional upstream access.
+
+### Read-only chat archives
+
+An Agent Window plugin can supply a local reader and a website without
+implementing a message sender. Declare an `agents` target and one standalone
+stdio MCP capability named `chat-archive`. Supply signed SVG artwork in `icon` or a local
+icon name in `metadata["ash/icon"]` for a development package.
+Ash displays the plugin name, provides the file chooser, validates the results
+and owns conversation storage and browser navigation. If a package also
+declares `chat-session`, its live session provider takes precedence.
+
+```json
+{
+  "uiTargets": ["agents"],
+  "icon": "assets/icon.svg",
+  "capabilities": [
+    { "kind": "mcp", "id": "chat-archive", "path": "mcp/reader.json" }
+  ]
+}
+```
+
+The package process exposes the app-only tool `chat_archive` with
+`_meta.ui.visibility` set to `["app"]`. It returns one text content item containing JSON.
+Each request has an `action` and the applicable fields below. Generate a new
+transfer UUID per file. Number pages from zero, increasing by one on each
+side of the conversion. Encode each page independently in canonical base64.
+
+| Action     | Additional request fields              | Response                                                                                                   |
+| ---------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `describe` | None                                   | `{"version":1,"homepage":"https://example.org/"}` with a canonical HTTPS origin and trailing slash         |
+| `append`   | `transferId`, `index`, `data`, `final` | `{"next":1}` for intermediate pages, or `{"bytes":123}` with the exact output byte count for the last page |
+| `read`     | `transferId`, `index`                  | `{"data":"..."}` with one output page                                                                      |
+| `discard`  | `transferId`                           | `{}` after releasing this transfer                                                                         |
+
+The host sends file contents only after confirmation. Pages are 128 KiB except
+the final page, which can be shorter. Release temporary data after the final
+read and expire abandoned transfers. The reader receives no paths or browser
+credentials. A local executable still requires trust. Only grant access to a
+reader trusted with the full contents of the selected files.
+
+The output for each file is one UTF-8 JSON document. Use the native session
+IDs, titles, UTC millisecond timestamps, project relationships and message
+roles described [above](#native-session-providers). Include the messages in
+each session and optionally a relative path made of slash-separated letters,
+digits, underscores and hyphens. The path is used only for a confirmed visit
+to the same website origin.
+
+```json
+{
+  "projects": [{ "id": "p", "title": "Research" }],
+  "sessions": [{
+    "id": "c", "projectId": "p", "title": "Notes", "path": "/chat/c",
+    "messages": [{ "id": "m", "role": "user", "text": "A saved question" }]
+  }]
+}
+```
+
+Ash accepts up to 64 nonempty files, 64 MiB total input and 64 MiB total
+output, 4,096 distinct sessions and 1,024 projects. Each session needs 1 to
+4,096 messages. On successful import Ash replaces the previous copy in one
+transaction. Reading a saved message does not call the plugin. Disabling or
+uninstalling removes the commands and hides the conversations. Run **Clear
+imported … history** before uninstalling to delete the snapshot. Signed
+and development installations have separate storage within each profile.
+
 ## Using the API
 
 ```ts

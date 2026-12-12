@@ -4,7 +4,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionUpdatePolicy, ExtensionUpdatesSnapshot } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import type { ExtensionsPackageSummaryDto } from '../../../../../../.build/protocol/typescript/index.js';
+import type { ExtensionsInstalledPackageDto, ExtensionsPackageSummaryDto } from '../../../../../../.build/protocol/typescript/index.js';
 import type { PluginTool, PluginToolDetails, PluginToolPermission, ExtensionsBuiltInProviders, ExtensionsEditorExtensionPolicy, ExtensionsEditorExtensionPolicyAction, ExtensionsEditorExtensions, ExtensionsRecommendationEnvironment } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
@@ -196,11 +196,11 @@ export class AppServerExtensionManagementService extends Disposable implements I
 	}
 
 	async install(packageId: string, version?: string): Promise<ExtensionsInstalledPackage> {
-		return this.api.install({ packageId, version: version ?? null });
+		return installedPackage(await this.api.install({ packageId, version: version ?? null }));
 	}
 
 	async update(installationId: string, version?: string): Promise<ExtensionsInstalledPackage> {
-		return this.api.update({ installationId, version: version ?? null });
+		return installedPackage(await this.api.update({ installationId, version: version ?? null }));
 	}
 
 	async uninstall(installationId: string, mode: 'ifUnused' | 'whenUnused' = 'whenUnused'): Promise<void> {
@@ -211,7 +211,7 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		const result = await this.api.listInstalled();
 		// A sidebar read can observe an installation before the change event arrives.
 		this.acceptInstalledGeneration(result.instanceId, result.generation, false);
-		return result.packages;
+		return result.packages.map(installedPackage);
 	}
 
 	private acceptInstalledGeneration(instanceId: string, generation: number, notification: boolean): void {
@@ -286,4 +286,12 @@ function packageSummary(value: ExtensionsPackageSummaryDto): ExtensionsPackageSu
 		...(value.hasIcon && { hasIcon: true }),
 		...(value.uiTargets ? { uiTargets: uiTargets(value.uiTargets) } : {}),
 	};
+}
+
+function installedPackage({ summary, ...entry }: ExtensionsInstalledPackageDto): ExtensionsInstalledPackage {
+	if (!summary) return entry;
+	if (summary.id !== entry.package.id || summary.version !== entry.package.version) {
+		throw new Error('Extension summary does not match the installed package');
+	}
+	return { ...entry, summary: packageSummary(summary) };
 }

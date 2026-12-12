@@ -42,7 +42,9 @@ export function createApi(configuration, initialization) {
 	const canvasRegistrations = new Map();
 	const chatContextRegistrations = new Map();
 	let chatContextGeneration = 0;
-	let chatContextAdmitted = false;
+	const chatSessions = new Set();
+	let chatSessionGeneration = 0;
+	let dataChannelAdmitted = false;
 	let treeAdmitted = false;
 	let terminalLinksAdmitted = false;
 	let terminalCompletionsAdmitted = false;
@@ -781,8 +783,115 @@ export function createApi(configuration, initialization) {
 		return registration;
 	}
 
+	function registerSessionProvider(id, provider) {
+		if (!dataChannelAdmitted) throw new Error('Chat sessions require the admitted dataChannel capability');
+		if (typeof id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(id) || !configuration.manifest?.contributes?.chatSessions?.some(item => item.id === id)) throw new TypeError('Chat sessions must be declared in package.json');
+		if (chatSessions.has(id)) throw new Error('Chat session provider is already registered');
+		if (['provideChatSessionItems', 'provideChatSessionContent', 'provideChatResponse'].some(key => typeof provider?.[key] !== 'function')
+			|| provider.onDidChangeChatSessions !== undefined && typeof provider.onDidChangeChatSessions !== 'function') throw new TypeError('Invalid chat session provider');
+		const registrationId = 'chat.session.' + (++chatSessionGeneration) + '.' + id;
+		const text = (value, max = 512) => {
+			if (typeof value !== 'string' || !value.length || value.length > max || value.includes('\0')) throw new TypeError('Invalid chat session text');
+			return value;
+		};
+		const items = (values, limit, encode) => {
+			if (!Array.isArray(values) || values.length > limit) throw new TypeError('Invalid chat session list');
+			return values.map(encode);
+		};
+		const describe = item => ({ id: text(item.id), title: text(item.title, 4096) });
+		let active = true;
+		const handle = ashRuntime.registerContribution({ kind: 'dataChannel', registrationId, channelId: 'chat.sessions.v1' }, 'receiveData', (call, payload) => invoke(async () => {
+			const data = payload?.data;
+			const token = call.cancellationToken;
+			if (!active || token.isCancellationRequested) throw new Error('Chat session request cancelled');
+			const declared = configuration.manifest.contributes.chatSessions.find(item => item.id === id).connector;
+			if (declared !== data?.connection?.id) throw new Error('Chat connection does not match the declaration');
+			let connection;
+			if (declared !== undefined) {
+				const requestId = text(data.connection.requestId);
+				let used = false;
+				connection = Object.freeze({
+					id: declared,
+					scope: text(data.connection.scope),
+					async request() {
+						if (used || !active || token.isCancellationRequested) throw new Error('Chat connection request expired');
+						used = true;
+						const result = await request({ operation: 'editorOperation', payload: { method: 'chatSessionRequest', registrationId, requestId } }, 'value');
+						if (!active || token.isCancellationRequested) throw new Error('Chat session request cancelled');
+						return result.value;
+					},
+				});
+			}
+			switch (data?.action) {
+				case 'list': {
+					const catalog = await provider.provideChatSessionItems(token, connection);
+					return {
+						projects: items(catalog.projects ?? [], 1024, describe),
+						models: items(catalog.models ?? [], 256, describe),
+						sessions: items(catalog.sessions, 4096, item => {
+							const session = describe(item);
+							if (item.projectId !== undefined) session.projectId = text(item.projectId);
+							if (item.updatedAt !== undefined) {
+								if (!Number.isSafeInteger(item.updatedAt)) throw new TypeError('Invalid chat session timestamp');
+								session.updatedAt = item.updatedAt;
+							}
+							return session;
+						}),
+					};
+				}
+				case 'read':
+					return items(await provider.provideChatSessionContent(text(data.sessionId), token, connection), 4096, item => {
+						if (item.role !== 'user' && item.role !== 'assistant') throw new TypeError('Invalid chat session role');
+						return { id: text(item.id), role: item.role, text: text(item.text, 1048576) };
+					});
+				case 'respond': {
+					const requestId = text(data.requestId);
+					const input = { text: text(data.text, 1048576) };
+					for (const key of ['sessionId', 'projectId', 'modelId']) if (data[key] !== undefined) input[key] = text(data[key]);
+					let pending = Promise.resolve();
+					let closed = false;
+					const stream = {
+						markdown(delta) {
+							if (closed || !active || token.isCancellationRequested) throw new Error('Chat session stream closed');
+							text(delta, 65536);
+							pending = pending.then(async () => {
+								if (!active || token.isCancellationRequested) throw new Error('Chat session request cancelled');
+								await request({ operation: 'editorOperation', payload: { method: 'chatSessionProgress', registrationId, requestId, delta } }, 'value');
+							});
+							// The host also waits for writers that were not awaited by the provider.
+							pending.catch(() => { });
+							return pending;
+						}
+					};
+					try {
+						const result = await provider.provideChatResponse(input, stream, token, connection);
+						closed = true;
+						await pending;
+						return { sessionId: text(result.sessionId) };
+					} finally { closed = true; }
+				}
+				default: throw new TypeError('Invalid chat session operation');
+			}
+		}));
+		chatSessions.add(id);
+		let changed;
+		const registration = new Disposable(() => {
+			active = false;
+			chatSessions.delete(id);
+			handle.dispose();
+			changed?.dispose();
+		});
+		try {
+			changed = provider.onDidChangeChatSessions?.(() => {
+				if (active) void request({ operation: 'editorOperation', payload: { method: 'chatSessionsChanged', registrationId } }, 'value').catch(() => { });
+			});
+		} catch (error) { registration.dispose(); throw error; }
+		subscriptions.push(registration);
+		return registration;
+	}
+
 	function registerChatContextProvider(kind, id, provider, selector) {
-		if (!chatContextAdmitted) throw new Error('Chat context providers require the admitted dataChannel capability');
+		if (!dataChannelAdmitted) throw new Error('Chat context providers require the admitted dataChannel capability');
 		if (typeof id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(id) || !provider || typeof provider[kind === 'workspace' ? 'provideWorkspaceChatContext' : 'provideChatContext'] !== 'function') throw new TypeError('Invalid chat context provider');
 		if (chatContextRegistrations.has(id)) throw new Error('Chat context provider is already registered');
 		if (kind === 'explicit' && !configuration.manifest?.contributes?.chatContext?.some(entry => entry.id === id)) throw new TypeError('Explicit chat context must be declared in package.json');
@@ -2126,6 +2235,7 @@ export function createApi(configuration, initialization) {
 			},
 		}),
 		chat: contract('chat', {
+			registerSessionProvider,
 			registerChatWorkspaceContextProvider: (id, provider) => registerChatContextProvider('workspace', id, provider),
 			registerChatExplicitContextProvider: (id, provider) => registerChatContextProvider('explicit', id, provider),
 			registerChatResourceContextProvider: (selector, id, provider) => registerChatContextProvider('resource', id, provider, selector),
@@ -2343,7 +2453,7 @@ export function createApi(configuration, initialization) {
 			speechAdmitted = capabilities.includes('speechProvider');
 			imageEditorAdmitted = capabilities.includes('imageEditor');
 			canvasAdmitted = capabilities.includes('dataChannel');
-			chatContextAdmitted = capabilities.includes('dataChannel');
+			dataChannelAdmitted = capabilities.includes('dataChannel');
 			treeAdmitted = capabilities.includes('treeView');
 			if (environmentAdmitted) subscriptions.push(ashTerminals.registerEnvironmentVariableCollection('ash.terminalEnvironment', snapshotEnvironment));
 			if (initialization) subscriptions.push(ensureWorkspaceEvents());
@@ -2357,7 +2467,7 @@ export function createApi(configuration, initialization) {
 				speechAdmitted = false;
 				imageEditorAdmitted = false;
 				canvasAdmitted = false;
-				chatContextAdmitted = false;
+				dataChannelAdmitted = false;
 				treeAdmitted = false;
 				environmentMutators.clear();
 				scmBridge.dispose();

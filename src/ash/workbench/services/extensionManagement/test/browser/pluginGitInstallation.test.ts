@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
 import { FileKind, type IFileService } from '../../../../../platform/files/common/files.js';
+import type { IServerEventApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { ILocalGitService } from '../../../../../platform/git/common/localGitService.js';
 import { NullLoggerService } from '../../../../../platform/log/common/log.js';
 import type { IPluginManagementApi } from '../../../../../platform/extensionManagement/common/pluginManagementApi.js';
 import { AppServerPluginManagementService } from '../../browser/appServerPluginManagementService.js';
 import { ExtensionUiTarget } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 
-function fixture() {
+function fixture(events: IServerEventApi = { subscribe: () => ({ dispose() { } }) }) {
 	const copies: string[] = [];
 	const removed: string[] = [];
 	const cancellations: string[] = [];
@@ -50,9 +51,38 @@ function fixture() {
 		revokeGrant: unused,
 		uninstall: unused,
 	};
-	const service = new AppServerPluginManagementService(api, { subscribe: () => ({ dispose() { } }) }, git, files, new NullLoggerService());
+	const service = new AppServerPluginManagementService(api, events, git, files, new NullLoggerService());
 	return { service, api, git, files, copies, removed, cancellations, get installation() { return installation; }, get cloned() { return cloned; }, get checkout() { return checkout; } };
 }
+
+test('local actions announce their committed revision before returning and coalesce the broadcast in either order', async () => {
+	let notify: Parameters<IServerEventApi['subscribe']>[0] | undefined;
+	const f = fixture({ subscribe(listener) { notify = listener; return { dispose() { notify = undefined; } }; } });
+	using service = f.service;
+	const plugin = { id: 'example/notes', version: '1.0.0', digest: 'digest', displayName: 'Notes', permissions: [], hasEditorExtensions: false, enabled: false, granted: true, effective: false, revoked: false };
+	const seen: number[] = [];
+	const subscription = service.onDidChange(revision => seen.push(revision));
+	try {
+		f.api.enable = async () => ({ revision: 8, activationGeneration: 2, disposition: 'updated' });
+		await service.enable(plugin, 7);
+		assert.deepEqual(seen, [8]);
+		notify?.({ method: 'plugin/changed', params: { revision: 8, activationGeneration: 2 } });
+		assert.deepEqual(seen, [8]);
+		f.api.disable = async () => {
+			notify?.({ method: 'plugin/changed', params: { revision: 9, activationGeneration: 3 } });
+			return { revision: 9, activationGeneration: 3, disposition: 'updated' };
+		};
+		await service.disable({ ...plugin, enabled: true, effective: true }, 8);
+		assert.deepEqual(seen, [8, 9]);
+		notify?.({ method: 'plugin/changed', params: { revision: 9, activationGeneration: 4 } });
+		assert.deepEqual(seen, [8, 9, 9]);
+		f.api.revokeGrant = async () => { throw new Error('stale revision'); };
+		await assert.rejects(service.revokeGrant(plugin, 9), /stale revision/);
+		assert.deepEqual(seen, [8, 9, 9]);
+	} finally {
+		subscription.dispose();
+	}
+});
 
 test('Local plugin lists preserve declared and missing manifest UI targets', async () => {
 	const f = fixture();

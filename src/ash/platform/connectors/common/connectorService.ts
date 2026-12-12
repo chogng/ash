@@ -1,3 +1,4 @@
+import type { JsonValue } from '../../../base/common/jsonValue.js';
 import type { Event } from '../../../base/common/event.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
@@ -43,10 +44,26 @@ export interface ConnectorApiTokenInput {
 	readonly token: string;
 }
 
+export type ChatSessionTarget =
+	| { readonly connector: ConnectorView; }
+	| { readonly serverId: string; };
+
+export type ChatArchiveRequest =
+	| { readonly action: 'describe'; }
+	| { readonly action: 'append'; readonly transferId: string; readonly index: number; readonly data: string; readonly final: boolean; }
+	| { readonly action: 'read'; readonly transferId: string; readonly index: number; }
+	| { readonly action: 'discard'; readonly transferId: string; };
+
+export type ConnectorChatRequest =
+	| { readonly action: 'list'; }
+	| { readonly action: 'read'; readonly sessionId: string; }
+	| { readonly action: 'respond'; readonly text: string; readonly sessionId?: string; readonly projectId?: string; readonly modelId?: string; };
+
 /** Frontend-owned projection of external-service connection state. */
 export interface IConnectorService {
 	readonly onDidChange: Event<number>;
 	list(): Promise<ConnectorCatalogView>;
+	requestChatSession(target: ChatSessionTarget, packageDigest: string, request: ConnectorChatRequest | ChatArchiveRequest, signal: AbortSignal): Promise<JsonValue>;
 	connectApiToken(connector: ConnectorView, catalogGeneration: number, input: ConnectorApiTokenInput): Promise<void>;
 	connectOAuth(connector: ConnectorView, catalogGeneration: number): Promise<void>;
 	setEnabled(connector: ConnectorView, catalogGeneration: number, enabled: boolean): Promise<void>;

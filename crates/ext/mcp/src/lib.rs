@@ -1,6 +1,7 @@
 //! MCP configuration projection, live session ownership, and agent-tool policy integration.
 
 mod auth;
+mod chat;
 mod composition;
 mod connector;
 mod control;
@@ -28,6 +29,7 @@ pub use auth::McpOAuthService;
 pub use auth::McpOAuthStartRequest;
 pub use auth::McpOAuthTarget;
 pub use auth::McpOAuthTransports;
+pub use chat::McpChatProviders;
 pub use composition::McpAuthentication;
 pub use composition::McpToolComposition;
 pub use composition::McpToolCompositionError;

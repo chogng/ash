@@ -295,6 +295,9 @@ struct ConnectorDefinition {
     schema_version: u32,
     id: String,
     display_name: String,
+    // Connector catalog validation and presentation own this optional text.
+    #[serde(default, rename = "description")]
+    _description: Option<String>,
     #[serde(default)]
     authentication: Option<String>,
     #[serde(default)]

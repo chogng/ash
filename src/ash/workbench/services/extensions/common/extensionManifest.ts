@@ -76,6 +76,7 @@ export interface ExtensionManifest {
 	readonly version: string;
 	readonly displayName: string;
 	readonly contributes: {
+		readonly chatSessions: readonly { readonly id: string; readonly displayName: string; readonly icon: string; readonly connector?: string; }[];
 		readonly chatContext: readonly { readonly id: string; readonly displayName: string; readonly icon: string; }[];
 		readonly canvases: readonly { readonly id: string; readonly displayName: string; readonly description: string; readonly requiresInput: boolean; }[];
 		readonly keybindings: readonly IKeybindingRule[];
@@ -158,7 +159,8 @@ export function parseExtensionManifestValue(value: unknown, descriptor: Extensio
 		version,
 		displayName,
 		contributes: Object.freeze({
-			chatContext: parseChatContext(contributes.chatContext),
+			chatContext: parseChatDeclarations(contributes.chatContext, 'chatContext'),
+			chatSessions: parseChatDeclarations(contributes.chatSessions, 'chatSessions'),
 			canvases: parseCanvases(contributes.canvases),
 			imageEditors,
 			imageEditorContextCommands: imageEditors.length ? parseImageEditorContextCommands(contributes.menus) : [],
@@ -763,18 +765,24 @@ function parseBreakpointContributions(value: unknown): ExtensionManifest['contri
 	}));
 }
 
-function parseChatContext(value: unknown): ExtensionManifest['contributes']['chatContext'] {
+function parseChatDeclarations(value: unknown, point: 'chatContext' | 'chatSessions'): ExtensionManifest['contributes']['chatSessions'] {
 	if (value === undefined) return [];
-	const invalid = (): TypeError => new TypeError(localize('chat.context.invalidDeclaration', 'Invalid chat context contribution.'));
+	const invalid = (): TypeError => new TypeError(point === 'chatContext' ? localize('chat.context.invalidDeclaration', 'Invalid chat context contribution.') : localize('chat.sessions.invalidDeclaration', 'Invalid chat session contribution.'));
 	if (!Array.isArray(value) || value.length > 64) throw invalid();
 	const ids = new Set<string>();
 	return value.map(item => {
-		const entry = record(item, 'chat context declaration');
-		const id = requiredString(entry.id, 'contributes.chatContext.id', 128);
-		const icon = requiredString(entry.icon, 'contributes.chatContext.icon', 256);
+		const entry = record(item, point);
+		const id = requiredString(entry.id, point + '.id', 128);
+		const icon = requiredString(entry.icon, point + '.icon', 256);
 		if (!/^[A-Za-z0-9._-]+$/.test(id) || ids.has(id) || !ThemeIcon.fromString(icon)) throw invalid();
 		ids.add(id);
-		return Object.freeze({ id, icon, displayName: requiredString(entry.displayName, 'contributes.chatContext.displayName', 256) });
+		const displayName = requiredString(entry.displayName, point + '.displayName', 256);
+		if (point === 'chatSessions' && entry.connector !== undefined) {
+			const connector = requiredString(entry.connector, 'chatSessions.connector', 64);
+			if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(connector)) throw invalid();
+			return Object.freeze({ id, icon, displayName, connector });
+		}
+		return Object.freeze({ id, icon, displayName });
 	});
 }
 

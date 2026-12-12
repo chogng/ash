@@ -107,6 +107,10 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		@IConfigurationService configurationService: IConfigurationService,
 	) {
 		super();
+		this._register(chatViewsFactory.onDidUnregisterSource(id => {
+			if (this.chatSource.get() === id) this.setChatSource(undefined);
+			this.chatViews.deleteAndDispose(id);
+		}));
 		this.chatWidth = observeSessionsChatWidth(configurationService);
 		this.infoAvailable = sessionInfoAvailable.bindTo(contextKeys);
 		this.infoVisible = sessionInfoVisible.bindTo(contextKeys);

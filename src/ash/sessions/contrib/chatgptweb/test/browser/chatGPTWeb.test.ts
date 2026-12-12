@@ -87,6 +87,7 @@ function chatSelectionFixture(storage: IStorageService, sessions: readonly ISess
 registerChatWorkspace(chatGPTWorkspaceAdapter);
 
 const chatViews: IChatViewFactory = {
+	onDidUnregisterSource: Event.None,
 	registerSource: () => Disposable.None,
 	createSessionChatView: () => assert.fail('Unexpected Code view'),
 	createChatView: () => assert.fail('Unexpected desktop Chat view'),

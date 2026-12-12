@@ -26,6 +26,8 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
         r#"{
             "schemaVersion":1,"id":"acme/matcher","version":"1.0.0","displayName":"Matcher",
             "compatibility":{"ash":">=0.1.0"},
+            "metadata":{"ash/icon":"book"},
+            "description":"Match workspace items.",
             "contributions":{"declarativeExtensions":[{"id":"matcher","path":"matcher"}]},
             "permissions":[]
         }"#,
@@ -53,10 +55,65 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
     );
     let package = &listed["result"]["packages"][0];
     assert_eq!(package["hasEditorExtensions"], true);
+    assert_eq!(package["iconSlug"], "book");
+    assert_eq!(package["description"], "Match workspace items.");
+    assert!(package.get("mcpServers").is_none());
     assert_eq!(package["enabled"], false);
     assert_eq!(package["granted"], false);
     assert_eq!(package["effective"], false);
 }
+
+#[test]
+fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access() {
+    let source = tempdir().unwrap();
+    let root = source.path();
+    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
+    fs::create_dir_all(root.join("mcp")).unwrap();
+    fs::write(
+        root.join(".ash-plugin/plugin.json"),
+        include_str!("../../../../examples/extensions/connected-chat/.ash-plugin/plugin.json"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("mcp/chat.json"),
+        include_str!("../../../../examples/extensions/connected-chat/mcp/chat.json"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("mcp/server.cjs"),
+        include_str!("../../../../examples/extensions/connected-chat/mcp/server.cjs"),
+    )
+    .unwrap();
+    let profile = tempdir().unwrap();
+    let server = plugin_server(profile.path());
+    server
+        .plugin_processor()
+        .plugin_authority()
+        .unwrap()
+        .install_local(
+            PluginAuthorityCommandId::new("install-chat").unwrap(),
+            0,
+            &LocalPluginPackage::load(root).unwrap(),
+        )
+        .unwrap();
+    let mut connection = initialized_connection(&server);
+    let listed = call(
+        &server,
+        &mut connection,
+        2,
+        "plugin/list",
+        serde_json::json!({}),
+    );
+    let package = &listed["result"]["packages"][0];
+    assert_eq!(
+        package["mcpServers"],
+        serde_json::json!([{ "id": "chat-session", "connectors": ["account"] }])
+    );
+    assert_eq!(package["hasEditorExtensions"], false);
+    assert_eq!(package["granted"], false);
+    assert_eq!(package["effective"], false);
+}
+
 #[test]
 fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
     let source = tempdir().unwrap();

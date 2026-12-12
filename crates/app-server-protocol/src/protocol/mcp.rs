@@ -108,6 +108,26 @@ pub enum McpServerRuntimeIntentDto {
     Disconnect,
 }
 
+/// Runs a provider's app-only chat adapter against the selected catalog generation.
+/// The client supplies neither a tool name nor a command to execute.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpChatProviderParams {
+    #[schemars(length(min = 1, max = 256))]
+    pub server_id: String,
+    #[ts(type = "number")]
+    pub catalog_generation: u64,
+    #[schemars(length(min = 2, max = 262_144))]
+    pub input_json: String,
+}
+
+/// JSON data returned by the chat adapter. The client validates each operation's schema.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpChatProviderResult {
+    pub output_json: String,
+}
+
 /// Applies one process-local MCP lifecycle intent.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

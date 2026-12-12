@@ -1,0 +1,7 @@
+{
+  "transport": {
+    "type": "stdio",
+    "executable": "mcp/server.cjs",
+    "credentialEnv": "ASH_OFFLINE_DEMO"
+  }
+}

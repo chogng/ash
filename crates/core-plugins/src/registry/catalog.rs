@@ -161,6 +161,7 @@ impl CatalogCapability {
 /// The extracted source directory remains private. The local Manager can copy the payload into its
 /// own staging directory but cannot obtain the remote cache path.
 pub(crate) struct ExtensionsDownloadedPackage {
+    summary: PackageSummary,
     package: PackageRef,
     capabilities: Vec<ExtensionPackageCapability>,
     contents: TempDir,
@@ -171,6 +172,7 @@ pub(crate) struct ExtensionsDownloadedPackage {
 impl ExtensionsDownloadedPackage {
     pub(crate) fn new(release: &Release, contents: TempDir) -> Self {
         Self {
+            summary: release.summary(),
             package: {
                 let mut package = release.target.package().clone();
                 package.id = crate::registry::client::plugin_name(&package.id);
@@ -185,6 +187,10 @@ impl ExtensionsDownloadedPackage {
 }
 
 impl ExtensionPackagePayload for ExtensionsDownloadedPackage {
+    fn summary(&self) -> Option<&PackageSummary> {
+        Some(&self.summary)
+    }
+
     fn package(&self) -> &PackageRef {
         &self.package
     }

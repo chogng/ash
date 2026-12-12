@@ -1326,8 +1326,10 @@ impl EnvironmentToolRuntime {
         profile: &mut ash_protocol::ToolProfileSnapshot,
         disabled: &std::collections::BTreeSet<String>,
         host: Option<&ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
-    ) {
-        self.reloadable.restrict_turn_tools(profile, disabled, host);
+        active_catalog: impl FnOnce() -> core_api::AgentToolCatalog,
+    ) -> Result<(), core_api::CoreError> {
+        self.reloadable
+            .restrict_turn_tools(profile, disabled, host, active_catalog)
     }
 
     pub(crate) fn definitions(&self) -> Vec<ash_protocol::ToolDefinition> {

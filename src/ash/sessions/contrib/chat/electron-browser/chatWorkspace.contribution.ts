@@ -1,3 +1,4 @@
+import { ExtensionChatListSource } from './extensionChatListSource.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { canceled, onUnexpectedError } from '../../../../base/common/errors.js';
 import { autorun, derived, type IReader } from '../../../../base/common/observable.js';
@@ -157,6 +158,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 export function registerChatWorkspace(adapter?: ChatWorkspaceAdapter): readonly string[] {
 	registerSingleton(IChatListCatalog, new SyncDescriptor(ChatListCatalog, [[
 		new SyncDescriptor(NativeChatCatalogSource),
+		new SyncDescriptor(ExtensionChatListSource),
 		...(adapter?.catalogs ?? []),
 	]], true));
 

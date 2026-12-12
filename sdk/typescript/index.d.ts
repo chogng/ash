@@ -182,7 +182,47 @@ export interface ChatResourceContextProvider<T extends ChatContextItem = ChatCon
 	resolveChatContext?(context: T, token: CancellationToken): ProviderResult<ChatContextItem>;
 }
 /** Requires the admitted dataChannel capability. Registrations retire with their extension instance. */
+export interface ChatSessionItem {
+	readonly id: string;
+	readonly title: string;
+	readonly projectId?: string;
+	/** Unix time in milliseconds. */
+	readonly updatedAt?: number;
+}
+export interface ChatSessionCatalog {
+	readonly sessions: readonly ChatSessionItem[];
+	readonly projects?: readonly { readonly id: string; readonly title: string }[];
+	readonly models?: readonly { readonly id: string; readonly title: string }[];
+}
+export interface ChatSessionMessage {
+	readonly id: string;
+	readonly role: 'user' | 'assistant';
+	readonly text: string;
+}
+export interface ChatSessionRequest {
+	readonly text: string;
+	/** Absent when starting a new conversation. */
+	readonly sessionId?: string;
+	readonly projectId?: string;
+	readonly modelId?: string;
+}
+/** A single host-authorized operation on the connector declared by this provider. */
+export interface ChatSessionConnection<T> {
+	readonly id: string;
+	/** Opaque lifetime identity. Discard cached data when it changes. */
+	readonly scope: string;
+	/** Calls the connector's app-only chat_session tool at most once for this callback. */
+	request(): Promise<T>;
+}
+export interface ChatSessionProvider {
+	readonly onDidChangeChatSessions?: Event<void>;
+	provideChatSessionItems(token: CancellationToken, connection?: ChatSessionConnection<ChatSessionCatalog>): ChatSessionCatalog | PromiseLike<ChatSessionCatalog>;
+	provideChatSessionContent(sessionId: string, token: CancellationToken, connection?: ChatSessionConnection<readonly ChatSessionMessage[]>): readonly ChatSessionMessage[] | PromiseLike<readonly ChatSessionMessage[]>;
+	provideChatResponse(request: ChatSessionRequest, stream: { markdown(delta: string): Promise<void> }, token: CancellationToken, connection?: ChatSessionConnection<{ readonly sessionId: string; readonly text: string }>): PromiseLike<{ readonly sessionId: string }>;
+}
 export namespace chat {
+	/** Register a native Agent Window chat source declared in contributes.chatSessions. */
+	function registerSessionProvider(id: string, provider: ChatSessionProvider): Disposable;
 	function registerChatWorkspaceContextProvider(id: string, provider: ChatWorkspaceContextProvider): Disposable;
 	/** Declare id, displayName and icon under contributes.chatContext. */
 	function registerChatExplicitContextProvider<T extends ChatContextItem>(id: string, provider: ChatExplicitContextProvider<T>): Disposable;

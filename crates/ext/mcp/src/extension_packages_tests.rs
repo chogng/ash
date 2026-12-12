@@ -108,6 +108,7 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
 
     let fence = provider.invocation_fence(connector).unwrap();
     assert!(fence.authorizes());
+    assert_eq!(fence.chat_session_digest(), None);
     let lease = fence.acquire().unwrap();
     manager
         .uninstall(UninstallPackageRequest {
@@ -174,6 +175,51 @@ fn local_docs_connector_is_leased_separately_from_its_read_only_server() {
             lease_id: capability.lease.id,
         })
         .unwrap();
+}
+
+#[test]
+fn marketplace_session_authority_is_bound_to_installed_connector_and_digest() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry))).unwrap(),
+    );
+    let installed = manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.echo@test".into(),
+            version: None,
+        })
+        .unwrap();
+    let shadowed = ExtensionsConnectorCatalog::from_manager(
+        Arc::clone(&manager),
+        |id| id != "marketplace.echo@test",
+        |_| false,
+    )
+    .unwrap();
+    assert!(shadowed.definitions().is_empty());
+    assert!(shadowed.provider().standalone_servers().unwrap().is_empty());
+    let catalog =
+        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| true, |_| false)
+            .unwrap();
+    let provider = catalog.provider();
+    assert!(provider.standalone_servers().unwrap().is_empty());
+    let [connector] = catalog.definitions() else {
+        panic!("expected one signed-package connector");
+    };
+    assert_eq!(connector.description(), "Example account");
+    let fence = provider.invocation_fence(connector).unwrap();
+    assert_eq!(
+        fence.chat_session_digest(),
+        Some(installed.package.digest.as_str())
+    );
+    assert!(fence.authorizes());
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: installed.installation_id,
+            mode: UninstallMode::WhenUnused,
+        })
+        .unwrap();
+    assert!(!fence.authorizes());
+    assert!(fence.acquire().is_none());
 }
 
 #[test]
@@ -376,9 +422,10 @@ impl Payload {
             files.push((path, contents));
             capabilities.push(ExtensionPackageCapability {
                 kind,
-                id: match (docs, kind) {
-                    (true, CapabilityKind::Connector) => "local-docx",
-                    (true, _) => "docs",
+                id: match (id.as_str(), kind) {
+                    ("marketplace.docs", CapabilityKind::Connector) => "local-docx",
+                    ("marketplace.docs", _) => "docs",
+                    ("marketplace.echo", _) => "chat-session",
                     _ => "github",
                 }
                 .into(),
@@ -395,6 +442,7 @@ impl Payload {
             );
         } else if id != "marketplace.standalone" {
             let connector: &[u8] = match id.as_str() {
+                "marketplace.echo" => br#"{"schemaVersion":1,"id":"chat-session","displayName":"Echo","description":"Example account","mcpServer":"chat-session"}"#,
                 "marketplace.broken" => br#"{"schemaVersion":1,"id":"github","displayName":"Broken","mcpServer":"missing"}"#,
                 "marketplace.native" => br#"{"schemaVersion":1,"id":"github","displayName":"Native","authentication":"oauth"}"#,
                 "marketplace.unsupported" => br#"{"schemaVersion":1,"id":"github","displayName":"Unsupported","authentication":"none"}"#,
@@ -458,7 +506,13 @@ impl ExtensionPackagePayload for Payload {
             let file = destination.join(path);
             fs::create_dir_all(file.parent().unwrap())
                 .map_err(|_| ExtensionsClientError::storage())?;
-            fs::write(file, contents).map_err(|_| ExtensionsClientError::storage())?;
+            fs::write(&file, contents).map_err(|_| ExtensionsClientError::storage())?;
+            #[cfg(unix)]
+            if *path == "server/docs.py" {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o755))
+                    .map_err(|_| ExtensionsClientError::storage())?;
+            }
         }
         Ok(())
     }

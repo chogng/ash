@@ -1,6 +1,7 @@
+import { Emitter, type Event } from '../../../../base/common/event.js';
 import { isAllInterfacesAuthority, isLocalhostAuthority } from '../../../../platform/url/common/trustedDomains.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
-import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, constObservable, derived, observableFromEvent, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -64,6 +65,7 @@ export interface IChatViewSource {
 	readonly persistentDraftScope?: string;
 	readonly useWorkbenchModelManagement?: true;
 	readonly explicitModelSelection?: true;
+	readonly textOnly?: true;
 	readonly advanceWelcomePhrase?: false;
 	readonly createDraftPicker?: (instantiation: IInstantiationService, footer: HTMLElement, visible: IObservable<boolean>, model: ICompactChatModel) => ReplyChatDraftPicker;
 	readonly accessibility: {
@@ -76,6 +78,7 @@ export interface IChatViewSource {
 
 /** Creates chat views with the selected model source and presentation capabilities. */
 export interface IChatViewFactory {
+	readonly onDidUnregisterSource: Event<string>;
 	registerSource(id: string, source: IChatViewSource): IDisposable;
 	createSessionChatView(container: HTMLElement, options: ConstructorParameters<typeof NewChatView>[1]): NewChatView;
 	createChatView(sourceId: string, container: HTMLElement): ChatView;
@@ -83,15 +86,19 @@ export interface IChatViewFactory {
 
 export const IChatViewFactory = createServiceIdentifier<IChatViewFactory>('sessionsChatViewFactory');
 
-export class ChatViewFactory implements IChatViewFactory {
+export class ChatViewFactory extends Disposable implements IChatViewFactory {
+	private readonly unregistered = this._register(new Emitter<string>());
+	readonly onDidUnregisterSource = this.unregistered.event;
 	private readonly sources = new Map<string, IChatViewSource>();
 
-	constructor(@IInstantiationService private readonly instantiation: IInstantiationService) { }
+	constructor(@IInstantiationService private readonly instantiation: IInstantiationService) { super(); }
 
 	registerSource(id: string, source: IChatViewSource): IDisposable {
 		if (this.sources.has(id)) throw new Error(`Chat view source already registered: ${id}`);
 		this.sources.set(id, source);
-		return toDisposable(() => this.sources.delete(id));
+		return toDisposable(() => {
+			if (this.sources.delete(id) && !this.isDisposed) this.unregistered.fire(id);
+		});
 	}
 
 	createSessionChatView(container: HTMLElement, options: ConstructorParameters<typeof NewChatView>[1]): NewChatView {
@@ -173,13 +180,14 @@ class CompactChatWidgetFactory {
 					(container: HTMLElement, delegate: ChatInputDelegate) => {
 						const input = inputFactory.create(container, delegate, model, {
 							inputLabel: options.inputLabel(),
+							placeholder: options.textOnly ? options.inputLabel() : undefined,
 							explicitModelSelection: options.explicitModelSelection,
 							useWorkbenchModelManagement: options.useWorkbenchModelManagement,
 							persistentDraftScope: options.persistentDraftScope,
 							createDraftPicker: createDraftPicker && (footer => createDraftPicker(instantiation, footer, shown, model)),
-							accessibilityHelp: () => `${getChatPromptStartersHelp()}\n${getChatCreationHelp()}`,
+							accessibilityHelp: options.textOnly ? getChatPromptStartersHelp : () => `${getChatPromptStartersHelp()}\n${getChatCreationHelp()}`,
 						});
-						owner.add(new ChatInputArtifactPill(input, model));
+						if (!options.textOnly) owner.add(new ChatInputArtifactPill(input, model));
 						input.element.classList.add('chat-composer');
 						const starters = owner.add(new ChatPromptStarters(input.element, input));
 						const canShowStarters = observableFromEvent(owner, model.onDidChange, () => {

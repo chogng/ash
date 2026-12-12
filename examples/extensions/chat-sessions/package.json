@@ -1,0 +1,22 @@
+{
+  "name": "chat-sessions-example",
+  "publisher": "ash",
+  "private": true,
+  "version": "0.1.0",
+  "main": "extension.js",
+  "engines": {
+    "ash": ">=0.1.0"
+  },
+  "activationEvents": [
+    "*"
+  ],
+  "contributes": {
+    "chatSessions": [
+      {
+        "id": "local",
+        "displayName": "Local Echo",
+        "icon": "$(file)"
+      }
+    ]
+  }
+}

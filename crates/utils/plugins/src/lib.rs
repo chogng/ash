@@ -17,6 +17,15 @@ pub use plugin_id::PluginId;
 
 use std::path::PathBuf;
 
+/// A local theme glyph name, never a path, URL, style or markup.
+pub fn valid_icon_slug(slug: &str) -> bool {
+    slug.len() <= 64
+        && slug.starts_with(|c: char| c.is_ascii_lowercase())
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// Package provenance retained when a plugin contribution enters the Skill runtime.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PluginSkillSource {

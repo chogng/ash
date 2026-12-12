@@ -8,6 +8,7 @@ use ash_app_server_protocol::protocol::plugins::PluginDirectoryAccessDto;
 use ash_app_server_protocol::protocol::plugins::PluginInstallLocalParams;
 use ash_app_server_protocol::protocol::plugins::PluginInstallLocalResult;
 use ash_app_server_protocol::protocol::plugins::PluginListResult;
+use ash_app_server_protocol::protocol::plugins::PluginMcpServerDto;
 use ash_app_server_protocol::protocol::plugins::PluginPackageCommandParams;
 use ash_app_server_protocol::protocol::plugins::PluginPackageDto;
 use ash_app_server_protocol::protocol::plugins::PluginPermissionDto;
@@ -57,11 +58,34 @@ impl<'a> PluginRequestProcessor<'a> {
                     .plugin_authority()?
                     .installed_manifest(package)
                     .map_err(plugin_error)?;
+                let mcp_servers = manifest
+                    .contributions
+                    .mcp_servers
+                    .iter()
+                    .map(|server| PluginMcpServerDto {
+                        id: server.id.as_str().to_owned(),
+                        connectors: manifest
+                            .contributions
+                            .connectors
+                            .iter()
+                            .filter(|connector| connector.mcp_server == server.id)
+                            .map(|connector| connector.id.as_str().to_owned())
+                            .collect(),
+                    })
+                    .collect::<Vec<_>>();
                 Ok(PluginPackageDto {
                     id: package.id.as_str().to_owned(),
                     version: package.version.to_string(),
                     digest: package.digest.as_str().to_owned(),
                     display_name: manifest.display_name,
+                    description: manifest.description,
+                    icon_slug: manifest
+                        .metadata
+                        .get("ash/icon")
+                        .and_then(Value::as_str)
+                        .filter(|slug| ash_utils_plugins::valid_icon_slug(slug))
+                        .map(str::to_owned),
+                    mcp_servers: (!mcp_servers.is_empty()).then_some(mcp_servers),
                     ui_targets: manifest.ui_targets.map(|targets| {
                         targets
                             .into_iter()

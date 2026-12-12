@@ -673,6 +673,26 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         })
     }
 
+    pub(super) fn chat_provider(&self, params: &Value) -> Result<Value, RpcError> {
+        use ash_app_server_protocol::protocol::mcp::McpChatProviderParams;
+        use ash_app_server_protocol::protocol::mcp::McpChatProviderResult;
+
+        let request: McpChatProviderParams = decode(params)?;
+        let invalid = || RpcError::new(-32602, AppServerErrorName::InvalidParams);
+        if request.input_json.len() > 262_144 || request.server_id.len() > 256 {
+            return Err(invalid());
+        }
+        let input: Value = serde_json::from_str(&request.input_json).map_err(|_| invalid())?;
+        if !input.is_object() {
+            return Err(invalid());
+        }
+        let output_json = self
+            .mcp_runtime
+            .chat_provider(&request.server_id, request.catalog_generation, input)
+            .ok_or_else(|| RpcError::new(-32090, AppServerErrorName::McpRuntimeUnavailable))?;
+        result(&McpChatProviderResult { output_json })
+    }
+
     pub(super) fn mcp_server_status(&self) -> Result<Value, RpcError> {
         result(&self.mcp_status_snapshot()?)
     }
