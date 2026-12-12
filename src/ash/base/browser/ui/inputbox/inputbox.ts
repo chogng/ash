@@ -33,8 +33,8 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly type?: 'text' | 'number' | 'password' | 'search';
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
-	/** Filter shares its containing surface and keeps a field boundary only in high contrast. */
-	readonly presentation?: 'default' | 'field' | 'search' | 'compact' | 'filter';
+	/** Form fields have additional room for text. Filters share their containing surface and keep a boundary only in high contrast. */
+	readonly presentation?: 'default' | 'field' | 'form' | 'search' | 'compact' | 'filter';
 	readonly readOnly?: boolean;
 	readonly enabled?: boolean;
 	/** Select the entire value when focus enters; subsequent clicks retain native caret placement. Defaults to false. */
@@ -92,6 +92,7 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		}
 		const presentation = options.presentation ?? 'default';
 		this.element.classList.toggle('ash-input-box-field', presentation !== 'default');
+		this.element.classList.toggle('ash-input-box-form', presentation === 'form');
 		this.element.classList.toggle('ash-input-box-search', presentation === 'search');
 		this.element.classList.toggle('ash-input-box-compact', presentation === 'compact' || presentation === 'filter');
 		this.element.classList.toggle('ash-input-box-filter', presentation === 'filter');

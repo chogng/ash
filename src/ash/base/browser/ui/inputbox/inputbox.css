@@ -136,3 +136,26 @@
 	position: relative;
 	inset: auto;
 }
+
+.ash-input-box-form {
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-input-box-form :is(input, textarea) {
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+	line-height: 1.5;
+}
+
+.ash-input-box-form input {
+	display: block;
+	min-block-size: calc(
+		var(--ash-spacing-size360) - 2 * var(--ash-strokeThickness)
+	);
+}
+
+:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-input-box-form.is-focused {
+	/* High-contrast themes can use the same color for both borders. */
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size20);
+}

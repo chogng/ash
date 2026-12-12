@@ -135,6 +135,13 @@ test.describe('Symphony project menu', () => {
 			const name = form.getByRole('textbox', { name: '项目名称', exact: true });
 			await create.press('Enter');
 			await expect(name).toBeFocused();
+			const fields = form.locator('.ash-input-box');
+			await expect(fields).toHaveCount(3);
+			for (const field of await fields.all()) {
+				await expect(field).toHaveCSS('border-radius', '8px');
+			}
+			await expect(fields.nth(0)).toHaveCSS('height', '36px');
+			await expect(fields.nth(2)).toHaveCSS('height', '36px');
 			await expect(form).toHaveClass(/ash-dialog-nonmodal/u);
 			await expect(form).not.toHaveAttribute('aria-modal', 'true');
 			await heading.click({ position: { x: 10, y: 10 } });

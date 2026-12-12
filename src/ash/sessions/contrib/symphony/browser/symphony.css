@@ -60,6 +60,14 @@
 	gap: var(--ash-spacing-size120);
 }
 
+.ash-symphony-project-form {
+	gap: var(--ash-spacing-size160);
+}
+
+.ash-symphony-project-form .ash-symphony-field {
+	gap: var(--ash-spacing-size80);
+}
+
 .ash-symphony-form > .ash-button {
 	align-self: flex-start;
 }
@@ -69,7 +77,7 @@
 }
 
 .ash-symphony-form .ash-symphony-project-description-input {
-	min-block-size: calc(3lh + var(--ash-spacing-size80));
+	min-block-size: calc(3lh + 2 * var(--ash-spacing-size60));
 }
 
 .ash-symphony-field-header,

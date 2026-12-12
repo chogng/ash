@@ -36,13 +36,14 @@ export class SymphonyDialogs extends Disposable {
 	private projectForm(host: HTMLElement, title: string, initial: SymphonyProjectDetails | undefined, submitLabel: string, submit: (details: SymphonyProjectDetails) => Promise<boolean>): Promise<boolean> {
 		return this.show(host, title, (form, resources, effects) => {
 			const document = form.ownerDocument;
+			form.classList.add('ash-symphony-project-form');
 			const name = resources.add(new InputBox(this.field(form, localize('symphony.projectName', 'Project name')), {
-				inputBoxStyles: defaultInputBoxStyles, presentation: 'field',
+				inputBoxStyles: defaultInputBoxStyles, presentation: 'form',
 			}));
 			name.value = initial?.name ?? '';
 			name.inputElement.maxLength = 200;
 			const description = resources.add(new InputBox<true>(this.field(form, localize('symphony.projectDescription', 'Project description')), {
-				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'field',
+				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'form',
 			}));
 			description.inputElement.classList.add('ash-symphony-project-description-input');
 			description.value = initial?.description ?? '';
@@ -163,7 +164,7 @@ export class SymphonyDialogs extends Disposable {
 			fields.append(row);
 			store.add(toDisposable(() => row.remove()));
 			const input = store.add(new InputBox(row, {
-				inputBoxStyles: defaultInputBoxStyles, placeholder: 'https://github.com/owner/repo', presentation: 'field',
+				inputBoxStyles: defaultInputBoxStyles, placeholder: 'https://github.com/owner/repo', presentation: 'form',
 			}));
 			input.value = value;
 			input.inputElement.spellcheck = false;
