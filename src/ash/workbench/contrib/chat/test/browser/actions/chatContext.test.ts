@@ -38,7 +38,7 @@ import { createToolSelectionAttachment } from '../../../browser/widget/input/cha
 import { createTestLanguageModelToolsService } from '../../common/tools/testLanguageModelToolsService.js';
 import { ISessionProviderScopeService } from '../../../../sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { Event } from '../../../../../../base/common/event.js';
-import { ScreenshotCommandId } from '../../../common/constants.js';
+import { ATTACH_SCREENSHOT_COMMAND_ID } from '../../../common/constants.js';
 
 function pickerHost(resources: DisposableStore): TestQuickInputService {
 	const container = document.createElement('div');
@@ -110,7 +110,7 @@ suite('Registered attachment source contracts', () => {
 		}
 		const editors = resources.add(new ManualImageEditors());
 		services.registerInstance(IImageEditorService, editors);
-		services.registerInstance(IScreenshotToolService, { isSupported: true, accessibilityHelp: '', captureAndEdit: signal => editors.capture(signal), show: async () => { } });
+		services.registerInstance(IScreenshotToolService, { isSupported: true, accessibilityHelp: '', capture: signal => editors.capture(signal), edit: async () => undefined, show: async () => { } });
 		services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 		services.registerInstance(IChatService, {} as IChatService);
 		const tools = resources.add(createTestLanguageModelToolsService({
@@ -136,7 +136,7 @@ suite('Registered attachment source contracts', () => {
 		const contribution = resources.add(services.createInstance(ChatContextContributions));
 		const references = resources.add(services.createInstance(ChatReferenceContextContribution));
 		assert.deepEqual([...contexts.items].map(source => source.label), ['Image from Clipboard', 'Screenshot…', 'Sessions…', 'Tools…']);
-		const screenshot = [...contexts.items].find(source => source.commandId === ScreenshotCommandId)!;
+		const screenshot = [...contexts.items].find(source => source.commandId === ATTACH_SCREENSHOT_COMMAND_ID)!;
 		assert.equal(screenshot.type, 'valuePick');
 		assert.ok(screenshot.type === 'valuePick');
 		const signal = new AbortController().signal;

@@ -8,9 +8,6 @@ export const MANAGE_CHAT_COMMAND_ID = 'workbench.action.chat.manage';
 export const MODELS_SETTINGS_SECTION = 'models';
 
 export enum ChatConfiguration {
-	AppWindowScreenshotsEnabled = 'chat.appWindowScreenshots.enabled',
-	AppWindowScreenshotTarget = 'chat.appWindowScreenshots.target',
-	AppWindowScreenshotGlobalShortcut = 'chat.appWindowScreenshots.globalShortcut',
 	NotifyWindowOnConfirmation = 'chat.notifyWindowOnConfirmation',
 	NotifyWindowOnResponseReceived = 'chat.notifyWindowOnResponseReceived',
 	ChatViewSessionsOrientation = 'chat.viewSessions.orientation',
@@ -66,9 +63,7 @@ export const agentsWindowGraphicConfiguration: IConfigurationKeyDefinition<Agent
 	},
 };
 
-export const ScreenshotCommandId = 'workbench.action.chat.attachScreenshot';
-export const ScreenshotShortcutId = 'chat.screenshot';
-export const ScreenshotGlobalShortcutSetting = 'screenshot.globalShortcut';
+export const ATTACH_SCREENSHOT_COMMAND_ID = 'workbench.action.chat.attachScreenshot';
 
 /** Message input preferences are independent of the file and reply-code editors. */
 export const ChatInputConfiguration = Object.freeze({

@@ -9,7 +9,7 @@ export const SCREEN_CAPTURE_PERMISSION_REQUIRED = 'ScreenCapturePermissionRequir
 export interface ICommonNativeHostService {
 	/** Captures this host's window as PNG, independent of desktop focus. Rectangle coordinates use renderer CSS pixels. */
 	getScreenshot(rect?: IRectangle): Promise<VSBuffer | undefined>;
-	getAppWindows(): Promise<INativeAppWindows>;
+	getAppWindows(options?: IAppWindowOptions): Promise<INativeAppWindows>;
 	/** Captures a window from the sender's latest enumeration; cancellation stops renderer-owned capture streams. */
 	captureAppWindow(window: INativeAppWindow, signal?: AbortSignal): Promise<VSBuffer | undefined>;
 	requestScreenCaptureAccess(): Promise<void>;
@@ -53,11 +53,19 @@ export interface IApplicationBadge {
 	readonly iconDataURL?: string;
 }
 
+export interface IAppWindowOptions {
+	/** Only a capture gesture may present the system picker. */
+	readonly interactive?: boolean;
+	readonly includeIcons?: boolean;
+}
+
 export interface INativeAppWindow {
 	readonly sourceId: string;
 	readonly title: string;
+	readonly iconDataUrl?: string;
 }
 
 export type INativeAppWindows =
+	| { readonly kind: 'systemPicker'; }
 	| { readonly kind: 'windows'; readonly windows: readonly INativeAppWindow[]; }
 	| { readonly kind: 'permissionRequired'; };

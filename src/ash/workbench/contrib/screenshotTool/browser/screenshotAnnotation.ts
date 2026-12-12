@@ -121,7 +121,7 @@ interface ScreenshotAnnotationEditorOptions {
 	readonly appearance: Readonly<Record<string, string>>;
 	readonly colorScheme: string;
 	readonly windowBounds?: readonly IRectangle[];
-	readonly defaultAction: 'copy' | 'attach';
+	readonly canAttach: boolean;
 	readonly canRetake: boolean;
 	readonly canPin?: boolean;
 	readonly accessibilityHints: boolean;
@@ -314,37 +314,31 @@ export class ScreenshotAnnotationEditor extends Disposable {
 			this.positionToolbar();
 			if (!this.fields.hidden) this.inputs.get('x')!.focus();
 		});
-		const cancel = () => { void this.complete({ kind: 'cancel' }); };
+		const cancel = () => { void this.complete('cancel'); };
 		if (!options.agentWindow) {
 			button(actions, localize('screenshot.helpTitle', 'Screenshot Help'), 'help', () => this.showAccessibleContent(false));
 		}
 		button(actions, options.canRetake ? localize('screenshot.retake', 'Retake') : localize('screenshot.reset', 'Reset annotations'), 'retake', () => {
-			if (options.canRetake) void this.complete({ kind: 'retake' });
+			if (options.canRetake) void this.complete('retake');
 			else this.resetAnnotations();
 		});
 		if (!options.agentWindow) {
 			button(actions, localize('screenshot.cancel', 'Cancel'), 'cancel', cancel);
 		}
 		if (options.canPin) {
-			button(actions, localize('screenshot.pin', 'Pin'), undefined, () => { void this.export('pin'); });
+			button(actions, localize('screenshot.pin', 'Pin'), undefined, () => { void this.complete('pin'); });
 		}
-		const save = () => { void this.export('save'); };
-		const copy = () => { void this.export('copy'); };
+		const save = () => { void this.complete('save'); };
+		const copy = () => { void this.complete('copy'); };
 		if (options.agentWindow) {
 			button(actions, localize('screenshot.download', 'Download Screenshot'), 'download', save);
 		} else {
 			button(actions, localize('screenshot.save', 'Save'), 'save', save).title = localize('screenshot.saveTitle', 'Save screenshot');
-			button(actions, localize('screenshot.copy', 'Copy'), 'copy', copy, options.defaultAction === 'copy');
+			button(actions, localize('screenshot.copy', 'Copy'), 'copy', copy, true);
 		}
-		button(
-			actions,
-			localize('chat.screenshot.attach', 'Add to Chat'),
-			'attach',
-			() => {
-				void this.export('attach');
-			},
-			!options.agentWindow && options.defaultAction === 'attach'
-		);
+		if (options.canAttach) {
+			button(actions, localize('chat.screenshot.attach', 'Add to Chat'), 'attach', () => { void this.complete('attach'); });
+		}
 		if (options.agentWindow) {
 			const completion = node('div', 'ash-screenshot-tool-row ash-screenshot-completion');
 			button(completion, localize('screenshot.cancel', 'Cancel'), 'cancel', cancel).classList.add('ash-screenshot-cancel');
@@ -438,12 +432,21 @@ export class ScreenshotAnnotationEditor extends Disposable {
 		this._register(
 			addDisposableListener(this.element, 'cancel', (event) => {
 				event.preventDefault();
-				void this.complete({ kind: 'cancel' });
+				void this.complete('cancel');
 			})
 		);
 		this._register(addDisposableListener(this.imageArea, 'pointerdown', (event) => this.pointerDown(event)));
 		this._register(addDisposableListener(this.imageArea, 'pointermove', (event) => this.pointerMove(event)));
 		this._register(addDisposableListener(this.imageArea, 'pointerup', (event) => this.pointerUp(event)));
+		this._register(addDisposableListener(this.imageArea, 'dblclick', event => {
+			if (event.button !== 0 || this.tool !== 'select' || !this.region || this.drag || (event.target as HTMLElement).dataset.handle) return;
+			const { x, y } = this.point(event);
+			const region = this.region;
+			if (x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height) {
+				event.preventDefault();
+				void this.complete('copy');
+			}
+		}));
 		this._register(addDisposableListener(this.imageArea, 'pointerleave', () => {
 			if (!this.drag) this.previewWindow(undefined);
 		}));
@@ -534,7 +537,7 @@ export class ScreenshotAnnotationEditor extends Disposable {
 		this.announce();
 	}
 
-	private point(event: PointerEvent): ScreenshotPoint {
+	private point(event: MouseEvent): ScreenshotPoint {
 		const bounds = this.canvas.getBoundingClientRect();
 		return {
 			x: Math.max(
@@ -713,7 +716,7 @@ export class ScreenshotAnnotationEditor extends Disposable {
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			void this.complete({ kind: 'cancel' });
+			void this.complete('cancel');
 			return;
 		}
 		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && event.target === this.imageArea) {
@@ -751,7 +754,7 @@ export class ScreenshotAnnotationEditor extends Disposable {
 		if (event.key === 'Enter' && this.region) {
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			void this.export(this.options.defaultAction);
+			void this.complete('copy');
 			return;
 		}
 		if (!this.region || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
@@ -915,8 +918,8 @@ export class ScreenshotAnnotationEditor extends Disposable {
 		content.focus();
 	}
 
-	private async export(kind: 'attach' | 'copy' | 'save' | 'pin'): Promise<void> {
-		if (!this.region || this.busy) return;
+	private async exportSelection(): Promise<Uint8Array | undefined> {
+		if (!this.region) return undefined;
 		this.commitText();
 		const { x, y, width, height } = this.region;
 		const output = this.document.createElement('canvas');
@@ -924,16 +927,23 @@ export class ScreenshotAnnotationEditor extends Disposable {
 		output.height = height;
 		output.getContext('2d')!.drawImage(this.canvas, x, y, width, height, 0, 0, width, height);
 		const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'));
-		if (blob && !this.isDisposed) await this.complete({ kind, image: new Uint8Array(await blob.arrayBuffer()) });
+		if (!blob) throw new Error(localize('screenshot.encodeFailed', 'The selection could not be encoded as a PNG image.'));
+		return new Uint8Array(await blob.arrayBuffer());
 	}
 
-	private async complete(result: ScreenshotCompletion): Promise<void> {
+	private async complete(kind: Exclude<ScreenshotCompletion['kind'], 'error'>): Promise<void> {
 		if (this.busy || this.isDisposed) return;
+		// Include asynchronous PNG encoding so two confirmation gestures cannot start competing exports.
 		this.busy = true;
 		this.element.setAttribute('aria-busy', 'true');
 		for (const control of this.controls) control.disabled = true;
 		try {
-			if (await this.options.complete(result)) this.dispose();
+			if (kind === 'cancel' || kind === 'retake') {
+				if (await this.options.complete({ kind })) this.dispose();
+				return;
+			}
+			const image = await this.exportSelection();
+			if (image && !this.isDisposed && await this.options.complete({ kind, image })) this.dispose();
 		} catch (error) {
 			if (!this.isDisposed)
 				this.status.textContent = localize('screenshot.failed', 'Screenshot action failed: {0}', String(error));

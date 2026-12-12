@@ -1,18 +1,16 @@
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { _electron, type ElectronApplication } from '@playwright/test';
+import { _electron, type ElectronApplication, type Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 
 test.use({ electronWindowMode: 'active' });
 
-test('app window screenshot captures a separate synthetic application and preserves cancellation and the draft', { tag: ['@electron-app-server'] }, async ({ application, workbench, testWorkspace }, testInfo) => {
-	if (!('browserWindow' in application)) throw new Error('Expected Electron');
-	const desktop = application;
+async function launchSyntheticApp(desktop: ElectronApplication, directory: string): Promise<ElectronApplication> {
 	const permission = await desktop.evaluate(({ systemPreferences }) => process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted');
 	test.skip(permission !== 'granted', 'The test host needs Screen Recording permission to capture its synthetic application.');
-	const fixturePath = join(testWorkspace.directory, 'synthetic-app.cjs');
+	const fixturePath = join(directory, 'synthetic-app.cjs');
 	await writeFile(fixturePath, `const { app, BrowserWindow } = require('electron');
 		app.whenReady().then(async () => {
 			const window = new BrowserWindow({ width: 600, height: 400, useContentSize: true, show: false, webPreferences: { sandbox: true } });
@@ -21,9 +19,104 @@ test('app window screenshot captures a separate synthetic application and preser
 		});
 		app.on('window-all-closed', () => app.quit());`);
 	const executablePath = await desktop.evaluate(() => process.execPath);
-	let fixture: ElectronApplication | undefined;
+	return _electron.launch({ executablePath, args: [fixturePath, `--user-data-dir=${join(directory, 'synthetic-profile')}`], cwd: directory });
+}
+
+test.describe('Copy a screen selection to the clipboard', () => {
+	test.use({ electronUserSettings: { 'chat.disableAIFeatures': true } });
+	test('a second application can paste the confirmed region with AI disabled', { tag: ['@electron-ui', '@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
+		if (!('browserWindow' in application)) throw new Error('Expected Electron');
+		const desktop = application;
+		const fixture = await launchSyntheticApp(desktop, testWorkspace.directory);
+		const previous = await desktop.evaluateHandle(async ({ clipboard, ClipboardItem }) =>
+			Promise.all((await clipboard.read()).filter(item => item.types.length).map(async item =>
+				new ClipboardItem(Object.fromEntries(await Promise.all(item.types.map(async type => [type, await item.getType(type)])))))));
+		try {
+			const target = await fixture.firstWindow();
+			await target.getByText('Synthetic application pixels').waitFor();
+			// Use only the test application's 600 × 400 pixels for every display.
+			const pixels = await target.screenshot({ scale: 'css' });
+			const sources = await desktop.evaluateHandle(({ desktopCapturer, nativeImage, screen }, png) => {
+				const original = desktopCapturer.getSources;
+				const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'));
+				desktopCapturer.getSources = async () => screen.getAllDisplays().map(display => ({
+					id: `screen:${display.id}:0`, name: 'Test display', display_id: String(display.id), thumbnail: image, appIcon: image,
+				}));
+				return { restore() { desktopCapturer.getSources = original; } };
+			}, pixels.toString('base64'));
+			const page = workbench.page;
+			try {
+				await desktop.evaluate(({ clipboard }) => clipboard.writeText('Before confirmation'));
+				await page.bringToFront();
+				await page.keyboard.press('Control+Meta+A');
+				// All displays paint before the panel under the pointer receives focus.
+				let focused: Page | undefined;
+				await expect.poll(async () => {
+					for (const candidate of desktop.windows()) {
+						if (!await candidate.locator('.ash-screenshot-overlay canvas').isVisible()) continue;
+						if (await candidate.evaluate(() => document.visibilityState === 'visible' && document.hasFocus())) {
+							focused = candidate;
+							return true;
+						}
+					}
+					return false;
+				}).toBe(true);
+				const overlay = focused!;
+				const canvas = overlay.locator('.ash-screenshot-overlay canvas');
+				await canvas.hover();
+				const bounds = (await canvas.boundingBox())!;
+				await overlay.mouse.move(bounds.x + bounds.width / 4, bounds.y + bounds.height / 4);
+				await overlay.mouse.down();
+				await overlay.mouse.move(bounds.x + bounds.width * 3 / 4, bounds.y + bounds.height * 3 / 4, { steps: 4 });
+				await overlay.mouse.up();
+				await expect(overlay.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
+				expect(await desktop.evaluate(({ clipboard }) => clipboard.readText())).toBe('Before confirmation');
+				await overlay.keyboard.press('Enter').catch(error => { if (!overlay.isClosed()) throw error; });
+				await expect.poll(() => overlay.isClosed()).toBe(true);
+			} finally {
+				await sources.evaluate(state => state.restore());
+				await sources.dispose();
+			}
+			await expect.poll(() => fixture.evaluate(async ({ clipboard }) => (await clipboard.read()).some(item => item.types.includes('image/png')))).toBe(true);
+			await expect(page.getByRole('dialog', { name: 'Screen Capture', exact: true })).toHaveCount(0);
+			await expect(page.getByRole('button', { name: 'Preview Screenshot', exact: true })).toHaveCount(0);
+			await target.bringToFront();
+			await target.evaluate(() => {
+				document.body.contentEditable = 'true';
+				document.body.focus();
+				document.addEventListener('paste', async event => {
+					event.preventDefault();
+					const file = event.clipboardData?.files[0];
+					if (!file) return;
+					const image = await createImageBitmap(file);
+					const canvas = document.createElement('canvas');
+					const context = canvas.getContext('2d')!;
+					context.drawImage(image, -Math.floor(image.width / 2), -Math.floor(image.height / 2));
+					const [red, , blue] = context.getImageData(0, 0, 1, 1).data;
+					document.body.textContent = JSON.stringify({ width: image.width, height: image.height, red, blue });
+					image.close();
+				}, { once: true });
+			});
+			await fixture.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.paste());
+			const pasted = target.locator('body');
+			await expect(pasted).toContainText('"width"');
+			const { width, height, red, blue } = JSON.parse(await pasted.innerText());
+			expect(Math.abs(width - 300)).toBeLessThanOrEqual(1);
+			expect(Math.abs(height - 200)).toBeLessThanOrEqual(1);
+			expect(blue).toBeGreaterThan(red + 80);
+		} finally {
+			await fixture.close();
+			await desktop.evaluate(async ({ clipboard }, items) => { if (items.length) await clipboard.write(items); else clipboard.clear(); }, previous);
+			await previous.dispose();
+		}
+	});
+});
+
+test('app window screenshot captures a separate synthetic application and preserves cancellation and the draft', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }, testInfo) => {
+	if (!('browserWindow' in application)) throw new Error('Expected Electron');
+	const desktop = application;
+	const fixture = await launchSyntheticApp(desktop, testWorkspace.directory);
 	try {
-		fixture = await _electron.launch({ executablePath, args: [fixturePath, `--user-data-dir=${join(testWorkspace.directory, 'synthetic-profile')}`], cwd: testWorkspace.directory });
 		await (await fixture.firstWindow()).getByText('Synthetic application pixels').waitFor();
 		const page = workbench.page;
 		await workbench.quickaccess.runCommand('workbench.action.chat.open');
@@ -64,7 +157,7 @@ test('app window screenshot captures a separate synthetic application and preser
 		await expect(page.locator('.ash-chat-input-editor').last()).toContainText('Keep the app screenshot draft');
 		await expect(page.getByRole('button', { name: 'Preview Screenshot', exact: true })).toBeVisible();
 	} finally {
-		await fixture?.close();
+		await fixture.close();
 	}
 });
 
@@ -80,7 +173,7 @@ test('app window screenshot permission and capture IPC reject unexpected window 
 		return { windows: windows as { kind: string; windows?: { sourceId: string; }[]; }, rejected };
 	});
 	expect(result.rejected).toBe(true);
-	expect(['windows', 'permissionRequired']).toContain(result.windows.kind);
+	expect(['windows', 'permissionRequired', 'systemPicker']).toContain(result.windows.kind);
 	for (const window of result.windows.windows ?? []) expect(ownIds).not.toContain(window.sourceId);
 });
 
@@ -122,7 +215,7 @@ test('frozen pixels pin without acquiring desktop capture permission', { tag: ['
 	}
 });
 
-test('app screenshot setup rechecks permissions, preserves the draft, and does not capture on setup', { tag: ['@electron-app-server'] }, async ({ application, workbench }, testInfo) => {
+test('app screenshot setup rechecks permissions, preserves the draft, and does not capture on setup', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, workbench }, testInfo) => {
 	test.skip(process.platform !== 'darwin', 'macOS Screen Recording setup');
 	if (!('browserWindow' in application)) throw new Error('Expected Electron');
 	const desktop = application;
@@ -140,7 +233,7 @@ test('app screenshot setup rechecks permissions, preserves the draft, and does n
 	});
 	try {
 		await workbench.quickaccess.runCommand('workbench.action.chat.attachAppWindowScreenshot');
-		const dialog = page.getByRole('dialog', { name: 'Attach Screenshots of Other Apps', exact: true });
+		const dialog = page.getByRole('dialog', { name: 'Capture Other App Windows', exact: true });
 		await expect(dialog).toBeVisible();
 		await expect(dialog).toContainText('Screen Recording: Not allowed');
 		await dialog.getByRole('button', { name: 'Check Again', exact: true }).focus();
@@ -150,42 +243,34 @@ test('app screenshot setup rechecks permissions, preserves the draft, and does n
 		await expect(dialog.getByRole('button', { name: 'Check Again', exact: true })).toBeFocused();
 		await expect(dialog.getByRole('button', { name: 'Restart Ash', exact: true })).toBeHidden();
 		expect(await probe.evaluate(state => state.captures)).toBe(0);
-		const owner = await desktop.browserWindow(page);
-		try {
-			await owner.evaluate(window => {
-				window.webContents.send('ash:global-keybinding:trigger', { id: 'chat.appWindowScreenshot' });
-				window.webContents.send('ash:global-keybinding:trigger', { id: 'chat.appWindowScreenshot' });
-			});
-			await expect(dialog).toHaveCount(1);
-			await dialog.getByRole('button', { name: 'Allow in Settings', exact: true }).click();
-			await expect.poll(() => probe.evaluate(state => state.opened)).toEqual(['x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture']);
-			// System Settings itself is mocked; drive its corresponding browser focus boundary too.
-			await page.evaluate(async () => {
-				const original = document.hasFocus;
-				try {
-					document.hasFocus = () => false;
-					window.dispatchEvent(new Event('blur'));
-					await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-				} finally { document.hasFocus = original; }
-				window.dispatchEvent(new Event('focus'));
-			});
-			await expect(dialog.getByRole('button', { name: 'Restart Ash', exact: true })).toBeVisible();
-			await expect(dialog).toContainText('restart Ash to apply it');
-			await page.screenshot({ path: testInfo.outputPath('app-window-screenshot-setup.png') });
-			await probe.evaluate(state => { state.permission = 'granted'; });
-			await dialog.getByRole('button', { name: 'Check Again', exact: true }).click();
-			await expect(dialog).toBeHidden();
-			await expect(input).toBeFocused();
-			await expect(page.locator('.ash-chat-input-editor').last()).toContainText('Keep the permission setup draft');
-			expect(desktop.windows().filter(window => window.url().includes('/screenshot/screenshot.html'))).toHaveLength(0);
-			await probe.evaluate(state => { state.permission = 'restricted'; });
-			await workbench.quickaccess.runCommand('workbench.action.chat.attachAppWindowScreenshot');
-			await expect(dialog).toContainText('Screen Recording: Restricted');
-			await expect(dialog.getByRole('button', { name: 'Allow in Settings', exact: true })).toBeHidden();
-			await expect(dialog.getByRole('button', { name: 'Restart Ash', exact: true })).toBeHidden();
-			await dialog.press('Escape');
-			await expect(input).toBeFocused();
-		} finally { await owner.dispose(); }
+		await dialog.getByRole('button', { name: 'Allow in Settings', exact: true }).click();
+		await expect.poll(() => probe.evaluate(state => state.opened)).toEqual(['x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture']);
+		// System Settings itself is mocked; drive its corresponding browser focus boundary too.
+		await page.evaluate(async () => {
+			const original = document.hasFocus;
+			try {
+				document.hasFocus = () => false;
+				window.dispatchEvent(new Event('blur'));
+				await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+			} finally { document.hasFocus = original; }
+			window.dispatchEvent(new Event('focus'));
+		});
+		await expect(dialog.getByRole('button', { name: 'Restart Ash', exact: true })).toBeVisible();
+		await expect(dialog).toContainText('restart Ash to apply it');
+		await page.screenshot({ path: testInfo.outputPath('app-window-screenshot-setup.png') });
+		await probe.evaluate(state => { state.permission = 'granted'; });
+		await dialog.getByRole('button', { name: 'Check Again', exact: true }).click();
+		await expect(dialog).toBeHidden();
+		await expect(input).toBeFocused();
+		await expect(page.locator('.ash-chat-input-editor').last()).toContainText('Keep the permission setup draft');
+		expect(desktop.windows().filter(window => window.url().includes('/screenshot/screenshot.html'))).toHaveLength(0);
+		await probe.evaluate(state => { state.permission = 'restricted'; });
+		await workbench.quickaccess.runCommand('workbench.action.chat.attachAppWindowScreenshot');
+		await expect(dialog).toContainText('Screen Recording: Restricted');
+		await expect(dialog.getByRole('button', { name: 'Allow in Settings', exact: true })).toBeHidden();
+		await expect(dialog.getByRole('button', { name: 'Restart Ash', exact: true })).toBeHidden();
+		await dialog.press('Escape');
+		await expect(input).toBeFocused();
 	} finally { await probe.evaluate(state => state.restore()); await probe.dispose(); }
 });
 

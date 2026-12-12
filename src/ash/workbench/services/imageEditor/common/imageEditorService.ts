@@ -45,12 +45,13 @@ export type ImageEditorCapture = (signal: AbortSignal) => Promise<VSBuffer | und
 export interface IImageEditorService {
 	readonly onDidChange: Event<void>;
 	readonly available: boolean;
+	readonly canAttach: boolean;
 	readonly accessibilityHelp: string;
 	register(provider: ImageEditorProvider): IDisposable;
 	resolve(source: 'screen' | 'selection', signal: AbortSignal, id?: string): Promise<{ readonly view: ImageEditorView; readonly displayName: string; readonly signal: AbortSignal; }>;
 	capture(signal: AbortSignal, options?: ImageEditorOptions): Promise<VSBuffer | undefined>;
 	attach(capture: ImageEditorCapture): Promise<void>;
 	show(options: ImageEditorOptions, signal: AbortSignal): Promise<void>;
-	registerAttachmentHandler(handler: (capture: ImageEditorCapture) => Promise<void>): IDisposable;
+	registerAttachmentHandler(handler: (capture: ImageEditorCapture) => Promise<void>, canAttach?: () => boolean): IDisposable;
 }
 export const IImageEditorService = createServiceIdentifier<IImageEditorService>('imageEditorService');

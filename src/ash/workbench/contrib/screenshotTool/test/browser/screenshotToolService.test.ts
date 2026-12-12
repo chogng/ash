@@ -34,6 +34,51 @@ suite('chatScreenshot browser component', () => {
 		expect(await page.evaluate(() => window.ashScreenshotIntegration.draft())).toBe('Shortcut draft');
 	});
 
+	test('the standalone shortcut copies on Enter and double-click with AI disabled, and Escape preserves the clipboard', async function () {
+		const { page } = browserTests;
+		await openFixture(page, '/chatInput.html?screenshotFixture=1&inlineCode=1&disableAI=1');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		await page.getByRole('textbox', { name: 'Chat message', exact: true }).focus();
+		const overlay = page.getByRole('dialog', { name: 'Screen Capture', exact: true });
+		const surface = overlay.getByRole('group', { name: 'Frozen screen and region selection' });
+		const clipboard = () => page.evaluate(() => Array.from(window.ashScreenshotIntegration.clipboard() ?? []));
+		let first: number[] = [];
+		for (const action of ['Enter', 'Escape', 'doubleClick']) {
+			await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+A' : 'Control+Alt+S');
+			await expect(overlay, action).toBeVisible();
+			await overlay.getByRole('button', { name: 'Entire screen', exact: true }).click();
+			await expect(overlay.getByRole('button', { name: 'Add to Chat', exact: true })).toHaveCount(0);
+			if (action === 'doubleClick') await surface.dblclick();
+			else await surface.press(action);
+			await expect(overlay).toHaveCount(0);
+			const bytes = await clipboard();
+			expect(bytes.slice(0, 8)).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+			if (action === 'Enter') first = bytes;
+			else if (action === 'Escape') expect(bytes).toEqual(first);
+			else expect(bytes).not.toEqual(first);
+			expect(await page.evaluate(() => window.ashScreenshotIntegration.state().pending)).toBe(false);
+		}
+	});
+
+	test('a second confirmation cannot race the PNG export', async function () {
+		const { page } = browserTests;
+		await openFixture(page, '/chatInput.html?screenshotFixture=1');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		await openScreenshot(page);
+		const overlay = page.getByRole('dialog', { name: 'Screen Capture', exact: true });
+		await overlay.getByRole('button', { name: 'Entire screen', exact: true }).click();
+		const disabled = await overlay.getByRole('button', { name: 'Copy', exact: true }).evaluate(element => {
+			const copy = element as HTMLButtonElement;
+			copy.click();
+			const blocked = copy.disabled;
+			copy.click();
+			return blocked;
+		});
+		expect(disabled).toBe(true);
+		await expect(overlay).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashScreenshotIntegration.clipboard()?.byteLength)).toBeGreaterThan(0);
+	});
+
 	test('Agent Window uses the download, cancel and clipboard actions in Chinese', async function () {
 		const { page } = browserTests;
 		await openFixture(page, '/chatInput.html?screenshotFixture=1&agentScreenshot=1&locale=zh-CN&theme=light');
@@ -60,9 +105,10 @@ suite('chatScreenshot browser component', () => {
 		await expect(toolbar.getByRole('button').nth(-2)).toHaveAccessibleName('取消');
 		await expect(toolbar.getByRole('button').last()).toHaveAccessibleName('复制到剪贴板');
 		await surface.press('Alt+F1');
-		await expect(page.getByRole('dialog', { name: '截图帮助', exact: true }).getByRole('textbox')).toHaveValue(/按 Enter 也可复制并关闭/);
+		await expect(page.getByRole('dialog', { name: '截图帮助', exact: true }).getByRole('textbox')).toHaveValue(/按 Enter 或双击选区可复制并关闭/);
 		await page.keyboard.press('Escape');
 		await download.click();
+		await expect(overlay).toHaveAttribute('aria-busy', 'false');
 		await expect(download).toBeEnabled();
 		await cancel.press('ArrowRight');
 		await expect(confirm).toBeFocused();
@@ -70,10 +116,11 @@ suite('chatScreenshot browser component', () => {
 		await expect(overlay).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashScreenshotIntegration.clipboard())).toBeUndefined();
 
-		for (const action of ['click', 'enter'] as const) {
+		for (const action of ['click', 'enter', 'doubleClick'] as const) {
 			await openScreenshot(page, true);
 			await selectEntire();
 			if (action === 'click') await confirm.click();
+			else if (action === 'doubleClick') await surface.dblclick();
 			else await surface.press('Enter');
 			await expect(overlay).toHaveCount(0);
 			const dimensions = await page.evaluate(async () => {

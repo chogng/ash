@@ -10,8 +10,10 @@ function image(): Uint8Array {
 	return bytes;
 }
 test('desktop capture accepts only a bundled screenshot request and bounded metadata', () => {
-	const request = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', input: { defaultAction: 'copy' } };
+	const request = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', input: { canAttach: false } };
 	assert.equal(validateScreenshotRequest(request), request);
+	assert.throws(() => validateScreenshotRequest({ ...request, input: { defaultAction: 'attach' } }));
+	assert.throws(() => validateScreenshotRequest({ ...request, input: { canAttach: 'true' } }));
 	for (const extra of [{ html: '<script>host()</script>' }, { renderer: 'extension' }, { source: 'content' }, { windowId: 3 }, { image: image() }]) {
 		assert.throws(() => validateScreenshotRequest({ ...request, ...extra }));
 	}

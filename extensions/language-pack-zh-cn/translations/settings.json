@@ -766,7 +766,7 @@
     "snapshot.screenDescription": "框选并标注屏幕内容，然后选择复制、保存或添加到聊天。",
     "snapshot.code": "代码截图",
     "snapshot.codeDescription": "将编辑器中选中的代码生成为图片，无需屏幕录制权限。",
-    "snapshot.shortcutHelp": "截图快捷键\n使用 Tab 移动到“修改快捷键”，按 Enter 在“键盘快捷方式”中打开对应命令。修改后，此处会显示新的快捷键。屏幕截图可以复制、保存或添加到聊天。后台截图使用同一个屏幕截图快捷键。代码截图从编辑器选区生成图片，无需屏幕录制权限。Escape 关闭帮助并恢复焦点。",
+    "snapshot.shortcutHelp": "截图快捷键\n按下快捷键后拖动框选。按 Enter 或双击选区即可复制到剪贴板。按 Esc 取消截图。选择“修改快捷键”可统一更改 Ash 和其他应用中的截图快捷键。",
     "lsp.idle.invalidEnabled": "自动释放语言服务器必须为 true 或 false。",
     "lsp.idle.enabledTitle": "自动释放闲置语言服务器",
     "lsp.idle.enabledDescription": "最后一个相关文件关闭，并经过等待时间后，释放语言服务器。默认关闭，以保留内存中的分析结果，方便再次使用。启用后可释放进程内存，但重启后的语言功能可能较慢。相关文件仍打开时服务保持运行。基础高亮和折叠不受影响。",

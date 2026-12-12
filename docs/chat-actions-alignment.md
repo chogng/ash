@@ -84,27 +84,27 @@ Ash 在 macOS 桌面用同一会话复测。IDE 覆盖浅色、深色和两种�
 
 ## 应用窗口截图链路
 
-桌面入口 `chatScreenshot.contribution.ts` 在 IDE 和 Agents Window 恢复输入框前注册应用窗口截图服务、action 和提示监听，避免漏掉首次粘贴。`chatAppWindowScreenshotActions.ts` 原路径新增，承担两个命令、Add Context 和后台快捷键；`screenshotTool/electron-browser/appWindowScreenshot.ts` 原路径新增，负责选窗和获取窗口图片。截图返回窗口身份、来源、像素和尺寸，聊天 action 再调用内置截图服务，附件继续进入原输入模型的 acquisition lease。
+`screenshotTool` 在 IDE 和 Agents 窗口注册截图服务、独立命令和后台快捷键。应用窗口截图返回窗口身份、来源、图片和尺寸。全局快捷键统一打开框选界面，确认选区后将图片写入系统剪贴板。聊天中的应用窗口命令调用 `IScreenshotToolService.edit()`，用户选择「加入聊天」后再交给原输入框。聊天入口 `chatScreenshot.contribution.ts` 在恢复输入框前注册附件命令与提示监听。
 
-| 路径与对应关系                                                                                                                               | 本批职责与验证                                                                                                          |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `chat/electron-browser/actions/chatAppWindowScreenshotActions.ts`，仅上游原有                                                                | 自动截图、手动选窗、显式 `sessionResource`、模型能力和 AI 配置准入；真实命令注册测试及中文标签测试。                    |
-| `chat/electron-browser/actions/chatAppWindowScreenshotHint.ts`、`chatAppWindowScreenshotSetup.ts`，仅上游原有                                | 首次图片粘贴／拖入提示、共享存储原子认领、权限状态、设置跳转和返回复查；复用输入通知仲裁、Dialog、Button 和无障碍入口。 |
-| `screenshotTool/electron-browser/appWindowScreenshot.ts`、`browser/screenshotTool.ts`，仅上游原有                                            | 窗口截图结果与图片数据契约；独立实现选窗、取消和像素获取，不迁入上游私有控制流。                                        |
-| `platform/native/common/native.ts`、`nativeHost.ts`、`electron-browser/nativeHostApi.ts`、`electron-main/nativeHostMainService.ts`，双方都有 | 加入真实调用的窗口枚举与截图 API；元数据枚举不批量获取窗口像素，Renderer IPC 校验身份及 PNG。                           |
-| `platform/native/electron-main/macScreenWindows.ts`，仅上游原有                                                                              | Core Graphics 元数据与系统窗口 PNG 捕获；排除当前 Ash 进程、限制进程运行时间、清理私有临时目录。                        |
-| `platform/native/electron-main/rendererSystemHostRoutes.ts`，Ash IPC owner                                                                   | 将窗口身份限定为发送窗口最近枚举所得的集合；已有 screenshot endpoint 仍只截发送方自身窗口。                             |
-| `platform/screenshot` 与 `workbench/services/imageEditor`，Ash 图片编辑 owner                                                                | 已有图片输入不触发整屏捕获，也不检查屏幕录制权限；扩展编辑器通过共享 Webview 承载。                                     |
-| `code/electron-main/app.ts`，双方都有                                                                                                        | 系统快捷键在 Ash 失焦时选择最后活动窗口；各窗口租约仍由平台 registry 管理。                                             |
-| 原测试替身、中文语言包与 Chat 无障碍帮助                                                                                                     | 同批补齐 Native Host 依赖，覆盖权限、取消、草稿退役、目标会话、图片传递和中文命令。                                     |
+| 路径与对应关系                                                                                                                               | 本批职责与验证                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `chat/electron-browser/actions/chatAppWindowScreenshotActions.ts`，仅上游原有                                                                | 自动截图、手动选窗、显式 `sessionResource`、模型能力和 AI 配置准入；真实命令注册测试及中文标签测试。 |
+| `chat/electron-browser/actions/chatAppWindowScreenshotHint.ts`，仅上游原有                                                                   | 首次图片粘贴／拖入提示、共享存储原子认领、输入通知仲裁和无障碍入口。                                 |
+| `screenshotTool/electron-browser/appWindowScreenshot.ts`、`browser/screenshotTool.ts`，仅上游原有                                            | 窗口截图结果与图片数据契约；独立实现选窗、取消和像素获取，不迁入上游私有控制流。                     |
+| `platform/native/common/native.ts`、`nativeHost.ts`、`electron-browser/nativeHostApi.ts`、`electron-main/nativeHostMainService.ts`，双方都有 | 加入真实调用的窗口枚举与截图 API；元数据枚举不批量获取窗口像素，Renderer IPC 校验身份及 PNG。        |
+| `platform/native/electron-main/macScreenWindows.ts`，仅上游原有                                                                              | Core Graphics 元数据与系统窗口 PNG 捕获；排除当前 Ash 进程、限制进程运行时间、清理私有临时目录。     |
+| `platform/native/electron-main/rendererSystemHostRoutes.ts`，Ash IPC owner                                                                   | 将窗口身份限定为发送窗口最近枚举所得的集合；已有 screenshot endpoint 仍只截发送方自身窗口。          |
+| `platform/screenshot` 与 `workbench/services/imageEditor`，Ash 图片编辑 owner                                                                | 已有图片输入不触发整屏捕获，也不检查屏幕录制权限；扩展编辑器通过共享 Webview 承载。                  |
+| `code/electron-main/app.ts`，双方都有                                                                                                        | 系统快捷键在 Ash 失焦时选择最后活动窗口；各窗口租约仍由平台 registry 管理。                          |
+| 原测试替身、中文语言包与 Chat 无障碍帮助                                                                                                     | 同批补齐 Native Host 依赖，覆盖权限、取消、草稿退役、目标会话、图片传递和中文命令。                  |
 
-`chat.appWindowScreenshots.enabled` 默认开启，同时受 Chat AI 开关约束。macOS 使用 Core Graphics 的窗口顺序并优先屏幕上的窗口；其他桌面平台使用 Electron 枚举和单窗口媒体流。编辑在附件加入草稿前完成。命令支持失焦时通过全局快捷键发起截图，只有用户触发才获取窗口像素。现有整屏选区命令保持独立，不重复持有聊天草稿。窗口捕获反馈与飞入动画不在本批范围。
+`screenshot.globalShortcut` 控制同一个截图快捷键能否在其他应用中使用。AI 开关只控制聊天附件入口。macOS 使用 Core Graphics 窗口顺序，其他桌面平台使用 Electron 枚举和单窗口媒体流。Wayland 由系统选窗。窗口图标只在手动选窗时请求。配置、快捷键和交互见[内置截图](../src/ash/workbench/contrib/screenshotTool/README.md)。
 
 首次提示只响应当前输入框实际接收的图片粘贴或拖入，不响应草稿恢复。提示使用现有 Tip 通知层，向更高优先级内容让位；图片移除、草稿退役、禁用功能或已成功捕获后关闭。应用级共享存储 writer 原子认领一次显示，IDE 和 Agents Window 不各自持有一次性状态；未显示就失效的认领可释放。
 
 macOS 权限不足时打开 Setup。允许设置跳转、只读复查、返回窗口时复查，系统限制状态提供对应说明；从设置返回仍未生效时提供显式重启。授权完成仅关闭 Setup，不自动继续截图。关闭和 Escape 保留原草稿并恢复焦点。新界面复用 Ash 控件、主题 token、Accessible View／Help 和 verbosity 设置，文案含中文翻译。
 
-真实 OS 截图场景使用独立 Electron 测试应用，只包含测试色块。宿主缺少 macOS 屏幕录制权限时，该场景明确跳过；IPC 权限边界与已有图片的原生编辑场景仍可独立运行。完整实机截图验收状态见根目录 TODO。
+真实 OS 截图场景使用独立 Electron 测试应用，只包含测试色块。宿主缺少 macOS 屏幕录制权限时，该场景明确跳过；IPC 权限边界与已有图片的原生编辑场景仍可独立运行。
 
 本轮 Hint／Setup 验证：`pnpm build`、Renderer／Main／自动化类型检查、中文翻译生成、5 个文件共 38 项定向测试和 10 项输入框定向测试通过。连接 App Server 的 Ash 实机验证通过权限拒绝／受限／恢复、单实例 Setup、草稿与焦点保留，以及 IDE／Agents Window 提示仅显示一次；同时验证四种主题下的按钮边界与 Setup 无障碍帮助返回焦点。权限状态与系统设置调用由测试控制。全局截图快捷键在 Agents Window 初次导航、刷新和重开后也通过回归。此前 2 项 Electron UI 场景通过。真实外部窗口像素捕获仍因宿主权限不足跳过。
 
@@ -120,7 +120,7 @@ macOS 权限不足时打开 Setup。允许设置跳转、只读复查、返回�
 
 ## screenshotTool 职责归位
 
-当前行为链为：Chat／独立截图／代码图片 → `IScreenshotToolService` → 选区与标注界面 → 通用图片窗口承载 → 原生输出或 Chat 原草稿。
+区域截图和代码图片通过 `IScreenshotToolService` 进入标注界面。聊天中的应用窗口附件入口通过 `IAppWindowScreenshotService` 取图后进入编辑器，不注册额外的截图快捷键。
 
 | 路径关系                                                                                       | 本批处理                                                                                  |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -136,4 +136,4 @@ macOS 权限不足时打开 Setup。允许设置跳转、只读复查、返回�
 
 内置界面测试同时注册两个冲突的扩展默认 Provider，仍通过截图、代码图片、标注与取消场景；外部 Provider 的惰性激活、资源约束和撤销测试继续通过。分层检查覆盖七种运行环境，未发现反向依赖。
 
-全桌面框选是 Ash 增强入口。权限卡片已退出图片标注与通用图片 IPC；权限不足由 Native 返回，`NativeScreenshotToolService` 或 Chat action 协调共享 `ScreenCaptureSetupService`，Chat 文案仍归 `chatAppWindowScreenshotSetup.ts`。全局快捷键在授权不足时回到 Workbench 命令。授权后结束本次操作，不自动续截。完整取像范围与生命周期见 [截图说明](../src/ash/workbench/contrib/screenshotTool/README.md#取像范围与权限)。
+全桌面框选是 Ash 增强入口。权限卡片已退出图片标注与通用图片 IPC；权限不足由 Native 返回，`NativeScreenshotToolService` 和 `captureAppWindowImage()` 共用 `ScreenCaptureSetupService`。全局快捷键在授权不足时回到 Workbench 命令。授权后结束本次操作，不自动续截。完整取像范围与生命周期见 [截图说明](../src/ash/workbench/contrib/screenshotTool/README.md#取像范围与权限)。

@@ -17,7 +17,6 @@ import { ChatAttachmentModel } from '../../browser/attachments/chatAttachmentMod
 import { ChatUserImageAttachmentService, IChatUserImageAttachmentService } from '../../browser/attachments/chatUserImageAttachments.js';
 import { AppWindowScreenshotHint } from '../../electron-browser/actions/chatAppWindowScreenshotHint.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { ChatConfiguration } from '../../common/constants.js';
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -31,7 +30,7 @@ function fixture(lifetime: DisposableStore) {
 	const state = { enabled: true, captured: false, runs: 0 };
 	services.registerInstance(IChatUserImageAttachmentService, attached);
 	services.registerInstance(IAppWindowScreenshotService, { get hasCaptured() { return state.captured; }, onDidChangeHasCaptured: captured.event } as IAppWindowScreenshotService);
-	services.registerInstance(IConfigurationService, { getValue: (key: string) => key === ChatConfiguration.AppWindowScreenshotsEnabled ? state.enabled : true, onDidChangeConfiguration: configured.event } as unknown as IConfigurationService);
+	services.registerInstance(IConfigurationService, { getValue: () => state.enabled, onDidChangeConfiguration: configured.event } as unknown as IConfigurationService);
 	services.registerInstance(IKeybindingService, { lookupKeybinding: () => undefined } as unknown as IKeybindingService);
 	services.registerInstance(ILogService, { error: (...args: unknown[]) => assert.fail(String(args)) } as unknown as ILogService);
 	services.registerInstance(IStorageService, {
@@ -108,7 +107,7 @@ suite('App window screenshot first-use hint', () => {
 		f.state.captured = true; f.captured.fire();
 		assert.equal([first, second].filter(value => value.container.querySelector('.ash-app-window-screenshot-hint')).length, 0);
 	});
-	test('restoration is silent, disabled features stay silent, and the command keeps its own target', async () => {
+	test('restoration and disabled tips stay silent, and the command keeps its own target', async () => {
 		using lifetime = new DisposableStore(); const f = fixture(lifetime);
 		const first = f.create('first');
 		first.model.addContext({ id: 'restored', kind: 'image', name: 'Restored', resolve: async () => ({ name: 'Restored', content: 'image' }) });

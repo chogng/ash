@@ -31,6 +31,7 @@ import { ITelemetryService } from '../../../platform/telemetry/common/telemetry.
 import { NullTelemetryService } from '../../../platform/telemetry/common/telemetryUtils.js';
 import { ISecretStorageStatusService } from '../../../platform/secrets/common/secrets.js';
 import { createTestLanguageModelToolsService } from '../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
+import '../../../workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import '../../../workbench/contrib/chat/browser/chat.shared.contribution.js';
 import { quickInputServiceTestControls } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { IExtensionService } from '../../../workbench/services/extensions/common/extensionService.js';
@@ -814,7 +815,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(categoryButton('models').textContent, 'Models');
 	assert.equal(categoryButton('models').closest('[role="group"]')?.getAttribute('aria-label'), 'Development');
 	assert.equal(categoryButton('models').nextElementSibling, categoryButton('agents'));
-	for (const id of ['chat-tools', 'computer-use', 'app-snapshots', 'design', 'browser']) {
+	for (const id of ['chat-tools', 'computer-use', 'screenshot', 'design', 'browser']) {
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
 	}
 	assert.equal(categoryButton('projects'), null);
@@ -1694,10 +1695,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ section: 'computer-use' });
 		assert.equal(categoryButton('computer-use').textContent, '电脑操控');
 		assert.equal(categoryButton('computer-use').getAttribute('aria-current'), 'page');
-		assert.ok(settingsPage()?.textContent?.includes('打开应用快照'));
-		await preferences.open({ section: 'app-snapshots' });
-		assert.equal(categoryButton('app-snapshots').textContent, '应用快照');
-		const captureKey = 'chat.appWindowScreenshots.enabled';
+		assert.ok(settingsPage()?.textContent?.includes('打开截图设置'));
+		await preferences.open({ section: 'screenshot' });
+		assert.equal(categoryButton('screenshot').textContent, '截图');
+		const captureKey = 'screenshot.globalShortcut';
 		const capture = () => settingsPage()!.querySelector<HTMLInputElement>(`[data-configuration-key="${captureKey}"][role="switch"]`)!;
 		assert.equal(capture().checked, true);
 		capture().click();

@@ -146,7 +146,7 @@ export function installTestDictationAudio(target: Window & typeof globalThis): I
 export function registerTestVoiceInputServices(services: InstantiationService, voiceIntroductionSeen = true): void {
 	if (!services.has(IScreenshotToolService)) services.registerInstance(IScreenshotToolService, {
 		isSupported: false, accessibilityHelp: '',
-		captureAndEdit: async () => undefined, show: async () => { },
+		capture: async () => undefined, edit: async () => undefined, show: async () => { },
 	});
 	if (!services.has(IAgentVoiceService)) services.registerInstance(IAgentVoiceService, undefined);
 	if (!services.has(IVoiceInputModeService)) services.registerSingleton(IVoiceInputModeService, () => services.createInstance(VoiceInputModeService));

@@ -116,8 +116,8 @@ export class ScreenshotMainService extends Disposable {
 		if (this.capture?.request.id === id) this.finish();
 	}
 
-	captureDesktop(colorScheme: string, accessibilityHints: boolean): Promise<Uint8Array | undefined> {
-		return this.start({ id: randomUUID(), input: { defaultAction: 'copy', colorScheme, accessibilityHints } });
+	captureDesktop(colorScheme: string, accessibilityHints: boolean, canAttach: boolean): Promise<Uint8Array | undefined> {
+		return this.start({ id: randomUUID(), input: { canAttach, colorScheme, accessibilityHints } });
 	}
 
 	private start(request: ScreenshotWindowRequest): Promise<Uint8Array | undefined> {
@@ -312,6 +312,7 @@ export class ScreenshotMainService extends Disposable {
 		completion: ScreenshotCompletion
 	): Promise<boolean> {
 		if (this.capture !== capture || capture.closing || capture.completing) return false;
+		if (completion.kind === 'attach' && capture.request.input.canAttach !== true) return false;
 		if (completion.kind === 'error') { this.finish(undefined, new Error(completion.message)); return true; }
 		if (completion.kind === 'cancel') {
 			this.finish();

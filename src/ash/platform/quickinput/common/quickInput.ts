@@ -24,6 +24,7 @@ export interface IQuickPickItem {
 	readonly keybinding?: ResolvedKeybinding;
 	readonly className?: string;
 	readonly buttons?: readonly IQuickPickItemButton[];
+	readonly iconPath?: { readonly dark: URI; readonly light?: URI; };
 	readonly iconClass?: string;
 	readonly iconColor?: ThemeColor;
 	/** Resource icon classes resolved by the active file icon theme. */

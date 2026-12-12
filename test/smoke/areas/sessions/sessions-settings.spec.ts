@@ -75,7 +75,7 @@ test('Agent Window download history opens from Browser settings and returns keyb
 
 test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
-	test('Desktop tool settings open from Computer Use and persist the window capture choice', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
+	test('Desktop tool settings expose one screenshot shortcut and persist its background toggle', { tag: ['@electron-ui'] }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
@@ -93,25 +93,26 @@ test.describe('Settings in Simplified Chinese', () => {
 			await expect(access).toHaveCount(0);
 		}
 		await expect(settings.getByRole('heading', { name: '电脑操控', exact: true })).toHaveCount(1);
-		await settings.getByRole('button', { name: '打开应用快照', exact: true }).click();
-		const snapshots = tools.getByRole('button', { name: '应用快照', exact: true });
+		await settings.getByRole('button', { name: '打开截图设置', exact: true }).click();
+		const snapshots = tools.getByRole('button', { name: '截图', exact: true });
 		await expect(snapshots).toHaveAttribute('aria-current', 'page');
-		const windowTarget = settings.getByRole('combobox', { name: '截取窗口', exact: true });
-		await expect(windowTarget).toHaveText('最前面的窗口');
-		await windowTarget.click();
-		await page.getByRole('option', { name: '每次选择', exact: true }).click();
-		await settings.getByRole('switch', { name: '在其他应用中使用快捷键' }).press('Space');
-		await expect.poll(async () => JSON.parse((await readUserSettings(page)).content)).toMatchObject({
-			'chat.appWindowScreenshots.target': 'pick',
-			'chat.appWindowScreenshots.globalShortcut': false,
-		});
-		await navigation.getByRole('searchbox').fill('@id:chat.appWindowScreenshots.target');
-		await expect(windowTarget).toHaveText('每次选择');
+		const background = settings.getByRole('switch', { name: 'Ash 在后台时也可截图', exact: true });
+		await expect(background).toBeChecked();
+		await background.press('Space');
+		await expect.poll(async () => JSON.parse((await readUserSettings(page)).content)['screenshot.globalShortcut']).toBe(false);
+		await navigation.getByRole('searchbox').fill('@id:screenshot.globalShortcut');
+		await expect(background).not.toBeChecked();
 		await navigation.getByRole('button', { name: '通用', exact: true }).click();
-		await new QuickAccess(page).runCommand('sessions.manage.app-snapshots');
-		await expect(windowTarget).toHaveText('每次选择');
-		await settings.getByRole('button', { name: '修改快捷键', exact: true }).click();
+		await new QuickAccess(page).runCommand('sessions.manage.screenshot');
+		await expect(background).not.toBeChecked();
+		await expect(settings.getByRole('button', { name: '修改快捷键', exact: true })).toHaveCount(1);
+		await expect(settings.getByRole('combobox')).toHaveCount(0);
+		const row = settings.getByRole('group', { name: '屏幕截图', exact: true });
+		await expect(row).toContainText(process.platform === 'darwin' ? '⌃⌘A' : /Ctrl.*S/);
+		await settings.screenshot({ path: testInfo.outputPath('screenshot-settings.png') });
+		await row.getByRole('button', { name: '修改快捷键', exact: true }).click();
 		await expect(page.locator('.ash-keybindings-editor')).toBeVisible();
+		await expect(page.locator('.ash-keybindings-search input')).toHaveValue('@command:workbench.action.screenshot.capture');
 	});
 
 	test('Settings combines Git preferences and instructions and contains the model catalog', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {

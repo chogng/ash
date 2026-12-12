@@ -326,7 +326,7 @@
     "chat.context.sourceControl": "源代码管理",
     "chat.context.add": "添加上下文",
     "chat.context.invalidText": "{0} 必须包含非空的 UTF-8 文本",
-    "chat.context.attachScreenshot": "截图：截取屏幕",
+    "chat.captureForDraft": "聊天：附加截图",
     "chat.context.addSelection": "将选中代码加入聊天",
     "chat.context.selectionLine": "{0} ({1})",
     "chat.context.selectionLines": "{0} ({1}-{2})",

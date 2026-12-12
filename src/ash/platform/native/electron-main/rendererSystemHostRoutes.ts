@@ -9,7 +9,7 @@ import { ElectronMainClipboardService } from '../../clipboard/electron-main/elec
 import { type ElectronOpenerService, validateImageOpenExtension, validateImageOpenRequest } from '../../opener/electron-main/electronOpenerService.js';
 import type { IpcRoute } from '../../ipc/electron-main/trustedIpcRouter.js';
 import type { DialogRequest } from '../../dialogs/common/dialogs.js';
-import { NATIVE_HOST_DESKTOP_SCREENSHOT_CHANNEL, NATIVE_HOST_MEDIA_ACCESS_STATUS_CHANNEL, NATIVE_HOST_APP_WINDOWS_CHANNEL, NATIVE_HOST_CAPTURE_APP_WINDOW_CHANNEL, NATIVE_HOST_SCREEN_CAPTURE_ACCESS_CHANNEL, validateAppWindow, NATIVE_HOST_IMAGE_APPLICATIONS_CHANNEL, NATIVE_HOST_OPEN_IMAGE_CHANNEL, validateScreenshotRectangle } from '../common/nativeHost.js';
+import { NATIVE_HOST_DESKTOP_SCREENSHOT_CHANNEL, NATIVE_HOST_MEDIA_ACCESS_STATUS_CHANNEL, NATIVE_HOST_APP_WINDOWS_CHANNEL, NATIVE_HOST_CAPTURE_APP_WINDOW_CHANNEL, NATIVE_HOST_SCREEN_CAPTURE_ACCESS_CHANNEL, validateAppWindow, validateAppWindowOptions, NATIVE_HOST_IMAGE_APPLICATIONS_CHANNEL, NATIVE_HOST_OPEN_IMAGE_CHANNEL, validateScreenshotRectangle } from '../common/nativeHost.js';
 import { getDesktopScreenshots, getAppWindows, captureAppWindow, getScreenshot } from './nativeHostMainService.js';
 import { nativeToastRoutes, type INativeToast } from './nativeToast.js';
 import { REQUEST_MICROPHONE_ACCESS_CHANNEL, type IToastOptions } from '../common/native.js';
@@ -98,11 +98,14 @@ export function rendererSystemHostRoutes(
 		},
 		{
 			channel: NATIVE_HOST_APP_WINDOWS_CHANNEL,
-			validate: value => { if (value !== undefined) throw new TypeError('Unexpected application window arguments'); },
-			invoke: async () => {
-				appWindowSources.clear();
-				const result = await getAppWindows();
-				if (!window.isDestroyed() && result.kind === 'windows') appWindowSources = new Set(result.windows.map(item => item.sourceId));
+			validate: validateAppWindowOptions,
+			invoke: async value => {
+				// A late enumeration must not replace the latest caller's window identities.
+				const sources = appWindowSources = new Set<string>();
+				const result = await getAppWindows(value as ReturnType<typeof validateAppWindowOptions>);
+				if (!window.isDestroyed() && result.kind === 'windows') {
+					for (const item of result.windows) sources.add(item.sourceId);
+				}
 				return result;
 			},
 		},

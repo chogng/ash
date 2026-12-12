@@ -29,11 +29,14 @@ function fixture(lifetime: DisposableStore) {
 	const accepted = lifetime.add(new Emitter<void>());
 	const hidden = lifetime.add(new Emitter<void>());
 	const calls: string[] = [];
-	const state = { windows: { kind: 'windows', windows: [window] } as INativeAppWindows, items: [] as readonly (IQuickPickItem & { window: typeof window; })[], selected: [] as readonly (IQuickPickItem & { window: typeof window; })[], disposed: false, signal: undefined as AbortSignal | undefined, read: async () => image };
+	const state = { systemPick: async (): Promise<INativeAppWindows> => ({ kind: 'windows', windows: [window] }), windows: { kind: 'windows', windows: [window] } as INativeAppWindows, items: [] as readonly (IQuickPickItem & { window: typeof window; })[], selected: [] as readonly (IQuickPickItem & { window: typeof window; })[], disposed: false, signal: undefined as AbortSignal | undefined, read: async () => image };
 	services.registerInstance(INativeHostService, {
 		focusWindow: async () => { calls.push('focus'); },
-		getAppWindows: async () => { calls.push('list'); return state.windows; },
-		captureAppWindow: async (value, signal) => { assert.deepEqual(value, window); state.signal = signal; calls.push('capture'); return state.read(); },
+		getAppWindows: async options => {
+			if (options?.interactive) { calls.push('portal'); return state.systemPick(); }
+			calls.push('list'); return state.windows;
+		},
+		captureAppWindow: async (value, signal) => { assert.equal(value.sourceId, window.sourceId); state.signal = signal; calls.push('capture'); return state.read(); },
 	} as INativeHostApi);
 	services.registerInstance(IStorageService, { getBoolean: () => false, onDidChangeValue: Event.None, store() { } } as unknown as IStorageService);
 	services.registerInstance(INotificationService, {
@@ -49,7 +52,7 @@ function fixture(lifetime: DisposableStore) {
 			[Symbol.dispose]: () => { state.disposed = true; },
 		})
 	} as unknown as IQuickInputService);
-	return { services, state, calls, shown, accepted, hidden, service: services.createInstance(AppWindowScreenshotService) };
+	return { state, calls, shown, accepted, hidden, service: services.createInstance(AppWindowScreenshotService) };
 }
 
 suite('App window screenshot acquisition', () => {
@@ -70,15 +73,32 @@ suite('App window screenshot acquisition', () => {
 	});
 	test('a picked capture brings the picker to the foreground and captures the selected window', async () => {
 		using lifetime = new DisposableStore(); const f = fixture(lifetime);
+		const icon = 'data:image/png;base64,iVBORw0KGgo=';
+		f.state.windows = { kind: 'windows', windows: [{ ...window, iconDataUrl: icon }] };
 		const shown = new Promise<void>(resolve => lifetime.add(f.shown.event(resolve)));
 		const pending = f.service.capture({ pick: true });
 		await shown;
+		assert.equal(f.state.items[0].iconPath?.dark.toString(true), icon);
 		f.state.selected = [f.state.items[0]];
 		f.accepted.fire();
 		assert.equal((await pending).kind, 'captured');
 		assert.deepEqual(f.calls, ['list', 'focus', 'pick', 'capture']);
 		assert.equal(f.state.disposed, true);
 	});
+	test('system pickers prompt once, with no second picker or focus transfer on dismissal', async () => {
+		using lifetime = new DisposableStore();
+		const f = fixture(lifetime);
+		f.state.windows = { kind: 'systemPicker' };
+		const captured = await f.service.capture({ pick: true });
+		assert.equal(captured.target, 'systemPicked');
+		assert.equal(captured.kind, 'captured');
+		f.state.systemPick = async () => ({ kind: 'windows', windows: [] });
+		assert.equal((await f.service.capture()).kind, 'cancelled');
+		f.state.systemPick = async () => { throw new Error('Dismissed'); };
+		assert.equal((await f.service.capture()).kind, 'cancelled');
+		assert.deepEqual(f.calls, ['list', 'portal', 'capture', 'list', 'portal', 'list', 'portal']);
+	});
+
 	test('permission and empty-window results never acquire pixels or open an editor', async () => {
 		using lifetime = new DisposableStore(); const f = fixture(lifetime);
 		f.state.windows = { kind: 'permissionRequired' };

@@ -1174,7 +1174,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		try {
 			if (!capture && !this.supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 			const attachments = await this.acquireContext(async signal => {
-				const image = await (capture ? capture(signal) : this.imageEditors.captureAndEdit(signal));
+				const image = await (capture ? capture(signal) : this.imageEditors.capture(signal));
 				const selection = image && !signal.aborted ? await convertBufferToScreenshotVariable(image, this.imageResize) : undefined;
 				if (selection && !this.supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 				return selection ? [selection] : [];

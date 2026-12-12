@@ -1,3 +1,4 @@
+import { ISessionProviderScopeService } from '../../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { IWebviewService } from '../../../src/ash/workbench/contrib/webview/browser/webview.js';
 import { WebviewService } from '../../../src/ash/workbench/contrib/webview/browser/webviewService.js';
@@ -296,7 +297,7 @@ const recordDestination = (value: unknown): void => { destinations.textContent =
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 services.registerInstance(IOpenerService, { open: async (resource, options) => { recordDestination({ resource: resource.toString(), options }); return true; } } as IOpenerService);
-services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
+services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
 services.registerInstance(IImageResizeService, services.createInstance(ImageResizeService));
 const contextKeys = resources.add(new ContextKeyService());
 services.registerInstance(IContextKeyService, contextKeys);
@@ -404,6 +405,9 @@ const createToolsService = (isAvailable: boolean) => createTestLanguageModelTool
 		};
 	},
 });
+services.registerInstance(ISessionProviderScopeService, {
+	getScope: () => ({ backendIdentity: (sessionId: string) => sessionId }),
+} as unknown as ISessionProviderScopeService);
 services.registerSingleton(ILanguageModelToolsService, () => createToolsService(!scopedTools && !new URLSearchParams(location.search).has('noTools')));
 const instructionWaiters: (() => void)[] = [];
 services.registerInstance(IInstructionService, {
@@ -812,6 +816,9 @@ const dropReads: string[] = [];
 resources.add(toDisposable(() => finishDropRead?.()));
 services.registerInstance(IFileService, {
 	hasProvider: () => true,
+	onDidChangeFileSystemProviderRegistrations: Event.None,
+	onDidChangeFiles: Event.None,
+	watch: () => Disposable.None,
 	readDirectory: async (resource: URI) => {
 		if (dropSources && resource.path === '/workspace/drop-folder') {
 			return [{ resource: URI.file('/workspace/drop-folder/child.ts'), name: 'child.ts', kind: FileKind.File }];
@@ -846,7 +853,7 @@ services.registerInstance(IFileService, {
 		return { resource, content, revision: '1' };
 	},
 } as unknown as IFileService);
-services.registerInstance(IFileSearchService, services.createInstance(BrowserFileSearchService));
+services.registerInstance(IFileSearchService, resources.add(services.createInstance(BrowserFileSearchService)));
 // Deterministic host boundary for composer admission tests. Catalog/search semantics
 // are exercised through the real Rust request in the Desktop smoke suite.
 const hostInputCompletions = new URLSearchParams(location.search).has('hostInputCompletions');
@@ -983,9 +990,11 @@ resources.add(services.createInstance(ChatInputSessionLinkProvider));
 resources.add(services.createInstance(ChatReferenceAttachmentWidgetContribution));
 resources.add(languageFeatures.documentPasteEditProvider.register({ scheme: '*', hasAccessToAllModels: true }, services.createInstance(CopyTextProvider)));
 if (inlineCode || new URLSearchParams(location.search).has('screenshotFixture')) {
-	ChatContextKeys.enabled.bindTo(services.get(IContextKeyService)).set(true);
+	await import('../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js');
+	const chatEnabled = !new URLSearchParams(location.search).has('disableAI');
+	ChatContextKeys.enabled.bindTo(services.get(IContextKeyService)).set(chatEnabled);
 	resources.add(registerChatContextActions());
-	resources.add(registerChatScreenshotActions(services.get(IImageEditorService), services.get(ICommandService)));
+	resources.add(registerChatScreenshotActions(services.get(IImageEditorService), services.get(ICommandService), () => chatEnabled));
 }
 let inlineEditor: ChatInputEditor | undefined;
 const editorProvider = inlineCode ? { create: (options: Parameters<typeof ChatInputEditors.create>[0]) => inlineEditor = services.createInstance(ChatInputEditor, { ...options, hostCompletions: hostInputCompletions }) } : ChatInputEditors;

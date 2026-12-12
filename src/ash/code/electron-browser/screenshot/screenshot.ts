@@ -34,7 +34,7 @@ await openScreenshotWindow(async (initial, complete, signal) => {
 		theme ??= readImageEditorTheme(document, document.body);
 	}
 	return mountScreenshotTool(document, {
-		image: initial.image, defaultAction: input.defaultAction ?? 'copy',
+		image: initial.image, canAttach: input.canAttach === true,
 		windowBounds: initial.windowBounds,
 		agentWindow: initial.agentWindow,
 		canRetake: initial.kind === 'capture',

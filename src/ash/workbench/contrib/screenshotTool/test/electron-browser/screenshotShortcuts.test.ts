@@ -12,21 +12,23 @@ import type { ILogService } from '../../../../../platform/log/common/log.js';
 import { GLOBAL_KEYBINDING_UPDATE_CHANNEL, GLOBAL_KEYBINDING_TRIGGER_CHANNEL, type GlobalKeybindingResult } from '../../../../../platform/globalKeybindings/common/globalKeybindings.js';
 import { SCREENSHOT_ATTACH_CHANNEL } from '../../../../../platform/screenshot/common/screenshot.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
-import type { IScreenshotToolService } from '../../../screenshotTool/browser/screenshotTool.js';
+import type { IScreenshotToolService } from '../../browser/screenshotTool.js';
 import type { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { initializeTestLocalization } from '../../../../services/localization/test/common/localizationTestUtils.js';
-import { ScreenshotCommandId, ScreenshotShortcutId } from '../../common/constants.js';
+import { ScreenshotCommandId, ScreenshotShortcutId, ScreenshotGlobalShortcutSetting } from '../../common/constants.js';
+import type { IImageEditorService } from '../../../../services/imageEditor/common/imageEditorService.js';
 
 class TestScreenshotToolService implements IScreenshotToolService {
 	isSupported = true;
 	readonly accessibilityHelp = '';
-	async captureAndEdit(): Promise<never> { return assert.fail('Checking a shortcut must not capture the screen'); }
+	async edit(): Promise<never> { return assert.fail('Checking a shortcut must not open the editor'); }
+	async capture(): Promise<never> { return assert.fail('Checking a shortcut must not capture the screen'); }
 	async show(): Promise<never> { return assert.fail('Checking a shortcut must not open the editor'); }
 }
 
-suite('Chat screenshot shortcut policy', () => {
+suite('Desktop screenshot shortcut policy', () => {
 	const previous = Object.getOwnPropertyDescriptor(globalThis, 'ash');
-	let Contribution: typeof import('../../electron-browser/chatScreenshot.js').ChatScreenshotContribution;
+	let Contribution: typeof import('../../electron-browser/screenshotShortcuts.js').ScreenshotShortcut;
 	let response: GlobalKeybindingResult | Error;
 	const requests: unknown[] = [];
 	const listeners = new Set<(value: unknown) => void>();
@@ -49,7 +51,7 @@ suite('Chat screenshot shortcut policy', () => {
 				}
 			}
 		});
-		Contribution = (await import('../../electron-browser/chatScreenshot.js')).ChatScreenshotContribution;
+		Contribution = (await import('../../electron-browser/screenshotShortcuts.js')).ScreenshotShortcut;
 	});
 	suiteTeardown(() => { if (previous) Object.defineProperty(globalThis, 'ash', previous); else Reflect.deleteProperty(globalThis, 'ash'); });
 
@@ -65,9 +67,10 @@ suite('Chat screenshot shortcut policy', () => {
 		const commands: string[] = [];
 		const argumentsByCommand: unknown[][] = [];
 		const contribution = resources.add(new Contribution(
-			{ getValue: () => global, onDidChangeConfiguration: changes.event } as unknown as IConfigurationService,
+			{ getValue: (key: string) => key === ScreenshotGlobalShortcutSetting && global, onDidChangeConfiguration: changes.event } as unknown as IConfigurationService,
 			{ onDidUpdateKeybindings: changes.event, lookupKeybinding: () => binding } as unknown as IKeybindingService,
 			{ executeCommand: async (id: string, ...args: unknown[]) => { commands.push(id); argumentsByCommand.push(args); } } as unknown as ICommandService,
+			{ canAttach: true, attach: async () => { commands.push('attach'); } } as unknown as IImageEditorService,
 			{ error: () => { } } as unknown as ILogService, screenshots, notifications,
 			{ openGlobalKeybindingSettings: async (textual, options) => { queries.push([textual, options]); } } as IPreferencesService,
 		));
@@ -94,8 +97,8 @@ suite('Chat screenshot shortcut policy', () => {
 		assert.match(value.notifications.model.getNotifications()[0]!.message, /Control\+Command\+B/);
 		const png = new Uint8Array(33);
 		png.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1]);
-		for (const listener of listeners) { assert.throws(() => listener({ id: 'chat.screenshot' }), /Invalid image PNG/); listener(png); }
-		assert.deepEqual(value.commands, [ScreenshotCommandId]);
+		for (const listener of listeners) { assert.throws(() => listener({ id: ScreenshotShortcutId }), /Invalid image PNG/); listener(png); }
+		assert.deepEqual(value.commands, ['attach']);
 		response = { available: true, activeLabel: 'Control+Command+B' };
 		await value.check();
 		assert.deepEqual(value.notifications.model.getNotifications(), []);
@@ -105,11 +108,28 @@ suite('Chat screenshot shortcut policy', () => {
 		assert.deepEqual(value.notifications.model.getNotifications(), []);
 		value.contribution.dispose();
 		assert.equal(listeners.size, 0);
-		assert.deepEqual(requests.at(-1), { id: 'chat.screenshot', commandId: ScreenshotCommandId, accelerator: '', label: '', global: false });
+		assert.deepEqual(requests.at(-1), { id: ScreenshotShortcutId, commandId: ScreenshotCommandId, accelerator: '', label: '', global: false });
+	});
+
+	test('an unsupported chord retains the active lease until the shortcut is removed', async () => {
+		using value = fixture();
+		value.global = true;
+		value.binding = resolveKeybinding(new Keybinding([logicalKey('b', { ctrlKey: true }), logicalKey('c', { ctrlKey: true })]));
+		response = { available: false, activeLabel: '⌃⌘A' };
+		await value.check();
+		assert.equal((requests.at(-1) as { global: boolean; }).global, true);
+		assert.match(value.notifications.model.getNotifications()[0]!.message, /⌃⌘A/);
+		value.binding = undefined;
+		response = { available: false, activeLabel: '' };
+		await value.check();
+		assert.equal((requests.at(-1) as { global: boolean; }).global, false);
+		for (const trigger of triggers) trigger({ id: ScreenshotShortcutId });
+		assert.deepEqual(value.commands, []);
 	});
 
 	test('native permission fallback invokes the standalone entry and ignores unrelated leases', async () => {
 		using value = fixture();
+		value.global = true;
 		for (const trigger of triggers) {
 			trigger(undefined);
 			trigger({ id: 'other' });
@@ -121,6 +141,23 @@ suite('Chat screenshot shortcut policy', () => {
 		assert.deepEqual(value.argumentsByCommand, [[]]);
 		value.contribution.dispose();
 		assert.equal(triggers.size, 0);
+	});
+
+	test('only the capture shortcut is registered and a late trigger is ignored after disabling it', async () => {
+		using value = fixture();
+		value.global = true;
+		response = { available: true, activeLabel: '⌃⌘A' };
+		await value.check();
+		assert.equal(requests.length, 1);
+		const binding = requests[0] as { id: string; commandId: string; global: boolean; };
+		assert.equal(binding.id, ScreenshotShortcutId);
+		assert.equal(binding.commandId, ScreenshotCommandId);
+		assert.equal(binding.global, true);
+		value.global = false;
+		await value.check();
+		assert.deepEqual(requests.at(-1), { ...binding, global: false });
+		for (const trigger of triggers) trigger({ id: binding.id });
+		assert.deepEqual(value.commands, []);
 	});
 
 	test('registration failures and their edit action use the Chinese catalog', async () => {

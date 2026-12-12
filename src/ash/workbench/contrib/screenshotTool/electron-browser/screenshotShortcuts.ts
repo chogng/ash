@@ -12,7 +12,8 @@ import { SCREENSHOT_ATTACH_CHANNEL } from '../../../../platform/screenshot/commo
 import { validatePngImage } from '../../../../platform/imageResize/common/imageData.js';
 import { invoke, subscribe } from '../../../../platform/ipc/electron-browser/rendererIpc.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
-import { IScreenshotToolService } from '../../screenshotTool/browser/screenshotTool.js';
+import { IScreenshotToolService } from '../browser/screenshotTool.js';
+import { IImageEditorService } from '../../../services/imageEditor/common/imageEditorService.js';
 import { ScreenshotCommandId, ScreenshotGlobalShortcutSetting, ScreenshotShortcutId } from '../common/constants.js';
 import { localize } from '../../../../nls.js';
 
@@ -22,8 +23,8 @@ interface ScreenshotShortcutStatus {
 	readonly activeLabel: string;
 }
 
-/** Chat owns its screenshot command, legacy preference and conflict notices; the platform owns OS leases. */
-export class ChatScreenshotContribution extends Disposable {
+/** Keeps the single capture shortcut in sync with the desktop registration. */
+export class ScreenshotShortcut extends Disposable {
 	private readonly warning = this._register(new MutableDisposable());
 	private warningMessage = '';
 	private shortcut: ScreenshotShortcutStatus = { availability: 'unchecked', global: false, activeLabel: '' };
@@ -34,6 +35,7 @@ export class ChatScreenshotContribution extends Disposable {
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IKeybindingService private readonly keybindings: IKeybindingService,
 		@ICommandService commands: ICommandService,
+		@IImageEditorService images: IImageEditorService,
 		@ILogService log: ILogService,
 		@IScreenshotToolService private readonly screenshots: IScreenshotToolService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -41,15 +43,20 @@ export class ChatScreenshotContribution extends Disposable {
 	) {
 		super();
 		this._register(keybindings.onDidUpdateKeybindings(() => { void this.checkShortcut(); }));
-		this._register(configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ScreenshotGlobalShortcutSetting)) void this.checkShortcut(); }));
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(ScreenshotGlobalShortcutSetting)) {
+				void this.checkShortcut();
+			}
+		}));
 		const trigger = subscribe<unknown>(GLOBAL_KEYBINDING_TRIGGER_CHANNEL, event => {
 			if (!event || typeof event !== 'object' || Object.keys(event).length !== 1 || !('id' in event) || event.id !== ScreenshotShortcutId) return;
+			if (!this.enabled || !this.keybindings.lookupKeybinding(ScreenshotCommandId)) return;
 			// Main handles authorized background capture; permission failures return to this window's normal entry.
-			void commands.executeCommand(ScreenshotCommandId).catch(error => log.error('Could not start the screenshot', error));
+			void commands.executeCommand(ScreenshotCommandId).catch(error => this.notifications.error(String(error)));
 		});
 		const attach = subscribe<unknown>(SCREENSHOT_ATTACH_CHANNEL, value => {
 			const image = VSBuffer.wrap(new Uint8Array(validatePngImage(value)));
-			void commands.executeCommand(ScreenshotCommandId, async () => image).catch(error => log.error('Could not attach the screenshot', error));
+			if (images.canAttach) void images.attach(async () => image).catch(error => log.error('Could not attach the screenshot', error));
 		});
 		this._register(toDisposable(() => {
 			attach.dispose();
@@ -59,18 +66,23 @@ export class ChatScreenshotContribution extends Disposable {
 		void this.checkShortcut();
 	}
 
+	private get enabled(): boolean {
+		return this.screenshots.isSupported && this.configuration.getValue<boolean>(ScreenshotGlobalShortcutSetting);
+	}
+
 	public checkShortcut(): Promise<void> {
 		const generation = ++this.shortcutGeneration;
 		const operation = this.pendingShortcut.then(async () => {
 			if (this.isDisposed || generation !== this.shortcutGeneration) return;
 			const binding = this.keybindings.lookupKeybinding(ScreenshotCommandId);
 			const accelerator = toElectronAccelerator(binding);
-			const global = this.configuration.getValue<boolean>(ScreenshotGlobalShortcutSetting) === true && this.screenshots.isSupported;
+			const global = this.enabled;
 			try {
 				const result = validateGlobalKeybindingResult(
 					await invoke<unknown>(GLOBAL_KEYBINDING_UPDATE_CHANNEL, {
 						id: ScreenshotShortcutId, commandId: ScreenshotCommandId, accelerator: accelerator ?? '',
 						label: binding ? getKeybindingLabel(binding) : '',
+						// A chord cannot replace a working OS shortcut. Only removing the binding releases it.
 						global: global && !!binding
 					})
 				);

@@ -1,4 +1,4 @@
-import { SCREENSHOT_MAX_BYTES, SCREENSHOT_MAX_PIXELS, type INativeAppWindows, type DesktopScreenshot } from '../common/native.js';
+import { SCREENSHOT_MAX_BYTES, SCREENSHOT_MAX_PIXELS, type INativeAppWindows, type IAppWindowOptions, type DesktopScreenshot } from '../common/native.js';
 import type { BrowserWindow } from 'electron/main';
 import type { IRectangle } from '../../window/common/window.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
@@ -185,16 +185,44 @@ export class TerminalWindowTransferHost extends Disposable {
 }
 
 /** Enumeration acquires metadata only. Pixel capture remains an explicit, separate request. */
-export async function getAppWindows(): Promise<INativeAppWindows> {
+export async function getAppWindows(options: IAppWindowOptions = {}): Promise<INativeAppWindows> {
+	const wayland = process.platform === 'linux' && process.env.XDG_SESSION_TYPE?.startsWith('wayland') && process.env.WAYLAND_DISPLAY;
+	if (wayland && !options.interactive) return { kind: 'systemPicker' };
+
 	const { BrowserWindow, desktopCapturer, systemPreferences } = await import('electron/main');
+	const list = () => desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: !!options.includeIcons });
+	function readIcon(source: Electron.DesktopCapturerSource): string | undefined {
+		if (!options.includeIcons || !source.appIcon || source.appIcon.isEmpty()) return;
+		const icon = source.appIcon.resize({ width: 32, height: 32 }).toDataURL();
+		return icon.length <= 32768 ? icon : undefined;
+	}
+
 	if (process.platform === 'darwin') {
 		if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return { kind: 'permissionRequired' };
 		const { getMacScreenWindows } = await import('./macScreenWindows.js');
-		return { kind: 'windows', windows: await getMacScreenWindows() };
+		const windows = await getMacScreenWindows();
+		if (!options.includeIcons) return { kind: 'windows', windows };
+		// Keep Core Graphics stacking order and off-Space windows even if Electron has no icon.
+		const icons = new Map<string, string>();
+		for (const source of await list().catch(() => [])) {
+			const icon = readIcon(source);
+			if (icon) icons.set(source.id.split(':')[1], icon);
+		}
+		return {
+			kind: 'windows', windows: windows.map(window => {
+				const iconDataUrl = icons.get(window.sourceId.split(':')[1]);
+				return iconDataUrl ? { ...window, iconDataUrl } : window;
+			})
+		};
 	}
-	const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false });
+	const sources = await list();
 	const own = new Set(BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()).map(window => window.getMediaSourceId().split(':')[1]));
-	return { kind: 'windows', windows: sources.filter(source => !own.has(source.id.split(':')[1])).map(source => ({ sourceId: source.id, title: source.name })) };
+	return {
+		kind: 'windows', windows: sources.filter(source => !own.has(source.id.split(':')[1])).map(source => {
+			const iconDataUrl = readIcon(source);
+			return { sourceId: source.id, title: source.name, ...(iconDataUrl ? { iconDataUrl } : {}) };
+		})
+	};
 }
 
 export async function captureAppWindow(sourceId: string): Promise<VSBuffer | undefined> {

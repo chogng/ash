@@ -78,7 +78,7 @@ export function createNativeHostApi(mainProcessService: IMainProcessService): IN
 			}
 			return result;
 		},
-		getAppWindows: async () => validateAppWindows(await invoke<unknown>(NATIVE_HOST_APP_WINDOWS_CHANNEL)),
+		getAppWindows: async options => validateAppWindows(await invoke<unknown>(NATIVE_HOST_APP_WINDOWS_CHANNEL, options)),
 		requestScreenCaptureAccess: () => invoke<void>(NATIVE_HOST_SCREEN_CAPTURE_ACCESS_CHANNEL),
 		async captureAppWindow(window, signal = new AbortController().signal) {
 			if (signal.aborted) return undefined;

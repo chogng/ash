@@ -3,16 +3,19 @@ import type { CodeImageSnapshot } from '../../../services/imageEditor/common/ima
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
 export interface IScreenshotToolOptions {
-	readonly image?: VSBuffer;
+	readonly image?: IScreenshotToolImage;
 	readonly code?: CodeImageSnapshot;
-	readonly defaultAction?: 'attach' | 'copy';
 }
 
 /** Owns Ash's frozen-desktop selection and annotation workflow; hosts only present its view. */
 export interface IScreenshotToolService {
 	readonly isSupported: boolean;
 	readonly accessibilityHelp: string;
-	captureAndEdit(signal: AbortSignal, options?: IScreenshotToolOptions): Promise<VSBuffer | undefined>;
+	/** Only an explicit attachment returns pixels to the caller. Copy, save, pin and cancel finish in the tool. */
+	capture(signal: AbortSignal): Promise<VSBuffer | undefined>;
+	/** Edits frozen pixels without acquiring the desktop again. */
+	edit(image: IScreenshotToolImage, signal: AbortSignal): Promise<VSBuffer | undefined>;
+	/** Standalone requests resolve an attachment destination only if the user asks for one. */
 	show(options: IScreenshotToolOptions, signal: AbortSignal): Promise<void>;
 }
 export const IScreenshotToolService = createServiceIdentifier<IScreenshotToolService>('screenshotToolService');

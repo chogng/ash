@@ -1,3 +1,5 @@
+import { isNative } from '../../../../base/common/platform.js';
+import { ScreenshotGlobalShortcutSetting } from '../common/constants.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { localize } from '../../../../nls.js';
@@ -5,16 +7,17 @@ import { localize } from '../../../../nls.js';
 const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 
 registry.registerConfiguration<boolean>({
-	key: "screenshot.globalShortcut", defaultValue: false, scope: ConfigurationScope.APPLICATION,
+	key: ScreenshotGlobalShortcutSetting, defaultValue: true, scope: ConfigurationScope.APPLICATION,
 	schema: { "type": "boolean" },
 	parse(value: unknown): boolean {
 		if (typeof value !== 'boolean') { throw new TypeError(localize('screenshot.invalidSetting', 'Invalid screenshot setting.')); }
 		return value;
 	},
 	setting: {
+		included: isNative,
 		valueType: 'boolean',
 		get title() { return localize('screenshot.builtin.global.title', "Capture while Ash is in the background"); },
-		get description() { return localize('screenshot.builtin.global.description', "Use the screen capture shortcut from other apps. After capture, choose Copy, Save, or Add to Chat."); },
+		get description() { return localize('screenshot.builtin.global.description', "Use the screen capture shortcut in other apps. Press Enter or double-click the selection to copy it to the clipboard."); },
 	},
 });
 

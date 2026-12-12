@@ -9,7 +9,7 @@ import type { AgentHostEditorUpdate, IAgentHostEditorState, IAgentsWindowInvitat
 import { URI, type UriComponents } from '../../../base/common/uri.js';
 import { buildOpenSessionLinkUri, parseOpenSessionLinkUri } from '../../agentHost/common/openSessionLink.js';
 import { isRecord } from '../../../base/common/types.js';
-import type { ICommonNativeHostService, INativeAppWindow, INativeAppWindows } from './native.js';
+import type { IAppWindowOptions, ICommonNativeHostService, INativeAppWindow, INativeAppWindows } from './native.js';
 import type { IRectangle, IWindowClientSize } from '../../window/common/window.js';
 
 /** The IPC boundary accepts only a rectangle in the sender's own window. */
@@ -542,17 +542,27 @@ export const NATIVE_HOST_APP_WINDOWS_CHANNEL = 'ash:native-host:app-windows';
 export const NATIVE_HOST_CAPTURE_APP_WINDOW_CHANNEL = 'ash:native-host:capture-app-window';
 export const NATIVE_HOST_SCREEN_CAPTURE_ACCESS_CHANNEL = 'ash:native-host:screen-capture-access';
 
+export function validateAppWindowOptions(value: unknown): IAppWindowOptions | undefined {
+	if (value === undefined) return undefined;
+	if (!isRecord(value) || Object.keys(value).some(key => (key !== 'interactive' && key !== 'includeIcons') || typeof value[key] !== 'boolean')) {
+		throw new TypeError('Invalid application window options');
+	}
+	return value;
+}
+
 export function validateAppWindow(value: unknown): INativeAppWindow {
-	if (!isRecord(value) || Object.keys(value).sort().join(',') !== 'sourceId,title'
+	if (!isRecord(value) || Object.keys(value).some(key => !['sourceId', 'title', 'iconDataUrl'].includes(key))
+		|| ('iconDataUrl' in value && (typeof value.iconDataUrl !== 'string' || value.iconDataUrl.length > 32768 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u.test(value.iconDataUrl)))
 		|| typeof value.sourceId !== 'string' || value.sourceId.length > 128 || !/^window:\d+:\d+$/u.test(value.sourceId)
 		|| typeof value.title !== 'string' || value.title.length > 8192) {
 		throw new TypeError('Invalid application window');
 	}
-	return { sourceId: value.sourceId, title: value.title };
+	return { sourceId: value.sourceId, title: value.title, ...(typeof value.iconDataUrl === 'string' ? { iconDataUrl: value.iconDataUrl } : {}) };
 }
 
 export function validateAppWindows(value: unknown): INativeAppWindows {
 	if (!isRecord(value)) throw new TypeError('Invalid application windows');
+	if (value.kind === 'systemPicker' && Object.keys(value).length === 1) return { kind: 'systemPicker' };
 	if (value.kind === 'permissionRequired' && Object.keys(value).length === 1) return { kind: 'permissionRequired' };
 	if (value.kind !== 'windows' || Object.keys(value).sort().join(',') !== 'kind,windows'
 		|| !Array.isArray(value.windows) || value.windows.length > 10000) {

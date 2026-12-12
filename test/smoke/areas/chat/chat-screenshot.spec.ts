@@ -14,7 +14,7 @@ test.use({ electronWindowMode: 'active' });
 test('Agents screenshot shortcut survives initial navigation, reload and reopening', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, workbench, target }) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	const synchronize = async (): Promise<void> => {
-		const result = await page.evaluate(() => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:global-keybinding:update', { id: 'chat.screenshot', commandId: 'workbench.action.chat.attachScreenshot', accelerator: '', label: '', global: false }));
+		const result = await page.evaluate(() => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:global-keybinding:update', { id: 'screenshot.capture', commandId: 'workbench.action.screenshot.capture', accelerator: '', label: '', global: false }));
 		expect(result).toEqual({ available: false, activeLabel: '' });
 	};
 	await synchronize();
@@ -72,9 +72,9 @@ test('desktop screenshot setup replaces a cancelled pending permission request',
 	});
 	const owner = await desktop.browserWindow(workbench.page);
 	try {
-		await workbench.quickaccess.runCommand('workbench.action.chat.attachScreenshot');
+		await workbench.quickaccess.runCommand('workbench.action.screenshot.capture');
 		await expect.poll(() => state.evaluate(state => state.calls)).toBe(2);
-		await owner.evaluate(window => window.webContents.send('ash:global-keybinding:trigger', { id: 'chat.screenshot' }));
+		await owner.evaluate(window => window.webContents.send('ash:global-keybinding:trigger', { id: 'screenshot.capture' }));
 		const setup = workbench.page.getByRole('dialog', { name: 'Set Up Desktop Screenshots', exact: true });
 		await expect(setup).toBeVisible();
 		await expect.poll(() => state.evaluate(state => state.calls)).toBe(4);
@@ -391,7 +391,7 @@ for (const locale of ['en', 'zh-CN']) {
 
 }
 
-test('screenshot shortcut reports occupancy, retains a working global binding and triggers from the background', { tag: ['@electron-app-server'] }, async ({ application, workbench }) => {
+test('screenshot shortcut reports occupancy, retains a working global binding and triggers from the background', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, workbench }) => {
 	test.skip(process.platform !== 'darwin', 'macOS global screenshot shortcut');
 	if (!('browserWindow' in application)) throw new Error('Expected Electron');
 	const desktop = application;
@@ -423,6 +423,8 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		await workbench.settingsEditor.selectCategory('screenshot');
 		let settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
 		const background = settings.getByRole('switch', { name: 'Capture while Ash is in the background', exact: true });
+		await expect(background).toBeChecked();
+		await background.press('Space');
 		await expect(background).not.toBeChecked();
 		await background.focus();
 		await background.press('Space');
@@ -433,10 +435,10 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		await notifications.getByRole('button', { name: 'Change Shortcut', exact: true }).click();
 		await expect(settings).toHaveCount(0);
 		const shortcuts = page.locator('.ash-keybindings-editor');
-		await expect(shortcuts.locator('.ash-keybindings-search input')).toHaveValue('@command:workbench.action.chat.attachScreenshot');
+		await expect(shortcuts.locator('.ash-keybindings-search input')).toHaveValue('@command:workbench.action.screenshot.capture');
 		await expect(shortcuts.locator('.ash-keybindings-search input')).toBeFocused();
 		await expect(shortcuts.locator('.ash-keybindings-row')).toHaveCount(1);
-		await expect(shortcuts.locator('.ash-keybindings-command-id')).toHaveText('workbench.action.chat.attachScreenshot');
+		await expect(shortcuts.locator('.ash-keybindings-command-id')).toHaveText('workbench.action.screenshot.capture');
 
 		await workbench.quickaccess.runCommand('workbench.action.openSettings');
 		await expect(workbench.settingsEditor.element).toBeVisible();
@@ -450,13 +452,13 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 
 		const profile = await desktop.evaluate(() => process.env.ASH_HOME);
 		if (!profile) throw new Error('Test profile missing');
-		await writeFile(join(profile, 'keybindings.json'), '[{"key":"ctrl+cmd+b ctrl+cmd+c","command":"workbench.action.chat.attachScreenshot"}]');
+		await writeFile(join(profile, 'keybindings.json'), '[{"key":"ctrl+cmd+b ctrl+cmd+c","command":"workbench.action.screenshot.capture"}]');
 		await expect(notifications).toContainText('This screenshot shortcut cannot be used globally.');
 		await expect(notifications).toContainText('The previous shortcut still works:');
 		expect(await saved.evaluate(state => [...state.callbacks.keys()])).toEqual(['Command+Control+A']);
 
 		await saved.evaluate(state => state.blocked.add('Command+Control+B'));
-		await writeFile(join(profile, 'keybindings.json'), '[{"key":"ctrl+cmd+b","command":"workbench.action.chat.attachScreenshot"}]');
+		await writeFile(join(profile, 'keybindings.json'), '[{"key":"ctrl+cmd+b","command":"workbench.action.screenshot.capture"}]');
 		await expect(settings.locator('[data-settings-item-id="snapshot.screen.shortcut"]')).toContainText('B');
 		await expect(notifications).toContainText('The global screenshot shortcut could not be registered.');
 		await expect(notifications).toContainText('The previous shortcut still works:');
@@ -497,7 +499,7 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 	} finally {
 		if (covers.length) await uncoverDisplays(desktop, covers);
 		// Release this contribution's registration before restoring the registry mock.
-		await page.evaluate(async () => { await (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:global-keybinding:update', { id: 'chat.screenshot', commandId: 'workbench.action.chat.attachScreenshot', accelerator: '', label: '', global: false }); });
+		await page.evaluate(async () => { await (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:global-keybinding:update', { id: 'screenshot.capture', commandId: 'workbench.action.screenshot.capture', accelerator: '', label: '', global: false }); });
 		await desktop.evaluate(({ globalShortcut, shell }, state) => {
 			shell.openExternal = state.originals.open;
 			globalShortcut.register = state.originals.register; globalShortcut.unregister = state.originals.unregister; globalShortcut.isRegistered = state.originals.isRegistered;
@@ -660,8 +662,11 @@ for (const [locale, theme] of [['en', 'ash-dark'], ['zh-CN', 'ash-light'], ['en'
 				await pinned.getByRole('button', { name: chinese ? '复制' : 'Copy', exact: true }).click();
 				await expect(pinned.getByRole('status')).toHaveText(chinese ? '已复制图片。' : 'Image copied.');
 				expect(await desktop.evaluate(async ({ clipboard }) => (await clipboard.read()).some(item => item.types.includes('image/png')))).toBe(true);
-				await pinned.getByRole('button', { name: chinese ? '保存' : 'Save', exact: true }).click();
+				const save = pinned.getByRole('button', { name: chinese ? '保存' : 'Save', exact: true });
+				await save.click();
 				await expect.poll(async () => (await readFile(savePath).catch(() => Buffer.alloc(0))).toString('base64')).toBe(expected);
+				// The file can be visible before the renderer has finished the save request.
+				await expect(save).toBeEnabled();
 				await pinned.keyboard.press('Escape').catch(error => { if (!pinned.isClosed()) { throw error; } });
 				await expect.poll(() => pinned.isClosed()).toBe(true);
 			} finally {
@@ -675,6 +680,44 @@ for (const [locale, theme] of [['en', 'ash-dark'], ['zh-CN', 'ash-light'], ['en'
 	});
 }
 
+
+/** Supply only this isolated Workbench's pixels, even when the host can capture the desktop. */
+async function syntheticDisplay(desktop: ElectronApplication) {
+	return desktop.evaluateHandle(async ({ BrowserWindow, desktopCapturer, screen, systemPreferences }) => {
+		const original = desktopCapturer.getSources;
+		const access = systemPreferences.getMediaAccessStatus;
+		const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+		systemPreferences.getMediaAccessStatus = () => 'granted';
+		desktopCapturer.getSources = async () => screen.getAllDisplays().map(display => ({
+			id: `screen:${display.id}:0`, name: 'Synthetic display', display_id: String(display.id),
+			thumbnail: image, appIcon: image
+		}));
+		return { restore() { desktopCapturer.getSources = original; systemPreferences.getMediaAccessStatus = access; } };
+	});
+}
+
+test.describe('Standalone screenshots', () => {
+	test.use({ electronUserSettings: { 'chat.disableAIFeatures': true } });
+	test('screen capture copies with AI disabled and offers no attachment', { tag: ['@electron-ui', '@electron-app-server', '@darwin'] }, async ({ application, workbench }) => {
+		if (!('browserWindow' in application)) throw new Error('Expected Electron');
+		const desktop = application;
+		const sources = await syntheticDisplay(desktop);
+		try {
+			await workbench.page.keyboard.press(screenshotShortcut);
+			const overlay = await screenOverlay(desktop);
+			await overlay.getByRole('button', { name: 'Entire screen', exact: true }).click();
+			await expect(overlay.getByRole('button', { name: 'Add to Chat', exact: true })).toHaveCount(0);
+			const surface = overlay.getByRole('group', { name: 'Frozen screen and region selection' });
+			await surface.press('Enter').catch(error => { if (!overlay.isClosed()) throw error; });
+			await expect.poll(() => overlay.isClosed()).toBe(true);
+			expect(await desktop.evaluate(async ({ clipboard }) => (await clipboard.read()).some(item => item.types.includes('image/png')))).toBe(true);
+			await expect(workbench.page.getByRole('button', { name: 'Preview Screenshot', exact: true })).toHaveCount(0);
+		} finally {
+			await sources.evaluate(state => state.restore());
+			await sources.dispose();
+		}
+	});
+});
 
 test('Agents screenshot command and shortcut work in Chat and Code modes', { tag: ['@electron-ui', '@electron-app-server', '@darwin'] }, async ({ application, workbench, target }) => {
 	if (!('browserWindow' in application)) { throw new Error('Expected Electron'); }
@@ -693,7 +736,7 @@ test('Agents screenshot command and shortcut work in Chat and Code modes', { tag
 			await button.click();
 			await expect(button).toHaveAttribute('aria-pressed', 'true');
 			if (mode === 'Chat / Agents') {
-				await commands.runCommand('workbench.action.chat.attachScreenshot');
+				await commands.runCommand('workbench.action.screenshot.capture');
 			} else {
 				await page.keyboard.press(screenshotShortcut);
 			}
@@ -703,17 +746,8 @@ test('Agents screenshot command and shortcut work in Chat and Code modes', { tag
 			await expect(setup).toHaveCount(0);
 			await expect(button).toHaveAttribute('aria-pressed', 'true');
 		}
-		// Supply only this isolated Workbench's pixels; the test never reads the user's desktop.
-		const sources = await desktop.evaluateHandle(async ({ BrowserWindow, desktopCapturer, screen, systemPreferences }) => {
-			const original = desktopCapturer.getSources;
-			const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
-			systemPreferences.getMediaAccessStatus = () => 'granted';
-			desktopCapturer.getSources = async () => screen.getAllDisplays().map(display => ({
-				id: `screen:${display.id}:0`, name: 'Synthetic display', display_id: String(display.id),
-				thumbnail: image, appIcon: image
-			}));
-			return { restore() { desktopCapturer.getSources = original; } };
-		});
+		expect(await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Command+Control+S'))).toBe(false);
+		const sources = await syntheticDisplay(desktop);
 		try {
 			await page.keyboard.press(screenshotShortcut);
 			const overlay = await screenOverlay(desktop);
@@ -722,7 +756,8 @@ test('Agents screenshot command and shortcut work in Chat and Code modes', { tag
 			await expect.poll(() => desktop.windows().filter(page => page.url().includes('/screenshot/screenshot.html')).length).toBe(0);
 			expect(await desktop.evaluate(async ({ clipboard }) => (await clipboard.read()).some(item => item.types.includes('image/png')))).toBe(true);
 			await expect(modes.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
-			await commands.runCommand('workbench.action.chat.attachScreenshot');
+			await expect(page.getByRole('button', { name: 'Preview Screenshot', exact: true })).toHaveCount(0);
+			await commands.runCommand('workbench.action.screenshot.capture');
 			const attachment = await screenOverlay(desktop);
 			await attachment.getByRole('button', { name: 'Entire screen', exact: true }).click();
 			await attachment.getByRole('button', { name: 'Add to Chat', exact: true }).click().catch(error => { if (!attachment.isClosed()) { throw error; } });

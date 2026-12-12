@@ -1,3 +1,4 @@
+import { URI } from '../../../../base/common/uri.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -19,6 +20,10 @@ test('Quick Pick applies theme color to the decorative icon only', () => {
 	const services = resources.add(new InstantiationService());
 	resources.add(new TestQuickInputService({ container: root, instantiationService: services }));
 	const list = resources.add(services.createInstance(QuickInputList, root, 'menu'));
+	const icon = 'data:image/png;base64,iVBORw0KGgo=';
+	list.items = [{ label: 'App window', iconPath: { dark: URI.parse(icon) } }];
+	assert.equal(root.querySelector('img')?.getAttribute('src'), icon);
+	assert.equal(root.querySelector('img')?.getAttribute('alt'), '');
 	list.items = [
 		{ label: 'Red', iconClass: ThemeIcon.asClassName(Lxicon.circleFilled), iconColor: themeColorFromId('terminal.ansiRed') },
 		{ label: 'Default', iconClass: ThemeIcon.asClassName(Lxicon.circleFilled) },

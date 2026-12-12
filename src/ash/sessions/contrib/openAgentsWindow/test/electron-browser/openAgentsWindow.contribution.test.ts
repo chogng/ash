@@ -1,3 +1,4 @@
+import { Keybinding, logicalKey, resolveKeybinding } from '../../../../../base/common/keybindings.js';
 import { ResolvedKeybindingItem } from '../../../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
@@ -34,10 +35,15 @@ class TestKeybindingService extends Disposable implements IKeybindingService {
 	public bindings: readonly IUserFriendlyKeybinding[] = [];
 
 	public readonly inChordMode = false;
-	public getKeybindings(): readonly ResolvedKeybindingItem[] { return this.bindings.map((entry, index) => new ResolvedKeybindingItem(undefined, entry.command, entry.args, undefined, false, null, false, { entry, index })); }
+	public defaults: readonly ResolvedKeybindingItem[] = [];
+	public getKeybindings(): readonly ResolvedKeybindingItem[] {
+		return [...this.defaults, ...this.bindings.map((entry, index) => new ResolvedKeybindingItem(undefined, entry.command, entry.args, undefined, false, null, false, { entry, index }))];
+	}
 	public registerSchemaContribution() { return Disposable.None; }
 	public resolveKeybinding(): never { throw new Error('unused'); }
-	public resolveUserBinding() { return undefined; }
+	public resolveUserBinding(key: string) {
+		return key === 'ctrl+cmd+a' ? resolveKeybinding(Keybinding.single(logicalKey('a', { ctrlKey: true, metaKey: true }))) : undefined;
+	}
 	public lookupKeybinding() { return undefined; }
 	public lookupKeybindings() { return []; }
 	public async reload(): Promise<void> { }
@@ -258,6 +264,21 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 		mock.timers.tick(100);
 		await flush();
 		assert.deepEqual({ attempts: fixture.payloads.length, messages: fixture.notifications.model.getNotifications().length }, { attempts: 1, messages: 0 });
+	});
+
+	test('onboarding links to settings when a built-in command already owns the recommended shortcut', async () => {
+		const dom = new JSDOM('<!doctype html>', { url: 'https://ash.test' });
+		try {
+			using fixture = new Fixture();
+			fixture.resource.defaults = [new ResolvedKeybindingItem(fixture.resource.resolveUserBinding('ctrl+cmd+a'), 'workbench.action.screenshot.capture', undefined, undefined, true, null, false)];
+			const tips = fixture.startTip(dom.window as unknown as Window, true);
+			assert.match(tips.getWelcomeTip()?.content.value ?? '', /command:sessions.action.manageOpenAgentsWindowSystemWideKeybinding/);
+			fixture.resource.defaults = [];
+			await fixture.resource.updateKeybindings([]);
+			assert.match(tips.getWelcomeTip()?.content.value ?? '', /command:sessions.action.enableOpenAgentsWindowSystemWideKeybinding/);
+		} finally {
+			dom.window.close();
+		}
 	});
 
 	for (const registered of [true, false]) {

@@ -1,8 +1,7 @@
-import { IScreenshotToolService } from '../../../screenshotTool/browser/screenshotTool.js';
 import { createUuid } from '../../../../../base/common/uuid.js';
 import { IImageEditorService } from '../../../../services/imageEditor/common/imageEditorService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { ScreenshotCommandId } from '../../common/constants.js';
+import { ATTACH_SCREENSHOT_COMMAND_ID } from '../../common/constants.js';
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
 import { EditorAction2 } from '../../../../../editor/browser/editorExtensions.js';
 import type { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
@@ -120,33 +119,24 @@ export function registerChatContextActions(): IDisposable {
 }
 
 /** Shared by IDE and Agent windows, including the late-bound attachment target. */
-export function registerChatScreenshotActions(imageEditors: IImageEditorService, commands: ICommandService): DisposableStore {
+export function registerChatScreenshotActions(imageEditors: IImageEditorService, commands: ICommandService, canAttach: () => boolean): DisposableStore {
 	const store = new DisposableStore();
-	store.add(imageEditors.registerAttachmentHandler(capture => commands.executeCommand(ScreenshotCommandId, capture)));
+	store.add(imageEditors.registerAttachmentHandler(capture => commands.executeCommand(ATTACH_SCREENSHOT_COMMAND_ID, capture), canAttach));
 	store.add(registerAction2(class CaptureScreenshotAction extends Action2 {
 		constructor() {
 			super({
-				id: ScreenshotCommandId,
-				// Keep the stored command ID so existing custom shortcuts still apply.
-				title: localize2('chat.context.attachScreenshot', 'Screenshot: Capture Screen'),
-				f1: true,
-				keybinding: {
-					primary: KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyS,
-					mac: { primary: KeyMod.WinCtrl | KeyMod.CtrlCmd | KeyCode.KeyA },
-					weight: KeybindingWeight.WorkbenchContrib,
-				},
+				id: ATTACH_SCREENSHOT_COMMAND_ID,
+				title: localize2('chat.captureForDraft', 'Chat: Attach Screenshot'),
+				f1: true, precondition: ChatContextKeys.enabled.isEqualTo(true),
 			});
 		}
 
 		override async run(accessor: ServicesAccessor, capture?: ChatImageCapture): Promise<void> {
 			if (capture !== undefined && typeof capture !== 'function') throw new TypeError('Expected a host-owned image capture');
-			if (!capture) {
-				await accessor.get(IScreenshotToolService).show({}, new AbortController().signal);
-				return;
-			}
+			if (!canAttach()) return;
 			// Agent welcome composers are registered widgets without an active Chat view pane.
 			const widgets = accessor.get(IChatWidgetService);
-			const widget = widgets.lastFocusedWidget ?? widgets.getAllWidgets().find(candidate => candidate.visible);
+			const widget = widgets.lastFocusedWidget?.visible ? widgets.lastFocusedWidget : widgets.getAllWidgets().find(candidate => candidate.visible);
 			if (widget) {
 				await widget.input.captureScreenshot(capture);
 				return;
@@ -324,7 +314,7 @@ export class AttachContextAction extends Disposable {
 							}, signal);
 							if (finished || signal.aborted) return;
 							if (attachments[0]) status(localize('chat.context.added', 'Added {0}', attachments[0].name));
-							if (invoked || selected.picker.commandId === ScreenshotCommandId && !attachments.length
+							if (invoked || selected.picker.commandId === ATTACH_SCREENSHOT_COMMAND_ID && !attachments.length
 								|| attachments.length > 0 && !background && !contextBackground.value) finish();
 							else show();
 							return;

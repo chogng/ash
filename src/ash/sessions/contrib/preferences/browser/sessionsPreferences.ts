@@ -1,3 +1,4 @@
+import { ScreenshotGlobalShortcutSetting } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { agentHostConnectionAddress, IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
@@ -164,7 +165,7 @@ const settingsCategories = () => localize('sessions.settings.categories', 'Setti
 const modelsTitle = () => localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models');
 const toolCatalogTitle = () => localize({ bundle: 'ash.settings', key: 'toolCatalog.category' }, 'Tool catalog');
 const computerUseTitle = () => localize('sessions.settings.computerUse', 'Computer Use');
-const appSnapshotsTitle = () => localize('sessions.settings.appSnapshots', 'App Snapshots');
+const screenshotTitle = () => localize('sessions.settings.screenshot', 'Screenshot');
 const supportsComputerUse = isWindows && environment.arch === 'x64';
 export const ISessionsPreferences = createServiceIdentifier<SessionsPreferences>('sessionsPreferences');
 
@@ -253,7 +254,7 @@ const sessionSettingsActions = [
 	['environment', () => localize('sessions.settings.environment', 'Environment')],
 	...isNative ? [
 		['computer-use', computerUseTitle],
-		['app-snapshots', appSnapshotsTitle],
+		['screenshot', screenshotTitle],
 		['storage', storageSettingsTitle],
 		['worktrees', () => localize('sessions.settings.worktrees', 'Worktrees')],
 		['browser', () => localize('sessions.settings.browser', 'Browser')],
@@ -265,7 +266,7 @@ for (const [section, title] of sessionSettingsActions) {
 		constructor() {
 			super({
 				id: 'sessions.manage.' + section, title: title(), f1: true,
-				precondition: section === 'computer-use' || section === 'app-snapshots' ? ChatContextKeys.enabled.isEqualTo(true) : undefined,
+				precondition: section === 'computer-use' ? ChatContextKeys.enabled.isEqualTo(true) : undefined,
 			});
 		}
 		override run(accessor: ServicesAccessor): Promise<void> {
@@ -599,7 +600,7 @@ export class SessionsPreferences extends Disposable {
 				showEditor: this.showEditor, runAfterClose: handoff,
 				requestItemReveal: request => renderer.requestItemReveal(request),
 				hideInnerTitle: categoryId === 'execution-trace' ? true : undefined,
-				rowPresentation: ['agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats', 'computer-use', 'app-snapshots'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
+				rowPresentation: ['agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats', 'computer-use', 'screenshot'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
 			};
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
@@ -889,13 +890,12 @@ export class SessionsPreferences extends Disposable {
 			desktopTools.push({
 				id: 'computer-use', title: computerUseTitle(), icon: Lxicon.desktop,
 				settings: supportsComputerUse ? [defaults.get(computerUseAccess)] : [],
-			}, {
-				id: 'app-snapshots', title: appSnapshotsTitle(), icon: Lxicon.snapshot,
-				settings: [
-					ChatConfiguration.AppWindowScreenshotsEnabled,
-					ChatConfiguration.AppWindowScreenshotTarget,
-					ChatConfiguration.AppWindowScreenshotGlobalShortcut,
-				].map(id => defaults.get(id)),
+			});
+		}
+		if (isNative) {
+			desktopTools.push({
+				id: 'screenshot', title: screenshotTitle(), icon: Lxicon.snapshot,
+				settings: [defaults.get(ScreenshotGlobalShortcutSetting)],
 			});
 		}
 
@@ -1357,7 +1357,7 @@ if (isNative) {
 			const commands = instantiation.invokeFunction(accessor => accessor.get(ICommandService));
 			const description = supportsComputerUse
 				? localize('sessions.computerUse.share', 'Attach a still image to a chat without giving the agent access to the window.')
-				: localize('sessions.computerUse.unsupported', 'Computer Use requires Windows x64. Use App Snapshots to share a window image.');
+				: localize('sessions.computerUse.unsupported', 'Computer Use requires Windows x64. Use Screenshot to share a window image.');
 			return {
 				categoryId: 'computer-use', itemId: 'computer-use.snapshots', hideInnerTitle: true,
 				title: computerUseTitle(), description: '', help: description,
@@ -1366,8 +1366,8 @@ if (isNative) {
 					label: supportsComputerUse
 						? localize('sessions.computerUse.shareTitle', 'Share a window image')
 						: localize('sessions.computerUse.unavailable', 'Unavailable on this device'),
-					description, actionLabel: localize('sessions.computerUse.openSnapshots', 'Open App Snapshots'),
-					run: () => commands.executeCommand<void>(OpenSettingsCommandId, { section: 'app-snapshots' }),
+					description, actionLabel: localize('sessions.computerUse.openScreenshot', 'Open Screenshot Settings'),
+					run: () => commands.executeCommand<void>(OpenSettingsCommandId, { section: 'screenshot' }),
 				}],
 			};
 		},

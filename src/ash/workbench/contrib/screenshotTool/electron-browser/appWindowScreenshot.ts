@@ -1,3 +1,6 @@
+import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import type { IScreenCaptureSetupOptions, IScreenCaptureSetupService } from './screenCaptureSetup.js';
+import { URI } from '../../../../base/common/uri.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -15,7 +18,7 @@ import { INativeHostService } from '../../../common/services.js';
 
 export interface IAppWindowScreenshotOptions {
 	readonly pick?: boolean;
-	/** Ash draft acquisition supplies cancellation for a retired composer. */
+	/** The caller owns the lifetime of the capture, including an open window picker. */
 	readonly signal?: AbortSignal;
 }
 
@@ -42,7 +45,7 @@ export function getAppWindowLabel(window: INativeAppWindow): string {
 	return window.title.trim() || localize('appWindowScreenshot.untitled', 'Untitled Window');
 }
 
-/** Owns app-window selection and acquisition; the caller owns editing and the destination draft. */
+/** Owns app-window selection and acquisition; the caller chooses whether to copy or edit the result. */
 export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 	constructor(
 		@INativeHostService private readonly native: INativeHostApi,
@@ -51,10 +54,10 @@ export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 		@IStorageService private readonly storage: IStorageService,
 	) { }
 
-	public get hasCaptured(): boolean { return this.storage.getBoolean('chat.appWindowScreenshots.captured', StorageScope.APPLICATION, false); }
+	public get hasCaptured(): boolean { return this.storage.getBoolean('screenshot.window.captured', StorageScope.APPLICATION, false); }
 	public get onDidChangeHasCaptured(): Event<void> {
 		return (listener, thisArgs, disposables) => this.storage.onDidChangeValue(event => {
-			if (event.scope === StorageScope.APPLICATION && event.key === 'chat.appWindowScreenshots.captured') { listener.call(thisArgs, undefined); }
+			if (event.scope === StorageScope.APPLICATION && event.key === 'screenshot.window.captured') { listener.call(thisArgs, undefined); }
 		}, undefined, disposables);
 	}
 	public async getPermission(): Promise<AppWindowScreenshotPermission> {
@@ -66,12 +69,19 @@ export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 
 	public async capture(options: IAppWindowScreenshotOptions = {}): Promise<AppWindowScreenshotResult> {
 		const signal = options.signal ?? new AbortController().signal;
-		const target: AppWindowScreenshotTarget = options.pick ? 'picked' : 'frontmost';
+		let target: AppWindowScreenshotTarget = options.pick ? 'picked' : 'frontmost';
 		if (signal.aborted) {
 			return { kind: 'cancelled', target };
 		}
-		const result = await this.native.getAppWindows().catch(() => undefined);
-		if (!result) {
+		let result = await this.native.getAppWindows(options.pick ? { includeIcons: true } : undefined).catch(() => undefined);
+		if (signal.aborted) return { kind: 'cancelled', target };
+		if (result?.kind === 'systemPicker') {
+			target = 'systemPicked';
+			// The portal is already the chooser. Dismissal may reject or yield no source.
+			result = await this.native.getAppWindows({ interactive: true }).catch(() => undefined);
+			if (!result || (result.kind === 'windows' && !result.windows.length)) return { kind: 'cancelled', target };
+		}
+		if (!result || result.kind === 'systemPicker') {
 			return { kind: 'failed', target, window: undefined };
 		}
 		if (signal.aborted) {
@@ -81,7 +91,7 @@ export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 			return { kind: 'permissionRequired', target };
 		}
 		// A global shortcut can start a capture while another app has focus.
-		if (!result.windows.length || options.pick) {
+		if (!result.windows.length || target === 'picked') {
 			await this.native.focusWindow();
 			if (signal.aborted) {
 				return { kind: 'cancelled', target };
@@ -92,11 +102,14 @@ export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 			return { kind: 'noWindow', target };
 		}
 		let selected = result.windows[0];
-		if (options.pick) {
+		if (target === 'picked') {
 			using lifetime = new DisposableStore();
 			const picker = lifetime.add(this.quickInput.createQuickPick<{ label: string; window: INativeAppWindow; }>());
 			picker.placeholder = localize('appWindowScreenshot.pick', 'Select an app window to capture');
-			picker.items = result.windows.map(window => ({ label: getAppWindowLabel(window), window }));
+			picker.items = result.windows.map(window => ({
+				label: getAppWindowLabel(window), window,
+				iconPath: window.iconDataUrl ? { dark: URI.parse(window.iconDataUrl) } : undefined,
+			}));
 			const pick = await new Promise<{ window: INativeAppWindow; } | undefined>(resolve => {
 				lifetime.add(picker.onDidAccept(() => resolve(picker.selectedItems[0])));
 				lifetime.add(picker.onDidHide(() => resolve(undefined)));
@@ -122,7 +135,7 @@ export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 			if (permission === 'notGranted' || permission === 'restricted') { return { kind: 'permissionRequired', target }; }
 			return { kind: 'failed', target, window: selected };
 		}
-		this.storage.store('chat.appWindowScreenshots.captured', true, StorageScope.APPLICATION, StorageTarget.MACHINE);
+		this.storage.store('screenshot.window.captured', true, StorageScope.APPLICATION, StorageTarget.MACHINE);
 		const bytes = image.buffer;
 		const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		return {
@@ -130,4 +143,29 @@ export class AppWindowScreenshotService implements IAppWindowScreenshotService {
 			image: { dataUrl: `data:image/png;base64,${encodeBase64(image)}`, width: header.getUint32(16), height: header.getUint32(20) },
 		};
 	}
+}
+
+/** Permission setup ends this attempt. A new capture always requires a new gesture. */
+export async function captureAppWindowImage(screenshots: IAppWindowScreenshotService, setup: IScreenCaptureSetupService, pick: boolean, signal: AbortSignal): Promise<IScreenshotToolImage | undefined> {
+	const result = await screenshots.capture({ pick, signal });
+	if (signal.aborted) return undefined;
+	switch (result.kind) {
+		case 'captured': return result.image;
+		case 'permissionRequired':
+			await setup.show(getAppWindowScreenshotSetupOptions(), signal);
+			return undefined;
+		case 'failed':
+			throw new Error(localize('appWindowScreenshot.failed', 'The app window could not be captured. Try picking another window.'));
+		default: return undefined;
+	}
+}
+
+function getAppWindowScreenshotSetupOptions(): IScreenCaptureSetupOptions {
+	return {
+		title: localize('appWindowScreenshotSetup.title', 'Capture Other App Windows'),
+		description: localize('appWindowScreenshotSetup.description', 'Ash captures another app window only when requested. Screen Recording permission allows these screenshots.'),
+		help: localize('appWindowScreenshotSetup.help', 'Use Tab and Shift+Tab to reach Allow in Settings, Check Again, Restart Ash, and Close. Returning from System Settings checks permission again. Escape closes setup without capturing.'),
+		providerId: AccessibleViewProviderId.AppWindowScreenshotSetup,
+		verbositySetting: AccessibilityVerbositySettingId.AppWindowScreenshotSetup,
+	};
 }

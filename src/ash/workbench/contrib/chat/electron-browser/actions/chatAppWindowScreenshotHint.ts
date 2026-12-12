@@ -88,7 +88,7 @@ export class AppWindowScreenshotHint extends Disposable {
 	}
 
 	private eligible(): boolean {
-		return !this.isDisposed && this.configuration.getValue<boolean>(ChatConfiguration.AppWindowScreenshotsEnabled) === true
+		return !this.isDisposed
 			&& this.configuration.getValue<boolean>(ChatConfiguration.TipsEnabled) !== false
 			&& this.target.canAttachScreenshots() && !this.screenshots.hasCaptured;
 	}

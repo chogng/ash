@@ -1,6 +1,6 @@
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IImageEditorService } from '../../../services/imageEditor/common/imageEditorService.js';
-import '../../screenshotTool/browser/screenshotTool.contribution.js';
 import { ChatUserImageAttachmentService, IChatUserImageAttachmentService } from './attachments/chatUserImageAttachments.js';
 import './promptTimeline/promptTimeline.contribution.js';
 import { ChatInputSessionLinkProvider } from './widget/input/editor/chatInputSessionLinkProvider.js';
@@ -774,4 +774,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 
 registerSingleton(IChatUserImageAttachmentService, ChatUserImageAttachmentService, InstantiationType.Delayed);
 
-registerWorkbenchContribution('workbench.contrib.chatScreenshotActions', WorkbenchPhase.BlockStartup, accessor => registerChatScreenshotActions(accessor.get(IImageEditorService), accessor.get(ICommandService)));
+registerWorkbenchContribution('workbench.contrib.chatScreenshotActions', WorkbenchPhase.BlockStartup, accessor => {
+	const context = accessor.get(IContextKeyService);
+	return registerChatScreenshotActions(accessor.get(IImageEditorService), accessor.get(ICommandService), () => context.contextMatchesRules(ChatContextKeys.enabled.isEqualTo(true)));
+});

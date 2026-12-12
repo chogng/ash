@@ -42,7 +42,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 			'sessions.settings.agents': '智能体',
 			'sessions.settings.section.tools': '工具',
 			'sessions.settings.computerUse': '电脑操控',
-			'sessions.settings.appSnapshots': '应用快照',
+			'sessions.settings.screenshot': '截图',
 			'sessions.settings.section.codeProjects': '代码与项目',
 			'sessions.settings.hooks': '钩子',
 			'sessions.settings.browser': '浏览器',

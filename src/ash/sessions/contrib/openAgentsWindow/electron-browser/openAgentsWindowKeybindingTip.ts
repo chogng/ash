@@ -7,6 +7,7 @@ import { isMacintosh, operatingSystem } from '../../../../base/common/platform.j
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { toElectronAccelerator } from '../../../../platform/keybinding/common/electronAccelerator.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -34,6 +35,7 @@ export class OpenAgentsWindowSystemWideKeybindingTip extends Disposable implemen
 	public readonly onDidChange = this.changed.event;
 	private readonly dismissed;
 	private candidates: readonly INativeSystemWideKeybinding[];
+	private recommendedKeyInUse = false;
 	private awaitingRegistration = false;
 	private confirmation: string | undefined;
 
@@ -64,11 +66,9 @@ export class OpenAgentsWindowSystemWideKeybindingTip extends Disposable implemen
 			this.changed.fire();
 		}));
 		this._register(CommandsRegistry.register(enableCommand, () => this.enable()));
-		if (!offerRecommendedKey) {
-			this._register(CommandsRegistry.register(manageCommand, accessor => accessor.get(IPreferencesService).openGlobalKeybindingSettings(false, {
-				query: `@command:${OPEN_AGENTS_WINDOW_COMMAND_ID}`,
-			})));
-		}
+		this._register(CommandsRegistry.register(manageCommand, accessor => accessor.get(IPreferencesService).openGlobalKeybindingSettings(false, {
+			query: `@command:${OPEN_AGENTS_WINDOW_COMMAND_ID}`,
+		})));
 		this._register(tips.registerTipProvider(this));
 		this._register(instantiation.createInstance(OpenAgentsWindowSystemWideKeybindingContribution, this.onRegistration.bind(this)));
 	}
@@ -81,7 +81,7 @@ export class OpenAgentsWindowSystemWideKeybindingTip extends Disposable implemen
 			return { id: tipId, content };
 		}
 		if (!this.awaitingRegistration && this.configuredShortcut()) return undefined;
-		if (this.offerRecommendedKey) {
+		if (this.offerRecommendedKey && !this.recommendedKeyInUse) {
 			const content = new MarkdownString('', { isTrusted: { enabledCommands: [enableCommand] } });
 			content.appendLink(`command:${enableCommand}`, localize('openAgentsWindow.shortcutTipEnable', 'Enable {0}', this.label(recommendedMacKey)));
 			content.appendMarkdown(' ').appendText(localize('openAgentsWindow.shortcutTipPurpose', 'to open the Agents Window from any app while Ash is running.'));
@@ -102,7 +102,11 @@ export class OpenAgentsWindowSystemWideKeybindingTip extends Disposable implemen
 	}
 
 	private readCandidates(): readonly INativeSystemWideKeybinding[] {
-		const bindings = this.keybindings.getKeybindings().flatMap(item => item.userBinding ? [item.userBinding.entry] : []);
+		const items = this.keybindings.getKeybindings();
+		// Built-in shortcuts (including screen capture) are absent from the user system-wide list.
+		const proposed = this.offerRecommendedKey ? toElectronAccelerator(this.keybindings.resolveUserBinding(recommendedMacKey)) : undefined;
+		this.recommendedKeyInUse = !!proposed && items.some(item => item.command && item.command !== OPEN_AGENTS_WINDOW_COMMAND_ID && toElectronAccelerator(item.resolvedKeybinding) === proposed);
+		const bindings = items.flatMap(item => item.userBinding ? [item.userBinding.entry] : []);
 		return selectSystemWideKeybindings(bindings, operatingSystem).candidates;
 	}
 
@@ -118,7 +122,7 @@ export class OpenAgentsWindowSystemWideKeybindingTip extends Disposable implemen
 	private async enable(): Promise<void> {
 		if (!this.offerRecommendedKey || this.awaitingRegistration || this.configuredShortcut()) return;
 		const proposed = selectSystemWideKeybindings([{ key: recommendedMacKey, command: OPEN_AGENTS_WINDOW_COMMAND_ID, systemWide: true }], operatingSystem).candidates[0];
-		if (!proposed || this.candidates.some(candidate => candidate.accelerator === proposed.accelerator)) {
+		if (this.recommendedKeyInUse || !proposed || this.candidates.some(candidate => candidate.accelerator === proposed.accelerator)) {
 			this.notifications.warn(localize('openAgentsWindow.shortcutTipConflict', 'This key combination is already in use. Choose a different shortcut in Keyboard Shortcuts.'));
 			return;
 		}

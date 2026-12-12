@@ -2,7 +2,7 @@ import { IImageResizeService } from '../../../../../platform/imageResize/common/
 import { IChatContextPickService, picksWithPromiseFn, type IChatContextValueItem, type IChatContextPickerItem, type IChatContextPicker, type IChatContextPickerPickItem } from '../attachments/chatContextPickService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { derived, observableSignalFromEvent } from '../../../../../base/common/observable.js';
-import { ScreenshotCommandId } from '../../common/constants.js';
+import { ATTACH_SCREENSHOT_COMMAND_ID } from '../../common/constants.js';
 import type { IChatWidget } from '../chat.js';
 import { IScreenshotToolService } from '../../../screenshotTool/browser/screenshotTool.js';
 import { captureTerminalAttachment } from '../../../terminal/browser/chatTerminalCommandMirror.js';
@@ -213,14 +213,14 @@ class ScreenshotContextValuePick implements IChatContextValueItem {
 	public readonly type = 'valuePick' as const;
 	public readonly presentation = 'inline' as const;
 	public readonly ordinal = -200;
-	public readonly commandId = ScreenshotCommandId;
+	public readonly commandId = ATTACH_SCREENSHOT_COMMAND_ID;
 	public readonly icon = Lxicon.openPreview;
 	public get label(): string { return localize('chat.context.screenshotWeb', 'Screenshot…'); }
 	constructor(@IScreenshotToolService private readonly imageEditors: IScreenshotToolService,
 		@IImageResizeService private readonly imageResize: IImageResizeService) { }
 	public isEnabled(widget?: IChatWidget): boolean { return widget?.input.supportsImages() ?? true; }
 	public async asAttachment(_widget: IChatWidget | undefined, signal: AbortSignal = new AbortController().signal): Promise<ChatContextAttachment | undefined> {
-		const image = await this.imageEditors.captureAndEdit(signal);
+		const image = await this.imageEditors.capture(signal);
 		if (!image || signal.aborted) return undefined;
 		const attachment = await convertBufferToScreenshotVariable(image, this.imageResize);
 		return signal.aborted ? undefined : attachment;

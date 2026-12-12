@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { BrowserWindow } from 'electron/main';
 import { getScreenshot } from '../../electron-main/nativeHostMainService.js';
-import { validateScreenshotRectangle, validateAppWindow, validateAppWindows } from '../../common/nativeHost.js';
+import { validateScreenshotRectangle, validateAppWindowOptions, validateAppWindow, validateAppWindows } from '../../common/nativeHost.js';
 
 test('screenshot rectangles reject malformed IPC and cannot select another window', () => {
 	assert.equal(validateScreenshotRectangle(undefined), undefined);
@@ -59,6 +59,12 @@ test('app window IPC accepts only bounded window identities and explicit permiss
 	const window = { sourceId: 'window:42:0', title: 'Synthetic app' };
 	assert.deepEqual(validateAppWindows({ kind: 'windows', windows: [window] }), { kind: 'windows', windows: [window] });
 	assert.deepEqual(validateAppWindows({ kind: 'permissionRequired' }), { kind: 'permissionRequired' });
+	assert.deepEqual(validateAppWindows({ kind: 'systemPicker' }), { kind: 'systemPicker' });
+	assert.deepEqual(validateAppWindowOptions({ interactive: true }), { interactive: true });
+	assert.deepEqual(validateAppWindowOptions({ includeIcons: true }), { includeIcons: true });
+	for (const invalid of [{ interactive: 1 }, { includeIcons: null }, { screen: true }]) assert.throws(() => validateAppWindowOptions(invalid));
+	assert.throws(() => validateAppWindow({ ...window, iconDataUrl: 'https://example.com/icon.png' }));
+	assert.throws(() => validateAppWindow({ ...window, iconDataUrl: 'data:image/png;base64,' + 'A'.repeat(32768) }));
 	for (const value of [null, { ...window, sourceId: 'screen:0:0' }, { ...window, sourceId: '../42' }, { ...window, title: 'x'.repeat(8193) }, { ...window, windowId: 1 }]) assert.throws(() => validateAppWindow(value));
 	for (const value of [{ kind: 'windows', windows: [null] }, { kind: 'permissionRequired', windows: [] }, { kind: 'unknown' }]) assert.throws(() => validateAppWindows(value));
 });

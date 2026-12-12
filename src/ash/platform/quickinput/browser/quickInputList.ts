@@ -372,7 +372,9 @@ export class QuickInputList<TItem extends IQuickPickItem>
 			}));
 			this.rowResources.set(row, resources);
 		}
-		if (item.iconClasses?.length) {
+		if (item.iconPath) {
+			appendQuickInputImages(content, item.iconPath);
+		} else if (item.iconClasses?.length) {
 			const icon = h(ownerDocument, 'span');
 			icon.classList.add('ash-themed-file-icon', ...item.iconClasses);
 			icon.setAttribute('aria-hidden', 'true');
@@ -491,14 +493,7 @@ class QuickInputButtonActionViewItem extends ActionViewItem {
 		}
 		if (this.descriptor.iconPath) {
 			button.classList.add('icon-only');
-			const path = this.descriptor.iconPath;
-			for (const [theme, uri] of [['dark', path.dark], ['light', path.light ?? path.dark]] as const) {
-				const image = h(ownerDocument, 'img');
-				image.className = `ash-quick-input-button-image-${theme}`;
-				image.src = uri.toString();
-				image.alt = '';
-				button.append(image);
-			}
+			appendQuickInputImages(button, this.descriptor.iconPath);
 		} else if (iconClass) {
 			button.classList.add('icon-only');
 			const iconId = iconClass.split(/\s+/).find(name => name.startsWith('ash-icon-'))?.slice('ash-icon-'.length);
@@ -592,4 +587,14 @@ function appendOptionalText(
 
 function normalize(value: string): string {
 	return value.trim().toLocaleLowerCase('en-US');
+}
+
+function appendQuickInputImages(container: HTMLElement, path: NonNullable<IQuickPickItem['iconPath']>): void {
+	for (const [theme, uri] of [['dark', path.dark], ['light', path.light ?? path.dark]] as const) {
+		const image = h(container.ownerDocument, 'img');
+		image.className = `ash-quick-input-button-image-${theme}`;
+		image.src = uri.toString(uri.scheme === 'data');
+		image.alt = '';
+		container.append(image);
+	}
 }

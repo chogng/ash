@@ -11,7 +11,7 @@ export interface ScreenshotToolInput {
 	readonly image?: Uint8Array;
 	readonly windowBounds?: readonly IScreenshotRect[];
 	readonly code?: CodeImageSnapshot;
-	readonly defaultAction: 'copy' | 'attach';
+	readonly canAttach: boolean;
 	readonly canRetake: boolean;
 	readonly canPin?: boolean;
 	readonly theme: ReturnType<typeof readImageEditorTheme>;
@@ -58,7 +58,7 @@ export async function mountScreenshotTool(document: Document, input: ScreenshotT
 		windowBounds: input.windowBounds,
 		appearance,
 		colorScheme: input.colorScheme,
-		defaultAction: input.agentWindow ? 'copy' : input.defaultAction,
+		canAttach: input.canAttach,
 		canRetake: input.canRetake,
 		canPin: input.canPin,
 		accessibilityHints: state?.accessibilityHints !== false,

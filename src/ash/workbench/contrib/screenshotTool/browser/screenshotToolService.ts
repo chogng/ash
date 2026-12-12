@@ -15,16 +15,16 @@ import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IImageEditorService } from '../../../services/imageEditor/common/imageEditorService.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { IScreenshotToolService, type IScreenshotToolOptions } from './screenshotTool.js';
+import { getScreenshotToolImageData, IScreenshotToolService, type IScreenshotToolImage, type IScreenshotToolOptions } from './screenshotTool.js';
 
 export function getScreenshotAccessibilityHelp(agentWindow = false): string {
 	const actions = agentWindow
-		? localize('screenshot.agent.actionsHelp', 'Copy to Clipboard copies the final image and closes the editor. Enter does the same when the selection surface has focus. Download Screenshot asks where to save the image.')
-		: localize('screenshot.capture.actionsHelp', 'Copy copies the final image. Save asks where to save it. When the selection surface has focus, Enter copies standalone screen and code images. Captures started from chat attach on Enter.');
+		? localize('screenshot.agent.actionsHelp', 'Copy to Clipboard copies the final image and closes the editor. Press Enter or double-click inside the selection to copy and close. Download Screenshot asks where to save the image.')
+		: localize('screenshot.capture.actionsHelp', 'Copy copies the final image. Save asks where to save it. Press Enter or double-click inside the selection to copy and close.');
 	const annotations = agentWindow
 		? localize('screenshot.agent.annotationHelp', 'Choose Shape, Arrow, Pen, Text, or Mosaic. Click the active tool again to return to selection. Shape offers Rectangle, Ellipse, Line, Outline, and Fill. Shape, Arrow, and Pen share line width and color. Text has its own font size and uses the current annotation color. Press Down Arrow on the active tool to focus its options.')
 		: localize('screenshot.capture.annotationHelp', 'Choose Select before adjusting a region after annotation. Rectangle, Arrow, Pen, Text and Mosaic annotate the selection. Choose a color and line width before drawing.');
-	return localize('screenshot.builtin.capture.help', "Screen capture\nDrag to select a region. Drag inside the selection to move it, or drag its eight handles to resize it. Arrow keys move the region; Shift+arrow keys resize it; Ctrl or Command increases the step to ten pixels. Entire screen selects the full image. Coordinates provides editable X, Y, Width and Height fields in image pixels. {1} Text opens an input at the clicked point; Enter commits it and Escape discards that text. Undo removes the last annotation. Retake captures the screen again. Frozen app images and code images offer Reset annotations, which removes all annotations and keeps the image and selection. On Desktop, Pin opens the annotated selection in an independent always-on-top window. Moving or resizing that window does not change the exported image. Closing a draft or starting another capture keeps pinned images open. {0} Add to Chat attaches the image to the originating draft when opened from chat, or the current chat when opened independently. Escape cancels the capture. Tab and Shift+Tab move between controls. Alt+F1 opens this help; Alt+F2 reads selection coordinates and annotation count. Image contents are not described.\nSelect code in an editor and run Screenshot: Create Code Image to render the selection without capturing the screen. Code image accessibility view includes the selected text.\nDesktop-wide capture is an Ash feature. If macOS requires Screen Recording permission, screenshot setup opens before capture. Use Allow in Settings and Check Again, or restart Ash if required. After allowing access, start a new screenshot. Code images and already captured images need no screen permission.", actions, annotations);
+	return localize('screenshot.builtin.capture.help', "Screen capture\nDrag to select a region. Drag inside the selection to move it, or drag its eight handles to resize it. Arrow keys move the region; Shift+arrow keys resize it; Ctrl or Command increases the step to ten pixels. Entire screen selects the full image. Coordinates provides editable X, Y, Width and Height fields in image pixels. {1} Text opens an input at the clicked point; Enter commits it and Escape discards that text. Undo removes the last annotation. Retake captures the screen again. Frozen app images and code images offer Reset annotations, which removes all annotations and keeps the image and selection. On Desktop, Pin opens the annotated selection in an independent always-on-top window. Moving or resizing that window does not change the exported image. Closing a draft or starting another capture keeps pinned images open. {0} When available, Add to Chat attaches the image to a draft without sending it. Escape cancels the capture. Tab and Shift+Tab move between controls. Alt+F1 opens this help; Alt+F2 reads selection coordinates and annotation count. Image contents are not described.\nSelect code in an editor and run Screenshot: Create Code Image to render the selection without capturing the screen. Code image accessibility view includes the selected text.\nDesktop-wide capture is an Ash feature. If macOS requires Screen Recording permission, screenshot setup opens before capture. Use Allow in Settings and Check Again, or restart Ash if required. After allowing access, start a new screenshot. Code images and already captured images need no screen permission.", actions, annotations);
 }
 
 /** Owns screenshot presentation, configuration and request cancellation independently of extension providers. */
@@ -46,13 +46,18 @@ export class ScreenshotToolService extends Disposable implements IScreenshotTool
 		@ILayoutService private readonly layout: ILayoutService,
 	) { super(); }
 
-	async captureAndEdit(signal: AbortSignal, options: IScreenshotToolOptions = {}): Promise<VSBuffer | undefined> {
-		return this.interact(signal, options, requestSignal => this.capture(options, requestSignal));
+	capture(signal: AbortSignal): Promise<VSBuffer | undefined> {
+		return this.interact(signal, {}, requestSignal => this.openEditor({}, requestSignal));
+	}
+
+	edit(image: IScreenshotToolImage, signal: AbortSignal): Promise<VSBuffer | undefined> {
+		const options = { image };
+		return this.interact(signal, options, requestSignal => this.openEditor(options, requestSignal));
 	}
 
 	async show(options: IScreenshotToolOptions, signal: AbortSignal): Promise<void> {
 		await this.interact(signal, options, async requestSignal => {
-			const image = await this.capture({ ...options, defaultAction: 'copy' }, requestSignal);
+			const image = await this.openEditor(options, requestSignal);
 			if (image && !requestSignal.aborted) { await this.images.attach(async draftSignal => requestSignal.aborted || draftSignal.aborted ? undefined : image); }
 		});
 	}
@@ -61,7 +66,7 @@ export class ScreenshotToolService extends Disposable implements IScreenshotTool
 	protected async pin(_image: Uint8Array, _input: ScreenshotToolInput): Promise<void> { throw new Error('Pin is unavailable'); }
 
 	/** Frozen images and code images stay in their requesting Workbench; native adapters override desktop acquisition. */
-	protected async capture(options: IScreenshotToolOptions, signal: AbortSignal): Promise<VSBuffer | undefined> {
+	protected async openEditor(options: IScreenshotToolOptions, signal: AbortSignal): Promise<VSBuffer | undefined> {
 		signal.throwIfAborted();
 		return new Promise<VSBuffer | undefined>((resolve, reject) => {
 			const lifetime = new DisposableStore();
@@ -76,7 +81,7 @@ export class ScreenshotToolService extends Disposable implements IScreenshotTool
 			lifetime.add(addDisposableListener(signal, 'abort', () => finish(), { once: true }));
 			const open = async (): Promise<void> => {
 				try {
-					const image = options.image?.buffer ?? (options.code ? undefined : (await this.host.getScreenshot())?.buffer);
+					const image = options.image ? getScreenshotToolImageData(options.image).data.buffer : options.code ? undefined : (await this.host.getScreenshot())?.buffer;
 					if (finished) { return; }
 					if (!image && !options.code) { finish(); return; }
 					const input = this.presentation(options, image);
@@ -125,7 +130,7 @@ export class ScreenshotToolService extends Disposable implements IScreenshotTool
 		};
 		return {
 			image, code: options.code, canRetake: !options.image && !options.code, canPin: this.canPin,
-			defaultAction: options.defaultAction ?? 'attach', state, agentWindow,
+			canAttach: this.images.canAttach, state, agentWindow,
 			theme: readImageEditorTheme(document, agentWindow ? this.layout.mainContainer : undefined),
 			colorScheme: (document.querySelector('.ash-workbench') ?? document.body).getAttribute('data-color-scheme') ?? 'dark',
 		};

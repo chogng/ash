@@ -1,3 +1,4 @@
+import '../workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import './contrib/splash/browser/splash.contribution.js';
 import '../workbench/contrib/remote/browser/remote.contribution.js';
 import '../workbench/contrib/workspace/browser/workspace.contribution.js';

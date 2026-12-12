@@ -39,7 +39,7 @@ suite('Desktop screenshot permission entry', () => {
 		services.registerInstance(ILayoutService, {} as ILayoutService);
 		services.registerInstance(IScreenCaptureSetupService, { show: async (options, signal) => { setups.push({ title: options.title, signal }); } });
 		class Acquisition extends NativeScreenshotToolService {
-			protected override capture(_options: unknown, signal: AbortSignal): Promise<VSBuffer | undefined> { return images.capture!(signal); }
+			protected override openEditor(_options: unknown, signal: AbortSignal): Promise<VSBuffer | undefined> { return images.capture!(signal); }
 		}
 		const screenshots = resources.add(services.createInstance(Acquisition));
 		return { screenshots, setups };
@@ -64,7 +64,7 @@ suite('Desktop screenshot permission entry', () => {
 					return permission.p;
 				}, { capture, show: async (_options, signal) => { await capture(signal); } });
 				const run = () => entry === 'capture'
-					? value.screenshots.captureAndEdit(new AbortController().signal)
+					? value.screenshots.capture(new AbortController().signal)
 					: value.screenshots.show({}, new AbortController().signal);
 				const older = run();
 				const newer = run();
@@ -80,6 +80,14 @@ suite('Desktop screenshot permission entry', () => {
 			});
 		}
 	}
+	test('editing a captured app window never requests desktop capture permission', async () => {
+		using resources = new DisposableStore();
+		const value = fixture(resources, async () => assert.fail('Frozen images need no permission'), {
+			capture: async () => undefined,
+		});
+		await value.screenshots.edit({ dataUrl: 'data:image/png;base64,AQ==', width: 1, height: 1 }, new AbortController().signal);
+		assert.deepEqual(value.setups, []);
+	});
 	test('native screenshot construction requires the permission setup registration', () => {
 		using services = new InstantiationService();
 		services.registerInstance(IImageEditorService, {} as IImageEditorService);
@@ -96,14 +104,14 @@ suite('Desktop screenshot permission entry', () => {
 		if (!isMacintosh) this.skip();
 		using resources = new DisposableStore();
 		const value = fixture(resources, async () => 'denied');
-		assert.equal(await value.screenshots.captureAndEdit(new AbortController().signal), undefined);
+		assert.equal(await value.screenshots.capture(new AbortController().signal), undefined);
 		assert.equal(value.setups.length, 1);
 		assert.equal(value.setups[0].title, 'Set Up Desktop Screenshots');
 	});
 	test('cancellation before capture does not query native permission', async () => {
 		using resources = new DisposableStore();
 		const value = fixture(resources, async () => assert.fail('Cancelled requests must not query the OS'));
-		await assert.rejects(value.screenshots.captureAndEdit(AbortSignal.abort()), { name: 'AbortError' });
+		await assert.rejects(value.screenshots.capture(AbortSignal.abort()), { name: 'AbortError' });
 		assert.deepEqual(value.setups, []);
 	});
 	test('retirement during native preflight cannot open late setup', async function () {
@@ -112,7 +120,7 @@ suite('Desktop screenshot permission entry', () => {
 		const permission = new DeferredPromise<'denied'>();
 		const started = new DeferredPromise<void>();
 		const value = fixture(resources, () => { void started.complete(); return permission.p; });
-		const capture = value.screenshots.captureAndEdit(new AbortController().signal);
+		const capture = value.screenshots.capture(new AbortController().signal);
 		await started.p;
 		value.screenshots.dispose();
 		await permission.complete('denied');

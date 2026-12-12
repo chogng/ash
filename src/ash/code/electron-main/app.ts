@@ -128,7 +128,9 @@ import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_LAYOUT, validateA
 import { ActivityBarWindow, supportsExternalActivityBar } from '../../sessions/electron-main/activityBarWindow.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, validateAgentsWindowHandoffComplete, validateAgentsWindowHandoffTake, type AgentsWindowHandoff, type IAgentsWindowHandoffResult } from '../../platform/window/common/window.js';
 import { GlobalKeybindingsMainService } from '../../platform/globalKeybindings/electron-main/globalKeybindingsMainService.js';
-import { OPEN_AGENTS_WINDOW_COMMAND_ID, ScreenshotCommandId, ScreenshotShortcutId } from '../../workbench/contrib/chat/common/constants.js';
+import { ScreenshotCommandId, ScreenshotShortcutId } from '../../workbench/contrib/screenshotTool/common/constants.js';
+import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings.js';
+import { OPEN_AGENTS_WINDOW_COMMAND_ID } from '../../workbench/contrib/chat/common/constants.js';
 import { StateService } from '../../platform/state/node/stateService.js';
 import { IStateService } from '../../platform/state/node/state.js';
 import { WorkspacesHistoryMainService, workspacesHistoryChannel } from '../../platform/workspaces/electron-main/workspacesHistoryMainService.js';
@@ -2153,8 +2155,9 @@ export class AshApplication extends Disposable {
 					: nativeTheme.shouldUseHighContrastColors
 						? (nativeTheme.shouldUseDarkColors ? 'hcDark' : 'hcLight') : (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
 				const hints = this.persistentServices?.configuration.getValue<boolean>('accessibility.verbosity.chatScreenshot') !== false;
-				void loadScreenshotWindow().then(service => service?.captureDesktop(colorScheme, hints)).then(image => {
-					if (!image || window.isDestroyed() || window.webContents.isDestroyed()) return;
+				const canAttach = () => this.persistentServices?.configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true;
+				void loadScreenshotWindow().then(service => service?.captureDesktop(colorScheme, hints, canAttach())).then(image => {
+					if (!image || !canAttach() || window.isDestroyed() || window.webContents.isDestroyed()) return;
 					// Only the explicit attachment action returns the user to the owning window.
 					if (window.isMinimized()) window.restore();
 					window.show();

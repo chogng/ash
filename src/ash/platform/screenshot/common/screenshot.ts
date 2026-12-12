@@ -37,8 +37,8 @@ export function validateScreenshotId(value: unknown): string {
 	return value;
 }
 function validateInput(input: unknown): void {
-	if (!isRecord(input) || Object.keys(input).some(key => !['defaultAction', 'colorScheme', 'accessibilityHints', 'theme', 'help'].includes(key))) { throw new TypeError('Invalid screenshot input'); }
-	if ('defaultAction' in input && !['copy', 'attach'].includes(input.defaultAction as string)) { throw new TypeError('Invalid screenshot action'); }
+	if (!isRecord(input) || Object.keys(input).some(key => !['canAttach', 'colorScheme', 'accessibilityHints', 'theme', 'help'].includes(key))) { throw new TypeError('Invalid screenshot input'); }
+	if ('canAttach' in input && typeof input.canAttach !== 'boolean') { throw new TypeError('Invalid screenshot action'); }
 	if ('colorScheme' in input && !['dark', 'light', 'hcDark', 'hcLight'].includes(input.colorScheme as string)) { throw new TypeError('Invalid screenshot appearance'); }
 	if ('accessibilityHints' in input && typeof input.accessibilityHints !== 'boolean') { throw new TypeError('Invalid screenshot hints'); }
 	if ('help' in input && (typeof input.help !== 'string' || input.help.length > 65536)) { throw new TypeError('Invalid screenshot help'); }

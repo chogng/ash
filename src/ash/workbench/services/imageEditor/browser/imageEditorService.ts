@@ -6,7 +6,7 @@ import type { VSBuffer } from '../../../../base/common/buffer.js';
 
 export abstract class ImageEditorService extends Disposable implements IImageEditorService {
 	private readonly providers = new Map<string, ImageEditorProvider & { readonly dispose: () => void; }>();
-	private attachmentHandler: { readonly run: (capture: ImageEditorCapture) => Promise<void>; readonly lifetime: AbortController; } | undefined;
+	private attachmentHandler: { readonly canAttach: () => boolean; readonly run: (capture: ImageEditorCapture) => Promise<void>; readonly lifetime: AbortController; } | undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	get available(): boolean { return !this.isDisposed && [...this.providers.values()].filter(provider => provider.default).length === 1; }
@@ -44,10 +44,11 @@ export abstract class ImageEditorService extends Disposable implements IImageEdi
 	protected resolveInput(options: ImageEditorOptions | undefined, signal: AbortSignal) {
 		return this.resolve(options?.code ? 'selection' : 'screen', signal, options?.editorId);
 	}
-	registerAttachmentHandler(handler: (capture: ImageEditorCapture) => Promise<void>) {
+	get canAttach(): boolean { return this.attachmentHandler?.canAttach() ?? false; }
+	registerAttachmentHandler(handler: (capture: ImageEditorCapture) => Promise<void>, canAttach?: () => boolean) {
 		this.assertNotDisposed();
 		if (this.attachmentHandler) throw new Error('An image attachment target is already registered');
-		const entry = { run: handler, lifetime: new AbortController() };
+		const entry = { run: handler, canAttach: canAttach ?? (() => true), lifetime: new AbortController() };
 		this.attachmentHandler = entry;
 		return toDisposable(() => {
 			entry.lifetime.abort();
@@ -66,7 +67,7 @@ export abstract class ImageEditorService extends Disposable implements IImageEdi
 	async attach(capture: ImageEditorCapture): Promise<void> {
 		this.assertNotDisposed();
 		const handler = this.attachmentHandler;
-		if (!handler) { throw new Error(localize('imageEditor.attachmentUnavailable', 'No image attachment target is registered.')); }
+		if (!handler?.canAttach()) { throw new Error(localize('imageEditor.attachmentUnavailable', 'No image attachment target is registered.')); }
 		await handler.run(signal => {
 			const request = AbortSignal.any([signal, handler.lifetime.signal]);
 			return request.aborted ? Promise.resolve(undefined) : capture(request);

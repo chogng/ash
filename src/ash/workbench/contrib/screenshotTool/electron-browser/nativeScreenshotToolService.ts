@@ -40,12 +40,12 @@ export class NativeScreenshotToolService extends ScreenshotToolService {
 	protected override async pin(image: Uint8Array, input: ScreenshotToolInput): Promise<void> {
 		await invoke(SCREENSHOT_PIN_CHANNEL, { image, input: { theme: input.theme, colorScheme: input.colorScheme, accessibilityHints: input.state?.accessibilityHints !== false } });
 	}
-	protected override async capture(options: IScreenshotToolOptions, signal: AbortSignal): Promise<VSBuffer | undefined> {
-		if (options.image || options.code) { return super.capture(options, signal); }
+	protected override async openEditor(options: IScreenshotToolOptions, signal: AbortSignal): Promise<VSBuffer | undefined> {
+		if (options.image || options.code) { return super.openEditor(options, signal); }
 		signal.throwIfAborted();
 		const id = createUuid();
 		const appearance = this.presentation(options);
-		const input = { defaultAction: appearance.defaultAction, theme: appearance.theme, colorScheme: appearance.colorScheme, accessibilityHints: appearance.state?.accessibilityHints !== false, help: appearance.state?.help ?? '' };
+		const input = { canAttach: appearance.canAttach, theme: appearance.theme, colorScheme: appearance.colorScheme, accessibilityHints: appearance.state?.accessibilityHints !== false, help: appearance.state?.help ?? '' };
 		using cancellation = addDisposableListener(signal, 'abort', () => { void invoke(SCREENSHOT_CANCEL_CHANNEL, id).catch(() => { }); }, { once: true });
 		try {
 			const result = await invoke<unknown>(SCREENSHOT_OPEN_CHANNEL, { id, input: input as unknown as Readonly<Record<string, JsonValue>> });

@@ -1,3 +1,4 @@
+import './contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import { IWebWorkerService } from '../platform/webWorker/browser/webWorkerService.js';
 import { WebWorkerService } from '../platform/webWorker/browser/webWorkerServiceImpl.js';
 import { registerSingleton, InstantiationType } from '../platform/instantiation/common/extensions.js';

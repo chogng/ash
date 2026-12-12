@@ -959,7 +959,7 @@ suite('sessions browser component', () => {
 				}
 			}
 			await expect(navigation.getByRole('button', { name: 'Computer Use', exact: true })).toHaveCount(0);
-			await expect(navigation.getByRole('button', { name: 'App Snapshots', exact: true })).toHaveCount(0);
+			await expect(navigation.getByRole('button', { name: 'Screenshot', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Account', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Tab', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Customize', exact: true })).toHaveCount(0);

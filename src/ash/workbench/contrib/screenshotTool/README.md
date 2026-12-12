@@ -1,8 +1,14 @@
 # 内置截图
 
-`browser/screenshotTool.contribution.ts` 注册配置和 `snapshot.code` 命令。Web 与 Electron 入口分别注册窗口级 `ScreenshotToolService` 和 `NativeScreenshotToolService`。旧命令 ID、`snapshot.code.*`、`screenshot.globalShortcut` 与无障碍设置键保持不变，设置页归入内置 Screenshot 分类。
+桌面截图共用一个快捷键，macOS 为 ⌃⌘A，Windows 和 Linux 为 Ctrl+Alt+S。按下快捷键后拖动框选，按 Enter、在选择模式下双击选区或点击复制，结果就会写入系统剪贴板。按 Esc 取消时保留原剪贴板内容。支持窗口识别的平台还可以在同一界面中单击窗口选取可见区域。
 
-Chat、独立区域截图和代码图片通过 `ScreenshotToolService` 进入同一标注界面。服务持有配置与请求取消，`screenshotAnnotation.ts` 持有冻结图片、选区、绘制和撤销历史，`screenshotSelection.ts` 处理图片坐标。支持矩形、箭头、画笔、文字、马赛克、撤销、复制、保存与加入 Chat。Chat 发起的截图继承原草稿取消信号；独立截图在请求加入 Chat 后才获取附件目标。
+`workbench.action.screenshot.capture` 可独立于 Chat、AI 和代码编辑器使用。IDE 和 Agents 窗口共用这条命令及其快捷键。`screenshot.globalShortcut` 控制在其他应用中能否使用该快捷键，桌面端默认开启。设置页只展示这一项截图快捷键。
+
+`browser/screenshotTool.contribution.ts` 注册命令和配置。Web 与 Electron 分别注册窗口级 `ScreenshotToolService` 和 `NativeScreenshotToolService`。编辑器的 `snapshot.code` 命令可把选中代码渲染为图片，不注册截图快捷键。
+
+`screenshotTool` 对齐 VS Code 的截图模块、`IScreenshotToolImage` 图片结构与应用窗口取图结果。Ash 的 `IScreenshotToolService` 使用 `AbortSignal`，由 `capture()` 进入取屏流程，`edit()` 编辑已获取的图片，`show()` 打开独立工具。只有明确选择「加入聊天」才返回附件图片。独立截图在此时才查找草稿，Chat 发起的截图继承原草稿的取消信号。关闭 AI 后隐藏附件操作。
+
+`screenshotAnnotation.ts` 持有冻结图片、选区、绘制和撤销历史，`screenshotSelection.ts` 处理图片坐标。支持矩形、箭头、画笔、文字、马赛克、撤销、复制、保存、置顶与加入聊天。
 
 新请求在权限预查前取消旧请求，迟到的权限结果不能替换当前截图或打开 Setup。屏幕截图提供“重拍”；冻结的应用窗口图片和代码图片提供“重置标注”，清除标注并保留原图和选区。
 
@@ -19,14 +25,14 @@ VS Code 的普通截图通过 `webContents.capturePage()` 获取自身窗口，�
 | 输入               | 取像与权限入口                                                                                                                                                 | 标注输入                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | Ash 全桌面框选     | `NativeScreenshotToolService` 在 macOS 预查权限；不足时调用 `ScreenCaptureSetupService`。Main 在采集与重拍时再次检查，返回 `ScreenCapturePermissionRequired`。 | 获得的桌面图片。             |
-| 其他应用窗口       | `AppWindowScreenshotService` 返回 `permissionRequired`，Chat action 提供自己的 Setup 文案。                                                                    | 冻结的窗口图片。             |
+| 其他应用窗口       | `AppWindowScreenshotService` 返回 `permissionRequired`，截图服务协调权限引导。                                                                                 | 聊天入口交给编辑器。         |
 | 代码图片或已有图片 | 不查询屏幕录制权限，也不采集桌面。                                                                                                                             | 代码快照渲染结果或传入图片。 |
 
 Setup 服务每个 Workbench 窗口只打开一份界面，操作取消或窗口释放时关闭。新请求可以接替仍在等待 Native 返回的已取消请求；旧请求结束时不能清除新请求。设置跳转、返回复查、受限提示和显式重启共用 Ash Dialog、Button 与无障碍入口；权限状态始终重新读取 OS。授权后关闭 Setup，截图由用户重新发起。
 
-应用窗口在 macOS 通过 Native Main 取像；Windows 和 Linux 通过 Native Renderer 的桌面流回退取像。草稿取消、单帧完成或失败后停止所有轨道，并清除首帧回调和超时计时器；取消后迟到的流立即停止。
+macOS 通过 Core Graphics 读取窗口顺序并采集选定的窗口。Windows 和 Linux 通过 Native Renderer 的桌面流取像。手动选窗时才加载应用图标。Wayland 使用系统选择器，关闭后结束本次操作。草稿取消、单帧完成或失败后停止所有轨道，并清除首帧回调和超时计时器；取消后迟到的流立即停止。
 
-全局快捷键在已授权时继续由 Main 直接采集桌面，保留后台取屏行为。权限不足时回到原 Workbench 命令，由该窗口显示 Setup。标注组件只接收图片；外部扩展 HTML 由 Workbench 的共享 Webview 承载，不能请求原生 Pin 或系统权限操作。
+全局快捷键在已授权时由 Main 采集桌面并打开框选界面。只有用户确认后才写入剪贴板。权限不足时回到原 Workbench 命令，由该窗口显示 Setup。标注组件只接收图片；外部扩展 HTML 由 Workbench 的共享 Webview 承载，不能请求原生 Pin 或系统权限操作。
 
 桌面端的 Pin 将带标注的选区导出为独立置顶窗口。贴图可通过标题栏拖动、窗口边缘缩放，并提供复制、保存和关闭。Main 在 Renderer 就绪后移交窗口生命周期；下一次截图、草稿取消或发起窗口关闭不会释放贴图。贴图关闭或渲染进程退出时释放 IPC 和图片资源。Web 不显示 Pin。
 
