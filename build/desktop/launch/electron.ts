@@ -229,7 +229,9 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 				await stop();
 			})().catch(fail);
 		});
-		await run.own(child);
+		// Watched Electron calls app.quit() on IPC disconnect, including when a
+		// new build replaces the current instance. Plain launches have no IPC.
+		await run.own(child, watch ? 'desktop' : 'command');
 	}
 
 	async function restart(): Promise<void> {

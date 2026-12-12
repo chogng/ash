@@ -1,4 +1,10 @@
 use super::*;
+use std::net::TcpListener;
+use std::os::windows::io::AsRawSocket;
+use std::process::Command;
+use std::process::Stdio;
+use windows_sys::Win32::Foundation::HANDLE_FLAG_INHERIT;
+use windows_sys::Win32::Foundation::SetHandleInformation;
 
 fn pipe_file(reader: &io::PipeReader) -> File {
     File::from(reader.as_handle().try_clone_to_owned().unwrap())
@@ -159,7 +165,7 @@ fn a_carrier_filename_with_the_wrong_bytes_is_not_authenticated() {
 }
 
 fn probe_command(executable: &Path, mode: &str) -> Command {
-    let mut command = Command::new(executable);
+    let mut command = super::super::backend_command(executable);
     command
         .args([
             "--ignored",
@@ -326,13 +332,36 @@ fn proof_probe_child() {
             if mode == "forward-pipe" {
                 assert!(command.stdin(Stdio::inherit()).status().unwrap().success());
             } else {
+                // Reproduce Electron's inheritable CDP socket in the isolated
+                // carrier. The backend should receive the proof pipe alone.
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let address = listener.local_addr().unwrap();
+                // SAFETY: the listener owns this socket throughout the spawn.
+                assert_ne!(
+                    unsafe {
+                        SetHandleInformation(
+                            listener.as_raw_socket() as _,
+                            HANDLE_FLAG_INHERIT,
+                            HANDLE_FLAG_INHERIT,
+                        )
+                    },
+                    0
+                );
                 let (reader, mut writer) = io::pipe().unwrap();
-                let mut child = command.stdin(Stdio::from(reader)).spawn().unwrap();
+                let mut child = super::super::windows::spawn(
+                    &command,
+                    Some(reader),
+                    tempfile::tempfile().unwrap(),
+                )
+                .unwrap();
+                drop(listener);
+                let rebound = TcpListener::bind(address);
                 let mut payload = serde_json::to_vec(&proof).unwrap();
                 payload.push(b'\n');
                 writer.write_all(&payload).unwrap();
                 drop(writer);
                 assert!(child.wait().unwrap().success());
+                rebound.expect("the backend retained the carrier's listening socket");
             }
         }
         "carrier" => {

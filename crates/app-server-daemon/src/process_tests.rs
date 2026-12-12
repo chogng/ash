@@ -486,20 +486,19 @@ fn detached_backend_can_start_in_a_restrictive_job() {
     use std::process::Command;
     use std::process::Stdio;
 
-    let mut command = Command::new(std::env::current_exe().unwrap());
     if std::env::var_os("ASH_DAEMON_JOB_TEST_CHILD").is_some() {
+        let mut command = super::backend_command(&std::env::current_exe().unwrap());
         command
             .args(["--exact", "process::windows::tests::waiting_child"])
             .env("ASH_PID_TEST_CHILD", "1");
-        super::detach_command(&mut command).unwrap();
-        let mut child = command
-            .spawn()
+        let mut child = super::windows::spawn(&command, None, tempfile::tempfile().unwrap())
             .expect("spawn backend inside restrictive host job");
         assert!(child.try_wait().unwrap().is_none());
         child.kill().unwrap();
         child.wait().unwrap();
         return;
     }
+    let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
             "--exact",

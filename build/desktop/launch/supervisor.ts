@@ -37,7 +37,9 @@ try {
 		void exited.catch(() => { });
 		let timer: ReturnType<typeof setInterval> | undefined;
 		try {
-			await run.own(child);
+			// Let the worker close Electron and its services. The supervisor's
+			// independent grace timer still covers a paused or hung worker.
+			await run.own(child, 'desktop');
 			if (run.stopped) return;
 			child.send('ash:dev:start', error => { if (error) cancel?.(); });
 			timer = setInterval(() => {

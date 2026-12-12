@@ -6,9 +6,11 @@ use std::io::Read;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::Child;
 use std::process::Command;
 use std::process::ExitStatus;
+#[cfg(unix)]
 use std::process::Stdio;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -17,11 +19,11 @@ use std::time::UNIX_EPOCH;
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 use std::thread;
 #[cfg(unix)]
 use std::time::Duration;
+#[cfg(windows)]
+use windows::Process as Child;
 
 use ash_package_store::PackageLease;
 use ash_package_store::acquire_package_lease_for_executable;
@@ -480,6 +482,17 @@ impl Drop for SpawnedBackend {
     }
 }
 
+fn backend_command(executable: &Path) -> Command {
+    let mut command = Command::new(executable);
+    // CreateProcessW needs the full environment block. Seed Command before
+    // applying overrides so its Windows key matching also handles removals.
+    #[cfg(windows)]
+    command.env_clear().envs(std::env::vars_os());
+    #[cfg(unix)]
+    command.process_group(0);
+    command
+}
+
 pub(crate) fn spawn_backend(
     endpoint: &EndpointPaths,
     options: &ConnectionOptions,
@@ -494,8 +507,12 @@ pub(crate) fn spawn_backend(
         ));
     }
     let log = endpoint.open_log()?;
-    let error_log = log.try_clone().map_err(io_error)?;
-    let mut command = Command::new(backend_executable);
+    let mut command = backend_command(backend_executable);
+    #[cfg(unix)]
+    command
+        .stdin(Stdio::null())
+        .stderr(Stdio::from(log.try_clone().map_err(io_error)?))
+        .stdout(Stdio::from(log));
     command
         .arg(MANAGED_PROCESS_ARGUMENT)
         .env(HOME_ENV, options.profile_root())
@@ -503,10 +520,7 @@ pub(crate) fn spawn_backend(
         .env_remove(DIR_GRANT_SOURCE_ENV)
         .env_remove("ASH_REMOTE_HOST")
         .env_remove("ASH_REMOTE_ROOT")
-        .env_remove("ASH_REMOTE_RUNTIME")
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(log))
-        .stderr(Stdio::from(error_log));
+        .env_remove("ASH_REMOTE_RUNTIME");
     if let Some(trace) = crate::startup_trace::StartupTrace::current() {
         trace.apply_to(&mut command);
     } else {
@@ -546,11 +560,15 @@ pub(crate) fn spawn_backend(
             crate::runtime::clear_binding(&mut command);
         }
     }
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(target_os = "macos")]
     let launch_proof = verified_launch::prepare(&mut command, backend)?;
-    detach_command(&mut command)?;
+    #[cfg(windows)]
+    let (stdin, launch_proof) = verified_launch::prepare(backend)?.unzip();
     let spawn = crate::startup_trace::StartupTrace::span("daemon-spawn-command");
+    #[cfg(unix)]
     let child = command.spawn().map_err(io_error)?;
+    #[cfg(windows)]
+    let child = windows::spawn(&command, stdin, log).map_err(io_error)?;
     drop(spawn);
     let mut spawned = SpawnedBackend {
         child: Some(child),
@@ -565,29 +583,6 @@ pub(crate) fn spawn_backend(
         verified_launch::send(proof, backend)?;
     }
     Ok(spawned)
-}
-
-#[cfg(unix)]
-fn detach_command(command: &mut Command) -> Result<(), String> {
-    command.process_group(0);
-    Ok(())
-}
-
-#[cfg(windows)]
-fn detach_command(command: &mut Command) -> Result<(), String> {
-    use windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
-    use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
-    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-
-    // Escape a controller job only when it permits it. Restrictive ancestor jobs
-    // remain authoritative, including when the CLI runs in a host-owned terminal.
-    // Unconditionally requesting breakaway would fail with ERROR_ACCESS_DENIED.
-    let mut flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
-    if ash_utils_process::JobObject::current_allows_breakaway().map_err(io_error)? {
-        flags |= CREATE_BREAKAWAY_FROM_JOB;
-    }
-    command.creation_flags(flags);
-    Ok(())
 }
 
 #[cfg(unix)]

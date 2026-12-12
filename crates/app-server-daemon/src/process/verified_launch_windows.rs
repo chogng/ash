@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::fs::OpenOptions;
 use std::io;
+use std::io::PipeReader;
 use std::io::PipeWriter;
 use std::io::Read;
 use std::io::Write;
@@ -16,8 +17,6 @@ use std::os::windows::io::FromRawHandle;
 use std::os::windows::io::OwnedHandle;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
-use std::process::Stdio;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -166,16 +165,13 @@ struct LaunchProof {
 }
 
 pub(super) fn prepare(
-    command: &mut Command,
     backend: &BackendExecutable,
-) -> Result<Option<PipeWriter>, String> {
+) -> Result<Option<(PipeReader, PipeWriter)>, String> {
     let Some(verified) = &backend.verified_launch else {
         return Ok(None);
     };
     verified.check(&backend.path)?;
-    let (reader, writer) = io::pipe().map_err(io_error)?;
-    command.stdin(Stdio::from(reader));
-    Ok(Some(writer))
+    io::pipe().map(Some).map_err(io_error)
 }
 
 pub(super) fn send(writer: &mut PipeWriter, backend: &BackendExecutable) -> Result<(), String> {

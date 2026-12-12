@@ -29,6 +29,7 @@ interface ProcessIdentity {
 	readonly parent: number;
 	readonly group?: number;
 	readonly started: string;
+	readonly role?: 'server' | 'carrier';
 }
 
 interface RunResource {
@@ -63,6 +64,7 @@ export async function registerRunResource(daemon?: RunResource['daemon'] | (() =
 export class ProcessRun {
 	// Retain completed roots too: helpers may keep their process group alive.
 	private readonly children = new Map<ChildProcess, Promise<void>>();
+	private readonly desktopChildren = new Set<ChildProcess>();
 	private closing: Promise<void> | undefined;
 	private preparation: Promise<void> | undefined;
 	private commandGroup: OwnedProcessGroup | undefined;
@@ -107,10 +109,12 @@ export class ProcessRun {
 		return await result;
 	}
 
-	public async own(child: ChildProcess): Promise<void> {
+	/** Desktop workers and watched Electron shut down over IPC and share a separately managed App Server. */
+	public async own(child: ChildProcess, lifecycle: 'command' | 'desktop' = 'command'): Promise<void> {
 		if (this.stopped) throw new Error('Process run was stopped; refusing to own another process.');
 		let spawnError: Error | undefined;
 		child.once('error', error => { spawnError = error; });
+		if (lifecycle === 'desktop') this.desktopChildren.add(child);
 		this.children.set(child, child.exitCode !== null || child.signalCode !== null || !child.pid
 			? Promise.resolve() : new Promise<void>(resolveExit => { child.once('exit', () => resolveExit()); child.once('error', () => resolveExit()); }));
 		await this.rememberTree();
@@ -141,7 +145,14 @@ export class ProcessRun {
 			// and managed daemons have separate process groups, so a group signal alone
 			// cannot clean the run. Retain their identities before the worker exits.
 			for (const child of this.children.keys()) {
-				if (child.pid && child.exitCode === null && child.signalCode === null) child.kill(signal);
+				if (!child.pid || child.exitCode !== null || child.signalCode !== null) continue;
+				// On Windows even SIGTERM forcibly terminates the child. Keep the
+				// captured tree for forced cleanup only if IPC shutdown stalls.
+				if (this.desktopChildren.has(child)) {
+					if (child.connected) child.disconnect();
+				} else {
+					child.kill(signal);
+				}
 			}
 			let timeout: ReturnType<typeof setTimeout> | undefined;
 			try {
@@ -197,6 +208,10 @@ export class ProcessRun {
 				if (identity?.group === pid) groups.add(pid);
 			}
 			for (const identity of current.values()) {
+				// The connection carrier is ours, but the server it started may
+				// still have other clients. Explicitly registered roots stay owned.
+				if (this.desktopChildren.size && identity.role === 'server'
+					&& (identity.group === identity.pid || current.get(identity.parent)?.role === 'carrier')) continue;
 				if (!roots.has(identity.pid) && (roots.has(identity.parent) || (identity.group !== undefined && groups.has(identity.group)))) { roots.add(identity.pid); changed = true; }
 			}
 		}
@@ -242,8 +257,15 @@ export class ProcessRun {
 				catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') errors.push(error); }
 			}
 		}
+		const targets: ProcessIdentity[] = [];
 		for (const identity of [...this.owned.values()].reverse()) {
 			if (current.get(identity.pid)?.started !== identity.started) continue;
+			// taskkill /T would cross the shared server boundary again. Use the
+			// creation-time checked handles for exactly the captured desktop tree.
+			if (this.windowsProcessTable && this.desktopChildren.size) {
+				targets.push(identity);
+				continue;
+			}
 			try {
 				if (process.platform === 'win32') await execute('taskkill', ['/PID', String(identity.pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 });
 				else process.kill(identity.pid, 'SIGKILL');
@@ -251,10 +273,10 @@ export class ProcessRun {
 				if ((error as NodeJS.ErrnoException).code !== 'ESRCH') terminationErrors.set(identity.pid, error);
 			}
 		}
-		if (this.windowsProcessTable && terminationErrors.size > 0) {
+		if (this.windowsProcessTable && (targets.length || terminationErrors.size > 0)) {
 			// taskkill can fail during system enumeration. The fallback checks the
 			// creation time on the same handle it uses to terminate the process.
-			const targets = [...terminationErrors.keys()].map(pid => current.get(pid)!);
+			for (const pid of terminationErrors.keys()) targets.push(current.get(pid)!);
 			try { await this.windowsProcessTable.terminate(targets); }
 			catch (error) { errors.push(error); }
 		}
@@ -292,25 +314,28 @@ async function processes(windowsProcessTable?: WindowsProcessTable): Promise<Map
 		finally { if (!windowsProcessTable) await table.close(); }
 		const entries = new Map<number, ProcessIdentity>();
 		for (const line of rows) {
-			const match = line.match(/^(\d+)\t(\d+)\t(\d+)$/u);
+			const match = line.match(/^(\d+)\t(\d+)\t(\d+)(?:\t(server|carrier))?$/u);
 			if (!match) throw new Error('Invalid Windows process snapshot row');
 			const pid = Number(match[1]);
-			if (isProcessRunning(pid)) entries.set(pid, { pid, parent: Number(match[2]), started: match[3] });
+			if (isProcessRunning(pid)) entries.set(pid, { pid, parent: Number(match[2]), started: match[3], role: match[4] as ProcessIdentity['role'] });
 		}
 		return entries;
 	}
 	let stdout: string;
 	try {
-		({ stdout } = await execute('ps', ['-axo', 'pid=,ppid=,pgid=,stat=,lstart='], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }));
+		({ stdout } = await execute('ps', ['-axww', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,comm='], { env: { ...process.env, LC_ALL: 'C' }, timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }));
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== 'EPERM' && (error as NodeJS.ErrnoException).code !== 'EACCES') throw error;
 		throw new Error('Process supervision cannot run ps: the execution environment denied access to the process table. Run this command in an environment that permits process queries.', { cause: error });
 	}
 	const entries = new Map<number, ProcessIdentity>();
 	for (const line of stdout.split('\n')) {
-		const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/u);
+		const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+((?:\S+\s+){4}\d{4})\s+(.*)$/u);
 		// Zombies have already exited; their parent owns reaping them.
-		if (match && !match[4].startsWith('Z')) entries.set(Number(match[1]), { pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), started: match[5].trim() });
+		if (match && !match[4].startsWith('Z')) entries.set(Number(match[1]), {
+			pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), started: match[5],
+			role: /(?:^|\/)ash-app-server$/u.test(match[6]) ? 'server' : undefined,
+		});
 	}
 	return entries;
 }
@@ -505,7 +530,9 @@ public static class AshProcessTable
             long created = CreationTime(process);
             // A PID can be reused between the snapshot and opening its handle.
             if (created > 0 && created <= snapshotStarted)
-                Console.WriteLine("{0}\t{1}\t{2}", entry.Pid, entry.Parent, DateTime.FromFileTimeUtc(created).Ticks);
+                Console.WriteLine("{0}\t{1}\t{2}{3}", entry.Pid, entry.Parent, DateTime.FromFileTimeUtc(created).Ticks,
+                    String.Equals(entry.Executable, "ash-app-server.exe", StringComparison.OrdinalIgnoreCase) ? "\tserver" :
+                    String.Equals(entry.Executable, "ash-app-server-daemon.exe", StringComparison.OrdinalIgnoreCase) ? "\tcarrier" : "");
         }
         finally { CloseHandle(process); }
     }

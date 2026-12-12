@@ -10,6 +10,63 @@ import { promisify } from 'node:util';
 import { isProcessRunning, ProcessRun, registerRunResource } from '../../processes.ts';
 import { pythonCommand } from '../../python.ts';
 import { resolveElectronConfiguration } from '../../../test/automation/electron.ts';
+import { developmentAshPackagePath } from '../runtimeStore.ts';
+
+async function bindAndReleasePort(port = 0): Promise<number> {
+	const server = createServer();
+	await new Promise<void>((resolveReady, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolveReady));
+	const bound = (server.address() as import('node:net').AddressInfo).port;
+	await new Promise<void>((resolveClosed, reject) => server.close(error => error ? reject(error) : resolveClosed()));
+	return bound;
+}
+
+test('Windows releases the Electron debug port while its managed App Server stays alive', {
+	skip: process.env.ASH_ELECTRON_LAUNCH_PRODUCT_TESTS !== '1' || process.platform !== 'win32', timeout: 90_000,
+}, async t => {
+	const repository = resolve(import.meta.dirname, '../../..');
+	const port = await bindAndReleasePort();
+	const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-debug-port-')));
+	const configuration = resolveElectronConfiguration({
+		appServerMode: 'required', userDataDirectory: directory,
+		extraArgs: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'],
+	});
+	// A concurrent development build can retire the generation Electron started
+	// with. Query and stop this profile through the current package's controller.
+	const daemon = (command: 'version' | 'stop') => promisify(execFile)(
+		join(developmentAshPackagePath(repository), 'bin/ash-app-server-daemon.exe'), [command],
+		{ env: configuration.env, timeout: 20_000, windowsHide: true },
+	);
+	const child = spawn(configuration.executablePath, configuration.args, {
+		cwd: repository, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true,
+		env: { ...configuration.env, ASH_DEV_LAUNCHER: '1', ASH_DEV_AGENTS_WINDOW: '1', ASH_DEV_APP_SERVER_RELOAD: '1' },
+	});
+	let output = '';
+	child.stderr!.on('data', chunk => { output = (output + chunk).slice(-8192); });
+	const exited = new Promise<number | null>((resolveExit, reject) => {
+		child.once('exit', resolveExit);
+		child.once('error', reject);
+	});
+	const run = new ProcessRun(repository, undefined, 5_000);
+	t.after(async () => {
+		await run.close();
+		await daemon('stop');
+		await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+	});
+	const ready = Promise.race([
+		new Promise<void>(resolveReady => child.on('message', message => { if (message === 'ash:dev:ready') resolveReady(); })),
+		exited.then(() => assert.fail(output)),
+	]);
+	await Promise.all([run.own(child, 'desktop'), ready]);
+	const { pid } = JSON.parse((await daemon('version')).stdout);
+	assert.ok(Number.isSafeInteger(pid) && pid > 0, output);
+	assert.match(output, new RegExp(`DevTools listening on ws://127[.]0[.]0[.]1:${port}/`));
+	await run.stop('SIGTERM');
+	assert.equal(await exited, 0, output);
+	// The original port must be reusable before stopping the shared backend.
+	await bindAndReleasePort(port);
+	assert.equal(JSON.parse((await daemon('version')).stdout).pid, pid);
+	assert.ok(isProcessRunning(pid));
+});
 
 test('real Ash development services exit after worker death or launcher loss with a stopped worker', {
 	skip: process.env.ASH_ELECTRON_LAUNCH_PRODUCT_TESTS !== '1' || process.platform === 'win32', timeout: 180_000,
@@ -21,15 +78,8 @@ test('real Ash development services exit after worker death or launcher loss wit
 		await Promise.all(runs.map(run => run.stop('SIGTERM')));
 		await rm(directory, { recursive: true, force: true });
 	});
-	async function freePort(): Promise<number> {
-		const server = createServer();
-		await new Promise<void>(resolveReady => server.listen(0, '127.0.0.1', resolveReady));
-		const port = (server.address() as import('node:net').AddressInfo).port;
-		await new Promise<void>((resolveClosed, reject) => server.close(error => error ? reject(error) : resolveClosed()));
-		return port;
-	}
-	const rendererPort = await freePort();
-	const cdpPort = await freePort();
+	const rendererPort = await bindAndReleasePort();
+	const cdpPort = await bindAndReleasePort();
 	for (const stopWorker of [false, true]) {
 		const configuration = resolveElectronConfiguration({ appServerMode: 'disabled', userDataDirectory: join(directory, String(stopWorker)) });
 		const child = spawn(process.execPath, [resolve(repository, 'build/desktop/launch/electron.ts'), '--watch', '--dev-services',
@@ -74,11 +124,7 @@ test('real Ash development services exit after worker death or launcher loss wit
 		const cleanupDeadline = Date.now() + 15_000;
 		while (pids.some(isProcessRunning) && Date.now() < cleanupDeadline) await delay(50);
 		for (const pid of pids) assert.equal(isProcessRunning(pid), false, `Leaked actual Ash process ${pid}: ${output}`);
-		for (const port of [rendererPort, cdpPort]) {
-			const server = createServer();
-			await new Promise<void>((resolveReady, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolveReady));
-			await new Promise<void>((resolveClosed, reject) => server.close(error => error ? reject(error) : resolveClosed()));
-		}
+		for (const port of [rendererPort, cdpPort]) await bindAndReleasePort(port);
 	}
 });
 
@@ -198,7 +244,7 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
         return;
       }
       process.send('ash:dev:ready');
-      process.on('SIGTERM', () => {
+      process.once('disconnect', () => {
         require('node:fs').appendFileSync('stops.log', process.pid + '\\n');
         setTimeout(() => process.exit(0), 750);
       });
@@ -308,13 +354,7 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
 			assert.equal((await lines('launches.log')).length, 1);
 		}
 		await setPhase('recovered');
-		if (process.platform === 'win32') {
-			// Windows termination cannot run the fixture's POSIX signal handler.
-			const [{ pid }] = (await lines('launches.log')).map(line => JSON.parse(line));
-			await until(() => !isProcessRunning(pid));
-		} else {
-			await until(async () => (await lines('stops.log')).length === 1);
-		}
+		await until(async () => (await lines('stops.log')).length === 1);
 		// A no-op build while the old process exits must not cancel the pending replacement.
 		await setPhase('recovered-unchanged');
 		await until(async () => (await lines('launches.log')).length === 2);
@@ -440,6 +480,7 @@ if (!fs.existsSync('launches.log')) {
   process.send('ash:dev:busy', () => process.exit(0));
 } else {
   fs.appendFileSync('launches.log', process.pid + '\\n');
+  process.once('disconnect', () => process.exit(0));
   process.send('ash:dev:ready', () => fs.writeFileSync('ready', ''));
   setInterval(() => {}, 1000);
 }
@@ -468,7 +509,7 @@ if (!fs.existsSync('launches.log')) {
 	assert.equal(isProcessRunning(pids[1]!), true);
 });
 
-for (const mode of ['running', 'rendererStarting', 'watcherFails', 'portBusy', 'supervisorKilled', 'supervisorKilledDuringRendererStartup', 'workerKilled', 'workerKilledDuringRendererStartup', 'workerHung', 'launcherKilledWorkerHung'] as const) {
+for (const mode of ['running', 'electronHung', 'rendererStarting', 'watcherFails', 'portBusy', 'supervisorKilled', 'supervisorKilledDuringRendererStartup', 'workerKilled', 'workerKilledDuringRendererStartup', 'workerHung', 'launcherKilledWorkerHung'] as const) {
 	test(`F5 launcher owns Renderer and Rust watcher cleanup (${mode})`, { timeout: 90_000 }, async t => {
 		const root = await realpath(await mkdtemp(join(tmpdir(), 'ash-debug-services-')));
 		for (const name of launchSources) {
@@ -497,6 +538,15 @@ export async function watchHost(onReady) {
 		const record = `require('node:fs').appendFileSync('services.log', JSON.stringify({ pid: process.pid, recordedAt: Date.now() }) + '\\n');`;
 		await writeFile(join(root, 'fixture.cjs'), `
 require('node:fs').writeFileSync('renderer-url', process.env.ASH_RENDERER_URL);
+process.once('disconnect', () => {
+  const fs = require('node:fs');
+  fs.writeFileSync('quit-' + process.pid, String(Date.now()));
+  if (fs.readFileSync('mode', 'utf8') === 'electronHung') return;
+  setTimeout(() => {
+    fs.writeFileSync('saved-' + process.pid, 'saved');
+    process.exit(0);
+  }, 150);
+});
 ${record}
 process.send('ash:dev:ready'); setInterval(() => {}, 1000);
 `);
@@ -601,6 +651,15 @@ setInterval(() => {}, 1000);
 			const owned = [supervisor, worker, ...(await services()).slice(previousCount)];
 			while (owned.some(process => isProcessRunning(process.pid)) && Date.now() < cleanupDeadline) await delay(20);
 			await assertProcessesExited(owned, output);
+			if (mode === 'running' || mode === 'supervisorKilled' || mode === 'electronHung') {
+				const electron = owned.at(-1)!;
+				const requested = Number(await readFile(join(root, `quit-${electron.pid}`), 'utf8'));
+				if (mode === 'electronHung') {
+					assert.ok(Date.now() - requested >= 4_500, 'Electron lost its shutdown grace period');
+				} else {
+					assert.equal(await readFile(join(root, `saved-${electron.pid}`), 'utf8'), 'saved');
+				}
+			}
 			if (mode === 'workerHung') assert.match(output, /Development worker stopped responding/u);
 			if (mode === 'portBusy') {
 				assert.equal(reservation.listening, true, 'An unrelated port owner must survive launcher cleanup');
