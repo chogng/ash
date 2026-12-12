@@ -1,4 +1,4 @@
-//! App-only chat sessions and archive imports use the same installed package lease and live MCP
+//! App-only chat sessions, archive imports and document operations use the same installed package lease and live MCP
 //! connection as other tools. The desktop cannot select arbitrary tool names.
 
 use std::collections::BTreeMap;
@@ -33,6 +33,7 @@ struct ChatRoute {
 enum RouteKind {
     Standalone,
     Archive,
+    Document,
     Connected(Arc<ConnectorInvocationFence>),
 }
 
@@ -103,6 +104,74 @@ enum ArchiveRequest {
     },
 }
 
+/// Window bindings are random opaque handles. No local paths, tool names or
+/// application commands can be selected by the caller.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+enum DocumentRequest {
+    Describe {},
+    Connect {},
+    Disconnect {
+        id: String,
+    },
+    Read {
+        id: String,
+        offset: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        revision: Option<String>,
+    },
+    Edit {
+        id: String,
+        revision: String,
+        changes: Vec<TextChange>,
+    },
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct TextChange {
+    start: u32,
+    end: u32,
+    text: String,
+}
+
+impl DocumentRequest {
+    fn valid(&self) -> bool {
+        let token = |value: &str| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit());
+        match self {
+            Self::Describe {} | Self::Connect {} => true,
+            Self::Disconnect { id } => token(id),
+            Self::Read {
+                id,
+                offset,
+                revision,
+            } => {
+                token(id)
+                    && *offset <= 524_288
+                    && match revision {
+                        Some(value) => *offset > 0 && token(value),
+                        None => *offset == 0,
+                    }
+            }
+            Self::Edit {
+                id,
+                revision,
+                changes,
+            } => {
+                token(id)
+                    && token(revision)
+                    && (1..=100).contains(&changes.len())
+                    && changes
+                        .iter()
+                        .all(|c| c.start <= c.end && c.end <= 524_288 && !c.text.contains('\0'))
+                    && changes
+                        .windows(2)
+                        .all(|pair| pair[0].start < pair[1].start && pair[0].end <= pair[1].start)
+            }
+        }
+    }
+}
+
 impl ArchiveRequest {
     fn valid(&self) -> bool {
         let transfer_id = match self {
@@ -159,6 +228,14 @@ impl McpChatProviders {
                 continue;
             }
             let kind = match (binding.remote().remote_name(), &authority.connector_fence) {
+                ("document_provider", None)
+                    if package.chat_session_digest().is_some()
+                        && server.as_str().starts_with("marketplace:")
+                        && server.as_str().ends_with(":mcp:document-provider")
+                        && matches!(authority.transport, McpInvocationTransport::Stdio { .. }) =>
+                {
+                    RouteKind::Document
+                }
                 ("chat_archive", None)
                     if package.chat_session_digest().is_some()
                         && (server.as_str().starts_with("marketplace:")
@@ -223,6 +300,16 @@ impl McpChatProviders {
             RouteKind::Standalone => {
                 let bound: StandaloneRequest = serde_json::from_value(input).ok()?;
                 if Some(bound.package_digest.as_str()) != fence.chat_session_digest() {
+                    return None;
+                }
+                invoke(serde_json::to_value(bound.request).ok()?)?
+            }
+            RouteKind::Document => {
+                let bound: StandaloneRequest<DocumentRequest> =
+                    serde_json::from_value(input).ok()?;
+                if Some(bound.package_digest.as_str()) != fence.chat_session_digest()
+                    || !bound.request.valid()
+                {
                     return None;
                 }
                 invoke(serde_json::to_value(bound.request).ok()?)?

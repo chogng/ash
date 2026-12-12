@@ -1,6 +1,4 @@
 import { invoke, subscribe } from '../../ipc/electron-browser/rendererIpc.js';
-import { isWindows } from '../../../base/common/platform.js';
-import { WORD_APPLICATION_CHANNEL, validateWordResult } from '../common/wordApplication.js';
 import type { IMainProcessService } from '../../ipc/common/mainProcessService.js';
 import {
 	NATIVE_HOST_MEDIA_ACCESS_STATUS_CHANNEL, NATIVE_HOST_APP_WINDOWS_CHANNEL, NATIVE_HOST_CAPTURE_APP_WINDOW_CHANNEL, NATIVE_HOST_SCREEN_CAPTURE_ACCESS_CHANNEL, validateAppWindows,
@@ -58,7 +56,6 @@ export function createNativeHostApi(mainProcessService: IMainProcessService): IN
 	const colors = mainProcessService.getChannel('colorScheme');
 	const power = mainProcessService.getChannel('powerMonitor');
 	return {
-		wordApplication: isWindows ? async request => validateWordResult(await invoke(WORD_APPLICATION_CHANNEL, request)) : undefined,
 		async showToast(options, token) {
 			if (token.isCancellationRequested) return { supported: true, clicked: false };
 			const pending = invoke<unknown>(SHOW_TOAST_CHANNEL, options);

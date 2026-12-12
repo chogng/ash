@@ -1,10 +1,9 @@
 import { IDocsService } from '../../common/docsService.js';
-import { IWordConnection, WordConnection } from '../../browser/wordConnection.js';
-import { docsConnectorAction } from '../../browser/documentActions.js';
+import { IDocumentConnection, DocumentConnection, documentConnectorAction } from '../../browser/documentConnection.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { INativeHostService } from '../../../../../workbench/common/services.js';
 import { IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
-import type { WordRequest } from '../../../../../platform/native/common/wordApplication.js';
+import { IConnectorService, type DocumentProviderRequest } from '../../../../../platform/connectors/common/connectorService.js';
 import { createTestDocsService } from '../../../../test/common/testArtifactCatalogService.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IUserDataProfileService } from '../../../../../workbench/services/userDataProfile/common/userDataProfile.js';
@@ -252,25 +251,28 @@ test('Connect Local Word Document reuses one Chat, restores the original path an
 	assert.notEqual(EditorPanes.getEditorPane({ resource })?.id, DOCX_EDITOR_ID);
 });
 
-test('the Word application connector binds unsaved text to one Chat and never opens a file', async () => {
+test('an installed document provider binds unsaved text to one Chat without a native application API', async () => {
 	using lifetime = new DisposableStore();
 	const services = lifetime.add(new InstantiationService());
 	const keys = lifetime.add(new ContextKeyService());
 	const mode = AgentWindowModeContext.bindTo(keys);
-	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'word-app', flushInterval: 0 }));
+	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'document-provider', flushInterval: 0 }));
 	const installation: ExtensionsInstalledPackage = {
-		package: { id: 'marketplace.docs@ash', version: '0.2.0', digest: 'a'.repeat(64) },
+		package: { id: 'marketplace.writer@test', version: '1.2.3', digest: 'a'.repeat(64) },
 		state: 'installed', installationId: 'docs-install',
-		capabilities: [{ kind: 'connector', id: 'word-app', contractVersion: '1', reference: { id: 'app' }, authenticationProvider: null, permissions: [] }],
+		capabilities: [
+			{ kind: 'connector', id: 'document-provider', contractVersion: '1', reference: { id: 'app' }, authenticationProvider: null, permissions: [] },
+			{ kind: 'mcp', id: 'document-provider', contractVersion: '1', reference: { id: 'server' }, authenticationProvider: null, permissions: [] },
+		],
 	};
 	const caller = { sessionId: 'word-session', threadId: 'word-thread' };
-	let releases = 0, calls = 0, consent = false;
+	let releases = 0, acquisitions = 0, calls = 0, consent = false, server = 'server', disconnected = 0;
 	let text = 'Unsaved text';
 	const extensions = {
 		onDidChangeInstalled: Event.None,
 		acquireCapability: async () => ({
-			lease: { id: 'lease', capability: { id: 'app' }, installationId: 'docs-install' },
-			spec: { kind: 'connector', contractVersion: '1', authenticationProvider: null, mcp: null },
+			lease: { id: String(++acquisitions), capability: { id: 'app' }, installationId: 'docs-install' },
+			spec: { kind: 'connector', contractVersion: '1', authenticationProvider: null, mcp: { id: server } },
 		}),
 		releaseCapability: async () => { releases++; },
 	} as unknown as IExtensionManagementService;
@@ -284,34 +286,47 @@ test('the Word application connector binds unsaved text to one Chat and never op
 		startNewSession: async () => ({ session: { sessionId: caller.sessionId }, threadId: caller.threadId }),
 		prepareThread: async () => { },
 	} as unknown as ISessionsManagementService);
-	const action = () => services.invokeFunction(docsConnectorAction, installation);
+	const action = () => services.invokeFunction(documentConnectorAction, installation);
 	mode.set('code');
-	assert.equal(action(), undefined);
+	assert.equal(await action(), undefined);
 	mode.set('chat');
-	assert.equal(action()?.available, false);
-	services.registerInstance(INativeHostService, {
-		wordApplication: async (request: WordRequest) => {
-			if (request.action === 'connect') { return { kind: 'document', name: 'Document1', id: 'live' }; }
-			assert.equal(request.id, 'live');
-			if (request.action === 'disconnect') { return { kind: 'disconnected' }; }
+	assert.equal(await action(), undefined);
+	const handle = 'd'.repeat(64), revision = 'e'.repeat(64);
+	services.registerInstance(INativeHostService, {} as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi);
+	services.registerInstance(IConnectorService, {
+		requestChatSession: async (target: { serverId: string; }, digest: string, request: DocumentProviderRequest) => {
+			assert.equal(target.serverId, 'marketplace:marketplace.writer@test:mcp:document-provider');
+			assert.equal(digest, installation.package.digest);
+			if (request.action === 'describe') return { kind: 'provider', name: 'Example Writer', available: true, version: 1 };
+			if (request.action === 'connect') return { kind: 'document', name: 'Document1', id: handle };
+			assert.ok('id' in request);
+			assert.equal(request.id, handle);
+			if (request.action === 'disconnect') { disconnected++; return { kind: 'disconnected' }; }
 			calls++;
 			if (request.action === 'edit') {
-				assert.equal(request.expected, text);
+				assert.equal(request.revision, revision);
 				assert.deepEqual(request.changes, [{ start: 0, end: 7, text: 'Changed' }]);
 				text = 'Changed text';
-				return { kind: 'applied' };
+				return { kind: 'applied', saved: false };
 			}
-			return { kind: 'text', content: text };
+			assert.equal(request.revision, request.offset ? revision : undefined);
+			return { kind: 'text', content: request.offset ? text.slice(5) : text.slice(0, 5), more: !request.offset, revision, instructions: 'Sample instructions' };
 		},
-	} as unknown as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi);
-	const connection = lifetime.add(services.createInstance(WordConnection));
-	services.registerInstance(IWordConnection, connection);
-	await action()!.run(() => true);
-	assert.equal(connection.name, undefined);
+	} as unknown as IConnectorService);
+	const connection = lifetime.add(services.createInstance(DocumentConnection));
+	services.registerInstance(IDocumentConnection, connection);
+	const connect = (await action())!;
+	assert.ok(connect.label.includes('Example Writer'));
+	assert.equal(connect.name, 'Example Writer');
+	assert.equal(connect.serverId, 'marketplace:marketplace.writer@test:mcp:document-provider');
+	assert.match(connect.status, /Ready to connect/);
+	await connect.run(() => true);
+	assert.equal(disconnected, 1);
 	assert.equal(readArtifactSessionBindings(storage).length, 0);
 	consent = true;
-	await action()!.run(() => true);
-	assert.equal(connection.name, 'Document1');
+	await connect.run(() => true);
+	assert.ok((await action())!.status.includes('Document1'));
+	assert.ok(!readArtifactSessionBindings(storage)[0].resource.toString().includes(handle));
 	assert.equal(calls, 0);
 	const { ArtifactTools } = await import('../../../artifact/browser/artifactTools.js');
 	const { IArtifactTableService } = await import('../../../artifact/common/artifactTableService.js');
@@ -326,15 +341,19 @@ test('the Word application connector binds unsaved text to one Chat and never op
 	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { format: string; revision: string; content: string; };
 	const first = await read();
 	assert.equal(first.content, 'Unsaved text');
-	assert.equal(first.format, 'word-app');
+	assert.equal(first.format, 'external-document');
 	const edit = () => tools.execute(caller, { type: 'editBoundDocument', revision: first.revision, edits: [{ type: 'replace', old: 'Unsaved', text: 'Changed' }] }, signal);
 	assert.deepEqual(await edit(), { applied: true, saved: false });
 	assert.equal((await read()).content, 'Changed text');
 	await assert.rejects(edit(), /changed/);
 	await assert.rejects(tools.execute({ ...caller, threadId: 'other' }, { type: 'readBoundArtifact' }, signal));
-	await action()!.run(() => true);
+	server = 'substituted';
 	await assert.rejects(read());
-	assert.equal(releases, 6);
+	server = 'server';
+	await (await action())!.run(() => true);
+	assert.equal(disconnected, 2);
+	await assert.rejects(read());
+	assert.equal(releases, acquisitions);
 });
 
 test('Docs restores Markdown and rejects retired formats', () => {

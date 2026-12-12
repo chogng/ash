@@ -1,6 +1,7 @@
 import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SignedExtensionRegistry, zip } from '../../../automation/extensionRegistry.js';
+import { QuickAccess } from '../../../automation/quickaccess.js';
 import { expect, test as base } from '../../../automation/test.js';
 
 const distribution = process.env.ASH_DOCS_DISTRIBUTION;
@@ -16,7 +17,8 @@ const test = base.extend({
 test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
 test.skip(!distribution || !trustedRoot, 'Set ASH_DOCS_DISTRIBUTION and ASH_DOCS_TRUSTED_ROOT to the signed Docs release.');
 
-test('Signed Docs installs from Discover and connects a local Word file', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, backendFixture, testWorkspace, reloadWorkbench }) => {
+test('Signed Docs installs independently of the built-in local file editor', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, backendFixture, testWorkspace, reloadWorkbench }) => {
+	test.setTimeout(90000);
 	test.skip(!!wordFixture, 'The application fixture uses the Word connector release.');
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const registry = backendFixture as SignedExtensionRegistry;
@@ -24,58 +26,73 @@ test('Signed Docs installs from Discover and connects a local Word file', { tag:
 	await page.locator('[data-action-id="sessions.open.customize"] button').click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
-	const row = root.locator(`[data-resource-id="${registry.packageId}/0.1.0"]`);
+	const row = root.locator(`[data-resource-id="${registry.packageId}/0.3.0"]`);
 	await expect(row.locator('.ash-customize-row-name')).toHaveText('Docs');
 	await expect(row.locator('img')).toBeVisible();
 	await row.getByRole('button', { name: '安装 Docs', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
-	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '0.1.0' }, state: 'installed' }]);
+	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '0.3.0' }, state: 'installed' }]);
 	const [installed] = await registry.installations();
-	expect(installed.capabilities.map(capability => capability.descriptor.kind).sort()).toEqual(['connector', 'mcp', 'skill']);
+	expect(installed.capabilities.map(capability => capability.descriptor.kind).sort()).toEqual(['connector', 'mcp', 'mcp', 'skill']);
 	await expect(page.getByRole('treeitem', { name: 'Docs', exact: true })).toBeVisible();
 	await expect(row.getByRole('button', { name: '安装 Docs', exact: true })).toHaveCount(0);
 	await page.getByRole('navigation', { name: '自定义' }).getByRole('treeitem', { name: 'Docs', exact: true }).click();
 	await expect(root.getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
-	await expect(root.getByRole('button', { name: '连接本地 Word 文档…', exact: true })).toBeVisible();
-	await expect(root.getByRole('status').filter({ hasText: '更改会自动保存到原文件' })).toBeVisible();
-	await expect(root.getByText('可选的只读工具（Python）', { exact: true })).toBeVisible();
+	await expect(root.getByRole('button', { name: '连接本地 Word 文档…', exact: true })).toHaveCount(0);
+	const info = root.getByRole('complementary', { name: '其他信息' });
+	await expect(info.getByText('许可证', { exact: true })).toHaveCount(0);
+	await expect(info.getByRole('term').filter({ hasText: /: docs$/ })).toBeVisible();
+	await expect(root.locator('.extension-connector-name')).toHaveText('Microsoft Word');
+	await expect(info.getByRole('term').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await root.getByRole('tab', { name: '技能', exact: true }).click();
 	await expect(root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: 'docs', exact: true })).toBeVisible();
+
+	// Finish closing the Agent Window before quitting the remaining workbench.
+	const agentWindow = await application.browserWindow(page);
+	const closed = page.waitForEvent('close');
+	await agentWindow.evaluate(window => window.close());
+	await closed;
+	const restarted = await reloadWorkbench('quit');
+	const reopened = await restarted.workbench.openAgentsWindow(target.kind);
+	await reopened.locator('[data-action-id="sessions.open.customize"] button').click();
+	const installedDocs = reopened.getByRole('treeitem', { name: 'Docs', exact: true });
+	await installedDocs.click();
+	const details = reopened.locator('.ash-customize-resource-details');
+	await expect(details.getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
+	await details.getByRole('button', { name: '卸载', exact: true }).click();
+	await reopened.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
+	await expect.poll(() => registry.installations()).toEqual([]);
+	await expect(installedDocs).toHaveCount(0);
+	await expect(details.getByRole('button', { name: '连接 Microsoft Word…', exact: true })).toHaveCount(0);
+	await expect(details.getByRole('button', { name: '卸载', exact: true })).toHaveCount(0);
+
+	// After removal the local editor still owns the file picker, saving and undo.
 	const file = join(await realpath(testWorkspace.directory), '项目 周报.docx');
 	await writeFile(file, zip(new Map([
 		['[Content_Types].xml', Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')],
 		['_rels/.rels', Buffer.from('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')],
 		['word/document.xml', Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Friday report</w:t></w:r></w:p><w:sectPr/></w:body></w:document>')],
 	])));
-	await application.evaluate(({ dialog }, path) => {
+	if (!('windows' in restarted.application)) throw new Error('Expected Electron');
+	await restarted.application.evaluate(({ dialog }, path) => {
 		const original = dialog.showOpenDialog;
 		dialog.showOpenDialog = async () => {
 			dialog.showOpenDialog = original;
 			return { canceled: false, filePaths: [path] };
 		};
 	}, file);
-	await root.getByRole('button', { name: '连接本地 Word 文档…', exact: true }).click();
-	const paragraph = page.locator('.ash-docx-pages p[contenteditable]');
+	await reopened.locator('[data-action-id="sessions.open.customize"] button').click();
+	await new QuickAccess(reopened).runCommand('sessions.docs.connectLocal');
+	const paragraph = reopened.locator('.ash-docx-pages p[contenteditable]');
 	await expect(paragraph).toHaveText('Friday report');
 	await paragraph.fill('Monday report');
 	await expect.poll(async () => (await readFile(file)).includes('Monday report')).toBe(true);
-	await expect(page.locator('.ash-docx-status')).toContainText('已保存到本地');
-	await expect(page.getByRole('button', { name: '撤销', exact: true })).toBeEnabled();
+	await expect(reopened.locator('.ash-docx-status')).toContainText('已保存到本地');
+	await expect(reopened.getByRole('button', { name: '撤销', exact: true })).toBeEnabled();
 	await paragraph.press('ControlOrMeta+z');
 	await expect(paragraph).toHaveText('Friday report');
 	await expect.poll(async () => (await readFile(file)).includes('Friday report')).toBe(true);
-
-	const reopened = await (await reloadWorkbench('quit')).workbench.openAgentsWindow(target.kind);
-	await reopened.locator('[data-action-id="sessions.open.customize"] button').click();
-	const installedDocs = reopened.getByRole('treeitem', { name: 'Docs', exact: true });
-	await installedDocs.click();
-	const details = reopened.locator('.ash-customize-resource-details');
-	await expect(details.getByRole('button', { name: '连接本地 Word 文档…', exact: true })).toBeVisible();
-	await details.getByRole('button', { name: '卸载', exact: true }).click();
-	await reopened.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
-	await expect.poll(() => registry.installations()).toEqual([]);
-	await expect(installedDocs).toHaveCount(0);
-	await expect(details.getByRole('button', { name: '连接本地 Word 文档…', exact: true })).toHaveCount(0);
+	await expect(reopened.locator('.ash-docx-status')).toContainText('已保存到本地');
 });
 
 test('Signed Docs connects to the confirmed running Word application without a file picker', { tag: ['@electron-app-server'] }, async ({ target, workbench, backendFixture }) => {
@@ -86,12 +103,14 @@ test('Signed Docs connects to the confirmed running Word application without a f
 	await customize.click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
-	const row = root.locator(`[data-resource-id="${registry.packageId}/0.2.0"]`);
+	const row = root.locator(`[data-resource-id="${registry.packageId}/0.3.0"]`);
 	await row.locator('.ash-customize-row-name').click();
 	await root.getByRole('button', { name: '安装', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
 	const connect = root.getByRole('button', { name: '连接 Microsoft Word…', exact: true });
-	await expect(connect).toBeEnabled();
+	await expect(connect).toBeEnabled({ timeout: 20000 });
+	const card = root.locator('.extension-connector').filter({ hasText: 'Microsoft Word' });
+	await expect(card).toContainText('可连接');
 	await expect(root.getByRole('button', { name: '连接本地 Word 文档…' })).toHaveCount(0);
 	await connect.click();
 	const consent = page.getByRole('dialog').filter({ hasText: '读取未保存的正文' });
@@ -103,7 +122,9 @@ test('Signed Docs connects to the confirmed running Word application without a f
 	await expect(root).toBeHidden();
 	await customize.click();
 	await page.getByRole('navigation', { name: '自定义' }).getByRole('treeitem', { name: 'Docs', exact: true }).click();
-	await expect(root.getByRole('status').filter({ hasText: '已连接 Microsoft Word' })).toContainText(wordFixture!);
+	await expect(card).toContainText('已连接 Microsoft Word');
+	await expect(card).toContainText(wordFixture!);
 	await root.getByRole('button', { name: '断开 Microsoft Word 连接', exact: true }).click();
+	await expect(card).toContainText('可连接');
 	await expect(connect).toBeEnabled();
 });

@@ -140,18 +140,24 @@ impl ManagedNodeRuntime {
         self.electron_digest.as_deref()
     }
 
-    pub(crate) fn command_for_script(
-        &self,
-        script: &Path,
-        dir_root: &Path,
-    ) -> Result<LanguageServerCommand, LanguageServerProviderError> {
+    /// Recheck the frozen Electron digest before launching a packaged Node script.
+    pub fn verified_executable(&self) -> Result<&Path, LanguageServerProviderError> {
         if let Some(expected) = &self.electron_digest
             && &runtime_digest(&self.executable)? != expected
         {
             return Err(LanguageServerProviderError::ManagedNodeUnavailable);
         }
+        Ok(&self.executable)
+    }
+
+    pub(crate) fn command_for_script(
+        &self,
+        script: &Path,
+        dir_root: &Path,
+    ) -> Result<LanguageServerCommand, LanguageServerProviderError> {
+        let executable = self.verified_executable()?;
         let script = canonical_regular_file(script, "language-server Node entrypoint")?;
-        let mut command = LanguageServerCommand::new(self.executable.as_os_str())
+        let mut command = LanguageServerCommand::new(executable.as_os_str())
             .with_clean_environment()
             .with_argument(script.into_os_string())
             .with_argument("--stdio")

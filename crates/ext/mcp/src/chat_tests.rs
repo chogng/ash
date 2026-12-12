@@ -81,3 +81,33 @@ fn archive_requests_are_bounded_and_never_accepted_as_connected_chat() {
         assert!(!serde_json::from_value::<ArchiveRequest>(request).is_ok_and(|item| item.valid()));
     }
 }
+
+#[test]
+fn document_provider_accepts_only_bound_text_operations() {
+    let id = "d".repeat(64);
+    let revision = "a".repeat(64);
+    for request in [
+        json!({"action":"describe"}),
+        json!({"action":"connect"}),
+        json!({"action":"disconnect","id":id}),
+        json!({"action":"read","id":id,"offset":0}),
+        json!({"action":"read","id":id,"offset":12,"revision":revision}),
+        json!({"action":"edit","id":id,"revision":revision,"changes":[{"start":2,"end":4,"text":"Hi"}]}),
+    ] {
+        let parsed: super::DocumentRequest = serde_json::from_value(request.clone()).unwrap();
+        assert!(parsed.valid());
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    }
+    for request in [
+        json!({"action":"connect","path":"elsewhere"}),
+        json!({"action":"read","id":"file","offset":0}),
+        json!({"action":"read","id":id,"offset":1}),
+        json!({"action":"edit","id":id,"revision":revision,"changes":[]}),
+        json!({"action":"edit","id":id,"revision":revision,"changes":[{"start":3,"end":1,"text":"bad"}]}),
+        json!({"action":"execute","code":"invalid"}),
+    ] {
+        assert!(
+            !serde_json::from_value::<super::DocumentRequest>(request).is_ok_and(|r| r.valid())
+        );
+    }
+}

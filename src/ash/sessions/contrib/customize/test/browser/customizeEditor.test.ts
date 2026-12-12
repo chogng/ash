@@ -403,7 +403,7 @@ suite('Customize page', () => {
 		await page.screenshot({ path: browser.info.outputPath('customize-plugin-connector-zh.png') });
 	});
 
-	test('the installed Docs connector opens the local picker and releases its lease on cancel', async () => {
+	test('legacy unbound connectors cannot open the file picker under either publisher', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1400, height: 900 });
 		await page.goto('/sessions.html?customize&docsPlugin');
@@ -415,12 +415,10 @@ suite('Customize page', () => {
 		await expect(page.locator('.ash-customize').getByRole('button', { name: 'Uninstall', exact: true })).toBeVisible();
 		await expect(pick).toHaveCount(0);
 		await nav.getByRole('treeitem', { name: 'Docs', exact: true }).click();
-		const card = page.locator('.ash-customize .extension-connector');
-		await expect(card.locator('dt')).toHaveText(['Status']);
-		await expect(card.locator('.extension-connector-name')).toHaveText('Local Word document');
-		await pick.click();
-		await expect(page.locator('body')).toHaveAttribute('data-docs-picked', 'true');
-		await expect(page.locator('body')).toHaveAttribute('data-docs-released', 'true');
+		await expect(page.locator('.ash-customize').getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
+		await expect(pick).toHaveCount(0);
+		await expect(page.locator('body')).not.toHaveAttribute('data-docs-picked', 'true');
+		await expect(page.locator('body')).not.toHaveAttribute('data-docs-released', 'true');
 	});
 
 	test('keeps bundled skills in their plugins and shares unframed rows with Discover', async () => {

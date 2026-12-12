@@ -1,7 +1,7 @@
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IDocsService } from '../common/docsService.js';
 import { DocsService } from './docsService.js';
-import { IWordConnection, WordConnection } from './wordConnection.js';
+import { IDocumentConnection, DocumentConnection } from './documentConnection.js';
 import { DocsCommentsFocused } from './docsCommentsWidget.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -46,7 +46,7 @@ import { createArkdownDocsInput, createDocxInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);
-registerSingleton(IWordConnection, WordConnection, InstantiationType.Delayed);
+registerSingleton(IDocumentConnection, DocumentConnection, InstantiationType.Delayed);
 
 // The connected document and comment controls own their respective undo histories.
 for (const keybinding of [KeyMod.CtrlCmd | KeyCode.KeyZ, KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyZ, KeyMod.CtrlCmd | KeyCode.KeyY]) {

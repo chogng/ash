@@ -4,7 +4,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { IConnectorApi } from '../../../../platform/connectors/common/connectorApi.js';
-import type { ChatArchiveRequest, ChatSessionTarget, ConnectorCatalogView, ConnectorChatRequest, ConnectorState, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
+import type { DocumentProviderRequest, ChatArchiveRequest, ChatSessionTarget, ConnectorCatalogView, ConnectorChatRequest, ConnectorState, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 
 export class AppServerConnectorService extends Disposable implements IConnectorService {
 	private readonly _onDidChange = this._register(new Emitter<number>());
@@ -27,10 +27,10 @@ export class AppServerConnectorService extends Disposable implements IConnectorS
 		};
 	}
 
-	async requestChatSession(target: ChatSessionTarget, packageDigest: string, request: ConnectorChatRequest | ChatArchiveRequest, signal: AbortSignal): Promise<JsonValue> {
+	async requestChatSession(target: ChatSessionTarget, packageDigest: string, request: ConnectorChatRequest | ChatArchiveRequest | DocumentProviderRequest, signal: AbortSignal): Promise<JsonValue> {
 		signal.throwIfAborted();
 		const connector = 'connector' in target ? target.connector : undefined;
-		if (connector && ('transferId' in request || request.action === 'describe')) throw new Error('Chat archives require a local reader');
+		if (connector && ('transferId' in request || 'id' in request || request.action === 'connect' || request.action === 'describe')) throw new Error('This operation requires a local provider');
 		const serverId = 'serverId' in target ? target.serverId : target.connector.mcpServerId;
 		if (!serverId || connector && (!connector.enabled || connector.state.status !== 'connected')) throw new Error('Chat connector is disconnected');
 		const input = JSON.stringify({

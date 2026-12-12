@@ -141,7 +141,7 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
 }
 
 #[test]
-fn word_application_connector_is_leased_separately_from_its_read_only_server() {
+fn document_provider_requires_a_same_package_stdio_binding() {
     let root = tempfile::tempdir().unwrap();
     let registry: Arc<dyn ExtensionSource> = Arc::new(Registry);
     let sources = ash_core_plugins::ExtensionSources::new([(
@@ -152,8 +152,8 @@ fn word_application_connector_is_leased_separately_from_its_read_only_server() {
     let manager = Arc::new(ExtensionPackageManager::open(root.path(), sources).unwrap());
     let package = manager
         .install(InstallPackageRequest {
-            package_id: "marketplace.docs@ash".into(),
-            version: Some("0.2.0".into()),
+            package_id: "marketplace.writer@ash".into(),
+            version: Some("1.0.0".into()),
         })
         .unwrap();
     let catalog =
@@ -165,7 +165,7 @@ fn word_application_connector_is_leased_separately_from_its_read_only_server() {
     assert_eq!(servers.len(), 1);
     assert_eq!(
         servers[0].definition().id().as_str(),
-        "marketplace:marketplace.docs@ash:mcp:docs"
+        "marketplace:marketplace.writer@ash:mcp:document-provider"
     );
     let (_, fence) = servers.into_iter().next().unwrap().into_parts();
     let fence = fence.unwrap();
@@ -173,7 +173,7 @@ fn word_application_connector_is_leased_separately_from_its_read_only_server() {
         fence
             .package_tool_set()
             .unwrap()
-            .starts_with("ash_apps.marketplace.marketplace.docs_ash.")
+            .starts_with("ash_apps.marketplace.marketplace.writer_ash.")
     );
     assert!(fence.built_in_connector().is_none());
     let capability = manager
@@ -184,7 +184,7 @@ fn word_application_connector_is_leased_separately_from_its_read_only_server() {
     assert!(matches!(
         capability.spec,
         ash_core_plugins::ActivationSpec::Connector(spec)
-            if spec.mcp.is_none() && spec.authentication_provider.is_none()
+            if spec.mcp.as_ref() == Some(&package.capabilities[1].reference) && spec.authentication_provider.is_none()
     ));
     manager
         .release_capability(ReleaseCapabilityRequest {
@@ -256,6 +256,8 @@ fn unsupported_packages_do_not_hide_healthy_connections_or_publish_orphaned_serv
     install("native");
     let broken = install("broken");
     install("unsupported");
+    install("remote-writer");
+    install("orphan-writer");
     install("invalid");
     install("standalone");
 
@@ -276,7 +278,13 @@ fn unsupported_packages_do_not_hide_healthy_connections_or_publish_orphaned_serv
         .unwrap()
     };
     let catalog = project();
-    assert_eq!(catalog.issues().len(), 3);
+    assert_eq!(catalog.issues().len(), 5);
+    for name in ["remote-writer", "orphan-writer"] {
+        assert_eq!(
+            catalog.issues()[&format!("marketplace.{name}@test")],
+            ConnectorPackageIssue::UnsupportedConnection
+        );
+    }
     assert_eq!(
         catalog.issues()["marketplace.broken@test"],
         ConnectorPackageIssue::MissingService
@@ -433,15 +441,17 @@ impl Payload {
     fn new(id: String) -> Self {
         let mut files: Vec<(&'static str, &'static [u8])> = Vec::new();
         let mut capabilities = Vec::new();
-        let docs = id == "marketplace.docs";
+        let writer = matches!(
+            id.as_str(),
+            "marketplace.writer" | "marketplace.remote-writer" | "marketplace.orphan-writer"
+        );
         let mut add = |kind, path: &'static str, contents: &'static [u8]| {
             files.push((path, contents));
             capabilities.push(ExtensionPackageCapability {
                 kind,
-                id: match (id.as_str(), kind) {
-                    ("marketplace.docs", CapabilityKind::Connector) => "word-app",
-                    ("marketplace.docs", _) => "docs",
-                    ("marketplace.echo", _) => "chat-session",
+                id: match id.as_str() {
+                    _ if writer => "document-provider",
+                    "marketplace.echo" => "chat-session",
                     _ => "github",
                 }
                 .into(),
@@ -450,13 +460,13 @@ impl Payload {
                 language_ids: Vec::new(),
             });
         };
-        if docs {
+        if writer && id != "marketplace.orphan-writer" {
             add(
                 CapabilityKind::Connector,
-                "connectors/word-app.json",
-                br#"{"schemaVersion":1,"id":"word-app","displayName":"Microsoft Word","authentication":"none"}"#,
+                "connectors/document-provider.json",
+                br#"{"schemaVersion":1,"id":"document-provider","displayName":"Sample writer","authentication":"none","mcpServer":"document-provider"}"#,
             );
-        } else if id != "marketplace.standalone" {
+        } else if !writer && id != "marketplace.standalone" {
             let connector: &[u8] = match id.as_str() {
                 "marketplace.echo" => br#"{"schemaVersion":1,"id":"chat-session","displayName":"Echo","description":"Example account","mcpServer":"chat-session"}"#,
                 "marketplace.broken" => br#"{"schemaVersion":1,"id":"github","displayName":"Broken","mcpServer":"missing"}"#,
@@ -470,13 +480,15 @@ impl Payload {
                 connector,
             );
         }
-        if docs {
+        if id == "marketplace.remote-writer" {
+            add(CapabilityKind::Mcp, "mcp/writer.json", MCP);
+        } else if writer {
             add(
                 CapabilityKind::Mcp,
-                "mcp/docs.json",
-                br#"{"schemaVersion":1,"transport":"stdio","command":"server/docs.py","args":[]}"#,
+                "mcp/writer.json",
+                br#"{"schemaVersion":1,"transport":"stdio","command":"server/writer","args":[]}"#,
             );
-            files.push(("server/docs.py", b"# read-only fixture"));
+            files.push(("server/writer", b"# sample provider"));
         } else if id != "marketplace.native" {
             let mcp: &[u8] = if id == "marketplace.invalid" {
                 br#"{"schemaVersion":1,"transport":"http","url":"https://example.com/mcp#invalid"}"#
@@ -488,7 +500,7 @@ impl Payload {
         Self {
             package: PackageRef {
                 id,
-                version: if docs { "0.2.0" } else { "1.0.0" }.into(),
+                version: "1.0.0".into(),
                 digest: package_digest(&files),
             },
             capabilities,
@@ -524,7 +536,7 @@ impl ExtensionPackagePayload for Payload {
                 .map_err(|_| ExtensionsClientError::storage())?;
             fs::write(&file, contents).map_err(|_| ExtensionsClientError::storage())?;
             #[cfg(unix)]
-            if *path == "server/docs.py" {
+            if *path == "server/writer" {
                 use std::os::unix::fs::PermissionsExt;
                 fs::set_permissions(file, fs::Permissions::from_mode(0o700))
                     .map_err(|_| ExtensionsClientError::storage())?;

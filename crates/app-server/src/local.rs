@@ -802,8 +802,17 @@ impl LocalConnectorRuntime {
         }
         let mut issues = BTreeMap::new();
         if let Some(manager) = &self.plugins_manager {
-            let catalog = ash_mcp_extension::ExtensionsConnectorCatalog::from_manager(
+            let catalog = ash_mcp_extension::ExtensionsConnectorCatalog::from_manager_with_node(
                 Arc::clone(manager),
+                || {
+                    let node = ManagedNodeRuntime::from_install_context(&InstallContext::current())
+                        .ok()?;
+                    Some((
+                        node.verified_executable().ok()?.to_path_buf(),
+                        node.source()
+                            == ash_lsp_server_provider::ManagedNodeRuntimeSource::ElectronRunAsNode,
+                    ))
+                },
                 |package| self.apps.accepts_package(package),
                 |id| {
                     self.product_connector_ids.contains(id)

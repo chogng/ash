@@ -54,6 +54,12 @@ export type ChatArchiveRequest =
 	| { readonly action: 'read'; readonly transferId: string; readonly index: number; }
 	| { readonly action: 'discard'; readonly transferId: string; };
 
+export type DocumentProviderRequest =
+	| { readonly action: 'describe' | 'connect'; }
+	| { readonly action: 'disconnect'; readonly id: string; }
+	| { readonly action: 'read'; readonly id: string; readonly offset: number; readonly revision?: string; }
+	| { readonly action: 'edit'; readonly id: string; readonly revision: string; readonly changes: readonly { readonly start: number; readonly end: number; readonly text: string; }[]; };
+
 export type ConnectorChatRequest =
 	| { readonly action: 'list'; }
 	| { readonly action: 'read'; readonly sessionId: string; }
@@ -63,7 +69,7 @@ export type ConnectorChatRequest =
 export interface IConnectorService {
 	readonly onDidChange: Event<number>;
 	list(): Promise<ConnectorCatalogView>;
-	requestChatSession(target: ChatSessionTarget, packageDigest: string, request: ConnectorChatRequest | ChatArchiveRequest, signal: AbortSignal): Promise<JsonValue>;
+	requestChatSession(target: ChatSessionTarget, packageDigest: string, request: ConnectorChatRequest | ChatArchiveRequest | DocumentProviderRequest, signal: AbortSignal): Promise<JsonValue>;
 	connectApiToken(connector: ConnectorView, catalogGeneration: number, input: ConnectorApiTokenInput): Promise<void>;
 	connectOAuth(connector: ConnectorView, catalogGeneration: number): Promise<void>;
 	setEnabled(connector: ConnectorView, catalogGeneration: number, enabled: boolean): Promise<void>;

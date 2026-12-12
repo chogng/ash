@@ -1,4 +1,4 @@
-import { docsConnectorAction } from '../../docs/browser/documentActions.js';
+import { documentConnectorAction } from '../../docs/browser/documentConnection.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { Event } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
@@ -246,7 +246,8 @@ class PackageDetailsProviders {
 				}
 			}
 		};
-		const local = installation && this.instantiation.invokeFunction(docsConnectorAction, installation);
+		const local = installation && await this.instantiation.invokeFunction(documentConnectorAction, installation);
+		if (!context.isCurrent()) { return; }
 		if (installation) {
 			actions.push(
 				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: true },
@@ -415,7 +416,7 @@ class PackageDetailsProviders {
 	}
 
 	private async readPackageConnections(
-		installation: ExtensionsInstalledPackage, local: ReturnType<typeof docsConnectorAction>,
+		installation: ExtensionsInstalledPackage, local: Awaited<ReturnType<typeof documentConnectorAction>>,
 	): Promise<{ cards: PluginConnector[]; section?: ExtensionDetailSection; } | undefined> {
 		const capabilities = installation.capabilities.filter(capability => capability.kind === 'mcp');
 		if (!capabilities.length && !installation.capabilities.some(item => item.kind === 'connector')) { return undefined; }
@@ -439,10 +440,10 @@ class PackageDetailsProviders {
 		const rows: { label: string; value: string; }[] = [];
 		for (const capability of capabilities) {
 			const id = getMarketplaceMcpServerId(installation.package.id, capability.id);
-			if (linked.has(id)) { continue; }
+			if (local?.serverId === id || linked.has(id)) { continue; }
 			const server = servers.find(entry => entry.id === id);
 			rows.push({
-				label: local?.serverLabel(capability.id) || server?.displayName || capability.id,
+				label: server?.displayName || capability.id,
 				value: server ? describeMcpServerState(server.state) : missingStatus,
 			});
 		}

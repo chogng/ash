@@ -4,11 +4,11 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IFileTextModelService } from '../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { DOCX_EDITOR_ID, isLocalDocx } from '../../docs/common/docs.js';
-import { IWordConnection } from '../../docs/browser/wordConnection.js';
+import { IDocumentConnection } from '../../docs/browser/documentConnection.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { DocxWorkingCopy } from '../../docs/browser/docxWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { getArtifactSessionBinding, WORD_APPLICATION_SCHEME } from '../../../common/artifactSessionBinding.js';
+import { getArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import { serializeArtifactCanvasDocument } from '../common/model/artifactCanvasDocument.js';
@@ -25,7 +25,7 @@ interface ArtifactContent {
 	readonly format: string;
 	readonly instructions: string;
 	readonly version?: string;
-	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact'; }>): Promise<void>;
+	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact'; }>): Promise<void | { applied: true; saved: boolean; }>;
 }
 
 /** Agent operations use the same model and save path as manual editing. */
@@ -46,30 +46,15 @@ export class ArtifactTools implements IArtifactTools {
 		const { resource, kind } = binding;
 		switch (kind) {
 			case 'docs': {
-				if (resource.scheme === WORD_APPLICATION_SCHEME) {
-					return this.services.get(IWordConnection).withDocument(resource, async (request, id) => {
-						signal.throwIfAborted();
-						const snapshot = await request({ action: 'read', id });
-						if (snapshot.kind === 'tooLarge') { throw contentTooLarge(); }
-						if (snapshot.kind !== 'text') { throw artifactUnavailable(); }
-						const content = snapshot.content;
-						return applyArtifactOperation(kind, operation, {
-							content, version: id, format: 'word-app',
-							instructions: 'Live Microsoft Word body, including unsaved text. Replace one unique plain-text phrase within a paragraph or append plain paragraphs. Word controls saving and undo.',
-							commit: async edit => {
-								if (edit.type !== 'editBoundDocument') { throw mismatchedEdit(); }
-								const changes = documentEditRanges(content, edit.edits);
-								const result = await request({ action: 'edit', id, expected: content, changes });
-								if (result.kind === 'conflict') { throw revisionConflict(); }
-								if (result.kind === 'inactive') {
-									throw new Error(localize({ bundle: 'ash.docs', key: 'wordInactive' }, 'Switch back to the connected document in Word before editing.'));
-								}
-								if (result.kind !== 'applied') {
-									throw new Error(localize({ bundle: 'ash.docs', key: 'wordEditFailed' }, 'Word could not complete the edit. Check the document in Word and read it again before retrying.'));
-								}
-							},
-						}, signal);
-					});
+				if (resource.scheme === EXTERNAL_DOCUMENT_SCHEME) {
+					return this.services.get(IDocumentConnection).withDocument(resource, signal, view => applyArtifactOperation(kind, operation, {
+						content: view.content, version: resource.path, format: 'external-document',
+						instructions: view.instructions,
+						commit: async edit => {
+							if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
+							return view.apply(documentEditRanges(view.content, edit.edits));
+						},
+					}, signal));
 				}
 				if (isLocalDocx(resource)) {
 					// A persisted path alone cannot grant file access. Only a currently connected copy participates.
@@ -151,9 +136,7 @@ async function applyArtifactOperation(kind: string, operation: ArtifactToolOpera
 	signal.throwIfAborted();
 	if (operation.type === 'readBoundArtifact') return { kind, revision, format: target.format, instructions: target.instructions, content: target.content };
 	if (revision !== operation.revision) throw revisionConflict();
-	await target.commit(operation);
-	if (target.format === 'word-app') { return { applied: true, saved: false }; }
-	return { saved: true };
+	return await target.commit(operation) ?? { saved: true };
 }
 
 function mismatchedEdit(): Error {

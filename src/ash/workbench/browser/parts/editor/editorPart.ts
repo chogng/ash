@@ -493,7 +493,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	public isGroupVisible(id: EditorGroupId): boolean {
-		return this.editorGrid.isViewVisible(this.groupHosts.get(id)!.view);
+		// A window can still publish editor changes while its group hosts are being disposed.
+		const host = this.groupHosts.get(id);
+		return !!host && this.editorGrid.isViewVisible(host.view);
 	}
 
 	public setGroupVisible(id: EditorGroupId, visible: boolean): void {

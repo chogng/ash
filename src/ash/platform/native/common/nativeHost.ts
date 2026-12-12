@@ -1,4 +1,3 @@
-import type { WordRequest, WordResult } from './wordApplication.js';
 export const NATIVE_HOST_DESKTOP_SCREENSHOT_CHANNEL = 'ash:native-host:desktop-screenshot';
 import type { ITerminalOutputSnapshot, ITerminalReconnectLease } from '../../terminal/common/terminal.js';
 import type { TitleBarStyleConfiguration, IColorScheme, IWindowAlwaysOnTopChangedEvent, IAuxiliaryWindowInitialization, IAuxiliaryWindowStateEvent } from '../../window/common/window.js';
@@ -222,7 +221,6 @@ export function validateTerminalWindowTransferResult(value: unknown): ITerminalW
 
 /** Window-scoped native capabilities exposed to an Electron renderer. */
 export interface INativeHostApi extends ICommonNativeHostService {
-	readonly wordApplication?: (request: WordRequest) => Promise<WordResult>;
 	onDidSuspendOS(listener: () => void): DisposableHandle;
 	onDidResumeOS(listener: () => void): DisposableHandle;
 	/** The frame style used to create this window, independently of saved settings. */

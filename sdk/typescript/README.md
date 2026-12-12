@@ -369,6 +369,38 @@ local installation, open the same project as a workspace, run
 `ash.extensions.installLocal` with `extension`, then grant permissions and
 enable the plugin under `ash.extensions.manageLocal`.
 
+## Local document providers
+
+A desktop Chat plugin can connect an open document to one thread. Declare both a
+`connector` and a packaged stdio `mcp` capability with ID `document-provider` in
+the same signed package. Set the connector's `authentication` to `"none"` and
+`mcpServer` to `"document-provider"`. The desktop host runs a packaged `.cjs`
+entry with its verified Node runtime. Expose the MCP tool `document_provider`
+with `_meta.ui.visibility: ["app"]`. Only the host calls this tool. Other MCP
+capabilities in the package remain independent.
+
+Return one text item containing a JSON object of at most 262,144 UTF-8 bytes.
+The host sends an `action` and the fields shown below.
+
+| Action and fields                           | Response and behavior                                                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `describe`                                  | Return `{kind:"provider", version:1, name, available}` without opening the app or reading a document.                                                                     |
+| `connect`                                   | Pin the current document and return `{kind:"document", id, name}`. The host confirms the name before reading.                                                             |
+| `read`, `id`, `offset`, optional `revision` | Start at zero without a revision. Return `{kind:"text", content, revision, more, instructions}`. Serve the remaining pages from the same snapshot with that revision.     |
+| `edit`, `id`, `revision`, `changes`         | Check the live revision before applying 1–100 sorted, non-overlapping `{start, end, text}` changes. Return `{kind:"applied", saved}` where `saved` indicates persistence. |
+| `disconnect`, `id`                          | Release the document and return `{kind:"disconnected"}`. Handle cancellation, idle expiry and process exit too.                                                           |
+
+Use 64 lowercase hexadecimal characters for opaque random handles and revision
+tokens. Offsets and half-open ranges count UTF-16 code units. Keep a snapshot
+within 32 pages and 512 KiB of UTF-8 text. Avoid splitting surrogate pairs.
+Names and editing instructions are single lines of up to 512 UTF-16 code units.
+Use `kind` values `conflict`, `tooLarge` or `unavailable` for stale snapshots,
+oversize documents or lost handles. Provider-specific failures can include a
+short `message` object with `en` and `zh-CN` strings. Keep paths and handles out
+of messages and model-facing text. The plugin owns application access, document
+identity, edit semantics, saving and undo. The host owns capability leases,
+confirmation, thread binding and dispatch of bound artifact operations.
+
 ## Using the API
 
 ```ts

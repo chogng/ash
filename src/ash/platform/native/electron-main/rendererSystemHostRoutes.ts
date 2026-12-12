@@ -1,6 +1,4 @@
 import { shell } from 'electron';
-import { WordApplication } from './wordApplication.js';
-import { WORD_APPLICATION_CHANNEL, validateWordRequest, type WordRequest } from '../common/wordApplication.js';
 import type { IAuxiliaryWindowsMainService } from '../../auxiliaryWindow/electron-main/auxiliaryWindows.js';
 import { collectElectronMemory } from '../../memory/electron-main/electronMemoryCollector.js';
 import { URI } from '../../../base/common/uri.js';
@@ -64,8 +62,6 @@ export function rendererSystemHostRoutes(
 			if (event.isMainFrame && !event.isSameDocument) { reset(); }
 		});
 	};
-	const word = new WordApplication();
-	onRendererReset(() => word.disconnect());
 	// Window IDs are capabilities granted by this sender's most recent enumeration.
 	let appWindowSources = new Set<string>();
 	const text = (value: unknown): string => { if (typeof value !== 'string' || value.length > 1_000_000) { throw new Error('Invalid host text'); } return value; };
@@ -91,11 +87,6 @@ export function rendererSystemHostRoutes(
 		return { resources, operation };
 	};
 	return [
-		{
-			channel: WORD_APPLICATION_CHANNEL,
-			validate: validateWordRequest,
-			invoke: input => word.request(input as WordRequest),
-		},
 		{
 			channel: NATIVE_HOST_DESKTOP_SCREENSHOT_CHANNEL,
 			validate: value => { if (value !== undefined) { throw new TypeError('Unexpected screenshot arguments'); } },

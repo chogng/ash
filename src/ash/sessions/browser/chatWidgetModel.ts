@@ -53,7 +53,7 @@ import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
 import { getChatCreationContext } from '../common/chatCreation.js';
-import { getArtifactSessionBinding, WORD_APPLICATION_SCHEME } from '../common/artifactSessionBinding.js';
+import { getArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../common/artifactSessionBinding.js';
 import { artifactToolScope } from '../services/appTools/common/artifactTools.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
@@ -1039,8 +1039,8 @@ export class ChatWidgetModel extends Disposable {
 			const { boundArtifact, toolScope } = this.captureToolScope(active);
 			const artifactContext = boundArtifact ? {
 				name: 'ash.boundArtifact',
-				content: boundArtifact.resource.scheme === WORD_APPLICATION_SCHEME
-					? 'This chat is bound to the confirmed document in Microsoft Word. Read the current text before answering. For edits use the returned revision, then read again to verify. Edits appear in Word. Do not claim the file was saved. Word controls saving and undo. If disconnected, ask the user to reconnect through Docs.'
+				content: boundArtifact.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
+					? 'This chat is bound to a confirmed external document. Read the current snapshot and its editing instructions before answering. For edits use the returned revision, then read again to verify. Only report a save when the provider confirms it. If disconnected, ask the user to reconnect through the plugin.'
 					: `This Session is bound to an editable Ash ${boundArtifact.kind} artifact. For creation or revision requests, read the open artifact, then apply edits to it with the provided tools and the returned revision. Preserve existing content outside the requested changes. Read the artifact again if the revision changed. Only report a change after the editor confirms it was saved. For questions, read the artifact and answer without editing.`,
 			} : thread.turns.length === 0 ? creationContext : undefined;
 			const taskCommand = isTaskSlashCommand(text);

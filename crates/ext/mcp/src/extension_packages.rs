@@ -20,6 +20,7 @@ use ash_core_plugins::LocalCapabilitySource;
 use ash_core_plugins::ReleaseCapabilityRequest;
 use ash_mcp::McpServerDefinition;
 use ash_mcp::McpServerTransport;
+use ash_rmcp_client::StdioServerCommand;
 use ash_secrets::SecretValue;
 use connectors::ConnectorDefinition;
 use connectors::ConnectorId;
@@ -89,6 +90,17 @@ impl ExtensionsConnectorCatalog {
         include_package: impl Fn(&str) -> bool,
         has_provider: impl Fn(&ConnectorId) -> bool,
     ) -> Result<Self, String> {
+        Self::from_manager_with_node(manager, || None, include_package, has_provider)
+    }
+
+    /// The product supplies its verified Node executable and Electron mode.
+    /// A package cannot select an interpreter on the host PATH.
+    pub fn from_manager_with_node(
+        manager: Arc<ExtensionPackageManager>,
+        node: fn() -> Option<(std::path::PathBuf, bool)>,
+        include_package: impl Fn(&str) -> bool,
+        has_provider: impl Fn(&ConnectorId) -> bool,
+    ) -> Result<Self, String> {
         let snapshot = manager
             .local_capability_sources_for_kinds(&[CapabilityKind::Mcp, CapabilityKind::Connector])
             .map_err(|error| error.to_string())?;
@@ -139,6 +151,7 @@ impl ExtensionsConnectorCatalog {
                 servers: active.servers,
                 connector_servers: active.connector_servers,
                 referenced_servers,
+                node,
             }),
         })
     }
@@ -203,14 +216,25 @@ impl PackageContributions {
             if descriptor.id != source.id() || package.definitions.contains_key(&id) {
                 return Err(ConnectorPackageIssue::InvalidDeclaration);
             }
-            // Docs leases the desktop Word connection and the legacy file picker
-            // directly. Neither authorizes the independent docs_read server.
-            if source.package().id == "marketplace.docs@ash"
-                && matches!(source.id(), "local-docx" | "word-app")
-                && descriptor.authentication.as_deref() == Some("none")
-                && descriptor.mcp_server.is_none()
-                && !local_servers.contains_key(source.id())
-            {
+            if descriptor.authentication.as_deref() == Some("none") {
+                // Local document providers have no account. Only an exact, same-package
+                // stdio pair can participate in the app-only document protocol.
+                match (source.id(), descriptor.mcp_server.as_deref()) {
+                    ("document-provider", Some("document-provider")) => {
+                        let server = local_servers
+                            .get(source.id())
+                            .and_then(|id| package.servers.get_mut(id))
+                            .ok_or(ConnectorPackageIssue::MissingService)?;
+                        if !matches!(server.transport, ExtensionsMcpTransport::Stdio { .. }) {
+                            return Err(ConnectorPackageIssue::UnsupportedConnection);
+                        }
+                        server.session_digest = Some(source.package().digest.clone());
+                        server.display_name = descriptor.display_name;
+                    }
+                    // Unbound declarations carry no executable authority.
+                    (_, None) if !local_servers.contains_key(source.id()) => {}
+                    _ => return Err(ConnectorPackageIssue::UnsupportedConnection),
+                }
                 continue;
             }
             if descriptor
@@ -253,6 +277,15 @@ impl PackageContributions {
                 .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
             package.definitions.insert(id, definition);
         }
+        if let Some(id) = local_servers.get("document-provider")
+            && (package.servers[id].session_digest.is_none()
+                || package
+                    .connector_servers
+                    .values()
+                    .any(|server| server == id))
+        {
+            return Err(ConnectorPackageIssue::UnsupportedConnection);
+        }
         Ok(package)
     }
 }
@@ -276,6 +309,7 @@ struct ExtensionsConnectorMcpRuntimeProvider {
     servers: BTreeMap<McpServerId, ExtensionsMcpServer>,
     connector_servers: BTreeMap<ConnectorId, McpServerId>,
     referenced_servers: BTreeSet<McpServerId>,
+    node: fn() -> Option<(std::path::PathBuf, bool)>,
 }
 
 impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
@@ -301,13 +335,35 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
         self.servers
             .iter()
             .filter(|(id, _)| !self.referenced_servers.contains(*id))
-            .map(|(id, server)| {
-                let definition = McpServerDefinition::new(
-                    id.clone(),
-                    &server.display_name,
-                    server.transport.materialize(None)?,
-                )
-                .map_err(|error| runtime_error(error.to_string()))?;
+            .filter_map(|(id, server)| {
+                let transport = match &server.transport {
+                    ExtensionsMcpTransport::Stdio {
+                        executable,
+                        args,
+                        current_dir,
+                    } if id.as_str().ends_with(":mcp:document-provider")
+                        && executable.extension().is_some_and(|ext| ext == "cjs") =>
+                    {
+                        let (node, electron) = (self.node)()?;
+                        let mut command = StdioServerCommand::new(node)
+                            .with_arg(executable)
+                            .with_args(args)
+                            .with_env("NODE_OPTIONS", "")
+                            .with_env("NODE_PATH", "")
+                            .with_current_dir(current_dir);
+                        if electron {
+                            command = command.with_env("ELECTRON_RUN_AS_NODE", "1");
+                        }
+                        Ok(McpServerTransport::Stdio(command))
+                    }
+                    _ => server.transport.materialize(None),
+                };
+                Some((id, server, transport))
+            })
+            .map(|(id, server, transport)| {
+                let definition =
+                    McpServerDefinition::new(id.clone(), &server.display_name, transport?)
+                        .map_err(|error| runtime_error(error.to_string()))?;
                 Ok(
                     StandaloneMcpServer::new(definition).with_invocation_fence(Arc::new(
                         ExtensionsInvocationFence {

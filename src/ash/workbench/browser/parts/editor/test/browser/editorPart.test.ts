@@ -1996,6 +1996,7 @@ test('EditorPart layout observers can query every published group during removal
 			} catch (error) { failures.push(error); }
 		});
 		assert.equal(await editor.removeGroup(removed), true);
+		assert.equal(editor.isGroupVisible(removed.id), false);
 		assert.deepEqual(failures, []);
 		assert.ok(observed.length > 0);
 		assert.ok(observed.every(ids => ids.length === 1 && ids[0] === remaining.id));

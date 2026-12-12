@@ -37,6 +37,7 @@ import { type ISession, type IUntitledChatSession, chatCreationKinds, isChatCrea
 import { resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
+import { EXTERNAL_DOCUMENT_SCHEME, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { agentHostResponseArtifactId } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -126,6 +127,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	const selection = { kind: 'session' as const, active: { session, threadId: 'A' } };
 	const stored = new Map<string, string>();
 	const storage = {
+		flush: async () => { },
 		get: (key: string) => stored.get(key),
 		store: (key: string, value: string | undefined) => value === undefined ? stored.delete(key) : stored.set(key, value),
 		remove: (key: string) => stored.delete(key),
@@ -436,6 +438,20 @@ test('Code sends a restored draft as written when it contains a legacy Chat crea
 	await model.send('Write a guide');
 	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, { type: 'text', text: 'Write a guide' }]);
 	assert.equal(readPendingCreationKind(f.storage, { session: f.session, threadId: 'A' }), undefined);
+});
+
+test('external documents scope the submitted tools without sharing a local binding or naming a specific app', async () => {
+	const f = fixture('Cowork'); using resources = f.resources;
+	await f.model.initialize();
+	const resource = URI.from({ scheme: EXTERNAL_DOCUMENT_SCHEME, path: '/private-binding' });
+	await saveArtifactSessionBinding(f.storage, { resource, kind: 'docs', sessionId: f.session.sessionId, threadId: 'A' });
+	await f.model.send('Read this document');
+	const input = JSON.stringify(f.starts[0].input);
+	assert.match(input, /ash\.boundArtifact/);
+	assert.match(input, /confirmed external document/);
+	assert.match(input, /read_bound_artifact/);
+	assert.match(input, /edit_bound_document/);
+	assert.doesNotMatch(input, /private-binding|Microsoft Word|edit_bound_table|edit_bound_canvas/);
 });
 
 for (const background of [false, true]) {
@@ -1391,7 +1407,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		const f = fixture(kind); using resources = f.resources; await f.model.initialize();
 		f.threadApi.read = async () => { throw new Error('Latest read failed'); };
 		await f.model.send('Acknowledged input');
-		assert.equal(f.starts.length, 1); assert.equal(f.model.state, 'error'); assert.equal(f.model.error, 'Could not refresh this chat: Error: Latest read failed');
+		assert.equal(f.starts.length, 1); assert.equal(f.model.state, 'error'); assert.equal(f.model.error, 'Could not refresh this session: Error: Latest read failed');
 	});
 }
 
