@@ -323,3 +323,69 @@ fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry()
     assert!(blocked.session_id.is_none());
     assert!(blocked.error.unwrap().contains("archived"));
 }
+
+#[test]
+fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_thread() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&profile.path().join("state.db")).unwrap());
+    let server = super::directory_test_server(profile.path(), root.path())
+        .with_symphony_store(Arc::clone(&store));
+    let mut connection = server.connection();
+    super::initialize_directory_test_connection(&server, &mut connection);
+    let submitted = call(
+        &server,
+        &mut connection,
+        json!({"jsonrpc":"2.0","id":2,"method":"symphony/submit","params":{
+            "commandId":"develop","template":"development","directory":root.path(),"title":"Export","prompt":"Support CSV."
+        }}),
+    );
+    assert!(submitted.get("error").is_none(), "{submitted}");
+    let token = CancellationSource::new().token();
+    let job = store.reserve(1).unwrap().remove(0);
+    let mut observed = server.advance_symphony(&job, &token).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while observed.status != SymphonyTaskStatus::Completed && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        observed = server.advance_symphony(&job, &token).unwrap();
+    }
+    assert_eq!(
+        observed.status,
+        SymphonyTaskStatus::Completed,
+        "{observed:?}"
+    );
+    let thread = observed.thread_id.clone().unwrap();
+    let plan = observed.turn_id.clone().unwrap();
+    assert_eq!(
+        server.threads().read_thread(&thread).unwrap().turns[0].execution_approach(),
+        ash_protocol::TaskExecution::Plan
+    );
+    store.observe(&job, observed, 2).unwrap();
+    assert!(store.reserve(3).unwrap().is_empty());
+    let feed = call(
+        &server,
+        &mut connection,
+        json!({"jsonrpc":"2.0","id":3,"method":"symphony/messages","params":{"id":job.id}}),
+    );
+    assert_eq!(
+        feed["result"]["conversation"]["pendingPlanTurnId"],
+        plan.as_str()
+    );
+    let approved = call(
+        &server,
+        &mut connection,
+        json!({"jsonrpc":"2.0","id":4,"method":"symphony/control","params":{
+            "commandId":"approve","id":job.id,"control":"run","planTurnId":plan
+        }}),
+    );
+    assert!(approved.get("error").is_none(), "{approved}");
+    let implementation = store.reserve(4).unwrap().remove(0);
+    let second = server.advance_symphony(&implementation, &token).unwrap();
+    assert_eq!(second.thread_id.as_ref(), Some(&thread));
+    let snapshot = server.threads().read_thread(&thread).unwrap();
+    assert_eq!(snapshot.turns.len(), 2);
+    assert_eq!(
+        snapshot.turns[1].execution_approach(),
+        ash_protocol::TaskExecution::Agent
+    );
+}

@@ -9,7 +9,7 @@ import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCa
 import { githubRepository, issueColumn, projectIssues, pullSources, SymphonyService } from '../../browser/symphonyService.js';
 
 const workflow = (id: string, directory: string, builtin = false): SymphonyWorkflow => ({
-	id, directory, path: builtin ? directory : `${directory}/${id}.md`, builtin, tracker: 'local',
+	id, directory, planFirst: false, path: builtin ? directory : `${directory}/${id}.md`, builtin, tracker: 'local',
 	enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
 });
 const conversation = (id: string, workflowId = 'workflow'): SymphonyConversation => ({
@@ -21,7 +21,7 @@ const projectRecord = (id: string, name: string, ...directories: string[]): Symp
 	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: directories.map(URI.file),
 });
 function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBackend['messages'], projects?: Partial<ISymphonyProjectCatalog>, onDidChange = Event.None): ISymphonyBackend {
-	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, pull: async () => { } };
+	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, configure: async () => { }, submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, pull: async () => { } };
 }
 
 suite('Built-in Symphony presentation', () => {
@@ -135,7 +135,7 @@ suite('Built-in Symphony presentation', () => {
 		using service = new SymphonyService(api, storage);
 		await service.refresh();
 		service.selectProject('project:delivery');
-		assert.equal(await service.submit('/source', 'First', '', 'backlog', project.id), true);
+		assert.equal(await service.submit({ directory: '/source', template: 'maintenance' }, 'First', '', 'backlog', project.id), true);
 		await service.refresh();
 		assert.equal(submissions, 1);
 		assert.equal(service.state.get().selected, undefined);
@@ -186,6 +186,31 @@ suite('Built-in Symphony presentation', () => {
 		const legacy = { ...conversation('legacy'), workflowId: source.id };
 		assert.deepEqual(projectIssues([...jobs, legacy], projects[0]), [jobs[0], legacy]);
 		assert.deepEqual(projectIssues([...jobs, legacy], projects[1]), [jobs[1]]);
+	});
+
+	test('routes explicit workflow files to their owner and submits the selected workflow without attaching its directory', async () => {
+		const first = projectRecord('one', 'One');
+		const second = projectRecord('two', 'Two', '/templates');
+		const source = { ...workflow('development', '/templates'), projectId: first.id, planFirst: true };
+		const issue = {
+			...conversation('new', source.id), projectId: first.id, stage: 'inReview' as const, status: 'paused' as const,
+			issueState: 'open', pendingPlanTurnId: 'plan-1'
+		};
+		const api = backend(async () => ({ workflows: [source], conversations: [issue] }), async () => ({ conversation: issue, description: '', messages: [] }), {
+			list: async () => [first, second],
+			addSourceFolder: async () => assert.fail('a workflow file owns its working directory'),
+		});
+		const commands: unknown[] = [];
+		api.submit = async (...args) => { commands.push(args); return issue; };
+		api.control = async (...args) => { commands.push(args); };
+		const storage = { keys: () => [], onDidChangeValue: Event.None, get: () => undefined, store: () => { } } as unknown as IStorageService;
+		using service = new SymphonyService(api, storage);
+		await service.refresh();
+		assert.deepEqual(service.state.get().projects.map(p => p.workflows), [[source], []]);
+		assert.equal(issueColumn(issue), 'humanReview');
+		await service.submit({ workflowId: source.id }, 'Export', '', 'queue', first.id);
+		await service.control(issue.id, 'run', issue.pendingPlanTurnId);
+		assert.deepEqual(commands, [[{ workflowId: source.id }, 'Export', '', 'queue', first.id], [issue.id, 'run', 'plan-1']]);
 	});
 
 	test('groups workflows under saved projects and ignores legacy directory and workflow preferences', async () => {

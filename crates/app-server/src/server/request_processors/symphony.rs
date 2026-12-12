@@ -9,6 +9,7 @@ use ash_app_server_protocol::protocol::symphony::SymphonyMessagesParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyPullParams;
 use ash_app_server_protocol::protocol::symphony::SymphonySubmitParams;
 use ash_protocol::SymphonyBoardStage;
+use ash_protocol::SymphonyControl;
 use ash_protocol::SymphonyConversation;
 use ash_protocol::SymphonyMessage;
 use ash_protocol::SymphonyMessageRole;
@@ -111,8 +112,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             .validate_dispatch_owner(connection, params.project_id.as_ref())?;
         let store = self.symphony_store()?;
         let mode = params.mode.unwrap_or_default();
-        let id = match (&params.workflow_id, &params.directory) {
-            (Some(workflow_id), None) => store.submit(
+        let id = match (&params.workflow_id, &params.directory, params.template) {
+            (Some(workflow_id), None, None) => store.submit(
                 &params.command_id,
                 params.project_id.as_ref(),
                 workflow_id,
@@ -120,10 +121,19 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                 &params.prompt,
                 mode,
             ),
-            (None, Some(directory)) => store.submit_builtin(
+            (None, Some(directory), None) => store.submit_builtin(
                 &params.command_id,
                 params.project_id.as_ref(),
                 Path::new(directory),
+                &params.title,
+                &params.prompt,
+                mode,
+            ),
+            (None, Some(directory), Some(template)) => store.submit_template(
+                &params.command_id,
+                params.project_id.as_ref(),
+                Path::new(directory),
+                template,
                 &params.title,
                 &params.prompt,
                 mode,
@@ -140,18 +150,48 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
 
     pub(super) fn symphony_control(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SymphonyControlParams = decode(params)?;
-        self.symphony_store()?
-            .control(&params.command_id, &params.id, params.control)
-            .map_err(error)?;
+        let store = self.symphony_store()?;
+        match (params.control, params.plan_turn_id) {
+            (SymphonyControl::Run, Some(turn)) => {
+                store.approve_plan(&params.command_id, &params.id, &turn)
+            }
+            (control, None) => store.control(&params.command_id, &params.id, control),
+            _ => Err(ash_symphony::Error::Invalid(
+                "plan approval requires dispatch".into(),
+            )),
+        }
+        .map_err(error)?;
         self.updates.publish_symphony_changed();
         Ok(Value::Null)
     }
 
-    pub(super) fn symphony_enable(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) fn symphony_enable(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: SymphonyEnableParams = decode(params)?;
-        self.symphony_store()?
-            .set_enabled(&params.command_id, &params.workflow_id, params.enabled)
-            .map_err(error)?;
+        let store = self.symphony_store()?;
+        match (&params.project_id, &params.automation) {
+            (Some(project), Some(options)) => {
+                self.projects
+                    .validate_dispatch_owner(connection, Some(project))?;
+                store.configure_automation(
+                    &params.command_id,
+                    project,
+                    &params.workflow_id,
+                    params.enabled,
+                    options,
+                )
+            }
+            (None, None) => {
+                store.set_enabled(&params.command_id, &params.workflow_id, params.enabled)
+            }
+            _ => Err(ash_symphony::Error::Invalid(
+                "automation requires its project".into(),
+            )),
+        }
+        .map_err(error)?;
         self.updates.publish_symphony_changed();
         Ok(Value::Null)
     }
@@ -254,6 +294,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
 
     fn conversation(job: &ash_symphony::Job, stage: SymphonyBoardStage) -> SymphonyConversation {
         SymphonyConversation {
+            pending_plan_turn_id: job.pending_plan_turn_id().cloned(),
             id: job.id.clone(),
             workflow_id: job.workflow_id.clone(),
             project_id: job.project_id.clone(),

@@ -100,6 +100,8 @@ import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { defaultWorkflowSetting } from '../../symphony/browser/symphonyConfiguration.js';
+import '../../symphony/browser/symphonySettingsModel.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
 import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
 import { projectFolders, IProjectService } from '../../../../platform/projects/common/projectService.js';
@@ -236,6 +238,7 @@ const sessionSettingsActions = [
 	['archived-chats', archivedChatsSettingsTitle],
 	['dictation', () => localize('sessions.settings.voice', 'Voice')],
 	['agents', () => localize('sessions.settings.agents', 'Agents')],
+	['symphony', () => localize('symphony.openSettings', 'Symphony settings')],
 	[MEMORY_SETTINGS_CATEGORY, memorySettingsTitle],
 	['execution-trace', () => localize('sessions.settings.executionTrace', 'Execution trace')],
 	['github', () => localize('sessions.settings.codexCloudReview', 'Codex PR cloud review')],
@@ -905,6 +908,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: MODELS_SETTINGS_SECTION, title: modelsTitle(), icon: Lxicon.sparkle, settings: [], hidePageTitle: true },
 				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
+				{ id: 'symphony', title: localize('symphony.title', 'Symphony'), icon: Lxicon.kanban, settings: [defaults.get(defaultWorkflowSetting)] },
 				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [] },
 				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [] },
 			],

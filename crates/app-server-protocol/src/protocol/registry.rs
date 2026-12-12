@@ -8064,6 +8064,8 @@ typescript_bindings! {
     SymphonyConversation,
     ash_protocol::SymphonyBoardStage,
     ash_protocol::SymphonySubmitMode,
+    ash_protocol::SymphonyTemplate,
+    ash_protocol::SymphonyAutomation,
     SymphonyTaskStatus,
     SymphonyControl,
     SymphonyMessage,

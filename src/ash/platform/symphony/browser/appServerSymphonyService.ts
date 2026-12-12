@@ -6,7 +6,7 @@ import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
-import type { ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
+import type { SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
 	private readonly changed = this._register(new Emitter<void>());
@@ -22,16 +22,29 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		return this.client.capabilities?.contracts.symphonyProjects?.version === 5 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
-	public async submit(directory: string, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation> {
-		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { directory, title, prompt, projectId, commandId: generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => {
+	public async configure(projectId: string, path: string): Promise<void> {
+		await this.client.request(APP_SERVER_METHODS['symphony/configure'], { commandId: generateUuid(), projectId, path }).catch(error => {
+			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
+				throw new Error(localize('symphony.invalidWorkflow', 'Check the workflow file path, YAML settings and Markdown template on the App Server host.'));
+			}
+			return explain(error);
+		});
+	}
+	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation> {
+		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { ...target, title, prompt, projectId, commandId: generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => {
 			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
 				throw new Error(localize('symphony.invalidLocalIssue', 'Check the issue title and the absolute folder path on the App Server host.'));
 			}
 			return explain(error);
 		}));
 	}
-	public async control(id: string, control: SymphonyControl): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, commandId: generateUuid() }).catch(explain); }
-	public async enable(workflowId: string, enabled: boolean): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/enable'], { workflowId, enabled, commandId: generateUuid() }).catch(explain); }
+	public async control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, planTurnId, commandId: generateUuid() }).catch(explain); }
+	public async enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation: SymphonyAutomation; }): Promise<void> {
+		await this.client.request(APP_SERVER_METHODS['symphony/enable'], {
+			workflowId, enabled, commandId: generateUuid(), projectId: settings?.projectId,
+			automation: settings && { ...settings.automation, requiredLabels: [...settings.automation.requiredLabels] },
+		}).catch(explain);
+	}
 	public async pull(target: SymphonyPullTarget, projectId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/pull'], { ...target, projectId }).catch(explain); }
 	public async messages(id: string) {
 		const result = await this.client.request(APP_SERVER_METHODS['symphony/messages'], { id }).catch(explain);
@@ -128,7 +141,7 @@ function snapshot(value: SnapshotDto): SymphonySnapshot {
 }
 function conversation(value: ConversationDto): SymphonyConversation {
 	return {
-		id: value.id, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
+		id: value.id, pendingPlanTurnId: value.pendingPlanTurnId, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
 		stage: value.stage ?? legacyStage(value.status), issueUrl: issueUrl(value.issueUrl), issueState: value.issueState ?? undefined,
 		labels: value.labels ?? [], priority: value.priority ?? undefined, sessionId: value.sessionId ?? undefined, threadId: value.threadId ?? undefined,
 		tokens: value.usage.inputTokens.reported + value.usage.outputTokens.reported, tokensComplete: value.usage.inputTokens.complete && value.usage.outputTokens.complete,

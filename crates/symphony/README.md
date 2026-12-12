@@ -10,6 +10,61 @@ Core remains the owner of Sessions, Threads, Turns, messages, usage and timing.
 The App Server supplies authenticated tracker IO and Core execution. Each renderer
 uses its existing connection and keeps only a disposable presentation cache.
 
+## Workflow templates
+
+A project can mix [maintenance](workflows/maintenance.md), [development](workflows/development.md)
+and Markdown files selected in **Workflows → Add workflow file**. Both bundled files use the
+same parser, scheduler, project team, workspace, review and acceptance logic as imported
+workflows. A built-in submission uses the selected directory. A file uses its parent
+directory. Separate Markdown files in that directory have distinct workflow identities.
+No file is created in the checkout automatically.
+
+A workflow may accept both local requests and GitHub issues. Choose its file in **New issue**
+to submit a local task to it. Use **Pull issues** to refresh its tracker. The source
+determines how the issue is closed. The workflow determines how the team works.
+
+- `agent.plan_first: true` starts with a Core Plan turn. The model can research, clarify
+  requirements and propose tasks, dependencies and acceptance criteria. Its answer remains
+  in the conversation. The breakdown does not create additional board cards or GitHub issues.
+  The plan pauses in Human review and releases its slot. **Revise plan** runs another Plan
+  turn. **Approve plan and start** resumes implementation in the same conversation, keeping
+  the team snapshot. The implementation result still needs separate acceptance.
+- The Liquid boolean `planning` selects instructions for the Plan turn. The read-only
+  constraint applies to Agent tools and their delegates. Independently authorized
+  workspace lifecycle hooks still run for the batch.
+- `agent.run_once: true` lets an active tracked issue wait for review after a successful
+  implementation turn. Other file trackers continue until a tracker change.
+- `agent.max_retries` bounds failed worker retries before pausing for attention. Both
+  bundled templates use three retries. Manual resume starts a fresh retry budget.
+
+A file shared by both task sources can use the following structure. Configure workspace
+preparation for the repository before enabling a file-backed GitHub tracker.
+
+```markdown
+---
+tracker:
+  kind: github
+  provider:
+    repo: owner/repository
+  required_labels: [ready]
+  auto_dispatch: false
+polling:
+  interval_ms: 300000
+agent:
+  max_concurrent_agents: 3
+  max_retries: 3
+  plan_first: true
+  run_once: true
+---
+{{ issue.title }}
+{{ issue.description }}
+{% if planning %}
+Propose an ordered plan and acceptance checks.
+{% else %}
+Implement the approved plan and report verification evidence.
+{% endif %}
+```
+
 ## Issue inputs
 
 Symphony owns its project catalog in `symphony-catalog.sqlite3` and exposes it
@@ -24,8 +79,8 @@ projects share a working directory. A GitHub source accepts refreshes from
 its owning project. Another project must use a separate source directory.
 Older issues without a project ID still appear by matching workflow.
 
-A Symphony project board shows the workflows
-whose canonical source directories match its folders. An imported workflow
+A project board shows workflows explicitly imported by that project.
+Unassigned workflows are matched by canonical source directory. An imported workflow
 uses its file's parent directory. The built-in local workflow uses the issue's
 chosen execution folder. Removing a project in the desktop app archives its
 catalog entry. Restore it from **Archived → Code → Projects** in Settings.
@@ -50,8 +105,12 @@ working directory, hooks, approvals, scheduling and issue lifecycle.
 New issue uses the built-in local scheduler. Pull issues uses a linked GitHub
 repository or asks for one. Both use the project's working directory, prompting
 when it is missing or ambiguous. Neither requires a workflow file. Direct
-GitHub pulls are coalesced by repository and canonical directory. They refresh
-on request and during execution. A successful run waits for review until the
+GitHub pulls are coalesced by repository and canonical directory. By default they
+refresh on request and during execution. After the first pull, **Workflows → repository**
+can enable periodic sync, automatic dispatch, required labels and a concurrency limit.
+Periodic sync and dispatch are independent. Automatic dispatch also applies to matching
+waiting issues on the next pull. Pausing dispatch stops idle polling. Neither workflow
+merges a pull request automatically. A successful run waits for review until the
 issue is closed on GitHub and refreshed. Local results wait for human acceptance.
 
 File-backed sources configured through the scheduler API retain their execution
@@ -134,7 +193,8 @@ Strict Liquid rendering supports upstream filters, interpolation and control flo
 The first attempt receives `attempt: null`; retry batches receive the retry count.
 Later Turns in a batch use the upstream continuation guidance.
 
-For tracker workflows, `workspace.root` selects reusable issue directories
+Built-in pulls use the same isolated Thread worktree as local submissions.
+For file-backed tracker workflows, `workspace.root` selects reusable issue directories
 (default: the system temporary directory's `symphony_workspaces`). The worktree
 crate owns creation, durable Thread bindings, recovery and removal. New directories
 are empty when `after_create` runs, so upstream clone scripts can populate them.

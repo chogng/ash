@@ -1377,3 +1377,201 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
     assert_eq!(replay.turn_number, first.turn_number);
     assert_eq!(replay.invocation, first.invocation);
 }
+
+#[test]
+fn plan_gate_survives_restart_and_only_approves_the_latest_turn_once() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("state.db");
+    let store = Store::open(&db).unwrap();
+    let id = store
+        .submit_template(
+            "new",
+            None,
+            root.path(),
+            ash_protocol::SymphonyTemplate::Development,
+            "Export",
+            "Support CSV",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let planning = store.reserve(1).unwrap().remove(0);
+    assert!(planning.planning());
+    assert!(
+        planning
+            .invocation
+            .as_ref()
+            .unwrap()
+            .prompt
+            .contains("Break the work")
+    );
+    let finish_plan = |turn: &str| Observation {
+        turn_id: Some(ash_protocol::TurnId::new(turn).unwrap()),
+        ..observation(SymphonyTaskStatus::Completed)
+    };
+    store.observe(&planning, finish_plan("first"), 2).unwrap();
+    drop(store);
+
+    let store = Store::open(&db).unwrap();
+    assert!(!store.needs_host().unwrap());
+    assert!(store.reserve(3).unwrap().is_empty());
+    let (job, stage) = store.board_job(&id).unwrap();
+    assert_eq!(stage, SymphonyBoardStage::InReview);
+    let first = job.pending_plan_turn_id().unwrap();
+    assert!(matches!(
+        store.control("skip", &id, SymphonyControl::Complete),
+        Err(Error::Conflict)
+    ));
+    store.control("revise", &id, SymphonyControl::Run).unwrap();
+    let revised = store.reserve(4).unwrap().remove(0);
+    assert!(revised.planning());
+    store.observe(&revised, finish_plan("second"), 5).unwrap();
+    assert!(matches!(
+        store.approve_plan("old", &id, first),
+        Err(Error::Conflict)
+    ));
+    let second = ash_protocol::TurnId::new("second").unwrap();
+    store.approve_plan("approve", &id, &second).unwrap();
+    let implementation = store.reserve(6).unwrap().remove(0);
+    assert!(!implementation.planning());
+    assert!(
+        implementation
+            .invocation
+            .as_ref()
+            .unwrap()
+            .prompt
+            .contains("Implement the approved plan")
+    );
+    store.approve_plan("approve", &id, &second).unwrap();
+    assert!(store.reserve(7).unwrap().is_empty());
+    store
+        .observe(
+            &implementation,
+            observation(SymphonyTaskStatus::Completed),
+            8,
+        )
+        .unwrap();
+    let (job, stage) = store.board_job(&id).unwrap();
+    assert!(job.pending_plan_turn_id().is_none());
+    assert_eq!(stage, SymphonyBoardStage::InReview);
+    store
+        .control("accept", &id, SymphonyControl::Complete)
+        .unwrap();
+    assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Done);
+}
+
+#[test]
+fn one_workflow_can_plan_local_and_tracker_tasks_and_reject_changed_scope() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("state.db");
+    let store = Store::open(&db).unwrap();
+    let source = workflow(
+        &root,
+        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\nagent:\n  plan_first: true\n  run_once: true",
+    );
+    store.configure("import", None, source.clone()).unwrap();
+    let local = store
+        .submit(
+            "local",
+            None,
+            &source.id,
+            "Local request",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let mut remote = issue("owner/repo#8", "open", 1);
+    store.ingest(&source, vec![remote.clone()], 1).unwrap();
+    let jobs = store.reserve(2).unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert!(
+        jobs.iter()
+            .all(|job| job.planning() && job.workflow_id == source.id)
+    );
+    let tracked = jobs.iter().find(|job| job.id != local).unwrap();
+    let turn = ash_protocol::TurnId::new("planning").unwrap();
+    store
+        .observe(
+            tracked,
+            Observation {
+                turn_id: Some(turn.clone()),
+                ..observation(SymphonyTaskStatus::Completed)
+            },
+            3,
+        )
+        .unwrap();
+    remote.description = "New scope".into();
+    store.ingest(&source, vec![remote], 4).unwrap();
+    assert!(matches!(
+        store.approve_plan("stale", &tracked.id, &turn),
+        Err(Error::Conflict)
+    ));
+    assert!(store.reserve(5).unwrap().is_empty());
+}
+
+#[test]
+fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("state.db");
+    let owner = ash_protocol::SymphonyProjectId::new("one").unwrap();
+    let store = Store::open(&db).unwrap();
+    store
+        .request_repository_pull(root.path(), "owner/repo", Some(&owner))
+        .unwrap();
+    let id = store.board().unwrap().workflows[0].id.clone();
+    let manual = store.workflow(&id).unwrap();
+    let mut settings = ash_protocol::SymphonyAutomation {
+        interval_minutes: Some(5),
+        max_concurrent_agents: 1,
+        required_labels: vec!["ready".into()],
+        auto_dispatch: false,
+    };
+    let other = ash_protocol::SymphonyProjectId::new("two").unwrap();
+    assert!(matches!(
+        store.configure_automation("wrong", &other, &id, true, &settings),
+        Err(Error::Conflict)
+    ));
+    store
+        .configure_automation("sync", &owner, &id, true, &settings)
+        .unwrap();
+    store
+        .ingest(&manual, vec![issue("stale", "open", 1)], 10)
+        .unwrap();
+    assert!(store.jobs().unwrap().is_empty());
+    let mut items = vec![
+        issue("a", "open", 1),
+        issue("b", "open", 1),
+        issue("skip", "open", 1),
+    ];
+    items[0].labels.push("ready".into());
+    items[1].labels.push("ready".into());
+    store
+        .ingest(&store.workflow(&id).unwrap(), items.clone(), 100)
+        .unwrap();
+    drop(store);
+    let store = Store::open(&db).unwrap();
+    assert_eq!(
+        store.board().unwrap().workflows[0].automation.as_ref(),
+        Some(&settings)
+    );
+    assert!(store.needs_host().unwrap());
+    assert!(!store.work_due(300099, WorkflowReload::Deferred).unwrap());
+    assert!(store.work_due(300100, WorkflowReload::Deferred).unwrap());
+    assert!(store.reserve(300100).unwrap().is_empty());
+    settings.auto_dispatch = true;
+    settings.interval_minutes = None;
+    store
+        .configure_automation("dispatch", &owner, &id, true, &settings)
+        .unwrap();
+    assert!(!store.needs_host().unwrap());
+    let workflow = store.workflow(&id).unwrap();
+    store.ingest(&workflow, items.clone(), 300101).unwrap();
+    store.ingest(&workflow, items, 300102).unwrap();
+    assert_eq!(store.jobs().unwrap().len(), 2);
+    assert_eq!(store.reserve(300103).unwrap().len(), 1);
+    assert!(store.reserve(300104).unwrap().is_empty());
+    settings.interval_minutes = Some(0);
+    assert!(matches!(
+        store.configure_automation("bad", &owner, &id, true, &settings),
+        Err(Error::Invalid(_))
+    ));
+}

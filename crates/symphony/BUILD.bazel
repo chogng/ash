@@ -1,7 +1,7 @@
 load("//:defs.bzl", "ash_rust_crate")
 
 ash_rust_crate(
-    data = glob(["migrations/*.sql"]),
+    data = glob(["migrations/*.sql", "workflows/*.md"]),
     name = "symphony",
     crate_name = "ash_symphony",
 )

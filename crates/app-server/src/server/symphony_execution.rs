@@ -70,6 +70,9 @@ impl AppServer {
         issues: &[ash_symphony::Issue],
         cancellation: &CancellationToken,
     ) -> Result<(), String> {
+        if !workflow.uses_issue_workspace() {
+            return Ok(());
+        }
         let Some(runtime) = &self.git_turn_changes else {
             return Ok(());
         };
@@ -136,6 +139,9 @@ impl AppServer {
         let workflow = store
             .workflow(&job.workflow_id)
             .map_err(|error| error.to_string())?;
+        if !workflow.uses_issue_workspace() {
+            return Ok(());
+        }
         if let Some(thread) = &job.thread_id
             && let Some(runtime) = &self.git_turn_changes
             && runtime.binding(thread).is_some()
@@ -356,7 +362,7 @@ impl AppServer {
         };
         observed.session_id = Some(snapshot.session_id.clone());
         observed.thread_id = Some(snapshot.thread_id.clone());
-        if symphony_workspace(&invocation.workflow) {
+        if invocation.workflow.uses_issue_workspace() {
             SymphonyBinder {
                 server: self,
                 job: &job,
@@ -388,7 +394,7 @@ impl AppServer {
             }
             if !invocation.prepared {
                 let prepared = (|| {
-                    if !job.setup_done && !symphony_workspace(&invocation.workflow) {
+                    if !job.setup_done && !invocation.workflow.uses_issue_workspace() {
                         self.symphony_hook(
                             &snapshot.thread_id,
                             &job,
@@ -473,16 +479,25 @@ impl AppServer {
                 session_id: snapshot.session_id.clone(),
                 expected_sequence: snapshot.sequence,
             };
-            let started = if let Some(run) = team_run {
-                let prompt = team_task_prompt(&run, &invocation.prompt)
-                    .map_err(|error| error.to_string())?;
+            let started = if job.planning() || team_run.is_some() {
+                let prompt = match team_run {
+                    Some(run) => team_task_prompt(&run, &invocation.prompt)
+                        .map_err(|error| error.to_string())?,
+                    None => invocation.prompt.clone(),
+                };
+                // Use Core's enforced analysis mode, including for delegated planning work.
+                let execution = if job.planning() {
+                    ash_protocol::TaskExecution::Plan
+                } else {
+                    ash_protocol::TaskExecution::Swarm
+                };
                 self.resolve_turn_approval_mode(&snapshot.session_id, Some(approval_mode))
                     .and_then(|mode| {
                         self.agent_processor().start_agent_turn_request(
                             mutation,
                             snapshot.thread_id.clone(),
                             mode,
-                            ash_protocol::TaskExecution::Swarm,
+                            execution,
                             TurnToolModeSelection::ConfiguredDefault,
                             vec![ash_protocol::UserInput::Text { text: prompt }],
                             ash_protocol::TurnKind::Coding,
@@ -615,6 +630,8 @@ impl AppServer {
                 || observed.status == SymphonyTaskStatus::Retrying
                 || completed_job.desired != SymphonyControl::Run
                 || job.issue.local
+                || job.planning()
+                || invocation.workflow.run_once
                 || job.turn_number >= current_workflow.max_turns)
                 && let Err(error) =
                     self.symphony_hook(&snapshot.thread_id, &job, "after_run", cancellation)
@@ -733,10 +750,6 @@ fn command(action: &str, id: &str, attempt: u32) -> Result<CommandId, String> {
     CommandId::new(format!("symphony-{action}-{id}-{attempt}")).map_err(|error| error.to_string())
 }
 
-fn symphony_workspace(workflow: &ash_symphony::Workflow) -> bool {
-    workflow.workspace_root.is_some() || !matches!(workflow.tracker, ash_symphony::Tracker::Local)
-}
-
 fn workspace_key(identifier: &str) -> String {
     let safe: String = identifier
         .chars()
@@ -775,7 +788,7 @@ impl ThreadWorktreeBinder for SymphonyBinder<'_> {
                 core_api::CoreError::InvalidInput("Symphony invocation is missing".into())
             })?
             .workflow;
-        if !symphony_workspace(workflow) {
+        if !workflow.uses_issue_workspace() {
             return self.server.thread_worktree_binder.provision(request);
         }
         let runtime = self.server.git_turn_changes.as_ref().ok_or_else(|| {

@@ -25,6 +25,7 @@ import { AccessibilityVerbositySettingId } from '../../../../platform/accessibil
 import { createActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -53,7 +54,7 @@ import { SidebarTree } from '../../../browser/parts/sidebar/sidebarTree.js';
 import { SymphonyDialogs } from './symphonyDialogs.js';
 import { SymphonyEmptyView, symphonyWelcomeHelp } from './symphonyEmptyView.js';
 import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
-import { ISymphonyService, issueColumn, projectIssues, pullSources, type SymphonyBoardColumn, type SymphonyProject } from './symphonyService.js';
+import { configurableWorkflows, ISymphonyService, issueColumn, pathName, projectIssues, pullSources, sourceName, type SymphonyBoardColumn, type SymphonyProject } from './symphonyService.js';
 import './symphony.css';
 
 class SymphonyProjectActionViewItem extends ButtonActionViewItem {
@@ -283,14 +284,6 @@ function projectsUnavailableMessage(): string {
 	return localize('symphony.projectsUnavailable', 'Symphony projects are unavailable on this connection.');
 }
 
-function pathName(path: string): string {
-	return path.split(/[\\/]/u).filter(Boolean).at(-1) || path;
-}
-
-function sourceName(workflow: SymphonyWorkflow): string {
-	return workflow.repository ?? pathName(workflow.path);
-}
-
 const noIssuesLabel = localize('symphony.noIssues', 'No issues yet');
 const pullIssuesLabel = localize('symphony.pullIssues', 'Pull issues');
 const pullingIssuesLabel = localize('symphony.pullingIssues', 'Pulling issues…');
@@ -307,6 +300,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 	private readonly visible = observableValue(this, false);
 	constructor(@ISymphonyService private readonly symphony: ISymphonyService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ISessionsManagementService private readonly sessionCatalog: ISessionsManagementService,
@@ -431,6 +425,33 @@ export class SymphonyMonitorEditor extends EditorPane {
 			projectId.read(reader);
 			clearFilters();
 		}));
+		const workflowsButton = this._register(new Button(toolbar, {
+			...defaultButtonStyles, label: localize('symphony.workflows', 'Workflows'), presentation: 'secondary',
+			onClick: () => {
+				const project = this.symphony.state.get().project;
+				if (!project) return;
+				const record = project.projectRecord;
+				const sources = configurableWorkflows(project);
+				this.menus.showContextMenu({
+					getAnchor: () => workflowsButton.element,
+					getActions: () => [
+						...sources.map(source => ({
+							id: source.id, label: source.repository ? localize('symphony.repositoryWorkflow', '{0} · {1}', source.repository, source.path) : source.path,
+							tooltip: source.path, enabled: true, run: async () => { await dialogs.workflowSettings(host(), record, source); },
+						})),
+						{
+							id: 'symphony.addWorkflow', label: localize('symphony.addWorkflow', 'Add workflow file'), tooltip: '', enabled: true,
+							run: async () => { await dialogs.addWorkflow(host(), record); }
+						},
+						{
+							id: 'sessions.manage.symphony', label: localize('symphony.openSettings', 'Symphony settings'), tooltip: '', enabled: true,
+							run: async () => { await this.commands.executeCommand('sessions.manage.symphony'); }
+						},
+					],
+				});
+			},
+		}));
+		workflowsButton.element.setAttribute('aria-haspopup', 'menu');
 		const newIssue = this._register(new Button(toolbar, {
 			...defaultButtonStyles, label: localize('symphony.newIssue', 'New issue'), presentation: 'primary', icon: Lxicon.add, onClick: createIssue,
 		}));
@@ -487,6 +508,13 @@ export class SymphonyMonitorEditor extends EditorPane {
 			label: localize('symphony.pause', 'Pause'),
 			presentation: 'secondary',
 			onClick: () => control('pause'),
+		}));
+		const approve = this._register(new Button(actions, {
+			...defaultButtonStyles, label: localize('symphony.approvePlan', 'Approve plan and start'), presentation: 'primary',
+			onClick: () => {
+				const item = this.selectedTask();
+				if (item?.pendingPlanTurnId) void this.symphony.control(item.id, 'run', item.pendingPlanTurnId);
+			},
 		}));
 		const resume = this._register(new Button(actions, {
 			...defaultButtonStyles,
@@ -584,7 +612,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			this.domNode.classList.toggle('has-project', !!project);
 			updateText(title, project?.projectRecord.name ?? '');
 			filter.element.hidden = source.element.hidden = !hasIssues;
-			newIssue.enabled = !!project && !state.loading;
+			workflowsButton.enabled = newIssue.enabled = !!project && !state.loading;
 			firstIssueActions.hidden = !firstIssue;
 			// Keep a single pair of controls when the first issue moves them into the toolbar.
 			const actions = firstIssue ? firstIssueActions : toolbar;
@@ -617,15 +645,20 @@ export class SymphonyMonitorEditor extends EditorPane {
 			const item = filtered.find(item => item.id === state.selected);
 			details.hidden = !item;
 			heading.textContent = item?.title ?? '';
-			metadata.textContent = item ? [sourceLabel(item, workflows.get(item.workflowId)), item.identifier, item.issueState, metrics(item, boardStatus(item)), ...item.labels].filter(Boolean).join(' · ') : '';
+			const workflow = item && workflows.get(item.workflowId);
+			metadata.textContent = item ? [sourceLabel(item, workflow), workflow && workflowLabel(workflow), item.identifier, item.issueState, metrics(item, boardStatus(item)), ...item.labels].filter(Boolean).join(' · ') : '';
 			description.textContent = state.description;
 			description.hidden = !state.description;
 			pause.hidden = !item || ['paused', 'completed', 'stopping'].includes(item.status);
 			const fromTracker = item?.issueState !== undefined;
+			approve.hidden = !item?.pendingPlanTurnId;
+			approve.enabled = !state.loading && !!item && state.messages.some(message => message.role === 'assistant');
 			resume.hidden = !item || !['paused', 'completed'].includes(item.status)
-				|| (fromTracker && (item.stage === 'done' || (item.stage === 'inReview' && !workflows.get(item.workflowId)?.builtin)));
-			resume.label = item?.stage === 'todo' ? localize('symphony.dispatchIssue', 'Dispatch issue') : localize('symphony.resume', 'Resume');
-			complete.hidden = !item || item.stage === 'done' || (fromTracker && (item.status === 'completed' || (item.stage === 'todo' && item.status === 'paused')));
+				|| (fromTracker && (item.stage === 'done' || (item.stage === 'inReview' && !item.pendingPlanTurnId && !workflow?.builtin)));
+			resume.label = item?.pendingPlanTurnId ? localize('symphony.replan', 'Revise plan') : item?.stage === 'todo' ? localize('symphony.dispatchIssue', 'Dispatch issue') : localize('symphony.resume', 'Resume');
+			complete.hidden = !item || !!item.pendingPlanTurnId || item.stage === 'done'
+				|| (workflow?.planFirst === true && item.status !== 'completed')
+				|| (fromTracker && (item.status === 'completed' || (item.stage === 'todo' && item.status === 'paused')));
 			complete.label = fromTracker ? localize('symphony.stopExecution', 'Stop execution') : localize('symphony.complete', 'Complete');
 			openConversation.hidden = !item?.threadId || !item.sessionId;
 			openIssue.hidden = !item?.issueUrl;
@@ -738,17 +771,23 @@ function showColumn(id: SymphonyBoardColumn, count: number): boolean {
 	return id !== 'attention' || count > 0;
 }
 
+function workflowLabel(workflow: SymphonyWorkflow): string {
+	if (!workflow.builtin) return pathName(workflow.path);
+	return workflow.planFirst ? localize('symphony.development', 'Feature development') : localize('symphony.maintenance', 'Project maintenance');
+}
+
 function sourceLabel(item: SymphonyConversation, workflow: SymphonyWorkflow | undefined): string {
 	if (item.issueState === undefined) return localize('symphony.localIssue', 'Local issue');
 	return workflow?.tracker === 'github' ? 'GitHub' : '';
 }
 
 function matchesIssue(item: SymphonyConversation, workflow: SymphonyWorkflow | undefined, filter: string): boolean {
-	return !filter || [item.title, item.identifier, item.issueState, sourceLabel(item, workflow), workflow?.repository, ...item.labels]
+	return !filter || [item.title, item.identifier, item.issueState, sourceLabel(item, workflow), workflow && workflowLabel(workflow), workflow?.repository, ...item.labels]
 		.some(value => value?.toLocaleLowerCase().includes(filter));
 }
 
 function boardStatus(item: SymphonyConversation): string {
+	if (item.pendingPlanTurnId) return localize('symphony.planReview', 'Awaiting plan approval');
 	if (item.stage === 'todo' && item.status === 'paused') return localize('symphony.awaitingDispatch', 'Not dispatched');
 	if (item.stage === 'attention' && item.status === 'completed') return localize('symphony.stopped', 'Stopped');
 	if (item.stage === 'inReview' && item.status === 'completed') return localize('symphony.runFinished', 'Run finished');

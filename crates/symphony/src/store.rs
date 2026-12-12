@@ -3,11 +3,13 @@ use crate::Issue;
 use crate::Workflow;
 use crate::workflow::identity;
 use ash_protocol::SessionId;
+use ash_protocol::SymphonyAutomation;
 use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyControl;
 use ash_protocol::SymphonyProjectId;
 use ash_protocol::SymphonySubmitMode;
 use ash_protocol::SymphonyTaskStatus;
+use ash_protocol::SymphonyTemplate;
 use ash_protocol::SymphonyWorkflow;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
@@ -28,6 +30,8 @@ const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Job {
+    #[serde(default)]
+    plan: TaskPlan,
     pub id: String,
     pub workflow_id: String,
     /// The submitting project, or the tracker import's owner when the issue was first seen.
@@ -69,6 +73,22 @@ pub struct Job {
     pub tracker_missing: bool,
     #[serde(default)]
     awaiting_dispatch: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+enum TaskPlan {
+    #[default]
+    Direct,
+    Planning {
+        input: String,
+    },
+    AwaitingApproval {
+        input: String,
+        turn_id: TurnId,
+    },
+    Approved {
+        input: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -175,7 +195,7 @@ impl Plan {
     // A repository pull should not keep the host polling after the user leaves.
     // Running jobs still revalidate their tracker state.
     fn poll_when_idle(&self) -> bool {
-        self.pull_requested || (self.enabled && !self.workflow.builtin)
+        self.pull_requested || (self.enabled && (!self.workflow.builtin || self.workflow.periodic))
     }
 
     fn poll_at(&self) -> Option<u64> {
@@ -343,7 +363,18 @@ impl Store {
                 return Ok(id);
             }
             let id = workflow.id.clone();
-            save_workflow(state, workflow, project_id)?;
+            if let Some(existing) = state.workflows.get_mut(&id) {
+                if existing.workflow.tracker != workflow.tracker {
+                    return Err(Error::Conflict);
+                }
+                // Explicit reimport may move future intake. Existing jobs retain their project.
+                existing.project_id = project_id.cloned();
+                existing.workflow = workflow;
+                existing.reload_error = None;
+                existing.polled_at = 0;
+            } else {
+                save_workflow(state, workflow, project_id)?;
+            }
             state
                 .commands
                 .insert(command.into(), (fingerprint, id.clone()));
@@ -358,6 +389,36 @@ impl Store {
                 return Ok(());
             }
             state.workflows.get_mut(id).ok_or(Error::NotFound)?.enabled = enabled;
+            state
+                .commands
+                .insert(command.into(), (fingerprint, id.into()));
+            Ok(())
+        })
+    }
+
+    /// File workflows own their settings on disk. Only a project's built-in GitHub
+    /// source can receive an inline policy, in the same transaction as dispatch.
+    pub fn configure_automation(
+        &self,
+        command: &str,
+        project_id: &SymphonyProjectId,
+        id: &str,
+        enabled: bool,
+        options: &SymphonyAutomation,
+    ) -> Result<(), Error> {
+        self.mutate(|state| {
+            let fingerprint =
+                project_fingerprint(Some(project_id), &("automation", id, enabled, options))?;
+            if receipt(state, command, &fingerprint)?.is_some() {
+                return Ok(());
+            }
+            let plan = state.workflows.get_mut(id).ok_or(Error::NotFound)?;
+            if plan.project_id.as_ref() != Some(project_id) {
+                return Err(Error::Conflict);
+            }
+            plan.workflow.set_automation(options)?;
+            plan.enabled = enabled;
+            plan.polled_at = 0;
             state
                 .commands
                 .insert(command.into(), (fingerprint, id.into()));
@@ -429,7 +490,28 @@ impl Store {
         description: &str,
         mode: SymphonySubmitMode,
     ) -> Result<String, Error> {
-        let workflow = Workflow::builtin_local(directory)?;
+        self.submit_template(
+            command,
+            project_id,
+            directory,
+            SymphonyTemplate::Maintenance,
+            title,
+            description,
+            mode,
+        )
+    }
+
+    pub fn submit_template(
+        &self,
+        command: &str,
+        project_id: Option<&SymphonyProjectId>,
+        directory: &Path,
+        template: SymphonyTemplate,
+        title: &str,
+        description: &str,
+        mode: SymphonySubmitMode,
+    ) -> Result<String, Error> {
+        let workflow = Workflow::builtin_local(directory, template)?;
         let workflow_id = workflow.id.clone();
         self.submit_task(
             command,
@@ -466,6 +548,11 @@ impl Store {
             if !state.workflows.contains_key(workflow_id) {
                 save_workflow(state, builtin.ok_or(Error::NotFound)?, None)?;
             }
+            if let Some(owner) = &state.workflows[workflow_id].project_id
+                && Some(owner) != project_id
+            {
+                return Err(Error::Conflict);
+            }
             let id = identity(&format!("local:{command}"));
             let issue = Issue {
                 id: id.clone(),
@@ -499,12 +586,52 @@ impl Store {
     }
 
     pub fn control(&self, command: &str, id: &str, control: SymphonyControl) -> Result<(), Error> {
+        self.change_control(command, id, control, None)
+    }
+
+    pub fn approve_plan(&self, command: &str, id: &str, turn: &TurnId) -> Result<(), Error> {
+        self.change_control(command, id, SymphonyControl::Run, Some(turn))
+    }
+
+    fn change_control(
+        &self,
+        command: &str,
+        id: &str,
+        control: SymphonyControl,
+        approval: Option<&TurnId>,
+    ) -> Result<(), Error> {
         self.mutate(|state| {
-            let fingerprint = identity(&serde_json::to_string(&("control", id, control))?);
+            let fingerprint =
+                identity(&serde_json::to_string(&("control", id, control, approval))?);
             if receipt(state, command, &fingerprint)?.is_some() {
                 return Ok(());
             }
             let job = state.jobs.get_mut(id).ok_or(Error::NotFound)?;
+            if let Some(turn) = approval {
+                let workflow = &state
+                    .workflows
+                    .get(&job.workflow_id)
+                    .ok_or(Error::NotFound)?
+                    .workflow;
+                let TaskPlan::AwaitingApproval { input, turn_id } = &job.plan else {
+                    return Err(Error::Conflict);
+                };
+                if turn_id != turn
+                    || job.pending_plan_turn_id() != Some(turn)
+                    || *input != job.plan_input(workflow)?
+                {
+                    return Err(Error::Conflict);
+                }
+                job.plan = TaskPlan::Approved {
+                    input: input.clone(),
+                };
+            } else if matches!(
+                job.plan,
+                TaskPlan::Planning { .. } | TaskPlan::AwaitingApproval { .. }
+            ) && control == SymphonyControl::Complete
+            {
+                return Err(Error::Conflict);
+            }
             job.desired = control;
             job.tracker_retired = false;
             job.awaiting_dispatch = false;
@@ -522,6 +649,8 @@ impl Store {
                     SymphonyControl::Complete => SymphonyTaskStatus::Completed,
                 };
                 job.retry_at = 0;
+                job.failures = 0;
+                job.retry_attempt = 0;
                 job.turn_number = 0;
                 job.worker_prepared = false;
             }
@@ -554,6 +683,9 @@ impl Store {
             .workflows
             .into_values()
             .map(|plan| SymphonyWorkflow {
+                project_id: plan.project_id,
+                automation: plan.workflow.automation(),
+                plan_first: plan.workflow.plan_first,
                 id: plan.workflow.id,
                 path: plan.workflow.path,
                 directory: plan.workflow.directory,
@@ -615,7 +747,9 @@ impl Store {
                 return Ok(plan.clone());
             }
             match current {
-                Ok(workflow) if workflow.id != previous.id => {
+                Ok(workflow)
+                    if workflow.id != previous.id || workflow.tracker != previous.tracker =>
+                {
                     plan.reload_error =
                         Some("workflow identity changed; import the new file explicitly".into())
                 }
@@ -752,13 +886,23 @@ impl Store {
                 job.tracker_retired = true;
                 job.tracker_missing = true;
             }
+            if let Some(invocation) = &job.invocation
+                && !invocation.prepared && job.desired == SymphonyControl::Run
+                && !matches!(job.plan, TaskPlan::Direct) {
+                // Tracker content can change between approval and the final preflight read.
+                let input = job.plan_input(&invocation.workflow)?;
+                if !matches!(&job.plan, TaskPlan::Approved { input: approved } if *approved == input) {
+                    job.plan = TaskPlan::Planning { input };
+                }
+            }
             if let Some(invocation) = &mut job.invocation
                 && !invocation.prepared
             {
                 if job.turn_number == 1 {
-                    invocation.prompt = workflow.render(
+                    invocation.prompt = invocation.workflow.render_stage(
                         &job.issue,
                         (job.retry_attempt > 0).then_some(job.retry_attempt),
+                        matches!(job.plan, TaskPlan::Planning { .. }),
                     )?;
                 }
             }
@@ -877,7 +1021,29 @@ impl Store {
                     | SymphonyTaskStatus::Retrying
                     | SymphonyTaskStatus::Paused
             ) {
-                job.invocation = None;
+                let run_once = job
+                    .invocation
+                    .take()
+                    .is_some_and(|invocation| invocation.workflow.run_once);
+                if job.desired == SymphonyControl::Run
+                    && observed.status == SymphonyTaskStatus::Completed
+                    && let TaskPlan::Planning { input } = &job.plan
+                {
+                    if let Some(turn_id) = &job.turn_id {
+                        job.plan = TaskPlan::AwaitingApproval {
+                            input: input.clone(),
+                            turn_id: turn_id.clone(),
+                        };
+                    } else {
+                        job.error = Some("The planning turn is missing".into());
+                    }
+                    job.status = SymphonyTaskStatus::Paused;
+                    job.desired = SymphonyControl::Pause;
+                    job.worker_prepared = false;
+                    job.turn_number = 0;
+                    job.retry_attempt = 0;
+                    return Ok(());
+                }
                 job.status = match job.desired {
                     SymphonyControl::Pause => SymphonyTaskStatus::Paused,
                     SymphonyControl::Complete => SymphonyTaskStatus::Completed,
@@ -885,11 +1051,7 @@ impl Store {
                     // opt into repeated turns until an external state change.
                     SymphonyControl::Run
                         if observed.status == SymphonyTaskStatus::Completed
-                            && (job.issue.local
-                                || state
-                                    .workflows
-                                    .get(&job.workflow_id)
-                                    .is_some_and(|plan| plan.workflow.builtin)) =>
+                            && (job.issue.local || run_once) =>
                     {
                         SymphonyTaskStatus::Completed
                     }
@@ -916,6 +1078,15 @@ impl Store {
                         job.turn_number = 0;
                         job.worker_prepared = false;
                         job.failures = job.failures.saturating_add(1);
+                        if plan
+                            .workflow
+                            .max_retries
+                            .is_some_and(|limit| job.failures > limit)
+                        {
+                            job.status = SymphonyTaskStatus::Paused;
+                            job.desired = SymphonyControl::Pause;
+                            return Ok(());
+                        }
                         job.retry_attempt = job.retry_attempt.saturating_add(1);
                         retry_delay_ms(job.retry_attempt)
                     };
@@ -1075,6 +1246,29 @@ impl Occupancy {
 }
 
 impl Job {
+    pub fn planning(&self) -> bool {
+        matches!(self.plan, TaskPlan::Planning { .. })
+    }
+
+    pub fn pending_plan_turn_id(&self) -> Option<&TurnId> {
+        match &self.plan {
+            TaskPlan::AwaitingApproval { turn_id, .. }
+                if self.status == SymphonyTaskStatus::Paused && !self.tracker_retired =>
+            {
+                Some(turn_id)
+            }
+            _ => None,
+        }
+    }
+
+    fn plan_input(&self, workflow: &Workflow) -> Result<String, Error> {
+        Ok(identity(&serde_json::to_string(&(
+            &workflow.digest,
+            &self.issue.title,
+            &self.issue.description,
+        ))?))
+    }
+
     fn holds_slot(&self) -> bool {
         active(self.status)
             || (self.status == SymphonyTaskStatus::Pending
@@ -1094,9 +1288,17 @@ impl Job {
                 .attempt
                 .checked_add(1)
                 .ok_or_else(|| Error::Invalid("attempt counter overflow".into()))?;
-            match workflow.render(
+            if workflow.plan_first || !matches!(self.plan, TaskPlan::Direct) {
+                let input = self.plan_input(workflow)?;
+                if !matches!(&self.plan, TaskPlan::Approved { input: approved } if *approved == input)
+                {
+                    self.plan = TaskPlan::Planning { input };
+                }
+            }
+            match workflow.render_stage(
                 &self.issue,
                 (self.retry_attempt > 0).then_some(self.retry_attempt),
+                self.planning(),
             ) {
                 Ok(prompt) => prompt,
                 Err(error) => {
@@ -1144,6 +1346,9 @@ pub(crate) fn active(status: SymphonyTaskStatus) -> bool {
 }
 
 fn board_stage(workflows: &BTreeMap<String, Plan>, job: &Job) -> SymphonyBoardStage {
+    if job.pending_plan_turn_id().is_some() {
+        return SymphonyBoardStage::InReview;
+    }
     match job.status {
         SymphonyTaskStatus::Pending if job.thread_id.is_none() => SymphonyBoardStage::Todo,
         SymphonyTaskStatus::Paused if job.attempt == 0 => SymphonyBoardStage::Todo,
@@ -1164,7 +1369,7 @@ fn board_stage(workflows: &BTreeMap<String, Plan>, job: &Job) -> SymphonyBoardSt
                 SymphonyBoardStage::Done
             } else if workflow.is_some_and(|workflow| {
                 workflow.in_review(&job.issue)
-                    || (workflow.builtin && job.desired == SymphonyControl::Run)
+                    || (workflow.run_once && job.desired == SymphonyControl::Run)
             }) {
                 SymphonyBoardStage::InReview
             } else {
@@ -1227,6 +1432,7 @@ fn insert_job<'a>(
         .jobs
         .entry(id.clone())
         .insert_entry(Job {
+            plan: TaskPlan::Direct,
             id,
             workflow_id: workflow_id.into(),
             project_id,

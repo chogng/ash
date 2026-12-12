@@ -11,11 +11,13 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import type { SymphonyProjectDetails, SymphonyProjectRecord, SymphonySubmitMode } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyAutomation, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
+import { defaultWorkflowSetting, symphonyTemplates } from './symphonyConfiguration.js';
 import { githubRepository, ISymphonyService } from './symphonyService.js';
 
 interface FormEffects {
@@ -28,6 +30,7 @@ export class SymphonyDialogs extends Disposable {
 
 	constructor(
 		@ISymphonyService private readonly symphony: ISymphonyService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IFileDialogService private readonly files: IFileDialogService,
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 	) { super(); }
@@ -132,42 +135,16 @@ export class SymphonyDialogs extends Disposable {
 				name: name.value.trim(), description: description.value.trim(), sourceFolders: [...folders.values()],
 				repositoryUrls: repositories.urls(), issueTeamId: team.value || undefined,
 			});
-			// Existing file-backed sources can continue dispatching after the board closes.
-			// Keep their pause controls in project settings without requiring setup for new issues.
-			const sources = initial ? this.symphony.state.get().projects.find(item => item.projectRecord.id === initial.id)?.workflows.filter(item => !item.builtin || !item.enabled) : undefined;
-			const rules = (sources ?? []).map(source => {
-				const label = localize('symphony.sourceDispatch', 'Dispatch · {0}', source.repository ?? source.path);
-				const field = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, label));
-				form.append(field);
-				const select = resources.add(new SelectBox(field, {
-					ariaLabel: label, presentation: 'field', options: [
-						{ value: 'enabled', label: localize('symphony.dispatchEnabled', 'Dispatch active') },
-						{ value: 'paused', label: localize('symphony.dispatchPaused', 'Dispatch paused') },
-					],
-				}, defaultSelectBoxStyles));
-				select.value = source.enabled ? 'enabled' : 'paused';
-				resources.add(select.onDidSelect(() => effects.changed()));
-				return { source, select };
-			});
-			const changedRules = () => rules.filter(({ source, select }) => (select.value === 'enabled') !== source.enabled);
 			const changedDetails = () => name.value !== (initial?.name ?? '') || description.value !== (initial?.description ?? '')
 				|| team.value !== initialTeam || !equals(repositories.urls(), initialRepositoryUrls)
 				|| !equals([...folders.values()], initial?.sourceFolders ?? [], (left, right) => extUriBiasedIgnorePathCase.isEqual(left, right));
-			const dirty = () => changedDetails() || changedRules().length > 0;
+
 			return {
-				valid: () => !!name.value.trim() && dirty(), dirty,
-				primary: {
-					label: submitLabel, run: async () => {
-						for (const { source, select } of changedRules()) {
-							if (!await this.symphony.enable(source.id, select.value === 'enabled')) return false;
-						}
-						return !changedDetails() || submit(details());
-					}
-				},
+				valid: () => !!name.value.trim() && changedDetails(), dirty: changedDetails,
+				primary: { label: submitLabel, run: () => submit(details()) },
 				onBusyChange: (busy, browsing) => {
 					name.enabled = description.enabled = team.enabled = !busy;
 					repositories.setEnabled(!busy);
-					for (const { select } of rules) select.enabled = !busy;
 					browse.enabled = !busy || browsing;
 					for (const [, button] of removeButtons) button.enabled = !busy;
 				},
@@ -257,7 +234,7 @@ export class SymphonyDialogs extends Disposable {
 		};
 	}
 
-	private executionFolder(form: HTMLFormElement, resources: DisposableStore, effects: FormEffects, project: SymphonyProjectRecord, fallback: string) {
+	private executionFolder(form: HTMLElement, resources: DisposableStore, effects: FormEffects, project: SymphonyProjectRecord, fallback: string) {
 		const folders = project.sourceFolders;
 		const label = localize('symphony.executionFolder', 'Execution folder');
 		const document = form.ownerDocument;
@@ -315,6 +292,91 @@ export class SymphonyDialogs extends Disposable {
 		});
 	}
 
+	public addWorkflow(host: HTMLElement, project: SymphonyProjectRecord): Promise<boolean> {
+		const title = localize('symphony.addWorkflow', 'Add workflow file');
+		return this.show(host, title, (form, resources, effects) => {
+			const path = resources.add(new InputBox(this.field(form, localize('symphony.workflowPath', 'Markdown file')), {
+				inputBoxStyles: defaultInputBoxStyles, presentation: 'field', placeholder: 'WORKFLOW.md',
+			}));
+			const browse = resources.add(new Button(form, {
+				...defaultButtonStyles, label: localize('symphony.chooseWorkflow', 'Choose file'), presentation: 'secondary',
+				onClick: () => effects.browse(async () => {
+					const selected = await this.files.showOpenDialog({
+						title, canSelectFiles: true, canSelectFolders: false, canSelectMany: false, availableFileSystems: ['file'],
+						defaultUri: project.sourceFolders[0], filters: [{ name: 'Markdown', extensions: ['md'] }],
+					});
+					if (form.isConnected && selected?.[0]) path.value = selected[0].fsPath;
+				}),
+			}));
+			form.append(h(form.ownerDocument, 'p', { className: 'ash-symphony-muted' },
+				localize('symphony.workflowHint', 'The folder containing this file is the working directory. Adding the file activates its sync, dispatch and hook settings. Saved edits apply to future runs.')));
+			return {
+				valid: () => /\.md$/i.test(path.value.trim()), dirty: () => !!path.value,
+				primary: { label: localize('symphony.activateWorkflow', 'Add and activate'), run: () => this.symphony.configure(project.id, path.value.trim()) },
+				onBusyChange: busy => { browse.enabled = path.enabled = !busy; },
+			};
+		});
+	}
+
+	public workflowSettings(host: HTMLElement, project: SymphonyProjectRecord, source: SymphonyWorkflow): Promise<boolean> {
+		const initial = source.automation;
+		return this.show(host, localize('symphony.workflowSettings', 'Workflow settings'), (form, resources, effects) => {
+			const document = form.ownerDocument;
+			form.append(h(document, 'p', {}, source.repository ?? source.path));
+			if (source.repository) form.append(h(document, 'p', { className: 'ash-symphony-muted' }, source.path));
+			const select = (label: string, options: { value: string; label: string; }[], value: string) => {
+				const field = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, label));
+				form.append(field);
+				const input = resources.add(new SelectBox(field, { ariaLabel: label, presentation: 'field', options, selectedValue: value }, defaultSelectBoxStyles));
+				resources.add(input.onDidSelect(() => effects.changed()));
+				return input;
+			};
+			const enabled = select(localize('symphony.dispatch', 'Dispatch'), [
+				{ value: 'enabled', label: localize('symphony.dispatchEnabled', 'Dispatch active') },
+				{ value: 'paused', label: localize('symphony.dispatchPaused', 'Dispatch paused') },
+			], source.enabled ? 'enabled' : 'paused');
+			const active = () => enabled.value === 'enabled';
+			const save = localize('symphony.saveProject', 'Save changes');
+			if (!initial || source.projectId !== project.id) {
+				form.append(h(document, 'p', { className: 'ash-symphony-muted' }, localize('symphony.fileSettings', 'Edit the Markdown file to change the workflow instructions and scheduling rules.')));
+				const changed = () => active() !== source.enabled;
+				return { valid: changed, dirty: changed, primary: { label: save, run: () => this.symphony.enable(source.id, active()) }, onBusyChange: busy => { enabled.enabled = !busy; } };
+			}
+			const interval = select(localize('symphony.syncIssues', 'Sync issues'), [
+				{ value: '', label: localize('symphony.manualSync', 'On demand') },
+				...[...new Set([5, 15, 30, 60, ...(initial.intervalMinutes ? [initial.intervalMinutes] : [])])].map(minutes => ({
+					value: String(minutes), label: localize('symphony.syncMinutes', 'Every {0} minutes', minutes),
+				})),
+			], initial.intervalMinutes?.toString() ?? '');
+			const dispatch = select(localize('symphony.afterSync', 'After sync'), [
+				{ value: 'manual', label: localize('symphony.keepTodo', 'Keep in To do') },
+				{ value: 'auto', label: localize('symphony.autoDispatch', 'Dispatch automatically') },
+			], initial.autoDispatch ? 'auto' : 'manual');
+			const labels = resources.add(new InputBox(this.field(form, localize('symphony.labels', 'Required labels (comma-separated)')), { inputBoxStyles: defaultInputBoxStyles, presentation: 'field' }));
+			labels.value = initial.requiredLabels.join(', ');
+			const limit = resources.add(new InputBox(this.field(form, localize('symphony.concurrency', 'Concurrent tasks (1–32)')), { inputBoxStyles: defaultInputBoxStyles, presentation: 'field' }));
+			limit.inputElement.inputMode = 'numeric';
+			limit.value = String(initial.maxConcurrentAgents);
+			form.append(h(document, 'p', { className: 'ash-symphony-muted' }, localize('symphony.autoHint', 'Automatic dispatch starts matching issues, including existing To do items. With no labels, all open issues match. Merging stays manual.')));
+			const settings = (): SymphonyAutomation => ({
+				intervalMinutes: Number(interval.value) || undefined, autoDispatch: dispatch.value === 'auto',
+				requiredLabels: [...new Set(labels.value.split(',').map(label => label.trim()).filter(Boolean))],
+				maxConcurrentAgents: Number(limit.value),
+			});
+			const changed = () => {
+				const value = settings();
+				return active() !== source.enabled || value.intervalMinutes !== initial.intervalMinutes || value.autoDispatch !== initial.autoDispatch
+					|| !equals(value.requiredLabels, initial.requiredLabels) || value.maxConcurrentAgents !== initial.maxConcurrentAgents;
+			};
+			return {
+				valid: () => changed() && /^[0-9]+$/.test(limit.value) && Number(limit.value) >= 1 && Number(limit.value) <= 32,
+				dirty: changed,
+				primary: { label: save, run: () => this.symphony.enable(source.id, active(), { projectId: project.id, automation: settings() }) },
+				onBusyChange: busy => { enabled.enabled = interval.enabled = dispatch.enabled = labels.enabled = limit.enabled = !busy; },
+			};
+		});
+	}
+
 	public newIssue(host: HTMLElement, project: SymphonyProjectRecord, fallback: string): Promise<boolean> {
 		return this.show(host, localize('symphony.newIssue', 'New issue'), (form, resources, effects) => {
 			const title = resources.add(new InputBox(this.field(form, localize('symphony.issueTitle', 'Issue title')), {
@@ -323,8 +385,37 @@ export class SymphonyDialogs extends Disposable {
 			const instructions = resources.add(new InputBox<true>(this.field(form, localize('symphony.issueDescription', 'Issue description')), {
 				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'field',
 			}));
-			const folder = this.executionFolder(form, resources, effects, project, fallback);
+			const document = form.ownerDocument;
+			const label = localize('symphony.workflow', 'Workflow');
+			const field = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, label));
+			const hint = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
+			const location = h(document, 'div', { className: 'ash-symphony-field' });
+			form.append(field, hint, location);
+			const files = this.symphony.state.get().projects.find(p => p.projectRecord.id === project.id)?.workflows.filter(w => !w.builtin) ?? [];
+			const initialWorkflow = this.configuration.getValue<string>(defaultWorkflowSetting);
+			const workflow = resources.add(new SelectBox(field, {
+				ariaLabel: label, presentation: 'field', selectedValue: initialWorkflow,
+				options: [
+					...symphonyTemplates(),
+					...files.map(file => ({ value: file.id, label: file.path, disabled: !file.enabled })),
+				],
+			}, defaultSelectBoxStyles));
+			const folder = this.executionFolder(location, resources, effects, project, fallback);
 			const initial = folder.value();
+			const file = () => files.find(file => file.id === workflow.value);
+			const target = (): SymphonyTaskTarget => {
+				const selected = file();
+				return selected ? { workflowId: selected.id } : { directory: folder.value(), template: workflow.value === 'development' ? 'development' : 'maintenance' };
+			};
+			const updateWorkflow = () => {
+				const selected = file();
+				location.hidden = !!selected || project.sourceFolders.length === 1;
+				hint.textContent = (selected?.planFirst ?? workflow.value === 'development')
+					? localize('symphony.planFirst', 'The agent proposes tasks and acceptance criteria. Implementation waits for plan approval.')
+					: localize('symphony.directWork', 'Dispatch starts implementation. Review the result before accepting it.');
+			};
+			updateWorkflow();
+			resources.add(workflow.onDidSelect(() => { updateWorkflow(); effects.changed(); }));
 			const teamId = project.issueTeamId ?? project.defaultTeamId;
 			if (teamId) {
 				const assignment = h(form.ownerDocument, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
@@ -338,13 +429,13 @@ export class SymphonyDialogs extends Disposable {
 					if (!resources.isDisposed) assignment.textContent = localize('symphony.teamUnavailable', 'Unavailable team');
 				});
 			}
-			const submit = (mode: SymphonySubmitMode) => this.symphony.submit(folder.value(), title.value.trim(), instructions.value, mode, project.id);
+			const submit = (mode: SymphonySubmitMode) => this.symphony.submit(target(), title.value.trim(), instructions.value, mode, project.id);
 			return {
-				valid: () => !!title.value.trim() && !!folder.value(),
-				dirty: () => !!title.value || !!instructions.value || folder.value() !== initial,
+				valid: () => !!title.value.trim() && (!!file() || !!folder.value()),
+				dirty: () => !!title.value || !!instructions.value || workflow.value !== initialWorkflow || folder.value() !== initial,
 				primary: { label: localize('symphony.addToBacklog', 'Add to backlog'), run: () => submit('backlog') },
 				secondary: { label: localize('symphony.createAndDispatch', 'Create and dispatch'), run: () => submit('queue') },
-				onBusyChange: folder.setBusy,
+				onBusyChange: busy => { workflow.enabled = title.enabled = instructions.enabled = !busy; folder.setBusy?.(busy); },
 			};
 		});
 	}

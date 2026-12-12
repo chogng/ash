@@ -147,7 +147,7 @@ const commands: string[] = [];
 let watchers = 0;
 const workflow = {
 	id: 'fixture', path: '/fixture/WORKFLOW.md', directory: '/fixture', builtin: false, tracker: 'local' as const,
-	enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
+	enabled: true, planFirst: false, autoDispatch: false, pullRequested: false, error: undefined,
 };
 const projectRecord = { id: 'fixture', name: 'fixture', description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: [URI.file(workflow.directory)] };
 const project = { id: 'project:fixture', projectRecord, directory: workflow.directory, workflows: [workflow] };
@@ -157,6 +157,7 @@ const symphonyState = observableValue<SymphonyViewState>('layout fixture', {
 });
 const symphony: ISymphonyService = {
 	state: symphonyState,
+	configure: async () => false,
 	projectCatalog: undefined,
 	sidebarPreferences: observableValue<ReturnType<ISymphonyService['sidebarPreferences']['get']>>('layout fixture preferences', { sortOrder: 'updated', pinned: [] }),
 	available: true,

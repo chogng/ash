@@ -50,7 +50,32 @@ pub enum SymphonySubmitMode {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub enum SymphonyTemplate {
+    Maintenance,
+    Development,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyAutomation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub interval_minutes: Option<u32>,
+    pub auto_dispatch: bool,
+    pub required_labels: Vec<String>,
+    pub max_concurrent_agents: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct SymphonyWorkflow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<SymphonyProjectId>,
+    pub plan_first: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub automation: Option<SymphonyAutomation>,
     pub id: String,
     pub path: String,
     pub directory: String,
@@ -72,6 +97,10 @@ pub struct SymphonyWorkflow {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SymphonyConversation {
+    /// The exact planning turn whose result may be approved for implementation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pending_plan_turn_id: Option<crate::TurnId>,
     pub id: String,
     pub workflow_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

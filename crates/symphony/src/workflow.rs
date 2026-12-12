@@ -1,6 +1,8 @@
 use crate::Error;
 use ash_protocol::ApprovalMode;
 use ash_protocol::ContentDigest;
+use ash_protocol::SymphonyAutomation;
+use ash_protocol::SymphonyTemplate;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -98,6 +100,14 @@ pub struct Workflow {
     pub tracker: Tracker,
     #[serde(default)]
     pub(crate) auto_dispatch: bool,
+    #[serde(default)]
+    pub(crate) periodic: bool,
+    #[serde(default)]
+    pub plan_first: bool,
+    #[serde(default)]
+    pub run_once: bool,
+    #[serde(default)]
+    pub(crate) max_retries: Option<u32>,
     pub active_states: Vec<String>,
     pub terminal_states: Vec<String>,
     #[serde(default = "default_review_states")]
@@ -232,6 +242,9 @@ impl Default for Polling {
 #[derive(Deserialize)]
 #[serde(default)]
 struct Agent {
+    plan_first: bool,
+    run_once: bool,
+    max_retries: Option<u32>,
     max_concurrent_agents: u32,
     max_concurrent_agents_by_state: BTreeMap<String, u32>,
     max_turns: u32,
@@ -241,6 +254,9 @@ struct Agent {
 impl Default for Agent {
     fn default() -> Self {
         Self {
+            plan_first: false,
+            run_once: false,
+            max_retries: None,
             max_concurrent_agents: 10,
             max_concurrent_agents_by_state: BTreeMap::new(),
             max_turns: 20,
@@ -271,7 +287,10 @@ impl Workflow {
         Self::parse(&source, &path, directory, false)
     }
 
-    pub(crate) fn builtin_local(directory: &Path) -> Result<Self, Error> {
+    pub(crate) fn builtin_local(
+        directory: &Path,
+        template: SymphonyTemplate,
+    ) -> Result<Self, Error> {
         if !directory.is_absolute() {
             return Err(Error::Invalid("select an absolute task directory".into()));
         }
@@ -281,16 +300,75 @@ impl Workflow {
         if !directory.is_dir() {
             return Err(Error::Invalid("task directory is not a directory".into()));
         }
-        Self::parse("", &directory, &directory, true)
+        let source = match template {
+            SymphonyTemplate::Maintenance => include_str!("../workflows/maintenance.md"),
+            SymphonyTemplate::Development => include_str!("../workflows/development.md"),
+        };
+        let mut workflow = Self::parse(source, &directory, &directory, true)?;
+        if template == SymphonyTemplate::Development {
+            workflow.id = identity(&format!("builtin-development:{}", workflow.directory));
+        }
+        Ok(workflow)
     }
 
     pub(crate) fn builtin_github(directory: &Path, repository: &str) -> Result<Self, Error> {
         let repo = repository.to_ascii_lowercase();
-        let mut workflow = Self::builtin_local(directory)?;
+        let mut workflow = Self::builtin_local(directory, SymphonyTemplate::Maintenance)?;
         workflow.id = identity(&format!("builtin-github:{repo}:{}", workflow.directory));
         workflow.tracker = Tracker::github(repo)?;
         workflow.active_states = vec!["open".into()];
         Ok(workflow)
+    }
+
+    /// Built-in pulls have a source checkout but no clone hook. Use the normal
+    /// isolated Thread worktree unless the workflow manages its own directory.
+    pub fn uses_issue_workspace(&self) -> bool {
+        self.workspace_root.is_some() || (!self.builtin && !matches!(self.tracker, Tracker::Local))
+    }
+
+    pub(crate) fn automation(&self) -> Option<SymphonyAutomation> {
+        (self.builtin && matches!(self.tracker, Tracker::Github { .. })).then(|| {
+            SymphonyAutomation {
+                interval_minutes: self
+                    .periodic
+                    .then_some((self.poll_interval_ms / 60_000) as u32),
+                auto_dispatch: self.auto_dispatch,
+                required_labels: self.required_labels.clone(),
+                max_concurrent_agents: self.max_concurrent_agents,
+            }
+        })
+    }
+
+    pub(crate) fn set_automation(&mut self, options: &SymphonyAutomation) -> Result<(), Error> {
+        if self.automation().is_none()
+            || options
+                .interval_minutes
+                .is_some_and(|n| !(1..=1440).contains(&n))
+            || !(1..=32).contains(&options.max_concurrent_agents)
+            || options.required_labels.len() > 32
+            || options
+                .required_labels
+                .iter()
+                .any(|s| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control))
+        {
+            return Err(Error::Invalid(
+                "invalid repository automation settings".into(),
+            ));
+        }
+        self.periodic = options.interval_minutes.is_some();
+        self.poll_interval_ms = options
+            .interval_minutes
+            .map_or(30_000, |minutes| u64::from(minutes) * 60_000);
+        self.auto_dispatch = options.auto_dispatch;
+        self.required_labels = options
+            .required_labels
+            .iter()
+            .map(|s| s.trim().to_owned())
+            .collect();
+        self.max_concurrent_agents = options.max_concurrent_agents;
+        // A result already in flight belongs to the settings it was started with.
+        self.digest = identity(&serde_json::to_string(&(&self.id, options))?);
+        Ok(())
     }
 
     fn parse(source: &str, path: &Path, directory: &Path, builtin: bool) -> Result<Self, Error> {
@@ -356,6 +434,10 @@ impl Workflow {
             builtin,
             tracker,
             auto_dispatch: options.auto_dispatch,
+            periodic: github && !builtin,
+            plan_first: agent.plan_first,
+            run_once: agent.run_once,
+            max_retries: agent.max_retries,
             active_states: if options.active_states.is_empty() {
                 if github {
                     vec!["open".into()]
@@ -430,6 +512,15 @@ impl Workflow {
     }
 
     pub fn render(&self, issue: &Issue, attempt: Option<u32>) -> Result<String, Error> {
+        self.render_stage(issue, attempt, false)
+    }
+
+    pub(crate) fn render_stage(
+        &self,
+        issue: &Issue,
+        attempt: Option<u32>,
+        planning: bool,
+    ) -> Result<String, Error> {
         let template = liquid::ParserBuilder::with_stdlib()
             .build()
             .map_err(|_| Error::Invalid("workflow template engine is unavailable".into()))?
@@ -444,8 +535,10 @@ impl Workflow {
                 .map(|(id, state)| serde_json::json!({"id": id, "state": state}))
                 .collect::<Vec<_>>(),
         )?;
-        let globals = liquid::to_object(&serde_json::json!({"issue":issue,"attempt":attempt}))
-            .map_err(|_| Error::Invalid("workflow template context is invalid".into()))?;
+        let globals = liquid::to_object(
+            &serde_json::json!({"issue":issue,"attempt":attempt,"planning":planning}),
+        )
+        .map_err(|_| Error::Invalid("workflow template context is invalid".into()))?;
         template
             .render(&globals)
             .map_err(|_| Error::Invalid("workflow template references an unknown variable".into()))

@@ -23,6 +23,9 @@ pub struct SymphonyConfigureParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonySubmitParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub template: Option<ash_protocol::SymphonyTemplate>,
     pub command_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -43,6 +46,9 @@ pub struct SymphonySubmitParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonyControlParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan_turn_id: Option<ash_protocol::TurnId>,
     pub command_id: String,
     pub id: String,
     pub control: SymphonyControl,
@@ -51,6 +57,12 @@ pub struct SymphonyControlParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonyEnableParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<SymphonyProjectId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub automation: Option<ash_protocol::SymphonyAutomation>,
     pub command_id: String,
     pub workflow_id: String,
     pub enabled: bool,

@@ -37,7 +37,17 @@ export type SymphonyControl = 'run' | 'pause' | 'complete';
 export type SymphonyBoardStage = 'todo' | 'inProgress' | 'attention' | 'inReview' | 'done';
 export type SymphonySubmitMode = 'queue' | 'backlog';
 export type SymphonyPullTarget = { readonly workflowId: string; } | { readonly repository: string; readonly directory: string; };
+export type SymphonyTaskTarget = { readonly directory: string; readonly template: 'maintenance' | 'development'; } | { readonly workflowId: string; };
+export interface SymphonyAutomation {
+	readonly intervalMinutes?: number;
+	readonly autoDispatch: boolean;
+	readonly requiredLabels: readonly string[];
+	readonly maxConcurrentAgents: number;
+}
 export interface SymphonyWorkflow {
+	readonly projectId?: string;
+	readonly planFirst: boolean;
+	readonly automation?: SymphonyAutomation;
 	readonly id: string;
 	readonly path: string;
 	readonly directory: string;
@@ -50,6 +60,7 @@ export interface SymphonyWorkflow {
 	readonly error: string | undefined;
 }
 export interface SymphonyConversation {
+	readonly pendingPlanTurnId?: string;
 	readonly projectId?: string;
 	readonly id: string;
 	readonly workflowId: string;
@@ -76,9 +87,10 @@ export interface ISymphonyBackend {
 	readonly onDidChange: Event<void>;
 	readonly projects?: ISymphonyProjectCatalog;
 	read(): Promise<SymphonySnapshot>;
-	submit(directory: string, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation>;
-	control(id: string, control: SymphonyControl): Promise<void>;
-	enable(workflowId: string, enabled: boolean): Promise<void>;
+	configure(projectId: string, path: string): Promise<void>;
+	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation>;
+	control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void>;
+	enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation: SymphonyAutomation; }): Promise<void>;
 	pull(target: SymphonyPullTarget, projectId?: string): Promise<void>;
 	messages(id: string): Promise<{ readonly conversation: SymphonyConversation; readonly description: string; readonly messages: readonly SymphonyMessage[]; }>;
 }

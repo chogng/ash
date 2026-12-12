@@ -1,11 +1,12 @@
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
+import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import type { Icon } from '../../../../base/common/icon.js';
 import { Keybinding, logicalKey, resolveKeybinding, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -16,7 +17,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { getBotRoleMetadata } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 import type { Team } from '../../../../workbench/services/teams/common/team.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
@@ -26,7 +27,7 @@ import { ISymphonyService } from './symphonyService.js';
 import './media/symphonyEmptyView.css';
 
 export function symphonyWelcomeHelp(): string {
-	return localize('symphony.welcomeHelp', 'Name the first project, choose a Bot or team from the default Bot menu, and toggle Pin. Press Enter in the name field to create the project.');
+	return localize('symphony.welcomeHelp', 'Name the project and choose a lead Bot or a team. With a Bot, you can add individual members. Use Space to change Pin to sidebar. Press Enter in the name field to create the project.');
 }
 
 /** Owns only the first-project draft. A scheduler refresh must not recreate the form. */
@@ -55,40 +56,37 @@ export class SymphonyEmptyView extends Disposable {
 		const form = h(document, 'form', { className: 'ash-symphony-start', attributes: { 'aria-label': localize('symphony.newProject', 'New project') } });
 		scroll.contentElement.append(form);
 		const suggestion = localize('symphony.firstProject', 'Our first project');
-		this.name = h(document, 'input', {
-			className: 'ash-symphony-project-name',
-			attributes: { 'aria-label': localize('symphony.projectName', 'Project name') },
-			properties: { type: 'text', maxLength: 200, placeholder: suggestion, autocomplete: 'off' },
-		});
-		const title = h(document, 'h1', { className: 'ash-symphony-start-line' });
-		appendLine(title, localize('symphony.startWith', 'Start with {0}.'), this.name);
-		form.append(projectCard(document), title);
+		const heading = h(document, 'header', { className: 'ash-symphony-start-heading' },
+			projectIllustration(document),
+			h(document, 'h1', localize('symphony.welcomeTitle', 'Create your first project')),
+			h(document, 'p', localize('symphony.welcomeDescription', 'Create issues or pull them from GitHub, then assign them to agents.')));
+		const nameLabel = localize('symphony.projectName', 'Project name');
+		const nameField = h(document, 'label', { className: 'ash-symphony-start-field' }, h(document, 'span', nameLabel));
+		const name = this._register(new InputBox(nameField, {
+			inputBoxStyles: defaultInputBoxStyles, presentation: 'form', placeholder: suggestion, ariaLabel: nameLabel,
+		}));
+		this.name = name.inputElement;
+		this.name.autocomplete = 'off';
+		this.name.maxLength = 200;
+		form.append(heading, nameField);
 
 		const projects = symphony.projectCatalog;
 		if (projects) {
-			const invite = h(document, 'p', { className: 'ash-symphony-start-line' });
-			const lead = this.inlineButton(invite, this.ash, Lxicon.ashMark);
-			const members = this.inlineButton(invite, localize('symphony.members', 'members'));
+			const assignment = h(document, 'div', { className: 'ash-symphony-start-assignment' });
+			const lead = this.picker(assignment, localize('symphony.leadOrTeam', 'Lead or team'));
+			const members = this.picker(assignment, localize('symphony.members', 'Members'));
 			for (const button of [lead, members]) {
-				appendIcon(Lxicon.chevronDown, button.element);
-				button.element.setAttribute('aria-haspopup', 'menu');
 				this._register(button.onDidClick(() => void this.pickBots(lead, members, button)));
 			}
 			this.updateLabels(lead, members);
-			form.append(invite);
+			form.append(assignment);
 		}
-
-		const reminder = h(document, 'p', { className: 'ash-symphony-start-line' });
-		const pin = this.inlineButton(reminder, localize('symphony.pin', 'Pin'));
-		pin.checked = true;
-		const pinIcon = appendIcon(Lxicon.pinFilled, pin.element);
-		pinIcon.classList.add('ash-symphony-start-pin');
-		this._register(pin.onDidClick(() => { pin.checked = !pin.checked; }));
-		appendLine(reminder, localize('symphony.pinHint', '{0} the project to find it again.'), pin.element);
-		form.append(reminder);
 
 		const controls = h(document, 'div', { className: 'ash-symphony-start-actions' });
 		form.append(controls);
+		const pin = this._register(new Checkbox(controls, {
+			...defaultCheckboxStyles, label: localize('symphony.pinToSidebar', 'Pin to sidebar'), checked: true,
+		}));
 		const label = localize('symphony.newProject', 'New project');
 		const submit = this._register(new Button(controls, { ...defaultButtonStyles, type: 'submit', presentation: 'primary', label, ariaLabel: label }));
 		const enter = resolveKeybinding(Keybinding.single(logicalKey('Enter')));
@@ -125,25 +123,24 @@ export class SymphonyEmptyView extends Disposable {
 
 	public focus(): void { this.name.focus({ preventScroll: true }); }
 
-	private inlineButton(container: HTMLElement, label: string, icon?: Icon): Button {
-		const button = this._register(new Button(container, { ...defaultButtonStyles, presentation: 'quiet', label, icon }));
+	private picker(container: HTMLElement, label: string): Button {
+		const field = h(container.ownerDocument, 'div', { className: 'ash-symphony-start-field' }, h(container.ownerDocument, 'span', label));
+		container.append(field);
+		const button = this._register(new Button(field, { ...defaultButtonStyles, presentation: 'secondary', label }));
 		button.element.classList.add('ash-symphony-start-choice');
+		button.element.setAttribute('aria-haspopup', 'menu');
+		appendIcon(Lxicon.chevronDown, button.element);
 		return button;
 	}
 
 	private updateLabels(lead: Button, members: Button): void {
-		const invite = lead.element.parentElement!;
-		const focused = lead.hasFocus() ? lead : members.hasFocus() ? members : undefined;
-		if (this.issueTeam) {
-			appendLine(invite, localize('symphony.assignTeam', 'Assign issues to {0}.'), lead.element);
-		} else {
-			appendLine(invite, localize('symphony.invite', 'Invite {0} and {1} to bring the idea to life.'), lead.element, members.element);
-		}
-		focused?.focus();
+		// A saved team supplies its own roster. Keep the individual picks for switching back.
+		members.element.parentElement!.hidden = !!this.issueTeam;
 		lead.label = this.issueTeam?.name ?? this.coordinator?.name ?? this.ash;
 		lead.icon = this.issueTeam || this.coordinator ? Lxicon.bot : Lxicon.ashMark;
 		const selected = [...this.members.values()].map(bot => bot.name).join(', ');
-		members.label = selected || localize('symphony.members', 'members');
+		members.label = selected || localize('symphony.addMembers', 'Add members');
+		members.icon = selected ? Lxicon.bot : Lxicon.add;
 		members.element.classList.toggle('unselected', !selected);
 		for (const [button, label] of [
 			[lead, this.issueTeam ? localize('symphony.chosenTeam', 'Issue team, {0}', lead.label) : localize('symphony.defaultBot', 'Default Bot, {0}', lead.label)],
@@ -218,26 +215,66 @@ export class SymphonyEmptyView extends Disposable {
 	}
 }
 
-// Keep the position of each inline control in the translated sentence.
-function appendLine(line: HTMLElement, message: string, ...controls: HTMLElement[]): void {
-	line.replaceChildren(...message.split(/(\{\d+\})/gu).map(part => /^\{\d+\}$/u.test(part) ? controls[Number(part.slice(1, -1))] : part));
-}
-
-function projectCard(document: Document): HTMLElement {
-	const card = h(document, 'div', { className: 'ash-symphony-sample', attributes: { 'aria-hidden': 'true' } });
-	const sheet = h(document, 'div', { className: 'ash-symphony-sample-sheet' });
-	const note = h(document, 'div', { className: 'ash-symphony-sample-note' },
-		localize('symphony.sampleGoal', 'All it takes is\none clear goal.'));
-	const badge = h(document, 'span', { className: 'ash-symphony-sample-badge' });
-	appendIcon(Lxicon.ashMark, badge);
-	note.append(h(document, 'span', { className: 'ash-symphony-sample-priority' }), badge);
-	sheet.append(h(document, 'span', {}, 'PRJ-001'), note);
-	const clip = h(document, 'span', { className: 'ash-symphony-sample-clip' });
-	appendIcon(Lxicon.paperclip, clip);
-	const chick = svg(document, 'svg', { className: 'ash-symphony-sample-chick', attributes: { viewBox: '0 0 40 48' } },
-		svg(document, 'path', { attributes: { d: 'M9 13Q3 5 12 7Q15 -2 19 6Q27 0 25 10C46 23 37 45 18 43Q2 49 5 34Z', stroke: 'var(--ash-editor-background)', 'stroke-width': '3' } }),
-		svg(document, 'path', { attributes: { d: 'M8 17q2 4 5 2m5 0q1 4 5 2', fill: 'none', stroke: 'var(--ash-foreground)', 'stroke-linecap': 'round', 'stroke-width': '2' } }),
-		svg(document, 'path', { attributes: { d: 'M9 24q5 -4 10 1t-5 4q-11 1-5-5M3 35q7-4 9 2t-8 5q-5-2-1-7', fill: 'var(--ash-charts-orange)' } }));
-	card.append(chick, sheet, clip);
-	return card;
+/** A folder of issue sheets against a musical staff. Palette follows the active editor. */
+function projectIllustration(document: Document): HTMLElement {
+	const scene = h(document, 'div', { className: 'ash-symphony-overture', attributes: { 'aria-hidden': 'true' } });
+	const id = generateUuid();
+	const graphic = svg(document, 'svg', { attributes: { viewBox: '0 0 336 128', fill: 'none', focusable: 'false' } });
+	const defs = svg(document, 'defs');
+	graphic.append(defs);
+	const paint = (name: string, colors: string[], horizontal = false) => {
+		const gradient = svg(document, 'linearGradient', { attributes: { id: id + name, x2: horizontal ? '100%' : '22%', y2: horizontal ? '0%' : '100%' } });
+		colors.forEach((color, index) => gradient.append(svg(document, 'stop', {
+			attributes: {
+				offset: String(index / (colors.length - 1)), 'stop-color': color,
+			}
+		})));
+		defs.append(gradient);
+		return 'url(#' + id + name + ')';
+	};
+	const ink = 'currentColor';
+	const paper = 'var(--ash-editor-background)';
+	const edge = 'color-mix(in srgb, currentColor 18%, var(--ash-editor-background))';
+	const mint = 'color-mix(in srgb, var(--ash-charts-green) 58%, var(--ash-editor-background))';
+	const gold = 'color-mix(in srgb, var(--ash-charts-orange) 65%, var(--ash-charts-yellow))';
+	const coverPaint = paint('cover', [
+		'color-mix(in srgb, var(--ash-charts-green) 38%, var(--ash-editor-background))',
+		mint, `color-mix(in srgb, ${mint} 76%, currentColor)`,
+	]);
+	const path = (d: string, fill: string, style: Record<string, string> = {}) => svg(document, 'path', { attributes: { d, fill, ...style } });
+	const staff = paint('staff', ['transparent', mint, mint, mint, 'transparent'], true);
+	for (let line = 0; line < 5; line++) {
+		graphic.append(path('M0 48 C55 98 99 31 164 56 S246 103 336 39', 'none',
+			{ stroke: staff, opacity: '.45', transform: 'translate(0 ' + line * 5 + ')' }));
+	}
+	const note = (transform: string) => path('M0 0v-18c3 3 9 4 8 10-1-3-4-4-6-4V1C2 7-9 9-9 4c0-3 5-6 9-4Z', ink, { transform });
+	const sparkle = (transform: string) => path('M0-9Q1-1 7 0Q1 1 0 9Q-1 1-7 0Q-1-1 0-9Z', gold, { transform });
+	graphic.append(
+		note('translate(73 71) rotate(-12) scale(.75)'), note('translate(265 68) rotate(13) scale(.94)'),
+		sparkle('translate(95 35)'), sparkle('translate(239 93) scale(.72)'), sparkle('translate(284 37) scale(.54)'),
+		svg(document, 'ellipse', { attributes: { cx: '169', cy: '113', rx: '69', ry: '4', fill: ink, opacity: '.09' } }),
+	);
+	const folder = svg(document, 'g', { attributes: { transform: 'rotate(-5 168 69)' } });
+	const sheet = paint('paper', [paper, edge]);
+	folder.append(
+		path('M115 42Q115 34 123 34H149Q153 34 156 38L161 44H216Q223 44 223 51V104Q223 111 216 111H122Q115 111 115 104Z', ink),
+		path('M135 30H211Q217 30 217 36V87H129V36Q129 30 135 30Z', gold, { transform: 'rotate(12 173 58)' }),
+		path('M127 33Q127 28 132 28H200Q205 28 205 33V93H127Z', sheet, { transform: 'rotate(-9 166 60)', stroke: edge }),
+	);
+	const issue = svg(document, 'g', { attributes: { transform: 'rotate(12 173 58)' } });
+	issue.append(
+		path('M132 25Q132 19 138 19H202Q208 19 208 25V88H132Z', sheet, { stroke: edge }),
+		path('M142 32l2 2 4-5m-6 13 2 2 4-5', 'none', { stroke: ink, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': '2' }),
+		path('M154 32h39m-39 10h26', 'none', { stroke: ink, opacity: '.34', 'stroke-width': '3', 'stroke-linecap': 'round' }),
+	);
+	const cover = 'M108 62Q107 55 115 55H155Q159 55 162 52L167 48Q170 46 174 46H223Q231 46 230 54L224 104Q223 112 215 112H123Q116 112 115 105Z';
+	folder.append(issue, path(cover, ink, { transform: 'translate(0 -2)', opacity: '.15' }),
+		path(cover, coverPaint,
+			{ stroke: ink, 'stroke-opacity': '.24' }),
+		path('M110 62Q109 57 116 57H155Q160 57 164 53L168 50Q170 48 175 48H223Q228 48 228 53', 'none',
+			{ stroke: paper, 'stroke-width': '1.5', opacity: '.55' }));
+	graphic.append(folder);
+	scene.append(graphic);
+	appendIcon(Lxicon.ashMark, scene);
+	return scene;
 }
