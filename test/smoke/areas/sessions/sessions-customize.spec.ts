@@ -185,6 +185,8 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connector.locator('.extension-connector-row')).not.toContainText('未连接');
 		await expect(connector.getByRole('button', { name: '连接', exact: true })).toBeEnabled();
 		await expect(connector.locator('dt')).toHaveText(['连接器 URL', '工具', '登录']);
+		await expect(connector.getByRole('button', { name: '使用 API 令牌连接' })).toHaveCount(0);
+		await expect(connector).not.toContainText('api.githubcopilot.com');
 		await expect(connector.locator('.extension-connector-address')).toContainText('https://api.github.com');
 		const copy = connector.getByRole('button', { name: '复制连接器 URL' });
 		await expect(copy).toBeEnabled();
@@ -201,6 +203,8 @@ test.describe('Built-in Agent plugins', () => {
 		});
 		expect(hoverSize).toEqual({ width: 24, height: 24 });
 		await expect(copy.locator('[data-ash-icon-id="copy"]')).toHaveCSS('font-size', '16px');
+		const toolCount = connector.locator('.extension-connector-tools summary');
+		await expect(toolCount).toHaveText('已注册 16 个工具');
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_pr_checks');
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_issue_create');
 		await expect(connector).toContainText('需要登录');
@@ -272,11 +276,13 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(reads.locator('[aria-pressed="true"][aria-label="始终允许"]')).toHaveCount(12);
 		await detail.getByRole('tab', { name: '概览' }).click();
 		await expect(overview).toBeVisible();
+		await expect(toolCount).toHaveText('已注册 15 个工具');
 		await expect(connector.locator('.extension-connector-tools')).not.toContainText('github_issue_create');
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_issue_update');
 		await toggle.press('Space');
 		await expect(toggle).not.toBeChecked();
 		await expect(connector.locator('.extension-connector-tools')).toHaveText('启用插件后即可使用工具。');
+		await expect(connector.locator('dt')).toHaveText(['连接器 URL', '工具', '登录']);
 		await page.getByRole('button', { name: '返回插件' }).click();
 		await expect(row).toBeFocused();
 		await expect(row).not.toContainText('已禁用');

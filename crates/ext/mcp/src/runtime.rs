@@ -140,10 +140,16 @@ impl McpRuntimeOwner {
         &self.app_definitions
     }
 
-    pub(crate) fn list_app_tools(&self, origin: &McpToolBinding) -> Vec<serde_json::Value> {
+    pub(crate) fn list_app_tools(
+        &self,
+        origin: &McpToolBinding,
+        enabled: impl Fn(&ToolName) -> bool,
+    ) -> Vec<serde_json::Value> {
         self.bindings
             .iter()
-            .filter(|(_, binding)| binding.remote().server() == origin.remote().server())
+            .filter(|(name, binding)| {
+                binding.remote().server() == origin.remote().server() && enabled(name)
+            })
             .filter_map(|(name, _)| self.app_tools.get(name).cloned())
             .collect()
     }

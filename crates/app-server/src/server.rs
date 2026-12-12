@@ -1167,6 +1167,8 @@ impl AppServer {
         &self,
     ) -> extension_packages_operations::ExtensionPackagesRequestProcessor<'_> {
         extension_packages_operations::ExtensionPackagesRequestProcessor::new(
+            self.local_tool_runtime(),
+            crate::github_extension::GitHubRoute::for_host(self.github_accounts.is_some()),
             &self.built_in_extension_runtimes,
             &self.editor_extension_policy,
             &self.extension_hosts,

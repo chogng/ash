@@ -6,6 +6,7 @@ import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IAccountService, type AccountState } from '../../../../../platform/accounts/common/accountService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
+import { IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IGitHubService, type GitHubAccount } from '../../../../../platform/github/common/githubService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -40,21 +41,49 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 		connect: async () => { connecting = true; actions.push('connect'); },
 		cancel: async () => { connecting = false; actions.push('cancel'); },
 	});
+	const mcp = { connectorId: 'builtin:ash.github:connector:github', url: 'https://api.githubcopilot.com/mcp/' };
+	const serverId = 'runtime:github';
+	let catalogReads = 0;
+	let connected = true;
+	services.registerInstance(IConnectorService, {
+		list: async () => {
+			catalogReads++;
+			return {
+				generation: 7, packageIssues: new Map(), connectors: [{
+					id: mcp.connectorId, mcpDeclarationId: 'builtin:ash.github:mcp:github',
+					state: connected ? { status: 'connected', account: { id: 'one', displayName: 'MCP account' } } : { status: 'disconnected' },
+					enabled: true, displayName: 'GitHub', mcpServerId: serverId, canConnectApiToken: !connected, canConnectOAuth: false,
+					description: '', connectionGeneration: 1, oauthMethods: [], canDisconnect: connected, canRefreshOAuth: false, canRevokeOAuth: false,
+				}]
+			};
+		},
+		setEnabled: async (item, generation, enabled) => { actions.push(item.id, String(generation), String(enabled)); },
+	} as Partial<IConnectorService> as IConnectorService);
 	let confirmed = false;
-	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed }) } as Partial<IDialogService> as IDialogService);
+	services.registerInstance(IDialogService, {
+		confirm: async () => ({ confirmed }),
+		input: async () => { actions.push('cancel-token'); return { confirmed: false }; },
+	} as Partial<IDialogService> as IDialogService);
 	services.registerInstance(IClipboardService, { writeText: async (text: string) => { actions.push(text); } } as IClipboardService);
 	services.registerInstance(INotificationService, notifications);
 	let name = 'github_pr_read';
 	using catalog = createTestLanguageModelToolsService({
 		isAvailable: true, onDidChangeTools: invalidated.event,
 		read: async () => ({
-			tools: [name, 'unrelated'].map(id => ({ name: id, description: id, source: 'extension', exposure: 'deferred', authority: 'productService', sourceDetails: [] })),
-			sourceGroups: [], toolSets: [{ id: 'core.github', tools: [name] }],
+			tools: [name, 'search_issues', 'hidden', 'unrelated'].map(id => ({
+				name: id, description: id, source: id === name ? 'extension' : 'mcp',
+				exposure: id === 'hidden' ? 'hidden' : 'deferred', authority: 'productService', sourceDetails: [],
+			})),
+			sourceGroups: [
+				{ id: 'github', source: 'mcp', sourceId: serverId, tools: ['search_issues', 'hidden'] },
+				{ id: 'other', source: 'mcp', sourceId: 'other:github', tools: ['unrelated'] },
+			],
+			toolSets: [{ id: 'core.github', tools: [name, 'search_issues', 'hidden'] }],
 		}),
 	});
 	services.registerInstance(ILanguageModelToolsService, catalog);
-	const connector = { accountProvider: 'github', url: 'https://api.github.com', toolSet: 'core.github' } as const;
-	using card = services.createInstance(GitHubPluginConnector, parent, connector, true);
+	const connector = { accountProvider: 'github', url: 'https://api.github.com', toolSet: 'core.github', mcp } as const;
+	using card = services.createInstance(GitHubPluginConnector, parent, connector, { enabled: true });
 	const action = parent.querySelector<HTMLButtonElement>('.extension-connector-row button')!;
 	const row = parent.querySelector('.extension-connector-row')!;
 	changes.fire(state);
@@ -63,11 +92,15 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	await setImmediate();
 	assert.doesNotMatch(row.textContent, /Not connected/);
 	assert.equal(parent.querySelector('img'), null);
-	assert.equal(parent.querySelector('.extension-connector-tools')?.textContent, name);
+	const tools = parent.querySelector('.extension-connector-tools')!;
+	assert.equal(tools.querySelector('summary')?.textContent, '2 registered tools');
+	assert.equal(tools.querySelector('div')?.textContent, 'github_pr_read, search_issues');
+	tools.querySelector('summary')!.click();
 	name = 'github_issue_read';
 	invalidated.fire();
 	await setImmediate();
-	assert.equal(parent.querySelector('.extension-connector-tools')?.textContent, name);
+	assert.equal(tools.querySelector('details')?.open, true);
+	assert.equal(tools.querySelector('div')?.textContent, 'github_issue_read, search_issues');
 	action.click();
 	await setImmediate();
 	assert.equal(action.textContent, 'Cancel');
@@ -90,7 +123,7 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	changes.fire(state);
 	await setImmediate();
 	assert.doesNotMatch(row.textContent, /Connected|octocat/);
-	const signIn = parent.querySelector('dd:last-child')!;
+	const signIn = parent.querySelector('.extension-connector-account')!;
 	assert.equal(signIn.textContent, 'octocat');
 	const avatar = signIn.querySelector('img')!;
 	assert.equal(avatar.src, 'https://avatars.githubusercontent.com/u/583231?s=40&v=4');
@@ -122,9 +155,51 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	assert.deepEqual(actions, ['connect', 'cancel', 'connect', 'github', user.id, connector.url]);
 	assert.equal(action.textContent, 'Connect');
 	assert.equal(parent.querySelector('dl')?.hidden, false);
+	assert.equal(parent.querySelectorAll('dt').length, 3);
+	assert.equal(parent.textContent.includes(mcp.url), false);
+	assert.equal(catalogReads, 0);
 	card.dispose();
 	const lastRead = reads;
 	changes.fire(state);
+	await setImmediate();
 	assert.equal(reads, lastRead);
 	assert.equal(parent.childElementCount, 0);
+
+	// On a host without the account service the very same row manages the selected connector.
+	const fallback = { enabled: true, connectorId: mcp.connectorId };
+	using remote = services.createInstance(GitHubPluginConnector, parent, connector, fallback);
+	await setImmediate();
+	assert.equal(parent.querySelectorAll('dt').length, 3);
+	assert.equal(parent.querySelector('.extension-connector-address > span')?.textContent, mcp.url);
+	assert.equal(parent.querySelector('.extension-connector-account')?.textContent, 'Connected · MCP account');
+	const disconnect = parent.querySelector<HTMLButtonElement>('.extension-connector-row button')!;
+	assert.equal(disconnect.textContent, 'Disconnect');
+	disconnect.click();
+	await setImmediate();
+	assert.deepEqual(actions.slice(-3), [mcp.connectorId, '7', 'false']);
+	changes.fire(state);
+	await setImmediate();
+	assert.equal(reads, lastRead);
+	assert.equal(catalogReads, 1);
+	remote.dispose();
+
+	for (const unavailable of [{ ...fallback, enabled: false }, { ...fallback, connectorId: 'other' }]) {
+		using inactive = services.createInstance(GitHubPluginConnector, parent, connector, unavailable);
+		await setImmediate();
+		assert.equal(parent.querySelector<HTMLButtonElement>('.extension-connector-row button')!.disabled, true);
+		assert.equal(reads, lastRead);
+		assert.equal(catalogReads, 1);
+	}
+
+	connected = false;
+	using signedOut = services.createInstance(GitHubPluginConnector, parent, connector, fallback);
+	await setImmediate();
+	const signInButton = parent.querySelector<HTMLButtonElement>('.extension-connector-row button')!;
+	assert.equal(signInButton.textContent, 'Connect with API token');
+	signInButton.click();
+	await setImmediate();
+	assert.equal(actions.at(-1), 'cancel-token');
+	assert.equal(signInButton.disabled, false);
+	assert.equal(reads, lastRead);
+	assert.equal(notifications.model.getNotifications().length, 0);
 });

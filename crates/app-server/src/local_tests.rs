@@ -6751,6 +6751,32 @@ fn ordinary_local_host_installs_standalone_mcp_oauth_without_provider_injection(
     server.close_connection(connection);
 }
 
+fn github_mcp_connector(
+    runtime: &LocalProfileRuntime,
+) -> Option<(
+    Arc<dyn ash_mcp_extension::ConnectorMcpRuntimeProvider>,
+    connectors::ConnectorDefinition,
+)> {
+    let shared = runtime.connectors.lock().unwrap();
+    let connectors = shared.as_ref().unwrap().runtime.lock().unwrap();
+    let snapshot = connectors.service.authority().snapshot();
+    let mut github = snapshot
+        .entries()
+        .iter()
+        .filter(|entry| entry.definition().id().as_str() == "builtin:ash.github:connector:github");
+    let entry = github.next()?;
+    assert!(github.next().is_none());
+    assert_eq!(
+        entry.definition().authorization_revision(),
+        "https://api.githubcopilot.com/mcp/"
+    );
+    assert!(matches!(
+        entry.connection().state(),
+        connectors::ConnectorConnectionState::Disconnected
+    ));
+    Some((connectors.mcp.clone(), entry.definition().clone()))
+}
+
 #[test]
 fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
     let profile = tempfile::tempdir().unwrap();
@@ -6787,7 +6813,48 @@ fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
     };
     let first_view = read(&first);
     assert_eq!(first_view, read(&second));
-    assert!(first_view.to_string().contains("ash.github"));
+    let github = first_view["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|provider| provider["id"] == "ash.github")
+        .unwrap();
+    assert_eq!(github["connectorId"], "builtin:ash.github:connector:github");
+    assert_eq!(github["tools"], serde_json::json!([]));
+    use ash_core_plugins::EditorExtensionPolicyAction;
+    let policy = &runtime.editor_extension_policy;
+    let toggle = |action| {
+        policy
+            .set_built_in_enablement("ash.github", action, policy.generation())
+            .unwrap();
+    };
+    let github_mcp = || github_mcp_connector(&runtime);
+    let (provider, definition) = github_mcp().unwrap();
+    let fence = provider.invocation_fence(&definition).unwrap();
+    let transport = || {
+        provider.materialize(
+            &definition,
+            ash_secrets::SecretValue::new(b"fixture".to_vec()),
+        )
+    };
+    assert!(fence.acquire().is_some());
+    assert!(transport().is_ok());
+    toggle(EditorExtensionPolicyAction::Disable);
+    assert!(fence.acquire().is_none());
+    assert!(transport().is_err());
+    let wait_for_connector = |present| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while github_mcp().is_some() != present {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "connector enablement did not converge"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait_for_connector(false);
+    toggle(EditorExtensionPolicyAction::Enable);
+    wait_for_connector(true);
     use ash_external_ext::BuiltInExtensionRuntime;
     assert!(!first_api.is_running());
     assert!(runtime.github_authentication.lock().unwrap().is_none());
@@ -6822,6 +6889,7 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
             .set_built_in_enablement("ash.github", action, policy.generation())
             .unwrap();
     };
+    let github_mcp = || github_mcp_connector(&runtime);
     let has_issue_tools = |server: &AppServer| {
         let (tools, sets, _) = server.local_tool_runtime().unwrap().capabilities_snapshot();
         let has_read = tools.iter().any(|tool| tool.name == "github_issue_read");
@@ -6835,6 +6903,7 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
     let second_dir = tempfile::tempdir().unwrap();
     let first = open(first_dir.path());
     assert!(has_issue_tools(&first));
+    assert!(github_mcp().is_none());
     toggle(EditorExtensionPolicyAction::Disable);
     let second = open(second_dir.path());
     assert!(!has_issue_tools(&second));
@@ -6859,6 +6928,19 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
             "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
         }),
     );
+    let providers = local_call(
+        &first,
+        &mut connection,
+        serde_json::json!({"jsonrpc":"2.0","id":5,"method":"extensions/builtInProviders","params":{}}),
+    );
+    let github = providers["result"]["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|provider| provider["id"] == "ash.github")
+        .unwrap();
+    assert!(github.get("connectorId").is_none());
+    assert_eq!(github["tools"].as_array().unwrap().len(), 16);
     let mut details = |id: u64, tool: &str| {
         local_call(
             &first,
@@ -6883,9 +6965,22 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
             .contains(&serde_json::json!("title"))
     );
     assert_eq!(details(3, "unknown_tool")["error"]["code"], -32602);
+    let revision = policy.generation();
+    let stale = local_call(
+        &first,
+        &mut connection,
+        serde_json::json!({
+            "jsonrpc":"2.0", "id":4, "method":"extensions/setToolPermission",
+            "params":{"id":"ash.github","tools":{"github_issue_create":"0".repeat(64)},
+                "permission":"allow","expectedRevision":revision}
+        }),
+    );
+    assert_eq!(stale["error"]["code"], -32041);
+    assert_eq!(policy.generation(), revision);
     first.close_connection(connection);
     toggle(EditorExtensionPolicyAction::Enable);
     wait_for_both(true);
+    assert!(github_mcp().is_none());
     assert!(
         !runtime
             .github_extension

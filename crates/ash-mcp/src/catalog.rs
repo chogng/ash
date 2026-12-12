@@ -60,6 +60,8 @@ pub struct McpToolBinding {
     exposed_name: ToolName,
     remote: McpToolRef,
     definition_digest: ToolDefinitionDigest,
+    title: Option<String>,
+    read_only_hint: bool,
     connection_generation: u64,
     catalog_generation: u64,
 }
@@ -75,6 +77,15 @@ impl McpToolBinding {
 
     pub fn definition_digest(&self) -> &ToolDefinitionDigest {
         &self.definition_digest
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// Presentation hint from the peer. Never use it to relax execution policy.
+    pub fn read_only_hint(&self) -> bool {
+        self.read_only_hint
     }
 
     pub fn connection_generation(&self) -> u64 {
@@ -333,6 +344,17 @@ fn project_tool(
             remote_name,
         },
         definition_digest: definition.digest(),
+        title: app_definition
+            .get("title")
+            .or_else(|| app_definition.pointer("/annotations/title"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .map(str::to_owned),
+        read_only_hint: app_definition
+            .pointer("/annotations/readOnlyHint")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true),
         connection_generation,
         catalog_generation,
     };

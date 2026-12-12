@@ -43,8 +43,8 @@ use connectors::ConnectorId;
 use connectors::ConnectorRuntimeBinding;
 
 use super::{
-    MCP_POLICY_REVISION, McpInvocationAuthority, McpInvocationTransport, compose_mcp_tools,
-    materialize_servers, start_mcp_tools,
+    MCP_POLICY_REVISION, McpInvocationAuthority, McpInvocationTransport, McpToolComposition,
+    compose_mcp_tools, materialize_servers, start_mcp_tools,
 };
 use crate::connector::ConnectorMcpRuntimeError;
 
@@ -184,9 +184,16 @@ impl McpSession for AppSession {
                     ("private", vec!["model"]),
                 ]
             };
-            let tools = names.into_iter().map(|(name, visibility)| serde_json::from_value(serde_json::json!({
-                "name":name,"description":name,"inputSchema":{"type":"object"},"_meta":{"ui":{"visibility":visibility}}
-            })).unwrap()).collect();
+            let tools = names.into_iter().map(|(name, visibility)| {
+                let mut tool = serde_json::json!({
+                    "name":name,"description":name,"inputSchema":{"type":"object"},"_meta":{"ui":{"visibility":visibility}}
+                });
+                if name == "report" {
+                    tool["title"] = serde_json::json!("View report");
+                    tool["annotations"] = serde_json::json!({"readOnlyHint": true});
+                }
+                serde_json::from_value(tool).unwrap()
+            }).collect();
             Ok(ListToolsResult {
                 tools,
                 ..Default::default()
@@ -864,4 +871,148 @@ fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
     });
     assert!(composition.tools.prepare(&call).is_err());
     assert!(waiting.try_recv().is_err());
+}
+
+fn bundled_connector(
+    factory: Arc<dyn McpSessionFactory>,
+) -> (
+    McpToolComposition,
+    Arc<ash_core_plugins::EditorExtensionPolicy>,
+    tempfile::TempDir,
+) {
+    use ash_core_plugins::EditorExtensionPolicy;
+    let dir = tempfile::tempdir().unwrap();
+    let policy = Arc::new(EditorExtensionPolicy::open(dir.path().join("policy.json")).unwrap());
+    let definition = ConnectorDefinition::new(
+        ConnectorId::new("builtin:ash.github:connector:github").unwrap(),
+        "GitHub",
+        "GitHub tools",
+        ConnectorRuntimeBinding::mcp_server("builtin:ash.github:mcp:github").unwrap(),
+    )
+    .unwrap();
+    let connector = crate::BuiltInHttpConnector::new(
+        definition,
+        "ash.github",
+        policy.clone(),
+        "https://example.test/mcp",
+    )
+    .unwrap();
+    let mut definitions = Vec::new();
+    let mut provider: Arc<dyn ConnectorMcpRuntimeProvider> = Arc::new(TokenStdioProvider);
+    connector.contribute(&mut definitions, &mut provider);
+    let id = definitions[0].id().clone();
+    let authority = ConnectorAuthority::in_memory(definitions).unwrap();
+    let secrets = Arc::new(MemorySecretStore::default());
+    let service = ConnectorCredentialService::new(authority.clone(), secrets.clone());
+    service
+        .connect_api_token(ConnectorApiTokenConnectRequest {
+            command_id: ConnectorCommandId::new("connect").unwrap(),
+            expected_generation: authority.snapshot().generation(),
+            connector_id: id,
+            connection_generation: ConnectorConnectionGeneration::new(1),
+            account_id: ConnectorAccountId::new("account").unwrap(),
+            account_display_name: "Fixture".into(),
+            token: SecretValue::new(b"fixture".to_vec()),
+        })
+        .unwrap();
+    let servers =
+        materialize_connector_servers(authority, secrets.as_ref(), provider.as_ref()).unwrap();
+    let composition =
+        start_mcp_tools(servers.definitions, servers.authorities, 7, Some(factory)).unwrap();
+    (composition, policy, dir)
+}
+
+#[test]
+fn bundled_connector_projects_model_tools_and_respects_permissions_in_app_lists() {
+    use ash_core_plugins::BuiltInToolPermission;
+    let (composition, policy, _dir) = bundled_connector(Arc::new(AppFactory));
+    let tools = &composition.plugin_tools;
+    assert_eq!(tools.len(), 2);
+    let report = tools
+        .values()
+        .find(|tool| tool.title == "View report")
+        .unwrap();
+    assert!(report.read_only);
+    let origin = ToolCall {
+        id: ToolCallId::new("origin").unwrap(),
+        name: tools
+            .values()
+            .find(|tool| tool.title == "private")
+            .unwrap()
+            .definition
+            .name
+            .clone(),
+        arguments: serde_json::json!({}),
+    };
+    let binding = composition
+        .tools
+        .bind_call(&origin, ash_protocol::ToolCallCaller::Direct)
+        .unwrap()
+        .unwrap();
+    let list = || composition.tools.list_app_tools(&origin, &binding).unwrap();
+    assert_eq!(list().len(), 2);
+    policy
+        .set_tool_permission(
+            report.plugin_id,
+            &BTreeMap::from([(report.definition.name.to_string(), report.digest.clone())]),
+            BuiltInToolPermission::Deny,
+            policy.generation(),
+        )
+        .unwrap();
+    let remaining = list();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["name"], "edit");
+    assert_eq!(composition.tools.definitions().len(), 1);
+}
+
+#[test]
+fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions() {
+    use ash_core::ToolAuthorization;
+    use ash_core_plugins::BuiltInToolPermission;
+    let (composition, policy, _dir) = bundled_connector(Arc::new(FakeFactory));
+    let definition = composition.tools.definitions().remove(0);
+    let name = definition.name.to_string();
+    let tool = &composition.plugin_tools[&name];
+    assert_eq!(tool.plugin_id, "ash.github");
+    assert_eq!(tool.title, "write");
+    assert!(!tool.read_only);
+    assert_eq!(tool.definition.parameters["type"], "object");
+    let call = ToolCall {
+        id: ToolCallId::new("call-1").unwrap(),
+        name: definition.name,
+        arguments: serde_json::json!({}),
+    };
+    let token = CancellationSource::new().token();
+    let review = composition.tools.prepare(&call).unwrap();
+    let decide = || composition.policy.decide(&review, &token).unwrap();
+    let set = |permission, digest: String| {
+        policy
+            .set_tool_permission(
+                "ash.github",
+                &BTreeMap::from([(name.clone(), digest)]),
+                permission,
+                policy.generation(),
+            )
+            .unwrap();
+    };
+    assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
+    set(BuiltInToolPermission::Allow, tool.digest.clone());
+    let ExecutionDecision::RunUnsandboxed { grant_id } = decide() else {
+        panic!("expected plugin grant");
+    };
+    let grant = ToolAuthorization::UnsandboxedGrant { grant_id };
+    composition.tools.execute(&call, &grant, &token).unwrap();
+    set(BuiltInToolPermission::Allow, "0".repeat(64));
+    assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
+    assert!(composition.tools.execute(&call, &grant, &token).is_err());
+    set(BuiltInToolPermission::Deny, tool.digest.clone());
+    assert!(matches!(decide(), ExecutionDecision::Block(_)));
+    assert!(composition.tools.definitions().is_empty());
+    assert!(composition.tools.app_tool_definitions().is_empty());
+    assert!(composition.tools.prepare(&call).is_err());
+    assert!(composition.tools.execute(&call, &grant, &token).is_err());
+    assert!(tool.is_current());
+    set(BuiltInToolPermission::Ask, tool.digest.clone());
+    assert_eq!(composition.tools.definitions().len(), 1);
+    assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
 }

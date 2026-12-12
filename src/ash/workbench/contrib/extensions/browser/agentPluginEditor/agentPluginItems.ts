@@ -8,10 +8,17 @@ import type { PluginPackageView } from '../../../../../platform/extensionManagem
 import { AgentPluginEditorInput } from '../../common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
 
+export const githubPluginIds = {
+	builtIn: 'ash.github',
+	registry: 'marketplace.github@ash',
+	connector: 'builtin:ash.github:connector:github',
+} as const;
+
 export interface BuiltInPluginConnector {
 	readonly accountProvider: 'github';
 	readonly url: string;
 	readonly toolSet: string;
+	readonly mcp?: { readonly connectorId: string; readonly url: string; };
 }
 
 interface PluginToolLabel {
@@ -33,7 +40,7 @@ export interface BuiltInAgentPlugin {
 export function getRegistryPluginIcon(id: string): Icon {
 	switch (id) {
 		case 'marketplace.chatgpt-web@ash': return Lxicon.openai;
-		case 'marketplace.github@ash': return Lxicon.github;
+		case githubPluginIds.registry: return Lxicon.github;
 		case 'marketplace.linear@ash': return Lxicon.linear;
 		default: return Lxicon.extensions;
 	}
@@ -75,13 +82,19 @@ export function getBuiltInAgentPlugin(manifest: unknown, document: Document, tar
 	};
 }
 
+function isPublicConnectorUrl(value: unknown): value is string {
+	const url = typeof value === 'string' && URL.parse(value);
+	return !!url && url.protocol === 'https:' && !!url.hostname && !url.username && !url.password && !url.search && !url.hash;
+}
+
 // A connector describes the public service URL. Login destinations remain owned by the account service.
 function pluginConnector(value: unknown): BuiltInPluginConnector | undefined {
-	if (!isRecord(value) || value.accountProvider !== 'github' || typeof value.url !== 'string'
+	if (!isRecord(value) || value.accountProvider !== 'github' || !isPublicConnectorUrl(value.url)
 		|| typeof value.toolSet !== 'string' || !/^core\.[a-z0-9.-]+$/u.test(value.toolSet)) { return undefined; }
-	const url = URL.parse(value.url);
-	if (url?.protocol !== 'https:' || !url.hostname || url.username || url.password || url.search || url.hash) { return undefined; }
-	return { accountProvider: value.accountProvider, url: value.url, toolSet: value.toolSet };
+	const result = { accountProvider: value.accountProvider, url: value.url, toolSet: value.toolSet } as const;
+	const mcp = value.mcp;
+	if (!isRecord(mcp) || mcp.connectorId !== githubPluginIds.connector || !isPublicConnectorUrl(mcp.url)) { return result; }
+	return { ...result, mcp: { connectorId: mcp.connectorId, url: mcp.url } };
 }
 
 // A release date is a calendar day and must stay the same across time zones.

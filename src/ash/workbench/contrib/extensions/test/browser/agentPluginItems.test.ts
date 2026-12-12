@@ -38,9 +38,13 @@ test('Built-in plugin overviews omit unresolved translations and accept only pub
 	assert.equal(parse('Longer description', connector)?.overview, 'Longer description');
 	const remote = { ...connector, url: 'https://api.githubcopilot.com/mcp/' };
 	assert.deepEqual(parse('', remote)?.connector, remote);
+	const mcp = { connectorId: 'builtin:ash.github:connector:github', url: remote.url };
+	assert.deepEqual(parse('', { ...connector, mcp })?.connector?.mcp, mcp);
+	assert.equal(parse('', { ...connector, mcp: { ...mcp, connectorId: 'other' } })?.connector?.mcp, undefined);
 	assert.equal(parse('%overview%', connector)?.overview, undefined);
 	for (const url of [undefined, 42, 'not a URL', 'http://api.github.com', 'https://user@api.github.com', 'https://api.github.com/?query=value']) {
 		assert.equal(parse('', { ...connector, url })?.connector, undefined);
+		assert.deepEqual(parse('', { ...connector, mcp: { ...mcp, url } })?.connector, connector);
 	}
 	assert.equal(parse('', { ...connector, accountProvider: 'unknown' })?.connector, undefined);
 	assert.equal(parse('', { ...connector, toolSet: 'mcp/github' })?.connector, undefined);

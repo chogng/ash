@@ -1,6 +1,6 @@
 load("//:defs.bzl", "ash_rust_binary", "ash_rust_crate")
 
-exports_files(["agent/tools.yaml"])
+exports_files(["agent/tools.yaml", "package.json"])
 
 ash_rust_crate(
     name = "github",

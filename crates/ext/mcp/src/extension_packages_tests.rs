@@ -74,8 +74,21 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
             lease_id: acquired.lease.id,
         })
         .unwrap();
-    let catalog =
-        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| false).unwrap();
+    let shadowed = ExtensionsConnectorCatalog::from_manager(
+        manager.clone(),
+        |id| id != "marketplace.github@test",
+        |_| false,
+    )
+    .unwrap();
+    assert!(shadowed.definitions().is_empty());
+    assert!(shadowed.provider().standalone_servers().unwrap().is_empty());
+    assert!(shadowed.issues().is_empty());
+    let catalog = ExtensionsConnectorCatalog::from_manager(
+        Arc::clone(&manager),
+        |id| id != "marketplace.github@ash",
+        |_| false,
+    )
+    .unwrap();
     assert!(catalog.issues().is_empty());
     assert_eq!(catalog.definitions().len(), 1);
     let connector = &catalog.definitions()[0];
@@ -140,16 +153,20 @@ fn unsupported_packages_do_not_hide_healthy_connections_or_publish_orphaned_serv
     install("invalid");
     install("standalone");
 
-    let denied = ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| false).unwrap();
+    let denied =
+        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| true, |_| false)
+            .unwrap();
     assert_eq!(denied.definitions().len(), 1);
     assert_eq!(
         denied.issues()["marketplace.native@test"],
         ConnectorPackageIssue::MissingService
     );
     let project = || {
-        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |id| {
-            id.as_str() == "marketplace:marketplace.native@test:connector:github"
-        })
+        ExtensionsConnectorCatalog::from_manager(
+            Arc::clone(&manager),
+            |_| true,
+            |id| id.as_str() == "marketplace:marketplace.native@test:connector:github",
+        )
         .unwrap()
     };
     let catalog = project();
@@ -215,8 +232,9 @@ fn damaged_package_is_removed_from_the_next_catalog_without_losing_other_package
         .pop()
         .unwrap();
     let original = fs::read(source.host_path()).unwrap();
-    let project =
-        || ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| false).unwrap();
+    let project = || {
+        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| true, |_| false).unwrap()
+    };
     let initial = project();
     assert_eq!(initial.definitions().len(), 1);
     fs::write(source.host_path(), b"changed").unwrap();

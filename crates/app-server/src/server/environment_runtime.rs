@@ -1297,6 +1297,20 @@ impl EnvironmentToolRuntime {
         (tools, sets, state.executables_enabled)
     }
 
+    /// Retain denied tools for editing without registering them for execution.
+    pub(super) fn plugin_tools(
+        &self,
+    ) -> Arc<std::collections::BTreeMap<String, ash_mcp_extension::PluginTool>> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .mcp
+            .as_ref()
+            .and_then(|source| source.mcp_runtime.as_ref())
+            .map(|runtime| Arc::clone(&runtime.plugin_tools))
+            .unwrap_or_default()
+    }
+
     pub(crate) fn tool_catalog(
         &self,
         disabled_mcp: &std::collections::BTreeSet<String>,
@@ -1420,6 +1434,19 @@ impl EnvironmentToolRuntime {
     ) -> Result<(), EnvironmentRuntimeError> {
         self.replace(|state| {
             state.extension = extension;
+            // Reproject the same live catalog after a permission change. No reconnect
+            // or new MCP session is needed to hide or restore a denied tool.
+            if let Some(runtime) = state
+                .mcp
+                .as_ref()
+                .and_then(|source| source.mcp_runtime.as_ref())
+                && !runtime.plugin_tools.is_empty()
+            {
+                state.mcp = Some(
+                    ToolSource::from_mcp(Arc::clone(runtime))
+                        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
+                );
+            }
             Ok(())
         })
     }
@@ -1435,12 +1462,29 @@ impl EnvironmentToolRuntime {
             providers,
             self.semantic_model_provider.as_ref(),
         );
+        let mut plugin_tools_changed = false;
         self.replace(|state| {
+            let inventory = |source: &Option<ToolSource>| {
+                source
+                    .as_ref()
+                    .and_then(|source| source.mcp_runtime.as_ref())
+                    .map(|runtime| Arc::clone(&runtime.plugin_tools))
+                    .unwrap_or_default()
+            };
+            // Denied tools can change without affecting the live agent catalog.
+            plugin_tools_changed = !inventory(&state.mcp)
+                .values()
+                .map(|tool| &tool.digest)
+                .eq(inventory(&mcp).values().map(|tool| &tool.digest));
             state.mcp = mcp;
             state.search = search.options;
             state.search_status = search.status;
             Ok(())
-        })
+        })?;
+        if plugin_tools_changed {
+            self.updates.publish_extension_packages_changed();
+        }
+        Ok(())
     }
 
     fn replace(

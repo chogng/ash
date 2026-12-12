@@ -118,6 +118,7 @@ pub(crate) struct ToolSource {
     kind: ToolSourceKind,
     contributions: Vec<ToolContribution>,
     mcp_catalog: Option<Arc<McpMetaToolService>>,
+    pub(crate) mcp_runtime: Option<Arc<McpToolComposition>>,
     policy: Arc<dyn ActionPolicyService>,
     pub(crate) command_terminals: Option<Arc<dyn crate::local_tools::CommandTerminalService>>,
 }
@@ -175,6 +176,7 @@ impl ToolSource {
             kind,
             contributions,
             mcp_catalog: None,
+            mcp_runtime: None,
             policy: composition.policy,
             command_terminals: None,
         }
@@ -190,6 +192,7 @@ impl ToolSource {
             kind: ToolSourceKind::Extension,
             contributions: Vec::new(),
             mcp_catalog: None,
+            mcp_runtime: None,
             policy,
             command_terminals: None,
         };
@@ -266,8 +269,14 @@ impl ToolSource {
         Ok(source)
     }
 
-    pub(crate) fn from_mcp(composition: McpToolComposition) -> Result<Self, ToolCompositionError> {
-        let mut source = Self::mcp(composition.tools, composition.policy)?;
+    pub(crate) fn from_mcp(
+        composition: impl Into<Arc<McpToolComposition>>,
+    ) -> Result<Self, ToolCompositionError> {
+        let composition = composition.into();
+        let mut source = Self::mcp(
+            Arc::clone(&composition.tools),
+            Arc::clone(&composition.policy),
+        )?;
         for contribution in &mut source.contributions {
             if contribution.exposure != ToolExposure::Hidden
                 && mcp_exposure::is_github_issue_tool(
@@ -278,6 +287,7 @@ impl ToolSource {
                 contribution.tool_set = Some(github_tools::ISSUE_TOOL_SET);
             }
         }
+        source.mcp_runtime = Some(composition);
         Ok(source)
     }
 
@@ -291,6 +301,7 @@ impl ToolSource {
             kind,
             contributions: Vec::new(),
             mcp_catalog: None,
+            mcp_runtime: None,
             policy,
             command_terminals: None,
         }
@@ -448,6 +459,7 @@ pub(crate) fn compose_tool_generation(
     }
     let mut definitions = Vec::new();
     let mut mcp_catalog = None;
+    let mut mcp_runtime = None;
     let mut names = BTreeSet::new();
     let mut local_policy = None;
     let mut mcp_policy = None;
@@ -510,6 +522,7 @@ pub(crate) fn compose_tool_generation(
             ToolSourceKind::Mcp if mcp_policy.is_none() => {
                 mcp_policy = Some(Arc::clone(&source.policy));
                 mcp_catalog = source.mcp_catalog;
+                mcp_runtime = source.mcp_runtime;
             }
             ToolSourceKind::Dynamic => {
                 return Err(ToolCompositionError(
@@ -559,15 +572,26 @@ pub(crate) fn compose_tool_generation(
         .collect::<Vec<_>>();
     let mut tool_sets = BTreeMap::<String, Vec<ToolName>>::new();
     for collected in &definitions {
+        let name = collected.contribution.definition.name();
+        // Only the bundled connector contributes to the whole plugin. An independent
+        // GitHub server may still contribute verified tools to the narrower Issue role.
+        if collected.kind == ToolSourceKind::Mcp
+            && mcp_runtime
+                .as_ref()
+                .and_then(|runtime| runtime.plugin_tools.get(name.as_str()))
+                .is_some_and(|tool| tool.plugin_id == crate::github_extension::ID)
+        {
+            tool_sets
+                .entry(github_tools::TOOL_SET.into())
+                .or_default()
+                .push(name.clone());
+        }
         if let Some(id) = collected.contribution.tool_set {
             // Only MCP membership verified in from_mcp can declare this reserved set.
             if id == github_tools::ISSUE_TOOL_SET && collected.kind != ToolSourceKind::Mcp {
                 continue;
             }
-            let name = collected.contribution.definition.name();
             tool_sets.entry(id.into()).or_default().push(name.clone());
-            // Code keeps all native GitHub tools. The Issue role also sees this subset
-            // without admitting the optional MCP integration to the Code profile.
             if id == github_tools::TOOL_SET
                 && collected.kind == ToolSourceKind::Extension
                 && github_tools::is_issue_tool(name)

@@ -7,15 +7,18 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
 import { IAccountService } from '../../../../../platform/accounts/common/accountService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
+import { IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import type { ExtensionsBuiltInProvider } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IGitHubService, type GitHubAccount } from '../../../../../platform/github/common/githubService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { IGitHubConnectionService } from '../../../../services/accounts/common/gitHubConnectionService.js';
 import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
+import { describeConnectorState, promptConnectorApiToken } from '../extensionsActions.js';
 import type { BuiltInPluginConnector } from './agentPluginItems.js';
 
-/** The native GitHub tools share Ash's GitHub.com login, independently of plugin enablement. */
+/** The host selects one sign-in route for the entire plugin, including when signed out. */
 export class GitHubPluginConnector extends Disposable {
 	private readonly button: Button;
 	private accountRequest = 0;
@@ -24,7 +27,8 @@ export class GitHubPluginConnector extends Disposable {
 	private action: 'connect' | 'cancel' | 'retry' | GitHubAccount = 'connect';
 
 	constructor(
-		parent: HTMLElement, connector: BuiltInPluginConnector, enabled: boolean,
+		parent: HTMLElement, connector: BuiltInPluginConnector, provider: Pick<ExtensionsBuiltInProvider, 'enabled' | 'connectorId'>,
+		@IConnectorService private readonly connectors: IConnectorService,
 		@IAccountService private readonly accounts: IAccountService,
 		@IGitHubService private readonly github: IGitHubService,
 		@IGitHubConnectionService private readonly connection: IGitHubConnectionService,
@@ -49,7 +53,6 @@ export class GitHubPluginConnector extends Disposable {
 		this.button = this._register(new Button(row, {
 			...defaultButtonStyles, presentation: 'secondary', enabled: false,
 			label: localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect'),
-			onClick: () => void this.activate(),
 		}));
 		const toggleLabel = localize({ bundle: 'ash.extensions', key: 'pluginConnectorDetails' }, '{0} connector details', 'GitHub');
 		const toggle = this._register(new Button(row, {
@@ -70,8 +73,13 @@ export class GitHubPluginConnector extends Disposable {
 		}));
 
 		this.signIn = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
-		const address = h(doc, 'dd', { className: 'extension-connector-address' }, h(doc, 'span', connector.url));
-		this.addCopyButton(address, connector.url);
+		const route = provider.connectorId === undefined ? connector
+			: connector.mcp?.connectorId === provider.connectorId ? connector.mcp : undefined;
+		const address = h(doc, 'dd', { className: 'extension-connector-address' });
+		if (route) {
+			address.append(h(doc, 'span', route.url));
+			this.addCopyButton(address, route.url);
+		}
 		const names = h(doc, 'dd', { className: 'extension-connector-tools' });
 		details.append(
 			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'pluginConnectorUrl' }, 'Connector URL')), address,
@@ -79,26 +87,73 @@ export class GitHubPluginConnector extends Disposable {
 			h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'pluginSignIn' }, 'Sign-in')),
 			this.signIn,
 		);
-		if (enabled) {
+		if (provider.enabled) {
 			this.showTools(names, connector.toolSet);
 		} else {
 			names.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsDisabled' }, 'Enable the plugin to use its tools.');
 		}
 
-		this._register(accounts.onDidChangeAccounts(() => void this.refreshAccount()));
-		void this.refreshAccount();
+		if (provider.connectorId === undefined) {
+			this._register(this.button.onDidClick(() => void this.activate()));
+			this._register(accounts.onDidChangeAccounts(() => void this.refreshAccount()));
+			void this.refreshAccount();
+		} else {
+			this.signIn.textContent = localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
+			if (provider.enabled && route) { void this.showCatalogConnection(provider.connectorId); }
+		}
+	}
+
+	// The editor replaces the panel on connector changes. Bind each action to its catalog revision.
+	private async showCatalogConnection(id: string): Promise<void> {
+		const catalog = await this.connectors.list().catch(() => undefined);
+		if (this.isDisposed) { return; }
+		const connector = catalog?.connectors.find(item => item.id === id && item.mcpDeclarationId);
+		if (!catalog || !connector) { return; }
+		const connected = connector.state.status === 'connected';
+		this.signIn.textContent = describeConnectorState(connector.state, connector.enabled);
+		if (!connected && !connector.canConnectOAuth && !connector.canConnectApiToken) { return; }
+		this.button.label = connected && connector.enabled
+			? localize({ bundle: 'ash.extensions', key: 'mcpDisconnect' }, 'Disconnect')
+			: !connected && !connector.canConnectOAuth
+				? localize({ bundle: 'ash.extensions', key: 'connectorConnectToken' }, 'Connect with API token')
+				: localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect');
+		this.button.enabled = true;
+		this._register(this.button.onDidClick(async () => {
+			this.button.enabled = false;
+			try {
+				if (connected) {
+					await this.connectors.setEnabled(connector, catalog.generation, !connector.enabled);
+				} else if (connector.canConnectOAuth) {
+					await this.connectors.connectOAuth(connector, catalog.generation);
+				} else {
+					const token = await promptConnectorApiToken(this.dialogs, connector.displayName);
+					if (token && !this.isDisposed) { await this.connectors.connectApiToken(connector, catalog.generation, token); }
+				}
+			} catch (error) {
+				this.notifications.error(error instanceof Error ? error : String(error));
+			} finally {
+				if (!this.isDisposed) { this.button.enabled = true; }
+			}
+		}));
 	}
 
 	private showTools(container: HTMLElement, toolSet: string): void {
 		const unavailable = localize({ bundle: 'ash.extensions', key: 'pluginToolsUnavailable' }, 'Tools unavailable');
+		if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
+		container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
+		const doc = container.ownerDocument;
+		const count = h(doc, 'summary');
+		const list = h(doc, 'div');
+		const details = h(doc, 'details', count, list);
 		const render = () => {
 			const set = [...this.tools.toolSets.get()].find(set => set.kind === 'capability' && set.id === toolSet);
 			const names = set ? [...set.getTools()].map(tool => tool.id) : [];
-			container.textContent = names.length ? names.join(', ') : unavailable;
+			if (!names.length) { container.textContent = unavailable; return; }
+			count.textContent = localize({ bundle: 'ash.extensions', key: 'mcpToolsCount' }, '{0} registered tools', names.length);
+			list.textContent = names.sort().join(', ');
+			if (details.parentElement !== container) { container.replaceChildren(details); }
 		};
 		this._register(this.tools.onDidChangeTools(render));
-		if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
-		container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
 		void this.tools.refresh().catch(() => { if (!this.isDisposed) { container.textContent = unavailable; } });
 	}
 

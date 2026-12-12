@@ -1,6 +1,6 @@
 import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
 import { isAcademyExtension } from '../common/academyExtension.js';
-import { localAgentPluginItem } from './agentPluginEditor/agentPluginItems.js';
+import { githubPluginIds, localAgentPluginItem } from './agentPluginEditor/agentPluginItems.js';
 import {
 	defaultButtonStyles,
 	defaultCountBadgeStyles,
@@ -285,7 +285,11 @@ class ExtensionsContent extends Disposable {
 			if (this.options.mode === 'builtIn') {
 				items = builtInItems;
 			} else if (isInstalled) {
-				items = await Promise.all(installed.filter(entry => (!this.options.capabilityKind || entry.capabilities.some(capability => capability.kind === this.options.capabilityKind))).map(async installation => {
+				const hasGitHub = builtInItems.some(item => item.summary.id === githubPluginIds.builtIn && item.enabled !== undefined);
+				items = await Promise.all(installed.filter(entry =>
+					!(hasGitHub && entry.package.id === githubPluginIds.registry)
+					&& (!this.options.capabilityKind || entry.capabilities.some(capability => capability.kind === this.options.capabilityKind))
+				).map(async installation => {
 					const policy = policies.extensions.find(value => value.installationId === installation.installationId);
 					const editor = editorCatalog?.extensions.find(value => value.id === installation.package.id.split('@')[0] && value.version === installation.package.version);
 					const manifest = editor && editorCatalog ? JSON.parse(await this.localization.localizeManifest(editor.id, editor.manifestJson, editorCatalog.generation)) : undefined;
@@ -300,11 +304,16 @@ class ExtensionsContent extends Disposable {
 			} else {
 				const options = { limit: 200, packageType: this.isPluginsPane ? 'plugin' : undefined, capabilityKind: this.options.capabilityKind, languageId: this.options.languageId };
 				const snapshot = await (force ? this.extensionManagement.refreshBrowse(query, options) : this.extensionManagement.browse(query, options));
-				items = snapshot.packages.filter(entry => !isAcademyExtension(entry.summary.id)).map(entry => {
-					const installation = installed.find(value => value.package.id === entry.summary.id && value.package.version === entry.summary.version);
-					const policy = policies.extensions.find(value => value.installationId === installation?.installationId);
-					return { summary: entry.summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };
-				});
+				// Search already shows bundled providers in the installed plugins pane.
+				const providers = snapshot.packages.some(entry => entry.summary.id === githubPluginIds.registry)
+					? await this.extensionManagement.listBuiltInProviders().catch(() => undefined) : undefined;
+				const hasGitHub = providers?.providers.some(provider => provider.id === githubPluginIds.builtIn);
+				items = snapshot.packages.filter(entry => !isAcademyExtension(entry.summary.id)
+					&& !(hasGitHub && entry.summary.id === githubPluginIds.registry)).map(entry => {
+						const installation = installed.find(value => value.package.id === entry.summary.id && value.package.version === entry.summary.version);
+						const policy = policies.extensions.find(value => value.installationId === installation?.installationId);
+						return { summary: entry.summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };
+					});
 			}
 			if (this.isDisposed || generation !== this.generation) { return; }
 			const catalog = editorCatalog;

@@ -60,14 +60,18 @@ App Server 在 `issue/list` 与 `issue/read` 中用 Git origin 关联 GitHub 仓
 
 ## Agent 工具
 
-GitHub 工作流在 Extensions 仓库的 `marketplace/github` 插件中维护，随 Ash 分发的副本按[同步步骤](../../docs/skills.md#2-当前仓库状态)更新。该插件还提供可选的 Connector 和 MCP 配置。原生 API、工具声明和默认启用状态由 Ash 维护。
+GitHub 工作流在 Extensions 仓库的 `marketplace/github` 插件中维护，随 Ash 分发的副本按[同步步骤](../../docs/skills.md#2-当前仓库状态)更新。内置 GitHub 插件的[清单](package.json)声明了工具、工作流和连接方式。每个宿主只启用一种 GitHub 连接方式，无需另外安装市场包。
+
+Ash 桌面端通过已有的 GitHub 账号服务连接。未登录、退出或授权失效时，插件仍通过同一入口登录。仅当宿主提供 GitHub 插件但没有 GitHub 账号服务时，插件才通过这个入口连接 GitHub MCP，并显示服务实际提供的工具。用户单独配置的 MCP 服务器仍由用户管理。
+
+工具权限页按只读和可更改内容分组。服务未明确声明只读的工具归入可更改内容组。展开任一工具可查看工具名、输入参数和原始 Schema。每个工具都可以设置为允许、每次询问或禁用。禁用的工具保留在权限页，Agent 无法再发现或执行该工具。工具定义发生变化后需重新确认权限。
 
 App 随产品提供 GitHub 扩展。选用 GitHub API 和认证扩展的宿主通过 `tool_search` 按需加载 [16 个工具](agent/tools.yaml)。它们复用 Ash 已连接的 GitHub.com 账号，无需安装 `gh` 或额外连接 GitHub MCP。扩展实现 API，App Server 负责模型参数与领域请求之间的转换、审批和工具目录。工具发现不启动扩展进程。
 
-- `core.github` 属于 Code。它包含仓库查询、Issue 列表与搜索、详情、讨论、标签、负责人、创建与更新，以及 PR 列表、详情、文件、评审记录、CI 检查与创建。创建 PR 前需推送源分支。合并和提交评审仍通过产品界面操作。
+- `core.github` 属于 Code，包含当前连接方式提供的可用工具。原生工具支持仓库查询、Issue 列表与搜索、详情、讨论、标签、负责人、创建与更新，以及 PR 列表、详情、文件、评审记录、CI 检查与创建。创建 PR 前需推送源分支。
 - Issue 角色使用内置 [github-workflow](../../crates/skills/assets/github-workflow/SKILL.md) 和 `core.github.issues`。本扩展向该集合贡献七个工具，限于查询 Issue、读取讨论、列出标签和负责人、更新已有 Issue 和发表评论。用户另行授权的官方 GitHub MCP 可以独立向该集合提供工具。
 - 首次读取可用主账号。写入与 CI 请求必须明确提供读取返回的 `account_id`。CI 使用 PR 的 `head_sha`，检查详情会复核当前 head 和检查所属提交。外部读写按调用审批，工具无本地文件权限。写入结果不确定时先检查远端状态。
-- 停用 `ash.github` 会移除各目录中的原生工具。已经拿到工具的会话在执行时仍须通过可用性与账号检查。重新启用后，工具重新进入目录。内置工作流本身不授予访问权限。
+- 停用 `ash.github` 会从各目录移除原生工具、插件连接器及其工具。已经拿到工具的会话在执行时仍须通过可用性与账号检查。重新启用后，工具重新进入目录。内置工作流本身不授予访问权限。
 
 ## 运行与生命周期
 

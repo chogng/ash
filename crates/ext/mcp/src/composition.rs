@@ -46,6 +46,7 @@ use crate::auth::project_runtime_credential;
 use crate::connector::ConnectorMcpRuntimeProvider;
 use crate::connector::RuntimeInvocationFence;
 use crate::connector::materialize_connector_servers;
+use crate::plugin_tools::PluginTool;
 use crate::runtime::McpPreparedCall;
 use crate::runtime::McpRuntimeOwner;
 use crate::runtime::McpRuntimeOwnerError;
@@ -124,6 +125,7 @@ pub struct McpAuthentication {
 }
 
 pub struct McpToolComposition {
+    pub plugin_tools: Arc<BTreeMap<String, PluginTool>>,
     pub tools: Arc<dyn ToolService>,
     pub policy: Arc<dyn ActionPolicyService>,
     pub status: McpRuntimeStatusSnapshot,
@@ -439,9 +441,12 @@ fn start_mcp_tools_with_updates(
             )
         })
         .collect();
+    let plugin_tools = Arc::new(PluginTool::collect(&owner, &authorities));
     Ok(McpToolComposition {
+        plugin_tools: Arc::clone(&plugin_tools),
         status: owner.status().clone(),
         tools: Arc::new(McpToolService {
+            plugin_tools: Arc::clone(&plugin_tools),
             owner,
             authorities,
             _catalog_lifetime: updates.map(|updates| {
@@ -454,7 +459,10 @@ fn start_mcp_tools_with_updates(
                 }
             }),
         }),
-        policy: Arc::new(McpApprovalPolicy { capabilities }),
+        policy: Arc::new(McpApprovalPolicy {
+            capabilities,
+            plugin_tools,
+        }),
     })
 }
 
@@ -623,13 +631,25 @@ impl Drop for CatalogLifetime {
 }
 
 struct McpToolService {
+    plugin_tools: Arc<BTreeMap<String, PluginTool>>,
     owner: Arc<McpRuntimeOwner>,
     authorities: BTreeMap<McpServerId, McpInvocationAuthority>,
     _catalog_lifetime: Option<CatalogLifetime>,
 }
 
 impl McpToolService {
+    fn tool_enabled(&self, name: &ToolName) -> bool {
+        self.plugin_tools
+            .get(name.as_str())
+            .is_none_or(|tool| tool.permission() != ash_core_plugins::BuiltInToolPermission::Deny)
+    }
+
     fn prepared_call(&self, call: &ToolCall) -> Result<McpPreparedCall, CoreError> {
+        if !self.tool_enabled(&call.name) {
+            return Err(CoreError::Policy(
+                "tool disabled in plugin permissions".into(),
+            ));
+        }
         self.owner
             .prepare_call(&call.name, call.arguments.clone())
             .map_err(|error| CoreError::Policy(error.to_string()))
@@ -681,6 +701,13 @@ impl McpToolService {
             "arguments": &call.arguments,
         }))
         .map_err(|error| CoreError::Policy(error.to_string()))?;
+        // A plugin tool has its own policy. Its exposed name cannot collide with a
+        // namespaced server ID, and the underlying server still owns the capabilities.
+        let source = if self.plugin_tools.contains_key(call.name.as_str()) {
+            call.name.as_str()
+        } else {
+            server.as_str()
+        };
         Ok(ActionReviewRequest::new(
             ResolvedAction::new(
                 ActionDigest::from_canonical_bytes(canonical),
@@ -692,7 +719,7 @@ impl McpToolService {
                 ),
                 invocation_capabilities(server, authority),
             ),
-            ActionProvenance::new(ActionSource::McpServer, server.as_str()),
+            ActionProvenance::new(ActionSource::McpServer, source),
             SandboxCompatibility::NotApplicable {
                 reason: "remote MCP side effects cannot be enforced by the local sandbox".into(),
             },
@@ -729,11 +756,18 @@ impl ToolService for McpToolService {
     ) -> Result<Vec<serde_json::Value>, CoreError> {
         self.review_request(origin)?;
         let prepared = self.prepared_call(origin)?;
-        Ok(self.owner.list_app_tools(prepared.binding()))
+        Ok(self
+            .owner
+            .list_app_tools(prepared.binding(), |name| self.tool_enabled(name)))
     }
 
     fn app_tool_definitions(&self) -> Vec<ToolDefinition> {
-        self.owner.app_definitions().to_vec()
+        self.owner
+            .app_definitions()
+            .iter()
+            .filter(|tool| self.tool_enabled(&tool.name))
+            .cloned()
+            .collect()
     }
 
     fn resolve_app_tool_call(
@@ -824,7 +858,12 @@ impl ToolService for McpToolService {
     }
 
     fn definitions(&self) -> Vec<ToolDefinition> {
-        self.owner.definitions().to_vec()
+        self.owner
+            .definitions()
+            .iter()
+            .filter(|tool| self.tool_enabled(&tool.name))
+            .cloned()
+            .collect()
     }
 
     fn source_provenance(&self, name: &ToolName) -> Vec<ToolSourceProvenance> {
@@ -891,7 +930,11 @@ impl McpToolService {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        validate_mcp_authorization(authorization)?;
+        if let Some(tool) = self.plugin_tools.get(call.name.as_str()) {
+            tool.validate(authorization)?;
+        } else {
+            validate_mcp_authorization(authorization)?;
+        }
         let prepared = self.prepared_call(call)?;
         let server = prepared.binding().remote().server();
         let authority = self
@@ -979,6 +1022,7 @@ fn protocol_execution_output(output: ToolOutput) -> Result<ToolExecutionOutput, 
 }
 
 struct McpApprovalPolicy {
+    plugin_tools: Arc<BTreeMap<String, PluginTool>>,
     capabilities: BTreeMap<String, CapabilitySet>,
 }
 
@@ -995,10 +1039,12 @@ impl ActionPolicyService for McpApprovalPolicy {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+        let source = request.provenance().source_id();
+        let plugin_tool = self.plugin_tools.get(source);
+        let server = plugin_tool.map_or(source, |tool| tool.server.as_str());
         if request.action_policy_revision().as_str() != MCP_POLICY_REVISION
             || request.provenance().source() != &ActionSource::McpServer
-            || self.capabilities.get(request.provenance().source_id())
-                != Some(request.action().required_capabilities())
+            || self.capabilities.get(server) != Some(request.action().required_capabilities())
             || request.action().kind() != &ActionKind::ExternalServiceMutation
             || !matches!(request.phase(), ActionReviewPhase::Initial)
             || !matches!(
@@ -1009,6 +1055,9 @@ impl ActionPolicyService for McpApprovalPolicy {
             return Err(CoreError::Policy(
                 "MCP policy rejected an action outside its exact review contract".into(),
             ));
+        }
+        if let Some(tool) = plugin_tool {
+            return Ok(tool.decide(request));
         }
         Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
             request.action().digest().clone(),

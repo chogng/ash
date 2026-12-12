@@ -5,6 +5,27 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('extensions browser component', () => {
 	const browserTests = useBrowserTests();
+	test('GitHub search shows only the bundled plugin when its provider is present', async function () {
+		const { page } = browserTests;
+		for (const bundled of [false, true]) {
+			await page.goto('/extensions.html?classification' + (bundled ? '&github' : ''));
+			const search = page.locator('#extensions').getByRole('searchbox');
+			await search.fill('GitHub');
+			await search.press('Enter');
+			const market = page.locator('[data-view-id="ash.extensions.view"]');
+			await expect.poll(() => page.evaluate(() => window.ashExtensionsIntegration.requests.some(([kind, params]: any) => kind === 'search' && params.query === 'GitHub'))).toBe(true);
+			await expect(market.locator('.ash-extensions')).toHaveAttribute('aria-busy', 'false');
+			await expect(market.locator('[data-package-id="marketplace.github@ash"]')).toHaveCount(bundled ? 0 : 1);
+			if (bundled) {
+				const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.github"]');
+				await expect(row).toBeVisible();
+				await expect(page.locator('[data-package-id="marketplace.github@ash"]')).toHaveCount(0);
+				await row.click();
+				await expect(page.locator('.ash-extension-editor .extension-detail-info')).toContainText('ash.github');
+			}
+		}
+	});
+
 	test('Extension attribution stays empty when only an internal publisher is declared', async function () {
 		const { page } = browserTests;
 		await page.goto('/extensions.html?classification&locale=zh-CN');

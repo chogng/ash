@@ -13,7 +13,7 @@ import { PluginToolPermissions } from '../../browser/agentPluginEditor/pluginToo
 function snapshot(revision: number, permission: PluginToolPermission, canChangeEnablement = true): ExtensionsBuiltInProviders {
 	return {
 		revision, canChangeEnablement,
-		providers: [{ id: 'ash.github', enabled: true, running: true, tools: [{ name: 'github_pr_read', readOnly: true, permission }] }],
+		providers: [{ id: 'ash.github', enabled: true, running: true, tools: [{ name: 'github_pr_read', definitionDigest: 'a'.repeat(64), description: '', readOnly: true, permission }] }],
 	};
 }
 
@@ -52,7 +52,7 @@ test('a rejected tool permission edit reloads the server selection and preserves
 	allow.click();
 	assert.equal(page.buttons[1]!.getAttribute('aria-pressed'), 'true');
 	await setImmediate();
-	assert.deepEqual(writes, [['ash.github', ['github_pr_read'], 'allow', 1]]);
+	assert.deepEqual(writes, [['ash.github', snapshot(1, 'ask').providers[0]!.tools, 'allow', 1]]);
 	assert.equal(page.errors.length, 1);
 	assert.equal(page.parent.ownerDocument.activeElement, allow);
 	assert.equal(page.buttons[2]!.getAttribute('aria-pressed'), 'true');
@@ -127,4 +127,49 @@ test('a disabled tool on a read-only connection can retry a failed details read'
 	assert.equal(page.parent.querySelector('.plugin-tool-description')!.textContent, 'Full');
 	assert.equal(page.parent.querySelector('.plugin-tool-inputs')!.textContent, 'No inputs');
 	assert.equal(page.parent.querySelector('[role=status]'), null);
+});
+
+test('connected and native tools share permission groups, decisions and expandable input details', async () => {
+	const base = snapshot(1, 'ask');
+	const native = base.providers[0]!;
+	const connected = {
+		name: 'remote_search', title: 'Search issues', description: 'Find matching issues.',
+		readOnly: true, permission: 'ask' as const, definitionDigest: 'b'.repeat(64),
+	};
+	const tools = [...native.tools!, connected, { ...connected, name: 'remote_edit', title: 'Edit issue', readOnly: false }];
+	const combined = { ...base, providers: [{ ...native, tools }] };
+	let current = combined;
+	using page = render(combined, {
+		async getToolDetails(id, name) {
+			assert.deepEqual([id, name], ['ash.github', connected.name]);
+			return {
+				description: connected.description,
+				inputs: [{ name: 'repository', required: true, types: ['string'], description: 'Full repository path' }],
+				inputSchema: { type: 'object', required: ['repository'] },
+			};
+		},
+		async setToolPermission(id, selection, permission, expectedRevision) {
+			assert.deepEqual([id, selection, permission, expectedRevision], ['ash.github', [connected], 'deny', 1]);
+			return { ...combined, revision: 2, providers: [{ ...native, tools: tools.map(tool => tool === connected ? { ...tool, permission } : tool) }] };
+		},
+		async listBuiltInProviders() { return current; },
+	});
+	const groups = page.parent.querySelectorAll('.plugin-tool-group');
+	assert.equal(groups.length, 2);
+	assert.deepEqual([...groups[1]!.querySelectorAll('.plugin-tool-name')].map(node => node.textContent), ['Read PR', 'Search issues']);
+	const row = groups[1]!.querySelectorAll('.plugin-tool-row')[1]!;
+	assert.equal(row.querySelector('.plugin-tool-description')!.textContent, connected.description);
+	row.querySelector<HTMLButtonElement>('[aria-controls]')!.click();
+	await setImmediate();
+	assert.deepEqual([...row.querySelectorAll('dt')].map(node => node.textContent), ['Tool name', 'Inputs', 'Schema']);
+	assert.equal(row.querySelector('code')!.textContent, connected.name);
+	assert.match(row.querySelector('.plugin-tool-inputs')!.textContent, /Full repository path/);
+	assert.match(row.querySelector('pre')!.textContent, /repository/);
+	const deny = row.querySelectorAll<HTMLButtonElement>('.ash-segmented-control-option')[2]!;
+	deny.click();
+	await setImmediate();
+	assert.equal(deny.getAttribute('aria-pressed'), 'true');
+	assert.equal(page.errors.length, 0);
+	current = { ...combined, revision: 2, providers: [{ ...native, tools: tools.map(tool => ({ ...tool, definitionDigest: 'c'.repeat(64) })) }] };
+	assert.equal(await page.view.refresh(), false);
 });

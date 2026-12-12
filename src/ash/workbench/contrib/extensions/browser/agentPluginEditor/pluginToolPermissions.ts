@@ -81,7 +81,7 @@ export class PluginToolPermissions extends Disposable {
 					getActions: () => choices.map(choice => ({
 						...choice, tooltip: choice.label, enabled: !this.saving,
 						checked: members.every(tool => tool.permission === choice.id),
-						run: () => this.save(members.map(tool => tool.name), choice.id),
+						run: () => this.save(members, choice.id),
 					})),
 				});
 			}));
@@ -97,7 +97,8 @@ export class PluginToolPermissions extends Disposable {
 		const provider = next.providers.find(item => item.id === this.providerId);
 		const previous = this.snapshot.providers.find(item => item.id === this.providerId);
 		if (!provider?.tools || provider.enabled !== previous?.enabled || next.canChangeEnablement !== this.snapshot.canChangeEnablement
-			|| provider.tools.length !== this.controls.size || provider.tools.some(tool => !this.controls.has(tool.name))) {
+			|| provider.tools.length !== this.controls.size || provider.tools.some((tool, index) =>
+				tool.name !== previous.tools?.[index]?.name || tool.definitionDigest !== previous.tools[index]?.definitionDigest)) {
 			return false;
 		}
 		if (next.revision !== this.snapshot.revision) { this.update(next); }
@@ -111,16 +112,16 @@ export class PluginToolPermissions extends Disposable {
 	private addRow(list: HTMLElement, tool: PluginTool): void {
 		const text = this.plugin.tools.get(tool.name);
 		const doc = list.ownerDocument;
-		const label = text?.label ?? tool.name;
+		const label = text?.label ?? tool.title ?? tool.name;
 		const row = h(doc, 'div', { className: 'plugin-tool-row' });
 		const name = h(doc, 'span', { className: 'plugin-tool-name' }, label);
-		const description = h(doc, 'span', { className: 'plugin-tool-description' }, text?.description ?? '');
+		const description = h(doc, 'span', { className: 'plugin-tool-description' }, text?.description ?? tool.description);
 		row.append(name, description);
 		this._register(this.hovers.setupDelayedHover(name, { content: label }));
 		const control = this._register(new SegmentedControl<PluginToolPermission>(row, {
 			ariaLabel: label, selectedId: tool.permission, presentation: 'icon',
 			items: this.snapshot.canChangeEnablement ? choices : choices.map(item => ({ ...item, disabled: true })),
-			onActivate: permission => void this.save([tool.name], permission),
+			onActivate: permission => void this.save([tool], permission),
 		}));
 		this.controls.set(tool.name, control);
 		const details = this._register(new Button(row, {
@@ -149,7 +150,7 @@ export class PluginToolPermissions extends Disposable {
 				const result = await this.extensions.getToolDetails(this.providerId, tool.name);
 				if (this.isDisposed) { return; }
 				status.remove();
-				renderToolInputs(fields, result, this.plugin.inputDescriptions);
+				renderToolInputs(fields, result, text ? this.plugin.inputDescriptions : undefined);
 				if (!text?.description) { description.textContent = result.description; }
 			} catch {
 				requested = false;
@@ -188,13 +189,13 @@ export class PluginToolPermissions extends Disposable {
 		}
 	}
 
-	private async save(names: string[], permission: PluginToolPermission): Promise<void> {
+	private async save(tools: readonly PluginTool[], permission: PluginToolPermission): Promise<void> {
 		if (this.isDisposed || this.saving || !this.snapshot.canChangeEnablement
-			|| !this.tools.some(tool => names.includes(tool.name) && tool.permission !== permission)) { return; }
+			|| !this.tools.some(tool => tool.permission !== permission && tools.some(target => target.name === tool.name))) { return; }
 		this.saving = true;
 		this.root.setAttribute('aria-busy', 'true');
 		try {
-			const snapshot = await this.extensions.setToolPermission(this.providerId, names, permission, this.snapshot.revision);
+			const snapshot = await this.extensions.setToolPermission(this.providerId, tools, permission, this.snapshot.revision);
 			if (!this.isDisposed && snapshot.revision > this.snapshot.revision) { this.update(snapshot); }
 		} catch {
 			if (this.isDisposed) { return; }
@@ -207,14 +208,14 @@ export class PluginToolPermissions extends Disposable {
 	}
 }
 
-function renderToolInputs(fields: HTMLElement, tool: PluginToolDetails, descriptions: ReadonlyMap<string, string>): void {
+function renderToolInputs(fields: HTMLElement, tool: PluginToolDetails, descriptions?: ReadonlyMap<string, string>): void {
 	const doc = fields.ownerDocument;
 	const inputs = h(doc, 'dd', { className: 'plugin-tool-inputs' });
 	for (const input of tool.inputs) {
 		const line = h(doc, 'div', h(doc, 'code', input.name));
 		if (input.types.length) { line.append(h(doc, 'em', input.types.join(' | '))); }
 		if (input.required) { line.append(h(doc, 'span', localize({ bundle: 'ash.extensions', key: 'toolInputRequired' }, 'required'))); }
-		const description = descriptions.get(input.name) ?? input.description;
+		const description = descriptions?.get(input.name) ?? input.description;
 		if (description) { line.append(h(doc, 'span', description)); }
 		inputs.append(line);
 	}

@@ -450,6 +450,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			: `Reusable ${name.toLowerCase()} instructions with a deliberately long description to verify card wrapping without pushing actions outside the page.`,
 		metadata: { author: 'Ash fixtures' }, contentDigest: 'a'.repeat(64), enabled: true, compatible: true,
 	})) };
+	const nativeGitHub = new URL(location.href).searchParams.get('nativeGitHub');
 	const withPluginSkills = new URL(location.href).searchParams.has('pluginSkills');
 	if (withPluginSkills) {
 		for (const [source, name] of [
@@ -473,6 +474,18 @@ if (new URL(location.href).searchParams.has('customize')) {
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
 			id, version: '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
 		})));
+	}
+	const githubIdentity = { name: 'github', publisher: 'ash', version: '0.1.0', displayName: 'GitHub' };
+	const manifestJson = JSON.stringify({
+		...githubIdentity, description: 'Native GitHub tools', ashUiTargets: ['agents'], ashRuntime: { kind: 'rust' },
+		ashAgentPlugin: { icon: 'github', overview: 'Native GitHub overview' },
+	});
+	const digest = nativeGitHub ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(manifestJson)) : undefined;
+	if (nativeGitHub) {
+		if (!withPluginSkills) {
+			summaries.push({ id: 'marketplace.github@ash', version: '1.1.1', packageType: 'plugin', displayName: 'GitHub', description: 'GitHub via MCP' });
+		}
+		summaries.push({ id: 'marketplace.github@other', version: '1.0.0', packageType: 'plugin', displayName: 'GitHub', description: 'Another source' });
 	}
 	const packageConnector = new URL(location.href).searchParams.get('packageConnector');
 	const withPackageConnector = packageConnector !== null;
@@ -529,8 +542,19 @@ if (new URL(location.href).searchParams.has('customize')) {
 				availableActions: [], oauthMethods: [], credentialCleanupPending: false,
 			}],
 		}) },
+		extensions: digest ? {
+			...disconnectedApi.extensions,
+			list: async () => ({ generation: 1, diagnostics: [], extensions: [{
+				...githubIdentity, id: 'ash.github', sourceKind: 'builtIn', manifestJson,
+				manifestSha256: 'sha256:' + [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join(''),
+				packageSha256: 'sha256:' + 'b'.repeat(64),
+			}] }),
+		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
+			builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: nativeGitHub ? [
+				{ id: 'ash.github', enabled: nativeGitHub === 'enabled', running: nativeGitHub === 'enabled' },
+			] : [] }),
 			listInstalled: async () => ({ instanceId: 'fixture', generation: 1 + installed.length, packages: installed }),
 			install: async ({ packageId, version }) => {
 				if (new URL(location.href).searchParams.has('installFails')) throw new Error('Synthetic installation failure');

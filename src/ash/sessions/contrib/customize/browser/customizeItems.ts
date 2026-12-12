@@ -9,7 +9,7 @@ export type CustomizeInstallTarget = Pick<ExtensionsPackageSummary, 'id' | 'vers
 
 export interface CustomizeItem {
 	readonly icon?: Icon;
-	readonly skillOwner?: PluginSkillOwner;
+	readonly skillOwners?: readonly PluginSkillOwner[];
 	readonly id: string;
 	readonly name: string;
 	readonly description: string;

@@ -13,7 +13,11 @@
     "connector": {
       "accountProvider": "github",
       "url": "https://api.github.com",
-      "toolSet": "core.github"
+      "toolSet": "core.github",
+      "mcp": {
+        "connectorId": "builtin:ash.github:connector:github",
+        "url": "https://api.githubcopilot.com/mcp/"
+      }
     },
     "updatedAt": "2026-12-12",
     "inputDescriptions": {

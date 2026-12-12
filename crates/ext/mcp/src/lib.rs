@@ -6,6 +6,7 @@ mod connector;
 mod control;
 mod elicitation;
 mod plugin;
+mod plugin_tools;
 mod runtime;
 mod status;
 mod updates;
@@ -37,6 +38,7 @@ pub use composition::compose_mcp_tools_with_connectors;
 pub use composition::compose_mcp_tools_with_connectors_and_runtime_intents_and_updates;
 pub use composition::compose_mcp_tools_with_connectors_and_updates;
 pub use composition::compose_mcp_tools_with_updates;
+pub use connector::BuiltInHttpConnector;
 pub use connector::ConnectorMcpRuntimeError;
 pub use connector::ConnectorMcpRuntimeProvider;
 pub use connector::RuntimeInvocationFence;
@@ -45,6 +47,7 @@ pub use connector::StandaloneMcpServer;
 pub use connector::connector_mcp_server_id;
 pub use control::McpRuntimeControl;
 pub use plugin::PluginConnectorMcpRuntimeProvider;
+pub use plugin_tools::PluginTool;
 pub use status::{
     McpRuntimeStatusSnapshot, McpServerRuntimeIntent, McpServerRuntimeState, McpServerRuntimeStatus,
 };

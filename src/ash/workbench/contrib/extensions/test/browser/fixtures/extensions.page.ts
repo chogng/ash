@@ -235,6 +235,10 @@ const builtInProviderStates = new Map([
 	['ash.github-authentication', { enabled: true, running: true }],
 	['ash.rust', { enabled: true, running: true }],
 ]);
+if (new URLSearchParams(location.search).has('github')) {
+	builtInProviderStates.set('ash.github', { enabled: true, running: false });
+	installed.push({ installationId: 'fixture-github', package: { ...reference, id: 'marketplace.github@ash' }, state: 'installed', capabilities: [] });
+}
 function builtInProviders() {
 	return { revision: editorPolicyRevision, canChangeEnablement: !new URLSearchParams(location.search).has('readOnlyProviders'), providers: [...builtInProviderStates].map(([id, state]) => ({ id, ...state })) };
 }
@@ -307,6 +311,9 @@ const api: IExtensionManagementApi = {
 		requests.push(['search', params]);
 		if (holdSearch) { holdSearch = false; await new Promise<void>((_, reject) => { rejectSearch = reject; }); }
 		if (offline) { throw new Error('Catalog unavailable'); }
+		if (params.query === 'GitHub') {
+			return { packages: [{ ...summary, id: 'marketplace.github@ash', packageType: 'plugin', displayName: 'GitHub' }], unavailableSources: [] };
+		}
 		if (discoveryFixture && (params.capabilityKind === 'skill' || params.capabilityKind === 'mcp')) {
 			const entry = params.capabilityKind === 'skill' ? summary : mcpSummary;
 			return { packages: [entry].filter(value => [value.id, value.displayName, value.description].some(text => text.toLowerCase().includes(params.query.toLowerCase()))), unavailableSources: partialDiscoveryFailure ? ['offline-source'] : [] };

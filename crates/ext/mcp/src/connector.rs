@@ -1,6 +1,8 @@
 use ash_config::McpServerId;
 use ash_mcp::McpServerDefinition;
 use ash_mcp::McpServerTransport;
+use ash_rmcp_client::BearerToken;
+use ash_rmcp_client::StreamableHttpServer;
 use ash_secrets::SecretKey;
 use ash_secrets::SecretStore;
 use ash_secrets::SecretValue;
@@ -48,6 +50,11 @@ pub trait ConnectorMcpRuntimeProvider: Send + Sync {
 
 /// Runtime-neutral fence checked before review and acquired immediately before MCP dispatch.
 pub trait RuntimeInvocationFence: Send + Sync {
+    /// Only a host-provided connector may contribute to its plugin's tool permissions.
+    fn built_in_connector(&self) -> Option<&BuiltInHttpConnector> {
+        None
+    }
+
     fn authorizes(&self) -> bool;
 
     fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>>;
@@ -202,3 +209,122 @@ pub fn connector_mcp_server_id(
         .map(Some)
         .map_err(|error| McpToolCompositionError::new(error.to_string()))
 }
+
+/// A bundled HTTP contribution with a separate account and the owning extension's live policy.
+#[derive(Clone)]
+pub struct BuiltInHttpConnector {
+    definition: ConnectorDefinition,
+    pub(crate) extension_id: &'static str,
+    pub(crate) policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
+    endpoint: url::Url,
+}
+
+impl BuiltInHttpConnector {
+    pub fn new(
+        definition: ConnectorDefinition,
+        extension_id: &'static str,
+        policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
+        url: &str,
+    ) -> Result<Self, ConnectorMcpRuntimeError> {
+        let endpoint = url::Url::parse(url)
+            .map_err(|error| ConnectorMcpRuntimeError::new(error.to_string()))?;
+        if endpoint.scheme() != "https"
+            || !endpoint.username().is_empty()
+            || endpoint.password().is_some()
+            || endpoint.query().is_some()
+            || endpoint.fragment().is_some()
+            || endpoint.host_str().is_none()
+        {
+            return Err(ConnectorMcpRuntimeError::new(
+                "Invalid built-in MCP endpoint",
+            ));
+        }
+        let definition = definition
+            .with_authorization_revision(url)
+            .map_err(|error| ConnectorMcpRuntimeError::new(error.to_string()))?;
+        Ok(Self {
+            definition,
+            extension_id,
+            policy,
+            endpoint,
+        })
+    }
+
+    pub fn contribute(
+        &self,
+        definitions: &mut Vec<ConnectorDefinition>,
+        provider: &mut Arc<dyn ConnectorMcpRuntimeProvider>,
+    ) {
+        if self.authorizes() {
+            definitions.push(self.definition.clone());
+            *provider = Arc::new(BuiltInProvider {
+                connector: self.clone(),
+                base: provider.clone(),
+            });
+        }
+    }
+}
+
+struct BuiltInProvider {
+    connector: BuiltInHttpConnector,
+    base: Arc<dyn ConnectorMcpRuntimeProvider>,
+}
+
+impl ConnectorMcpRuntimeProvider for BuiltInProvider {
+    fn materialize(
+        &self,
+        definition: &ConnectorDefinition,
+        credential: SecretValue,
+    ) -> Result<McpServerTransport, ConnectorMcpRuntimeError> {
+        if definition != &self.connector.definition {
+            return self.base.materialize(definition, credential);
+        }
+        if !self.connector.authorizes() {
+            return Err(ConnectorMcpRuntimeError::new("Built-in connector disabled"));
+        }
+        let token = std::str::from_utf8(credential.expose())
+            .ok()
+            .and_then(|value| BearerToken::new(value.to_owned()).ok())
+            .ok_or_else(|| ConnectorMcpRuntimeError::new("Invalid connector credential"))?;
+        let server = StreamableHttpServer::new(self.connector.endpoint.as_str())
+            .map_err(|error| ConnectorMcpRuntimeError::new(error.to_string()))?;
+        Ok(McpServerTransport::StreamableHttp(
+            server.with_bearer_token(token),
+        ))
+    }
+
+    fn standalone_servers(&self) -> Result<Vec<StandaloneMcpServer>, ConnectorMcpRuntimeError> {
+        self.base.standalone_servers()
+    }
+
+    fn invocation_fence(
+        &self,
+        definition: &ConnectorDefinition,
+    ) -> Option<Arc<dyn RuntimeInvocationFence>> {
+        if definition == &self.connector.definition {
+            Some(Arc::new(self.connector.clone()))
+        } else {
+            self.base.invocation_fence(definition)
+        }
+    }
+}
+
+// The connector authority owns in-flight leases. Check the extension switch as well,
+// including the interval before the directory watcher has rebuilt the tool catalog.
+impl RuntimeInvocationFence for BuiltInHttpConnector {
+    fn built_in_connector(&self) -> Option<&BuiltInHttpConnector> {
+        Some(self)
+    }
+
+    fn authorizes(&self) -> bool {
+        self.policy.is_extension_enabled(self.extension_id)
+    }
+
+    fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+        self.authorizes()
+            .then(|| Box::new(BuiltInAdmission) as Box<dyn RuntimeInvocationLease>)
+    }
+}
+
+struct BuiltInAdmission;
+impl RuntimeInvocationLease for BuiltInAdmission {}

@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionUpdatePolicy, ExtensionUpdatesSnapshot } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionsPackageSummaryDto } from '../../../../../../.build/protocol/typescript/index.js';
-import type { PluginToolDetails, PluginToolPermission, ExtensionsBuiltInProviders, ExtensionsEditorExtensionPolicy, ExtensionsEditorExtensionPolicyAction, ExtensionsEditorExtensions, ExtensionsRecommendationEnvironment } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { PluginTool, PluginToolDetails, PluginToolPermission, ExtensionsBuiltInProviders, ExtensionsEditorExtensionPolicy, ExtensionsEditorExtensionPolicyAction, ExtensionsEditorExtensions, ExtensionsRecommendationEnvironment } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { IExtensionManagementApi } from '../../../../platform/extensionManagement/common/extensionManagementApi.js';
@@ -79,8 +79,9 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		return { description, inputs, inputSchema };
 	}
 
-	public setToolPermission(id: string, tools: readonly string[], permission: PluginToolPermission, expectedRevision: number): Promise<ExtensionsBuiltInProviders> {
-		return this.api.setToolPermission({ id, tools: [...tools], permission, expectedRevision });
+	public setToolPermission(id: string, tools: readonly PluginTool[], permission: PluginToolPermission, expectedRevision: number): Promise<ExtensionsBuiltInProviders> {
+		const definitions = Object.fromEntries(tools.map(tool => [tool.name, tool.definitionDigest]));
+		return this.api.setToolPermission({ id, tools: definitions, permission, expectedRevision });
 	}
 	public setBuiltInProviderEnabled(id: string, enabled: boolean, expectedRevision: number): Promise<ExtensionsBuiltInProviders> { return this.api.setBuiltInProviderEnablement({ id, enabled, expectedRevision }); }
 

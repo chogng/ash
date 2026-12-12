@@ -253,6 +253,33 @@ suite('Customize page', () => {
 		});
 	}
 
+	for (const enabled of [true, false]) {
+		test(`unifies GitHub in Customize with the native provider ${enabled ? 'enabled' : 'disabled and MCP installed'}`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?customize&nativeGitHub=${enabled ? 'enabled' : 'disabled&pluginSkills'}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const nav = customizeNavigation(page);
+			const root = page.locator('.ash-customize');
+			await expect(nav.getByRole('treeitem', { name: 'GitHub', exact: true })).toHaveCount(1);
+			await expect(nav.getByRole('treeitem', { name: 'marketplace.github@ash' })).toHaveCount(0);
+			await expect(nav.getByRole('treeitem', { name: 'code-review', exact: true })).toHaveCount(1);
+			await nav.getByRole('treeitem', { name: 'Discover', exact: true }).click();
+			await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
+			const grid = root.getByRole('tabpanel', { name: 'Plugins' });
+			const native = grid.getByRole('article').filter({ hasText: 'Native GitHub tools' });
+			await expect(native.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
+			await expect(grid.getByRole('article').filter({ hasText: 'Another source' }).getByRole('button', { name: 'Install GitHub' })).toBeVisible();
+			await expect(grid.getByRole('button', { name: 'GitHub', exact: true })).toHaveCount(2);
+			if (enabled) await page.screenshot({ path: browser.info.outputPath('github-discovery.png') });
+			await native.getByRole('button', { name: 'GitHub', exact: true }).press('Enter');
+			await expect(root.locator('.extension-detail-info')).toContainText('ash.github');
+			await expect(root.getByRole('switch')).toBeChecked({ checked: enabled });
+			await expect(root.locator('.extension-actions button')).toHaveCount(0);
+			await expect(root.getByText('Native GitHub overview', { exact: true })).toBeVisible();
+		});
+	}
+
 	test('keeps bundled skills in their plugins and shares unframed rows with Discover', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1400, height: 900 });

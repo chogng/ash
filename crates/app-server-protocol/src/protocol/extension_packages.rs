@@ -362,7 +362,8 @@ pub struct ExtensionsToolDetailsResult {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExtensionsSetToolPermissionParams {
     pub id: String,
-    pub tools: Vec<String>,
+    /// Each decision targets exactly the tool definition the user reviewed.
+    pub tools: std::collections::BTreeMap<String, String>,
     pub permission: ExtensionsToolPermission,
     #[ts(type = "number")]
     pub expected_revision: u64,
@@ -372,6 +373,11 @@ pub struct ExtensionsSetToolPermissionParams {
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsProviderToolDto {
     pub name: String,
+    pub definition_digest: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    pub description: String,
     pub read_only: bool,
     pub permission: ExtensionsToolPermission,
 }
@@ -379,6 +385,10 @@ pub struct ExtensionsProviderToolDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsBuiltInProviderDto {
+    /// Set when a catalog connector handles sign-in instead of the provider's account service.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub connector_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tools: Option<Vec<ExtensionsProviderToolDto>>,

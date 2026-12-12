@@ -103,7 +103,7 @@ fn built_in_tool_details_are_read_only_and_preserve_the_schema() {
 fn built_in_tool_permissions_are_typed_exclusive_mutations() {
     use crate::protocol::extension_packages::ExtensionsSetToolPermissionParams;
     let write = super::client_method_definition("extensions/setToolPermission").unwrap();
-    let mut params = serde_json::json!({"id":"ash.github","tools":["github_issue_list","github_issue_read"],"permission":"ask","expectedRevision":3});
+    let mut params = serde_json::json!({"id":"ash.github","tools":{"github_issue_list":"a".repeat(64),"github_issue_read":"b".repeat(64)},"permission":"ask","expectedRevision":3});
     let request: ExtensionsSetToolPermissionParams =
         serde_json::from_value(params.clone()).unwrap();
     assert_eq!(serde_json::to_value(request).unwrap(), params);

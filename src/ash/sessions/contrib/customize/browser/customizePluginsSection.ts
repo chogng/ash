@@ -7,8 +7,8 @@ import { IPluginManagementService } from '../../../../platform/extensionManageme
 import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
-import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
-import { builtInSkillOwner, localSkillOwner, registrySkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
+import { getBuiltInAgentPlugin, getRegistryPluginIcon, githubPluginIds } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
+import { builtInSkillOwner, localSkillOwner, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
@@ -25,6 +25,14 @@ export const pluginsSection: CustomizeSectionContribution = {
 	showInstalledInSidebar: true,
 	create: (service, host) => service.createInstance(CustomizePluginsSection, host),
 };
+
+interface BuiltInPluginItem extends CustomizeItem {
+	readonly registryId?: string;
+}
+
+function skillOwners(...owners: (PluginSkillOwner | undefined)[]): PluginSkillOwner[] {
+	return owners.filter(owner => owner !== undefined);
+}
 
 class CustomizePluginsSection extends Disposable implements CustomizeSection {
 	constructor(
@@ -55,9 +63,10 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 	}
 
 	public async readDiscover({ query }: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
-		const [snapshot, academy] = await Promise.all([
+		const [snapshot, academy, builtIn] = await Promise.all([
 			this.extensions.refreshBrowse(query, { packageType: 'plugin', limit: 200 }),
 			this.extensions.get(ACADEMY_PACKAGE_ID).catch(() => undefined),
+			this.readBuiltInPlugins().catch(() => []),
 		]);
 		const packages = snapshot.packages.map(({ summary }) => summary).filter(summary => !isAcademyExtension(summary.id));
 		const normalizedQuery = query.toLowerCase();
@@ -68,7 +77,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			});
 		}
 		return {
-			items: packages.map(summary => ({
+			items: packages.map(summary => builtIn.find(item => item.registryId === summary.id) ?? ({
 				id: `${summary.id}/${summary.version}`,
 				name: summary.displayName,
 				icon: getRegistryPluginIcon(summary.id),
@@ -94,7 +103,11 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		]);
 		const installed = registry.status === 'fulfilled' ? registry.value : [];
 		const localPlugins = local.status === 'fulfilled' ? local.value.packages : [];
+		const nativePlugins = builtIn.status === 'fulfilled' ? builtIn.value : [];
 		const registryPlugins = await Promise.all(installed.map(async installation => {
+			if (nativePlugins.some(item => item.registryId === installation.package.id)) {
+				return undefined;
+			}
 			if (isAcademyExtension(installation.package.id)) {
 				return installation;
 			}
@@ -112,11 +125,15 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
 				.join('\n'),
 			items: [
-				...(builtIn.status === 'fulfilled' ? builtIn.value : []),
+				...nativePlugins.map(item => {
+					const companion = installed.find(entry => entry.package.id === item.registryId);
+					const owner = registrySkillOwner(companion);
+					return owner ? { ...item, skillOwners: [...item.skillOwners ?? [], owner] } : item;
+				}),
 				...registryPlugins.filter(installation => installation !== undefined).map(installation => ({
 					id: installation.installationId,
 					icon: getRegistryPluginIcon(installation.package.id),
-					skillOwner: registrySkillOwner(installation),
+					skillOwners: skillOwners(registrySkillOwner(installation)),
 					name: installation.package.id,
 					description: installation.capabilities.map(capability => capability.kind).join(' · '),
 					metadata:
@@ -137,7 +154,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				...localPlugins.map(plugin => ({
 					id: `local/${plugin.id}/${plugin.digest}`,
 					name: plugin.displayName,
-					skillOwner: localSkillOwner(plugin),
+					skillOwners: skillOwners(localSkillOwner(plugin)),
 					description: localize('customize.localPlugin', 'Local plugin'),
 					getInput: () => new AgentPluginEditorInput(
 						{
@@ -154,7 +171,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		};
 	}
 
-	private async readBuiltInPlugins(): Promise<CustomizeItem[]> {
+	private async readBuiltInPlugins(): Promise<BuiltInPluginItem[]> {
 		const catalog = await this.extensionCatalog.list('cached', { includeDisabled: true });
 		const candidates = catalog.extensions.flatMap(extension => {
 			if (extension.sourceKind !== 'builtIn') {
@@ -168,7 +185,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		}
 		const { providers } = await this.extensions.listBuiltInProviders();
 		const localization = this.instantiationService.createInstance(MainThreadLocalization);
-		const items: CustomizeItem[] = [];
+		const items: BuiltInPluginItem[] = [];
 		for (const { extension, plugin } of candidates) {
 			if (!providers.some(item => item.id === extension.id)) {
 				continue;
@@ -185,7 +202,9 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			items.push({
 				id: `builtIn/${extension.id}`,
 				icon: plugin.icon,
-				skillOwner: builtInSkillOwner(plugin),
+				// Only the full official identity is superseded by the bundled integration.
+				registryId: extension.id === githubPluginIds.builtIn ? githubPluginIds.registry : undefined,
+				skillOwners: skillOwners(builtInSkillOwner(plugin)),
 				name: summary.displayName,
 				description: summary.description,
 				getInput: () => new ExtensionsInput(summary, undefined, ExtensionsInputSource.BuiltIn),

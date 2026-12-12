@@ -134,11 +134,15 @@ export interface PluginToolDetails {
 
 export interface PluginTool {
 	readonly name: string;
+	readonly definitionDigest: string;
+	readonly title?: string;
+	readonly description: string;
 	readonly readOnly: boolean;
 	readonly permission: PluginToolPermission;
 }
 
 export interface ExtensionsBuiltInProvider {
+	readonly connectorId?: string;
 	readonly tools?: readonly PluginTool[];
 	readonly id: string;
 	readonly enabled: boolean;
@@ -239,7 +243,7 @@ export interface IExtensionManagementService {
 	listEditorExtensions(): Promise<ExtensionsEditorExtensions>;
 	listBuiltInProviders(): Promise<ExtensionsBuiltInProviders>;
 	getToolDetails(id: string, tool: string): Promise<PluginToolDetails>;
-	setToolPermission(id: string, tools: readonly string[], permission: PluginToolPermission, expectedRevision: number): Promise<ExtensionsBuiltInProviders>;
+	setToolPermission(id: string, tools: readonly PluginTool[], permission: PluginToolPermission, expectedRevision: number): Promise<ExtensionsBuiltInProviders>;
 	setBuiltInProviderEnabled(id: string, enabled: boolean, expectedRevision: number): Promise<ExtensionsBuiltInProviders>;
 	setEditorExtensionPolicy(extension: ExtensionsEditorExtensionPolicy, action: ExtensionsEditorExtensionPolicyAction, expectedRevision: number): Promise<ExtensionsEditorExtensions>;
 	acquireCapability(capabilityId: string): Promise<ExtensionsAcquiredCapability>;

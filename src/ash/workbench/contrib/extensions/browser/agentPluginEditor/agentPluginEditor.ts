@@ -22,7 +22,7 @@ export class BuiltInPluginPanels extends Disposable {
 	) {
 		super();
 		if (plugin.connector?.accountProvider === 'github') {
-			this._register(instantiation.createInstance(GitHubPluginConnector, panels.overview, plugin.connector, provider.enabled));
+			this._register(instantiation.createInstance(GitHubPluginConnector, panels.overview, plugin.connector, provider));
 		}
 		if (provider.tools?.length) {
 			this.permissions = this._register(instantiation.createInstance(PluginToolPermissions, panels.permissions, provider.id, catalog, plugin));

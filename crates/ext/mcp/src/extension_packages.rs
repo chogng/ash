@@ -86,6 +86,7 @@ impl ConnectorMcpRuntimeProvider for CombinedConnectorMcpRuntimeProvider {
 impl ExtensionsConnectorCatalog {
     pub fn from_manager(
         manager: Arc<ExtensionPackageManager>,
+        include_package: impl Fn(&str) -> bool,
         has_provider: impl Fn(&ConnectorId) -> bool,
     ) -> Result<Self, String> {
         let snapshot = manager
@@ -93,10 +94,18 @@ impl ExtensionsConnectorCatalog {
             .map_err(|error| error.to_string())?;
         let mut issues = BTreeMap::new();
         for (package, _) in snapshot.failures {
-            issues.insert(package.id, ConnectorPackageIssue::PackageUnavailable);
+            if include_package(&package.id) {
+                issues.insert(package.id, ConnectorPackageIssue::PackageUnavailable);
+            }
         }
         let mut packages = BTreeMap::<_, Vec<_>>::new();
-        for source in snapshot.sources {
+        // Suppress both halves of an owned package before resolving bindings so a
+        // shadowed connector cannot leave an independent MCP server behind.
+        for source in snapshot
+            .sources
+            .into_iter()
+            .filter(|source| include_package(&source.package().id))
+        {
             packages
                 .entry(source.package().clone())
                 .or_default()
