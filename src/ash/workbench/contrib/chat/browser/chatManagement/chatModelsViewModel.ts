@@ -99,8 +99,13 @@ export class ChatModelsViewModel extends Disposable {
 		return [...new Map([...this.getConfiguredVendors().map(provider => provider.vendor), ...this.vendors].map(vendor => [vendor.vendor, vendor])).values()];
 	}
 
-	public getCatalogProviders(): readonly { readonly id: string; readonly label: string; }[] {
-		return [...new Set(this.catalog.map(entry => getModelSettingsProviderId(entry.model.provider)))].map(id => ({
+	public getCatalogProviders(previous: readonly { readonly id: string; }[] = []): readonly { readonly id: string; readonly label: string; }[] {
+		// A retired catalog clears the rows before its replacement arrives. Keep tabs for
+		// known connections so an empty list cannot blur and submit a credential draft.
+		const ids = this.catalog.length
+			? this.catalog.map(entry => getModelSettingsProviderId(entry.model.provider))
+			: previous.map(option => option.id).filter(id => this.catalogProviderNames.has(id));
+		return [...new Set(ids)].map(id => ({
 			id,
 			label: this.catalogProviderNames.get(id) ?? (id === 'kimi' ? 'Kimi' : this.provider(id).group.name),
 		}));

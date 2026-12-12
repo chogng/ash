@@ -42,7 +42,7 @@ import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
-import { errorHandler } from '../../../base/common/errors.js';
+import { canceled, errorHandler } from '../../../base/common/errors.js';
 import { IQuickInputService } from '../../../platform/quickinput/common/quickInput.js';
 import { IGlobalExtensionEnablementService } from '../../../platform/extensionManagement/common/extensionManagement.js';
 import { IPluginManagementService } from '../../../platform/extensionManagement/common/pluginManagementService.js';
@@ -231,6 +231,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		{ model: { provider: 'kimi-desktop', model: 'desktop-test' }, displayName: 'Desktop Test' },
 	];
 	let readRefreshedCatalog = async () => modelCatalog;
+	let connectionReadError: Error | undefined;
 	let visible = true;
 	const writes: boolean[] = [];
 	const savedKeys: string[] = [];
@@ -258,7 +259,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		listModelCatalog: async () => modelCatalog,
 		listModels: async () => [{ model, displayName: 'GPT Test' }],
 		setModelPreferences: async () => { },
-		listCustomModelProviders: async () => [...customProviders.values()],
+		listCustomModelProviders: async () => {
+			if (connectionReadError) { throw connectionReadError; }
+			return [...customProviders.values()];
+		},
 		saveCustomModelProvider: async (provider: CustomModelProvider) => {
 			customProviderWrites.push(provider.id);
 			customProviders.set(provider.id, provider);
@@ -1162,6 +1166,23 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	openAIKey.focus();
 	openAIKey.value = 'fixture-key';
 	openAIKey.dispatchEvent(new window.Event('input', { bubbles: true }));
+	const notices = notifications.model.getNotifications().map(item => item.message);
+	const previousCatalog = modelCatalog;
+	modelCatalog = [];
+	connectionReadError = canceled();
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(catalogPanel.querySelector('.ash-models-settings-model-row'), null);
+	assert.equal(openAI.getAttribute('aria-selected'), 'true');
+	assert.equal(connection('models.providers.status'), null);
+	assert.equal(window.document.activeElement, openAIKey);
+	assert.equal(openAIKey.value, 'fixture-key');
+	assert.deepEqual(notifications.model.getNotifications().map(item => item.message), notices);
+	modelCatalog = previousCatalog;
+	connectionReadError = undefined;
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(window.document.activeElement, openAIKey);
 	anthropic.focus();
 	anthropic.click();
 	assert.equal(anthropic.getAttribute('aria-selected'), 'true');
@@ -1345,6 +1366,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(connection('models.providers.openai'));
 	assert.ok(connection('models.subscriptions.openai'));
 	assert.ok(settingsPage()!.querySelector('[aria-label="Show New GPT in model picker"]'));
+	readRefreshedCatalog = async () => modelCatalog;
 	await preferences.open({ query: '@id:models.catalog.anthropic/claude-test' });
 	assert.equal(settingsToolbar.childElementCount, 0);
 	assert.ok(settingsPage()!.querySelector('[aria-label="Show Claude Test in model picker"]'));
@@ -1542,6 +1564,28 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		const label = '用于 OpenAI API 的 API 密钥';
 		assert.equal(localizedKey?.querySelector('.ash-settings-field-copy span')?.textContent, label);
 		assert.equal(localizedKey?.querySelector('input[type="password"]')?.getAttribute('aria-label'), label);
+		const keyInput = localizedKey!.querySelector<HTMLInputElement>('input[type="password"]')!;
+		const previousNotices = notifications.model.getNotifications().map(item => item.message);
+		const previousWrites = savedKeys.length;
+		keyInput.focus();
+		keyInput.value = 'unsaved-draft';
+		keyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+		connectionReadError = new Error('Configuration unavailable');
+		changed.fire();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.match(connection('models.providers.status')?.textContent ?? '', /无法加载模型连接。请刷新模型列表重试。/u);
+		assert.equal(keyInput.disabled, true);
+		keyInput.blur();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(savedKeys.length, previousWrites);
+		assert.deepEqual(notifications.model.getNotifications().map(item => item.message), previousNotices);
+		connectionReadError = undefined;
+		settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="刷新模型列表"]')!.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(connection('models.providers.status'), null);
+		assert.equal(connection('models.providers.openai')?.querySelector('input[type="password"]'), keyInput);
+		assert.equal(keyInput.disabled, false);
+		assert.equal(keyInput.value, 'unsaved-draft');
 		await preferences.open({ query: 'accessibility.verbosity.designCanvas' });
 		const reopenedSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]')!;
 		assert.equal(reopenedSearch.value, 'accessibility.verbosity.designCanvas');

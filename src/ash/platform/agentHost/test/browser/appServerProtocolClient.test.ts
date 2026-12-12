@@ -439,6 +439,32 @@ test('a planned restart preserves accepted RPCs and waits for the replacement be
 	assert.equal(client.state, 'ready');
 });
 
+test('a development restart defers provider reads without reporting a terminal disconnect or replaying key writes', async () => {
+	const transport = new ProtocolTransport();
+	const client = new AppServerProtocolClient(transport);
+	using cleanup = toDisposable(() => client.dispose());
+	using recovery = new AppServerConnectionRecovery(client, async () => { await client.connect(); }, () => assert.fail('Unexpected recovery failure'));
+	const models = createAppServerAgentModelsService(client);
+	await recovery.connect();
+	await client.drainForRestart();
+	const pending = models.listProviders();
+	await assert.rejects(models.setProviderApiKey({ connection: 'openai', apiKey: 'fixture' }), /connection replaced/);
+	transport.emit(WEB_APP_SERVER_CLOSED_EVENT, { intentional: true });
+	assert.equal(client.state, 'stopped');
+	assert.equal(recovery.status, 'idle');
+	transport.holdInitialize = true;
+	const reconnect = recovery.reconnect();
+	await flushHandlers();
+	const initializing = models.listProviders();
+	assert.deepEqual(transport.frames.map(frame => frame.method), ['initialize', 'initialize']);
+	transport.frame({ id: transport.frames.at(-1)!.id, result: createTestInitializeResult() });
+	await reconnect;
+	await flushHandlers();
+	assert.deepEqual(transport.frames.map(frame => frame.method), ['initialize', 'initialize', 'provider/list']);
+	transport.frame({ id: transport.frames.at(-1)!.id, result: { providers: [] } });
+	assert.deepEqual(await Promise.all([pending, initializing]), [{ providers: [] }, { providers: [] }]);
+});
+
 test('readiness has a bounded deadline without failing or starting the connection', async () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {

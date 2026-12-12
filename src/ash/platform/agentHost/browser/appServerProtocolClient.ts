@@ -484,6 +484,12 @@ export class AppServerProtocolClient {
 		// decode failures still retire work immediately through shutdown().
 		if (this.receiving) { this.receiving.closed ??= { payload }; return; }
 		const intentional = isRecord(payload) && payload.intentional === true;
+		// Main closes the drained port before handing us its replacement. Only a
+		// terminal close should tell recovery that the host is unavailable.
+		if (intentional && this.restartDrain && !payload.message) {
+			this.shutdown(canceled(), 'stopped');
+			return;
+		}
 		const fallback = intentional ? 'App Server connection stopped' : 'App Server bridge closed';
 		const message = isRecord(payload) && typeof payload.message === 'string' && payload.message.trim()
 			? payload.message

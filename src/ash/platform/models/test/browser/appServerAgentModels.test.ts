@@ -17,6 +17,7 @@ test('Credential operations preserve storage failures as domain errors and trans
 	setNlsMessages(catalog.locale, catalog.bundles);
 	try {
 		const api = createAppServerAgentModelsService({
+			isReady: true,
 			async request(): Promise<never> {
 				throw new AppServerRemoteError(-32094, 'Untrusted diagnostic', { kind: 'SecretStorageAccessDenied' });
 			},
@@ -209,6 +210,7 @@ test('Removing a configured custom provider uses the latest config revision and 
 
 test('Provider selection reasons are attached by connection ID', async () => {
 	const api = createAppServerAgentModelsService({
+		isReady: true,
 		request: async () => ({
 			providers: [{ connection: 'bigmodel', provider: 'glm', active: false }, { connection: 'zai', provider: 'glm', active: true }],
 			connectionSelection: { bigmodel: { type: 'lowerPriority', selectedConnection: 'zai' }, zai: { type: 'selected' } },

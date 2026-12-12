@@ -760,6 +760,7 @@ function modelCatalogApi(
 	notifications: Event<ServerNotification> = Event.None,
 ): IAgentModelsService {
 	return createAppServerAgentModelsService({
+		isReady: true,
 		onNotification: notifications,
 		async request(definition: { method: string; }, params: { connection?: string; }): Promise<unknown> {
 			switch (definition.method) {

@@ -680,7 +680,6 @@
     "sessions.settings.chatModels": "聊天模型",
     "sessions.settings.apiLoading": "正在加载 API key…",
     "sessions.settings.noApiConnections": "没有可用的 API key 供应商。",
-    "sessions.settings.apiLoadFailed": "无法加载 API key。",
     "sessions.settings.browser": "浏览器",
     "sessions.settings.codeIntelligence": "代码智能",
     "sessions.settings.environment": "环境",

@@ -340,6 +340,7 @@
     "models.connections.manageAccounts": "管理账号",
     "models.connections.loading": "正在加载订阅账号…",
     "models.connections.loadFailed": "无法加载订阅账号。",
+    "models.connections.readFailed": "无法加载模型连接。请刷新模型列表重试。",
     "models.connections.manageFailed": "无法打开账号管理。",
     "models.connections.connected": "账号已连接",
     "models.connections.selected": "配置文件默认接入",

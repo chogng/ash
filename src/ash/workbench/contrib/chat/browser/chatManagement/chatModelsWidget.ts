@@ -412,7 +412,7 @@ export class ChatModelsWidget extends Disposable {
 
 	private updateRows(providerChanged = false): void {
 		if (this.host.useProviderTabs) {
-			const options = [...this.viewModel.getCatalogProviders().filter(({ id }) => !id.startsWith('custom-')),
+			const options = [...this.viewModel.getCatalogProviders(this.providerOptions).filter(({ id }) => !id.startsWith('custom-')),
 			{ id: customProvidersTab, label: localize('models.catalog.customProviders', 'Custom') }];
 			if (!equals(this.providerOptions, options)) {
 				const previousProvider = this.providerSelection;

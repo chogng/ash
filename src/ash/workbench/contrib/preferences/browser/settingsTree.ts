@@ -1874,7 +1874,10 @@ class SettingsSecretInput extends Disposable {
 			this.dirty = true;
 			this.field.onEdit?.();
 		}));
-		this._register(this.input.onDidBlur(() => { void this.commit().catch(() => { }); }));
+		this._register(this.input.onDidBlur(() => {
+			// Disabling the field after a failed connection check can itself cause a blur.
+			if (this.field.enabled) { void this.commit().catch(() => { }); }
+		}));
 		this._register(this.input.onKeyDown(event => {
 			if (this.field.draft || event.key !== 'Enter' || event.isComposing) return;
 			event.preventDefault();

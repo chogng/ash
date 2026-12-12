@@ -13,7 +13,7 @@ import type {
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
-import type { CustomModelProvider, IAgentModelsService } from '../common/agentModels.js';
+import type { AgentModelProviders, CustomModelProvider, IAgentModelsService } from '../common/agentModels.js';
 import { withSecretStorageErrors } from '../../secrets/browser/appServerSecretStorageStatusService.js';
 
 export function createDisconnectedAgentModelsService(unavailable: UnavailableOperation): IAgentModelsService {
@@ -45,6 +45,17 @@ export function createDisconnectedAgentModelsService(unavailable: UnavailableOpe
 }
 
 export function createAppServerAgentModelsService(connection: AppServerProtocolClient): IAgentModelsService {
+	let deferredProviders: Promise<AgentModelProviders> | undefined;
+	async function readProviders(): Promise<AgentModelProviders> {
+		const result = await withSecretStorageErrors(appServerRequest(connection, 'provider/list', {}));
+		return {
+			providers: result.providers.map(provider => {
+				const selection = result.connectionSelection?.[provider.connection];
+				return selection ? { ...provider, selection: { ...selection } } : { ...provider };
+			})
+		};
+	}
+
 	return {
 		onDidChangeModels: Event.any<ModelInvalidation>((listener, thisArgs) => connection.onNotification(notification => {
 			switch (notification.method) {
@@ -217,14 +228,11 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 				scopes: result.catalog_scopes?.map((scope) => ({ ...scope }))
 			};
 		},
-		listProviders: async () => {
-			const result = await withSecretStorageErrors(appServerRequest(connection, 'provider/list', {}));
-			return {
-				providers: result.providers.map(provider => {
-					const selection = result.connectionSelection?.[provider.connection];
-					return selection ? { ...provider, selection: { ...selection } } : { ...provider };
-				})
-			};
+		listProviders: () => {
+			if (connection.isReady) { return readProviders(); }
+			// Retiring the catalog wakes several observers before the replacement is ready.
+			// Share only the deferred read, never a snapshot from before a credential edit.
+			return deferredProviders ??= connection.whenReady().finally(() => { deferredProviders = undefined; }).then(readProviders);
 		},
 		listProviderModels: async (provider) => {
 			const result = await appServerRequest(connection, 'provider/models/list', { connection: provider });

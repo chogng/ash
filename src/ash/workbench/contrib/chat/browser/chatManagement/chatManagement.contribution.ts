@@ -9,6 +9,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW, type CustomModelProvider, type ModelProviderApiFormat, type ModelProviderConnectionDraft, type ModelProviderConnectionTestResult } from '../../../../../platform/models/common/agentModels.js';
 import type { ManagementFormField, ManagementFormModel, ManagementTableCell } from '../../../../services/management/common/managementForms.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import { isCancellationError } from '../../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { Disposable, DisposableStore, DisposableMap, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -64,7 +65,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 	private readonly document: Document;
 	private readonly providerPanel: HTMLElement | undefined;
 	private readonly subscriptionSettings: ModelSubscriptionSettings | undefined;
-	private providersStatus = '';
+	private connectionError = '';
 	private storageMessage = '';
 	private storageMode: SecretStorageMode | undefined;
 	private storageAvailable = false;
@@ -136,7 +137,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 				}] : [];
 				return [...(providers ? [providers] : []), ...addProvider, {
 					id: 'refresh', kind: 'action', presentation: 'heading', label: localize('models.catalog.refresh', 'Refresh model list'),
-					icon: Lxicon.refresh, iconOnly: true, tone: 'quiet', enabled: !widget.isLoading, run: () => widget.refresh(),
+					icon: Lxicon.refresh, iconOnly: true, tone: 'quiet', enabled: !widget.isLoading, run: () => settings.refresh(),
 				}];
 			},
 			onDidRequestFieldFocus: this.providerPanel ? this.providerFocus.event : undefined,
@@ -175,6 +176,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		const customNodes = [...this.customProviders].reverse().map(([, provider]) => providerNode(provider, customProvidersTab));
 		const providerNodes = this.apiElements.map(provider => providerNode(provider, provider.providerId));
 		const showStorage = !!this.storageMessage;
+		const showStatus = !!this.connectionError || (providerId === undefined && !this.apiElements.length && !showStorage);
 		const apiTitle = () => localize('models.connections.api', 'API keys');
 		const apiForms: readonly SettingsCompositionItem[] = [
 			...(showStorage ? [this.connectionForm('models.credentials.storage', () => localize('models.keys.title', 'API key'), () => [
@@ -187,10 +189,10 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			], { hideTitle: true, focus: this.storageFocus.event, description: () => this.storageMessage })] : []),
 			...customNodes,
 			...providerNodes,
-			...(providerId === customProvidersTab && !customNodes.length && !showStorage ? [this.connectionForm('models.providers.custom.status', apiTitle,
+			...(providerId === customProvidersTab && !customNodes.length && !showStorage && !showStatus ? [this.connectionForm('models.providers.custom.status', apiTitle,
 				() => [{ id: 'status', kind: 'status', text: localize('models.providers.noCustom', 'No custom providers.') }], { hideTitle: true })] : []),
-			...(!this.apiElements.length && providerId === undefined && this.providersStatus ? [this.connectionForm('models.providers.status',
-				() => localize('models.keys.title', 'API key'), () => [{ id: 'status', kind: 'status', text: this.providersStatus }],
+			...(showStatus ? [this.connectionForm('models.providers.status',
+				() => localize('models.keys.title', 'API key'), () => [{ id: 'status', kind: 'status', text: this.providersStatus, error: !!this.connectionError }],
 				{ hideTitle: true })] : []),
 		];
 		const apiHeading = this.connectionForm('models.providers.actions', apiTitle, () => this.providerPanel ? [] : [{
@@ -217,7 +219,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			this.subscriptionItems(providerId),
 			{
 				kind: 'group',
-				visible: providerId === undefined || providerId === customProvidersTab || showStorage || providerNodes.some(node => node.visible),
+				visible: providerId === undefined || providerId === customProvidersTab || showStorage || showStatus || providerNodes.some(node => node.visible),
 				group: { kind: 'group', id: 'models.providers', hideHeading: true, title: apiTitle(), description: '' },
 				children: this.providerPanel ? [apiHeading] : [apiHeading, ...apiForms],
 			},
@@ -344,10 +346,25 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			this.apiLoadVersion++;
 			return;
 		}
-		if (this.connectionState === undefined) { this.providersStatus = localize('sessions.settings.apiLoading', 'Loading API keys…'); }
 		this.changed.fire();
 		this.modelsWidget.render();
 		void this.loadApiConnections(++this.apiLoadVersion);
+	}
+
+	private get providersStatus(): string {
+		if (this.connectionError) { return this.connectionError; }
+		return this.connectionState === undefined
+			? localize('sessions.settings.apiLoading', 'Loading API keys…')
+			: localize('sessions.settings.noApiConnections', 'No API key providers available.');
+	}
+
+	private async refresh(): Promise<void> {
+		const version = this.apiLoadVersion;
+		await this.modelsWidget.refresh();
+		// An unchanged catalog does not emit a model change to retry a failed connection read.
+		if (this.connectionError && this.visible && !this.isDisposed && version === this.apiLoadVersion) {
+			await this.loadApiConnections(++this.apiLoadVersion);
+		}
 	}
 
 	private trackProvider(id: string, card: ProviderSettingsModel): void {
@@ -385,6 +402,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		const providerId = this.modelsWidget.activeProviderId;
 		const customProviders = providerId === undefined || providerId === customProvidersTab ? [...this.customProviders] : [];
 		return [
+			this.connectionError,
 			this.storageMessage,
 			...this.subscriptions.map(row => [row.title, row.description].filter(Boolean).join(', ')),
 			...(this.subscriptionSettings?.getItems(providerId).filter(item => item.visible !== false).map(({ model }) => model.accessibleContent ?? model.title) ?? []),
@@ -460,7 +478,6 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			if (!this.providerPanel) this.updateSubscriptions(catalog, status);
 			this.updateStorageStatus(storage);
 			if (!this.storageAvailable) {
-				this.providersStatus = '';
 				this.connectionState = state;
 				return;
 			}
@@ -498,22 +515,19 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 				this.apiProviders.set(provider.connection, model);
 				return model;
 			});
-			this.providersStatus = localize('sessions.settings.noApiConnections', 'No API key providers available.');
 			this.connectionState = state;
 		} catch (error) {
-			if (version !== this.apiLoadVersion || this.isDisposed) return;
+			if (version !== this.apiLoadVersion || this.isDisposed || isCancellationError(error)) { return; }
 			changed = true;
 			this.connectionState = undefined;
 			if (error instanceof SecretStorageError) {
 				this.updateStorageStatus({ status: error.status, mode: this.storageMode });
-				this.providersStatus = '';
 				return;
 			}
-			this.apiElements = [];
-			this.apiProviders.clearAndDisposeAll();
+			// Keep mounted drafts, but don't allow credential edits against an unverified connection.
+			this.updateStorageStatus(undefined);
+			this.connectionError = localize('models.connections.readFailed', 'Could not load model connections. Refresh the model list to try again.');
 			this.subscriptionStatus = localize('models.connections.loadFailed', 'Could not load subscription accounts.');
-			this.providersStatus = localize('sessions.settings.apiLoadFailed', 'Could not load API keys.');
-			this.notifications.error(this.providersStatus);
 		} finally {
 			if (changed && version === this.apiLoadVersion && !this.isDisposed) {
 				this.changed.fire();
@@ -524,13 +538,13 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		}
 	}
 
-	private updateStorageStatus(state: SecretStorageState): void {
-		const available = state.status === 'available' || state.storageType === 'in-memory';
-		this.storageMode = state.mode;
+	private updateStorageStatus(state: SecretStorageState | undefined): void {
+		const available = state?.status === 'available' || state?.storageType === 'in-memory';
+		this.connectionError = '';
+		this.storageMode = state?.mode;
 		this.storageAvailable = available;
-		const message = secretStorageStateMessage(state);
-		this.storageMessage = message;
-		this.storageCanAuthorize = state.mode === 'encrypted' && (state.status === 'accessDenied' || state.status === 'unavailable');
+		this.storageMessage = state ? secretStorageStateMessage(state) : '';
+		this.storageCanAuthorize = state?.mode === 'encrypted' && (state.status === 'accessDenied' || state.status === 'unavailable');
 		for (const provider of this.apiElements) provider.setCredentialStorageAvailable(available);
 		for (const [, card] of this.customProviders) card.setCredentialStorageAvailable(available);
 	}
