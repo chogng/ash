@@ -8,7 +8,7 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { canOpenThreadInCode, isInlineFollowUp, type IChat, type ISession, type SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -19,7 +19,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../../../platform/chat/common/sessionArchiveActions.js';
 import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
@@ -579,13 +579,11 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IProjectService private readonly projectService: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IStorageService storage: IStorageService,
 		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ISessionsListModelService private readonly list: ISessionsListModelService,
 	) {
 		super();
-		this.migrateCollapseState(storage);
 		const listChanged = observableSignalFromEvent(this, list.onDidChange);
 		this.snapshot = derived(reader => {
 			listChanged.read(reader);
@@ -656,28 +654,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 
 	loadMore(): void {
 		for (const source of this.catalog.sources) source.loadMore?.();
-	}
-
-	private migrateCollapseState(storage: IStorageService): void {
-		const prefix = 'sessions.list.chat.collapsed.';
-		const previousListPrefix = 'sessions.list.code.collapsed.';
-		const previousPrefixes = [
-			`workbench.viewContainer.${CHAT_WORKSPACE_NAVIGATION_ID}.${CHAT_WORKSPACE_NAVIGATION_ID}.`,
-			'sessions.chatgpt.navigation.collapsed.',
-		];
-		for (const key of storage.keys(StorageScope.PROFILE, StorageTarget.MACHINE)) {
-			const previousProject = key.startsWith(`${previousListPrefix}catalog-project:`);
-			const previousPrefix = previousPrefixes.find(prefix => key.startsWith(prefix));
-			if (!previousProject && !previousPrefix) continue;
-			const section = previousProject ? key.slice(previousListPrefix.length) : key.slice(previousPrefix!.length).replace(/\.collapsed$/, '');
-			const group = previousProject || section === 'pinned' || section === 'recent' || section.startsWith('group:');
-			const next = prefix + (group ? section : `catalog-project:${section.replace(/^project:/, '')}`);
-			const previous = storage.getBoolean(key, StorageScope.PROFILE);
-			if (section && section !== 'projects' && previous !== undefined && storage.getBoolean(next, StorageScope.PROFILE) === undefined) {
-				storage.store(next, previous, StorageScope.PROFILE, StorageTarget.MACHINE);
-			}
-			storage.remove(key, StorageScope.PROFILE);
-		}
 	}
 
 	private readProject({ id, revision }: ProjectSummary): ProjectMembership {

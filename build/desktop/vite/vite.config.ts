@@ -5,7 +5,6 @@ import { AshRendererDirectory } from '../../../src/ash/code/common/application.j
 import { codeSessionsProfile } from '../../../src/ash/code/common/codeSessionsProfile.js';
 import { desktopBuildPath } from '../paths.ts';
 import { buildMetricsPlugin } from './buildMetricsPlugin.ts';
-import { chatGPTVerificationPlugin } from './chatGPTVerificationPlugin.ts';
 import { desktopStartupTracePlugin } from './desktopStartupTracePlugin.ts';
 import { rendererOutput } from './rendererOutput.ts';
 import { rendererDependencyAliases } from './rendererDependencies.ts';
@@ -17,7 +16,7 @@ import { webUpdatePlugin } from './webUpdatePlugin.ts';
 import { browserExtensionsPlugin } from './extensionsPlugin.ts';
 import { CSSDevelopmentService } from '../../../src/ash/platform/cssDev/node/cssDevService.ts';
 
-export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
+export default defineConfig(({ mode, command }): UserConfig => {
 	const desktopRoot = resolve(import.meta.dirname, '../../..');
 	const repositoryRoot = desktopRoot;
 	const webAppServerEnabled = process.env.ASH_WEB_APP_SERVER === '1';
@@ -110,7 +109,6 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
 		plugins: [
 			{ name: 'ash-arkdown', async buildStart() { const { prepareArkdown } = await import('../../arkdown.ts'); await prepareArkdown(); } },
 			...(webOnly ? [webUpdatePlugin()] : []),
-			!webOnly && await chatGPTVerificationPlugin(desktopRoot),
 			buildMetricsPlugin(),
 			{
 				name: 'ash-type-license',

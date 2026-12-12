@@ -200,7 +200,6 @@
     "sessions.background.activities": "后台活动",
     "sessions.background.activityLabel": "{0} · {1}",
     "sessions.settings.desktopSettingsHelp": "在「通用」中，「启动时打开」选择 Ash 启动时打开的窗口。在「设备存储」中，「项目文件副本」设置 Ash 下载项目来源文件的保存目录。",
-    "sessions.newChatModel.unavailable": "所选模型已不可用。",
     "sessions.list.forkSource": "Fork 自：{0}",
     "sessions.list.forkTree": "聊天分支",
     "sessions.list.forkSourceUnavailable": "来源聊天不可用",

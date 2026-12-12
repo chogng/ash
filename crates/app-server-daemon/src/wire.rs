@@ -57,7 +57,6 @@ pub(crate) enum ConnectionGrantSource {
 
 fn connection_version(options: &ConnectionOptions) -> u32 {
     match options.role() {
-        ConnectionRole::NativeService { .. } => PRELUDE_VERSION,
         ConnectionRole::Execution { .. } => EXECUTION_PRELUDE_VERSION,
         _ if options.ssh().is_some() => SSH_PRELUDE_VERSION,
         _ => 1,
@@ -117,18 +116,6 @@ impl ConnectionPrelude {
             }
             exec_server_protocol::validate_id(environment)
                 .map_err(|_| "invalid execution environment identity".to_owned())?;
-        }
-        if let ConnectionRole::NativeService { id } = &self.role {
-            if self.version != PRELUDE_VERSION
-                || self.dir_root.is_some()
-                || self.dir_grant_source != ConnectionGrantSource::HostConfiguration
-                || self.web.is_some()
-                || self.ssh.is_some()
-            {
-                return Err("invalid native service connection scope".into());
-            }
-            exec_server_protocol::validate_id(id)
-                .map_err(|_| "invalid native service identity".to_owned())?;
         }
         Ok(())
     }

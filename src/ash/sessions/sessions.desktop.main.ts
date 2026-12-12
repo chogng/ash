@@ -1,4 +1,3 @@
-import { McpChatSessions } from '../workbench/contrib/chat/browser/chatSessions/mcpChatSessions.js';
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js';
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
@@ -20,7 +19,8 @@ import './contrib/editor/electron-browser/browserEmptyState.contribution.js';
 import './contrib/canvases/electron-browser/sessionCanvases.contribution.js';
 import '../workbench/services/browserView/electron-browser/playwrightWorkbenchService.js';
 import './contrib/browserView/browser/sessionBrowserView.contribution.js';
-import { registerChatWorkspace, type ChatWorkspaceAdapter } from './contrib/chat/electron-browser/chatWorkspace.contribution.js';
+import { McpChatSessions } from '../workbench/contrib/chat/browser/chatSessions/mcpChatSessions.js';
+import { registerChatWorkspace } from './contrib/chat/electron-browser/chatWorkspace.contribution.js';
 import './sessions.common.main.js';
 import '../platform/update/common/update.config.contribution.js';
 import '../workbench/services/update/electron-browser/updateService.js';
@@ -57,13 +57,9 @@ registerSingleton(IHostService, NativeHostService, InstantiationType.Delayed);
 registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationType.Delayed);
 registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverService, InstantiationType.Delayed);
 
-export function registerDesktopChatWorkspace(): readonly string[] {
-	const adapters = import.meta.glob<ChatWorkspaceAdapter>('./contrib/chatgptweb/electron-browser/chatGPTWeb.contribution.ts', { eager: true, import: 'chatGPTWorkspaceAdapter' });
-	const ids = registerChatWorkspace(Object.values(adapters)[0]);
-	registerWorkbenchContribution(McpChatSessions.ID, WorkbenchPhase.BlockRestore,
-		accessor => accessor.get(IInstantiationService).createInstance(McpChatSessions));
-	return [...ids, McpChatSessions.ID];
-}
+export const chatContributionIds = [...registerChatWorkspace(), McpChatSessions.ID];
+registerWorkbenchContribution(McpChatSessions.ID, WorkbenchPhase.BlockRestore,
+	accessor => accessor.get(IInstantiationService).createInstance(McpChatSessions));
 
 // The selected conversation has its own workspace and directory IDs. Keep
 // development bound to the host folder that was opened by the launching IDE.

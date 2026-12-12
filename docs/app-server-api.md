@@ -1455,15 +1455,6 @@ Browser 打开、URL 展示和 device code UI 属于 Desktop/CLI/TUI。Desktop �
 - secret-store key 的内部 namespace；
 - raw token、cookie 或其他绕过 provider-owned OAuth lifecycle 的 login variant。
 
-ChatGPT 订阅登录的顺序固定为：
-
-1. App Server 调用 `LoginService::begin`；
-2. `ash-chatgpt` 向 OpenAI authorization server 请求 device code，返回 authorization URL 与一次性 user code；
-3. client 打开 URL、展示并复制 code；
-4. `ash-chatgpt` 在可取消窗口内轮询 token endpoint，成功后把 opaque credential envelope 写入本机 `SecretStore`；
-5. driver 向 `ash-login` 提交 redacted completed/account-updated result；
-6. `ash-login` 发布 account revision，Ash App Server 返回 completed 并通知客户端。
-
 Ash App Server 绝不接触 OAuth access/refresh token、authorization header 或 provider secret-store envelope。`account/login/cancel` 必须取消 exact provider login；logout 只删除 exact provider credential，并将失败映射为稳定的 redacted diagnostic。
 
 Kimi 订阅登录使用 device-code flow，没有本地 callback listener：App Server 返回 verification URL 与 user code，`ash-kimi` 按 server interval 轮询 token endpoint，成功后先将 envelope 写入本机 SecretStore，再发布 completed/account-updated。模型调用前若 token 接近过期，`ash-kimi` 在同一 refresh lock 下轮换 envelope，再构造只存活于该调用 runtime 的 bearer headers。

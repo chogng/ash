@@ -452,7 +452,7 @@ test.describe('Sessions from an Electron Workbench', () => {
 			expect(await editor.input.evaluate((element, original) => element === original, input)).toBe(true);
 			expect(await new Workbench(page).switchAgentWindowMode('chat')).toBe(chatPage);
 			await expect(chatPage.locator('.ash-desktop-auxiliarybar')).toBeHidden();
-			await expect(chatPage.locator('.ash-chatgpt-widget')).toBeVisible();
+			await expect(chatPage.locator('.ash-native-chat-widget')).toBeVisible();
 			expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 			await expect(editors).toBeVisible();
 			await editor.waitForEditorContents(text => text === 'const value = 42;\n');

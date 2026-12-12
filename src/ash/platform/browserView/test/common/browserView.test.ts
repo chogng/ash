@@ -109,6 +109,7 @@ test('browser view proxies preserve validated commands, subscriptions and backen
 		visible: false,
 	};
 	const service: Parameters<typeof browserViewChannel>[0] = {
+		controlPage: async () => { },
 		setContentVisibility: async () => { },
 		respondToPasswordSave: async () => { }, respondToPasswordFill: async () => { }, respondToAuthentication: async () => { }, setPermissions: async () => { }, respondToFileRequest: async () => { },
 		toggleDevTools: async () => { }, clearAllData: async () => { }, clearStorage: async () => { }, setBrowserZoomIndex: async () => { }, setDeviceEmulation: async () => { },
@@ -159,6 +160,16 @@ test('browser view proxies preserve validated commands, subscriptions and backen
 	await proxy.deleteBrowserHistory(targetId);
 	await proxy.deleteBrowserHistory(targetId, undefined);
 	assert.deepEqual(calls, ['create', 'layout', 'visibility', 'navigate']);
+	const commands: unknown[] = [];
+	service.controlPage = async (id, command) => { commands.push({ id, command }); };
+	const binding = '00000000-0000-4000-8000-000000000000';
+	const command = { type: 'submit', path: '/c/abc', binding, request: binding, text: 'hello' } as const;
+	await proxy.controlPage(targetId, command);
+	for (const invalid of [
+		{ path: '//other.example' }, { path: '/c/../other' }, { path: '/?url=x' }, { request: '' },
+		{ text: ' ' }, { text: 'a'.repeat(131073) }, { type: 'evaluate' }, { binding: 'abc' },
+	]) await assert.rejects(channel.call('window:1', 'controlPage', [targetId, { ...command, ...invalid }]), /Invalid browser page command/);
+	assert.deepEqual(commands, [{ id: targetId, command }]);
 	const presentation: unknown[] = [];
 	service.setBrowserZoomIndex = async (id, index) => { presentation.push({ id, index }); };
 	service.setDeviceEmulation = async (id, device) => { presentation.push({ id, device }); };

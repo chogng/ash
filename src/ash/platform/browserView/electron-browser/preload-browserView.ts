@@ -749,8 +749,155 @@
 		}
 		renderMarkers();
 	});
+	type PageCommand = import('../common/browserPage.js').BrowserPageCommand;
+	type Snapshot = import('../common/browserPage.js').BrowserPageSnapshot;
+	let controlPage: ((command: Exclude<PageCommand, { type: 'watch'; }>) => void) | undefined;
+
+	// This handler stays in the isolated world. Only the window owner can start
+	// observation, and only explicit host commands can submit or stop a message.
+	function watchPage({ binding, rules }: Extract<PageCommand, { type: 'watch'; }>): void {
+		if (controlPage || window !== window.top || location.origin !== rules.origin) return;
+		const selectors = rules.selectors;
+		const visible = (node: Element | null): node is HTMLElement => node instanceof HTMLElement
+			&& !node.closest('[hidden],[aria-hidden="true"]') && !!node.getClientRects().length
+			&& node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+		const first = (selector: string) => [...document.querySelectorAll(selector)].find(visible);
+		const safe = () => location.origin === rules.origin && /^\/[a-zA-Z0-9/_-]*$/u.test(location.pathname)
+			&& location.pathname.length <= 1024 && !location.pathname.includes('//') && !first(selectors.signedOut)
+			&& ![...document.querySelectorAll('input[type=password],input[autocomplete="one-time-code"]')].some(visible);
+		const editorText = (node: HTMLElement) => node instanceof HTMLTextAreaElement ? node.value : node.innerText;
+		const clean = (value: string, max = 4096) => value.replaceAll('\0', '').trim().slice(0, max);
+		const account = () => {
+			if (!safe()) return;
+			const marker = first(selectors.identity);
+			if (marker) return clean(marker.innerText || marker.getAttribute('aria-label') || '', 512) || undefined;
+			return undefined;
+		};
+		let last = '';
+		let lastAccount: string | undefined;
+		let scheduled = false;
+		let initialGrace: ReturnType<typeof setTimeout> | undefined;
+		let graceExpired = false;
+		let pending: { request: string; abort: AbortController; submitted: boolean; } | undefined;
+		const observe = () => {
+			scheduled = false;
+			const identity = account();
+			if (!identity) {
+				// A freshly navigated document can render its account menu after
+				// the shell. Do not mistake the first empty paint for sign-out.
+				if (!last && !graceExpired && safe()) {
+					initialGrace ??= setTimeout(() => { graceExpired = true; observe(); }, 3000);
+					return;
+				}
+				lastAccount = undefined;
+				if (last !== 'inactive') send('pageUpdate', { binding, type: 'inactive' });
+				last = 'inactive';
+				return;
+			}
+			clearTimeout(initialGrace);
+			lastAccount = identity;
+			const links: { path: string; title: string; collection: boolean; }[] = [];
+			const messages: Snapshot['messages'][number][] = [];
+			const rows = selectors.user + ',' + selectors.assistant;
+			let budget = 180000;
+			for (const link of document.querySelectorAll('a[href]')) {
+				if (!(link instanceof HTMLAnchorElement) || link.origin !== rules.origin || !visible(link) || link.closest(rows)
+					|| !/^\/[a-zA-Z0-9/_-]*$/u.test(link.pathname) || link.pathname.includes('//') || link.pathname.length > 1024) continue;
+				const collection = !!link.closest(selectors.collection);
+				if (!collection && !link.closest(selectors.navigation)) continue;
+				const title = clean(link.innerText || link.getAttribute('aria-label') || '');
+				if (!title) continue;
+				budget -= title.length + link.pathname.length + 64;
+				if (budget < 0 || links.length >= 4096) break;
+				links.push({ path: link.pathname, title, collection });
+			}
+			budget = 400000;
+			const elements = document.querySelectorAll(rows);
+			for (let i = elements.length - 1; i >= 0 && messages.length < 4096; i--) {
+				const node = elements[i];
+				if (!visible(node) || node.closest('form,input,textarea,[contenteditable=true]')) continue;
+				const user = node.matches(selectors.user);
+				const body = node.querySelector(user ? selectors.userText : selectors.assistantText);
+				const text = clean(visible(body) ? body.innerText : node.innerText, 262144);
+				if (!text) continue;
+				budget -= text.length + 96;
+				if (budget < 0) break;
+				messages.push({ id: 'row-' + i, role: user ? 'user' : 'assistant', text });
+			}
+			const editor = first(selectors.editor);
+			const snapshot: Snapshot = {
+				path: location.pathname, title: clean(document.title),
+				identity,
+				ready: !!editor, draft: !!editor && !!editorText(editor).trim(), busy: !!first(selectors.busy),
+				links, messages: messages.reverse(),
+			};
+			const serialized = JSON.stringify(snapshot);
+			if (last !== serialized) {
+				last = serialized;
+				send('pageUpdate', { binding, type: 'snapshot', snapshot });
+			}
+		};
+		const schedule = () => {
+			if (scheduled) return;
+			scheduled = true;
+			setTimeout(observe, 65);
+		};
+		new MutationObserver(schedule).observe(document, {
+			childList: true, subtree: true, characterData: true, attributes: true,
+			attributeFilter: ['hidden', 'class', 'href', 'aria-hidden', 'aria-label', 'data-testid', 'disabled', 'style']
+		});
+		window.addEventListener('popstate', schedule);
+		window.addEventListener('pageshow', schedule);
+		document.addEventListener('input', schedule, true);
+		schedule();
+
+		controlPage = command => {
+			if (command.binding !== binding || location.origin !== rules.origin) return;
+			const { request } = command;
+			if (command.type === 'cancel') {
+				if (pending?.request !== request) return;
+				const { submitted } = pending;
+				pending.abort.abort();
+				pending = undefined;
+				const stop = first(selectors.stop);
+				if (submitted && lastAccount && account() === lastAccount && stop instanceof HTMLButtonElement && !stop.disabled && first(selectors.busy)) stop.click();
+				return;
+			}
+			const fail = () => send('pageUpdate', { binding, type: 'failed', request });
+			const expected = lastAccount;
+			const allowed = () => expected && location.pathname === command.path && account() === expected && !first(selectors.busy);
+			const editor = first(selectors.editor);
+			if (!allowed() || !editor || !(editor.isContentEditable || editor instanceof HTMLTextAreaElement) || editorText(editor).trim()) return fail();
+			pending?.abort.abort();
+			const abort = new AbortController();
+			pending = { request, abort, submitted: false };
+			editor.focus();
+			if (document.activeElement !== editor || !document.execCommand('insertText', false, command.text)) return fail();
+			const deadline = performance.now() + 3000;
+			const submit = () => {
+				if (abort.signal.aborted) return;
+				if (!allowed() || !editor.isConnected || editorText(editor).trim() !== command.text.trim()) return fail();
+				const button = first(selectors.submit);
+				if (button instanceof HTMLButtonElement && !button.disabled && button.getAttribute('aria-disabled') !== 'true'
+					&& button.closest('form') === editor.closest('form') && (!button.form || new URL(button.form.action).origin === rules.origin)) {
+					if (pending?.request !== request) return;
+					pending.submitted = true;
+					button.click();
+					schedule();
+				} else if (performance.now() < deadline) setTimeout(submit, 50);
+				else fail();
+			};
+			submit();
+		};
+	}
 	ipcRenderer.on(channel, (_event, message: { command: string; data?: any; }) => {
 		switch (message.command) {
+			case 'controlPage': {
+				const command = message.data as PageCommand;
+				if (command.type === 'watch') watchPage(command);
+				else controlPage?.(command);
+				break;
+			}
 			case 'fillPassword': {
 				const data = message.data;
 				if (!data || data.token !== frameToken || data.origin !== location.origin) { break; }

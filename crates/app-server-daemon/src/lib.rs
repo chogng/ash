@@ -45,10 +45,6 @@ pub enum ConnectionRole {
     /// Remote workspace host: editor and Agent authority without local device media.
     Remote,
     Agents,
-    /// Profile-local service registered by the product host outside renderer JSON-RPC.
-    NativeService {
-        id: String,
-    },
     /// Authenticated execution protocol; no Agent requests are accepted on this connection.
     Execution {
         environment: String,

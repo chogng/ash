@@ -24,6 +24,7 @@ export const agentPluginEditorInputSerializer: EditorInputSerializer = {
 			id: requireString(record.id, 'plugin ID'),
 			version: requireString(record.version, 'plugin version'),
 			displayName: requireString(record.displayName, 'plugin name'),
+			iconSlug: optionalString(record.iconSlug, 'plugin icon'),
 			packageType: requireString(record.packageType, 'plugin type'),
 			description: optionalString(record.description, 'plugin description') ?? '',
 		}, requireString(record.digest, 'plugin digest'));

@@ -37,10 +37,9 @@ export interface BuiltInAgentPlugin {
 	readonly connector?: BuiltInPluginConnector;
 }
 
-// Catalog summaries have no artwork. Bind the fallback to the full package ID, including its source.
+// Only older manifests without artwork use the exact official package ID as a fallback.
 export function getRegistryPluginIcon(id: string): Icon {
 	switch (id) {
-		case 'marketplace.chatgpt-web@ash': return Lxicon.openai;
 		case githubPluginIds.registry: return Lxicon.github;
 		case 'marketplace.linear@ash': return Lxicon.linear;
 		default: return Lxicon.extensions;
@@ -116,8 +115,9 @@ export function localAgentPluginItem(plugin: PluginPackageView) {
 			version: plugin.version,
 			packageType: 'editorExtension',
 			displayName: plugin.displayName,
+			iconSlug: plugin.iconSlug,
 			uiTargets: plugin.uiTargets,
-			description: localize({ bundle: 'ash.extensions', key: 'localExtension' }, 'Local extension'),
+			description: plugin.description ?? localize({ bundle: 'ash.extensions', key: 'localExtension' }, 'Local extension'),
 		},
 	};
 }

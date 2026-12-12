@@ -3760,7 +3760,7 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 }) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	let navigation = page.locator('.ash-sessions-activity-content');
-	// Desktop starts in ChatGPT. Collab and Code exercise the two native conversation renderers.
+	// Desktop starts in Ash Chat. Collab and Code exercise the two native conversation renderers.
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
 	await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();

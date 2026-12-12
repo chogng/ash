@@ -254,3 +254,49 @@ test('switching conversations detaches the composer without interrupting or redi
 	assert.equal(model.inputState.inputBlocked, false);
 	assert.equal(model.items.at(-1)?.transient, false);
 });
+
+test('a live snapshot updates only the open chat and disconnect retires its rows and draft', async () => {
+	using services = new InstantiationService();
+	const f = fixture(services);
+	using source = services.createInstance(ExtensionChatListSource);
+	using changes = new Emitter<void>();
+	let connected = true;
+	let active = 'other';
+	const provider = new ChatSessionItemController({
+		id: 'live', title: 'Live', icon: { id: 'file' },
+	}, changes.event, async () => ({
+		sync: connected ? {
+			state: 'on', scope: 'current',
+			current: { sessionId: active, messages: [{ id: 'a', role: 'assistant', text: 'Updated' }] },
+		} : { state: 'off', scope: 'next' },
+		models: [], sessions: connected ? [{ id: 'c', title: 'Online', projectId: 'p' }] : [],
+		projects: connected ? [{ id: 'p', title: 'Project' }] : [],
+	}), async enabled => { connected = enabled; });
+	const content = new ChatSessionContentProvider(async () => [{ id: 'a', role: 'assistant', text: 'Initial' }], async () => assert.fail());
+	using contentRegistration = f.registry.registerChatSessionContentProvider(provider.chatSessionType, content);
+	using registration = f.registry.registerChatSessionItemController(provider.chatSessionType, provider);
+	const refresh = async () => {
+		changes.fire();
+		await Promise.resolve();
+		await Promise.resolve();
+	};
+	await refresh();
+	const item = source.snapshot.get().entries[0]!;
+	const signal = new AbortController().signal;
+	await item.open(signal);
+	using model = services.createInstance(f.views.get(f.entry.chatSource!)!.model);
+	await refresh();
+	assert.equal(model.items[0]?.text, 'Initial');
+	active = 'c';
+	await refresh();
+	assert.equal(model.items[0]?.text, 'Updated');
+	const command = f.entry.newSessionCommand! + '.sync';
+	await services.invokeFunction(CommandsRegistry.getCommand(command)!);
+	assert.equal(model.items.length, 0);
+	assert.equal(model.inputState.inputBlocked, true);
+	assert.equal(source.snapshot.get().entries.length, 0);
+	await item.open(signal);
+	assert.equal(model.items.length, 0);
+	registration.dispose();
+	assert.equal(CommandsRegistry.hasCommand(command), false);
+});

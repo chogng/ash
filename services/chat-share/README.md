@@ -1,6 +1,6 @@
 # Ash conversation sharing
 
-The Agents window uses **Share** in Chat and Code. ChatGPT conversations publish through ChatGPT. For a native Ash conversation, Ash reads the selected Thread, previews its user messages and completed assistant replies, and publishes that exact text after confirmation. A snapshot keeps its own lifetime when the source conversation changes or is deleted.
+The Agents window uses **Share** in Chat and Code. For a native Ash conversation, Ash reads the selected Thread, previews its user messages and completed assistant replies, and publishes that exact text after confirmation. A snapshot keeps its own lifetime when the source conversation changes or is deleted.
 
 A share is readable at `/s/<id>` without an account. The publisher can select 24 hours, 7 days, 1 month (30 days), or permanent. A finite duration runs from publication or the most recent duration change, using the service clock. The publisher can reopen **Share** to copy the link or adjust its duration, or run **Revoke Ash Share Link** from the Command Palette. Management keys stay in the publisher's browser profile as non-exportable keys. Management requests send a derived credential separately from the guest URL.
 

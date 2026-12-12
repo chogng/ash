@@ -1,4 +1,4 @@
-//! App-only chat projections use the same installed package lease and live MCP
+//! App-only chat sessions and archive imports use the same installed package lease and live MCP
 //! connection as other tools. The desktop cannot select arbitrary tool names.
 
 use std::collections::BTreeMap;
@@ -31,7 +31,6 @@ struct ChatRoute {
 
 #[derive(Clone)]
 enum RouteKind {
-    Metadata,
     Standalone,
     Archive,
     Connected(Arc<ConnectorInvocationFence>),
@@ -160,13 +159,6 @@ impl McpChatProviders {
                 continue;
             }
             let kind = match (binding.remote().remote_name(), &authority.connector_fence) {
-                ("chat_provider", None)
-                    if server.as_str().starts_with("marketplace:marketplace.")
-                        && server.as_str().ends_with("@ash:mcp:chat-provider")
-                        && matches!(authority.transport, McpInvocationTransport::Stdio { .. }) =>
-                {
-                    RouteKind::Metadata
-                }
                 ("chat_archive", None)
                     if package.chat_session_digest().is_some()
                         && (server.as_str().starts_with("marketplace:")
@@ -228,7 +220,6 @@ impl McpChatProviders {
             owner.call(prepared, cancellation.token(), None, None).ok()
         };
         let output = match &route.kind {
-            RouteKind::Metadata => invoke(input)?,
             RouteKind::Standalone => {
                 let bound: StandaloneRequest = serde_json::from_value(input).ok()?;
                 if Some(bound.package_digest.as_str()) != fence.chat_session_digest() {

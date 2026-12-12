@@ -63,9 +63,6 @@ def protocol_source_directories(
             directories.add(directory)
     if not directories:
         raise RuntimeError("Cargo did not report the protocol's source directories")
-    # The optional native adapter exports its private bindings separately from
-    # the public schema. Track its source even when the directory is absent.
-    directories.add(str(root / "crates/chatgpt/src/web"))
     return sorted(directories)
 
 

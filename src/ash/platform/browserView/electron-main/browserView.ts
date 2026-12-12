@@ -1,3 +1,4 @@
+import { isPageUpdate, type BrowserPageCommand } from '../common/browserPage.js';
 import { IBrowserDownloadService } from '../common/browserDownloads.js';
 import type { BrowserDownloadMainService } from './browserDownloadMainService.js';
 import type { BrowserWindow, WebContentsView, WebContents, WebFrameMain, IpcMainEvent, ContextMenuParams, DownloadItem, Event as ElectronEvent } from 'electron/main';
@@ -502,6 +503,34 @@ export class BrowserView extends Disposable {
 		});
 	}
 
+	private pageWatch?: Extract<BrowserPageCommand, { type: 'watch'; }>;
+
+	// The only eligible target is the dedicated top-level, in-memory tab opened
+	// after consent. Never configure a subframe or a redirected login document.
+	public controlPage(command: BrowserPageCommand): void {
+		const frame = this.webContents.mainFrame;
+		if (command.type === 'watch') {
+			if (this.pageWatch || this.creation.owner.type !== 'user' || this.creation.session.scope !== 'ephemeral'
+				|| this.canvas || this.creation.initialUrl !== command.rules.origin + '/') throw new Error('BrowserPageUnavailable');
+			this.pageWatch = command;
+			if (this.preloadFrames.has(frame)) this.watchDocument(frame);
+			return;
+		}
+		if (this.pageWatch?.binding !== command.binding || !this.preloadFrames.has(frame)
+			|| URL.parse(frame.url)?.origin !== this.pageWatch.rules.origin
+			|| (command.type === 'submit' && URL.parse(frame.url)?.pathname !== command.path)) throw new Error('BrowserPageUnavailable');
+		this.sendPreload(frame, 'controlPage', command);
+	}
+
+	private watchDocument(frame: WebFrameMain): void {
+		if (!this.pageWatch || frame !== this.webContents.mainFrame) return;
+		if (URL.parse(frame.url)?.origin === this.pageWatch.rules.origin) {
+			this.sendPreload(frame, 'controlPage', this.pageWatch);
+		} else {
+			this.emit({ type: 'pageUpdate', targetId: this.id, data: { type: 'inactive', binding: this.pageWatch.binding } });
+		}
+	}
+
 	private acceptPreload(event: IpcMainEvent, message: unknown): void {
 		if (
 			!isRecord(message) ||
@@ -517,6 +546,7 @@ export class BrowserView extends Disposable {
 		}
 		if (message.type === 'ready') {
 			this.preloadFrames.set(frame, message.frameToken);
+			this.watchDocument(frame);
 			if (frame === this.webContents.mainFrame && this.contentVisibilityRule) {
 				this.sendPreload(frame, 'contentVisibility', this.contentVisibilityRule);
 			}
@@ -532,6 +562,14 @@ export class BrowserView extends Disposable {
 			return;
 		}
 		const data = message.data;
+		if (message.type === 'pageUpdate') {
+			if (this.pageWatch && frame === this.webContents.mainFrame && URL.parse(frame.url)?.origin === this.pageWatch.rules.origin
+				&& isPageUpdate(data) && data.binding === this.pageWatch.binding
+				&& (data.type !== 'snapshot' || data.snapshot.path === URL.parse(frame.url)?.pathname)) {
+				this.emit({ type: 'pageUpdate', targetId: this.id, data });
+			}
+			return;
+		}
 		if (message.type === 'passwordSubmitted' || message.type === 'passwordIdentitySubmitted' || message.type === 'passwordFill' || message.type === 'passwordPageState') {
 			if (!isRecord(data)) { return; }
 			const origin = this.passwordOrigin(frame, data.action);
@@ -1112,11 +1150,17 @@ export class BrowserView extends Disposable {
 	}
 	private emit(event: BrowserViewEvent): void { this.emitEvent(event); }
 	protected override disposeCore(): void {
-		this.cancellation.abort(new Error('BrowserTargetUnavailable'));
-		super.disposeCore();
-		if (!this.presentationWindow.isDestroyed()) this.presentationWindow.contentView.removeChildView(this.view);
-		if (!this.webContents.isDestroyed()) this.webContents.close();
-		this.emit({ type: 'closed', targetId: this.id });
+		try {
+			this.cancellation.abort(new Error('BrowserTargetUnavailable'));
+			super.disposeCore();
+			if (!this.presentationWindow.isDestroyed()) this.presentationWindow.contentView.removeChildView(this.view);
+			// Electron can already have detached the contents on a native close.
+			const contents = this.view.webContents;
+			if (contents && !contents.isDestroyed()) contents.close();
+		} finally {
+			// Release the target and its observers even if native teardown failed.
+			this.emit({ type: 'closed', targetId: this.id });
+		}
 	}
 }
 

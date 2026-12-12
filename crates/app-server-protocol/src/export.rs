@@ -269,10 +269,6 @@ fn generated_approval_modes() -> String {
     )
 }
 
-#[cfg(ash_export_chatgpt_web)]
-#[path = "../../chatgpt/src/web/protocol.rs"]
-mod chatgpt_web_protocol;
-
 /// Returns the complete generated TypeScript protocol file set.
 pub fn typescript_files() -> Vec<(PathBuf, String)> {
     assert_typescript_bindings_are_closed();
@@ -350,27 +346,6 @@ pub fn typescript_files() -> Vec<(PathBuf, String)> {
     ));
     files.push((PathBuf::from("HostLogs.ts"), host_logs));
     files.extend(typescript_decoder::generate(&schema));
-    #[cfg(ash_export_chatgpt_web)]
-    {
-        use chatgpt_web_protocol::{
-            CODEX_CREDENTIAL_SERVICE, HostCredentialFailure, HostCredentialRequest,
-            HostCredentialResponse, WEB_CREDENTIAL_SERVICE,
-        };
-        use ts_rs::TS;
-
-        let config = ts_rs::Config::default();
-        files.push((
-            PathBuf::from("chatgpt-web/HostCredentials.ts"),
-            format!(
-                "{GENERATED_TYPESCRIPT_HEADER}export const WEB_CREDENTIAL_SERVICE = {WEB_CREDENTIAL_SERVICE:?};\n\
-                 export const CODEX_CREDENTIAL_SERVICE = {CODEX_CREDENTIAL_SERVICE:?};\n\
-                 export {}\nexport {}\nexport {}\n",
-                HostCredentialRequest::decl(&config),
-                HostCredentialResponse::decl(&config),
-                HostCredentialFailure::decl(&config),
-            ),
-        ));
-    }
     for binding in TYPESCRIPT_BINDINGS {
         files.push((
             PathBuf::from("types").join(binding_output_path(binding)),

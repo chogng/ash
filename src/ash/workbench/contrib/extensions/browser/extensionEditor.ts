@@ -1,4 +1,4 @@
-import { builtInSkillOwner, PluginSkills, type PluginSkillOwner } from './agentPluginEditor/pluginSkills.js';
+import { builtInSkillOwner, localSkillOwner, PluginSkills, registrySkillOwner, type PluginSkillOwner } from './agentPluginEditor/pluginSkills.js';
 import { findInstalledPlugin, getBuiltInAgentPlugin } from './agentPluginEditor/agentPluginItems.js';
 import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
 import { describePluginPermission, reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
@@ -279,8 +279,8 @@ export class ExtensionEditor extends EditorPane {
 		this.header.title.textContent = input.getName();
 		this.header.iconText.replaceChildren();
 		if (input instanceof ExtensionsInput) {
-			appendLabelIcon(this.header.iconText, Lxicon.extensions);
 			const icon = input.getIcon();
+			appendLabelIcon(this.header.iconText, icon instanceof URI ? Lxicon.extensions : icon);
 			if (icon instanceof URI) { this.header.iconImage.src = icon.toString(); }
 			if (input.source === ExtensionsInputSource.Registry) {
 				void this.extensions.getPackageIcon(input.summary.id, input.summary.version).then(src => {
@@ -659,6 +659,9 @@ export class ExtensionEditor extends EditorPane {
 			if (!plugin) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
 			this.header.status.textContent = '';
 			this.contentHeading.textContent = localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions');
+			this.header.description.textContent = plugin.description ?? input.summary.description;
+			this.renderOverview(plugin.description);
+			this.renderPluginSkills(localSkillOwner(plugin));
 			this.renderInfo([this.packageInfo(plugin.id, plugin.version, plugin.uiTargets, [
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: localize({ bundle: 'ash.extensions', key: 'localPlugin' }, 'Local plugin') },
 				{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: plugin.digest },
@@ -695,6 +698,7 @@ export class ExtensionEditor extends EditorPane {
 		this.header.description.textContent = details?.description ?? input.summary.description;
 		this.header.metadata.textContent = [input.summary.id, input.summary.version, details?.license].filter(Boolean).join(' · ');
 		this.renderOverview(details?.overview);
+		this.renderPluginSkills(registrySkillOwner(installation));
 		const info = this.packageInfo(input.summary.id, input.summary.version, details ? details.uiTargets : input.summary.uiTargets, [
 			{ label: localize({ bundle: 'ash.extensions', key: 'detailLicense' }, 'License'), value: details?.license ?? '' },
 			{ label: localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), value: details ? details.source === 'official' ? localize({ bundle: 'ash.extensions', key: 'official' }, 'Official package') : localize({ bundle: 'ash.extensions', key: 'thirdParty' }, 'Third-party package') : '' },

@@ -498,6 +498,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const packageIssues: Awaited<ReturnType<typeof disconnectedApi.connectors.list>>['packageIssues'] = packageIssue ? { 'fixture.package-0': 'missingService' } : {};
 	const installed: Awaited<ReturnType<typeof disconnectedApi.extensionManagement.install>>[] = withPackageConnector ? [{
 		installationId: 'installed:fixture.package-0', package: { id: 'fixture.package-0', version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
+		...(withArtwork && { summary: { id: 'fixture.package-0', version: '1.0.0', packageType: 'plugin', displayName: 'Data explorer', description: 'Data tools', hasIcon: true } }),
 		capabilities: nativeAccount
 			? [{ reference: { id: 'connector:library' }, kind: 'connector', id: 'library', contractVersion: '1', permissions: [], authenticationProvider: 'library' }]
 			: [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp', id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
@@ -573,7 +574,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
-			icon: async ({ packageId, version }) => withArtwork && packageId === 'marketplace.github@ash' && version === '1.0.0' ? {
+			icon: async ({ packageId, version }) => withArtwork && (packageId === 'marketplace.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0' ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,
 			builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: nativeGitHub ? [

@@ -15,7 +15,7 @@ export const projectMaterialFilesScheme = 'ash-project-file';
 export const projectMaterialFilesSetting = {
 	get title(): string { return localize('projects.localFilesTitle', 'Project file copies'); },
 	get description(): string {
-		return localize('projects.localFilesDescription', 'Stores local copies of files Ash downloads from project sources, such as PDFs and other documents from ChatGPT projects.');
+		return localize('projects.localFilesDescription', 'Stores local copies of files Ash downloads from project sources, such as PDFs and other documents.');
 	},
 } as const;
 

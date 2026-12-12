@@ -920,8 +920,6 @@ pub struct LocalProfileRuntime {
     extension_packages: Mutex<Option<ProfileExtensionsAuthority>>,
     github_authentication: Mutex<Option<Arc<GitHubAuthenticationRuntime>>>,
     github_extension: Mutex<Option<Arc<GitHubExtensionRuntime>>>,
-    #[cfg(ash_chatgpt_web)]
-    chatgpt_web: Mutex<Option<Arc<ash_chatgpt::web::ChatGptWebAuthentication>>>,
     editor_extension_policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
     pub(crate) session_runtimes: Arc<crate::session_runtime_provider::SessionRuntimeProvider>,
 }
@@ -1208,8 +1206,6 @@ impl LocalProfileRuntime {
             extension_packages: Mutex::new(None),
             github_authentication: Mutex::new(None),
             github_extension: Mutex::new(None),
-            #[cfg(ash_chatgpt_web)]
-            chatgpt_web: Mutex::new(None),
         })
     }
 
@@ -1900,28 +1896,6 @@ pub fn open_app_server_with_codebase_providers(
         options.profile_root.join("chatgpt-plan.lock"),
         Arc::clone(&model_client),
     );
-    #[cfg(ash_chatgpt_web)]
-    let chatgpt_web = {
-        let create = || {
-            ash_chatgpt::web::ChatGptWebAuthentication::new(
-                options.profile_root.clone(),
-                profile_secrets.clone(),
-                model_client.clone(),
-                chatgpt_oauth.clone(),
-            )
-        };
-        if let Some(profile) = &profile_runtime {
-            let mut authority = profile
-                .chatgpt_web
-                .lock()
-                .map_err(|_| OpenAppServerError("ChatGPT Web authority lock poisoned".into()))?;
-            authority.get_or_insert_with(create).clone()
-        } else {
-            create()
-        }
-    };
-    #[cfg(ash_chatgpt_web)]
-    let chatgpt_web_login = chatgpt_web.login_driver();
     let kimi_oauth = match &model_operation_client {
         Some(client) => KimiOAuth::with_client(Arc::clone(&profile_secrets), Arc::clone(client)),
         None => KimiOAuth::production(Arc::clone(&profile_secrets))
@@ -2151,8 +2125,6 @@ pub fn open_app_server_with_codebase_providers(
     drop(provider_services);
     let server_services = StartupTrace::span("directory-server-services");
     let mut login_drivers: Vec<Arc<dyn InteractiveLoginDriver>> = vec![
-        #[cfg(ash_chatgpt_web)]
-        chatgpt_web_login.clone(),
         chatgpt_plan.clone(),
         chatgpt_oauth.clone(),
         kimi_oauth.clone(),
@@ -2177,10 +2149,6 @@ pub fn open_app_server_with_codebase_providers(
             .map_err(|error| OpenAppServerError(error.to_string()))?,
     );
     chatgpt_plan
-        .install_login_service(&login_service)
-        .map_err(|error| OpenAppServerError(error.to_string()))?;
-    #[cfg(ash_chatgpt_web)]
-    chatgpt_web_login
         .install_login_service(&login_service)
         .map_err(|error| OpenAppServerError(error.to_string()))?;
     chatgpt_oauth
@@ -2308,19 +2276,6 @@ pub fn open_app_server_with_codebase_providers(
     server.apps = apps.clone();
     if let Some(runtime) = github_extension {
         server = server.with_built_in_extension_runtime(runtime);
-    }
-    #[cfg(ash_chatgpt_web)]
-    for source in [
-        ash_chatgpt::web::CredentialSource::Web,
-        ash_chatgpt::web::CredentialSource::Codex,
-    ] {
-        let owner = chatgpt_web.clone();
-        server.register_native_service(
-            source.service_id(),
-            Arc::new(move |reader, writer| {
-                ash_chatgpt::web::serve_credentials(&owner, source, reader, writer)
-            }),
-        );
     }
     if let Some(github) = github_oauth {
         server = server.with_built_in_extension_runtime(github.runtime());

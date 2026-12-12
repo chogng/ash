@@ -126,20 +126,20 @@ test('Sessions owns its New Session command and routes explicit provider choices
 	onDidChange.dispose();
 });
 
-test('navigation New uses the active entry owner before the default ChatGPT entry', async () => {
+test('navigation New uses the active entry owner before the default Chat entry', async () => {
 	using services = new InstantiationService();
 	const calls: string[] = [];
 	let entryCommand: string | undefined = 'test.entry.newChat';
 	services.registerInstance(IContextKeyService, { getValue: () => 'chat' } as unknown as IContextKeyService);
 	services.registerInstance(IAgentWindowService, { get newSessionCommand() { return entryCommand; } } as IAgentWindowService);
 	using native = CommandsRegistry.register('test.entry.newChat', () => { calls.push('native'); });
-	using chatgpt = CommandsRegistry.register('sessions.open.new', () => { calls.push('chatgpt'); });
+	using defaultChat = CommandsRegistry.register('sessions.open.new', () => { calls.push('defaultChat'); });
 	using commands = new CommandService(services);
 	services.registerInstance(ICommandService, commands);
 	await commands.executeCommand('sessions.newSession');
 	entryCommand = undefined;
 	await commands.executeCommand('sessions.newSession');
-	assert.deepEqual(calls, ['native', 'chatgpt']);
+	assert.deepEqual(calls, ['native', 'defaultChat']);
 });
 
 for (const kind of ['sheet', 'docs'] as const) test(`artifact creation saves its blank ${kind} before binding and opening a native Chat`, async () => {

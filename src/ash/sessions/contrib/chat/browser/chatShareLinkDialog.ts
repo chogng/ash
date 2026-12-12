@@ -58,7 +58,7 @@ export async function showChatShareLink(
 		],
 		selectedValue: lifetime?.duration ?? defaultChatShareDuration,
 	}, defaultSelectBoxStyles));
-	const createLabel = localize('sessions.chatgpt.createShareLink', 'Create Link');
+	const createLabel = localize('sessions.chat.createShareLink', 'Create Link');
 	const copyLabel = localize('sessions.chat.shareCopyLink', 'Copy Link');
 	const closeLabel = localize('sessions.chat.shareClose', 'Close');
 	const announcementsHost = h(document, 'div');
@@ -140,10 +140,10 @@ export async function showChatShareLink(
 			}
 			if (link) {
 				await clipboard.writeText(link.url);
-				announcements.status(localize('sessions.chatgpt.shareCopied', 'Share link copied.'));
+				announcements.status(localize('sessions.chat.shareCopied', 'Share link copied.'));
 			}
 		} catch (error) {
-			feedback.textContent = link ? localize('sessions.chatgpt.shareCopyFailed', 'Copy the share link manually.') : toErrorMessage(error);
+			feedback.textContent = link ? localize('sessions.chat.shareCopyFailed', 'Copy the share link manually.') : toErrorMessage(error);
 		} finally {
 			setBusy(false);
 			if (shouldClose || !isCurrent()) await dialog.requestClose();

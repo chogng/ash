@@ -324,12 +324,6 @@ use update_broker::UpdateBroker;
 
 pub use ash_codebase::CodebaseModels;
 
-type NativeServiceHandler = Arc<
-    dyn Fn(Box<dyn std::io::BufRead + Send>, &mut dyn std::io::Write) -> std::io::Result<()>
-        + Send
-        + Sync,
->;
-
 pub struct AppServer {
     pub(crate) session_runtimes:
         Option<Arc<crate::session_runtime_provider::SessionRuntimeProvider>>,
@@ -416,7 +410,6 @@ pub struct AppServer {
     github_processor: Option<Arc<github_processor::GitHubRequestProcessor>>,
     issue_reporter: Option<github::GitHubIssueReporter>,
     chatgpt: Option<Arc<ash_chatgpt::ChatGptAccount>>,
-    native_services: BTreeMap<&'static str, NativeServiceHandler>,
     kimi: Option<Arc<ash_kimi::KimiOAuth>>,
     supergrok: Option<Arc<supergrok::SuperGrokOAuth>>,
     glm_accounts: std::collections::BTreeMap<String, Arc<ash_glm::GlmOAuth>>,
@@ -1582,7 +1575,6 @@ impl AppServer {
             github_processor: None,
             issue_reporter: None,
             chatgpt: None,
-            native_services: BTreeMap::new(),
             kimi: None,
             supergrok: None,
             glm_accounts: std::collections::BTreeMap::new(),
@@ -2358,33 +2350,6 @@ impl AppServer {
     pub fn with_chatgpt_account(mut self, chatgpt: Arc<ash_chatgpt::ChatGptAccount>) -> Self {
         self.chatgpt = Some(chatgpt);
         self
-    }
-
-    #[cfg(ash_chatgpt_web)]
-    pub(crate) fn register_native_service(
-        &mut self,
-        id: &'static str,
-        handler: NativeServiceHandler,
-    ) {
-        assert!(
-            self.native_services.insert(id, handler).is_none(),
-            "duplicate native service"
-        );
-    }
-
-    pub(crate) fn serve_native_service(
-        &self,
-        id: &str,
-        reader: impl std::io::BufRead + Send + 'static,
-        mut writer: impl std::io::Write,
-    ) -> std::io::Result<()> {
-        let handler = self.native_services.get(id).ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "native service is unavailable",
-            )
-        })?;
-        handler(Box::new(reader), &mut writer)
     }
 
     /// Installs the product-owned Connector credential service and change notifications.

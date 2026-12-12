@@ -8,7 +8,6 @@ const environments = new Set(['common', 'browser', 'worker', 'node', 'electron-b
 const webEnvironments = new Set(['common', 'browser', 'worker', 'electron-browser']);
 const nodeModules = new Set(builtinModules.map(name => name.replace(/^node:/u, '')));
 const hostGlobals = new Set(['process', 'Buffer', 'require', 'module', 'exports', '__filename', '__dirname', 'setImmediate', 'clearImmediate', 'global', 'NodeJS', 'Electron']);
-const chatGPTAdapterRoot = 'sessions/contrib/chatgptweb/';
 // These are separately compiled sandbox scripts; ordinary renderer code uses their bridges.
 const preloads = new Set([
 	'base/parts/sandbox/electron-browser/preload.cts',
@@ -139,9 +138,6 @@ export function checkLayers(tsconfigPath: string, sourceRoot: string): readonly 
 				const name = specifier.text;
 				const target = targets.get(specifier);
 				const targetPath = target && relative(sourceRoot, target).replaceAll('\\', '/');
-				if (targetPath?.startsWith(chatGPTAdapterRoot) && !path.startsWith(chatGPTAdapterRoot)) {
-					report(specifier, 'Load the ChatGPT Web adapter through optional desktop composition and use shared Chat contracts in product code.');
-				}
 				if (webEnvironments.has(environment)) {
 					if (name.startsWith('node:') || nodeModules.has(name) || (name === 'electron' || name.startsWith('electron/')) && !preloads.has(path)) {
 						report(specifier, `Module '${name}' is unavailable in the ${environment} layer.`);

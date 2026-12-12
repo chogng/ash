@@ -98,10 +98,11 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			items.set(`connector/${connector.id}`, {
 				id: `connector/${connector.id}`,
 				name: connector.displayName,
+				loadIcon: owner?.summary?.hasIcon ? () => this.extensions.getPackageIcon(owner.package.id, owner.package.version) : undefined,
 				description: connector.description,
 				metadata: [
 					describeConnectorState(connector.state, connector.enabled),
-					owner && localize('customize.connectionFromPlugin', 'From {0}', owner.package.id),
+					owner && localize('customize.connectionFromPlugin', 'From {0}', owner.summary?.displayName ?? owner.package.id),
 				].filter(Boolean).join(' · '),
 				getInput: () => new ExtensionsCapabilityInput({ kind: 'connector', connectorId: connector.id }),
 			});
@@ -113,7 +114,8 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			items.set(id, {
 				id,
 				name: capability.id,
-				description: localize('customize.connectionFromPlugin', 'From {0}', installation.package.id),
+				loadIcon: installation.summary?.hasIcon ? () => this.extensions.getPackageIcon(installation.package.id, installation.package.version) : undefined,
+				description: localize('customize.connectionFromPlugin', 'From {0}', installation.summary?.displayName ?? installation.package.id),
 				getInput: () => new ExtensionsCapabilityInput({
 					kind: 'mcp',
 					serverId: id,
@@ -143,6 +145,7 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			}
 			const existing = items.get(server.id);
 			items.set(server.id, {
+				...existing,
 				id: server.id,
 				name: server.displayName || existing?.name || server.id,
 				description: existing?.description ?? server.id,

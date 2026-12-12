@@ -1,7 +1,8 @@
-import { Event } from '../../../../../base/common/event.js';
+import { Emitter, type Event } from '../../../../../base/common/event.js';
 import type { JsonValue } from '../../../../../base/common/jsonValue.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { equals } from '../../../../../base/common/objects.js';
 import { IConnectorService, type ConnectorChatRequest } from '../../../../../platform/connectors/common/connectorService.js';
 import { ExtensionUiTarget, IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IPluginManagementService, type PluginPackageView } from '../../../../../platform/extensionManagement/common/pluginManagementService.js';
@@ -12,7 +13,8 @@ import { getPackageIcon } from '../../../extensions/common/extensionsInput.js';
 import { ChatSessionContentProvider, ChatSessionItemController } from './chatSession.js';
 import { ChatSessionConnection } from './chatSessionConnection.js';
 import { McpChatArchive } from './mcpChatArchive.js';
-import { catalog, messages, parseChatSessionReply, text } from './chatSessionData.js';
+import { BrowserChat, browserChatRules } from './browserChat.js';
+import { catalog, invalid, messages, parseChatSessionReply, record, text } from './chatSessionData.js';
 
 const sessionCapability = 'chat-session';
 const archiveId = 'chat-archive';
@@ -39,18 +41,23 @@ function marketplace(entry: ExtensionsInstalledPackage): Provider[] {
 	if (entry.state !== 'installed' || summary?.packageType !== 'plugin'
 		|| !summary.uiTargets?.includes(ExtensionUiTarget.Agents)) return [];
 	const supports = (id: string) => entry.capabilities.some(item => item.kind === 'mcp' && item.id === id);
-	const archive = !supports(sessionCapability);
-	if (archive && !supports(archiveId)) return [];
-	const capability = archive ? archiveId : sessionCapability;
-	const connected = entry.capabilities.some(item => item.kind === 'connector' && item.id === capability);
-	if (archive && connected) return [];
 	const { id, digest } = entry.package;
-	return [{
-		id: 'marketplace:' + encodeURIComponent(id), title: summary.displayName,
-		installationId: entry.installationId, digest, archive,
-		serverId: getMarketplaceMcpServerId(id, capability),
-		connectorId: connected ? getMarketplaceConnectorId(id, capability) : undefined,
-	}];
+	const providers: Provider[] = [];
+	for (const capability of [sessionCapability, archiveId]) {
+		if (!supports(capability)) continue;
+		const archive = capability === archiveId;
+		const connected = entry.capabilities.some(item => item.kind === 'connector' && item.id === capability);
+		if (archive && connected) continue;
+		// Keep imported copies in their original storage namespace, separate from online chats.
+		const suffix = !archive && supports(archiveId) ? ':live' : '';
+		providers.push({
+			id: 'marketplace:' + encodeURIComponent(id) + suffix, title: summary.displayName,
+			installationId: entry.installationId, digest, archive,
+			serverId: getMarketplaceMcpServerId(id, capability),
+			connectorId: connected ? getMarketplaceConnectorId(id, capability) : undefined,
+		});
+	}
+	return providers;
 }
 
 function local(plugin: PluginPackageView): Provider[] {
@@ -143,11 +150,50 @@ export class McpChatSessions extends Disposable {
 					signal.throwIfAborted();
 					return result;
 				};
-				items = new ChatSessionItemController({ ...registration, connection }, Event.None,
-					async signal => catalog(await invoke({ action: 'list' }, signal)));
+				// Standalone sessions must first declare which transport owns the
+				// conversation. Failed discovery cannot fall through to an MCP send.
+				let direct = !!connection;
+				let browser: BrowserChat | undefined;
+				const changed = lifetime.add(new Emitter<void>());
+				items = new ChatSessionItemController({ ...registration, connection }, changed.event,
+					async signal => {
+						if (browser) return browser.list();
+						const result = await invoke({ action: 'list' }, signal);
+						const declaration = record(result).browser;
+						if (declaration === undefined) {
+							const data = catalog(result);
+							direct = true;
+							return data;
+						}
+						if (direct) throw invalid();
+						const rules = browserChatRules(declaration);
+						// Recheck the signed installation on each user operation. Never send
+						// rendered page content or the user's outgoing text to a package.
+						const authorize = async (caller: AbortSignal) => {
+							const next = record(await invoke({ action: 'list' }, caller)).browser;
+							if (!equals(next, declaration)) throw invalid();
+						};
+						browser = lifetime.add(this.instantiation.createInstance(BrowserChat, registration.title, rules, authorize));
+						lifetime.add(browser.onDidChange(() => changed.fire()));
+						return browser.list();
+					},
+					connection ? undefined : (enabled, signal, open) => {
+						if (!browser) throw invalid();
+						return browser.setSync(enabled, signal, open);
+					},
+					connection ? undefined : (projectId, signal) => {
+						if (!browser) throw invalid();
+						return browser.openProject(projectId, signal);
+					});
 				content = new ChatSessionContentProvider(
-					async (sessionId, signal) => messages(await invoke({ action: 'read', sessionId }, signal)),
+					async (sessionId, signal) => {
+						if (browser) return browser.read(sessionId, signal);
+						if (!direct) throw invalid();
+						return messages(await invoke({ action: 'read', sessionId }, signal));
+					},
 					async (request, append, signal) => {
+						if (browser) return browser.respond(request, append, signal);
+						if (!direct) throw invalid();
 						const result = await invoke({ action: 'respond', ...request, text: text(request.text, 1048576) }, signal);
 						const reply = parseChatSessionReply(result, request.sessionId);
 						append(reply.text);

@@ -30,40 +30,20 @@ The management service owns independent active and archived pages for each provi
 
 Chat, Code and history share the loaded records. Search can return records outside those pages. They enter the shared catalog only when explicitly resolved or opened.
 
-### Conversation adapter boundary
+### Conversation sources
 
-Shared Ash code sees conversations through the Ash Chat catalog contract. The adapter translates ChatGPT conversations into that contract before the views and actions consume them.
+Shared Ash code sees conversations through the Ash Chat catalog contract. Native Chat and installed extensions publish records and supported actions through the same catalog.
 
 Ash Chat owns the conversation experience across response backends. The shared catalog supplies Fork relationships and navigation to the sidebar. Native Chat uses the parent Thread recorded by App Server. For contributed conversations, Ash stores the relationship under the account-scoped catalog identity, using the backend's confirmed Fork result or verifiable history evidence. Response backends supply those facts and implement conversation operations through the catalog contract.
 
 | Layer                   | Works with                                                                           | Responsibility                                                                                                                              |
 | ----------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ash views and actions   | Ash catalog conversations with an opaque identity, state, and supported capabilities | Render conversations and invoke Ash capabilities. For example, `agentSession.archive` calls the selected conversation's Archive capability. |
-| ChatGPT adapter         | ChatGPT records, remote identifiers, and APIs                                        | Publish Ash catalog conversations, implement their capabilities, and publish the resulting Ash state after a remote operation.              |
-| ChatGPT                 | Remote conversation and project data                                                 | Own the remote records and their lifecycle, including conversation archive and project creation.                                            |
+| Extension source        | Registered sessions and read-only archives                                           | Publish project and conversation rows and handle supported actions.                                                                         |
 | Ash profile preferences | Scoped catalog identity and Ash presentation settings                                | Read and save conversation icons and project appearance locally.                                                                            |
 
-The shared New action invokes the contributed draft-opening capability. The adapter resolves its own default entry and opens a draft through the shared editor contract. Conversation sources publish scoped preference identities and identity changes. Ash retains or transfers the saved icon when a source replaces an identity.
-
-```mermaid
-flowchart LR
-    subgraph Ash["Shared Ash"]
-        UI["Sidebar, Projects, and shared actions"]
-        Catalog["Ash Chat catalog<br/>Opaque identity, state, capabilities"]
-        Preferences["Ash profile storage<br/>Conversation icons and project appearance"]
-        Catalog -->|"Ash conversation or project record"| UI
-        UI -->|"Invoke Archive capability"| Catalog
-        UI -->|"Read or save local icons and colors"| Preferences
-    end
-
-    Adapter["ChatGPT adapter"]
-    ChatGPT["ChatGPT records and API"]
-
-    ChatGPT -->|"Conversation records and operation results"| Adapter
-    Adapter -->|"Publish Ash records and updated state"| Catalog
-    Catalog -->|"Call the mapped capability"| Adapter
-    Adapter -->|"Archive remote conversation"| ChatGPT
-```
+New Chat opens an Ash draft. Extensions can contribute separate actions to that menu.
+When a source becomes unavailable, the sidebar removes its rows and the window returns to Ash Chat.
 
 ### Project catalog scope
 
@@ -81,16 +61,9 @@ Apply the same catalog contract to project operations. An adapter maps the provi
 
 Keep catalog project icons and colors in Ash profile preferences, keyed by account and project identity. Open and save appearance using the catalog record and local storage, independently of provider authentication and project-detail requests. Route each edit by data ownership, even when fields appear in the same form.
 
-The table describes the current entry points and effects.
-
-| User action                                                                                                                                                                                   | Owner and effect                                                                                                                                                                                                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Change or reset a project icon or color                                                                                                                                                       | Ash Projects reads and writes the same profile preferences for the sidebar and Projects page. The ChatGPT adapter supplies the scoped identity.                                                                                                                                                           |
-| Pin or unpin a project, expand or collapse its sidebar row, or change the Projects sort order                                                                                                 | Ash stores the presentation preference. Expanding a row can separately load its conversation history through the provider.                                                                                                                                                                                |
-| Open **Edit details** for a ChatGPT project, rename it, or save changes to its goals                                                                                                          | The ChatGPT adapter reads the provider details and writes changed names or goals to ChatGPT.                                                                                                                                                                                                              |
-| Browse ChatGPT project history, move a ChatGPT conversation into or out of a ChatGPT project, create a ChatGPT project through **Move to project → New project**, or delete a ChatGPT project | The ChatGPT adapter reads history or changes the remote project and conversation membership.                                                                                                                                                                                                              |
-| Use **New project** on the Ash Projects page                                                                                                                                                  | The shared project form creates the project through the selected owner. Ash App Server stores local projects and their materials. The ChatGPT adapter creates cloud projects in the current account. **Move to project → New project** uses the same form with the conversation’s project owner selected. |
-| Archive or restore a ChatGPT project in Ash                                                                                                                                                   | Archive first archives its active conversations through ChatGPT, then records the project’s archived status in the account-scoped Ash profile. Restore clears that local marker. The conversations remain archived.                                                                                       |
+Ash stores project appearance, pins, the collapsed state and sort order in the profile.
+The Projects page creates local projects through App Server. Extension archives
+supply read-only project membership and conversation history.
 
 Chat project archiving and Code project removal archive the project’s active conversations before changing the project. Chat archives the project and the Archived view can restore it. Code removes the project and its memberships. The App Server excludes worktrees of conversations archived through project removal from automatic cleanup while they remain archived. A partial failure leaves the project active so the command can retry the remaining conversations.
 

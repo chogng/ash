@@ -9,8 +9,6 @@ mod oauth;
 mod plan;
 mod speed;
 mod storage;
-#[cfg(ash_chatgpt_web)]
-pub mod web;
 
 pub use maintenance::ChatGptAuthManagement;
 pub use plan::CHATGPT_PLAN_PROVIDER_ID;

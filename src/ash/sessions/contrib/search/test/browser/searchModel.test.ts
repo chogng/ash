@@ -159,7 +159,7 @@ suite('Sessions search model', () => {
 		const source = fixture();
 		let opened = false;
 		const result: SearchResult = {
-			id: 'chatgpt:one', category: 'sessions', title: 'Design review', description: 'ChatGPT · Website project',
+			id: 'plugin:one', category: 'sessions', title: 'Design review', description: 'Extension · Website project',
 			icon: Lxicon.openai, target: { kind: 'contributed', open: async () => { opened = true; } },
 		};
 		source.results.set([result]);

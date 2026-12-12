@@ -58,6 +58,9 @@ export interface BrowserViewMainServiceOptions {
 }
 /** The window manager is the sole table of live pages; each page owns its own disposal. */
 export class BrowserViewMainService extends Disposable implements IBrowserViewMainService {
+	public async controlPage(id: string, command: import('../common/browserPage.js').BrowserPageCommand): Promise<void> {
+		this.target(id).controlPage(command);
+	}
 	public async setContentVisibility(id: string, rule: import('../common/browserView.js').IBrowserContentVisibilityRule | undefined): Promise<void> {
 		this.target(id).setContentVisibility(rule);
 	}

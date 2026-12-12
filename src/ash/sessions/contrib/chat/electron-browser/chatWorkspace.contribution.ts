@@ -11,7 +11,6 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { ModelRef, ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
-import { modelRefIdentity } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
@@ -19,13 +18,13 @@ import { getChatCodeBlockCardAccessibilityHelp, getChatRequestAccessibilityHelp,
 import { getAshShareAccessibilityHelp } from '../browser/sessionsChatAccessibilityHelp.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp } from '../../sessions/browser/views/sessionsListActions.js';
 import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import { IChatViewFactory, getChatBrowserAccessibilityHelp, type ChatDraftModelSource, type ICompactChatModel, type IChatViewSource } from '../browser/chatViewFactory.js';
+import { IChatViewFactory, getChatBrowserAccessibilityHelp, type ICompactChatModel, type IChatViewSource } from '../browser/chatViewFactory.js';
 import { Disposable, DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
@@ -35,8 +34,8 @@ import { registerChatEntityDetails } from '../browser/chatEntityDetails.js';
 import { getChatParagraphSourcesAccessibilityHelp, registerChatParagraphSources } from '../browser/chatParagraphSources.js';
 import { AshChatComposerFooter } from '../browser/ashChatComposerFooter.js';
 import { getChatDraftProjectPickerHelp } from '../browser/chatDraftProjectPicker.js';
-import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_LAST_BACKEND_KEY, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
-import { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource, type ChatListSource } from '../browser/chatListModel.js';
+import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
+import { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource } from '../browser/chatListModel.js';
 import { SessionsView } from '../../sessions/browser/views/sessionsView.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -46,14 +45,6 @@ import { INativeChatModelPreferencesService } from '../browser/nativeChatModelPr
 import '../browser/chat.contribution.js';
 
 const newAshChatCommand = 'sessions.chat.newAshChat';
-
-export interface ChatWorkspaceAdapter {
-	readonly contributionIds: readonly string[];
-	readonly catalogs: readonly SyncDescriptor<ChatListSource>[];
-	readonly draftModels?: SyncDescriptor<ChatDraftModelSource>;
-	readonly resumeCommands: ReadonlyMap<string, string>;
-	readonly newDraftPreference?: { readonly setting: string; readonly command: string; };
-}
 
 const ashChatViewSource = {
 	id: 'sessions.editor.ashChat',
@@ -72,12 +63,9 @@ const ashChatViewSource = {
 	},
 } satisfies Omit<IChatViewSource, 'model'>;
 
-/** Binds the compact Chat view to the native selection and contributes cross-source draft choices. */
+/** Binds the compact Chat view to the native selection. */
 class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel {
-	private readonly draftModels: ChatDraftModelSource | undefined;
-
 	constructor(
-		modelSource: SyncDescriptor<ChatDraftModelSource> | undefined,
 		@ISessionsService private readonly view: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionPrimaryProviderServices primary: SessionProviderServices,
@@ -85,13 +73,11 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		@IConfigurationService configuration: IConfigurationService,
 		@IStorageService storage: IStorageService,
 		@IContextKeyService contexts: IContextKeyService,
-		@IInstantiationService instantiation: IInstantiationService,
 		@INativeChatModelPreferencesService modelPreferences: INativeChatModelPreferencesService,
 	) {
 		const initial = view.getChatSelection();
 		if (!initial) throw new Error('The compact Chat view needs a restored Sessions selection');
 		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences);
-		this.draftModels = modelSource && instantiation.createInstance(modelSource);
 		let previous: ReturnType<typeof view.chatSelection.get>;
 		this._register(autorun(reader => {
 			const selection = view.getChatSelection(reader);
@@ -100,29 +86,12 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 			if (reference !== previous && reference?.kind === 'thread' && this.threadId === reference.threadId) {
 				this.restoreThreadModel(reference.model, reference.effort);
 			}
-			if (reference?.kind === 'draft' && this.draftModels) {
-				this.draftModels.models.read(reader);
-				if (previous?.kind !== 'draft' || previous.id !== reference.id) this.draftModels.initialize();
-			}
 			previous = reference;
 			this.notifyModelChoicesChanged();
 		}));
 	}
 
-	override get inputState() {
-		const state = super.inputState;
-		return this.draftModels && this.canSwitchDraftSource ? { ...state, models: [...state.models, ...this.draftModels.models.get()] } : state;
-	}
-
-	private get canSwitchDraftSource(): boolean {
-		const selection = this.view.getChatSelection();
-		return !!this.untitledSessionId && selection?.kind === 'untitled' && !selection.session.projectId;
-	}
-
 	override async selectModel(model: ModelRef): Promise<void> {
-		if (this.draftModels && this.canSwitchDraftSource && this.draftModels.models.get().some(entry => modelRefIdentity(entry.model) === modelRefIdentity(model))) {
-			return this.draftModels.selectModel(model, this);
-		}
 		const generation = this.composerGeneration;
 		await super.selectModel(model);
 		if (generation === this.composerGeneration) this.view.setChatModelPreference({ model });
@@ -155,30 +124,21 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 	}
 }
 
-export function registerChatWorkspace(adapter?: ChatWorkspaceAdapter): readonly string[] {
+export function registerChatWorkspace(): readonly string[] {
 	registerSingleton(IChatListCatalog, new SyncDescriptor(ChatListCatalog, [[
 		new SyncDescriptor(NativeChatCatalogSource),
 		new SyncDescriptor(ExtensionChatListSource),
-		...(adapter?.catalogs ?? []),
 	]], true));
 
-	registerAshChatAccessibility(!!adapter?.draftModels);
+	registerAshChatAccessibility();
 	registerChatEntityDetails();
 	registerChatParagraphSources();
 	registerChatWorkspaceNavigation();
-	CommandsRegistry.register('sessions.open.new', (accessor, origin) => {
-		const preference = adapter?.newDraftPreference;
-		let command = newAshChatCommand;
-		if (preference && CommandsRegistry.hasCommand(preference.command)) {
-			const { applicationValue, userValue, memoryValue, policyValue } = accessor.get(IConfigurationService).inspect(preference.setting);
-			if ((policyValue ?? memoryValue ?? userValue ?? applicationValue) !== undefined) command = preference.command;
-		}
-		return accessor.get(ICommandService).executeCommand(command, origin);
-	});
+	CommandsRegistry.register('sessions.open.new', (accessor, origin) => accessor.get(ICommandService).executeCommand(newAshChatCommand, origin));
 
 	registerWorkbenchContribution(ChatWorkspaceContribution.ID, WorkbenchPhase.BlockRestore,
-		accessor => accessor.get(IInstantiationService).createInstance(ChatWorkspaceContribution, adapter));
-	return [...(adapter?.contributionIds ?? []), ChatWorkspaceContribution.ID];
+		accessor => accessor.get(IInstantiationService).createInstance(ChatWorkspaceContribution));
+	return [ChatWorkspaceContribution.ID];
 }
 
 export function registerChatWorkspaceNavigation(): IDisposable {
@@ -220,7 +180,6 @@ export class ChatWorkspaceContribution extends Disposable {
 	static readonly ID = 'sessions.chatWorkspace';
 
 	constructor(
-		adapter: ChatWorkspaceAdapter | undefined,
 		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IStorageService storage: IStorageService,
 		@ISessionsService view: ISessionsService,
@@ -259,7 +218,7 @@ export class ChatWorkspaceContribution extends Disposable {
 			}
 			return true;
 		}, storage));
-		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [adapter?.draftModels]) }));
+		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel) }));
 		const newDraft = view.chatSelection.map(current => current?.kind === 'draft');
 		const entry: IAgentWindowEntry = {
 			id: chatSource, activityContext: ASH_CHAT_SELECTED_CONTEXT,
@@ -277,7 +236,6 @@ export class ChatWorkspaceContribution extends Disposable {
 		const openAshChat = async (source?: unknown): Promise<void> => {
 			if (this.isDisposed) throw canceled();
 			await agentWindow.openEntry(entry, undefined, source === 'restore' || source === 'startup' ? { source } : undefined);
-			storage.store(CHAT_WORKSPACE_LAST_BACKEND_KEY, 'ash', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		};
 		this._register(CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, async (_accessor, source) => {
 			await view.restoreChatSelection();
@@ -289,12 +247,8 @@ export class ChatWorkspaceContribution extends Disposable {
 			else view.openChatDraft();
 			await openAshChat(source);
 		}));
-		this._register(CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, (accessor, source) => {
-			const lastBackend = storage.get(CHAT_WORKSPACE_LAST_BACKEND_KEY, StorageScope.WORKSPACE);
-			const contributed = lastBackend && adapter?.resumeCommands.get(lastBackend);
-			const command = contributed && CommandsRegistry.hasCommand(contributed) ? contributed : SHOW_ASH_CHAT_COMMAND;
-			return accessor.get(ICommandService).executeCommand(command, source);
-		}));
+		this._register(CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, (accessor, source) =>
+			accessor.get(ICommandService).executeCommand(SHOW_ASH_CHAT_COMMAND, source)));
 		// The desktop contribution registers after the shared opener, which handles Code and other hosts.
 		this._register(opener.registerOpener({
 			open: async target => {
@@ -325,7 +279,7 @@ export class ChatWorkspaceContribution extends Disposable {
 	}
 }
 
-function registerAshChatAccessibility(hasAdditionalModels: boolean): void {
+function registerAshChatAccessibility(): void {
 	for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		AccessibleViewRegistry.register({
 			type, priority: 100, name: `sessionsAshChat${type}`, when: ContextKeyExpr.has(ashChatViewSource.accessibility.focusContext),
@@ -337,7 +291,6 @@ function registerAshChatAccessibility(hasAdditionalModels: boolean): void {
 				return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type },
 					() => type === AccessibleViewType.Help
 						? localize('sessions.chat.ashAccessibilityHelp', 'Ash Chat has its own chat history and drafts. Use Tab to reach the model picker and Enter to open it. Enter sends a message, Shift+Enter inserts a line break, and Stop interrupts a reply. Open Accessible View to read the transcript. The Chat sidebar opens saved chats. New Chat starts a draft.')
-						+ (hasAdditionalModels ? '\n\n' + localize('sessions.chat.additionalModelsHelp', 'In an unsent draft without a project, selecting a model from another source opens a draft in that source.') : '')
 						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'For a saved chat without a workspace, focus it in the sidebar and press Shift+F10, then choose Set Workspace. The input footer shows the bound folder. Once a folder is set, choose Continue in Code from the same menu to open the chat and its history in Code.')
 						+ '\n\n' + getChatDraftProjectPickerHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()

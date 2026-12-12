@@ -7,10 +7,6 @@ cargo_build_script(
     srcs = ["build.rs"],
     crate_features = ["export"],
     crate_root = "build.rs",
-    data = ["//crates/chatgpt:web_marker"],
-    build_script_env = {
-        "ASH_BAZEL_CHATGPT_WEB_SOURCE": "$(execpath //crates/chatgpt:web_marker)",
-    },
     deps = all_crate_deps(build = True),
     edition = "2024",
 )
@@ -22,7 +18,6 @@ ash_rust_crate(
     data = [
         "src/typescript_decoder.template.ts",
         "src/typescript_web.template.ts",
-        "//crates/chatgpt:web_credential_protocol",
     ],
     # Bazel derives the handshake hash from Rust; no local Cargo output is an input.
     extra_deps = [":build_script", "@crates//:schemars", "@crates//:sha2", "@crates//:ts-rs"],

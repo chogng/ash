@@ -101,7 +101,7 @@ suite('Projects browsing', () => {
 	test('catalog appearance preserves saved account preferences and concurrent changes to other fields', () => {
 		using fixture = new ProjectsFixture();
 		const appearance = (account: string) => fixture.projectsView.getCatalogProjectAppearance(`${account}:project`);
-		fixture.storage.store('sessions.chatgpt.projectAppearance:icon:account:project', 'clockface', StorageScope.PROFILE, StorageTarget.MACHINE);
+		fixture.storage.store('sessions.chat.projectAppearance:icon:account:project', 'clockface', StorageScope.PROFILE, StorageTarget.MACHINE);
 		assert.equal(appearance('account').icon, 'clockface');
 		assert.equal(appearance('other-account').icon, undefined);
 

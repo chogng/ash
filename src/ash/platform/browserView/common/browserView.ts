@@ -176,6 +176,7 @@ export interface IBrowserViewDevToolsStateEvent {
 }
 
 export type BrowserViewEvent =
+	| { readonly type: 'pageUpdate'; readonly targetId: string; readonly data: import('./browserPage.js').BrowserPageUpdate; }
 	| { readonly type: 'passwordSaveRequested'; readonly targetId: string; readonly requestId: string; readonly origin: string; readonly username: string; readonly update: boolean; }
 	| { readonly type: 'passwordFillRequested'; readonly targetId: string; readonly requestId: string; readonly origin: string; readonly accounts: readonly { readonly id: string; readonly username: string; }[]; }
 	| { readonly type: 'passwordRequestClosed'; readonly targetId: string; readonly requestId: string; }
@@ -298,6 +299,7 @@ export interface IBrowserViewInfo {
  * serializable commands and state only.
  */
 export interface IBrowserViewService {
+	controlPage(id: string, command: import('./browserPage.js').BrowserPageCommand): Promise<void>;
 	respondToPasswordSave(id: string, requestId: string, save: boolean): Promise<void>;
 	respondToPasswordFill(id: string, requestId: string, accountId: string | null): Promise<void>;
 	respondToAuthentication(id: string, requestId: string, credentials: { readonly username: string; readonly password: string; readonly remember: boolean; } | null): Promise<void>;

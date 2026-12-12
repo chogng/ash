@@ -82,18 +82,9 @@ pub fn run_command(
     };
     let role = match std::env::var("ASH_APP_SERVER_CONNECTION_ROLE").as_deref() {
         Ok("agents") => crate::ConnectionRole::Agents,
-        Ok("native-service") => {
-            let id = std::env::var("ASH_APP_SERVER_NATIVE_SERVICE")
-                .map_err(|_| "ASH_APP_SERVER_NATIVE_SERVICE must name a native service")?;
-            exec_server_protocol::validate_id(&id)
-                .map_err(|_| "invalid native service identity")?;
-            crate::ConnectionRole::NativeService { id }
-        }
         Err(std::env::VarError::NotPresent) => crate::ConnectionRole::Workbench,
         _ => {
-            return Err(
-                "ASH_APP_SERVER_CONNECTION_ROLE must be agents or native-service when set".into(),
-            );
+            return Err("ASH_APP_SERVER_CONNECTION_ROLE must be agents when set".into());
         }
     };
     let mut options = ConnectionOptions::new(

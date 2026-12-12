@@ -32,6 +32,8 @@ fn session_requests_reject_redirects_and_extra_arguments() {
         json!({"action": "read"}),
         json!({"action": "respond", "text": "reply", "connectionGeneration": 4}),
         json!({"action": "execute"}),
+        json!({"action": "poll", "scope": "account", "turnId": "t"}),
+        json!({"action": "startSync", "url": "https://example.org/"}),
     ] {
         assert!(serde_json::from_value::<SessionRequest>(request).is_err());
     }

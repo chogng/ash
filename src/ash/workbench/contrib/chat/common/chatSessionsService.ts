@@ -1,3 +1,4 @@
+import type { EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -12,7 +13,16 @@ export interface IChatSessionItem {
 	readonly updatedAt?: number;
 }
 
+export interface ChatSessionSync {
+	readonly state: 'off' | 'waiting' | 'on';
+	/** Changes whenever the account or the temporary tab changes. */
+	readonly scope: string;
+	readonly projectNavigation?: { readonly selected?: string; };
+	readonly current?: { readonly sessionId: string; readonly messages: readonly ChatSessionMessage[]; };
+}
+
 export interface ChatSessionCatalog {
+	readonly sync?: ChatSessionSync;
 	readonly items: readonly IChatSessionItem[];
 	readonly projects: readonly { readonly id: string; readonly title: string; }[];
 	readonly models: readonly { readonly id: string; readonly title: string; }[];
@@ -49,6 +59,9 @@ export interface IChatSessionArchive {
 	clear(signal: AbortSignal): Promise<void>;
 }
 
+/** Activate the provider's chat and open its browser group only after consent. */
+export type OpenChatBrowser = (create: (target: EditorOpenTarget) => Promise<void>) => Promise<void>;
+
 /** The catalog follows the provider registration. Content is resolved separately by resource. */
 export interface IChatSessionItemController {
 	readonly id: string;
@@ -60,6 +73,8 @@ export interface IChatSessionItemController {
 	readonly catalog: IObservable<ChatSessionCatalog>;
 	readonly items: readonly IChatSessionItem[];
 	readonly onDidChangeChatSessionItems: Event<void>;
+	readonly openProject?: (projectId: string, signal: AbortSignal) => Promise<void>;
+	readonly setSync?: (enabled: boolean, signal: AbortSignal, open: OpenChatBrowser) => Promise<void>;
 	refresh(signal: AbortSignal): Promise<void>;
 	clear(): void;
 }
@@ -71,6 +86,7 @@ export interface IChatSession extends IDisposable {
 	readonly history: readonly ChatSessionMessage[];
 	readonly isInProgress: boolean;
 	readonly requestHandler?: (request: Omit<ChatSessionRequest, 'sessionId'>, signal?: AbortSignal) => Promise<void>;
+	applySnapshot?(messages: readonly ChatSessionMessage[]): void;
 	interrupt(): void;
 }
 

@@ -1751,7 +1751,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.ok(projectFiles.matches('.ash-settings-action-row'));
 		const changeProjectFilesFolder = projectFiles.querySelector<HTMLButtonElement>('button[aria-label="更改项目文件副本目录"]')!;
 		const projectFilesDescription = window.document.getElementById(changeProjectFilesFolder.getAttribute('aria-describedby')!)!;
-		const projectFilesExplanation = '保存 Ash 从项目「来源」下载的文件副本，例如 ChatGPT 项目中的 PDF 和其他文档。';
+		const projectFilesExplanation = '保存 Ash 从项目「来源」下载的文件副本，例如 PDF 和其他文档。';
 		assert.equal(projectFilesDescription.textContent, `${projectFilesExplanation}\n${URI.joinPath(projectFilesProfile, 'Project Files').fsPath}`);
 		assert.equal(changeProjectFilesFolder.textContent, '更改');
 		assert.equal(changeProjectFilesFolder.getAttribute('aria-haspopup'), 'dialog');

@@ -82,7 +82,7 @@ const manualOrderPrefix = 'sessions.list.manualOrder.';
 const pinnedSessionPrefix = 'sessions.list.pinned.';
 const rowIconPrefix = 'sessions.list.rowIcon.';
 // Preserve existing catalog conversation icons in their original profile namespace.
-const catalogRowIconPrefix = 'sessions.chatgpt.icon:';
+const catalogRowIconPrefix = 'sessions.chat.icon:';
 
 /** Owns profile-local list filters, pins, and manual row order. */
 export class SessionsListModelService implements ISessionsListModelService {

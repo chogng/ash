@@ -1,3 +1,4 @@
+import { pageCommand } from '../common/browserPage.js';
 import { toOriginKey, type IPermissionCategoryState } from '../common/browserPermissions.js';
 import type { Event } from '../../../base/common/event.js';
 import type { IChannel, IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
@@ -62,6 +63,11 @@ export function browserViewChannel(service: IBrowserViewService, sharing: IChann
 					|| typeof credentials.password !== 'string' || credentials.password.length > 4096 || /[\x00\r\n]/u.test(credentials.password)
 					|| typeof credentials.remember !== 'boolean')) { throw new TypeError('Invalid browser authentication response'); }
 				return await service.respondToAuthentication(targetId, arg[1], credentials as { username: string; password: string; remember: boolean; } | null) as T;
+			}
+			if (command === 'controlPage') {
+				if (!Array.isArray(arg) || arg.length !== 2) throw new TypeError('Invalid browser page operation');
+				const { targetId } = validateBrowserViewTargetRequest({ targetId: arg[0] });
+				return await service.controlPage(targetId, pageCommand(arg[1])) as T;
 			}
 			if (command === 'setContentVisibility') {
 				if (!Array.isArray(arg) || arg.length !== 2) { throw new TypeError('Invalid browser rendering rule'); }

@@ -429,6 +429,7 @@ function fixture() {
 		getSelection: (reader?: IReader) => { const active = selection.read(reader); return { activeSelection: active, visibleSelections: active ? [active] : [] }; },
 	} as unknown as ISessionsService;
 	const pages: IBrowserViewService = {
+		controlPage: async () => { },
 		setContentVisibility: async () => { },
 		respondToPasswordSave: async () => { }, respondToPasswordFill: async () => { }, respondToAuthentication: async () => { }, setPermissions: async () => { }, respondToFileRequest: async () => { },
 		toggleDevTools: async () => { }, clearAllData: async () => { }, clearStorage: async () => { }, setBrowserZoomIndex: async () => { }, setDeviceEmulation: async () => { },

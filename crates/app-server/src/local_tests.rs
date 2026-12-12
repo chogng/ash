@@ -1,9 +1,5 @@
 use super::*;
 
-#[cfg(ash_chatgpt_web)]
-#[path = "../../chatgpt/src/web/app_server_tests.rs"]
-mod chatgpt_login;
-
 #[path = "local_connector_tests.rs"]
 mod connector;
 
@@ -1192,21 +1188,12 @@ fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
     );
     let accounts = call(2, "account/read", serde_json::json!({}))["result"]["accounts"].clone();
     let accounts = accounts.as_array().unwrap();
-    assert_eq!(accounts.len(), if cfg!(ash_chatgpt_web) { 2 } else { 1 });
+    assert_eq!(accounts.len(), 1);
     let codex = accounts
         .iter()
         .find(|account| account["provider"] == ash_chatgpt::CHATGPT_SUBSCRIPTION_PROVIDER_ID)
         .unwrap();
     assert_eq!(codex["plan"], "pro");
-    #[cfg(ash_chatgpt_web)]
-    let web = {
-        let account = accounts
-            .iter()
-            .find(|account| account["provider"] == ash_chatgpt::web::CHATGPT_WEB_PROVIDER_ID)
-            .unwrap();
-        assert_eq!(account["status"], "ready");
-        account.clone()
-    };
     assert_eq!(
         call(
             3,
@@ -1215,13 +1202,6 @@ fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
         )["result"]["status"],
         "loggedOut"
     );
-    // Both providers reuse the external login, but own independent disconnect states.
-    #[cfg(ash_chatgpt_web)]
-    assert_eq!(
-        call(4, "account/read", serde_json::json!({}))["result"]["accounts"],
-        serde_json::json!([web])
-    );
-    #[cfg(not(ash_chatgpt_web))]
     assert_eq!(
         call(4, "account/read", serde_json::json!({}))["result"]["accounts"],
         serde_json::json!([])
@@ -1239,18 +1219,12 @@ fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
     );
     let accounts = call(6, "account/read", serde_json::json!({}))["result"]["accounts"].clone();
     let accounts = accounts.as_array().unwrap();
-    assert_eq!(accounts.len(), if cfg!(ash_chatgpt_web) { 2 } else { 1 });
-    for provider in [
-        ash_chatgpt::CHATGPT_SUBSCRIPTION_PROVIDER_ID,
-        #[cfg(ash_chatgpt_web)]
-        ash_chatgpt::web::CHATGPT_WEB_PROVIDER_ID,
-    ] {
-        let account = accounts
-            .iter()
-            .find(|account| account["provider"] == provider)
-            .unwrap();
-        assert_eq!(account["status"], "ready");
-    }
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(
+        accounts[0]["provider"],
+        ash_chatgpt::CHATGPT_SUBSCRIPTION_PROVIDER_ID
+    );
+    assert_eq!(accounts[0]["status"], "ready");
     assert!(auth == std::fs::read(home.path().join("auth.json")).unwrap());
     std::fs::remove_file(home.path().join("auth.json")).unwrap();
     assert_eq!(

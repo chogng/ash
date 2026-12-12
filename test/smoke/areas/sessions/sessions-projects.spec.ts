@@ -11,7 +11,6 @@ import { DEVELOPMENT_DIR_PERMISSIONS, RESTRICTED_DIR_PERMISSIONS } from '../../.
 import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
-import { Menus } from '../../../automation/menus.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
 test('Ash projects store opaque conversation memberships without creating sessions', { tag: ['@electron-app-server'] }, async ({ application, testWorkspace, workbench }) => {
@@ -198,7 +197,6 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		const page = await workbench.openAgentsWindow(target.kind);
 		const activity = page.getByRole('toolbar', { name: /^Navigation\b/ });
 		const mode = page.locator('.ash-window-mode-control');
-		const menus = new Menus(page);
 		const listActions = page.locator('[data-part="sidebar"] .ash-sessions-list:visible')
 			.getByRole('toolbar', { name: /^(Chat|Sessions) List Actions$/ });
 		const createProjectAction = listActions.getByRole('button', { name: 'Create project', exact: true });
@@ -210,7 +208,6 @@ test('switching modes separates conversations, projects and Activity Bar entries
 			await page.getByRole('menuitemradio', { name: next, exact: true }).press('Enter');
 			await expect(moreSessionsActions).toBeFocused();
 		};
-		const newMenu = () => menus.inspect(application, () => activity.locator('[data-action-id="sessions.newSession"]').getByRole('button').click({ button: 'right' }));
 		const expectConversationMenu = async (mode: 'chat' | 'code', pin = 'Pin') => {
 			for (const name of [pin, 'Rename', 'Add to project', 'Move to group', 'Move to project', 'Remove from project', 'Archive', 'Delete']) {
 				await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
@@ -225,7 +222,6 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		};
 		await expect(activity.locator('[data-action-id="sessions.open.projects"]')).toBeVisible();
 		await expect(activity.locator('[data-action-id="sessions.open.artifacts"]')).toBeVisible();
-		expect((await newMenu()).some(item => item.label.startsWith('ChatGPT'))).toBe(true);
 		const chat = page.locator('.ash-chat-navigation-list');
 		const projects = chat.locator('[data-section="projects"]');
 		await projects.hover();
@@ -239,12 +235,14 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true })).toBeVisible();
 		await expect(chat.getByText('No Project', { exact: true })).toHaveCount(0);
 		await firstProject.press('ArrowRight');
-		await expect(firstProject).not.toHaveAttribute('aria-expanded');
-		await expect(chat.getByText('No chats in this project', { exact: true })).toHaveCount(0);
+		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
+		const emptyProject = chat.getByText('No chats in this project', { exact: true });
+		await expect(emptyProject).toBeVisible();
 		await expect(chat.getByRole('button', { name: codeWorkspace.name, exact: true })).toHaveCount(0);
 		await expect(chat.getByRole('button', { name: title, exact: true })).toHaveCount(0);
 		await row.dragTo(firstProject);
 		await expect.poll(() => members(first.projectId)).toEqual([chatSession.sessionId]);
+		await expect(emptyProject).toHaveCount(0);
 		const projectRow = chat.locator(`[data-parent-project="project:${first.projectId}"]`)
 			.getByRole('button', { name: chatSession.title, exact: true });
 		await firstProject.press('ArrowRight');
@@ -275,7 +273,8 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await destinations.getByRole('menuitem', { name: second.name, exact: true }).click();
 		await expect.poll(() => members(second.projectId)).toEqual([chatSession.sessionId]);
 		await expect.poll(() => members(first.projectId)).toEqual([]);
-		await expect(firstProject).not.toHaveAttribute('aria-expanded');
+		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
+		await expect(emptyProject).toBeVisible();
 		await expect(secondProject).toHaveAttribute('aria-expanded', 'false');
 		await grouping('Projects', 'Flat List');
 		await expect(projects).toHaveCount(0);
@@ -289,7 +288,6 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(activity.locator('[data-action-id="sessions.open.projects"]')).toHaveCount(0);
 		await expect(activity.locator('[data-action-id="sessions.open.artifacts"]')).toHaveCount(0);
 		await expect(activity.locator('[data-action-id="sessions.newSession"]')).toBeVisible();
-		expect((await newMenu()).some(item => item.label.startsWith('ChatGPT'))).toBe(false);
 		const code = page.locator('.ash-sessions-list[data-mode="code"]');
 		const codeProject = code.getByRole('button', { name: codeWorkspace.name, exact: true });
 		const codeRow = code.locator(`[data-row-order-id="${session.sessionId}"]`);

@@ -1,9 +1,3 @@
-#[cfg(ash_chatgpt_web)]
-#[path = "web/storage.rs"]
-mod web;
-#[cfg(ash_chatgpt_web)]
-pub(crate) use web::WebCredentialSource;
-
 use crate::credential::TokenCredential;
 use crate::credential::TokenResponse;
 use crate::oauth::ChatGptError;
@@ -50,16 +44,12 @@ fn configured_home(path: &Path) -> Result<PathBuf, ChatGptError> {
 #[derive(Clone)]
 pub(crate) struct CodexAuthStore {
     home: PathBuf,
-    #[cfg(ash_chatgpt_web)]
-    managed: Option<std::sync::Arc<dyn ash_secrets::SecretStore>>,
 }
 
 #[derive(Clone, Eq, PartialEq)]
 enum CredentialLocation {
     File,
     Keyring(String),
-    #[cfg(ash_chatgpt_web)]
-    Managed,
 }
 
 pub(crate) struct AuthWriteGuard {
@@ -100,13 +90,7 @@ impl AuthSnapshot {
 #[derive(Clone, Copy)]
 pub(crate) enum LoginWrite {
     Create,
-    Replace {
-        revision: [u8; 32],
-    },
-    #[cfg(ash_chatgpt_web)]
-    Managed {
-        revision: [u8; 32],
-    },
+    Replace { revision: [u8; 32] },
 }
 
 #[derive(Default, Deserialize)]
@@ -213,18 +197,10 @@ struct NewTokens<'a> {
 
 impl CodexAuthStore {
     pub(crate) fn new(home: PathBuf) -> Self {
-        Self {
-            home,
-            #[cfg(ash_chatgpt_web)]
-            managed: None,
-        }
+        Self { home }
     }
 
     pub(crate) fn codex_model_cache_path(&self) -> Option<PathBuf> {
-        #[cfg(ash_chatgpt_web)]
-        if self.managed.is_some() {
-            return None;
-        }
         let config_path = self.home.join("config.toml");
         if config_path.is_file() {
             let config = std::fs::read_to_string(config_path).ok()?;
@@ -244,10 +220,6 @@ impl CodexAuthStore {
     }
 
     fn config(&self) -> Result<AuthConfig, ChatGptError> {
-        #[cfg(ash_chatgpt_web)]
-        if self.managed.is_some() {
-            return Ok(AuthConfig::default());
-        }
         let Some(bytes) = read_file(&self.home.join("config.toml"))? else {
             return Ok(AuthConfig::default());
         };
@@ -260,10 +232,6 @@ impl CodexAuthStore {
         &self,
         config: &AuthConfig,
     ) -> Result<(CredentialLocation, Option<Zeroizing<Vec<u8>>>), ChatGptError> {
-        #[cfg(ash_chatgpt_web)]
-        if self.managed.is_some() {
-            return self.read_managed_location();
-        }
         match config.cli_auth_credentials_store {
             StoreMode::File => Ok((
                 CredentialLocation::File,
@@ -311,11 +279,6 @@ impl CodexAuthStore {
     }
 
     pub(crate) fn lock_updates(&self) -> Result<AuthWriteGuard, ChatGptError> {
-        #[cfg(ash_chatgpt_web)]
-        if self.managed.is_some() {
-            fs::create_dir_all(&self.home)
-                .map_err(|_| ChatGptError::new("ChatGPT Web lock directory is unavailable"))?;
-        }
         let mut options = fs::OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
         #[cfg(unix)]
@@ -381,8 +344,6 @@ impl CodexAuthStore {
             ));
         }
         match location {
-            #[cfg(ash_chatgpt_web)]
-            CredentialLocation::Managed => self.replace_managed_bytes(bytes)?,
             CredentialLocation::File => {
                 let mut temporary = tempfile::NamedTempFile::new_in(&self.home).map_err(|_| {
                     ChatGptError::new("ChatGPT credential update could not be prepared")
@@ -485,10 +446,6 @@ impl CodexAuthStore {
         tokens: &TokenResponse,
         write: LoginWrite,
     ) -> Result<TokenCredential, ChatGptError> {
-        #[cfg(ash_chatgpt_web)]
-        if let LoginWrite::Managed { revision } = write {
-            return self.write_managed_login(tokens, revision);
-        }
         let LoginWrite::Replace { revision } = write else {
             return self.create(tokens);
         };
@@ -534,8 +491,6 @@ impl CodexAuthStore {
             ));
         }
         match &snapshot.location {
-            #[cfg(ash_chatgpt_web)]
-            CredentialLocation::Managed => self.clear_managed()?,
             CredentialLocation::File => {
                 let current = read_file(&self.home.join("auth.json"))?;
                 if current

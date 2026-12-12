@@ -194,7 +194,7 @@ suite('Desktop tool EditorParts', () => {
 		assert.equal(workspace.style.getPropertyValue('--ash-sessions-editor-tool-inset'), '6px');
 
 		const pageGroupId = editor.pageGroupId;
-		await editor.openEditor({ resource: URI.parse('ash-chatgpt:/page') }, { pinned: true }, { groupId: pageGroupId });
+		await editor.openEditor({ resource: URI.parse('ash-artifacts:/page') }, { pinned: true }, { groupId: pageGroupId });
 		assert.equal(workspace.classList.contains('ash-product-page-host'), true);
 		assert.equal(frame.style.paddingTop, '0px');
 		assert.equal(frame.style.paddingLeft, '0px');

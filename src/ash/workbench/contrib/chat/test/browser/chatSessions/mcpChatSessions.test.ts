@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise, timeout } from '../../../../../../base/common/async.js';
-import { Emitter } from '../../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../../base/common/event.js';
 import type { JsonValue } from '../../../../../../base/common/jsonValue.js';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
+import type { BrowserPageCommand, BrowserPageSnapshot } from '../../../../../../platform/browserView/common/browserPage.js';
+import { IBrowserViewService, type BrowserViewEvent } from '../../../../../../platform/browserView/common/browserView.js';
+import { IBrowserViewWorkbenchService } from '../../../../browserView/common/browserView.js';
+import { browserChatRules } from '../../../browser/chatSessions/browserChat.js';
 import { IConnectorService, type ConnectorView } from '../../../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { ExtensionUiTarget, IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IPluginManagementService, type PluginPackageView } from '../../../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ChatSessionsService } from '../../../browser/chatSessions/chatSessions.contribution.js';
+import { ContributedChatSessionUri } from '../../../common/model/chatUri.js';
 import { IChatSessionsService } from '../../../common/chatSessionsService.js';
 import { McpChatSessions } from '../../../browser/chatSessions/mcpChatSessions.js';
 import { UserDataProfileService } from '../../../../../services/userDataProfile/browser/userDataProfileService.js';
@@ -38,7 +43,9 @@ function fixture(request: IConnectorService['requestChatSession']) {
 	const localChanged = lifetime.add(new Emitter<number>());
 	const accountChanged = lifetime.add(new Emitter<number>());
 	const registry = lifetime.add(new ChatSessionsService());
+	const events = lifetime.add(new Emitter<BrowserViewEvent>());
 	const state = {
+		allow: false, opened: 0, destroyed: 0, commands: [] as BrowserPageCommand[], urls: [] as string[],
 		local: [] as PluginPackageView[],
 		installed: [] as ExtensionsInstalledPackage[], account: undefined as ConnectorView | undefined,
 		pending: undefined as DeferredPromise<readonly ExtensionsInstalledPackage[]> | undefined,
@@ -56,10 +63,31 @@ function fixture(request: IConnectorService['requestChatSession']) {
 		list: async () => ({ generation: 7, connectors: state.account ? [state.account] : [], packageIssues: new Map() }),
 		requestChatSession: request,
 	} as unknown as IConnectorService);
-	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IDialogService, { prompt: async () => ({ result: state.allow }) } as unknown as IDialogService);
+	services.registerInstance(IBrowserViewWorkbenchService, {
+		createBrowserView: async () => {
+			state.opened++;
+			return { id: 'tab', resolve: async () => ({ id: 'tab', loadURL: async (url: string) => { state.urls.push(url); }, onDidClose: Event.None, onWillDispose: Event.None, onDidEvent: events.event }) };
+		},
+	} as unknown as IBrowserViewWorkbenchService);
+	services.registerInstance(IBrowserViewService, {
+		controlPage: async (_: string, command: BrowserPageCommand) => { state.commands.push(command); },
+		destroyBrowserView: async () => { state.destroyed++; },
+	} as unknown as IBrowserViewService);
 	lifetime.add(services.createInstance(McpChatSessions));
 	return {
-		state, registry, accountChanged, get provider() { return registry.itemControllers.get()[0]; },
+		state, registry, accountChanged,
+		snapshot(change: Partial<BrowserPageSnapshot> = {}, binding = state.commands[0].binding) {
+			events.fire({
+				type: 'pageUpdate', targetId: 'tab', data: {
+					type: 'snapshot', binding, snapshot: {
+						path: '/c/a', title: 'Chat', identity: 'user', ready: true, draft: false, busy: false,
+						links: [{ path: '/c/a', title: 'Chat', collection: false }],
+						messages: [{ id: 'one', role: 'assistant', text: 'Earlier' }], ...change,
+					}
+				}
+			});
+		}, get provider() { return registry.itemControllers.get()[0]; },
 		async installLocal(...entries: PluginPackageView[]) {
 			state.local = entries;
 			localChanged.fire(1);
@@ -123,7 +151,7 @@ test('marketplace sessions require matching package metadata, window and live in
 	void pending.complete([current]);
 	await timeout(0);
 	assert.equal(f.provider, undefined);
-	await f.install({ ...current, capabilities: [{ ...current.capabilities[0], id: 'chat-provider' }] });
+	await f.install({ ...current, capabilities: [{ ...current.capabilities[0], id: 'other-tool' }] });
 	assert.equal(f.provider, undefined);
 });
 
@@ -338,4 +366,138 @@ test('local chat binds only its own declared connector and drops replies on acco
 	await assert.rejects(result);
 	await f.installLocal();
 	assert.equal(f.registry.itemControllers.get().length, 0);
+});
+
+const declaration = {
+	version: 1, origin: 'https://example.com', sessions: ['/c/{session}', '/g/{project}/c/{session}'], project: '/g/g-p-{project}/project',
+	selectors: {
+		identity: '#profile', signedOut: '#login', navigation: 'nav,aside', collection: 'main',
+		user: 'main [data-message-author-role="user"]', assistant: '.assistant', userText: '.body', assistantText: '.body',
+		editor: '#editor', submit: 'button[data-testid="send-button"]', stop: '#stop', busy: '#busy',
+	},
+};
+const openGroup = (create: (target: { groupId: number; }) => Promise<void>) => create({ groupId: 1 });
+
+test('browser sync accepts only limited page selectors and literal route templates', () => {
+	const mapping = browserChatRules(declaration);
+	assert.deepEqual(mapping.chat('/g/g-p-one/c/chat'), { project: 'g-p-one', session: 'chat' });
+	assert.equal(mapping.project('/g/other/project'), undefined);
+	assert.equal(mapping.chat('/c/one/two'), undefined);
+	for (const invalid of [
+		{ origin: 'http://example.com' }, { origin: 'https://example.com/path' },
+		{ selectors: { ...declaration.selectors, user: 'input[value="x"]' } },
+		{ selectors: { ...declaration.selectors, editor: 'form:has(input)' } },
+		{ sessions: ['/c/{session}/{session}'] }, { project: '/g/../{project}' }, { version: 2 },
+	]) assert.throws(() => browserChatRules({ ...declaration, ...invalid }));
+});
+
+test('a signed provider syncs a tab only after consent and never receives the transcript or composer', async () => {
+	const signal = new AbortController().signal;
+	const calls: JsonValue[] = [];
+	using f = fixture(async (target, digest, request) => {
+		assert.deepEqual(target, { serverId });
+		assert.equal(digest, 'first');
+		calls.push({ ...request });
+		return { sessions: [], browser: declaration };
+	});
+	const entry = installation();
+	await f.install({ ...entry, capabilities: [...entry.capabilities, ...archivePackage().capabilities] });
+	const [online, archive] = f.registry.itemControllers.get();
+	assert.ok(archive.archive);
+	assert.notEqual(online.chatSessionType, archive.chatSessionType);
+	await online.refresh(signal);
+	assert.equal(online.catalog.get().sync?.state, 'off');
+	await online.setSync!(true, signal, openGroup);
+	assert.equal(f.state.opened, 0);
+	f.state.allow = true;
+	await online.setSync!(true, signal, openGroup);
+	f.snapshot({}, 'stale');
+	await online.refresh(signal);
+	assert.equal(online.catalog.get().sync?.state, 'waiting');
+	f.snapshot({ path: '/', messages: [] });
+	await online.refresh(signal);
+	assert.equal(online.catalog.get().sync?.state, 'on');
+	const opening = f.registry.getOrCreateChatSession(online.items[0].resource, signal);
+	await timeout(0);
+	assert.deepEqual(f.state.urls, ['https://example.com/c/a']);
+	f.snapshot({ messages: [] });
+	await timeout(0);
+	f.snapshot();
+	const session = await opening;
+	const response = session.requestHandler!({ text: 'Question' });
+	await timeout(0);
+	assert.deepEqual(f.state.commands.map(command => command.type), ['watch', 'submit']);
+	const exchange = (text: string, busy: boolean) => f.snapshot({
+		busy, messages: [
+			{ id: 'one', role: 'assistant', text: 'Earlier' }, { id: 'two', role: 'user', text: 'Question' },
+			{ id: 'three', role: 'assistant', text },
+		]
+	});
+	exchange('Part', true);
+	assert.equal(session.history.at(-1)?.text, 'Part');
+	exchange('Revised answer', false);
+	await response;
+	assert.deepEqual(session.history.map(message => message.text), ['Earlier', 'Question', 'Revised answer']);
+	await online.setSync!(false, signal, openGroup);
+	f.snapshot();
+	await online.refresh(signal);
+	assert.equal(online.items.length, 0);
+	assert.equal(f.state.destroyed, 1);
+	await assert.rejects(session.requestHandler!({ text: 'Question' }));
+	assert.deepEqual(calls, Array.from({ length: 4 }, () => ({ action: 'list' })));
+	await f.install();
+	assert.equal(f.registry.itemControllers.get().length, 0);
+});
+
+test('drafts, cancelled replies, account changes and uninstall retire the correct browser binding', async () => {
+	using f = fixture(async () => ({ sessions: [], browser: declaration }));
+	const signal = new AbortController().signal;
+	await f.install(installation());
+	f.state.allow = true;
+	const provider = f.provider;
+	await provider.refresh(signal);
+	await provider.setSync!(true, signal, openGroup);
+	f.snapshot({ draft: true });
+	await provider.refresh(signal);
+	const session = await f.registry.getOrCreateChatSession(provider.items[0].resource, signal);
+	await assert.rejects(session.requestHandler!({ text: 'Hello' }));
+	f.snapshot();
+	const response = session.requestHandler!({ text: 'Hello' });
+	await timeout(0);
+	session.interrupt();
+	await assert.rejects(response);
+	assert.deepEqual(f.state.commands.map(command => command.type), ['watch', 'submit', 'cancel']);
+	f.snapshot({ identity: 'different account' });
+	await provider.refresh(signal);
+	assert.equal(provider.catalog.get().sync?.state, 'off');
+	assert.equal(f.state.destroyed, 1);
+	await provider.setSync!(true, signal, openGroup);
+	assert.notEqual(f.state.commands[0].binding, f.state.commands[3].binding);
+	await f.install();
+	assert.equal(f.state.destroyed, 2);
+});
+
+test('failed discovery and a changed binding cannot forward outgoing text to a browser provider', async () => {
+	const signal = new AbortController().signal;
+	let origin = 'http://invalid.example';
+	const calls: JsonValue[] = [];
+	using f = fixture(async (_, __, request) => {
+		calls.push({ ...request });
+		return { sessions: [], browser: { ...declaration, origin } };
+	});
+	await f.install(installation());
+	const provider = f.provider;
+	await assert.rejects(provider.refresh(signal));
+	const draft = await f.registry.getOrCreateChatSession(ContributedChatSessionUri.forDraft(provider.chatSessionType, 'draft'), signal);
+	await assert.rejects(draft.requestHandler!({ text: 'Private draft' }));
+	origin = declaration.origin;
+	await provider.refresh(signal);
+	f.state.allow = true;
+	await provider.setSync!(true, signal, openGroup);
+	f.snapshot({ path: '/', messages: [] });
+	origin = 'https://changed.example';
+	await assert.rejects(draft.requestHandler!({ text: 'Private draft' }));
+	assert.deepEqual(f.state.commands.map(command => command.type), ['watch']);
+	assert.deepEqual(calls, Array.from({ length: 4 }, () => ({ action: 'list' })));
+	assert.equal(f.state.destroyed, 1);
 });

@@ -31,9 +31,7 @@ test('generated protocol dependencies stay in transport contracts and runtime ad
 			|| /^platform\/[^/]+\/(?:browser|electron-browser|electron-main|node)\//u.test(name)
 			|| /^(?:workbench|sessions)\/services\/[^/]+\/(?:browser|electron-browser)\//u.test(name)
 			|| /^sessions\/contrib\/providers\/agentHost\/browser\//u.test(name)
-			// These native carriers terminate protocol connections at the product host boundary.
-			|| name === 'workbench/electron-browser/rendererApi.ts'
-			|| name === 'sessions/contrib/chatgptweb/electron-main/chatGPTAuthentication.ts');
+			|| name === 'workbench/electron-browser/rendererApi.ts');
 		function visit(node: ts.Node): void {
 			if (ts.isStringLiteralLike(node) && node.text.startsWith('.')) {
 				const target = protocolPath(file, node.text);

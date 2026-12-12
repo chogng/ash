@@ -9,14 +9,7 @@ UI design and style boundaries are defined in [Sessions style](STYLE.md).
 
 The [desktop Chat contribution](contrib/chat/electron-browser/chatWorkspace.contribution.ts)
 registers Ash Chat, its native conversation catalog, shared navigation, and
-draft creation without a provider adapter. [`sessions.desktop.main.ts`](sessions.desktop.main.ts)
-optionally supplies the [`chatgptweb` adapter](contrib/chatgptweb/README.md) through
-Ash contracts for catalog, editor, model and entry capabilities. The desktop
-build discovers renderer registrations, Main transport, verification assets,
-and translated messages from the adapter directory. The directory can be
-removed before building with the normal desktop build commands.
-
-Installed Node extensions can [register a native chat provider](../../../sdk/typescript/README.md#native-session-providers).
+draft creation. Installed Node extensions can [register a native chat provider](../../../sdk/typescript/README.md#native-session-providers).
 The [extension bridge](../workbench/api/browser/mainThreadChatSessions.ts) checks
 the manifest and activation before registering a list controller and a content
 provider with the [Workbench chat sessions service](../workbench/contrib/chat/common/chatSessionsService.ts).
@@ -51,85 +44,26 @@ Effective local packages also contribute archives, including in F5 development
 windows. Package metadata supplies the display name and built-in icon. See the
 [archive protocol](../../../sdk/typescript/README.md#read-only-chat-archives).
 
-New defaults to an Ash draft. An explicit user preference can select a
-contributed entry at startup, and New inside Ash always creates an Ash draft.
-Restoration falls back to Ash when a contributed entry is unavailable.
-The [Electron Main entry](../code/electron-main/main.ts) installs the optional
-adapter transport through the Agents window lifecycle contract. The application
-owns window lifetime and IPC registration scope.
-The window bootstrap lives in `sessions/electron-browser` in the
-[Sessions core](LAYERS.md#sessions--sessions-core).
+The [ChatGPT Web marketplace plugin](https://github.com/chogng/extensions/tree/main/src/plugins/chatgpt-web)
+registers independent live and archive providers. Choose **Start syncing ChatGPT Web**
+in the New Chat menu and approve the site to open a temporary Ash tab for sign-in. Visible
+projects and recent chats populate the sidebar. Sending in Ash submits a text
+message on the page and follows the rendered reply. Closing the tab or
+choosing **Stop syncing ChatGPT Web** clears the live source. Imported copies
+remain read-only. Uninstalling hides both sources and their menu commands.
+The [marketplace smoke test](../../../test/smoke/areas/sessions/chatgpt-web-marketplace.spec.ts)
+uses a signed test distribution and a local export. An isolated Electron profile serves local pages to exercise live sync without an account.
 
-The `contrib/chatgptweb` adapter handles ChatGPT authentication and transport
-integration. It owns conversation and project identities, history, messages,
-drafts, model presets and streamed replies. It reports when a conversation
-identity is retired or replaced so the host can maintain its own preferences.
-
-The desktop host presents those records in Ash's [Sessions view](contrib/sessions/browser/views/sessionsView.ts), Projects,
-search and the shared `ChatView` in the session grid. The desktop Chat list model combines catalog
-records and supplies ordered sections and row operations. The view owns
-rendering, keyboard focus and scrolling. The adapter maps ChatGPT identities, messages and actions to the
-host's contracts. The [catalog project ownership contract](SESSIONS_LIST.md#catalog-project-ownership)
+New Chat opens an Ash draft. The [Sessions view](contrib/sessions/browser/views/sessionsView.ts)
+presents the native and extension catalogs in a shared sidebar. The list model
+combines records and supplies ordered sections and row operations. The view
+owns rendering, keyboard focus and scrolling. The
+[catalog project ownership contract](SESSIONS_LIST.md#catalog-project-ownership)
 defines which actions reach a provider.
-Ash Chat owns the shared draft project picker, including Ash project choices,
-the attachment-menu entry, and keyboard and focus behavior. The active draft's
-owner applies membership changes and contributes any provider projects or
-attachment folder actions. Ash updates membership independently of the draft's
-execution workspace.
-Ash Chat owns entity details, including the auxiliary pane, its controls and the
-local cache of completed replies and their fetched resources. Cache identities
-include the backend, verified account, conversation, reply, language and entity.
-The ChatGPT Web response backend supplies the stream and resources, and the
-shared Chat renderer presents galleries with previous and next actions.
-The Workbench message editor shares editing and resubmission between Ash Chat
-and Code. App Server owns their Thread rewrites. The ChatGPT adapter supplies
-the same editor with remote message capabilities and uses the web backend to
-confirm edits and switch versions within the existing remote conversation.
-In an eligible new Chat draft, selecting an Ash model asks the
-adapter for the current unsent text after model validation. The host opens an
-independent Ash Chat draft without sending a message. Its first send creates a
-Chat-owned Thread through the shared App Server.
-Conversation storage keys stay stable across entry restoration. Previous native-experiment restore commands resolve
-to this same entry without creating or sending a new conversation.
 
-The selected model source determines where a message is sent. ChatGPT Web
-sends through its reply backend. Older ChatGPT conversations may contain
-references to linked Ash tasks. The adapter reads their existing status and can bind
-a legacy local conversation to a ChatGPT history without losing those references.
-The profile keeps the last loaded sidebar index, last confirmed project
-instructions, and opened conversation snapshots under an opaque user and
-workspace scope verified by the native credential owner. Chat shows that cache
-while refreshing from the backend and requires a current history read before
-continuing a restored conversation. Cached project instructions can be displayed
-immediately. Edit access requires a live project details read. The sidebar refreshes on focus,
-network recovery and a foreground interval. Refresh checks the loaded portion
-of the catalog and verifies omitted conversations individually before removing
-their snapshots. An account-scoped outbox persists offline first text messages
-and deletions. Ash records a creation's stable message ID before submitting it
-and checks cloud history if the result is ambiguous. A deletion stays hidden
-locally while it retries and after acknowledgement. The linked Ash Thread owns
-execution, approvals and artifact bytes.
-Chat reopens that Thread by reference and does not duplicate the task journal.
-
-The profile-scoped Rust ChatGPT Web authentication owner supplies request-bound
-authorization over the daemon's native-only credentials connection. The New context
-menu offers independent Ash device sign-in, explicit read-only Codex reuse and sign-out.
-Independent credentials and source selection share one guarded profile SecretStore
-record. The owner renews these tokens before use, persists rotation before granting
-headers and handles same-account 401 recovery once. External Codex credentials remain
-read-only; a failure never switches the selected source. Each window's account login
-adapter retains its own completion route while sharing the profile owner. Main no longer reads
-`auth.json`; credential headers never cross renderer RPC or the HTTP result channel.
-The renderer carries an opaque request context and cache scope. Account changes or owner
-connection loss revoke pending requests and retire Chromium cookies; the ChatGPT
-model drops the old account's history, conversation IDs and attachments while
-preserving local unsent draft text. A definite HTTP 401 may be retried once after
-the owner supplies a replacement authorization, before any response is delivered.
-The window-owned Main transport executes those requests. Its hidden Chromium
-runtime only performs the website's request verification. It does not host an
-additional chat UI or own conversation state. Voice capture and playback use
-the renderer's existing media lifecycle. ChatGPT remains separate from the
-Agent/Codex model service, local Threads and execution lifecycle.
+Ash Chat owns the draft project picker and updates membership independently
+of the draft's execution workspace. The Workbench message editor supports
+editing and resubmission in Ash Chat and Code. App Server owns Thread rewrites.
 
 Shared Agent execution, Thread records, approval metadata and profile execution
 defaults belong to `platform/agentHost/common/`; model catalogs belong to
@@ -469,24 +403,21 @@ joins pending attachment resolution before flushing storage.
 
 ### Input ownership and names
 
-Agent Window has three product input components; IDE Chat is a fourth host. They
-all use `workbench/contrib/chat/browser/widget/input/chatInputEditor.ts`, backed by
+The Agent Window and IDE Chat use `workbench/contrib/chat/browser/widget/input/chatInputEditor.ts`, backed by
 `editor/browser/widget/codeEditor/codeEditorWidget.ts`. IDE, Code and native Chat also
-use `chatInputPart.ts` for input operations; ChatGPT owns its service-specific
-controls. Each product owns its composition, model policy and draft lifecycle.
+use `chatInputPart.ts` for input operations. Each product owns its composition,
+model policy and draft lifecycle.
 
-| Host              | Ash component and owner                                                                                   | VS Code relationship                                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent Window Code | `SharedChatInputComposer` in `contrib/chat/browser/sharedChatInputComposer.ts`                            | Composes Sessions input policy for new and existing Code conversations around Workbench `ChatInputPart`.                                       |
-| Native Ash Chat   | `ReplyChatInputFactory` in `contrib/chat/browser/replyChatInput.ts`                                       | Composes the shared input and draft binding for the Session pane.                                                                              |
-| ChatGPT in Chat   | Shared `ChatWidget` and `ChatInputPart`                                                                   | The desktop host's `ChatGPTWidgetModel` projects the ChatGPT service into Ash's transcript and composer and connects the host's model routing. |
-| IDE Chat          | `ChatInputPart` in `workbench/contrib/chat/browser/widget/input/chatInputPart.ts`, hosted by `ChatWidget` | Same upstream owner, path and public class name. Sessions layout and product policy stay in Sessions.                                          |
+| Host              | Ash component and owner                                                                                   | VS Code relationship                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Agent Window Code | `SharedChatInputComposer` in `contrib/chat/browser/sharedChatInputComposer.ts`                            | Composes Sessions input policy for new and existing Code conversations around Workbench `ChatInputPart`. |
+| Native Ash Chat   | `ReplyChatInputFactory` in `contrib/chat/browser/replyChatInput.ts`                                       | Composes the shared input and draft binding for the Session pane.                                        |
+| IDE Chat          | `ChatInputPart` in `workbench/contrib/chat/browser/widget/input/chatInputPart.ts`, hosted by `ChatWidget` | Same upstream owner, path and public class name. Sessions layout and product policy stay in Sessions.    |
 
 In VS Code, `sessions/contrib/chat/browser/newChatComposerInput.ts` defines the
 new-session host options and send contracts; it does not export an input widget.
 `SharedChatInputComposer` delegates submission to its host and participates in the
-normal Chat input command scope. Its public contract does not describe all three
-Ash Agent Window products. Local Chat project pages share the Ash Chat model and
+normal Chat input command scope. Local Chat project pages share the Ash Chat model and
 reply input. They pass the current project ID on the draft, and Sessions
 management links the conversation before the first request
 or voice session can start.

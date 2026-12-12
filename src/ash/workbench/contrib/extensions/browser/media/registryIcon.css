@@ -1,8 +1,10 @@
-[data-color-scheme="dark"], [data-color-scheme="hcDark"] {
+[data-color-scheme="dark"],
+[data-color-scheme="hcDark"] {
 	--ash-registry-dark-ink-filter: brightness(0) invert(1);
 }
 
-[data-color-scheme="light"], [data-color-scheme="hcLight"] {
+[data-color-scheme="light"],
+[data-color-scheme="hcLight"] {
 	--ash-registry-dark-ink-filter: none;
 }
 

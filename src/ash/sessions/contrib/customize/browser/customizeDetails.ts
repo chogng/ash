@@ -29,7 +29,7 @@ export interface ExtensionDetailSection {
 }
 
 export interface ExtensionDetailAction {
-	readonly label: string;
+	readonly label: string | IObservable<string>;
 	readonly run: () => Promise<unknown>;
 	readonly enabled?: boolean | IObservable<boolean>;
 	readonly primary?: boolean;

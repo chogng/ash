@@ -6,38 +6,6 @@ use crate::GrantSource;
 use crate::SshConnectionOptions;
 
 #[test]
-fn native_services_require_a_local_versioned_scope_and_a_valid_identity() {
-    let options = ConnectionOptions::new("/profile", None, GrantSource::HostConfiguration, None)
-        .with_role(ConnectionRole::NativeService {
-            id: "profile-service".into(),
-        });
-    let value = serde_json::to_value(ConnectionPrelude::from_options(&options)).unwrap();
-    assert_eq!(value["version"], 4);
-    decode_prelude(format!("{value}\n").as_bytes()).unwrap();
-    for (field, invalid) in [
-        ("version", serde_json::json!(3)),
-        (
-            "role",
-            serde_json::json!({"nativeService": {"id": "../unsafe"}}),
-        ),
-        ("dirGrantSource", serde_json::json!("userConfig")),
-        ("dirRoot", serde_json::json!("/workspace")),
-        (
-            "web",
-            serde_json::json!({"leaseId":vec![0_u8;32],"port":0,"assets":null,"origin":null}),
-        ),
-        (
-            "ssh",
-            serde_json::json!({"host":"host","root":null,"runtime":"/runtime/bin"}),
-        ),
-    ] {
-        let mut invalid_scope = value.clone();
-        invalid_scope[field] = invalid;
-        assert!(decode_prelude(format!("{invalid_scope}\n").as_bytes()).is_err());
-    }
-}
-
-#[test]
 fn execution_scope_requires_a_versioned_host_grant_and_identity() {
     let profile = tempfile::tempdir().unwrap();
     let options = ConnectionOptions::new(

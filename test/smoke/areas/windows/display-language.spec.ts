@@ -96,6 +96,7 @@ test.describe('signed language pack installation', () => {
 		await expect(workbench.page.getByRole('button', { name: '安装版搜索命令', exact: true })).toBeVisible();
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
 		const installed = () => workbench.page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions');
+		await expect(installed()).toHaveAttribute('aria-busy', 'false');
 		await installed().locator(`[data-installation-id="${firstInstallation}"]`).click();
 		const editor = () => workbench.page.locator('.ash-extension-editor:visible').filter({ hasText: registry.packageId });
 		await expect(editor().locator('.extension-metadata')).toContainText(installedRelease.version);

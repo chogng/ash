@@ -179,7 +179,7 @@ fn chat_provider_rejects_malformed_requests_and_servers_without_an_app_route() {
     };
     assert_eq!(run(request.clone()), -32090);
     let mut missing = request.clone();
-    missing["serverId"] = "marketplace:marketplace.chatgpt-web@ash:mcp:chat-provider".into();
+    missing["serverId"] = "marketplace:marketplace.missing@ash:mcp:chat-archive".into();
     assert_eq!(run(missing), -32090);
     let mut arbitrary = request.clone();
     arbitrary["tool"] = "another_tool".into();

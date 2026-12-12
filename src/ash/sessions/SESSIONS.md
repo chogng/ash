@@ -18,7 +18,7 @@ or execution service through requests scoped to the owning conversation.
 
 Chat owns history, drafts, and replies through its conversation sources. Code owns its Session and Thread catalog, turns, execution context, approvals, and workspace changes. Desktop navigation aggregates the catalogs in one sidebar and dispatches row actions to the owner of the target record. Each conversation keeps its original identity when the shell or execution directory changes. A user-initiated handoff passes selected draft content or an owner-qualified reference.
 
-On Desktop, the ChatGPT Web adapter exposes its conversation records through the
+Desktop aggregates installed chat sessions and read-only imports through the
 shared chat list contract. Native Chat and Code share the Sessions management
 service for App Server catalog reads, drafts, and Session creation. The Sessions
 view service restores the compact Chat slot independently of the Code grid.

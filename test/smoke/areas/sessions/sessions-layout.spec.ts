@@ -154,7 +154,7 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 		kind: 'untitled',
 		session: { untitledSessionId: (await panes.locator(':is(.ash-chat,.ash-native-chat)').getAttribute('data-untitled-session-id'))!, title: 'New session', workspace: { type: 'current' } },
 	});
-	// Desktop Chat has its own ChatGPT composer; legacy Agent drafts restore in Code.
+	// Desktop Chat has its own composer; legacy Agent drafts restore in Code.
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await add.click();
 	await typeDraft('Chat first draft');

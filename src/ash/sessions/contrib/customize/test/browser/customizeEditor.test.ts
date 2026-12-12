@@ -244,6 +244,18 @@ suite('Customize page', () => {
 		await expect(tree).toHaveAttribute('aria-activedescendant', (await lastSkill.getAttribute('id'))!);
 	});
 
+	test('a package keeps its verified artwork when a connector hides the MCP declaration', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&packageConnector&registryArtwork');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		await customizeNavigation(page).getByRole('treeitem', { name: 'Connections', exact: true }).click();
+		const root = page.locator('.ash-customize');
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Team library']);
+		await expect(root.locator('.ash-customize-row-metadata')).toContainText('From Data explorer');
+		await expect(root.locator('img.ash-customize-resource-icon')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/u);
+	});
+
 	for (const variant of ['native', 'broken']) {
 		test(`Connector package details and connection rows agree for a ${variant} binding`, async () => {
 			const { page } = browser;
@@ -380,7 +392,7 @@ suite('Customize page', () => {
 		const discover = root.getByRole('tabpanel', { name: 'Plugins' });
 		await expect(discover.locator('.ash-customize-row-name')).toHaveText(['ChatGPT Web', 'GitHub', 'Linear']);
 		await expect(discover).not.toContainText('1.0.0');
-		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'linear'], ['ChatGPT Web', 'openai']] as const) {
+		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'linear'], ['ChatGPT Web', 'extensions']] as const) {
 			const row = discover.getByRole('button', { name, exact: true });
 			const glyph = row.locator(`:scope > [data-ash-icon-id="${icon}"]`);
 			await expect(glyph).toHaveCSS('width', '32px');

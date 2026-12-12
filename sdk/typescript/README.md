@@ -157,17 +157,15 @@ accepted by a remote service can still complete there.
 
 Choose the capability by the data the package can supply.
 
-| MCP capability                                         | What the package supplies                                                         | What Ash provides                                               |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `chat-session`                                         | Projects and conversations via `list`, messages via `read`, replies via `respond` | Native sidebar and composer                                     |
-| [`chat-archive`](#read-only-chat-archives)             | A local reader for user-selected exports and an HTTPS homepage                    | Read-only history and confirmed navigation                      |
-| [`chat-provider`](#marketplace-mcp-metadata-providers) | Metadata for a matching desktop adapter                                           | The adapter handles online operations when present in the build |
+| MCP capability                             | What the package supplies                                                         | What Ash provides                          |
+| ------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------ |
+| `chat-session`                             | Projects and conversations via `list`, messages via `read`, replies via `respond` | Native sidebar and composer                |
+| [`chat-archive`](#read-only-chat-archives) | A local reader for user-selected exports and an HTTPS homepage                    | Read-only history and confirmed navigation |
 
 The [desktop smoke tests](../../test/smoke/areas/sessions/mcp-chat.spec.ts)
 exercise the same offline service through a local connector and a signed
 standalone package. Both paths work with the shared native chat UI. For an
-online service, verify that its authorization covers each operation before
-relying on it to replace a desktop adapter.
+online service, verify that its authorization covers each operation.
 
 A schema 2 marketplace plugin can register a session provider directly through
 MCP. The Agent Window watches installed packages. It checks the installation,
@@ -231,10 +229,57 @@ An account-backed provider stays inactive until its matching connector is
 authorized and enabled. The host never retries a submission as an anonymous call.
 A package update, pending removal or uninstall retires its old actions and aborts
 in-flight UI work. Services decide what they persist and which account data they
-can serve. The native session contract currently carries whole text replies.
-It cannot grant additional upstream access.
+can serve. A signed package may offer both capabilities. Independent server
+IDs, resources and storage keep imported copies separate from online chats.
+
+#### Browser sync in a standalone chat session
+
+A signed standalone stdio provider can return a declarative binding in its
+app-only `chat_session` tool's `list` response. The browser provider only needs
+to accept `{"action":"list"}`. A separate `chat-archive` tool can offer imports.
+
+```json
+{
+  "sessions": [],
+  "browser": {
+    "version": 1,
+    "origin": "https://chat.example.org",
+    "project": "/projects/{project}",
+    "sessions": ["/chat/{session}", "/projects/{project}/chat/{session}"],
+    "selectors": {
+      "identity": "#account", "signedOut": "#login",
+      "navigation": "nav,aside", "collection": "main",
+      "user": "main .question", "assistant": "main .answer",
+      "userText": ".text", "assistantText": ".body", "editor": "#composer",
+      "submit": "#send", "stop": "#stop", "busy": ".generating"
+    }
+  }
+}
+```
+
+Use a single HTTPS origin without a path or port. Route segments are literals
+or single-segment captures. A literal prefix on a capture stays part of the
+ID. Ash follows matching same-origin links discovered in the navigation and
+project collection. Selectors support simple tags, IDs, classes, exact data
+markers, descendant selectors and comma-separated alternatives.
+
+The user approves a new temporary Ash tab for this site. The host observes
+rendered page changes in the top-level document and updates native chat
+sessions locally. Ash rechecks the declaration before opening or sending.
+Only an explicit user send can fill an empty composer and submit the text.
+The live process receives no rendered messages, outgoing text or sign-in
+data. The package cannot run page script or attach to another browser tab
+through this contract. No account-backed provider can request this binding.
+
+Closing the tab, stopping sync or removing the provider ends the binding,
+cancels pending operations and clears live items. Each new connection needs
+consent. Imported archives have a separate lifetime.
 
 ### Read-only chat archives
+
+The [ChatGPT Web marketplace plugin](https://github.com/chogng/extensions/tree/main/src/plugins/chatgpt-web)
+uses this contract for local exports. A reader can return a validated path for
+each conversation so the user can reopen the original on its website.
 
 An Agent Window plugin can supply a local reader and a website without
 implementing a message sender. Declare an `agents` target and one standalone
@@ -297,6 +342,32 @@ transaction. Reading a saved message does not call the plugin. Disabling or
 uninstalling removes the commands and hides the conversations. Run **Clear
 imported … history** before uninstalling to delete the snapshot. Signed
 and development installations have separate storage within each profile.
+
+#### Test a standalone marketplace reader with F5
+
+From an Ash checkout, stage a new local project from a schema 2 MCP-only
+source package. Pass the catalog JSON, payload directory, capability ID and
+an unused output path with an existing parent. The optional last argument selects
+a built-in glyph for the local project. Marketplace SVGs use the signed distribution path.
+
+```sh
+pnpm package:local-mcp /path/to/catalog.json /path/to/payload chat-archive /tmp/reader-project book
+```
+
+The [builder](../../build/builtin/localMcpPackage.ts) copies the self-contained
+`server/` directory, license and readme. It converts the selected `mcp/*.json`
+stdio definition and preserves the arguments. Use a packaged executable under
+`server/` and keep its execute bit. The resulting local identity is independent
+of the marketplace installation. No signing key or preapproved permission is
+included.
+
+Open the generated project folder in Ash IDE and press F5. In the temporary
+Agent Window, review the folder and executable permissions. Right-click
+**New Chat** in Chat mode to open the website or import history. Save a source
+change in `extension/` to refresh the development snapshot. For a persistent
+local installation, open the same project as a workspace, run
+`ash.extensions.installLocal` with `extension`, then grant permissions and
+enable the plugin under `ash.extensions.manageLocal`.
 
 ## Using the API
 

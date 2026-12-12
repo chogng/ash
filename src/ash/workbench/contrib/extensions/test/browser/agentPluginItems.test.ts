@@ -2,7 +2,24 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../browser/agentPluginEditor/agentPluginItems.js';
+import { getBuiltInAgentPlugin, getRegistryPluginIcon, localAgentPluginItem } from '../../browser/agentPluginEditor/agentPluginItems.js';
+import { ExtensionsInputSource, getExtensionFallbackIcon } from '../../common/extensionsInput.js';
+
+test('installed and local plugins can supply a known glyph without using a remote image or a name heuristic', () => {
+	for (const source of [ExtensionsInputSource.Registry, ExtensionsInputSource.Local]) {
+		const id = source === ExtensionsInputSource.Registry ? 'marketplace.demo@ash' : 'local/demo';
+		assert.equal(getExtensionFallbackIcon(id, source), Lxicon.extensions);
+		assert.equal(getExtensionFallbackIcon(id, source, 'openai'), Lxicon.openai);
+		assert.equal(getExtensionFallbackIcon(id, source, 'https://host/image'), Lxicon.extensions);
+	}
+	const item = localAgentPluginItem({
+		id: 'local/demo', displayName: 'Demo', description: 'Read an export.', iconSlug: 'openai', digest: 'update', version: '1.0.0',
+		hasEditorExtensions: false, permissions: [], enabled: true, effective: true, granted: true, revoked: false,
+	});
+	assert.equal(item.summary.description, 'Read an export.');
+	assert.equal(item.summary.iconSlug, 'openai');
+});
+
 
 test('registry artwork is scoped to the complete official package ID', () => {
 	assert.equal(getRegistryPluginIcon('marketplace.github@ash'), Lxicon.github);

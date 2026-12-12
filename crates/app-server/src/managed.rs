@@ -199,16 +199,6 @@ pub(crate) fn run(
                             return;
                         }
                     };
-                    if let ConnectionRole::NativeService { id } = connection.options.role() {
-                        let shutdown = connection.writer.shutdown_handle();
-                        if let Err(error) = server.serve_native_service(&id, connection.reader, connection.writer)
-                            && !is_peer_disconnect(&error)
-                        {
-                            eprintln!("managed native service connection failed: {error}");
-                        }
-                        shutdown.close();
-                        return;
-                    }
                     if let Some((options, stopping)) = web {
                         if let Err(error) = web::serve(server, web_registry, connection, options, stopping)
                             && !is_peer_disconnect(&error)

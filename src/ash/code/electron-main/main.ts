@@ -1,5 +1,4 @@
 import type { AshApplication, AppServerStartupMode } from './app.js';
-import { loadAgentsWindowAdapter } from '../../../../.build/desktop/agentsWindowAdapter.js';
 import { isCancellationError } from '../../base/common/errors.js';
 import { app, protocol } from 'electron/main';
 import { Schemas } from '../../base/common/network.js';
@@ -75,8 +74,6 @@ export async function startElectronApplication(): Promise<void> {
 		// Join it before taking the instance lock, which enables forwarded launches.
 		const applicationModule = import('./app.js');
 		void applicationModule.catch(() => undefined);
-		const agentsWindowAdapter = loadAgentsWindowAdapter();
-		void agentsWindowAdapter.catch(() => undefined);
 		if (app.isPackaged) {
 			// Record the actual paths before profile migration creates them.
 			// The shared maintenance host protects profiles used by another product.
@@ -175,7 +172,7 @@ export async function startElectronApplication(): Promise<void> {
 				'Open the Agents window with --agents-window and an optional --folder or --workspace target. File, window, and wait options cannot be combined with it.',
 			).original,
 		);
-		const [{ AshApplication }, createAgentsWindowContribution] = await Promise.all([applicationModule, agentsWindowAdapter]);
+		const { AshApplication } = await applicationModule;
 		if (args.wait && !args.waitMarkerFilePath && !developmentLauncher) await addWaitMarker();
 
 		const launchArguments = parseMainProcessArgv({
@@ -207,7 +204,6 @@ export async function startElectronApplication(): Promise<void> {
 		application = await AshApplication.create(
 			{
 				rendererRoot, appServerStartupMode, developmentLauncher,
-				createAgentsWindowContribution,
 			},
 			mainServices,
 		);

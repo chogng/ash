@@ -11,7 +11,7 @@ import { getBuiltInAgentPlugin, getRegistryPluginIcon, githubPluginIds } from '.
 import { builtInSkillOwner, localSkillOwner, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
-import { ExtensionsInput, ExtensionsInputSource } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import { ExtensionsInput, ExtensionsInputSource, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { getInstallTarget, type CustomizeItem } from './customizeItems.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 
@@ -118,10 +118,11 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			if (isAcademyExtension(id) || (!fromAsh && !hasEditor && !installation.capabilities.some(capability => capability.kind === 'skill'))) {
 				return { installation, name: id };
 			}
-			const details = await this.extensions.get(id, version).catch(() => undefined);
+			const details = installation.summary ?? await this.extensions.get(id, version)
+				.then(result => result.package.digest === digest ? result : undefined, () => undefined);
 			if (details?.packageType === 'skill' || (hasEditor && details?.packageType !== 'plugin')) { return undefined; }
 			// Keep the source visible for independent registries, including same-name plugins.
-			const name = fromAsh && details?.package.digest === digest ? details.displayName.trim() || id : id;
+			const name = fromAsh && details ? details.displayName.trim() || id : id;
 			return { installation, name };
 		}));
 		return {
@@ -140,15 +141,15 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 					loadIcon: () => this.extensions.getPackageIcon(installation.package.id, installation.package.version),
 					skillOwners: skillOwners(registrySkillOwner(installation)),
 					name,
-					description: name === installation.package.id
+					description: installation.summary?.description || (name === installation.package.id
 						? installation.capabilities.map(capability => capability.kind).join(' · ')
-						: `${installation.package.id} · ${installation.package.version}`,
+						: `${installation.package.id} · ${installation.package.version}`),
 					metadata:
 						installation.state === 'pendingRemoval'
 							? localize('customize.removing', 'Removal pending')
 							: undefined,
 					getInput: () => new ExtensionsInput(
-						{
+						installation.summary ?? {
 							id: installation.package.id,
 							version: installation.package.version,
 							displayName: name,
@@ -161,14 +162,16 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				...localPlugins.map(plugin => ({
 					id: `local/${plugin.id}/${plugin.digest}`,
 					name: plugin.displayName,
+					icon: getPackageIcon(plugin.iconSlug),
 					skillOwners: skillOwners(localSkillOwner(plugin)),
-					description: localize('customize.localPlugin', 'Local plugin'),
+					description: plugin.description ?? localize('customize.localPlugin', 'Local plugin'),
 					getInput: () => new AgentPluginEditorInput(
 						{
 							id: plugin.id,
 							version: plugin.version,
 							displayName: plugin.displayName,
-							description: '',
+							iconSlug: plugin.iconSlug,
+							description: plugin.description ?? '',
 							packageType: 'editorExtension',
 						},
 						plugin.digest,

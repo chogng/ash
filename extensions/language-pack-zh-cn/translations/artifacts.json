@@ -130,7 +130,7 @@
     "projects.sortName": "按名称",
     "projects.retry": "重试",
     "projects.localFilesTitle": "项目文件副本",
-    "projects.localFilesDescription": "保存 Ash 从项目「来源」下载的文件副本，例如 ChatGPT 项目中的 PDF 和其他文档。",
+    "projects.localFilesDescription": "保存 Ash 从项目「来源」下载的文件副本，例如 PDF 和其他文档。",
     "projects.localFilesChange": "更改",
     "projects.localFilesChanging": "正在更改…",
     "projects.localFilesChangeAria": "更改项目文件副本目录",

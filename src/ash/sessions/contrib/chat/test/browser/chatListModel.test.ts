@@ -74,7 +74,7 @@ suite('Ash chat list model', () => {
 			readonly snapshot = constObservable({ entries: [] });
 			readonly onDidRetirePreferenceIdentity = retired.event;
 		}
-		const values = new Map([['sessions.chatgpt.icon:opaque-original', 'folder']]);
+		const values = new Map([['sessions.chat.icon:opaque-original', 'folder']]);
 		const storage = {
 			get: (key: string) => values.get(key),
 			store: (key: string, value: string | undefined) => value === undefined ? values.delete(key) : values.set(key, value),

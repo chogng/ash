@@ -14,7 +14,7 @@ type ProjectOrderEntry = Pick<ProjectSummary, 'id' | 'name' | 'updatedAtMs' | 'c
 
 const sortOrderStorageKey = 'sessions.projects.sortOrder';
 // Keep saved catalog project appearances in their original profile namespace.
-const catalogAppearancePrefix = 'sessions.chatgpt.projectAppearance:';
+const catalogAppearancePrefix = 'sessions.chat.projectAppearance:';
 
 export interface CatalogProjectAppearance extends ProjectAppearance {
 	save(draft: ProjectAppearance): void;

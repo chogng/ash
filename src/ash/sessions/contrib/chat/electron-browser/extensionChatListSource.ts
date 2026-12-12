@@ -63,6 +63,9 @@ class ExtensionChatSession extends Disposable {
 	private readonly source: string;
 	private readonly archive?: ChatArchiveActions;
 	private refreshTask?: AbortController;
+	private readonly syncAction = this._register(new MutableDisposable<IDisposable>());
+	private syncTask?: AbortController;
+	private syncEnabled?: boolean;
 	private get busy(): boolean { return !!this.opening || !!this.session?.isInProgress; }
 	private loading = false;
 	private error?: string;
@@ -75,9 +78,9 @@ class ExtensionChatSession extends Disposable {
 
 	readonly snapshot = derived<ChatListSnapshot>(reader => {
 		const catalog = this.provider.catalog.read(reader);
-		const scope = this.provider.connection?.scope.read(reader);
+		const scope = this.provider.connection?.scope.read(reader) ?? catalog.sync?.scope;
 		// An import can replace a conversation with another one that reuses its ID.
-		const current = () => scope === this.provider.connection?.scope.get() && (!this.archive || this.provider.catalog.get() === catalog);
+		const current = () => scope === (this.provider.connection?.scope.get() ?? this.provider.catalog.get().sync?.scope) && (!this.archive || this.provider.catalog.get() === catalog);
 		const selected = this.window.conversationBrowserContext.read(reader) === this.source ? this.selected.read(reader) : undefined;
 		const key = (kind: string, id: string) => JSON.stringify([this.source, scope, kind, id]);
 		return {
@@ -91,7 +94,10 @@ class ExtensionChatSession extends Disposable {
 				};
 			}),
 			projects: catalog.projects.map(project => ({
-				id: key('project', project.id), title: project.title, history: { state: 'complete' },
+				id: key('project', project.id), title: project.title,
+				history: catalog.sync?.projectNavigation && catalog.sync.projectNavigation.selected !== project.id
+					? { state: 'more', manual: true, load: () => { if (current()) void this.openProject(project.id); } }
+					: { state: 'complete' },
 				startChat: this.provider.archive ? undefined : signal => current() ? this.start(project.id, signal) : Promise.resolve(),
 			})),
 		};
@@ -184,17 +190,101 @@ class ExtensionChatSession extends Disposable {
 		return !this.isDisposed && (!this.provider.connection || !!this.provider.connection.scope.get());
 	}
 
+	private updateSyncAction(enabled: boolean): void {
+		if (enabled === this.syncEnabled) return;
+		this.syncEnabled = enabled;
+		const toggle = () => enabled ? this.toggleSync(false) : this.start();
+		const provider = this.provider;
+		const id = this.entry.newSessionCommand + '.sync';
+		this.syncAction.clear();
+		this.syncAction.value = registerAction2(class ToggleSync extends Action2 {
+			constructor() {
+				super({
+					id, icon: provider.icon, f1: true,
+					title: enabled
+						? localize2('sessions.extensionChat.stopSync', 'Stop syncing {0}', provider.title)
+						: localize2('sessions.extensionChat.startSync', 'Start syncing {0}', provider.title),
+					precondition: AgentWindowModeContext.isEqualTo('chat'),
+					menu: {
+						id: Menus.ActivityBarContext, group: 'navigation',
+						when: ContextKeyExpr.and(ActivityBarItemContext.isEqualTo('sessions.newSession'), AgentWindowModeContext.isEqualTo('chat')),
+					},
+				});
+			}
+			run() { return toggle(); }
+		});
+	}
+
+	private async openProject(projectId: string): Promise<void> {
+		if (!this.provider.openProject || this.busy || this.syncTask || !this.available) return;
+		this.refreshTask?.abort();
+		const task = this.refreshTask = new AbortController();
+		try {
+			await this.provider.openProject(projectId, task.signal);
+			if (!task.signal.aborted) await this.refresh();
+		} catch (error) {
+			if (!task.signal.aborted) {
+				onUnexpectedError(error);
+			}
+		}
+	}
+
+	private async toggleSync(enabled: boolean): Promise<void> {
+		if (!this.provider.setSync || this.syncTask || this.isDisposed) return;
+		this.refreshTask?.abort();
+		const task = this.syncTask = new AbortController();
+		this.session?.interrupt();
+		this.changed.fire();
+		try {
+			await this.provider.setSync(enabled, task.signal, async create => {
+				if (task.signal.aborted || this.isDisposed) return;
+				this.reset();
+				await this.window.openEntry(this.entry);
+				if (!task.signal.aborted && !this.isDisposed) await this.window.openConversationBrowser(create);
+			});
+		} catch (error) {
+			if (!task.signal.aborted && !isCancellationError(error)) {
+				this.error = localize('sessions.extensionChat.syncFailed', 'Could not start {0} sync. Check the plugin requirements and try again.', this.provider.title);
+				this.changed.fire();
+			}
+		} finally {
+			this.syncTask = undefined;
+			if (!this.isDisposed) await this.refresh();
+		}
+	}
+
 	private async refresh(): Promise<void> {
-		if (!this.available) return;
+		if (!this.available || this.syncTask) return;
+		const before = this.provider.catalog.get();
+		const previous = before.sync;
 		this.refreshTask?.abort();
 		const task = this.refreshTask = new AbortController();
 		try {
 			await this.provider.refresh(task.signal);
 			const catalog = this.provider.catalog.get();
 			if (task.signal.aborted) return;
+			const recovered = !!this.catalogError;
 			this.catalogError = undefined;
+			const sync = catalog.sync;
+			if (previous && (previous.scope !== sync?.scope || previous.state === 'on' && sync?.state !== 'on')) {
+				this.session?.interrupt();
+				this.reset();
+				if (this.window.newSessionCommand === this.entry.newSessionCommand) {
+					void this.commands.executeCommand(SHOW_ASH_CHAT_COMMAND).catch(onUnexpectedError);
+				}
+			}
+			if (sync) {
+				const enabled = sync.state === 'on' || sync.state === 'waiting';
+				this.updateSyncAction(enabled);
+				if (sync.current && sync.current.sessionId === this.selected.get() && !this.busy) {
+					this.session?.applySnapshot?.(sync.current.messages);
+				}
+			} else if (previous) {
+				this.syncAction.clear();
+				this.syncEnabled = undefined;
+			}
 			if (!catalog.models.some(model => model.id === this.modelId)) this.modelId = catalog.models[0]?.id;
-			this.changed.fire();
+			if (!sync || before !== catalog || recovered) this.changed.fire();
 		} catch {
 			if (task.signal.aborted) return;
 			this.catalogError = localize('sessions.extensionChat.listFailed', 'Could not load chats from {0}.', this.provider.title);
@@ -248,6 +338,11 @@ class ExtensionChatSession extends Disposable {
 		if (this.archive) return this.archive.open();
 		if (!this.available && !await this.provider.connection?.connect()) return;
 		if (!this.available || signal?.aborted) return;
+		// The New Chat command can be invoked before the first capability list resolves.
+		if (this.provider.setSync && !this.provider.catalog.get().sync) await this.refresh();
+		if (!this.available || signal?.aborted) return;
+		const sync = this.provider.catalog.get().sync;
+		if (sync?.state === 'off') return this.toggleSync(true);
 		this.reset(undefined, projectId);
 		if (this.catalogError) void this.refresh();
 		await this.window.openEntry(this.entry);
@@ -303,15 +398,20 @@ class ExtensionChatSession extends Disposable {
 	}
 
 	get inputState(): ChatInputState {
+		const sync = this.provider.catalog.get().sync;
+		const blocked = !!this.syncTask || !!sync && sync.state !== 'on' || !!this.provider.setSync && !!this.catalogError;
+		const notice = sync?.state === 'waiting'
+			? localize('sessions.extensionChat.waiting', 'Finish signing in to {0} in the Ash browser tab.', this.provider.title)
+			: undefined;
 		const models = this.provider.catalog.get().models.map(item => ({
 			model: { provider: this.source, model: item.id }, displayName: item.title, longContext: null,
 		}));
 		return {
-			draft: { text: this.draftText, files: [], readOnly: !!this.archive || this.busy || !this.available, canAttachFiles: false },
+			draft: { text: this.draftText, files: [], readOnly: blocked || !!this.archive || this.busy || !this.available, canAttachFiles: false },
 			draftIdentity: { id: this.draftId.get(), generation: this.generation },
 			phase: this.loading ? 'loading' : this.busy ? 'submitting' : 'ready',
-			inputBlocked: !!this.archive || this.busy || !this.available || !!this.error && !this.items.length && !!this.selected.get(),
-			canInterrupt: this.busy && !this.loading, interruptKind: 'reply', status: '', error: this.error ?? this.catalogError,
+			inputBlocked: blocked || !!this.archive || this.busy || !this.available || !!this.error && !this.items.length && !!this.selected.get(),
+			canInterrupt: this.busy && !this.loading, interruptKind: 'reply', status: '', error: this.error ?? this.catalogError ?? notice,
 			approvalMode: 'manual', queuedMessages: 0, models, canSelectModel: !this.busy && models.length > 1,
 			selectedModel: models.find(item => item.model.model === this.modelId)?.model,
 			isAutomaticModel: false, slashCommands: [], skillSelectors: [], canSelectAgent: false,
@@ -379,6 +479,7 @@ class ExtensionChatSession extends Disposable {
 	}
 
 	override dispose(): void {
+		this.syncTask?.abort();
 		this.session?.interrupt();
 		this.detach();
 		this.refreshTask?.abort();

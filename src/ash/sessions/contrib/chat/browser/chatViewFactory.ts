@@ -2,13 +2,12 @@ import { Emitter, type Event } from '../../../../base/common/event.js';
 import { isAllInterfacesAuthority, isLocalhostAuthority } from '../../../../platform/url/common/trustedDomains.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun, constObservable, derived, observableFromEvent, type IObservable, type IReader } from '../../../../base/common/observable.js';
-import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
+import { autorun, constObservable, observableFromEvent, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IAccessibleViewService, type AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { createServiceIdentifier, IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -17,8 +16,6 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ChatWidget, type IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
-import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
-import type { ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ChatWelcomeTitle } from './chatWelcomeTitle.js';
 import { ChatPromptStarters, getChatPromptStartersHelp } from './chatPromptStarters.js';
@@ -48,20 +45,12 @@ export interface ICompactChatModel extends IChatWidgetModel, ChatCreationModel {
 	readWelcomeDraft(reader: IReader): { readonly id: string; readonly revision: number; } | undefined;
 }
 
-/** Supplies model options that can open a draft in another conversation source. */
-export interface ChatDraftModelSource {
-	readonly models: IObservable<readonly ModelCatalogEntry[]>;
-	initialize(): void;
-	selectModel(model: ModelRef, source: ICompactChatModel): Promise<void>;
-}
-
 export interface IChatViewSource {
 	readonly id: string;
 	readonly rootClass: string;
 	readonly title: () => string;
 	readonly inputLabel: () => string;
 	readonly model: SyncDescriptor<ICompactChatModel>;
-	readonly scopedServices?: (accessor: ServicesAccessor) => ServiceCollection;
 	readonly persistentDraftScope?: string;
 	readonly useWorkbenchModelManagement?: true;
 	readonly explicitModelSelection?: true;
@@ -73,7 +62,6 @@ export interface IChatViewSource {
 		readonly verbositySetting: AccessibilityVerbositySettingId;
 		readonly hint: () => string;
 	};
-	readonly scrollOptimizationSetting?: string;
 }
 
 /** Creates chat views with the selected model source and presentation capabilities. */
@@ -147,9 +135,7 @@ class CompactChatWidgetFactory {
 			const contextKeys = owner.add(this.contextKeys.createScoped(root));
 			contextKeys.createKey(options.accessibility.focusContext, true);
 			// Nested input editors must inherit this page's accessibility context.
-			const services = options.scopedServices
-				? this.instantiation.invokeFunction(options.scopedServices)
-				: new ServiceCollection();
+			const services = new ServiceCollection();
 			services.set(IContextKeyService, contextKeys);
 			const instantiation = owner.add(this.instantiation.createChild(services));
 			const model = instantiation.createInstance(options.model);
@@ -159,14 +145,6 @@ class CompactChatWidgetFactory {
 				const createDraftPicker = options.createDraftPicker;
 				const inputFactory = instantiation.createInstance(ReplyChatInputFactory);
 				const welcome = owner.add(instantiation.createInstance(ChatWelcomeTitle, (reader: IReader) => model.readWelcomeDraft(reader), shown, options.advanceWelcomePhrase !== false));
-				const scrollOptimization = options.scrollOptimizationSetting
-					? observableConfigValue(options.scrollOptimizationSetting, false, this.configuration)
-					: undefined;
-				if (scrollOptimization) {
-					owner.add(autorun(reader => {
-						root.classList.toggle('ash-chat-defer-completed', scrollOptimization.read(reader));
-					}));
-				}
 				owner.add(addDisposableListener(root, 'focusin', event => {
 					const { hint, verbositySetting } = options.accessibility;
 					if (!root.contains(event.relatedTarget as Node) && this.configuration.getValue<boolean>(verbositySetting)) {
@@ -212,9 +190,7 @@ class CompactChatWidgetFactory {
 						openParagraphSources: paragraphSources && (request => paragraphSources.open(request, href => {
 							void this.openWebLink(URI.parse(href)).catch(error => this.notifications.error(String(error)));
 						})),
-						virtualizeHistoryFrom: scrollOptimization
-							? derived(reader => scrollOptimization.read(reader) ? 100 : undefined)
-							: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),
+						virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),
 					} satisfies IChatWidgetViewOptions);
 			} catch (error) {
 				model.dispose();

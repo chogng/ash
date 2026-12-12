@@ -3,7 +3,6 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID } from '../../../common/chatWorkspace.js';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -63,15 +62,12 @@ CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => 
 CommandsRegistry.register(OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, async (accessor, id) => {
 	if (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id)) throw new TypeError('Invalid generated file identity');
 	const opener = accessor.get(IOpenerService);
-	const commands = accessor.get(ICommandService);
 	const files = accessor.get(IArtifactCatalogService);
 	await files.refresh();
 	const source = files.files.find(file => file.id === id)?.source;
 	if (!source) throw new Error(localize({ bundle: 'ash.artifacts', key: 'artifactUnavailable' }, 'This artifact is unavailable.'));
 	if (source.providerId === LOCAL_AGENT_HOST_PROVIDER_ID && source.accountId === null) {
 		if (await opener.open(buildOpenSessionLinkUri(source.sessionId, source.threadId, 'local'), { fromUserGesture: true })) return;
-	} else if (source.accountId && CommandsRegistry.getCommand(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID)) {
-		if (await commands.executeCommand<boolean>(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, source.providerId, source.accountId, source.sessionId)) return;
 	}
 	throw new Error(localize('sessions.artifacts.sourceConversationUnavailable', 'The chat that created this artifact is unavailable.'));
 });

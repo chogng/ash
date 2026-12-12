@@ -490,9 +490,13 @@ export class CustomizeDetailWidget extends Disposable {
 		this.actions.replaceChildren();
 		for (const action of actions) {
 			const control = this.actionResources.add(new Button(this.actions, {
-				...defaultButtonStyles, label: action.label, presentation: action.primary ? 'primary' : 'secondary',
+				...defaultButtonStyles, label: typeof action.label === 'string' ? action.label : action.label.get(), presentation: action.primary ? 'primary' : 'secondary',
 				enabled: typeof action.enabled === 'object' ? action.enabled.get() : action.enabled ?? true,
 			}));
+			const label = action.label;
+			if (typeof label !== 'string') {
+				this.actionResources.add(autorun(reader => { control.label = label.read(reader); }));
+			}
 			const enabled = action.enabled;
 			if (typeof enabled === 'object') {
 				this.actionResources.add(autorun(reader => { control.enabled = enabled.read(reader); }));

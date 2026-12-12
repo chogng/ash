@@ -28,7 +28,7 @@ function items<T>(value: JsonValue | undefined, max: number, parse: (item: Recor
 	});
 }
 
-export interface ChatSessionData extends Pick<ChatSessionCatalog, 'projects' | 'models'> {
+export interface ChatSessionData extends Pick<ChatSessionCatalog, 'projects' | 'models' | 'sync'> {
 	readonly sessions: readonly {
 		readonly id: string;
 		readonly title: string;

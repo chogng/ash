@@ -27,7 +27,7 @@ test('packaged daemon connections use verified binaries and an explicit workspac
 		}));
 		const { launcher, generationFile } = createAppServerDaemonLauncher({
 			packageLocation: { appPath: '/unused', expectedVersion: '1.2.3', isPackaged: true, platform: 'linux', resourcesPath },
-			sourceEnvironment: { AI_AGENT: 'enclosing-agent', PATH: '/bin', DISPLAY: ':0', ASH_DEV_APP_SERVER_RELOAD: '1', ASH_USE_DEVELOPMENT_SECRETSTORAGE: '1', ASH_RG_PATH: '/package/rg', ASH_PRODUCT_SERVICES_PATH: '/product/services.json', API_SECRET: 'private', ASH_HOME: '/ignored', ASH_WORKSPACE_ROOT: '/ignored', ASH_APP_SERVER_NATIVE_SERVICE: 'inherited-service' },
+			sourceEnvironment: { AI_AGENT: 'enclosing-agent', PATH: '/bin', DISPLAY: ':0', ASH_DEV_APP_SERVER_RELOAD: '1', ASH_USE_DEVELOPMENT_SECRETSTORAGE: '1', ASH_RG_PATH: '/package/rg', ASH_PRODUCT_SERVICES_PATH: '/product/services.json', API_SECRET: 'private', ASH_HOME: '/ignored', ASH_WORKSPACE_ROOT: '/ignored' },
 			profileRoot: '/selected/profile',
 			electronExecutable: '/electron',
 			workspaceRoot: '/selected/workspace',
@@ -65,7 +65,7 @@ test('Agents daemon connections identify their role without a workspace grant', 
 		}));
 		const { launcher } = createAppServerDaemonLauncher({
 			packageLocation: { appPath: '/unused', isPackaged: true, platform: 'win32', resourcesPath },
-			sourceEnvironment: { AI_AGENT: 'enclosing-agent', ai_agent: 'other-agent', Path: 'C:\\Windows', DISPLAY: ':0', ASH_WORKSPACE_ROOT: '/ignored', ASH_APP_SERVER_NATIVE_SERVICE: 'inherited-service' },
+			sourceEnvironment: { AI_AGENT: 'enclosing-agent', ai_agent: 'other-agent', Path: 'C:\\Windows', DISPLAY: ':0', ASH_WORKSPACE_ROOT: '/ignored' },
 			profileRoot: '/profile', electronExecutable: '/electron', role: 'agents',
 		});
 		using ownedLauncher = launcher;
@@ -75,30 +75,6 @@ test('Agents daemon connections identify their role without a workspace grant', 
 		});
 	} finally {
 		rmSync(resourcesPath, { recursive: true, force: true });
-	}
-});
-
-test('native services cannot inherit a workspace grant or SSH destination', () => {
-	for (const platform of ['win32', 'darwin', 'linux'] as const) {
-		const resourcesPath = mkdtempSync(join(tmpdir(), 'ash-credential-package-'));
-		try {
-			writeFileSync(join(resourcesPath, 'ash-package.json'), JSON.stringify({
-				buildId: `sha256:${'b'.repeat(64)}`,
-				components: { appServerDaemon: { binarySha256: 'a'.repeat(64) }, appServer: { binarySha256: 'c'.repeat(64) } },
-				entrypoint: `bin/ash-app-server${platform === 'win32' ? '.exe' : ''}`, layoutVersion: 2,
-				protocol: { major: APP_SERVER_PROTOCOL_MAJOR, schemaHash: APP_SERVER_SCHEMA_HASH }, version: '1.2.3',
-			}));
-			const { launcher } = createAppServerDaemonLauncher({
-				packageLocation: { appPath: '/unused', isPackaged: true, platform, resourcesPath },
-				sourceEnvironment: { CODEX_HOME: '/codex', ASH_WORKSPACE_ROOT: '/workspace', ASH_DIR_GRANT_SOURCE: 'hostConfiguration', ASH_REMOTE_HOST: 'host', ASH_REMOTE_ROOT: '/remote', ASH_REMOTE_RUNTIME: '/runtime' },
-				profileRoot: '/profile', electronExecutable: '/electron', role: 'native-service', nativeServiceId: 'profile-service',
-			});
-			using ownedLauncher = launcher;
-			assert.equal(launcher.environment.ASH_APP_SERVER_CONNECTION_ROLE, 'native-service');
-			assert.equal(launcher.environment.ASH_APP_SERVER_NATIVE_SERVICE, 'profile-service');
-			assert.equal(launcher.environment.CODEX_HOME, '/codex');
-			for (const key of ['ASH_WORKSPACE_ROOT', 'ASH_DIR_GRANT_SOURCE', 'ASH_REMOTE_HOST', 'ASH_REMOTE_ROOT', 'ASH_REMOTE_RUNTIME']) { assert.equal(launcher.environment[key], undefined); }
-		} finally { rmSync(resourcesPath, { recursive: true, force: true }); }
 	}
 });
 

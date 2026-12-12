@@ -3,6 +3,7 @@ import { throwIfCancelled } from '../../../../../base/common/cancellation.js';
 import { canceled } from '../../../../../base/common/errors.js';
 import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { equals } from '../../../../../base/common/objects.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -24,6 +25,8 @@ export class ChatSessionItemController implements IChatSessionItemController {
 		private readonly presentation: Presentation,
 		readonly onDidChangeChatSessionItems: Event<void>,
 		private readonly load: (signal: AbortSignal) => Promise<ChatSessionData>,
+		readonly setSync?: IChatSessionItemController['setSync'],
+		readonly openProject?: IChatSessionItemController['openProject'],
 	) {
 		// Extension and plugin IDs can differ by case and contain URI delimiters.
 		this.chatSessionType = 'ash-chat-' + encodeHex(VSBuffer.fromString(presentation.id));
@@ -50,11 +53,12 @@ export class ChatSessionItemController implements IChatSessionItemController {
 		const items = catalog.sessions.map(({ id, title, projectId, updatedAt }) => ({
 			resource: ContributedChatSessionUri.forSession(this.chatSessionType, id), label: title, projectId, updatedAt,
 		}));
-		this.catalog.set({ items, projects: catalog.projects, models: catalog.models }, undefined);
+		const next = { items, projects: catalog.projects, models: catalog.models, ...(catalog.sync && { sync: catalog.sync }) };
+		if (!catalog.sync || !equals(this.catalog.get(), next)) this.catalog.set(next, undefined);
 	}
 }
 
-type Respond = (request: ChatSessionRequest, append: (delta: string) => void, signal: AbortSignal) => Promise<string>;
+type Respond = (request: ChatSessionRequest, append: (delta: string, replace?: boolean) => void, signal: AbortSignal) => Promise<string>;
 
 export class ChatSessionContentProvider implements IChatSessionContentProvider {
 	constructor(
@@ -90,6 +94,12 @@ class ObservableChatSession extends Disposable implements IChatSession {
 
 	get isInProgress(): boolean { return !!this.turn; }
 
+	applySnapshot(messages: readonly ChatSessionMessage[]): void {
+		if (this.isDisposed || this.turn || equals(this.history, messages)) return;
+		this.history = messages;
+		this.changed.fire();
+	}
+
 	interrupt(): void { this.turn?.abort(); }
 
 	private async send(respond: Respond, request: Omit<ChatSessionRequest, 'sessionId'>, caller?: AbortSignal): Promise<void> {
@@ -105,9 +115,10 @@ class ObservableChatSession extends Disposable implements IChatSession {
 		this.changed.fire();
 		try {
 			throwIfCancelled(signal);
-			const id = await respond({ ...request, sessionId }, delta => {
+			const id = await respond({ ...request, sessionId }, (delta, replace) => {
 				if (this.turn !== turn || signal.aborted) return;
-				response += delta;
+				if (replace && delta === response) return;
+				response = replace ? delta : response + delta;
 				this.history = [...previous, question, { id: replyId, role: 'assistant', text: response }];
 				this.changed.fire();
 			}, signal);

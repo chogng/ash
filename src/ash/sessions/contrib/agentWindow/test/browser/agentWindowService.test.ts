@@ -604,9 +604,9 @@ suite('AgentWindowService lifecycle and focus', () => {
 	for (const kind of [StartupKind.ReloadedWindow, StartupKind.ReopenedWindow]) {
 		test(`restores the saved Desktop entry on ${StartupKind[kind]}`, async () => {
 			using fixture = new EntryFixture(undefined, kind);
-			fixture.storage.store('sessions.layout.activeEntry', 'sessions.show.chatgpt', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			fixture.storage.store('sessions.layout.activeEntry', 'sessions.show.ashChat', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 			const calls: (readonly unknown[])[] = [];
-			using entry = CommandsRegistry.register('sessions.show.chatgpt', (_accessor, ...args) => { calls.push(args); });
+			using entry = CommandsRegistry.register('sessions.show.ashChat', (_accessor, ...args) => { calls.push(args); });
 			using fresh = CommandsRegistry.register('sessions.open.new', () => assert.fail('Restoration started a fresh chat'));
 			await fixture.service.restore();
 			assert.deepEqual(calls, [['restore']]);

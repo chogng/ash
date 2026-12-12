@@ -172,7 +172,7 @@ class ExtensionsContent extends Disposable {
 		if (item.installation) { row.dataset.installationId = item.installation.installationId; } else { delete row.dataset.installationId; }
 		const content = h(mainWindow.document, 'div'); content.className = 'extension-row';
 		const icon = h(mainWindow.document, 'div'); icon.className = 'extension-icon'; icon.setAttribute('aria-hidden', 'true');
-		const fallback = getExtensionFallbackIcon(item.summary.id, item.source);
+		const fallback = getExtensionFallbackIcon(item.summary.id, item.source, item.summary.iconSlug);
 		if (fallback instanceof URI) {
 			const image = h(mainWindow.document, 'img'); image.alt = ''; image.draggable = false; image.src = fallback.toString(); icon.append(image);
 		} else { appendLabelIcon(icon, fallback); }
@@ -302,8 +302,8 @@ class ExtensionsContent extends Disposable {
 					const policy = policies.extensions.find(value => value.installationId === installation.installationId);
 					const editor = editorCatalog?.extensions.find(value => value.id === installation.package.id.split('@')[0] && value.version === installation.package.version);
 					const manifest = editor && editorCatalog ? JSON.parse(await this.localization.localizeManifest(editor.id, editor.manifestJson, editorCatalog.generation)) : undefined;
-					const details = await this.extensionManagement.get(installation.package.id, installation.package.version).catch(() => undefined);
-					return { installation, attribution: getExtensionAttribution(manifest), enabled: policy?.enabled, canChangeEnablement: !!policy, summary: { id: installation.package.id, version: installation.package.version, displayName: typeof manifest?.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : editor?.displayName ?? installation.package.id.split('@')[0], packageType: 'installed', uiTargets: details?.uiTargets, description: typeof manifest?.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : installation.capabilities.map(capability => capability.kind === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'pluginEditorTag' }, 'Editor') : capability.kind).join(' · ') } };
+					const details = installation.summary ?? await this.extensionManagement.get(installation.package.id, installation.package.version).catch(() => undefined);
+					return { installation, attribution: getExtensionAttribution(manifest), enabled: policy?.enabled, canChangeEnablement: !!policy, summary: { id: installation.package.id, version: installation.package.version, displayName: typeof manifest?.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : editor?.displayName ?? details?.displayName ?? installation.package.id.split('@')[0], packageType: 'installed', uiTargets: details?.uiTargets, description: typeof manifest?.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : installation.capabilities.map(capability => capability.kind === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'pluginEditorTag' }, 'Editor') : capability.kind).join(' · ') } };
 				}));
 				items.push(...builtInItems);
 				if (this.isPluginsPane || !this.options.capabilityKind || this.options.capabilityKind === 'editorExtension') {
