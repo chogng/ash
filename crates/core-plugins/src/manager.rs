@@ -1061,24 +1061,22 @@ impl ExtensionPackageService for ExtensionPackageManager {
             .leases
             .values()
             .any(|lease| lease.lease.installation_id == request.installation_id);
+        let mut durable = runtime.durable.clone();
         match (request.mode, in_use) {
             (UninstallMode::IfUnused, true) => return Err(installation_in_use()),
             (UninstallMode::WhenUnused, true) => {
-                runtime
-                    .durable
+                durable
                     .installations
                     .get_mut(&request.installation_id)
                     .expect("installation existence was checked")
                     .state = InstallationState::PendingRemoval;
             }
             (UninstallMode::IfUnused | UninstallMode::WhenUnused, false) => {
-                runtime
-                    .durable
-                    .installations
-                    .remove(&request.installation_id);
+                durable.installations.remove(&request.installation_id);
             }
         }
-        self.store.write_state(&runtime.durable)?;
+        self.store.write_state(&durable)?;
+        runtime.durable = durable;
         publish_change(&mut runtime)
     }
 
@@ -1123,26 +1121,26 @@ impl ExtensionPackageService for ExtensionPackageManager {
         let mut runtime = self.lock_runtime()?;
         let lease = runtime
             .leases
-            .remove(&request.lease_id)
+            .get(&request.lease_id)
             .ok_or_else(lease_not_found)?;
-        let installation_id = lease.lease.installation_id;
-        let still_in_use = runtime
-            .leases
-            .values()
-            .any(|candidate| candidate.lease.installation_id == installation_id);
-        let installation_changed = !still_in_use
-            && runtime
-                .durable
-                .installations
-                .get(&installation_id)
-                .is_some_and(|installation| {
-                    installation.state == InstallationState::PendingRemoval
-                });
+        let installation_id = &lease.lease.installation_id;
+        let installation_changed = runtime
+            .durable
+            .installations
+            .get(installation_id)
+            .is_some_and(|installation| installation.state == InstallationState::PendingRemoval)
+            && !runtime.leases.iter().any(|(id, other)| {
+                id != &request.lease_id && &other.lease.installation_id == installation_id
+            });
         if installation_changed {
-            runtime.durable.installations.remove(&installation_id);
-            self.store.write_state(&runtime.durable)?;
+            // A failed write must leave the last lease available for a retry.
+            let mut durable = runtime.durable.clone();
+            durable.installations.remove(installation_id);
+            self.store.write_state(&durable)?;
+            runtime.durable = durable;
             publish_change(&mut runtime)?;
         }
+        runtime.leases.remove(&request.lease_id);
         Ok(crate::ReleaseCapabilityOutcome {
             installation_changed,
         })

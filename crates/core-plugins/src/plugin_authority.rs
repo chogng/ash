@@ -623,24 +623,27 @@ impl PluginActivationAuthority {
     }
 
     fn remove_unreferenced_object(&self, digest: &PluginPackageDigest) -> Result<(), PluginError> {
-        let _package_lifecycle =
-            self.inner.package_lifecycle.lock().map_err(|_| {
+        let retired = {
+            let _package_lifecycle = self.inner.package_lifecycle.lock().map_err(|_| {
                 authority_unavailable("Plugin package lifecycle lock is unavailable")
             })?;
-        let state = self
-            .inner
-            .state
-            .lock()
-            .map_err(|_| authority_unavailable("Plugin authority lock is unavailable"))?;
-        // A reinstall may have overtaken the operation that nominated this object.
-        // Keep state locked through removal so a new reference cannot commit after the check.
-        if !state
-            .installed
-            .values()
-            .any(|package| &package.digest == digest)
-        {
-            self.inner.store.remove_object(digest)?;
-        }
+            let state = self
+                .inner
+                .state
+                .lock()
+                .map_err(|_| authority_unavailable("Plugin authority lock is unavailable"))?;
+            // A reinstall may have overtaken removal. Hold both locks until the old
+            // directory has left the object namespace, then clean it up outside the locks.
+            if state
+                .installed
+                .values()
+                .any(|package| &package.digest == digest)
+            {
+                return Ok(());
+            }
+            self.inner.store.detach_object(digest)?
+        };
+        drop(retired);
         Ok(())
     }
 

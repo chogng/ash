@@ -18,7 +18,7 @@ use tough::TransportStream;
 use url::Url;
 
 use crate::ExtensionsClientError;
-use crate::registry::archive::MAX_ARCHIVE_BYTES;
+use ash_plugin_materialization::MAX_ARCHIVE_BYTES;
 
 /// Routes online TUF metadata and target reads through the shared verified HTTP client.
 #[derive(Clone)]

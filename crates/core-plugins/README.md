@@ -1,6 +1,7 @@
 # Core Plugins
 
-- Owns Plugin discovery, durable installation and activation state, immutable package storage and invocation leases.
+- Owns Plugin discovery, durable installation and activation state, and invocation leases.
+- Uses [Plugin Materialization](../plugin-materialization/README.md) to verify and store package contents.
 - Registers named Plugin providers, routes exact source IDs, and installs their verified packages.
 - Implements the HTTPS/TUF Extensions provider with independent trust and cache configuration for each source.
 - Supplies resolved Skill, MCP, Connector, Hook and Extension contributions to their runtime owners.

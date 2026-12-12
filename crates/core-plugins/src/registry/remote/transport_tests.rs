@@ -53,7 +53,10 @@ fn configured_tls_roots_download_https_and_preserve_not_found() {
             .unwrap()
     });
     assert_eq!(bytes, b"pack");
-    assert_eq!(server.request().line, "GET /package.zip HTTP/1.1");
+    let request = server.request();
+    assert_eq!(request.line, "GET /package.zip HTTP/1.1");
+    assert!(!request.has_header("authorization"));
+    assert!(!request.has_header("cookie"));
     for status in [403, 404, 410] {
         let server = http_test_support::Server::reply(
             format!("HTTP/1.1 {status} Missing\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -112,7 +115,10 @@ fn tuf_rejects_redirects_even_when_the_http_client_allows_them() {
             .err()
             .unwrap();
         assert_eq!(error.kind(), TransportErrorKind::Other);
-        assert_eq!(server.request().line, "GET / HTTP/1.1");
+        let request = server.request();
+        assert_eq!(request.line, "GET / HTTP/1.1");
+        assert!(!request.has_header("authorization"));
+        assert!(!request.has_header("cookie"));
         server.assert_no_more_requests();
     }
 }

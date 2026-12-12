@@ -17,14 +17,15 @@
 Extensions 的总类、能力类型与 Marketplace 层级由[扩展产品层级](../../docs/editor-extensions.md#extensions-的产品层级)维护；远端 registry 是包来源。`ash-core-plugins` 聚合内置、远端和本地来源，
 远端签名 registry 只是其中一个 adapter；它们不是 client/server 进程对，也不通过 JSONL 相连。
 
-| 组件                        | 位置                                                                    | 职责                                                                      |
-| --------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Ash 签名分发                | GitHub Pages（地址由产品服务配置提供）                                  | catalog、publisher、签名、撤销、TUF metadata 和 package targets           |
-| Extensions registry adapter | `crates/core-plugins/src/registry.rs`                                   | HTTPS/TUF、远端发现和 verified download 的私有适配                        |
-| Core Plugins                | `crates/core-plugins`                                                   | Plugin 来源聚合、本地 artifact、安装、authority、lease 和 opaque resource |
-| Plugin definitions          | `crates/plugin`                                                         | identity、manifest、path 与 package observation                           |
-| App Server                  | `crates/app-server`                                                     | 稳定 RPC、connection-owned lease 和 error mapping                         |
-| capability consumers        | Skill/MCP/Connector/Theme/Language/Localization/Editor Extension 各领域 | enable/grant、认证、配置、激活、执行、停用                                |
+| 组件                        | 位置                                                                    | 职责                                                            |
+| --------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Ash 签名分发                | GitHub Pages（地址由产品服务配置提供）                                  | catalog、publisher、签名、撤销、TUF metadata 和 package targets |
+| Extensions registry adapter | `crates/core-plugins/src/registry.rs`                                   | HTTPS/TUF、远端发现和 verified download 的私有适配              |
+| Core Plugins                | `crates/core-plugins`                                                   | Plugin 来源聚合、安装、authority、lease 和 opaque resource      |
+| Plugin materialization      | `crates/plugin-materialization`                                         | 清单读取、快照、解包、摘要复核与不可变存储                      |
+| Plugin definitions          | `crates/plugin`                                                         | 包身份、清单与路径契约                                          |
+| App Server                  | `crates/app-server`                                                     | 稳定 RPC、connection-owned lease 和 error mapping               |
+| capability consumers        | Skill/MCP/Connector/Theme/Language/Localization/Editor Extension 各领域 | enable/grant、认证、配置、激活、执行、停用                      |
 
 Ash 产品层依赖 Core Plugins，不依赖 registry 的远端存储形式。当前静态分发没有远程业务服务器，
 因此这些实现细节由 `ash-core-plugins::registry` 封装。App Server、Renderer 和 capability runtime 都看不到
@@ -40,7 +41,8 @@ flowchart LR
         RPC --> Manager["Core Plugins"]
         Manager --> Providers["ExtensionSources：按来源精确路由"]
         Providers --> Client["ExtensionsRemoteClient / 自有 provider"]
-        Manager --> Store["profile-local artifacts + installations"]
+        Manager --> Store["ash-plugin-materialization / immutable files"]
+        Manager --> State["profile-local installation records"]
         Manager --> Lease["capability leases + opaque resources"]
         RPC --> Runtime["Skill / MCP / Connector / Extension / Language runtimes"]
     end
@@ -65,7 +67,8 @@ Renderer
 → ash-core-plugins::registry
 → HTTPS/TUF Extensions
 → verified opaque payload
-→ ExtensionPackageManager-owned local store
+→ ash-plugin-materialization / immutable artifact
+→ ExtensionPackageManager / installation record
 → InstalledPackage / CapabilityRef
 ```
 
@@ -322,10 +325,12 @@ generation；同一 profile 也会拒绝绑定第二个 Extensions authority。
 | installation 有 lease                                     | `installationInUse` 或 `pendingRemoval` | 等待 release 后删除                                 |
 | remote 网络不可用                                         | `serviceUnavailable`                    | Extensions 功能不可用，其他 App Server 能力继续工作 |
 
-ExtensionPackageManager 在复制远端 verified payload 后再次计算 `extensions-package-v1` normalized digest，并核对
-签名的 file count/total bytes；复用已有 artifact 时也核对当前 provider 的统计。并发安装相同 digest 时
-复用校验通过的同一份内容，并清理未采用的 staging 目录。所有 package resource 读取都受 lease、capability identity、safe
-relative path 和 size limits 约束。
+v2 清单允许省略 `license` 标签，许可证正文随包放在根目录 `LICENSE` 中。缺少标签时，包详情中的 `license` 字符串为空。
+v1 清单仍须提供标签。registry 在下载前核对刷新后的 ZIP 摘要、签名长度和文件统计，使用同一份签名记录生成安装能力。
+`ash-plugin-materialization` 将 ZIP 解压到新目录，按 `marketplace-package-v1` 计算内容摘要，并核对签名的文件数和总字节数。
+Manager 提交安装前，存储层再次检查复制后的内容或已有 artifact。安装、升级和卸载记录写入失败时，内存状态保持不变。
+并发安装相同摘要的包时，复用校验通过的同一份内容，并清理未采用的临时目录。
+读取包资源时检查租约、能力标识、相对路径与大小限制。
 
 ## 当前实现与后续迁移
 
@@ -367,6 +372,7 @@ runtime contract 不应改变。
 
 ```bash
 just test ash-plugin
+just test ash-plugin-materialization
 just test ash-core-plugins
 just test ash-app-server extensions
 just check ash-app-server

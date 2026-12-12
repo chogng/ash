@@ -1,17 +1,45 @@
-use crate::{PluginError, PluginErrorKind, PluginPackageDigest, PluginPath};
+use ash_plugin::PluginError;
+use ash_plugin::PluginErrorKind;
+use ash_plugin::PluginPackageDigest;
+use ash_plugin::PluginPath;
 use ash_utils_plugins::plugin_namespace::PLUGIN_MANIFEST_PATH;
-use sha2::{Digest, Sha256};
+use sha2::Digest;
+use sha2::Sha256;
 use std::collections::BTreeMap;
-use std::fs::{self, File, Metadata};
+use std::fs;
+use std::fs::File;
+use std::fs::Metadata;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 
-use super::local::PackageFileStats;
-use super::local::PluginPackageDigestAlgorithm;
+use crate::manifest::PackageFileStats;
 
-const MAX_PACKAGE_FILES: u64 = 10_000;
-const MAX_PACKAGE_FILE_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_PACKAGE_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_PACKAGE_FILES: u64 = 10_000;
+pub(crate) const MAX_PACKAGE_FILE_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_PACKAGE_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+
+impl PackageFileStats {
+    pub(super) fn add_file(&mut self, size: u64) -> Result<(), PluginError> {
+        if size > MAX_PACKAGE_FILE_BYTES {
+            return Err(unsafe_package(
+                "plugin package exceeds the 16 MiB per-file limit",
+            ));
+        }
+        if self.file_count >= MAX_PACKAGE_FILES {
+            return Err(unsafe_package(
+                "plugin package exceeds the 10000-file limit",
+            ));
+        }
+        self.total_bytes = self
+            .total_bytes
+            .checked_add(size)
+            .filter(|total| *total <= MAX_PACKAGE_TOTAL_BYTES)
+            .ok_or_else(|| unsafe_package("plugin package exceeds the 256 MiB total size limit"))?;
+        self.file_count += 1;
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ScannedEntryKind {
@@ -20,72 +48,68 @@ pub(super) enum ScannedEntryKind {
 }
 
 struct ScannedFile {
-    relative: PluginPath,
+    relative: String,
     absolute: PathBuf,
     metadata: Metadata,
 }
 
 pub(super) struct ScannedPackage {
     pub(super) digest: PluginPackageDigest,
-    pub(super) manifest_bytes: Vec<u8>,
+    pub(super) manifest_bytes: Option<Vec<u8>>,
     pub(super) entries: BTreeMap<PluginPath, ScannedEntryKind>,
     pub(super) stats: PackageFileStats,
 }
 
+/// Registry packages span multiple families and need not have an Ash manifest.
+/// Both layouts use the same byte framing, limits and stable file order.
+#[derive(Clone, Copy)]
+pub(super) enum PackageLayout {
+    LocalPlugin,
+    Extension,
+}
+
 pub(super) fn scan_and_digest(
     root: &Path,
-    algorithm: PluginPackageDigestAlgorithm,
+    layout: PackageLayout,
 ) -> Result<ScannedPackage, PluginError> {
+    let domain: &[u8] = match layout {
+        PackageLayout::LocalPlugin => b"ash-plugin-package-v1\0",
+        PackageLayout::Extension => b"marketplace-package-v1\0",
+    };
     let mut entries = BTreeMap::new();
     let mut files = Vec::new();
-    walk_directory(root, root, &mut entries, &mut files)?;
+    let mut stats = PackageFileStats::default();
+    walk_directory(root, root, layout, &mut entries, &mut files, &mut stats)?;
     files.sort_by(|left, right| left.relative.cmp(&right.relative));
 
     let mut hasher = Sha256::new();
-    hasher.update(algorithm.domain());
+    hasher.update(domain);
     let mut manifest_bytes = None;
-    let mut total_bytes = 0_u64;
     for file in &files {
-        total_bytes = total_bytes
-            .checked_add(file.metadata.len())
-            .ok_or_else(|| unsafe_package("plugin package total size overflowed"))?;
-        if total_bytes > MAX_PACKAGE_TOTAL_BYTES {
-            return Err(unsafe_package(
-                "plugin package exceeds the 256 MiB total size limit",
-            ));
-        }
-
-        update_length(&mut hasher, file.relative.as_str().len() as u64);
-        hasher.update(file.relative.as_str().as_bytes());
+        update_length(&mut hasher, file.relative.len() as u64);
+        hasher.update(file.relative.as_bytes());
         update_length(&mut hasher, file.metadata.len());
-        let bytes = hash_file(&mut hasher, file)?;
-        if file.relative.as_str() == PLUGIN_MANIFEST_PATH {
-            manifest_bytes = Some(bytes);
+        if matches!(layout, PackageLayout::LocalPlugin) && file.relative == PLUGIN_MANIFEST_PATH {
+            hash_file(&mut hasher, file, Some(manifest_bytes.insert(Vec::new())))?;
+        } else {
+            hash_file(&mut hasher, file, None)?;
         }
     }
-    let Some(manifest_bytes) = manifest_bytes else {
-        return Err(PluginError::new(
-            PluginErrorKind::SourceUnavailable,
-            format!("plugin package is missing '{PLUGIN_MANIFEST_PATH}'"),
-        ));
-    };
-
     Ok(ScannedPackage {
         digest: PluginPackageDigest::from_hasher(hasher),
         manifest_bytes,
         entries,
-        stats: PackageFileStats {
-            file_count: files.len() as u64,
-            total_bytes,
-        },
+        stats,
     })
 }
 
 fn walk_directory(
     root: &Path,
     directory: &Path,
+    layout: PackageLayout,
     entries: &mut BTreeMap<PluginPath, ScannedEntryKind>,
     files: &mut Vec<ScannedFile>,
+    stats: &mut PackageFileStats,
 ) -> Result<(), PluginError> {
     let mut children: Vec<_> = fs::read_dir(directory)
         .map_err(|_| source_unavailable("plugin package directory cannot be read"))?
@@ -98,19 +122,36 @@ fn walk_directory(
         let relative_path = absolute
             .strip_prefix(root)
             .map_err(|_| unsafe_package("plugin package entry escaped its root"))?;
-        let relative = PluginPath::from_relative_path(relative_path)
-            .map_err(|error| unsafe_package(format!("unsafe package path: {error}")))?;
         let metadata = fs::symlink_metadata(&absolute)
             .map_err(|_| source_unavailable("plugin package entry metadata cannot be read"))?;
         let file_type = metadata.file_type();
+        let relative = match layout {
+            PackageLayout::LocalPlugin => {
+                let path = PluginPath::from_relative_path(relative_path)
+                    .map_err(|error| unsafe_package(format!("unsafe package path: {error}")))?;
+                let kind = if file_type.is_dir() {
+                    ScannedEntryKind::Directory
+                } else {
+                    ScannedEntryKind::File
+                };
+                let name = path.to_string();
+                entries.insert(path, kind);
+                name
+            }
+            PackageLayout::Extension => {
+                let path = relative_path
+                    .to_str()
+                    .ok_or_else(|| unsafe_package("extension package path is not UTF-8"))?;
+                path.replace(std::path::MAIN_SEPARATOR, "/")
+            }
+        };
         if file_type.is_symlink() {
             return Err(unsafe_package(format!(
                 "plugin package path '{relative}' is a symbolic link"
             )));
         }
         if file_type.is_dir() {
-            entries.insert(relative, ScannedEntryKind::Directory);
-            walk_directory(root, &absolute, entries, files)?;
+            walk_directory(root, &absolute, layout, entries, files, stats)?;
             continue;
         }
         if !file_type.is_file() {
@@ -118,17 +159,7 @@ fn walk_directory(
                 "plugin package path '{relative}' is not a regular file or directory"
             )));
         }
-        if metadata.len() > MAX_PACKAGE_FILE_BYTES {
-            return Err(unsafe_package(format!(
-                "plugin package path '{relative}' exceeds the 16 MiB per-file limit"
-            )));
-        }
-        if files.len() as u64 >= MAX_PACKAGE_FILES {
-            return Err(unsafe_package(
-                "plugin package exceeds the 10000-file limit",
-            ));
-        }
-        entries.insert(relative.clone(), ScannedEntryKind::File);
+        stats.add_file(metadata.len())?;
         files.push(ScannedFile {
             relative,
             absolute,
@@ -138,7 +169,11 @@ fn walk_directory(
     Ok(())
 }
 
-fn hash_file(hasher: &mut Sha256, scanned: &ScannedFile) -> Result<Vec<u8>, PluginError> {
+fn hash_file(
+    hasher: &mut Sha256,
+    scanned: &ScannedFile,
+    mut capture: Option<&mut Vec<u8>>,
+) -> Result<(), PluginError> {
     let mut file = File::open(&scanned.absolute).map_err(|_| {
         source_unavailable(format!(
             "plugin package path '{}' cannot be read",
@@ -157,8 +192,6 @@ fn hash_file(hasher: &mut Sha256, scanned: &ScannedFile) -> Result<Vec<u8>, Plug
             scanned.relative
         )));
     }
-    let capture = scanned.relative.as_str() == PLUGIN_MANIFEST_PATH;
-    let mut captured = Vec::new();
     let mut bytes_read = 0_u64;
     let mut buffer = [0_u8; 64 * 1024];
     loop {
@@ -179,7 +212,7 @@ fn hash_file(hasher: &mut Sha256, scanned: &ScannedFile) -> Result<Vec<u8>, Plug
             )));
         }
         hasher.update(&buffer[..count]);
-        if capture {
+        if let Some(captured) = &mut capture {
             captured.extend_from_slice(&buffer[..count]);
         }
     }
@@ -199,7 +232,7 @@ fn hash_file(hasher: &mut Sha256, scanned: &ScannedFile) -> Result<Vec<u8>, Plug
             scanned.relative
         )));
     }
-    Ok(captured)
+    Ok(())
 }
 
 fn update_length(hasher: &mut Sha256, length: u64) {

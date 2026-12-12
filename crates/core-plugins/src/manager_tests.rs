@@ -488,9 +488,13 @@ fn historical_registry_payloads_remain_removable_without_becoming_ash_packages()
         br#"{"registryRecord":"https://retired.invalid/package","archiveSha256":"historical"}"#,
     )
     .unwrap();
-    let digest = crate::extension_packages_store::inspect_tree(&retired_root)
-        .unwrap()
-        .digest;
+    let digest = package_digest_files(&[
+        (
+            "ash-open-vsx.json",
+            &fs::read(retired_root.join("ash-open-vsx.json")).unwrap(),
+        ),
+        ("skill/SKILL.md", SKILL_CONTENT),
+    ]);
     let destination = root
         .path()
         .join("artifacts")
@@ -1860,5 +1864,127 @@ fn product_runtime_authority_cannot_upgrade_an_existing_untrusted_installation()
             .local_capability_sources(CapabilityKind::Skill)
             .unwrap()[0]
             .is_product_runtime()
+    );
+}
+
+fn with_blocked_state_write(root: &Path, operation: impl FnOnce()) {
+    // A directory prevents atomic file replacement even for a privileged test runner.
+    let state = root.join("manager-state.json");
+    let previous = root.join("previous.json");
+    fs::rename(&state, &previous).unwrap();
+    fs::create_dir(&state).unwrap();
+    operation();
+    fs::remove_dir(&state).unwrap();
+    fs::rename(previous, state).unwrap();
+}
+
+#[test]
+fn failed_state_writes_do_not_publish_install_update_or_removal() {
+    let root = tempfile::tempdir().unwrap();
+    let manager =
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(FakeRegistry))).unwrap();
+    let changes = manager.subscribe().unwrap();
+    let request = InstallPackageRequest {
+        package_id: "demo@test".into(),
+        version: Some("1.0.0".into()),
+    };
+    with_blocked_state_write(root.path(), || {
+        assert_eq!(
+            manager.install(request.clone()).unwrap_err(),
+            ExtensionsClientError::storage()
+        );
+        assert!(
+            manager
+                .list_installed(ListInstalledRequest {})
+                .unwrap()
+                .is_empty()
+        );
+        assert!(changes.try_recv().is_err());
+    });
+    let installed = manager.install(request).unwrap();
+    assert_eq!(changes.try_recv().unwrap(), 2);
+    with_blocked_state_write(root.path(), || {
+        assert_eq!(
+            manager
+                .update(UpdatePackageRequest {
+                    installation_id: installed.installation_id.clone(),
+                    version: Some("2.0.0".into()),
+                })
+                .unwrap_err(),
+            ExtensionsClientError::storage()
+        );
+        assert_eq!(
+            manager
+                .uninstall(UninstallPackageRequest {
+                    installation_id: installed.installation_id.clone(),
+                    mode: UninstallMode::IfUnused,
+                })
+                .unwrap_err(),
+            ExtensionsClientError::storage()
+        );
+        assert_eq!(
+            manager.list_installed(ListInstalledRequest {}).unwrap(),
+            vec![installed.clone()]
+        );
+        assert!(changes.try_recv().is_err());
+    });
+    let reopened =
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(FakeRegistry))).unwrap();
+    assert_eq!(
+        reopened.list_installed(ListInstalledRequest {}).unwrap(),
+        vec![installed]
+    );
+}
+
+#[test]
+fn failed_deferred_removal_preserves_the_last_lease_for_retry() {
+    let root = tempfile::tempdir().unwrap();
+    let manager =
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(FakeRegistry))).unwrap();
+    let mut installed = manager
+        .install(InstallPackageRequest {
+            package_id: "demo@test".into(),
+            version: Some("1.0.0".into()),
+        })
+        .unwrap();
+    let acquired = manager
+        .acquire_capability(AcquireCapabilityRequest {
+            capability: installed.capabilities[0].reference.clone(),
+        })
+        .unwrap();
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: installed.installation_id.clone(),
+            mode: UninstallMode::WhenUnused,
+        })
+        .unwrap();
+    installed.state = crate::InstallationState::PendingRemoval;
+    let changes = manager.subscribe().unwrap();
+    let release = ReleaseCapabilityRequest {
+        lease_id: acquired.lease.id,
+    };
+    with_blocked_state_write(root.path(), || {
+        assert_eq!(
+            manager.release_capability(release.clone()).unwrap_err(),
+            ExtensionsClientError::storage()
+        );
+        assert_eq!(
+            manager.list_installed(ListInstalledRequest {}).unwrap(),
+            vec![installed]
+        );
+        assert!(changes.try_recv().is_err());
+    });
+    assert!(
+        manager
+            .release_capability(release)
+            .unwrap()
+            .installation_changed
+    );
+    assert_eq!(changes.try_iter().count(), 1);
+    assert!(
+        manager
+            .list_installed(ListInstalledRequest {})
+            .unwrap()
+            .is_empty()
     );
 }

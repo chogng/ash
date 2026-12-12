@@ -1,14 +1,13 @@
-use crate::InstalledPluginRef;
 use crate::LocalPluginPackage;
-use crate::PluginError;
-use crate::PluginErrorKind;
-use crate::PluginPackageDigest;
 use crate::PluginPackageSource;
-use crate::plugin_package::snapshot::create_stable_local_snapshot_with_observer;
+use crate::snapshot::create_stable_local_snapshot_with_observer;
+use ash_plugin::InstalledPluginRef;
+use ash_plugin::PluginError;
+use ash_plugin::PluginErrorKind;
+use ash_plugin::PluginPackageDigest;
 use ash_utils_path::CanonicalPathRoot;
 use ash_utils_path::NoSymlinkPathError;
 use ash_utils_path::NoSymlinkPathStatus;
-use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -22,7 +21,7 @@ pub struct InstalledPluginPackage {
 }
 
 impl InstalledPluginPackage {
-    pub fn manifest(&self) -> &crate::PluginManifest {
+    pub fn manifest(&self) -> &ash_plugin::PluginManifest {
         self.package.manifest()
     }
 
@@ -44,7 +43,7 @@ impl InstalledPluginPackage {
     }
 
     /// Resolves one validated regular file inside this immutable object.
-    pub fn resolve_file(&self, path: &crate::PluginPath) -> Result<PathBuf, PluginError> {
+    pub fn resolve_file(&self, path: &ash_plugin::PluginPath) -> Result<PathBuf, PluginError> {
         let candidate = self.object_root.join(path.to_platform_path());
         require_existing_store_path(&self.object_boundary, &candidate)?;
         let canonical = candidate.canonicalize().map_err(store_io)?;
@@ -62,7 +61,7 @@ impl InstalledPluginPackage {
     }
 
     /// Resolves one validated directory inside this immutable object.
-    pub fn resolve_directory(&self, path: &crate::PluginPath) -> Result<PathBuf, PluginError> {
+    pub fn resolve_directory(&self, path: &ash_plugin::PluginPath) -> Result<PathBuf, PluginError> {
         let candidate = self.object_root.join(path.to_platform_path());
         require_existing_store_path(&self.object_boundary, &candidate)?;
         let canonical = candidate.canonicalize().map_err(store_io)?;
@@ -80,7 +79,7 @@ impl InstalledPluginPackage {
     /// Reads one bounded UTF-8 definition file from this immutable object.
     pub fn read_utf8_file(
         &self,
-        path: &crate::PluginPath,
+        path: &ash_plugin::PluginPath,
         maximum_bytes: u64,
     ) -> Result<String, PluginError> {
         let file = self.resolve_file(path)?;
@@ -129,7 +128,7 @@ impl PluginPackageStore {
     /// The object store deliberately retains unreferenced immutable packages: a caller may have
     /// installed a package into the store immediately before opening the authority and still be
     /// preparing its durable Install command.
-    pub(crate) fn recover_orphans(&self) -> Result<(), PluginError> {
+    pub fn recover_orphans(&self) -> Result<(), PluginError> {
         let staging = self.root.join("staging");
         require_existing_store_path(&self.boundary, &staging)?;
         for entry in fs::read_dir(&staging).map_err(store_io)? {
@@ -167,46 +166,32 @@ impl PluginPackageStore {
                 "built-in Plugin installation is owned by the Ash release",
             ));
         };
-        let operation_id = new_operation_id()?;
-        let staging = self.root.join("staging").join(&operation_id);
-        let result = (|| {
-            require_existing_store_path(&self.boundary, &self.root.join("staging"))?;
-            let installed = create_stable_local_snapshot_with_observer(
-                package,
-                canonical_path,
-                &staging,
-                &mut after_snapshot,
-            )?;
-            let object = self.object_path(installed.package_digest());
-            match inspect_store_path(&self.boundary, &object)? {
-                NoSymlinkPathStatus::Existing => validate_object(&object, &installed)?,
-                NoSymlinkPathStatus::Missing => {
-                    sync_directory_tree(&staging)?;
-                    if let Err(error) = fs::rename(&staging, &object) {
-                        match inspect_store_path(&self.boundary, &object)? {
-                            NoSymlinkPathStatus::Existing => {}
-                            NoSymlinkPathStatus::Missing => return Err(store_io(error)),
-                        }
-                    }
-                    require_existing_store_path(&self.boundary, &object)?;
-                    if !fs::symlink_metadata(&object).map_err(store_io)?.is_dir() {
-                        return Err(unsafe_store_path());
-                    }
-                    validate_object(&object, &installed)?;
-                    sync_directory(&self.root.join("objects"))?;
-                }
+        let staging_root = self.root.join("staging");
+        require_existing_store_path(&self.boundary, &staging_root)?;
+        let (staging, installed) = create_stable_local_snapshot_with_observer(
+            package,
+            canonical_path,
+            &staging_root,
+            &mut after_snapshot,
+        )?;
+        let object = self.object_path(installed.package_digest());
+        if inspect_store_path(&self.boundary, &object)? == NoSymlinkPathStatus::Missing {
+            sync_directory_tree(staging.path())?;
+            if let Err(error) = fs::rename(staging.path(), &object)
+                && inspect_store_path(&self.boundary, &object)? == NoSymlinkPathStatus::Missing
+            {
+                return Err(store_io(error));
             }
-            Ok(InstalledPluginRef {
-                id: installed.manifest().id.clone(),
-                version: installed.manifest().version.clone(),
-                digest: installed.package_digest().clone(),
-            })
-        })();
-        if inspect_store_path(&self.boundary, &staging).ok() == Some(NoSymlinkPathStatus::Existing)
-        {
-            let _ = fs::remove_dir_all(&staging);
+            require_existing_store_path(&self.boundary, &object)?;
+            sync_directory(&self.root.join("objects"))?;
         }
-        result
+        // A concurrent installation may have won the rename. Validate its bytes too.
+        validate_object(&object, &installed)?;
+        Ok(InstalledPluginRef {
+            id: installed.manifest().id.clone(),
+            version: installed.manifest().version.clone(),
+            digest: installed.package_digest().clone(),
+        })
     }
 
     pub fn read(&self, installed: &InstalledPluginRef) -> Result<LocalPluginPackage, PluginError> {
@@ -217,20 +202,10 @@ impl PluginPackageStore {
                 "installed Plugin object does not match its recorded digest",
             ));
         }
-        let package = [
-            crate::PluginPackageDigestAlgorithm::LegacyAshV1,
-            crate::PluginPackageDigestAlgorithm::ExtensionsV1,
-        ]
-        .into_iter()
-        .find_map(|algorithm| {
-            LocalPluginPackage::load_with_digest_algorithm(&root, algorithm)
-                .ok()
-                .filter(|package| package.package_digest() == &installed.digest)
-        })
-        .ok_or_else(|| {
+        let package = LocalPluginPackage::load(&root).map_err(|_| {
             PluginError::new(
                 PluginErrorKind::PackageConflict,
-                "installed Plugin object does not match its recorded digest",
+                "installed Plugin object is invalid",
             )
         })?;
         if package.manifest().id != installed.id
@@ -260,21 +235,32 @@ impl PluginPackageStore {
         })
     }
 
-    /// Removes one exact immutable object after its authority reference has been removed.
-    pub(crate) fn remove_object(&self, digest: &PluginPackageDigest) -> Result<(), PluginError> {
+    /// Detaches an unreferenced object in one rename. Drop the returned directory after
+    /// releasing the lifecycle lock. Interrupted cleanup is retried by `recover_orphans`.
+    pub fn detach_object(
+        &self,
+        digest: &PluginPackageDigest,
+    ) -> Result<Option<tempfile::TempDir>, PluginError> {
         let object = self.object_path(digest);
         match inspect_store_path(&self.boundary, &object)? {
             NoSymlinkPathStatus::Existing
                 if fs::symlink_metadata(&object).map_err(store_io)?.is_dir() =>
             {
-                fs::remove_dir_all(&object).map_err(store_io)?;
-                sync_directory(&self.root.join("objects"))
+                let staging = self.root.join("staging");
+                require_existing_store_path(&self.boundary, &staging)?;
+                let retired = tempfile::Builder::new()
+                    .prefix("remove-")
+                    .tempdir_in(&staging)
+                    .map_err(store_io)?;
+                fs::rename(&object, retired.path().join("package")).map_err(store_io)?;
+                sync_directory(&self.root.join("objects"))?;
+                Ok(Some(retired))
             }
             NoSymlinkPathStatus::Existing => Err(PluginError::new(
                 PluginErrorKind::PackageUnsafe,
                 "Plugin object path is not a regular directory",
             )),
-            NoSymlinkPathStatus::Missing => Ok(()),
+            NoSymlinkPathStatus::Missing => Ok(None),
         }
     }
 
@@ -331,8 +317,7 @@ fn unsafe_store_path() -> PluginError {
 }
 
 fn validate_object(object: &Path, snapshot: &LocalPluginPackage) -> Result<(), PluginError> {
-    let existing =
-        LocalPluginPackage::load_with_digest_algorithm(object, snapshot.digest_algorithm())?;
+    let existing = LocalPluginPackage::load(object)?;
     if existing.package_digest() != snapshot.package_digest()
         || existing.manifest().id != snapshot.manifest().id
         || existing.manifest().version != snapshot.manifest().version
@@ -343,21 +328,6 @@ fn validate_object(object: &Path, snapshot: &LocalPluginPackage) -> Result<(), P
         ));
     }
     Ok(())
-}
-
-fn new_operation_id() -> Result<String, PluginError> {
-    let mut random = [0_u8; 16];
-    getrandom::getrandom(&mut random).map_err(|_| {
-        PluginError::new(
-            PluginErrorKind::SourceUnavailable,
-            "Plugin staging identity could not be generated",
-        )
-    })?;
-    let mut value = String::with_capacity(random.len() * 2);
-    for byte in random {
-        write!(value, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    Ok(value)
 }
 
 fn sync_directory_tree(path: &Path) -> Result<(), PluginError> {

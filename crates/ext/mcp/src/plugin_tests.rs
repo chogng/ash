@@ -1,5 +1,6 @@
 use std::fs;
 
+use ash_core_plugins::LocalPluginPackage;
 use ash_core_plugins::PluginActivationAuthority;
 use ash_core_plugins::PluginActivationSnapshot;
 use ash_core_plugins::PluginAuthorityCommand;
@@ -7,7 +8,6 @@ use ash_core_plugins::PluginAuthorityCommandId;
 use ash_core_plugins::PluginAuthorityCommandRequest;
 use ash_core_plugins::PluginPackageStore;
 use ash_mcp::McpServerTransport;
-use ash_plugin::LocalPluginPackage;
 use ash_secrets::SecretValue;
 use connectors::ConnectorCatalog;
 use connectors::ConnectorDefinition;

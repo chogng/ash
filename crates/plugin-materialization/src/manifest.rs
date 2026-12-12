@@ -1,13 +1,19 @@
-use crate::manifest::PluginManifest;
-use crate::package::digest::ScannedEntryKind;
-use crate::package::digest::scan_and_digest;
-use crate::{
-    PluginError, PluginErrorKind, PluginPackageDigest, PluginPackageId, PluginPath, PluginVersion,
-};
+use crate::digest::PackageLayout;
+use crate::digest::ScannedEntryKind;
+use crate::digest::scan_and_digest;
+use ash_plugin::PluginError;
+use ash_plugin::PluginErrorKind;
+use ash_plugin::PluginManifest;
+use ash_plugin::PluginPackageDigest;
+use ash_plugin::PluginPath;
+use ash_plugin::PluginVersion;
+use ash_utils_plugins::PluginPackageId;
+use ash_utils_plugins::plugin_namespace::PLUGIN_MANIFEST_PATH;
 use ash_utils_plugins::plugin_namespace::discover_plugin_roots;
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 
 /// Provenance of one validated Plugin package.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -16,28 +22,8 @@ pub enum PluginPackageSource {
     LocalDevelopment { canonical_path: PathBuf },
 }
 
-/// Normalized digest algorithm used to identify one exact package payload.
-///
-/// Local development keeps the historical Ash algorithm for existing object-store compatibility.
-/// Product-independent Extensions distributions explicitly select `ExtensionsV1`; the selected
-/// algorithm is preserved while Plugin authority copies and revalidates the package.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PluginPackageDigestAlgorithm {
-    LegacyAshV1,
-    ExtensionsV1,
-}
-
-impl PluginPackageDigestAlgorithm {
-    pub(super) const fn domain(self) -> &'static [u8] {
-        match self {
-            Self::LegacyAshV1 => b"ash-plugin-package-v1\0",
-            Self::ExtensionsV1 => b"marketplace-package-v1\0",
-        }
-    }
-}
-
-/// Bounded file statistics captured while computing a local package digest.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// File count and expanded byte length of a package.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PackageFileStats {
     pub file_count: u64,
     pub total_bytes: u64,
@@ -46,7 +32,7 @@ pub struct PackageFileStats {
 /// Validated observation of one explicit local-development Plugin package.
 ///
 /// The canonical path is diagnostic provenance, not an immutable object root. Consumers that need
-/// stable runtime bytes must copy the package into the content-addressed store introduced by PL1
+/// stable runtime bytes must copy the package into the content-addressed store
 /// and revalidate it there.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalPluginPackage {
@@ -55,23 +41,20 @@ pub struct LocalPluginPackage {
     package_digest: PluginPackageDigest,
     manifest_digest: PluginPackageDigest,
     stats: PackageFileStats,
-    digest_algorithm: PluginPackageDigestAlgorithm,
 }
 
 impl LocalPluginPackage {
     /// Loads one exact package root; this method never searches parent directories.
     pub fn load(root: impl AsRef<Path>) -> Result<Self, PluginError> {
-        Self::load_with_digest_algorithm(root, PluginPackageDigestAlgorithm::LegacyAshV1)
-    }
-
-    /// Loads a package using the digest algorithm selected by its distribution protocol.
-    pub fn load_with_digest_algorithm(
-        root: impl AsRef<Path>,
-        digest_algorithm: PluginPackageDigestAlgorithm,
-    ) -> Result<Self, PluginError> {
         let root = validate_root(root.as_ref())?;
-        let scanned = scan_and_digest(&root, digest_algorithm)?;
-        let manifest = PluginManifest::from_json(&scanned.manifest_bytes)?;
+        let scanned = scan_and_digest(&root, PackageLayout::LocalPlugin)?;
+        let manifest_bytes = scanned.manifest_bytes.ok_or_else(|| {
+            PluginError::new(
+                PluginErrorKind::SourceUnavailable,
+                format!("plugin package is missing '{PLUGIN_MANIFEST_PATH}'"),
+            )
+        })?;
+        let manifest = PluginManifest::from_json(&manifest_bytes)?;
         validate_contribution_paths(&root, &manifest, &scanned.entries)?;
         Ok(Self {
             source: PluginPackageSource::LocalDevelopment {
@@ -79,14 +62,9 @@ impl LocalPluginPackage {
             },
             manifest,
             package_digest: scanned.digest,
-            manifest_digest: PluginPackageDigest::sha256(&scanned.manifest_bytes),
+            manifest_digest: PluginPackageDigest::sha256(&manifest_bytes),
             stats: scanned.stats,
-            digest_algorithm,
         })
-    }
-
-    pub fn digest_algorithm(&self) -> PluginPackageDigestAlgorithm {
-        self.digest_algorithm
     }
 
     pub fn source(&self) -> &PluginPackageSource {
@@ -262,7 +240,7 @@ fn validate_contribution_paths(
         unique_location(&mut locations, &asset.path, "asset")?;
     }
     for permission in &manifest.permissions {
-        if let crate::Permission::Process { executable } = permission {
+        if let ash_plugin::Permission::Process { executable } = permission {
             require_entry(
                 entries,
                 executable,
@@ -352,5 +330,5 @@ fn contribution_invalid(message: impl Into<String>) -> PluginError {
 }
 
 #[cfg(test)]
-#[path = "local_tests.rs"]
+#[path = "manifest_tests.rs"]
 mod tests;

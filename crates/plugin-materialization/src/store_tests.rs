@@ -64,10 +64,10 @@ fn local_snapshot_preserves_execution_without_copying_extra_permissions() {
         .unwrap();
     let activated = store.activate(&installed).unwrap();
     let program = activated
-        .resolve_file(&crate::PluginPath::new("bin/mcp").unwrap())
+        .resolve_file(&ash_plugin::PluginPath::new("bin/mcp").unwrap())
         .unwrap();
     let data = activated
-        .resolve_file(&crate::PluginPath::new("skills/review/SKILL.md").unwrap())
+        .resolve_file(&ash_plugin::PluginPath::new("skills/review/SKILL.md").unwrap())
         .unwrap();
     assert_eq!(
         fs::metadata(&program).unwrap().permissions().mode() & 0o7777,
@@ -99,12 +99,39 @@ fn source_mutation_after_discovery_installs_the_latest_stable_snapshot() {
     assert_eq!(
         activated
             .read_utf8_file(
-                &crate::PluginPath::new("skills/review/SKILL.md").unwrap(),
+                &ash_plugin::PluginPath::new("skills/review/SKILL.md").unwrap(),
                 1024,
             )
             .unwrap(),
         "# Changed"
     );
+}
+
+#[test]
+fn growing_source_is_bounded_before_the_snapshot_is_complete() {
+    let temporary = tempfile::tempdir().unwrap();
+    let source = temporary.path().join("source");
+    package(&source, "# Review");
+    let local = LocalPluginPackage::load(&source).unwrap();
+    let store = PluginPackageStore::open(temporary.path().join("store")).unwrap();
+    fs::File::create(source.join("oversize"))
+        .unwrap()
+        .set_len(crate::digest::MAX_PACKAGE_FILE_BYTES + 1)
+        .unwrap();
+
+    let error = store
+        .install_local_with_snapshot_observer(&local, |_, _| panic!("oversize snapshot copied"))
+        .unwrap_err();
+
+    assert_eq!(error.kind(), PluginErrorKind::PackageUnsafe);
+    for directory in ["staging", "objects"] {
+        assert!(
+            fs::read_dir(store.root.join(directory))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+    }
 }
 
 #[test]
@@ -162,7 +189,7 @@ fn source_change_during_snapshot_discards_the_attempt_and_retries() {
     assert_eq!(
         activated
             .read_utf8_file(
-                &crate::PluginPath::new("skills/review/SKILL.md").unwrap(),
+                &ash_plugin::PluginPath::new("skills/review/SKILL.md").unwrap(),
                 1024,
             )
             .unwrap(),
@@ -201,7 +228,7 @@ fn hard_link_introduced_after_validation_is_rejected_during_installation() {
     let source = temporary.path().join("source");
     package(&source, "# Review");
     let local = LocalPluginPackage::load(&source).unwrap();
-    if !super::super::test_support::link_capability_available(
+    if !crate::test_support::link_capability_available(
         fs::hard_link(
             source.join("skills/review/SKILL.md"),
             source.join("skills/review/linked.md"),
@@ -261,7 +288,7 @@ fn activated_package_keeps_its_snapshot_after_the_source_changes() {
     assert_eq!(
         activated
             .read_utf8_file(
-                &crate::PluginPath::new("skills/review/SKILL.md").unwrap(),
+                &ash_plugin::PluginPath::new("skills/review/SKILL.md").unwrap(),
                 1024,
             )
             .unwrap(),
@@ -311,7 +338,7 @@ fn package_store_rejects_an_ancestor_symlink_during_object_removal() {
     fs::create_dir(&outside_object).unwrap();
     fs::write(outside_object.join("sentinel"), b"outside").unwrap();
 
-    let error = store.remove_object(&installed.digest).unwrap_err();
+    let error = store.detach_object(&installed.digest).unwrap_err();
 
     assert_eq!(error.kind(), PluginErrorKind::PackageUnsafe);
     assert_eq!(
@@ -340,10 +367,36 @@ fn activated_package_rejects_an_internal_ancestor_symlink() {
 
     let error = activated
         .read_utf8_file(
-            &crate::PluginPath::new("skills/review/SKILL.md").unwrap(),
+            &ash_plugin::PluginPath::new("skills/review/SKILL.md").unwrap(),
             1024,
         )
         .unwrap_err();
 
     assert_eq!(error.kind(), PluginErrorKind::PackageUnsafe);
+}
+
+#[test]
+fn interrupted_removal_does_not_block_reinstall_or_clean_up_its_replacement() {
+    let temporary = tempfile::tempdir().unwrap();
+    let source = temporary.path().join("source");
+    package(&source, "# Review");
+    let local = LocalPluginPackage::load(&source).unwrap();
+    let store = PluginPackageStore::open(temporary.path().join("store")).unwrap();
+    let installed = store.install_local(&local).unwrap();
+
+    let retired = store
+        .detach_object(&installed.digest)
+        .unwrap()
+        .unwrap()
+        .keep();
+    assert!(store.read(&installed).is_err());
+    assert!(store.detach_object(&installed.digest).unwrap().is_none());
+    assert_eq!(store.install_local(&local).unwrap(), installed);
+    assert!(retired.exists());
+    store.recover_orphans().unwrap();
+    assert!(!retired.exists());
+    assert_eq!(
+        store.read(&installed).unwrap().package_digest(),
+        &installed.digest
+    );
 }

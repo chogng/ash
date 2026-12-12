@@ -1,6 +1,5 @@
 use super::*;
 use std::fs;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn manifest(id: &str, version: &str) -> String {
     format!(
@@ -74,7 +73,7 @@ fn declare_declarative_extension(root: &Path, path: &str) {
 
 #[test]
 fn exact_local_package_loads_with_content_and_manifest_digests() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/code-review", "1.2.3", "icon");
 
     let package = LocalPluginPackage::load(directory.path()).unwrap();
@@ -94,8 +93,8 @@ fn exact_local_package_loads_with_content_and_manifest_digests() {
 
 #[test]
 fn normalized_package_digest_is_root_independent_and_content_sensitive() {
-    let first = TestDirectory::new();
-    let second = TestDirectory::new();
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
     create_package(first.path(), "acme/review", "1.0.0", "same");
     create_package(second.path(), "acme/review", "1.0.0", "same");
 
@@ -119,32 +118,19 @@ fn normalized_package_digest_is_root_independent_and_content_sensitive() {
 }
 
 #[test]
-fn extension_packages_digest_is_explicit_and_does_not_change_legacy_local_identity() {
-    let directory = TestDirectory::new();
+fn local_and_registry_digests_use_distinct_domains_for_identical_files() {
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "same");
+    let local = LocalPluginPackage::load(directory.path()).unwrap();
+    let registry = scan_and_digest(directory.path(), PackageLayout::Extension).unwrap();
 
-    let legacy = LocalPluginPackage::load(directory.path()).unwrap();
-    let extension_packages = LocalPluginPackage::load_with_digest_algorithm(
-        directory.path(),
-        PluginPackageDigestAlgorithm::ExtensionsV1,
-    )
-    .unwrap();
-
-    assert_eq!(
-        legacy.digest_algorithm(),
-        PluginPackageDigestAlgorithm::LegacyAshV1
-    );
-    assert_eq!(
-        extension_packages.digest_algorithm(),
-        PluginPackageDigestAlgorithm::ExtensionsV1
-    );
-    assert_ne!(legacy.package_digest(), extension_packages.package_digest());
-    assert_eq!(legacy.manifest(), extension_packages.manifest());
+    assert_eq!(local.stats(), registry.stats);
+    assert_ne!(local.package_digest(), &registry.digest);
 }
 
 #[test]
 fn missing_or_wrong_type_contribution_fails_the_whole_package() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "icon");
     fs::remove_file(directory.path().join("skills/review/SKILL.md")).unwrap();
 
@@ -156,7 +142,7 @@ fn missing_or_wrong_type_contribution_fails_the_whole_package() {
 
 #[test]
 fn editor_extension_entrypoint_must_be_a_regular_contained_package_file() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "icon");
     declare_editor_extension(directory.path(), "extension/review-host");
     fs::create_dir_all(directory.path().join("extension/review-host")).unwrap();
@@ -178,7 +164,7 @@ fn editor_extension_entrypoint_must_be_a_regular_contained_package_file() {
 
 #[test]
 fn declarative_extension_must_be_a_directory_with_a_package_manifest() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "icon");
     declare_declarative_extension(directory.path(), "extensions/review-theme");
     fs::create_dir_all(directory.path().join("extensions/review-theme")).unwrap();
@@ -211,9 +197,9 @@ fn declarative_extension_must_be_a_directory_with_a_package_manifest() {
 fn symbolic_links_are_rejected_even_when_they_currently_point_inside_the_root() {
     use std::os::unix::fs::symlink;
 
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "icon");
-    if !super::super::test_support::link_capability_available(
+    if !crate::test_support::link_capability_available(
         symlink(
             directory.path().join("assets/icon.txt"),
             directory.path().join("assets/linked.txt"),
@@ -232,9 +218,9 @@ fn symbolic_links_are_rejected_even_when_they_currently_point_inside_the_root() 
 #[cfg(any(unix, windows))]
 #[test]
 fn local_discovery_leaves_hard_link_policy_to_installation() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "icon");
-    if !super::super::test_support::link_capability_available(
+    if !crate::test_support::link_capability_available(
         fs::hard_link(
             directory.path().join("assets/icon.txt"),
             directory.path().join("assets/linked.txt"),
@@ -251,7 +237,7 @@ fn local_discovery_leaves_hard_link_policy_to_installation() {
 
 #[test]
 fn filesystem_names_that_cannot_be_canonical_plugin_paths_are_rejected() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "icon");
     fs::write(directory.path().join("assets/技能.txt"), "ambiguous").unwrap();
 
@@ -263,7 +249,7 @@ fn filesystem_names_that_cannot_be_canonical_plugin_paths_are_rejected() {
 
 #[test]
 fn local_catalog_lists_and_reads_exact_versions_in_stable_order() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(
         &directory.path().join("second"),
         "acme/review",
@@ -294,7 +280,7 @@ fn local_catalog_lists_and_reads_exact_versions_in_stable_order() {
 
 #[test]
 fn local_catalog_rejects_ambiguous_exact_versions() {
-    let directory = TestDirectory::new();
+    let directory = tempfile::tempdir().unwrap();
     create_package(
         &directory.path().join("first"),
         "acme/review",
@@ -312,32 +298,4 @@ fn local_catalog_rejects_ambiguous_exact_versions() {
 
     assert_eq!(error.kind(), PluginErrorKind::PackageConflict);
     assert!(error.to_string().contains("acme/review 1.0.0"));
-}
-
-static NEXT_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
-
-struct TestDirectory {
-    path: PathBuf,
-}
-
-impl TestDirectory {
-    fn new() -> Self {
-        let sequence = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "ash-plugin-tests-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&path).unwrap();
-        Self { path }
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
 }

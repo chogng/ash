@@ -1461,10 +1461,10 @@ dependencies = [
 name = "ash-core-plugins"
 version = "0.1.0"
 dependencies = [
- "ash-file-identity",
  "ash-http-client",
  "ash-http-test-support",
  "ash-plugin",
+ "ash-plugin-materialization",
  "ash-tools",
  "ash-utils-path",
  "ash-utils-plugins",
@@ -1472,7 +1472,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures",
- "getrandom 0.2.17",
  "roxmltree",
  "semver",
  "serde",
@@ -1482,7 +1481,6 @@ dependencies = [
  "tokio",
  "tough",
  "url",
- "zip",
 ]
 
 [[package]]
@@ -2994,6 +2992,20 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "ash-plugin-materialization"
+version = "0.1.0"
+dependencies = [
+ "ash-file-identity",
+ "ash-plugin",
+ "ash-utils-path",
+ "ash-utils-plugins",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

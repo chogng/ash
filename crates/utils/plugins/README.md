@@ -5,8 +5,9 @@ marker discovery and manifest location, exact `PluginSkillRoot` descriptors and 
 source naming, Plugin MCP routing names, and plaintext `$` / `@` mention sigils.
 
 Package authorities supply normalized declarations and verified immutable roots. This crate has
-no install, enablement, grant, activation, credential or runtime state. `ash-plugin` owns full
-manifest and package validation; `ash-core-plugins` resolves effective package contributions;
+no install, enablement, grant, activation, credential or runtime state. `ash-plugin` validates the manifest.
+`ash-plugin-materialization` verifies package contents and supplies immutable roots.
+`ash-core-plugins` resolves effective package contributions.
 Skills, Connectors, MCP and TUI consume these common contracts. App Server only composes the
 package and runtime owners.
 

@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
+use ash_plugin_materialization::RemoteBundle;
 use semver::Version;
 use serde::Deserialize;
-use tempfile::TempDir;
 
 use crate::AvailableCapability;
 use crate::CapabilityKind;
@@ -53,7 +52,8 @@ pub(crate) struct CatalogManifest {
     pub version: Version,
     pub display_name: String,
     pub description: String,
-    pub license: String,
+    #[serde(default, deserialize_with = "catalog_license")]
+    pub license: Option<String>,
     #[serde(default)]
     pub icon: Option<String>,
     #[serde(default)]
@@ -67,6 +67,13 @@ pub(crate) struct CatalogManifest {
     pub localizations: Vec<CatalogLocalization>,
     #[serde(default)]
     pub consumers: BTreeMap<String, serde_json::Value>,
+}
+
+// New v2 releases carry LICENSE in the ZIP. A present label must still be a string.
+fn catalog_license<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
@@ -164,25 +171,25 @@ pub(crate) struct ExtensionsDownloadedPackage {
     summary: PackageSummary,
     package: PackageRef,
     capabilities: Vec<ExtensionPackageCapability>,
-    contents: TempDir,
-    expected_file_count: u64,
-    expected_size_bytes: u64,
+    contents: RemoteBundle,
 }
 
 impl ExtensionsDownloadedPackage {
-    pub(crate) fn new(release: &Release, contents: TempDir) -> Self {
-        Self {
+    pub(super) fn unpack(
+        release: &Release,
+        bytes: &[u8],
+        cache_root: &Path,
+    ) -> Result<Self, ExtensionsClientError> {
+        let mut package = release.target.package().clone();
+        let contents =
+            RemoteBundle::unpack(cache_root, bytes, &package.digest, release.target.stats)?;
+        package.id = crate::registry::client::plugin_name(&package.id);
+        Ok(Self {
             summary: release.summary(),
-            package: {
-                let mut package = release.target.package().clone();
-                package.id = crate::registry::client::plugin_name(&package.id);
-                package
-            },
+            package,
             capabilities: release.install_capabilities(),
             contents,
-            expected_file_count: release.target.package_file_count(),
-            expected_size_bytes: release.target.package_size_bytes(),
-        }
+        })
     }
 }
 
@@ -200,15 +207,15 @@ impl ExtensionPackagePayload for ExtensionsDownloadedPackage {
     }
 
     fn expected_file_count(&self) -> u64 {
-        self.expected_file_count
+        self.contents.stats().file_count
     }
 
     fn expected_size_bytes(&self) -> u64 {
-        self.expected_size_bytes
+        self.contents.stats().total_bytes
     }
 
     fn copy_to(&self, destination: &Path) -> Result<(), ExtensionsClientError> {
-        copy_tree(self.contents.path(), destination)
+        self.contents.copy_to(destination).map_err(Into::into)
     }
 }
 
@@ -275,8 +282,7 @@ impl Catalog {
         &self,
         release: &Release,
     ) -> Result<ExtensionsDownloadedPackage, ExtensionsClientError> {
-        let contents = self.remote.materialize(&release.target)?;
-        Ok(ExtensionsDownloadedPackage::new(release, contents))
+        self.remote.materialize(&release.target)
     }
 
     /// Read one coherent catalog view. Archive identities bind pages even when metadata changes
@@ -408,7 +414,7 @@ impl Release {
                 .listing
                 .as_ref()
                 .map(|listing| listing.overview.clone()),
-            license: self.manifest.license.clone(),
+            license: self.manifest.license.clone().unwrap_or_default(),
             source: self.manifest.source,
             upstream: self
                 .manifest
@@ -481,7 +487,11 @@ pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), Extens
         || !valid_package_id(&manifest.id)
         || manifest.display_name.trim().is_empty()
         || manifest.description.trim().is_empty()
-        || manifest.license.trim().is_empty()
+        || (manifest.schema_version == 1 && manifest.license.is_none())
+        || manifest
+            .license
+            .as_ref()
+            .is_some_and(|label| label.trim().is_empty() || label.len() > 4096)
         || manifest.capabilities.is_empty()
         || (manifest.schema_version == 2 && !manifest.consumers.is_empty())
     {
@@ -605,35 +615,6 @@ fn valid_locale(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-}
-
-pub(crate) fn copy_tree(source: &Path, destination: &Path) -> Result<(), ExtensionsClientError> {
-    let mut children = fs::read_dir(source)
-        .map_err(|_| ExtensionsClientError::storage())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| ExtensionsClientError::storage())?;
-    children.sort_by_key(fs::DirEntry::file_name);
-    for child in children {
-        let source_path = child.path();
-        let destination_path = destination.join(child.file_name());
-        let metadata =
-            fs::symlink_metadata(&source_path).map_err(|_| ExtensionsClientError::storage())?;
-        if metadata.file_type().is_symlink() {
-            return Err(ExtensionsClientError::storage());
-        }
-        if metadata.is_dir() {
-            fs::create_dir(&destination_path).map_err(|_| ExtensionsClientError::storage())?;
-            copy_tree(&source_path, &destination_path)?;
-        } else if metadata.is_file() {
-            fs::copy(&source_path, &destination_path)
-                .map_err(|_| ExtensionsClientError::storage())?;
-            fs::set_permissions(&destination_path, metadata.permissions())
-                .map_err(|_| ExtensionsClientError::storage())?;
-        } else {
-            return Err(ExtensionsClientError::storage());
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

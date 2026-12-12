@@ -8,9 +8,9 @@ use std::time::Duration;
 use std::time::Instant;
 
 use ash_async_utils::CancellationSource;
+use ash_core_plugins::LocalPluginPackage;
 use ash_core_plugins::PluginAuthorityCommand;
 use ash_core_plugins::PluginAuthorityCommandId;
-use ash_plugin::LocalPluginPackage;
 use ash_protocol::ThreadId;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolCallId;

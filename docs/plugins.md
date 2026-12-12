@@ -2,16 +2,17 @@
 
 本页中的 Plugin 是既有包格式、来源授权和集成 bundle 的技术概念；产品 Plugins 表达功能扩展，包管理仍只有一个 authority，所属产品分类见 [Extensions 的产品层级](editor-extensions.md#extensions-的产品层级)。
 
-> 物理位置：`crates/utils/plugins/`、`crates/plugin/`、`crates/core-plugins/`
-> Rust crate：`ash_utils_plugins`、`ash_plugin`、`ash_core_plugins`
+> 物理位置：`crates/utils/plugins/`、`crates/plugin/`、`crates/plugin-materialization/`、`crates/core-plugins/`
+> Rust crate：`ash_utils_plugins`、`ash_plugin`、`ash_plugin_materialization`、`ash_core_plugins`
 > 当前状态：`ash-utils-plugins` 拥有共享身份、目录发现、技能根描述、贡献命名与提及语法；
-> `ash-plugin` 已拥有 manifest、path 与 package observation；
-> `ash-core-plugins` 已拥有 local/Extensions package store、durable authority、activation、lease 与远端 registry 接入；
+> `ash-plugin` 定义清单、路径与包身份。
+> `ash-plugin-materialization` 读取清单、校验包内容并管理本地与远端包的不可变文件。
+> `ash-core-plugins` 负责安装记录、授权、激活、租约与远端 registry 接入。
 > Connector 领域类型、目录发现、连接状态持久化和认证流程统一归 `crates/ext/connectors`。
 > App Server 已能从注入的 activation 自动接线 Connector 与 MCP，通用 OAuth
 > PKCE/device 状态机、App Server control plane、Desktop/TUI 产品入口与 GitHub providers 已实现；
 > PL4 的可执行 Editor Extension 本地安装/授权声明已实现，Host runtime 不由本 crate 拥有
-> crate 实现契约：[`ash-plugin`](../crates/plugin/README.md)、[`ash-core-plugins`](../crates/core-plugins/README.md)
+> crate 实现契约：[`ash-plugin`](../crates/plugin/README.md)、[`ash-plugin-materialization`](../crates/plugin-materialization/README.md)、[`ash-core-plugins`](../crates/core-plugins/README.md)
 > 跨 package family 的 Extensions source、共享验证与领域投影：[`core-plugins.md`](../crates/docs/core-plugins.md)
 > Connector account/lifecycle：[`connectors.md`](connectors.md)
 > MCP runtime：[`mcp.md`](mcp.md)
@@ -22,7 +23,7 @@
 
 ## 快速理解
 
-Plugin 是可同时携带多种 capability 的集成 bundle。`ash-plugin` 定义并校验这个 bundle；
+Plugin 是可同时携带多种 capability 的集成 bundle。`ash-plugin` 定义并校验清单，`ash-plugin-materialization` 校验并存储包内容。
 `ash-core-plugins` 聚合内置 Ash catalog 与其他来源，统一拥有安装、更新、启用、授权和 activation。
 所有包通过 Extensions 获取和管理。目标远端来源使用 Ash 开放扩展源协议；官方和第三方 Ash 源共用 adapter，领域服务只消费经验证的 capability。产品来源使用 Ash；Open VSX 下载、VSIX 解析和运行入口已删除，历史包只保留退休识别和卸载。
 
@@ -34,7 +35,7 @@ Open VSX 来源与 VSIX 运行实现不再存在，旧 `openVsx` 产品配置明
 
 | 用户动作                      | 系统发生什么                                                          | 不会自动发生什么                                   |
 | ----------------------------- | --------------------------------------------------------------------- | -------------------------------------------------- |
-| 安装 Extensions Plugin bundle | `ash-core-plugins` 校验不可变 package、签名和摘要后只写入一次         | 不自动启用或授权任一 capability                    |
+| 安装 Extensions Plugin bundle | 来源验证签名，存储层核对内容摘要，Manager 提交安装记录                | 不自动启用或授权任一 capability                    |
 | 各领域启用 capability         | Skill/MCP/Connector/Editor Extension consumer 分别应用自己的 policy   | 不存在 bundle 级隐式全开                           |
 | 启用 local Plugin             | 允许 contribution 参与解析                                            | 不连接 Connector、不启动 MCP、不执行脚本           |
 | 批准请求的能力                | 记录精确的进程、网络、目录或凭据授权                                  | 不批准未来每一次工具调用                           |
@@ -80,12 +81,13 @@ Plugin 不是：
 
 ```mermaid
 flowchart TD
-    D["ash-plugin definitions"] --> P["ash-core-plugins installed and active set"]
+    Definitions["ash-plugin definitions"] --> Files["ash-plugin-materialization verified packages"]
+    Files --> P["ash-core-plugins installed and active set"]
     M["Built-in / Extensions / local sources"] --> P
     P --> S["Skill capability → Skill runtime"]
-    P --> C
-    P --> R
-    P --> E
+    P --> C["Connector"]
+    P --> R["MCP server"]
+    P --> E["Editor extension"]
     P --> D["DeclarativeExtensionContribution → static package.json catalog"]
     P --> A["StaticAssetContribution → Resource consumer"]
     C -. "references exact MCP" .-> R
@@ -132,7 +134,7 @@ termination 的 platform launcher；没有该 launcher 时 Host capability 必�
 
 ## 2. 当前仓库审计
 
-当前 `ash-utils-plugins` 实现共享 Plugin identity 与 package-root discovery；`ash-plugin` 实现 strict v1 manifest、SemVer、portable package-relative path、本地 package 安全校验和确定性 digest。`ash-core-plugins` 实现来源发现、稳定 staging snapshot、内容寻址 object、durable authority、原子 activation generation 与 Extensions package lifecycle。
+`ash-utils-plugins` 提供共享身份与目录发现。`ash-plugin` 校验 v1 清单、SemVer 版本与包内相对路径。`ash-plugin-materialization` 创建稳定快照、计算摘要并按内容存储包。`ash-core-plugins` 管理来源、持久化安装状态和激活版本。
 
 User/Directory TOML 与 App Server 已能表达 exact legacy Plugin request 和 desired enablement。
 Package store 安全保存既有 local-development immutable object，
@@ -175,21 +177,26 @@ App Server 不再解析插件技能声明或自行拼接其身份。
 `ash-plugin` 拥有：
 
 - Plugin package layout 和 manifest schema；
-- package version、digest 和 origin，并消费公共 Plugin identity；
-- contribution discovery、path containment、compatibility 和 conflict validation；
+- 包版本与共享 Plugin 身份的引用；
+- contribution 声明、compatibility 和 conflict validation；
 - executable Editor Extension 的 exact program、Host RPC v1、activation trigger 与 capability ceiling 声明；
-- local package provenance、content validation 与 digest。
+- 包摘要与安装引用的类型和序列化校验。
+
+`ash-plugin-materialization` 读取本地清单并校验贡献路径，创建稳定快照，解压通过来源验证的 ZIP，
+复核摘要和文件统计，将临时目录原子移入内容寻址的存储。
 
 ### 3.2 `ash-core-plugins` 拥有
 
 - built-in、Extensions 与 local Plugin 来源聚合；
-- package staging、atomic install、side-by-side update 和 remove；
+- 安装记录的原子提交、并行版本更新和卸载；
 - installed/enabled/granted/effective authority 与 typed command replay；
 - immutable `PluginActivationSnapshot`、generation 与 invocation lease；
 - enabled Plugin 向 Skill/Connector/MCP runtime 的 normalized contribution；
 - 不含秘密的 audit record 和 health state。
 
-### 3.3 两个 Plugin crate 都不拥有
+### 3.3 插件层的职责边界
+
+以下工作由各领域或宿主负责。
 
 - Skill 的自动选择、prompt layering 或 context budget；
 - MCP JSON-RPC、process supervision、Connector connection/OAuth 或 tools/resources/prompts catalog；
@@ -210,11 +217,15 @@ App Server 不再解析插件技能声明或自行拼接其身份。
                               ▲
                               │
                          ash-plugin
-                   manifest / package observation
+                     manifest / identity
+                              ▲
+                              │
+                 ash-plugin-materialization
+             snapshots / archives / immutable files
                               ▲
                               │
                      ash-core-plugins
-       sources / store / resolver / authority / activation
+         sources / resolver / authority / activation
                  ▲                         ▲
                  │ package source          │ trust verifier
                  │                         │
@@ -232,7 +243,7 @@ App Server 不再解析插件技能声明或自行拼接其身份。
 具体规则：
 
 - `ash-plugin` 不依赖 store、Extensions、Skill、Connector 或 MCP runtime；
-- `ash-core-plugins` 依赖 `ash-plugin`，不反向依赖；
+- `ash-core-plugins` 依赖 `ash-plugin-materialization` 和 `ash-plugin`，存储层只依赖下层契约；
 - `ash-core-plugins` 只输出 normalized descriptor 和 immutable root handle；
 - App Server 将 Skill contribution 注册到 Skill source，将 Connector contribution 交给 Connector adapter，
   并将独立或 ready-bound MCP contribution 解析为 `McpServerDefinition`；
@@ -420,7 +431,7 @@ model 完成后再启用。
 
 ### 7.1 内容寻址的不可变存储
 
-Package 解包后放入 content-addressed directory：
+本地插件按内容摘要存储，安装记录由同一配置目录下的 authority 管理。
 
 ```text
 plugin-store/
@@ -431,24 +442,17 @@ plugin-store/
 
 runtime 永远从 immutable object root 读取。不能原地修改 active package，也不能让 update 覆盖旧 version 目录；local-development source 的后续变化只影响下一次成功安装，不改变已经激活的 generation。
 
-安装流程：
+本地安装先读取清单，选定插件 ID 和版本。每次复制都使用新目录，并核对已打开句柄的文件身份。
+复制结束后重新校验源目录和临时副本的清单、贡献路径与摘要。ID 或版本变更时安装失败。
+如果只有内容变化，最多尝试三次。副本稳定后，同步文件并原子移入 `objects/`，再提交安装记录。
 
-```text
-resolve source
-→ download/copy into unique staging
-→ enforce archive count/size/depth limits
-→ reject traversal, special files and escaping links
-→ compute digest
-→ verify origin/signature
-→ parse and validate manifest
-→ validate all contribution paths
-→ fsync + atomic promote to object store
-→ commit installed authority record
-```
-
-Local-development source 是可变目录：复制完成后必须重新验证 source 和 staging；只要所选 Plugin ID/version 不变，source 变化会丢弃 staging 并有限次重试，以最后一次稳定内容的 digest 建立 object。文件身份检查只属于这段本地复制过程，用于把打开的句柄绑定到刚检查过的 source file；discovery、digest、object read 和 runtime 都只依赖内容与 package contract。正式 Extensions artifact 应由 Manager 提供已经固定 digest 的 immutable archive/blob，不依赖文件身份或这套可变目录重试。
+远端 Extensions 包使用[签名仓库与 artifact 存储](../crates/docs/core-plugins.md#安全和失败语义)。
+来源先通过 TUF 验证 ZIP，存储层再核对解包后的摘要和文件统计。内容不符时直接失败。
 
 任何一步失败都不改变 active snapshot。staging cleanup 可恢复且不得把 broad root 当删除目标；update 只有在新 object、authority record 和新 generation 都准备完成后才原子切换，旧 generation 在 invocation lease 排空前继续读取旧 object。
+
+卸载本地插件时，authority 在持锁期间再次确认摘要已无引用，将对象原子移入独立的清理目录，再释放锁并删除文件。
+下次打开时清理中断留下的目录。同一摘要可在清理期间重新安装。
 
 ### 7.2 权威与投影
 
@@ -777,7 +781,7 @@ CommandConflict
 
 ## 17. 目标目录
 
-Plugin 定义与产品生命周期保持两个 crate：
+插件契约、文件落盘和安装生命周期各有独立的 crate。
 
 ```text
 crates/plugin/src/
@@ -785,14 +789,20 @@ crates/plugin/src/
 ├── identity.rs
 ├── path.rs
 ├── error.rs
-├── manifest/
-│   ├── model.rs
-│   ├── validation.rs
-│   └── editor_extension.rs
-├── package.rs
-└── package/
-    ├── local.rs
-    └── digest.rs
+└── manifest/
+    ├── model.rs
+    ├── validation.rs
+    └── editor_extension.rs
+
+crates/plugin-materialization/src/
+├── lib.rs
+├── manifest.rs
+├── digest.rs
+├── snapshot.rs
+├── store.rs
+├── plugin_bundle_archive.rs
+├── remote_bundle.rs
+└── artifact.rs
 
 crates/core-plugins/src/
 ├── lib.rs
@@ -800,10 +810,6 @@ crates/core-plugins/src/
 ├── plugin_authority.rs
 ├── plugin_authority/persistence.rs
 ├── plugin_discovery.rs
-├── plugin_package.rs
-├── plugin_package/
-│   ├── snapshot.rs
-│   └── store.rs
 ├── manager.rs
 ├── extension_packages_store.rs
 └── extension_packages_activation.rs
@@ -813,7 +819,7 @@ crates/core-plugins/src/
 
 包安装、授权、激活和来源职责由前文维护，不再按完成阶段重复列出。当前仍有以下限制：
 
-- Archive source 尚未启用，archive ingestion fixtures 随对应来源接入。
+- 远端签名来源支持 ZIP 解包。本地插件来源只接收目录。
 - 未引用 object 的全局配额与垃圾回收尚未完成。
 - 统一 UI 中跨 capability 的 permission/contribution diff 尚未完成。
 - 可执行编辑器扩展只接纳严格声明、精确 process permission 和 capability ceiling；运行、隔离、RPC 与恢复由 `ash-external-ext` 拥有，支持范围见[扩展架构](editor-extensions.md)。不提供通用 Node/WASM loader 或 `workspaceContains` scanner。

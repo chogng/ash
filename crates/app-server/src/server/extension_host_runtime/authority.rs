@@ -46,7 +46,7 @@ pub(super) fn prepare_extension(
         && command.is_node_host()
         && let Some(pipe) = std::env::var_os("ASH_EXTENSION_DEBUG_PIPE")
         && let Some(root) = std::env::var_os("ASH_EXTENSION_DEVELOPMENT_ROOT")
-        && let Ok(source) = ash_plugin::LocalPluginPackage::load(root)
+        && let Ok(source) = ash_core_plugins::LocalPluginPackage::load(root)
         && source.package_digest().as_str() == deployment.package_digest
     {
         command = command.with_development_pipe(pipe);

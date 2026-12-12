@@ -5,6 +5,37 @@ use super::language_ids_for;
 use super::validate_manifest;
 
 #[test]
+fn only_v2_can_omit_the_catalog_license_label() {
+    let mut value = serde_json::json!({
+        "schemaVersion": 2, "packageType": "skill", "source": "official",
+        "id": "ash/review", "version": "1.0.0", "displayName": "Review",
+        "description": "Review changes.",
+        "capabilities": [{ "kind": "skill", "id": "review", "path": "skills/review" }]
+    });
+    let manifest: CatalogManifest = serde_json::from_value(value.clone()).unwrap();
+    validate_manifest(&manifest).unwrap();
+    assert!(manifest.license.is_none());
+
+    value["schemaVersion"] = serde_json::json!(1);
+    let manifest: CatalogManifest = serde_json::from_value(value.clone()).unwrap();
+    assert!(validate_manifest(&manifest).is_err());
+    for version in [1, 2] {
+        value["schemaVersion"] = serde_json::json!(version);
+        value["license"] = serde_json::json!("MIT");
+        let manifest: CatalogManifest = serde_json::from_value(value.clone()).unwrap();
+        validate_manifest(&manifest).unwrap();
+        assert_eq!(manifest.license.as_deref(), Some("MIT"));
+        value["license"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<CatalogManifest>(value.clone()).is_err());
+        for label in ["".to_owned(), " ".to_owned(), "x".repeat(4097)] {
+            value["license"] = serde_json::Value::String(label);
+            let manifest: CatalogManifest = serde_json::from_value(value.clone()).unwrap();
+            assert!(validate_manifest(&manifest).is_err());
+        }
+    }
+}
+
+#[test]
 fn ui_targets_are_explicit_manifest_metadata_with_legacy_absence_preserved() {
     let legacy = serde_json::json!({
         "schemaVersion": 2, "packageType": "skill", "source": "official",

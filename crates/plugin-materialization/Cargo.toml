@@ -1,0 +1,26 @@
+[package]
+name = "ash-plugin-materialization"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+name = "ash_plugin_materialization"
+path = "src/lib.rs"
+
+[dependencies]
+ash-file-identity.workspace = true
+ash-plugin.workspace = true
+ash-utils-path.workspace = true
+ash-utils-plugins.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

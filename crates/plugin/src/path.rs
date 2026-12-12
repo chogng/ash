@@ -39,7 +39,7 @@ impl PluginPath {
         &self.0
     }
 
-    pub(crate) fn from_relative_path(path: &Path) -> Result<Self, InvalidPluginPath> {
+    pub fn from_relative_path(path: &Path) -> Result<Self, InvalidPluginPath> {
         let mut segments = Vec::new();
         for component in path.components() {
             let Component::Normal(segment) = component else {

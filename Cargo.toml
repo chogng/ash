@@ -200,6 +200,7 @@ members = [
     "crates/task-command-templates",
     "crates/plugin",
     "crates/plugin-host",
+    "crates/plugin-materialization",
     "crates/prompts",
     "crates/protocol",
     "crates/projects",
@@ -632,6 +633,7 @@ ash-ollama = { path = "crates/ollama" }
 ash-action-policy = { path = "crates/action-policy" }
 ash-plugin = { path = "crates/plugin" }
 ash-plugin-host = { path = "crates/plugin-host" }
+ash-plugin-materialization = { path = "crates/plugin-materialization" }
 ash-prompts = { path = "crates/prompts" }
 ash-task-command-templates = { path = "crates/task-command-templates" }
 ash-protocol = { path = "crates/protocol" }

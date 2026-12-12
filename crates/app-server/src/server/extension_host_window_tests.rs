@@ -232,6 +232,7 @@ exports.activate = context => {
 
 #[test]
 fn ash_sdk_commands_use_rust_workspace_grants_and_retire_on_cancellation_and_disable() {
+    use ash_core_plugins::LocalPluginPackage;
     use ash_core_plugins::PluginActivationAuthority;
     use ash_core_plugins::PluginAuthorityCommand;
     use ash_core_plugins::PluginAuthorityCommandId;
@@ -239,7 +240,6 @@ fn ash_sdk_commands_use_rust_workspace_grants_and_retire_on_cancellation_and_dis
     use ash_core_plugins::PluginPackageStore;
     use ash_file_system::FileSystem;
     use ash_file_system::LocalFileSystem;
-    use ash_plugin::LocalPluginPackage;
 
     for package_read in [true, false] {
         let directory = tempfile::tempdir().unwrap();
@@ -1197,12 +1197,12 @@ fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
 
 #[test]
 fn admitted_plugin_terminal_resources_survive_factory_disposal_and_retire_on_revoke() {
+    use ash_core_plugins::LocalPluginPackage;
     use ash_core_plugins::PluginActivationAuthority;
     use ash_core_plugins::PluginAuthorityCommand;
     use ash_core_plugins::PluginAuthorityCommandId;
     use ash_core_plugins::PluginAuthorityCommandRequest;
     use ash_core_plugins::PluginPackageStore;
-    use ash_plugin::LocalPluginPackage;
     use external_ext_protocol::RegistrationKind;
 
     let directory = tempfile::tempdir().unwrap();

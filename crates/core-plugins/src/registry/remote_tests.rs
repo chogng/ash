@@ -131,3 +131,29 @@ fn signed_listing_requires_distinct_bounded_copy_for_each_language() {
     value["overview"] = serde_json::json!({"en": "Ask about tables."});
     assert!(super::package_listing(&value).is_none());
 }
+
+#[test]
+fn refresh_must_preserve_the_exact_selected_bundle_even_at_the_same_version() {
+    let selected = super::RemotePackageTarget {
+        icon: None,
+        name: tough::TargetName::new("packages/acme/demo/1.0.0.zip").unwrap(),
+        package: crate::PackageRef {
+            id: "acme/demo".into(),
+            version: "1.0.0".into(),
+            digest: format!("sha256:{}", "a".repeat(64)),
+        },
+        signed_length: 240,
+        archive_sha256: [42; 32],
+        stats: super::PackageFileStats::for_archive(1, 32).unwrap(),
+    };
+    let mut refreshed = selected.clone();
+    assert!(refreshed.same_bundle(&selected));
+    refreshed.archive_sha256[0] ^= 1;
+    assert!(!refreshed.same_bundle(&selected));
+    refreshed = selected.clone();
+    refreshed.stats.file_count += 1;
+    assert!(!refreshed.same_bundle(&selected));
+    refreshed = selected.clone();
+    refreshed.package.digest = format!("sha256:{}", "b".repeat(64));
+    assert!(!refreshed.same_bundle(&selected));
+}

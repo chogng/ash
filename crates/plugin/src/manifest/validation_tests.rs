@@ -529,7 +529,11 @@ fn javascript_terminal_providers_preserve_the_admitted_capability_ceiling() {
 
     // Terminal providers share the JavaScript host, but admitting them must not
     // authorize unrelated registrations or remove activation's capability bound.
-    for unsupported in ["dataChannel", "testProfileProvider", "externalUriOpener"] {
+    for unsupported in [
+        "linkPresentationProvider",
+        "testProfileProvider",
+        "externalUriOpener",
+    ] {
         let mut rejected = value.clone();
         rejected["contributions"]["editorExtensions"][0]["capabilities"] =
             json!(["terminalCompletionProvider", unsupported]);
@@ -537,9 +541,11 @@ fn javascript_terminal_providers_preserve_the_admitted_capability_ceiling() {
     }
     value["contributions"]["editorExtensions"][0]["capabilities"] =
         json!(["terminalCompletionProvider"]);
-    value["contributions"]["editorExtensions"][0]["activationEvents"] =
-        json!([{"type": "onDemand", "capability": "terminalQuickFixProvider"}]);
-    assert!(parse(&value).is_err());
+    for undeclared in ["terminalQuickFixProvider", "dataChannel"] {
+        value["contributions"]["editorExtensions"][0]["activationEvents"] =
+            json!([{"type": "onDemand", "capability": undeclared}]);
+        assert!(parse(&value).is_err(), "{undeclared}");
+    }
 }
 
 #[test]

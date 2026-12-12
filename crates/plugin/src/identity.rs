@@ -90,12 +90,12 @@ impl PluginPackageDigest {
         Ok(Self(value))
     }
 
-    pub(crate) fn sha256(bytes: impl AsRef<[u8]>) -> Self {
+    pub fn sha256(bytes: impl AsRef<[u8]>) -> Self {
         let digest = Sha256::digest(bytes.as_ref());
         Self(format!("{SHA256_PREFIX}{digest:x}"))
     }
 
-    pub(crate) fn from_hasher(hasher: Sha256) -> Self {
+    pub fn from_hasher(hasher: Sha256) -> Self {
         Self(format!("{SHA256_PREFIX}{:x}", hasher.finalize()))
     }
 

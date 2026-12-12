@@ -23,10 +23,12 @@ use tough::schema::Targets;
 use url::Url;
 
 use crate::ExtensionsClientError;
-use crate::registry::archive;
 use crate::registry::catalog::CatalogManifest;
+use crate::registry::catalog::ExtensionsDownloadedPackage;
 use crate::registry::catalog::PackageListing;
 use crate::registry::catalog::Release;
+use ash_plugin_materialization::MAX_ARCHIVE_BYTES;
+use ash_plugin_materialization::PackageFileStats;
 
 mod cache;
 mod icon;
@@ -231,8 +233,8 @@ pub(crate) struct RemotePackageTarget {
     name: TargetName,
     package: PackageRef,
     signed_length: u64,
-    package_file_count: u64,
-    package_size_bytes: u64,
+    archive_sha256: [u8; 32],
+    pub(super) stats: PackageFileStats,
 }
 
 #[derive(Clone)]
@@ -262,6 +264,15 @@ impl IconTarget {
 }
 
 impl RemotePackageTarget {
+    // Detached artwork may change independently of the selected archive.
+    fn same_bundle(&self, other: &Self) -> bool {
+        self.package == other.package
+            && self.name == other.name
+            && self.signed_length == other.signed_length
+            && self.archive_sha256 == other.archive_sha256
+            && self.stats == other.stats
+    }
+
     pub(super) fn has_icon(&self) -> bool {
         self.icon.is_some()
     }
@@ -320,14 +331,6 @@ impl RemotePackageTarget {
     pub(crate) fn package(&self) -> &PackageRef {
         &self.package
     }
-
-    pub(crate) fn package_file_count(&self) -> u64 {
-        self.package_file_count
-    }
-
-    pub(crate) fn package_size_bytes(&self) -> u64 {
-        self.package_size_bytes
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -373,7 +376,7 @@ impl RemoteSource {
     pub(crate) fn materialize(
         &self,
         expected: &RemotePackageTarget,
-    ) -> Result<TempDir, ExtensionsClientError> {
+    ) -> Result<ExtensionsDownloadedPackage, ExtensionsClientError> {
         let runtime = runtime()?;
         runtime.block_on(self.materialize_async(expected))
     }
@@ -392,34 +395,26 @@ impl RemoteSource {
     async fn materialize_async(
         &self,
         expected: &RemotePackageTarget,
-    ) -> Result<TempDir, ExtensionsClientError> {
+    ) -> Result<ExtensionsDownloadedPackage, ExtensionsClientError> {
         let loaded = self.load().await?;
         let releases =
             collect_releases(&loaded.repository, &self.config.allowed_publishers).await?;
-        let exact = releases
+        // The catalog may have changed between discovery and download. Pin the
+        // archive too and derive the installation metadata from the refreshed release.
+        let release = releases
             .iter()
-            .map(|release| &release.target)
-            .find(|target| target.package == expected.package);
-        let exact = exact.ok_or_else(ExtensionsClientError::package_untrusted)?;
-        if exact.name != expected.name
-            || exact.signed_length != expected.signed_length
-            || exact.package_file_count != expected.package_file_count
-            || exact.package_size_bytes != expected.package_size_bytes
-        {
-            return Err(ExtensionsClientError::package_untrusted());
-        }
+            .find(|release| release.target.same_bundle(expected))
+            .ok_or_else(ExtensionsClientError::package_untrusted)?;
+        let exact = &release.target;
         let bytes = read_target(
             &loaded.repository,
             &exact.name,
             exact.signed_length,
-            archive::MAX_ARCHIVE_BYTES as usize,
+            MAX_ARCHIVE_BYTES as usize,
         )
         .await?;
-        let staging = tempfile::Builder::new()
-            .prefix(".remote-package-")
-            .tempdir_in(&self.config.cache_root)
-            .map_err(|_| ExtensionsClientError::storage())?;
-        archive::extract(&bytes, staging.path())?;
+        let downloaded =
+            ExtensionsDownloadedPackage::unpack(release, &bytes, &self.config.cache_root)?;
         if let Some(datastore) = loaded.datastore {
             cache_repository(
                 &self.config,
@@ -429,7 +424,7 @@ impl RemoteSource {
             .await?;
             replace_directory(datastore, &self.config.cache_root.join("tuf"))?;
         }
-        Ok(staging)
+        Ok(downloaded)
     }
 
     async fn load(&self) -> Result<LoadedRepository, ExtensionsClientError> {
@@ -597,14 +592,14 @@ fn collect_delegated_targets(
                 || catalog.manifest.id != package.id
                 || catalog.manifest.version != package.version
                 || !valid_digest(&package.package_digest)
-                || target.length > archive::MAX_ARCHIVE_BYTES
-                || catalog.package_file_count == 0
-                || catalog.package_file_count > archive::MAX_ARCHIVE_ENTRIES as u64
-                || catalog.package_size_bytes == 0
-                || catalog.package_size_bytes > archive::MAX_EXPANDED_BYTES
+                || target.length > MAX_ARCHIVE_BYTES
             {
                 return Err(ExtensionsClientError::package_untrusted());
             }
+            let stats = PackageFileStats::for_archive(
+                catalog.package_file_count,
+                catalog.package_size_bytes,
+            )?;
             crate::registry::catalog::validate_manifest(&catalog.manifest)
                 .map_err(|_| ExtensionsClientError::package_untrusted())?;
             let _ = catalog.consumer_metadata;
@@ -650,8 +645,13 @@ fn collect_delegated_targets(
                     name: name.clone(),
                     package: package_ref,
                     signed_length: target.length,
-                    package_file_count: catalog.package_file_count,
-                    package_size_bytes: catalog.package_size_bytes,
+                    archive_sha256: target
+                        .hashes
+                        .sha256
+                        .as_ref()
+                        .try_into()
+                        .map_err(|_| ExtensionsClientError::package_untrusted())?,
+                    stats,
                 },
             };
             if releases

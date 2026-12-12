@@ -3,7 +3,6 @@
 //! The adapter verifies the current HTTPS/TUF distribution and hands opaque package bytes to the
 //! local store without exposing remote cache paths or extraction directories.
 
-pub(crate) mod archive;
 pub(crate) mod catalog;
 mod catalog_provenance;
 mod client;

@@ -110,3 +110,13 @@ impl fmt::Display for ExtensionsClientError {
 }
 
 impl std::error::Error for ExtensionsClientError {}
+
+impl From<ash_plugin_materialization::ArtifactError> for ExtensionsClientError {
+    fn from(error: ash_plugin_materialization::ArtifactError) -> Self {
+        use ash_plugin_materialization::ArtifactError;
+        match error {
+            ArtifactError::Untrusted => Self::package_untrusted(),
+            ArtifactError::Storage => Self::storage(),
+        }
+    }
+}

@@ -1,9 +1,8 @@
-//! Plugin manifests, paths, and validated package observations.
+//! Plugin identities, manifest contracts and package-relative paths.
 
 mod error;
 mod identity;
 mod manifest;
-mod package;
 mod path;
 
 pub use error::{PluginError, PluginErrorKind};
@@ -19,10 +18,6 @@ pub use manifest::{
     InvalidManifestLocalId, InvalidNetworkHost, InvalidVersionRequirement, ManifestLocalId,
     McpServerContribution, NetworkHost, Permission, PluginCompatibility, PluginContributions,
     PluginManifest, SkillContribution,
-};
-pub use package::{
-    LocalPluginCatalog, LocalPluginPackage, PackageFileStats, PluginPackageDigestAlgorithm,
-    PluginPackageSource,
 };
 pub use path::{InvalidPluginPath, PluginPath};
 

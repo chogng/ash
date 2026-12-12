@@ -17,7 +17,6 @@ async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 base64.workspace = true
-getrandom.workspace = true
 roxmltree.workspace = true
 semver.workspace = true
 serde.workspace = true
@@ -27,9 +26,9 @@ tempfile.workspace = true
 tokio.workspace = true
 tough.workspace = true
 url.workspace = true
-zip = { workspace = true }
-ash-file-identity.workspace = true
 ash-plugin = { workspace = true }
+ash-plugin-archive-verification.workspace = true
+ash-plugin-materialization.workspace = true
 ash-tools.workspace = true
 ash-utils-path.workspace = true
 
