@@ -11,6 +11,10 @@ import { createTestFileService } from '../../../../test/common/testEditorService
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test, suite } from 'mocha';
 import { mock } from 'node:test';
 import { DeferredPromise } from '../../../../../base/common/async.js';
@@ -46,6 +50,8 @@ import { IPromptsService } from '../../common/promptSyntax/service/promptsServic
 import { PromptsService } from '../../common/promptSyntax/service/promptsServiceImpl.js';
 import { AICustomizationManagementEditor } from '../../browser/aiCustomization/aiCustomizationManagementEditor.js';
 import { HooksManagementWidget, HooksSettings } from '../../browser/aiCustomization/hooksManagementWidget.js';
+import { hookTemplates } from '../../browser/aiCustomization/hookTemplates.js';
+import { installHookTemplate } from '../../browser/promptSyntax/hookActions.js';
 
 const document = browserEnvironment.window.document;
 const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', pausedEvents: [], hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
@@ -160,6 +166,65 @@ test('Hook management rejects a late response after its workspace changes and re
 	assert.equal(container.querySelector('section')!.getAttribute('aria-busy'), 'false');
 });
 
+test('Hook templates create disabled declarations, keep comments and reject duplicate or stale additions', async () => {
+	using resources = new DisposableStore();
+	const { files, services } = setup(resources, async () => []);
+	const target: HookSource = { ...source, namespace: 'user', configPath: '/profile/hooks.toml', hooks: [], setEnablement: async () => assert.fail('Unexpected enablement') };
+	const file = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/hooks.toml' });
+	const templates = hookTemplates();
+	assert.equal(new Set(templates.map(item => item.id)).size, 8);
+	const install = (index: number, check = () => { }) => services.invokeFunction(installHookTemplate, target, templates[index], check);
+	await install(0);
+	const initial = (await files.readFile(file)).content;
+	assert.ok(initial.includes('matcher.toolNames = ["shell-command"]'));
+	await assert.rejects(install(0), /already in use/u);
+	await assert.rejects(install(1, () => { throw new Error('scope changed'); }), /scope changed/u);
+	assert.equal((await files.readFile(file)).content, initial);
+	await files.writeFile({ resource: file, content: '# existing\r\n' + initial.replaceAll('\n', '\r\n') });
+	for (let i = 1; i < templates.length; i++) await install(i);
+	const saved = (await files.readFile(file)).content;
+	assert.ok(saved.startsWith('# existing\r\n'));
+	assert.equal(saved.replaceAll('\r\n', '').includes('\n'), false);
+	assert.equal(saved.match(/enablement = "disabled"/gu)?.length, templates.length);
+	assert.equal(saved.includes('enabledBuiltins'), false);
+	for (const template of templates) {
+		assert.ok(saved.includes(`id = "user:hook:${template.id}"`));
+		assert.ok(template.args.every(arg => !!arg.trim() && !/[\r\n\0]/u.test(arg)));
+	}
+});
+
+test('Hook templates run project scripts, emit a lint decision, and log only the supplied event', async () => {
+	const cwd = await mkdtemp(join(tmpdir(), 'ash-hook-templates-'));
+	try {
+		const templates = hookTemplates();
+		const run = (name: string) => {
+			const template = templates.find(item => item.event === name)!;
+			const input = JSON.stringify({ event: { name, toolName: 'fixture' }, dir: cwd });
+			return execFileSync(process.execPath, template.args, { cwd, input, encoding: 'utf8', timeout: 10000 });
+		};
+		assert.equal(run('preToolUse'), '');
+		const record = 'node -e "require(\'node:fs\').appendFileSync(\'called\', process.env.npm_lifecycle_event + \' \')"';
+		const scripts = {
+			lint: 'node -e "process.exit(1)"',
+			format: record, typecheck: record, test: record, 'worktree:prepare': record,
+		};
+		await writeFile(join(cwd, 'package.json'), JSON.stringify({ name: 'hook-fixture', scripts }));
+		assert.equal(JSON.parse(run('preToolUse')).decision, 'deny');
+		assert.equal(run('postToolUse'), '');
+		assert.equal(run('stop'), '');
+		assert.equal(run('worktreeCreate'), '');
+		assert.equal(await readFile(join(cwd, 'called'), 'utf8'), 'format typecheck test worktree:prepare ');
+		for (const [event, log] of [['postToolUseFailure', 'failures'], ['preCompact', 'progress'], ['sessionEnd', 'sessions']]) {
+			assert.equal(run(event), '');
+			const line = JSON.parse(await readFile(join(cwd, '.ash', 'hook-logs', `${log}.jsonl`), 'utf8'));
+			assert.deepEqual(line.event, { name: event, toolName: 'fixture' });
+			assert.equal(line.dir, undefined);
+		}
+	} finally {
+		await rm(cwd, { recursive: true, force: true });
+	}
+});
+
 test('Hook settings project stable declaration nodes for the selected Code project', async () => {
 	using resources = new DisposableStore();
 	const uppercaseHook = { ...source.hooks[0], id: 'directory:fixture:hook:Test' };
@@ -169,6 +234,7 @@ test('Hook settings project stable declaration nodes for the selected Code proje
 	const other = { id: 'code-other', name: 'Other project', folders: [URI.file('/other')] };
 	let projects = [fixture, other];
 	const model = resources.add(services.createInstance(HooksSettings, {
+		context: { container: document.body, openFormDialog: async () => assert.fail('Unexpected draft') },
 		projects: { onDidChange: changed.event, list: async () => projects },
 		session: { onDidChange: Event.None, getId: () => 'code-session' },
 	}));
@@ -176,7 +242,7 @@ test('Hook settings project stable declaration nodes for the selected Code proje
 		const [section] = model.getItems(new SettingsSearchQuery(''));
 		assert.equal(section.kind, 'form');
 		const tabs = section.model.fields.find(field => field.kind === 'tabs')!;
-		const event = section.children?.find(item => item.kind === 'form' && item.model.itemId === 'sessions.hooks.pretooluse');
+		const event = section.children?.flatMap(child => child.kind === 'group' ? child.children : []).find(item => item.kind === 'form' && item.model.itemId === 'sessions.hooks.pretooluse');
 		assert.ok(event?.kind === 'form');
 		return { tabs, event, busy: section.model.ariaBusy };
 	};
@@ -201,6 +267,14 @@ test('Hook settings project stable declaration nodes for the selected Code proje
 	assert.equal(exact.matches({ ...first.model, id: first.model.itemId }), true);
 	assert.equal(exact.matches({ ...second.model, id: second.model.itemId }), false);
 	assert.equal(scope().event.model.disclosure?.count, 2);
+	assert.equal(scope().event.model.disclosure?.expanded, true);
+	scope().event.model.disclosure!.setExpanded(false);
+	assert.equal(scope().event.model.disclosure?.expanded, false);
+	const [result] = model.getItems(exact);
+	assert.ok(result.kind === 'form');
+	const match = result.children?.find(item => item.kind === 'form' && item.model.itemId === 'sessions.hooks.pretooluse');
+	assert.ok(match?.kind === 'form' && match.model.disclosure?.expanded);
+	assert.equal(scope().event.model.disclosure?.expanded, false);
 	scope().tabs.setValue('project:code-other');
 	assert.equal(scope().event.model.disclosure?.count, undefined);
 	await refresh(() => workspace.updateWorkspace({ id: 'different-workspace', folders: [] }));
@@ -210,10 +284,15 @@ test('Hook settings project stable declaration nodes for the selected Code proje
 	assert.deepEqual(scope().tabs.options.map(tab => tab.label), ['Global', 'Renamed project']);
 	assert.equal(scope().tabs.value, 'user');
 	scope().tabs.setValue('project:code-fixture');
-	assert.equal(scope().event.children?.[0]?.kind, 'form');
+	const readOnly = scope().event.children?.[0];
+	assert.ok(readOnly?.kind === 'form');
+	const details = readOnly.model.fields.find(field => field.kind === 'details');
+	assert.ok(details);
+	assert.ok(details.lines.some(line => line.includes('/synthetic/check')));
+	assert.ok(details.lines.some(line => line.includes(source.configPath)));
 });
 
-test('Hook settings opens existing TOML without preparing a draft for an empty event', async () => {
+test('Hook settings opens existing TOML without a draft before source discovery', async () => {
 	using resources = new DisposableStore();
 	const { services, files } = setup(resources, async () => [{ namespace: 'user', configPath: '/profile/hooks.toml', pausedEvents: [], hooks: [] }]);
 	const resource = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/hooks.toml' });
@@ -228,13 +307,14 @@ test('Hook settings opens existing TOML without preparing a draft for an empty e
 		openEditor: (input: IResourceEditorInput, options: EditorOpenOptions, target: EditorOpenTarget) => opened.complete({ input, options, target }),
 	} as IEditorService);
 	const model = resources.add(services.createInstance(HooksSettings, {
+		context: { container: document.body, openFormDialog: async () => assert.fail('Unexpected draft') },
 		projects: { onDidChange: Event.None, list: async () => [] },
 		session: { onDidChange: Event.None, getId: () => undefined },
 	}));
 	model.setVisible(true);
 	const [section] = model.getItems(new SettingsSearchQuery(''));
 	assert.equal(section.kind, 'form');
-	const row = section.children?.find(item => item.kind === 'form' && item.model.itemId === 'sessions.hooks.pretooluse');
+	const row = section.children?.flatMap(child => child.kind === 'group' ? child.children : []).find(item => item.kind === 'form' && item.model.itemId === 'sessions.hooks.pretooluse');
 	assert.ok(row?.kind === 'form');
 	const action = row.model.fields.find(field => field.kind === 'action');
 	assert.ok(action?.enabled);

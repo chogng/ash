@@ -952,6 +952,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		const disclosure = model.disclosure && !nested ? h(document, 'details', { className: 'ash-settings-section-disclosure' }) : undefined;
 		this.domNode = disclosure ?? h(document, 'div');
 		this.domNode.classList.add('ash-settings-section');
+		if (model.presentation) this.domNode.classList.add(`ash-settings-${model.presentation}`);
 		if (model.focusable) this.domNode.tabIndex = 0;
 		if (model.itemId && !nested && !this.projectSettings && !this.projectFields && !hasRecords) { this.domNode.dataset.settingsItemId = model.itemId; }
 		if (model.groupId === null || hasRecords) {
@@ -962,7 +963,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			if (!disclosure && !hasRecords && (hideInnerTitle || model.hideInnerTitle)) this.titleDomNode.hidden = true;
 			if (!disclosure) this.domNode.setAttribute('role', hasRecords ? 'region' : 'group');
 			this.domNode.setAttribute('aria-labelledby', this.titleDomNode.id);
-			const card = h(document, 'div', { className: 'ash-settings-card ash-settings-item-list' });
+			const card = h(document, 'div', { className: model.presentation ? 'ash-settings-catalog-fields' : 'ash-settings-card ash-settings-item-list' });
 			this.fieldsDomNode = this.projectSettings || this.projectFields ? h(document, 'div', { className: 'ash-settings-item-list' }) : card;
 			if (this.projectSettings || this.projectFields) card.append(this.fieldsDomNode);
 			if (model.showDescription) {
@@ -984,18 +985,23 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						onClick: () => { const state = model.disclosure; if (state) state.setExpanded(!state.expanded); },
 					}));
 					this.disclosureButton.element.setAttribute('aria-controls', items.id);
-					this.disclosureCountContainer = h(document, 'span', {
-						className: 'ash-settings-section-branch-count', attributes: { 'aria-hidden': 'true' },
-					});
-					this.disclosureButton.element.append(this.disclosureCountContainer);
-					this.disclosureCount = this._register(new CountBadge(this.disclosureCountContainer, { size: 'small' }, defaultCountBadgeStyles));
+					if (model.presentation === 'catalog-group') {
+						// An empty group is an action row, with no disclosure or zero badge.
+						header.append(this.titleDomNode);
+					} else {
+						this.domNode.classList.add('ash-settings-section-branch');
+						this.disclosureCountContainer = h(document, 'span', {
+							className: 'ash-settings-section-branch-count', attributes: { 'aria-hidden': 'true' },
+						});
+						this.disclosureButton.element.append(this.disclosureCountContainer);
+						this.disclosureCount = this._register(new CountBadge(this.disclosureCountContainer, { size: 'small' }, defaultCountBadgeStyles));
+					}
 					if (this.descriptionDomNode) {
 						this.disclosureButton.element.setAttribute('aria-describedby', this.descriptionDomNode.id);
 						header.append(this.descriptionDomNode);
 					}
 					this.domNode.removeAttribute('aria-labelledby');
 					this.domNode.removeAttribute('role');
-					this.domNode.classList.add('ash-settings-section-branch');
 				} else {
 					header.append(this.titleDomNode);
 				}
@@ -1027,6 +1033,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			} else if (editorToolbar || model.fields.some(field => field.kind === 'headingMenu' || field.kind === 'action' && field.presentation === 'heading')) {
 				this.headingActions = h(document, 'div', { className: 'ash-settings-section-actions' });
 				const heading = h(document, 'div', { className: 'ash-settings-section-heading' }, this.titleDomNode);
+				if (model.presentation === 'catalog-entry' && this.descriptionDomNode) heading.append(this.descriptionDomNode);
 				if (editorToolbar) {
 					this.editorToolbar = h(document, 'div', { className: 'ash-settings-section-editor-toolbar' }, this.headingActions);
 					if (!this.toolbarTabPanel && model.fields.some(field => field.kind === 'tabs')) {
@@ -1324,6 +1331,11 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		}
 		if (this.disclosureButton && this.model.disclosure) {
 			const { expanded, label, ariaLabel, count } = this.model.disclosure;
+			if (this.model.presentation === 'catalog-group') {
+				this.disclosureButton.element.hidden = !count;
+				this.titleDomNode!.hidden = !!count;
+				this.domNode.classList.toggle('has-entries', !!count);
+			}
 			if (this.disclosureButton.label !== label) this.disclosureButton.label = label;
 			this.disclosureButton.element.setAttribute('aria-label', ariaLabel ?? label);
 			if (this.disclosureCount && this.disclosureCountContainer) {
@@ -1443,6 +1455,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else if (field.kind === 'text') {
 					const label = h(this.domNode.ownerDocument, 'label');
 					label.textContent = field.label;
+					const search = field.inputType === 'search' && this.model.presentation === 'catalog';
+					if (search) copy.hidden = true;
 					if (copy === container) {
 						copy.append(label);
 					} else {
@@ -1456,7 +1470,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						inputBoxStyles: defaultInputBoxStyles,
 						ariaLabel: field.label,
 						placeholder: field.placeholder,
-						presentation: 'field',
+						presentation: search ? 'search' : 'field',
+						leadingIcon: search ? Lxicon.search : undefined,
 					}));
 					input.inputElement.id = `settingsField-${generateUuid()}`;
 					label.htmlFor = input.inputElement.id;
@@ -1679,6 +1694,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			}
 			else if (field.kind === 'action' && control instanceof Button) {
 				const label = field.actionLabel ?? field.label;
+				if (control.icon !== field.icon) control.icon = field.icon;
 				if (control.label !== label) control.label = label;
 				if (field.tone !== (previous?.kind === 'action' ? previous.tone : undefined)) control.presentation = field.tone ?? 'secondary';
 				if (previous?.kind === 'action' && field.ariaLabel !== previous.ariaLabel) {

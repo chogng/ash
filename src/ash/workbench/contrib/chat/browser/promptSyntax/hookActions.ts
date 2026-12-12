@@ -9,7 +9,7 @@ import { ITextModelService } from '../../../../../editor/common/services/resolve
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
-import { FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../../platform/files/common/files.js';
+import { FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode, type IFileContent } from '../../../../../platform/files/common/files.js';
 import { HookEvents } from '../../common/promptSyntax/hookTypes.js';
 import type { HookDeclaration, HookEvent, HookSource } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IPromptsService } from '../../common/promptSyntax/service/promptsService.js';
@@ -67,8 +67,54 @@ function canCreateHookConfiguration(source: HookConfigurationTarget): boolean {
 	return !!source.namespace && /(?:^|[/\\])hooks\.toml$/.test(source.configPath);
 }
 
-/** Opens the owning TOML, without modifying its text model. */
-export async function openHookConfiguration(accessor: ServicesAccessor, source: HookConfigurationTarget, options?: IHookQuickPickOptions, hookId?: string): Promise<void> {
+/** Both templates and drafts start disabled, independent of existing group settings. */
+export interface HookDraft {
+	readonly id: string;
+	readonly event: HookEvent;
+	readonly program: string;
+	readonly args: readonly string[];
+	readonly toolNames?: readonly string[];
+}
+
+function disabledDeclaration(draft: HookDraft, eol: string): string {
+	const id = JSON.stringify(draft.id);
+	return [
+		`[${id}]`, `id = ${id}`, `event = "${draft.event}"`, 'enablement = "disabled"',
+		...(draft.toolNames?.length ? [`matcher.toolNames = ${JSON.stringify(draft.toolNames)}`] : []),
+		`[${id}.action]`, 'type = "process"', `program = ${JSON.stringify(draft.program)}`,
+		`args = ${JSON.stringify(draft.args)}`, '',
+	].join(eol);
+}
+
+/** Append only to the snapshot we read. Keep comments, unknown formatting and line endings intact. */
+export async function installHookTemplate(accessor: ServicesAccessor, source: HookSource, template: HookDraft, checkCurrent: () => void): Promise<void> {
+	if (!source.setEnablement || !canCreateHookConfiguration(source) || !canEditHookConfiguration(accessor, source)) {
+		throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.editUnavailable' }, 'Edit this configuration on its owning host, or ask Ash to configure it.'));
+	}
+	const resource = getHookConfigurationResource(accessor, source)!;
+	const files = accessor.get(IFileService);
+	const id = `${source.namespace}:hook:${template.id}`;
+	let current: IFileContent | undefined;
+	try {
+		current = await files.readFile(resource);
+	} catch (error) {
+		if (!(error instanceof Error) || toFileSystemProviderErrorCode(error) !== FileSystemProviderErrorCode.FileNotFound) throw error;
+		checkCurrent();
+		await files.createDirectory(dirname(resource));
+	}
+	checkCurrent();
+	const original = current?.content ?? '';
+	if (source.hooks.some(hook => hook.id === id) || original.includes(JSON.stringify(id)) || original.includes(`'${id}'`)) {
+		throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.duplicate' }, 'This Hook ID is already in use.'));
+	}
+	const eol = original.includes('\r\n') ? '\r\n' : '\n';
+	const separator = !original ? '' : original.endsWith('\n') ? eol : eol + eol;
+	const content = original + separator + disabledDeclaration({ ...template, id }, eol);
+	await files.writeFile({ resource, content, encoding: current?.encoding, expectedRevision: current?.revision }, { create: !current, overwrite: !!current });
+}
+
+/** Opening an existing declaration only selects it. Explicit additions are undoable, disabled drafts. */
+export async function openHookConfiguration(accessor: ServicesAccessor, source: HookConfigurationTarget, options?: IHookQuickPickOptions, declaration?: string | HookDraft): Promise<void> {
 	if (!canEditHookConfiguration(accessor, source)) {
 		throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.editUnavailable' }, 'Edit this configuration on its owning host, or ask Ash to configure it.'));
 	}
@@ -83,7 +129,7 @@ export async function openHookConfiguration(accessor: ServicesAccessor, source: 
 	const resource = getHookConfigurationResource(accessor, source)!;
 	const files = accessor.get(IFileService);
 	const editors = accessor.get(IEditorService);
-	const models = hookId ? accessor.get(ITextModelService) : undefined;
+	const models = declaration ? accessor.get(ITextModelService) : undefined;
 	try {
 		await files.stat(resource);
 	} catch (error) {
@@ -98,13 +144,28 @@ export async function openHookConfiguration(accessor: ServicesAccessor, source: 
 	}
 	checkContext();
 	const input = { resource, languageId: 'toml' };
-	if (!models || !hookId) {
+	if (!models || !declaration) {
 		await editors.openEditor(input, { pinned: true, ignoreError: true }, options?.editorTarget);
 		return;
 	}
 	using reference = await models.createModelReference(resource);
 	checkContext();
-	const selection = reference.object.textEditorModel.findMatches(hookId, false, false, true, null, false, 1)[0]?.range;
+	const model = reference.object.textEditorModel;
+	if (typeof declaration !== 'string') {
+		const id = JSON.stringify(declaration.id);
+		if (model.findMatches(id, false, false, true, null, false, 1).length) {
+			throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.duplicate' }, 'This Hook ID is already in use.'));
+		}
+		const eol = model.getEOL();
+		const end = model.getFullModelRange().collapseToEnd();
+		const prefix = model.getValueLength() === 0 ? '' : end.startColumn === 1 ? eol : eol + eol;
+		const text = prefix + disabledDeclaration(declaration, eol);
+		model.pushStackElement();
+		model.pushEditOperations(null, [{ range: end, text }], () => null);
+		model.pushStackElement();
+	}
+	const hookId = typeof declaration === 'string' ? declaration : declaration.id;
+	const selection = model.findMatches(hookId, false, false, true, null, false, 1)[0]?.range;
 	await editors.openEditor(input, { pinned: true, ignoreError: true, selection }, options?.editorTarget);
 }
 

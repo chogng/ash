@@ -68,3 +68,30 @@
 	font-weight: var(--ash-fontWeight-semiBold);
 	margin: 0 0 var(--ash-spacing-size160);
 }
+
+.ash-hooks-heading {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-hooks-heading > :not(:first-child) {
+	font-weight: var(--ash-fontWeight-regular);
+	font-size: var(--ash-fontSize-body2);
+	color: var(--ash-description-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-hooks-heading > :last-child {
+	margin-inline-start: auto;
+}
+
+.ash-hooks-heading > .ash-button[hidden],
+.ash-hooks-events > .ash-settings-card[hidden] {
+	display: none;
+}
+
+.ash-hooks-events > .ash-settings-tree-group-title > .ash-button {
+	font-weight: var(--ash-fontWeight-semiBold);
+}

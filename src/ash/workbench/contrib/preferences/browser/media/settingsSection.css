@@ -415,7 +415,8 @@
 	outline-offset: var(--ash-strokeThickness);
 }
 
-.ash-settings-card > .ash-settings-section-status.is-error {
+.ash-settings-card > .ash-settings-section-status.is-error,
+.ash-settings-catalog-fields > .ash-settings-section-status.is-error {
 	color: var(--ash-error-foreground);
 }
 
@@ -605,4 +606,158 @@
 
 .ash-settings-section-children > .ash-settings-card:empty {
 	display: none;
+}
+
+/* The catalog owns the outline. Branch headers and entries share its dividers. */
+.ash-settings-catalog > .ash-settings-section-children {
+	gap: var(--ash-spacing-size200);
+}
+
+.ash-settings-catalog-fields {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	min-width: 0;
+}
+
+.ash-settings-catalog-fields > .ash-settings-field-row {
+	flex: 1 1 240px;
+	min-width: 0;
+	padding: 0;
+}
+
+.ash-settings-catalog-fields .ash-settings-field-copy[hidden],
+.ash-settings-catalog-fields:empty,
+.ash-settings-catalog-fields > .ash-settings-section-status:empty {
+	display: none;
+}
+
+.ash-settings-catalog-fields .ash-input-box {
+	flex: 1;
+	min-width: 0;
+}
+
+.ash-settings-catalog-fields > .ash-settings-section-status {
+	flex-basis: 100%;
+	margin: 0;
+	overflow-wrap: anywhere;
+	font-size: var(--ash-fontSize-body2);
+	color: var(--ash-description-foreground);
+}
+
+.ash-settings-catalog
+	> .ash-settings-section-children
+	> .ash-settings-tree-group
+	> .ash-settings-card {
+	border: var(--ash-strokeThickness) solid var(--ash-border);
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-settings-section.ash-settings-catalog-group,
+.ash-settings-section.ash-settings-catalog-entry {
+	gap: 0;
+}
+
+.ash-settings-catalog-group + .ash-settings-catalog-group,
+.ash-settings-catalog-template + .ash-settings-catalog-template,
+.ash-settings-catalog-entry + .ash-settings-catalog-entry {
+	border-block-start: var(--ash-strokeThickness) solid
+		var(--ash-settings-itemSeparator);
+	border-radius: 0;
+}
+
+.ash-settings-catalog-template .ash-settings-action-row {
+	flex: 1;
+	min-width: 0;
+	padding-inline: var(--ash-spacing-size120);
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ash-settings-catalog-group > .ash-settings-section-branch-header,
+.ash-settings-catalog-entry > .ash-settings-section-heading {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+}
+
+.ash-settings-catalog-group > .ash-settings-section-branch-header {
+	flex-wrap: wrap;
+	justify-content: flex-start;
+}
+
+.ash-settings-catalog-group.has-entries > .ash-settings-section-branch-header {
+	background: var(--ash-settings-itemBackground);
+	padding-inline-start: var(--ash-spacing-size40);
+}
+
+.ash-settings-catalog-group:first-child > .ash-settings-section-branch-header {
+	border-start-start-radius: var(--ash-cornerRadius-large);
+	border-start-end-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-settings-catalog-group:last-child.collapsed
+	> .ash-settings-section-branch-header {
+	border-end-start-radius: var(--ash-cornerRadius-large);
+	border-end-end-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-settings-catalog-group .ash-settings-section-branch-header > .ash-button {
+	max-inline-size: 100%;
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-settings-catalog-group
+	.ash-settings-section-branch-header
+	> .ash-settings-section-description {
+	margin: 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	color: var(--ash-description-foreground);
+	font-family: var(--ash-font-family-monospace);
+	font-size: var(--ash-fontSize-body2);
+}
+
+.ash-settings-catalog-group
+	.ash-settings-section-branch-header
+	> .ash-settings-card-title,
+.ash-settings-catalog-entry
+	.ash-settings-section-heading
+	> .ash-settings-card-title {
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-regular);
+}
+
+.ash-settings-catalog-group .ash-settings-section-actions {
+	align-items: center;
+	margin-inline-start: auto;
+	flex-shrink: 0;
+	color: var(--ash-description-foreground);
+}
+
+.ash-settings-catalog-group > .ash-settings-section-children {
+	gap: 0;
+}
+
+.ash-settings-catalog-group
+	.ash-settings-catalog-fields
+	> .ash-settings-section-status {
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size120)
+		var(--ash-spacing-size80) var(--ash-spacing-size360);
+	color: var(--ash-warning-foreground);
+}
+
+.ash-settings-catalog-entry > .ash-settings-section-heading {
+	justify-content: flex-start;
+	padding-inline-start: var(--ash-spacing-size360);
+}
+
+.ash-settings-catalog-entry .ash-settings-section-description {
+	margin: 0;
+	border-radius: var(--ash-cornerRadius-small);
+	padding-inline: var(--ash-spacing-size60);
+	color: var(--ash-description-foreground);
+	background: var(--ash-settings-itemBackground);
+	font-size: var(--ash-fontSize-body2);
 }

@@ -134,9 +134,9 @@ emptyWindowTest('Connections settings adds, edits and deletes one SSH node with 
 	await expect(renamed).toHaveCount(0);
 	await expect(settings.getByRole('status')).toHaveText('No remote environments');
 	await navigation.getByRole('button', { name: 'Hooks', exact: true }).click();
+	await settings.getByRole('button', { name: 'All trigger events · 33', exact: true }).click();
 	const event = settings.locator('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]');
-	await event.getByRole('button', { name: /^PreToolUse/ }).click();
-	const hookEdit = event.getByRole('button', { name: 'Edit PreToolUse configuration', exact: true });
+	const hookEdit = event.getByRole('button', { name: /^(Add a Hook for PreToolUse|Edit PreToolUse configuration)$/u });
 	expect(await hookEdit.evaluate(element => {
 		const { fontFamily, fontSize, minHeight, borderRadius } = getComputedStyle(element);
 		return { fontFamily, fontSize, minHeight, borderRadius };

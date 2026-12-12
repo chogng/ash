@@ -978,6 +978,10 @@ suite('sessions browser component', () => {
 			await expect(settings.getByRole('heading', { name: 'Hooks', exact: true, level: 1 })).toBeVisible();
 			await expect(settings.getByText(/Choose a scope to edit its TOML/)).toHaveCount(0);
 			await expect(settings.getByRole('button', { name: 'Configure Hooks…' })).toHaveCount(0);
+			const showEvents = hooksSection.getByRole('button', { name: 'All trigger events · 33', exact: true });
+			await expect(showEvents).toHaveAttribute('aria-expanded', 'false');
+			await showEvents.press('Enter');
+			await expect(showEvents).toHaveAttribute('aria-expanded', 'true');
 			const tabsBounds = (await globalHooks.boundingBox())!;
 			const refreshBounds = (await refresh.boundingBox())!;
 			const firstEventBounds = (await events.first().boundingBox())!;

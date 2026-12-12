@@ -157,7 +157,7 @@ test('Sessions Settings uses Chinese labels and localized Hooks controls', async
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).click();
 	await expect(settings.getByRole('heading', { name: '钩子', exact: true, level: 1 })).toBeVisible();
 	await expect(page.locator('.ash-sessions-settings-toolbar').getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局' })).toHaveAttribute('aria-selected', 'true');
-	const search = settings.getByRole('searchbox', { name: '搜索事件、Hook、命令或路径' });
+	const search = settings.getByRole('searchbox', { name: '搜索事件、钩子、命令或路径' });
 	await search.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/全局[\s\S]*按空格可修改该条钩子的设置/u);
 	await page.keyboard.press('Escape');

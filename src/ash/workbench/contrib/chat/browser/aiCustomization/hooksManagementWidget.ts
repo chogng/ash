@@ -1,5 +1,5 @@
 import type { ManagementFormField, ManagementFormModel } from '../../../../services/management/common/managementForms.js';
-import type { SettingsCompositionItem, SettingsCompositionModel } from '../../../preferences/browser/settingsTree.js';
+import type { SettingsCompositionItem, SettingsCompositionModel, SettingsSectionContext } from '../../../preferences/browser/settingsTree.js';
 import { SettingsSearchQuery } from '../../../preferences/browser/settingsTreeModels.js';
 import {
 	defaultButtonStyles,
@@ -12,7 +12,7 @@ import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../../base/browser/ui/selectbox/selectbox.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, DisposableMap, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { isCancellationError } from '../../../../../base/common/errors.js';
+import { CancellationError, isCancellationError } from '../../../../../base/common/errors.js';
 import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { Schemas } from '../../../../../base/common/network.js';
@@ -38,7 +38,8 @@ import { ILocalizationService } from '../../../../services/localization/common/l
 import { ITextFileService } from '../../../../services/textfile/common/textfiles.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
-import { canEditHookConfiguration, getHookConfigurationResource, openBuiltinHookConfiguration, openHookConfiguration, projectHooksResource, showConfigureHooksQuickPick, type HookConfigurationTarget, type IHookQuickPickOptions } from '../promptSyntax/hookActions.js';
+import { canEditHookConfiguration, getHookConfigurationResource, installHookTemplate, openBuiltinHookConfiguration, openHookConfiguration, projectHooksResource, showConfigureHooksQuickPick, type HookConfigurationTarget, type HookDraft, type IHookQuickPickOptions } from '../promptSyntax/hookActions.js';
+import { hookTemplates, type HookTemplate } from './hookTemplates.js';
 import '../../../../browser/media/settingsCard.css';
 import './media/aiCustomizationManagement.css';
 
@@ -457,25 +458,43 @@ export class HooksManagementWidget extends Disposable {
 }
 
 interface HooksSettingsOptions {
+	readonly context: Pick<SettingsSectionContext, 'container' | 'openFormDialog'>;
 	readonly projects: { readonly onDidChange: Event<void>; list(): Promise<readonly HookConfigurationProject[]>; };
 	readonly session: { readonly onDidChange: Event<void>; getId(): string | undefined; };
 }
 
 type HookForm = ManagementFormModel & { readonly itemId: string; readonly records?: never; };
-type HookEntry = { readonly source: HookSource; readonly hook: HookDeclaration; };
+type HookEntry = { readonly source: HookSource; readonly hook: HookDeclaration; readonly template?: HookTemplate; };
+const initialRecommendations = 3;
 
 /** Projects declarations and their owning sources into the Settings tree. */
 export class HooksSettings extends Disposable implements SettingsCompositionModel {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
+	private readonly reveal = this._register(new Emitter<string>());
+	readonly onDidRequestReveal = this.reveal.event;
+	private addedHookId: string | undefined;
 	readonly loadForSearch = true;
 	private readonly refreshAfterSave = this._register(new RunOnceScheduler(() => { void this.refresh(); }, 100));
 	private readonly scopeForm: HookForm;
-	private readonly eventForms = new Map<HookEvent, HookForm>();
+	private readonly eventForms = new Map<string, HookForm>();
 	private readonly hookForms = new Map<string, HookForm>();
-	private readonly expandedEvents = new Set<HookEvent>();
+	private readonly collapsedEvents = new Set<HookEvent>();
+	private readonly configuredHeading: HTMLElement;
+	private readonly templates = hookTemplates();
+	private readonly templateForms = new Map<HookTemplate, HookForm>();
+	private readonly recommendedHeading: HTMLElement;
+	private readonly showMore: Button;
+	private readonly eventsFrame: { readonly outer: HTMLElement; readonly items: HTMLElement; };
+	private readonly showEvents: Button;
+	private showAllRecommendations = false;
+	private eventsExpanded = false;
+	private writableSources: readonly HookSource[] = [];
+	private hasMatches = true;
 	private readonly entries = new Map<string, HookEntry>();
 	private readonly groups = new Map<HookEvent, readonly HookEntry[]>();
+	private targets: readonly HookConfigurationTarget[] = [];
+	private countKnown = false;
 	private readonly editorOptions: IHookQuickPickOptions = { editorTarget: 'modalGroup' };
 	private projects: readonly HookConfigurationProject[] = [];
 	private sources: readonly HookSource[] | undefined;
@@ -504,7 +523,23 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 	) {
 		super();
 		const settings = this;
+		const document = options.context.container.ownerDocument;
+		this.configuredHeading = h(document, 'span', { className: 'ash-hooks-heading' });
+		this.recommendedHeading = h(document, 'span', { className: 'ash-hooks-heading' }, h(document, 'span'), h(document, 'span'));
+		this.showMore = this._register(new Button(this.recommendedHeading, {
+			...defaultButtonStyles, presentation: 'quiet', label: '',
+			onClick: () => { this.showAllRecommendations = !this.showAllRecommendations; this.changed.fire(); },
+		}));
+		const items = h(document, 'div', { className: 'ash-settings-card ash-settings-item-list', attributes: { id: generateUuid() } });
+		const heading = h(document, 'h4', { className: 'ash-settings-tree-group-title' });
+		this.eventsFrame = { outer: h(document, 'section', { className: 'ash-hooks-events' }, heading, items), items };
+		this.showEvents = this._register(new Button(heading, {
+			...defaultButtonStyles, presentation: 'quiet', label: '',
+			onClick: () => { this.eventsExpanded = !this.eventsExpanded; this.changed.fire(); },
+		}));
+		this.showEvents.element.setAttribute('aria-controls', items.id);
 		this.scopeForm = {
+			presentation: 'catalog',
 			itemId: 'sessions.hooks', groupId: null, categoryId: 'hooks', hideInnerTitle: true,
 			get title() { return settings.label('aria', 'Agent Hooks'); }, description: '',
 			get help() { return hooksSettingsHelp(); },
@@ -537,6 +572,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		this.visible = visible;
 		if (visible) void this.refresh();
 		else {
+			this.addedHookId = undefined;
 			this.request++;
 			this.loading = false;
 			this.refreshAfterSave.cancel();
@@ -545,6 +581,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 
 	private invalidate(disconnected = false): void {
 		this.request++;
+		this.addedHookId = undefined;
 		this.loading = false;
 		this.sources = undefined;
 		if (!disconnected && this.visible) void this.refresh();
@@ -580,16 +617,30 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 			this.status = { text: this.label('projectsFailed', 'Could not load Code projects: {0}', [String(projects.reason instanceof Error ? projects.reason.message : projects.reason)]), error: true };
 		}
 		this.changed.fire();
+		// A file change notification may supersede the initial read. Reveal only
+		// after the winning refresh has mounted the new declaration in the tree.
+		if (this.addedHookId) {
+			const id = this.addedHookId;
+			this.addedHookId = undefined;
+			if (this.entries.has(id)) this.reveal.fire(id);
+		}
 	}
 
 	getItems(query: SettingsSearchQuery): readonly SettingsCompositionItem[] {
 		if (!this.visible) return [{ kind: 'form', model: this.scopeForm, children: [], editorToolbar: true }];
 		this.groups.clear();
 		this.entries.clear();
+		const sources = this.scopeSources();
+		this.targets = this.editTargets(sources);
+		this.writableSources = sources.filter(source => source.setEnablement && this.targets.includes(source));
+		this.countKnown = !!this.sources && (!this.selectedProject || sources.length > 0);
 		const byEvent = new Map<HookEvent, HookEntry[]>(HookEvents.map(event => [event, []]));
-		for (const source of this.scopeSources()) for (const hook of source.hooks) {
-			const entry = { source, hook };
-			this.entries.set(this.hookNodeId(entry), entry);
+		for (const source of sources) for (const hook of source.hooks) {
+			const template = this.templates.find(item => hook.id === `${source.namespace}:hook:${item.id}` && item.event === hook.event
+				&& item.program === hook.program && item.args.length === hook.args.length && item.args.every((arg, i) => arg === hook.args[i])
+				&& (item.toolNames?.length ?? 0) === hook.toolNames.length && hook.toolNames.every(name => item.toolNames?.includes(name)));
+			const entry = { source, hook, template };
+			this.entries.set(this.hookNodeId(hook.id), entry);
 			const matches = byEvent.get(hook.event);
 			if (matches) matches.push(entry);
 			else byEvent.set(hook.event, [entry]);
@@ -601,34 +652,157 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		const searchKey = activeQuery.isEmpty ? '' : activeQuery.key;
 		if (this.searchKey !== searchKey) this.collapsedResults.clear();
 		this.searchKey = searchKey;
-		const events: SettingsCompositionItem[] = [];
+		const configured: SettingsCompositionItem[] = [];
+		const available: SettingsCompositionItem[] = [];
+		let total = 0;
+		let enabled = 0;
+		let paused = 0;
 		for (const [event, entries] of byEvent) {
-			const eventDescription = this.eventDescription(event);
-			const eventTitle = eventName(event);
-			const eventForm = this.eventForm(event);
-			const eventMatches = localQuery.matches({ id: eventForm.itemId, title: eventTitle, description: eventDescription });
+			const model = this.eventForm(event);
+			const target = { title: model.title, description: model.description };
+			const eventMatches = localQuery.matches({ id: model.itemId, ...target });
 			const visible = eventMatches ? entries : entries.filter(entry => localQuery.matches({
-				id: this.hookNodeId(entry), title: eventTitle, description: eventDescription, keywords: this.hookKeywords(entry),
+				id: this.hookNodeId(entry.hook.id), ...target, keywords: this.hookKeywords(entry),
 			}));
 			if (!eventMatches && visible.length === 0) continue;
-			events.push({
-				kind: 'form', model: eventForm, transient: true,
-				children: visible.map(entry => ({ kind: 'form', model: this.hookForm(this.hookNodeId(entry)), transient: true })),
+			for (const { hook, source } of visible) {
+				total++;
+				if (!hook.enabled) continue;
+				if (source.pausedEvents.includes(event)) paused++;
+				else enabled++;
+			}
+			(entries.length ? configured : available).push({
+				kind: 'form', model, transient: true,
+				children: visible.map(entry => ({ kind: 'form', model: this.hookForm(this.hookNodeId(entry.hook.id)), transient: true })),
 			});
+			if (entries.length && activeQuery.isEmpty && HookEvents.some(name => name === event)) {
+				available.push({ kind: 'form', model: this.eventForm(event, true), transient: true, children: [] });
+			}
 		}
-		return [{ kind: 'form', model: this.scopeForm, children: events, editorToolbar: true }];
+		const recommendations: SettingsCompositionItem[] = [];
+		for (const template of this.templates) {
+			// Worktree creation is a user event with no attached project directory.
+			if (template.event === 'worktreeCreate' && this.selectedProject) continue;
+			if (sources.length && sources.every(source => this.hasTemplate(source, template))) continue;
+			const model = this.templateForm(template);
+			if (localQuery.matches({ id: model.itemId, title: model.title, description: model.description, keywords: model.keywords })) {
+				recommendations.push({ kind: 'form', model, transient: true });
+			}
+		}
+		this.hasMatches = configured.length + available.length + recommendations.length > 0;
+		const children: SettingsCompositionItem[] = [];
+		// Global search filters individual tree nodes after projection. Do not show unfiltered totals there.
+		if (!query.isEmpty) {
+			children.push(...configured, ...recommendations, ...available);
+		} else {
+			if (configured.length) {
+				const summary = paused ? this.label('activePaused', '{0} enabled · {1} paused', [enabled, paused]) : this.label('active', '{0} enabled', [enabled]);
+				children.push(this.catalogGroup('configured', this.configuredHeading, this.label('configured', 'Configured Hooks'), total, configured, summary));
+			}
+			if (recommendations.length) children.push(this.recommendedGroup(recommendations, !localQuery.isEmpty));
+			if (available.length) children.push(this.triggerGroup(available, !localQuery.isEmpty));
+		}
+		return [{ kind: 'form', model: this.scopeForm, children, editorToolbar: true }];
+	}
+
+	private catalogGroup(id: string, heading: HTMLElement, title: string, count: number, children: SettingsCompositionItem[], summary: string): SettingsCompositionItem {
+		const document = heading.ownerDocument;
+		if (!heading.firstChild) heading.append(h(document, 'span'), h(document, 'span'), h(document, 'span', { attributes: { role: 'status' } }));
+		for (const [index, text] of [title, String(count), summary].entries()) {
+			if (heading.children[index].textContent !== text) heading.children[index].textContent = text;
+		}
+		return { kind: 'group', group: { kind: 'group', id: `sessions.hookCatalog.${id}`, title, description: '' }, heading, children };
+	}
+
+	private recommendedGroup(children: SettingsCompositionItem[], searching: boolean): SettingsCompositionItem {
+		const title = this.label('recommended', 'Recommended Hooks');
+		const heading = this.recommendedHeading;
+		heading.children[0].textContent = title;
+		heading.children[1].textContent = this.label('templateHint', 'Require Node.js · Added disabled');
+		this.showMore.element.hidden = searching || children.length <= initialRecommendations;
+		this.showMore.label = this.showAllRecommendations ? this.label('fewer', 'Show fewer') : this.label('more', 'Show all {0}', [children.length]);
+		this.showMore.icon = this.showAllRecommendations ? Lxicon.chevronUp : Lxicon.chevronDown;
+		this.showMore.element.setAttribute('aria-expanded', String(this.showAllRecommendations));
+		return {
+			kind: 'group', group: { kind: 'group', id: 'sessions.hookCatalog.recommended', title, description: '' }, heading,
+			children: searching || this.showAllRecommendations ? children : children.slice(0, initialRecommendations),
+		};
+	}
+
+	private triggerGroup(children: SettingsCompositionItem[], searching: boolean): SettingsCompositionItem {
+		const title = searching ? this.label('triggers', 'Trigger events') : this.label('allTriggers', 'All trigger events');
+		const group = { kind: 'group' as const, id: 'sessions.hookCatalog.available', title, description: '' };
+		if (searching) return { kind: 'group', group: { ...group, id: 'sessions.hookCatalog.matches' }, children };
+		this.showEvents.label = this.label('triggerCount', '{0} · {1}', [title, children.length]);
+		this.showEvents.icon = this.eventsExpanded ? Lxicon.chevronDown : Lxicon.chevronRight;
+		this.showEvents.element.setAttribute('aria-expanded', String(this.eventsExpanded));
+		this.eventsFrame.items.hidden = !this.eventsExpanded;
+		return { kind: 'group', group, frame: this.eventsFrame, children };
+	}
+
+	private hasTemplate(source: HookSource, template: HookTemplate): boolean {
+		return source.hooks.some(hook => hook.id === `${source.namespace}:hook:${template.id}`);
+	}
+
+	private templateForm(template: HookTemplate): HookForm {
+		let form = this.templateForms.get(template);
+		if (!form) {
+			const settings = this;
+			const itemId = `sessions.hookCatalog.template.${template.id}`;
+			form = {
+				itemId, groupId: null, categoryId: 'hooks', presentation: 'catalog-template', hideInnerTitle: true,
+				title: template.title, description: template.description,
+				keywords: [template.id, eventName(template.event), this.eventDescription(template.event), template.program, ...template.toolNames ?? []],
+				get help() { return hooksSettingsHelp(); },
+				get fields(): readonly ManagementFormField[] {
+					const sources = settings.writableSources.filter(source => !settings.hasTemplate(source, template));
+					return [{
+						id: 'install', kind: 'action', presentation: 'setting', label: template.title, description: template.description,
+						icon: Lxicon.add, tone: 'quiet', actionLabel: settings.label('addShort', 'Add'),
+						ariaLabel: localize({ bundle: 'ash.settings', key: 'hooks.addTemplate' }, 'Add {0} as a disabled Hook', template.title),
+						ariaDescription: sources.length ? template.description : settings.readOnly,
+						enabled: !!sources.length && !settings.editing && !settings.loading && !settings.pendingWrite,
+						run: () => settings.install(template, sources),
+					}];
+				},
+			};
+			this.templateForms.set(template, form);
+		}
+		return form;
+	}
+
+	private async install(template: HookTemplate, sources: readonly HookSource[]): Promise<void> {
+		await this.runEdit(async isCurrent => {
+			const target = sources.length > 1
+				? await this.pickTarget(sources.map(source => ({ label: source.configPath, target: source })))
+				: sources[0];
+			const source = sources.find(item => item === target);
+			if (!source || !isCurrent() || this.pendingWrite) return;
+			const checkCurrent = () => {
+				if (!isCurrent() || this.pendingWrite) throw new CancellationError();
+				if (this.isDirty(source)) throw new Error(this.dirtyMessage);
+			};
+			checkCurrent();
+			const { sessionId, scopeId } = this;
+			await this.instantiation.invokeFunction(installHookTemplate, source, template, checkCurrent);
+			if (!this.visible || this.isDisposed || sessionId !== this.sessionId || scopeId !== this.scopeId) return;
+			this.collapsedEvents.delete(template.event);
+			this.filter = '';
+			this.addedHookId = this.hookNodeId(`${source.namespace}:hook:${template.id}`);
+			await this.refresh();
+		});
 	}
 
 	private scopeFields(): readonly ManagementFormField[] {
 		const global = this.label('globalScopeDescription', 'Current user configuration, applies across projects');
 		const project = this.label('projectScopeDescription', 'Applies only to this project');
 		const search = this.label('search', 'Search events, Hooks, commands, or paths');
-		const sources = this.scopeSources();
+		const targets = this.targets;
 		const status = this.status?.text || (this.loading
 			? this.label('loading', 'Loading Hooks…')
-			: this.selectedProject && !sources.length
+			: this.selectedProject && !this.countKnown
 				? this.label('projectUnavailable', 'Open a Code session with access to this project’s configuration to view its Hooks.')
-				: this.sources ? this.label('loaded', '{0} event types · {1} configured Hooks', [HookEvents.length, this.entries.size]) : '');
+				: !this.hasMatches ? this.label('noMatches', 'No matching Hooks or events.') : '');
 		return [
 			{
 				id: 'scope', kind: 'tabs', label: this.label('scope', 'Configuration scope'), value: this.scopeId,
@@ -641,6 +815,11 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 				setValue: value => {
 					if (this.scopeId === value) return;
 					this.scopeId = value;
+					this.addedHookId = undefined;
+					this.filter = '';
+					this.eventsExpanded = false;
+					this.showAllRecommendations = false;
+					this.collapsedEvents.clear();
 					if (!this.status?.error) this.status = undefined;
 					this.changed.fire();
 				},
@@ -655,79 +834,85 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 				enabled: true, value: this.filter,
 				setValue: value => { this.filter = value; this.changed.fire(); },
 			},
+			{
+				id: 'add', kind: 'action', presentation: 'inline', tone: 'primary', icon: Lxicon.add, hasPopup: 'dialog',
+				label: this.label('add', 'Add Hook'), enabled: !this.editing && targets.length > 0,
+				run: () => this.add(targets),
+			},
 		];
 	}
 
-	private eventForm(event: HookEvent): HookForm {
-		let form = this.eventForms.get(event);
+	private eventForm(event: HookEvent, addOnly = false): HookForm {
+		const id = addOnly ? `sessions.hookCatalog.add.${event.toLowerCase()}` : `sessions.hooks.${event.toLowerCase()}`;
+		let form = this.eventForms.get(id);
 		if (!form) {
 			const settings = this;
 			const title = eventName(event);
-			const id = `sessions.hooks.${event.toLowerCase()}`;
 			form = {
-				itemId: id, categoryId: 'hooks', groupId: null, title, showDescription: true,
-				get description() { return settings.eventDescription(event); },
+				itemId: id, categoryId: 'hooks', groupId: null, presentation: 'catalog-group', showDescription: true,
+				get title() { return settings.eventDescription(event); },
+				description: title,
 				get help() { return hooksSettingsHelp(); },
 				get disclosure() {
-					const count = settings.countKnown ? settings.groups.get(event)?.length ?? 0 : undefined;
+					const count = addOnly ? 0 : settings.countKnown ? settings.groups.get(event)?.length ?? 0 : undefined;
 					return {
-						label: title, count,
-						ariaLabel: count === undefined ? title : settings.label('eventCount', '{0} · {1} configured', [title, count]),
-						expanded: settings.searchKey ? !settings.collapsedResults.has(event) : settings.expandedEvents.has(event),
+						label: settings.eventDescription(event), count,
+						ariaLabel: settings.label('eventCount', '{0} · {1} configured', [settings.eventDescription(event), count ?? 0]),
+						expanded: !!count && !(settings.searchKey ? settings.collapsedResults : settings.collapsedEvents).has(event),
 						setExpanded: (expanded: boolean) => {
-							const stored = settings.searchKey ? settings.collapsedResults : settings.expandedEvents;
-							if (expanded === !settings.searchKey) stored.add(event);
+							const stored = settings.searchKey ? settings.collapsedResults : settings.collapsedEvents;
+							if (!expanded) stored.add(event);
 							else stored.delete(event);
 							settings.changed.fire();
 						},
 					};
 				},
-				get fields() { return settings.eventFields(id, event); },
+				get ariaBusy() { return settings.pendingWrite === id; },
+				get fields() { return settings.eventFields(id, event, addOnly); },
 			};
-			this.eventForms.set(event, form);
+			this.eventForms.set(id, form);
 		}
 		return form;
 	}
 
-	private eventFields(id: string, event: HookEvent): readonly ManagementFormField[] {
-		const entries = this.groups.get(event) ?? [];
+	private eventFields(id: string, event: HookEvent, addOnly: boolean): readonly ManagementFormField[] {
+		const entries = addOnly ? [] : this.groups.get(event) ?? [];
 		const sources = [...new Set(entries.map(entry => entry.source))];
-		const builtin = entries.filter(entry => entry.hook.builtin);
-		const targets = this.editTargets();
 		const title = eventName(event);
-		const enabled = sources.every(source => !source.pausedEvents.includes(event));
+		const paused = sources.some(source => source.pausedEvents.includes(event));
+		const partial = paused && sources.some(source => !source.pausedEvents.includes(event));
 		const canToggle = sources.every(source => !!source.setEventEnablement);
-		const scope = this.selectedProject?.name ?? this.label('globalScope', 'Global');
-		const description = !canToggle ? this.readOnly
-			: !enabled && sources.some(source => !source.pausedEvents.includes(event))
-				? this.label('eventPartiallyPaused', 'This event is paused in some project folders. Turn on to resume it in all listed folders.')
-				: this.label('eventEnablementDescription', 'Control all {0} Hooks in {1}. Individual settings are retained.', [title, scope]);
+		const targets = entries.length ? [] : this.targets;
+		const add = targets.some(target => target.namespace && target.configPath);
+		const message = partial ? this.label('eventPartiallyPaused', 'Paused in some folders. Resume the group to restore all folders.')
+			: paused ? this.label('pausedGroup', 'Group paused. Individual settings are retained.') : '';
 		return [
 			{
-				id: 'enabled', kind: 'boolean', label: this.label('eventEnablementSwitch', 'Enable {0} Hook group', [title]),
-				description, presentation: 'heading', hidden: !sources.length, value: enabled, enabled: canToggle, busy: this.pendingWrite === id,
-				setValue: value => {
-					const changed = sources.filter(source => source.pausedEvents.includes(event) === value);
+				id: 'configure', kind: 'action', icon: Lxicon.add, presentation: 'heading', tone: 'quiet', hidden: !!entries.length,
+				label: add ? this.label('addShort', 'Add') : this.label('editButton', 'Edit Configuration'),
+				ariaLabel: add ? this.label('addEvent', 'Add a Hook for {0}', [title]) : this.label('editEvent', 'Edit {0} configuration', [title]),
+				enabled: !this.editing && targets.length > 0,
+				run: () => this.add(targets, event),
+			},
+			{
+				id: 'pause', kind: 'action', presentation: 'heading', tone: 'quiet', hidden: !entries.length,
+				icon: paused ? Lxicon.play : Lxicon.pause,
+				label: paused ? this.label('resume', 'Resume group') : this.label('pause', 'Pause group'),
+				ariaLabel: paused ? this.label('resumeEvent', 'Resume {0} Hooks', [title]) : this.label('pauseEvent', 'Pause {0} Hooks', [title]),
+				ariaDescription: !canToggle ? this.readOnly : message || this.label('pauseHint', 'Pausing keeps each Hook’s individual setting.'),
+				enabled: canToggle && !this.pendingWrite,
+				run: async () => {
+					const changed = sources.filter(source => source.pausedEvents.includes(event) === paused);
 					if (!canToggle || !changed.length) return;
-					void this.save(id, changed, async () => {
+					await this.save(id, changed, async () => {
 						// Each folder holds its own revision. Refresh only after every write settles.
-						const results = await Promise.allSettled(changed.map(source => source.setEventEnablement!(event, value)));
+						const results = await Promise.allSettled(changed.map(source => source.setEventEnablement!(event, paused)));
 						const failure = results.find(result => result.status === 'rejected');
 						if (failure) throw failure.reason;
 					});
 				},
 			},
-			{
-				id: 'empty', kind: 'status', text: entries.length || !this.countKnown ? '' : targets.length
-					? this.label('emptyEdit', 'Choose Edit Configuration to add a Hook for this event.')
-					: this.label('empty', 'No Hooks configured for this event.')
-			},
-			{
-				id: 'edit', kind: 'action', label: builtin.length ? this.label('viewBuiltinConfiguration', 'View Built-in Configuration') : this.label('editButton', 'Edit Configuration'),
-				ariaLabel: builtin.length ? this.label('viewBuiltinEvent', 'View {0} built-in configuration', [title]) : this.label('editEvent', 'Edit {0} configuration', [title]),
-				enabled: !this.editing && (builtin.length > 0 || targets.length > 0), presentation: 'inline',
-				run: () => builtin.length ? this.viewBuiltins(event, builtin) : this.edit(targets, event),
-			},
+			{ id: 'status', kind: 'status', text: message },
 		];
 	}
 
@@ -736,9 +921,9 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		if (!model) {
 			const settings = this;
 			model = {
-				itemId: id, categoryId: 'hooks', groupId: null,
-				get title() { return hookTitle(settings.entries.get(id)!.hook, settings.formatHookLabel); },
-				get description() { return ''; },
+				itemId: id, categoryId: 'hooks', groupId: null, presentation: 'catalog-entry', showDescription: true,
+				get title() { return settings.entries.get(id)!.template?.title ?? hookTitle(settings.entries.get(id)!.hook, settings.formatHookLabel); },
+				get description() { return settings.entries.get(id)!.hook.builtin ? settings.label('builtIn', 'Built into Ash') : ''; },
 				get keywords() { return settings.hookKeywords(settings.entries.get(id)!); },
 				get help() { return hooksSettingsHelp(); },
 				get fields() { return settings.hookFields(id, settings.entries.get(id)!); },
@@ -750,32 +935,57 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 
 	private hookFields(id: string, entry: HookEntry): readonly ManagementFormField[] {
 		const { source, hook } = entry;
-		const title = hookTitle(hook, this.formatHookLabel);
+		const title = entry.template?.title ?? hookTitle(hook, this.formatHookLabel);
+		const readOnly = !hook.builtin && !this.canEdit(source);
 		return [
 			{
-				id: 'enabled', kind: 'boolean', label: this.label('enablementSwitch', 'Enable Hook {0}', [title]),
+				id: 'enabled', kind: 'boolean', presentation: 'heading', label: this.label('enablementSwitch', 'Enable Hook {0}', [title]),
 				description: !source.setEnablement ? this.readOnly : source.pausedEvents.includes(hook.event)
 					? this.label('eventPaused', 'This event’s Hook group is paused.') : '',
 				value: hook.enabled, enabled: !!source.setEnablement, busy: this.pendingWrite === id,
 				setValue: value => { if (source.setEnablement) void this.save(id, [source], () => source.setEnablement!(hook.id, value)); },
 			},
-			{ id: 'details', kind: 'report', label: title, blocks: [{ kind: 'list', rows: hookFields(source, hook, this.formatHookLabel).map(([title, text]) => ({ title, text })) }] },
 			{
-				id: 'edit', kind: 'action', label: this.label('editButton', 'Edit Configuration'),
-				ariaLabel: this.label('editDeclaration', 'Edit Hook {0}', [title]),
-				enabled: !this.editing && this.canEdit(source), hidden: !!hook.builtin, presentation: 'inline',
-				run: () => this.edit([source], hook.event, hook.id),
+				id: 'edit', kind: 'action', presentation: 'heading', tone: 'quiet', icon: Lxicon.chevronRight, iconOnly: true,
+				label: hook.builtin ? this.label('viewBuiltinConfiguration', 'View Built-in Configuration') : this.label('editButton', 'Edit Configuration'),
+				ariaLabel: hook.builtin ? this.label('viewBuiltinHook', 'View built-in configuration for {0}', [title]) : this.label('editDeclaration', 'Edit Hook {0}', [title]),
+				enabled: !this.editing && !readOnly, hidden: readOnly,
+				run: () => hook.builtin
+					? this.viewBuiltins(hook.event, this.groups.get(hook.event)!.filter(item => item.hook.builtin))
+					: this.runEdit(() => this.instantiation.invokeFunction(openHookConfiguration, source, this.editorOptions, hook.id)),
+			},
+			{
+				id: 'details', kind: 'details', label: this.label('readOnlyDetails', 'View read-only configuration'),
+				lines: readOnly ? hookFields(source, hook, this.formatHookLabel).map(([name, value]) => `${name} · ${value}`) : [],
 			},
 		];
 	}
 
-	private async edit(targets: readonly HookConfigurationTarget[], event: HookEvent, hookId?: string): Promise<void> {
+	private async add(targets: readonly HookConfigurationTarget[], event?: HookEvent): Promise<void> {
 		await this.runEdit(async isCurrent => {
 			const items = targets.map(target => ({ label: target.configPath, target }));
 			const target = items.length > 1 ? await this.pickTarget(items) : targets[0];
 			if (!target || !isCurrent()) return;
-			const existing = hookId ?? this.groups.get(event)?.find(entry => entry.source === target && !entry.hook.builtin)?.hook.id;
-			await this.instantiation.invokeFunction(openHookConfiguration, target, this.editorOptions, existing);
+			if (!target.namespace || !target.configPath) {
+				await this.instantiation.invokeFunction(openHookConfiguration, target, this.editorOptions);
+				return;
+			}
+			const namespace = target.namespace;
+			let accepted: HookDraft | undefined;
+			await this.options.context.openFormDialog({
+				saveLabel: this.label('review', 'Review in editor'), cancelLabel: this.label('cancel', 'Cancel'),
+				createModel: () => new NewHookForm(this.formatHookLabel, event, this.selectedProject?.name ?? this.label('globalScope', 'Global'), draft => {
+					if (!isCurrent()) throw new Error(this.label('changed', 'The configuration changed. Reopen the form to try again.'));
+					if (this.isDirty(target)) throw new Error(this.dirtyMessage);
+					const id = `${namespace}:hook:${draft.id}`;
+					if (this.scopeSources().some(source => source.hooks.some(h => h.id === id))) throw new Error(this.label('duplicate', 'This Hook ID is already in use.'));
+					accepted = { ...draft, id };
+				}),
+			});
+			// Let the form restore focus before the editor takes ownership of keyboard input.
+			if (accepted && isCurrent()) {
+				await this.instantiation.invokeFunction(openHookConfiguration, target, this.editorOptions, accepted);
+			}
 		});
 	}
 
@@ -822,11 +1032,8 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 			this.changed.fire();
 			return;
 		}
-		if (sources.some(source => {
-			const resource = this.resource(source);
-			return resource && this.workingCopies.get(resource).some(copy => copy.isDirty);
-		})) {
-			this.status = { text: this.label('enablementDirty', 'Save or discard the changes to hooks.toml before changing a Hook.'), error: true };
+		if (sources.some(source => this.isDirty(source))) {
+			this.status = { text: this.dirtyMessage, error: true };
 			this.changed.fire();
 			return;
 		}
@@ -853,20 +1060,25 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		}
 	}
 
-	private get countKnown(): boolean { return !!this.sources && (!this.selectedProject || this.scopeSources().length > 0); }
+	private isDirty(target: HookConfigurationTarget): boolean {
+		const resource = this.resource(target);
+		return !!resource && this.workingCopies.get(resource).some(copy => copy.isDirty);
+	}
+
+	private get dirtyMessage(): string { return this.label('enablementDirty', 'Save or discard the changes to hooks.toml before changing a Hook.'); }
 	private get readOnly(): string { return this.label('enablementUnavailable', 'This Hook configuration is read-only in the current session.'); }
 	private eventDescription(event: HookEvent): string { return this.label(`events.${event}`, EventDescriptions[event]); }
 
-	private hookNodeId({ hook }: HookEntry): string {
+	private hookNodeId(hookId: string): string {
 		// Hook IDs include their namespace. Escape capitals and literal wildcards so the
 		// case-insensitive Settings ID filter can still address exactly this declaration.
-		const id = encodeURIComponent(hook.id).replace(/%[0-9A-F]{2}|[A-Z*]/gu, part =>
+		const id = encodeURIComponent(hookId).replace(/%[0-9A-F]{2}|[A-Z*]/gu, part =>
 			part.length === 1 ? `%${part.charCodeAt(0).toString(16)}` : part);
 		return `sessions.hooks.hook.${id}`;
 	}
 
-	private hookKeywords({ source, hook }: HookEntry): readonly string[] {
-		return [hookTitle(hook, this.formatHookLabel), hook.id, source.configPath, hook.program, ...hook.args, ...hook.toolNames];
+	private hookKeywords({ source, hook, template }: HookEntry): readonly string[] {
+		return [template?.title ?? hookTitle(hook, this.formatHookLabel), hook.id, source.configPath, hook.program, ...hook.args, ...hook.toolNames];
 	}
 
 	private scopeSources(): readonly HookSource[] {
@@ -876,8 +1088,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		return sources.filter(source => source.namespace !== 'user' && resources.some(resource => extUri.isEqual(this.resource(source), resource)));
 	}
 
-	private editTargets(): readonly HookConfigurationTarget[] {
-		const sources = this.scopeSources();
+	private editTargets(sources: readonly HookSource[]): readonly HookConfigurationTarget[] {
 		if (this.scopeId === 'user') {
 			const target = sources[0] ?? { namespace: 'user', configPath: '' };
 			return this.canEdit(target) ? [target] : [];
@@ -901,8 +1112,85 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 
 type HookLabel = (key: string, fallback: string, parameters?: readonly (string | number)[]) => string;
 
+class NewHookForm extends Disposable implements ManagementFormModel {
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	readonly categoryId = 'hooks';
+	readonly hideInnerTitle = true;
+	readonly title: string;
+	readonly description: string;
+	private readonly events: readonly { value: HookEvent; label: string; }[];
+	private event: HookEvent;
+	private readonly draft = { id: '', program: '', args: '' };
+	private error = '';
+	isSaving = false;
+	hasChanges = false;
+
+	constructor(label: HookLabel, event: HookEvent | undefined, scope: string, private readonly review: (draft: HookDraft) => void) {
+		super();
+		this.title = label('add', 'Add Hook');
+		this.description = localize({ bundle: 'ash.settings', key: 'hooks.reviewHint' }, 'Scope: {0}. Review and save the draft in hooks.toml. New Hooks start disabled.', scope);
+		this.events = HookEvents.map(value => ({ value, label: `${label(`events.${value}`, EventDescriptions[value])} · ${eventName(value)}` }));
+		this.event = event ?? HookEvents[0];
+	}
+
+	get help(): string { return this.description; }
+
+	private edited(): void {
+		this.error = '';
+		this.hasChanges = true;
+		this.changed.fire();
+	}
+
+	get fields(): readonly ManagementFormField[] {
+		const text = (id: keyof typeof this.draft, label: string, placeholder: string): ManagementFormField => ({
+			id, kind: 'text', label, placeholder, value: this.draft[id], enabled: !this.isSaving,
+			setValue: value => { this.draft[id] = value; this.edited(); },
+		});
+		return [
+			{
+				id: 'event', kind: 'select', label: localize({ bundle: 'ash.settings', key: 'hooks.trigger' }, 'Trigger event'), options: this.events, value: this.event, enabled: !this.isSaving,
+				setValue: value => {
+					const event = this.events.find(item => item.value === value);
+					if (event) { this.event = event.value; this.edited(); }
+				},
+			},
+			text('id', localize({ bundle: 'ash.settings', key: 'hooks.localId' }, 'Hook ID'), 'check-format'),
+			text('program', localize({ bundle: 'ash.settings', key: 'hooks.program' }, 'Program'), 'npm'),
+			text('args', localize({ bundle: 'ash.settings', key: 'hooks.jsonArguments' }, 'Arguments (JSON array)'), '["run", "lint"]'),
+			{ id: 'status', kind: 'status', text: this.error, error: !!this.error },
+		];
+	}
+
+	async save(): Promise<boolean> {
+		if (this.isSaving) return false;
+		this.isSaving = true;
+		this.changed.fire();
+		try {
+			const id = this.draft.id.trim();
+			const program = this.draft.program.trim();
+			if (!id || /[:\s\0]/u.test(id)) throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.invalidId' }, 'Enter a Hook ID without whitespace or colons.'));
+			if (!program || /[\r\n\0]/u.test(program)) throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.invalidProgram' }, 'Enter a program name or path.'));
+			let args: unknown;
+			try { args = JSON.parse(this.draft.args.trim() || '[]'); } catch { args = undefined; }
+			if (!Array.isArray(args) || args.some(value => typeof value !== 'string' || !value.trim() || /[\r\n\0]/u.test(value))) {
+				throw new Error(localize({ bundle: 'ash.settings', key: 'hooks.invalidArguments' }, 'Enter a JSON array of nonempty strings or leave the field blank.'));
+			}
+			this.review({ id, event: this.event, program, args });
+			this.hasChanges = false;
+			return true;
+		} catch (error) {
+			this.error = error instanceof Error ? error.message : String(error);
+			return false;
+		} finally {
+			this.isSaving = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
+	}
+}
+
 function hooksSettingsHelp(): string {
-	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs at the top of the editor. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. From a scope tab, use Tab to reach Refresh at the right of the toolbar, then search and the event rows below. Press Space on an event switch to pause or resume the group in the selected scope. Individual settings are retained. Press Enter or Space on the event’s disclosure button to show or hide its Hook declarations. Press Space on a Hook switch to change that Hook’s own setting. View Built-in Configuration opens a read-only view of the current built-in Hooks. In the local Global preview, use Edit Global hooks.toml in the editor toolbar to open the configuration file. Edit Configuration opens the selected Hook file without changing it. Search filters event names, descriptions, Hook IDs, commands, and paths. Hooks require execution permission.');
+	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs at the top of the editor. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Tab moves from the scope tabs to Refresh, search, Add Hook and event rows. Configured groups are expanded by default. Press Enter or Space on an event to collapse or expand it. Pause group and Resume group preserve individual settings. Press Space on a Hook switch to change its setting. Use the arrow beside a Hook to edit its configuration or view read-only built-in configuration. Add Hook opens a form for reviewing a disabled draft in hooks.toml before saving. Recommended Hooks require Node.js. Add saves a disabled copy in the current scope. Show all reveals more templates. Expand All trigger events to add a custom Hook. Search also finds hidden events and templates. Hooks require execution permission.');
 }
 
 function hookFields(source: HookSource, hook: HookDeclaration, label: HookLabel): readonly (readonly [string, string])[] {

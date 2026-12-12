@@ -939,10 +939,11 @@ registerSettingsSection({
 	id: 'sessions.hooks', categoryId: 'hooks', host: 'sessions',
 	accessibleViewProviderId: AccessibleViewProviderId.HooksSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.HooksSettings,
-	createModel: instantiation => {
+	createModel: (instantiation, context) => {
 		const projects = instantiation.invokeFunction(accessor => accessor.get(IProjectService));
 		const sessions = instantiation.invokeFunction(accessor => accessor.get(ISessionsService));
 		return instantiation.createInstance(HooksSettings, {
+			context,
 			session: {
 				onDidChange: sessions.onDidChange,
 				getId: () => {

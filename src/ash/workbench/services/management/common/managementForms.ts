@@ -8,6 +8,8 @@ export interface ManagementFormModel {
 	/** Null renders a standalone section with its title above the card. */
 	readonly groupId?: string | null;
 	readonly groupTitle?: string;
+	/** Compact searchable catalog with expandable groups and independently operable entries. */
+	readonly presentation?: 'catalog' | 'catalog-group' | 'catalog-entry' | 'catalog-template';
 	/** Omit the grouped card's inner heading when its enclosing group already supplies the title. */
 	readonly hideInnerTitle?: boolean;
 	readonly itemId?: string;
@@ -163,7 +165,7 @@ export type ManagementFormField = {
 			readonly enabled: boolean;
 			readonly hidden?: boolean;
 			readonly presentation?: 'setting' | 'inline' | 'heading';
-			readonly tone?: 'danger' | 'quiet';
+			readonly tone?: 'danger' | 'quiet' | 'primary';
 			readonly icon?: Icon;
 			readonly iconOnly?: boolean;
 			readonly confirm?: () => Promise<boolean>;
