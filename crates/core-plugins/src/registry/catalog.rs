@@ -18,14 +18,12 @@ use crate::PackageSource;
 use crate::PackageSummary;
 use crate::registry::catalog_provenance::CatalogUpstreamReference;
 use crate::registry::remote::CatalogRead;
-use crate::registry::remote::RemoteExtensionsConfig;
 use crate::registry::remote::RemotePackageTarget;
 use crate::registry::remote::RemoteSource;
 
 const MAX_PACKAGE_ID_BYTES: usize = 128;
 pub(crate) struct Catalog {
     releases: BTreeMap<String, BTreeMap<Version, Release>>,
-    remote: RemoteSource,
     expires: Instant,
 }
 
@@ -220,15 +218,13 @@ impl ExtensionPackagePayload for ExtensionsDownloadedPackage {
 }
 
 impl Catalog {
-    pub(crate) fn load_remote(
-        config: RemoteExtensionsConfig,
+    pub(super) fn load_remote(
+        remote: &RemoteSource,
         mode: CatalogRead,
     ) -> Result<Self, ExtensionsClientError> {
-        let remote = RemoteSource::new(config)?;
         let (releases, expires) = remote.releases(mode)?;
         Ok(Self {
             releases: index_releases(releases)?,
-            remote,
             expires,
         })
     }
@@ -276,13 +272,6 @@ impl Catalog {
             .take(limit)
             .map(Release::summary)
             .collect()
-    }
-
-    pub(crate) fn materialize(
-        &self,
-        release: &Release,
-    ) -> Result<ExtensionsDownloadedPackage, ExtensionsClientError> {
-        self.remote.materialize(&release.target)
     }
 
     /// Read one coherent catalog view. Archive identities bind pages even when metadata changes

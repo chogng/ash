@@ -183,7 +183,8 @@ server 保留独立 draft，并只提交 revision-safe typed command，
 读取编辑器文档。crate contract 见
 [`lsp-server-provider/README.md`](../crates/lsp-server-provider/README.md)。
 
-`ash-plugin` 定义清单、路径和包身份。`ash-plugin-materialization` 读取本地包、解压远端包、复核摘要并存储不可变文件。
+`ash-plugin` 定义清单、路径和包身份。`ash-plugin-archive-verification` 在来源完成 TUF 校验后验证可选的压缩包独立签名。
+`ash-plugin-materialization` 读取本地包、解压远端包、复核摘要并存储不可变文件。
 `ash-core-plugins` 统一管理来源、安装、更新、卸载、授权、租约与资源引用。Language 不再拥有第二套 distribution
 storage；App Server 的本地 Language adapter 只把 Manager-verified capability handle 组合进 Extension
 catalog 和 `LspServerProviders` provider collection，下载、安装与激活所有权仍然分离。

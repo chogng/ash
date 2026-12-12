@@ -136,6 +136,7 @@ fn signed_listing_requires_distinct_bounded_copy_for_each_language() {
 fn refresh_must_preserve_the_exact_selected_bundle_even_at_the_same_version() {
     let selected = super::RemotePackageTarget {
         icon: None,
+        download: Default::default(),
         name: tough::TargetName::new("packages/acme/demo/1.0.0.zip").unwrap(),
         package: crate::PackageRef {
             id: "acme/demo".into(),
@@ -156,4 +157,152 @@ fn refresh_must_preserve_the_exact_selected_bundle_even_at_the_same_version() {
     refreshed = selected.clone();
     refreshed.package.digest = format!("sha256:{}", "b".repeat(64));
     assert!(!refreshed.same_bundle(&selected));
+    refreshed = selected.clone();
+    refreshed.download = serde_json::from_value(serde_json::json!({
+        "signing": {"key_id":"k", "algorithm":"RSA_PKCS1_SHA256", "sha256":"digest", "signature":"sig"}
+    })).unwrap();
+    assert!(!refreshed.same_bundle(&selected));
+    assert!(!selected.same_bundle(&refreshed));
+}
+
+#[test]
+fn signed_registry_verifies_archives_before_install_and_update() {
+    use crate::ExtensionPackageManager;
+    use crate::ExtensionPackageService;
+    use crate::ExtensionSource;
+    use crate::ExtensionSources;
+    use crate::ExtensionsClientError;
+    use crate::ExtensionsRemoteClient;
+    use crate::InstallPackageRequest;
+    use crate::UpdatePackageRequest;
+    use ash_utils_plugins::ExtensionSourceId;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use http_test_support::Server;
+    use serde_json::Value;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+
+    // All four versions have the same valid ZIP, signed TUF digest and expanded
+    // contents. Only the detached signature policy distinguishes them.
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../testdata/signed_archives.json")).unwrap();
+    let archive = STANDARD
+        .decode(fixture["archive_base64"].as_str().unwrap())
+        .unwrap();
+    let files = fixture["files"].as_object().unwrap().clone();
+    let root = serde_json::to_vec(&files["/metadata/1.root.json"]).unwrap();
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let requests = Arc::clone(&fetches);
+    let server = Server::route(move |line, stream| {
+        let path = line
+            .strip_prefix("GET ")
+            .unwrap()
+            .strip_suffix(" HTTP/1.1")
+            .unwrap();
+        if path == "/metadata/ps/plugins/signing-keys"
+            && requests.fetch_add(1, Ordering::SeqCst) == 0
+        {
+            stream
+                .write_all(&http_test_support::response(503, ""))
+                .unwrap();
+            return;
+        }
+        let bytes = if path.starts_with("/targets/packages/ash/review/") && path.ends_with(".zip") {
+            archive.clone()
+        } else if let Some(value) = files.get(path) {
+            serde_json::to_vec(value).unwrap()
+        } else {
+            stream
+                .write_all(&http_test_support::response(404, ""))
+                .unwrap();
+            return;
+        };
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            bytes.len()
+        )
+        .unwrap();
+        stream.write_all(&bytes).unwrap();
+    });
+    let temp = TempDir::new().unwrap();
+    let origin = Url::parse(&server.url()).unwrap();
+    let cache = temp.path().join("cache");
+    let config = RemoteExtensionsConfig::new(
+        origin.join("metadata/").unwrap(),
+        origin.join("targets/").unwrap(),
+        root,
+        &cache,
+    )
+    .unwrap()
+    .with_tls_root_certificates(vec![http_test_support::CA_DER.to_vec()])
+    .unwrap();
+    let registry = Arc::new(ExtensionsRemoteClient::new(config));
+    let sources = ExtensionSources::new([(
+        ExtensionSourceId::new("test").unwrap(),
+        registry as Arc<dyn ExtensionSource>,
+    )])
+    .unwrap();
+    let manager = ExtensionPackageManager::open(temp.path().join("manager"), sources).unwrap();
+    let install = |version: &str| {
+        manager.install(InstallPackageRequest {
+            package_id: "ash.review@test".into(),
+            version: Some(version.into()),
+        })
+    };
+    assert_eq!(
+        install("4.0.0"),
+        Err(ExtensionsClientError::package_untrusted())
+    );
+    assert!(
+        manager
+            .list_installed(Default::default())
+            .unwrap()
+            .is_empty()
+    );
+    let original = install("1.0.0").unwrap();
+    assert_eq!(fetches.load(Ordering::SeqCst), 0);
+
+    let update = |version: &str| {
+        manager.update(UpdatePackageRequest {
+            installation_id: original.installation_id.clone(),
+            version: Some(version.into()),
+        })
+    };
+    // A transient key service failure must not silently install a signed
+    // version as unsigned, even when the same artifact is already on disk.
+    assert_eq!(update("2.0.0"), Err(ExtensionsClientError::unavailable()));
+    assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        manager.list_installed(Default::default()).unwrap(),
+        [original.clone()]
+    );
+    assert_eq!(
+        update("3.0.0"),
+        Err(ExtensionsClientError::package_untrusted())
+    );
+    assert_eq!(
+        manager.list_installed(Default::default()).unwrap(),
+        [original.clone()]
+    );
+    assert_eq!(fetches.load(Ordering::SeqCst), 2);
+    assert!(
+        !cache
+            .join("repository/targets/packages/ash/review/3.0.0.zip")
+            .exists()
+    );
+    let updated = update("2.0.0").unwrap();
+    assert_eq!(updated.package.version, "2.0.0");
+    assert_eq!(
+        manager.list_installed(Default::default()).unwrap(),
+        [updated]
+    );
+    assert_eq!(fetches.load(Ordering::SeqCst), 2);
+    assert!(
+        cache
+            .join("repository/targets/packages/ash/review/2.0.0.zip")
+            .is_file()
+    );
 }

@@ -447,7 +447,8 @@ runtime 永远从 immutable object root 读取。不能原地修改 active packa
 如果只有内容变化，最多尝试三次。副本稳定后，同步文件并原子移入 `objects/`，再提交安装记录。
 
 远端 Extensions 包使用[签名仓库与 artifact 存储](../crates/docs/core-plugins.md#安全和失败语义)。
-来源先通过 TUF 验证 ZIP，存储层再核对解包后的摘要和文件统计。内容不符时直接失败。
+来源先通过 TUF 验证 ZIP。有独立签名时，`ash-plugin-archive-verification` 在解压前核对压缩包摘要和签名。
+存储层再核对解包后的摘要和文件统计。内容不符时直接失败。
 
 任何一步失败都不改变 active snapshot。staging cleanup 可恢复且不得把 broad root 当删除目标；update 只有在新 object、authority record 和新 generation 都准备完成后才原子切换，旧 generation 在 invocation lease 排空前继续读取旧 object。
 

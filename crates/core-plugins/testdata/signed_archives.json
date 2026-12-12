@@ -1,0 +1,348 @@
+{
+  "archive_base64": "UEsDBBQAAAgAAAAAAADrDHu2CQAAAAkAAAAWAAAAc2tpbGxzL3Jldmlldy9TS0lMTC5tZCMgUmV2aWV3ClBLAQIUABQAAAgAAAAAAADrDHu2CQAAAAkAAAAWAAAAAAAAAAAAAAAAAAAAAABza2lsbHMvcmV2aWV3L1NLSUxMLm1kUEsFBgAAAAABAAEARAAAAD0AAAAAAA==",
+  "description": "A single ZIP published under four versions in an Ed25519 TUF repository. Version 1 has no detached signature, 2 is signed by an RSA-2048 key, 3 signs different bytes, and 4 has incomplete metadata. The private test keys were discarded.",
+  "files": {
+    "/metadata/1.root.json": {
+      "signatures": [
+        {
+          "keyid": "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311",
+          "sig": "8e36617beb0779fc6595dedd4c611dd7284125a74cecf1de8d91b530c22ccabac162d4d7747b8d09af7a11e884ae0105ef93190c9097f62fd24106dbd404d507"
+        }
+      ],
+      "signed": {
+        "_type": "root",
+        "consistent_snapshot": false,
+        "expires": "2100-01-01T00:00:00Z",
+        "keys": {
+          "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311": {
+            "keytype": "ed25519",
+            "keyval": {
+              "public": "6e2699d28f6f922dddab4eded9d930701cf992c4ff2012ab30fe5a9c7ce822e5"
+            },
+            "scheme": "ed25519"
+          }
+        },
+        "roles": {
+          "root": {
+            "keyids": [
+              "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311"
+            ],
+            "threshold": 1
+          },
+          "snapshot": {
+            "keyids": [
+              "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311"
+            ],
+            "threshold": 1
+          },
+          "targets": {
+            "keyids": [
+              "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311"
+            ],
+            "threshold": 1
+          },
+          "timestamp": {
+            "keyids": [
+              "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311"
+            ],
+            "threshold": 1
+          }
+        },
+        "spec_version": "1.0.0",
+        "version": 1
+      }
+    },
+    "/metadata/ps/plugins/signing-keys": {
+      "cache_ttl_seconds": 600,
+      "keys": [
+        {
+          "algorithm": "RSA_PKCS1_SHA256",
+          "key_id": "ash-test",
+          "public_key_spki_der_base64": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmjfL+ZjgJXzeJ1etsnTy5VPJWLmPKyeqU8qD5L59PRiH7GJ7UCWCUEb2iN7ecfNadnLaOoXYLOWE0eit5lCWKDX7b0phdD/P2X9CNZW5Uz8773aKCBnzi2q7q0rsghCeGIO8EtiwSCKrTRpj1yidWZRzCC/AUTXZUekTdrEK5lFy9TJrI+5S1rn7Sh2rN4CIiPu/IJTq0n5N6iVNnQgt665HSo7vuPyhnXPAdt29wEULVVEBru8qUu0vkkuefNnwJ7xGd/kS8pO1CZlgNdfZQhthxrp37tauP0IWNlXPxifreiWCCJq+904CNgyyqch+mUBP4ZXXCz4vFgtX1ZSW8wIDAQAB",
+          "purpose": "PLUGIN_RELEASE_ARCHIVE_SIGNING"
+        }
+      ]
+    },
+    "/metadata/publishers%2Fash.json": {
+      "signatures": [
+        {
+          "keyid": "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311",
+          "sig": "446bd4de41cdf68d08e5fa362a055f6633d76d46306b213990a70a81cfd6b9e1ccca1f901cb4e918497f58367e57713eade0a17814a2155fd9c0ce7492319b04"
+        }
+      ],
+      "signed": {
+        "_type": "targets",
+        "expires": "2100-01-01T00:00:00Z",
+        "spec_version": "1.0.0",
+        "targets": {
+          "packages/ash/review/1.0.0.zip": {
+            "custom": {
+              "marketplaceCatalog": {
+                "manifest": {
+                  "capabilities": [
+                    {
+                      "id": "review",
+                      "kind": "skill",
+                      "path": "skills/review"
+                    }
+                  ],
+                  "description": "Review changes.",
+                  "displayName": "Review",
+                  "id": "ash/review",
+                  "packageType": "skill",
+                  "schemaVersion": 2,
+                  "source": "official",
+                  "version": "1.0.0"
+                },
+                "packageFileCount": 1,
+                "packageSizeBytes": 9,
+                "schemaVersion": 1
+              },
+              "marketplacePackage": {
+                "id": "ash/review",
+                "packageDigest": "sha256:b8f7e2f7a9d1238f2051aa043383723f862b8c80a2d32bad0d8bc616c1caefb2",
+                "schemaVersion": 1,
+                "version": "1.0.0"
+              }
+            },
+            "hashes": {
+              "sha256": "138c44c8eb055334ab58d53eb25c17ca3db807426c17561f6804e9fe1e389e6b"
+            },
+            "length": 151
+          },
+          "packages/ash/review/2.0.0.zip": {
+            "custom": {
+              "marketplaceCatalog": {
+                "manifest": {
+                  "capabilities": [
+                    {
+                      "id": "review",
+                      "kind": "skill",
+                      "path": "skills/review"
+                    }
+                  ],
+                  "description": "Review changes.",
+                  "displayName": "Review",
+                  "id": "ash/review",
+                  "packageType": "skill",
+                  "schemaVersion": 2,
+                  "source": "official",
+                  "version": "2.0.0"
+                },
+                "packageFileCount": 1,
+                "packageSizeBytes": 9,
+                "schemaVersion": 1
+              },
+              "marketplacePackage": {
+                "id": "ash/review",
+                "packageDigest": "sha256:b8f7e2f7a9d1238f2051aa043383723f862b8c80a2d32bad0d8bc616c1caefb2",
+                "schemaVersion": 1,
+                "version": "2.0.0"
+              },
+              "release": {
+                "id": "pluginrel_2",
+                "signing": {
+                  "algorithm": "RSA_PKCS1_SHA256",
+                  "key_id": "ash-test",
+                  "sha256": "138c44c8eb055334ab58d53eb25c17ca3db807426c17561f6804e9fe1e389e6b",
+                  "signature": "Lh+KoI8bBytJgL6R+kpjjqMe36zn4I1hT8OCcLRTaNj8nt/K/Zs8ao9EdnvelHZNV2HM+XFX5hcQngKTX40f/voaB0QLkSL98C5gVLpfwkhZcdaF6KR3qy4fllWn85LyjieCWvJwb8fRaWPYe0bCDCkKIzFWoPWceGFzgkkYDI1dfZuYmGo7XcwWHmg5WJFg7weuEN5habyoplmGgZg4zIMPqs8ow+hpij6YBHAjd5gge1tl453eEa/lIRVT6fSDQzjTpJTGGNLYA8URMgSoPJSVvvdSSz6N0RJEPROJUAdWg9TDf3yF4Lmqu07OYz2tmebm5PjwRnx5sug7MUeSbQ=="
+                }
+              }
+            },
+            "hashes": {
+              "sha256": "138c44c8eb055334ab58d53eb25c17ca3db807426c17561f6804e9fe1e389e6b"
+            },
+            "length": 151
+          },
+          "packages/ash/review/3.0.0.zip": {
+            "custom": {
+              "marketplaceCatalog": {
+                "manifest": {
+                  "capabilities": [
+                    {
+                      "id": "review",
+                      "kind": "skill",
+                      "path": "skills/review"
+                    }
+                  ],
+                  "description": "Review changes.",
+                  "displayName": "Review",
+                  "id": "ash/review",
+                  "packageType": "skill",
+                  "schemaVersion": 2,
+                  "source": "official",
+                  "version": "3.0.0"
+                },
+                "packageFileCount": 1,
+                "packageSizeBytes": 9,
+                "schemaVersion": 1
+              },
+              "marketplacePackage": {
+                "id": "ash/review",
+                "packageDigest": "sha256:b8f7e2f7a9d1238f2051aa043383723f862b8c80a2d32bad0d8bc616c1caefb2",
+                "schemaVersion": 1,
+                "version": "3.0.0"
+              },
+              "release": {
+                "id": "pluginrel_3",
+                "signing": {
+                  "algorithm": "RSA_PKCS1_SHA256",
+                  "key_id": "ash-test",
+                  "sha256": "138c44c8eb055334ab58d53eb25c17ca3db807426c17561f6804e9fe1e389e6b",
+                  "signature": "PagMTq3r4yT9g85MlIHgLNd3YvwFcDK7L1p4cc1f0AyIv78617mWy7q9fXOPZCrvm8YTHxMFQx6buCHbXHEchpFWUlyrhsb1utRBBa3Fw8Ng5LTg5sVRORxfsW2UygHXzZ9uOBhAjhI3uxLQePwvk90/tWHjAzmqqSVDGbPqPjPXwYKp+2LqN6BeSy4ZdeDvWMPAGMOXMF3vN9m2az1A3jiHaGvNkZHB+Vwh19QuEumDkTPc5Waus9pHl/q7sQB11WN2X2Dib0mc6gSsKHYe+vQDtdrEkHZ4S5WFYkgUfy4FovY+azlV5Hhkbis7HnShBI6srMzLJvT9GoXp/V8uTw=="
+                }
+              }
+            },
+            "hashes": {
+              "sha256": "138c44c8eb055334ab58d53eb25c17ca3db807426c17561f6804e9fe1e389e6b"
+            },
+            "length": 151
+          },
+          "packages/ash/review/4.0.0.zip": {
+            "custom": {
+              "marketplaceCatalog": {
+                "manifest": {
+                  "capabilities": [
+                    {
+                      "id": "review",
+                      "kind": "skill",
+                      "path": "skills/review"
+                    }
+                  ],
+                  "description": "Review changes.",
+                  "displayName": "Review",
+                  "id": "ash/review",
+                  "packageType": "skill",
+                  "schemaVersion": 2,
+                  "source": "official",
+                  "version": "4.0.0"
+                },
+                "packageFileCount": 1,
+                "packageSizeBytes": 9,
+                "schemaVersion": 1
+              },
+              "marketplacePackage": {
+                "id": "ash/review",
+                "packageDigest": "sha256:b8f7e2f7a9d1238f2051aa043383723f862b8c80a2d32bad0d8bc616c1caefb2",
+                "schemaVersion": 1,
+                "version": "4.0.0"
+              },
+              "release": {
+                "id": "pluginrel_4",
+                "signing": {}
+              }
+            },
+            "hashes": {
+              "sha256": "138c44c8eb055334ab58d53eb25c17ca3db807426c17561f6804e9fe1e389e6b"
+            },
+            "length": 151
+          }
+        },
+        "version": 1
+      }
+    },
+    "/metadata/snapshot.json": {
+      "signatures": [
+        {
+          "keyid": "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311",
+          "sig": "8bdef08cadf9d731eb90ceab9d6ee1ea1e06c6a78481c5175f67a443dc375fe74a0295f86b973a511178d20dac697ea3eef5106f786648cf2e4df81819250c07"
+        }
+      ],
+      "signed": {
+        "_type": "snapshot",
+        "expires": "2100-01-01T00:00:00Z",
+        "meta": {
+          "publishers/ash.json": {
+            "hashes": {
+              "sha256": "b0903db490bc444cc54d374cf9466deb2893614f60bdda09b6e8bd587cae31a3"
+            },
+            "length": 3961,
+            "version": 1
+          },
+          "targets.json": {
+            "hashes": {
+              "sha256": "51633243fc3acbb38414aa3a4d1ef3e4f20cc70765a1176f5659a4d2ecb3da20"
+            },
+            "length": 865,
+            "version": 1
+          }
+        },
+        "spec_version": "1.0.0",
+        "version": 1
+      }
+    },
+    "/metadata/targets.json": {
+      "signatures": [
+        {
+          "keyid": "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311",
+          "sig": "d4e91ecf20f1e1d5a35c5deb419d970fcd2c2b76591d2035e7df430b2fba3fb66b163de117e6e187a21e4b93b3278e2cd252db5e9ef12c5502737f94f108f003"
+        }
+      ],
+      "signed": {
+        "_type": "targets",
+        "delegations": {
+          "keys": {
+            "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311": {
+              "keytype": "ed25519",
+              "keyval": {
+                "public": "6e2699d28f6f922dddab4eded9d930701cf992c4ff2012ab30fe5a9c7ce822e5"
+              },
+              "scheme": "ed25519"
+            }
+          },
+          "roles": [
+            {
+              "keyids": [
+                "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311"
+              ],
+              "name": "publishers/ash",
+              "paths": [
+                "packages/ash/*"
+              ],
+              "terminating": true,
+              "threshold": 1
+            }
+          ]
+        },
+        "expires": "2100-01-01T00:00:00Z",
+        "spec_version": "1.0.0",
+        "targets": {
+          "marketplace/revocations.json": {
+            "hashes": {
+              "sha256": "edd1923e161a2e80c745eb5804c4feed0bdc81378f0ea291f7d2d50c85e64500"
+            },
+            "length": 32
+          }
+        },
+        "version": 1
+      }
+    },
+    "/metadata/timestamp.json": {
+      "signatures": [
+        {
+          "keyid": "22e5edc54cd20dbe7f5cf9754c62e09d0e7b61c5a08702758640f40e0f764311",
+          "sig": "f11defa94e5c43f4c72c5780db015fc71d62495c5581480d54893a9f27f90938a623b85903b0e5d93358d96c16b75a7218e4d28bca8dcfb38c0fb6c497995b02"
+        }
+      ],
+      "signed": {
+        "_type": "timestamp",
+        "expires": "2100-01-01T00:00:00Z",
+        "meta": {
+          "snapshot.json": {
+            "hashes": {
+              "sha256": "e1ed26f0cce58dea021c3e47eace2939efac82e235180bb266bc4c8b378a52d2"
+            },
+            "length": 603,
+            "version": 1
+          }
+        },
+        "spec_version": "1.0.0",
+        "version": 1
+      }
+    },
+    "/targets/marketplace/revocations.json": {
+      "revoked": [],
+      "schemaVersion": 1
+    }
+  }
+}

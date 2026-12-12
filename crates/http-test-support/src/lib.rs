@@ -62,6 +62,11 @@ impl Server {
     /// Records each request before calling the response writer. The callback may use
     /// channels to hold a response open while the client is cancelled or times out.
     pub fn start(mut respond: impl FnMut(&mut dyn Write) + Send + 'static) -> Self {
+        Self::route(move |_, stream| respond(stream))
+    }
+
+    /// Selects a response by request line when a fixture serves multiple resources.
+    pub fn route(mut respond: impl FnMut(&str, &mut dyn Write) + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -99,8 +104,9 @@ impl Server {
                             socket,
                         );
                         let request = read_request(&mut stream);
+                        let line = request.line.clone();
                         send.send(request).unwrap();
-                        respond(&mut stream);
+                        respond(&line, &mut stream);
                         stream.flush().unwrap();
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {

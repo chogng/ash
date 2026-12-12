@@ -199,6 +199,7 @@ members = [
     "crates/action-policy",
     "crates/task-command-templates",
     "crates/plugin",
+    "crates/plugin-archive-verification",
     "crates/plugin-host",
     "crates/plugin-materialization",
     "crates/prompts",
@@ -387,6 +388,7 @@ allocation-counter = "=0.8.1"
 anyhow = "1"
 ansi-to-tui = "8.0.1"
 arboard = { version = "3", features = ["wayland-data-control"] }
+aws-lc-rs = "1.18.1"
 clipboard-win = "5.4.3"
 base64 = "0.22"
 bm25 = "2.3.2"
@@ -408,6 +410,7 @@ encoding_rs = "0.8.42"
 chardetng = "1.0.0"
 ec4rs = "1.2.0"
 getrandom = "0.2"
+hex = "0.4.3"
 jsonc-parser = "0.34"
 jsonwebtoken = { version = "10.4.0", default-features = false, features = ["aws_lc_rs"] }
 futures = "0.3"
@@ -632,6 +635,7 @@ ash-model-tokenizer = { path = "crates/model-tokenizer" }
 ash-ollama = { path = "crates/ollama" }
 ash-action-policy = { path = "crates/action-policy" }
 ash-plugin = { path = "crates/plugin" }
+ash-plugin-archive-verification = { path = "crates/plugin-archive-verification" }
 ash-plugin-host = { path = "crates/plugin-host" }
 ash-plugin-materialization = { path = "crates/plugin-materialization" }
 ash-prompts = { path = "crates/prompts" }

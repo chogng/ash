@@ -9,6 +9,10 @@ use crate::PackageRef;
 use ash_http_client::CertificateBundle;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::TlsPolicy;
+use ash_plugin_archive_verification::ArchiveVerificationFailure;
+use ash_plugin_archive_verification::RemotePluginArchiveDownload;
+use ash_plugin_archive_verification::SigningKeyAccess;
+use ash_plugin_archive_verification::SigningKeyCache;
 use semver::Version;
 use serde::Deserialize;
 use tempfile::TempDir;
@@ -225,6 +229,14 @@ impl RemoteExtensionsConfig {
     pub fn catalog_refresh_interval(&self) -> Duration {
         self.catalog_refresh_interval
     }
+
+    fn http_config(&self) -> HttpClientConfig {
+        let config = HttpClientConfig::default();
+        match &self.tls_root_certificates {
+            Some(bundle) => config.with_tls_policy(TlsPolicy::CustomOnly(bundle.clone())),
+            None => config,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -234,6 +246,7 @@ pub(crate) struct RemotePackageTarget {
     package: PackageRef,
     signed_length: u64,
     archive_sha256: [u8; 32],
+    download: RemotePluginArchiveDownload,
     pub(super) stats: PackageFileStats,
 }
 
@@ -270,6 +283,7 @@ impl RemotePackageTarget {
             && self.name == other.name
             && self.signed_length == other.signed_length
             && self.archive_sha256 == other.archive_sha256
+            && self.download.same_signing(&other.download)
             && self.stats == other.stats
     }
 
@@ -339,20 +353,30 @@ pub(crate) enum CatalogRead {
     Refresh,
 }
 
-pub(crate) struct RemoteSource {
+/// The trust configuration and signing keys live for the lifetime of one
+/// registry client, independently of its replaceable catalog snapshots.
+pub(super) struct RemoteSource {
     config: RemoteExtensionsConfig,
+    signing_keys: SigningKeyCache,
 }
 
 impl RemoteSource {
-    pub(crate) fn new(config: RemoteExtensionsConfig) -> Result<Self, ExtensionsClientError> {
-        prepare_cache_root(&config.cache_root)?;
-        Ok(Self { config })
+    pub(super) fn new(config: RemoteExtensionsConfig) -> Self {
+        Self {
+            signing_keys: SigningKeyCache::new(config.http_config()),
+            config,
+        }
     }
 
-    pub(crate) fn releases(
+    pub(super) fn config(&self) -> &RemoteExtensionsConfig {
+        &self.config
+    }
+
+    pub(super) fn releases(
         &self,
         mode: CatalogRead,
     ) -> Result<(Vec<Release>, Instant), ExtensionsClientError> {
+        prepare_cache_root(&self.config.cache_root)?;
         let runtime = runtime()?;
         if mode == CatalogRead::PreferCache
             && let Some(ttl) = cache::remaining_freshness(&self.config)
@@ -373,7 +397,7 @@ impl RemoteSource {
         ))
     }
 
-    pub(crate) fn materialize(
+    pub(super) fn materialize(
         &self,
         expected: &RemotePackageTarget,
     ) -> Result<ExtensionsDownloadedPackage, ExtensionsClientError> {
@@ -413,6 +437,25 @@ impl RemoteSource {
             MAX_ARCHIVE_BYTES as usize,
         )
         .await?;
+        // The TUF target determines the bytes. Only the configured metadata
+        // service may publish keys, and public registries receive no account headers.
+        let (bytes, _) = exact
+            .download
+            .verify(
+                bytes,
+                "marketplace",
+                &self.config.metadata_base_url,
+                &self.signing_keys,
+                |_| async { Ok(SigningKeyAccess::Public) },
+            )
+            .await
+            .map_err(|failure| {
+                if failure == ArchiveVerificationFailure::SigningKeysUnavailable {
+                    ExtensionsClientError::unavailable()
+                } else {
+                    ExtensionsClientError::package_untrusted()
+                }
+            })?;
         let downloaded =
             ExtensionsDownloadedPackage::unpack(release, &bytes, &self.config.cache_root)?;
         if let Some(datastore) = loaded.datastore {
@@ -443,11 +486,7 @@ impl RemoteSource {
         let loader = if self.config.metadata_base_url.scheme() == "file" {
             loader.transport(FilesystemTransport)
         } else {
-            let mut config = HttpClientConfig::default();
-            if let Some(bundle) = &self.config.tls_root_certificates {
-                config = config.with_tls_policy(TlsPolicy::CustomOnly(bundle.clone()));
-            }
-            loader.transport(transport::HttpsTransport::new(config)?)
+            loader.transport(transport::HttpsTransport::new(self.config.http_config())?)
         };
         let online = loader.load().await;
         match online {
@@ -642,6 +681,13 @@ fn collect_delegated_targets(
                 manifest: catalog.manifest,
                 target: RemotePackageTarget {
                     icon,
+                    download: target
+                        .custom
+                        .get("release")
+                        .map(RemotePluginArchiveDownload::deserialize)
+                        .transpose()
+                        .map_err(|_| ExtensionsClientError::package_untrusted())?
+                        .unwrap_or_default(),
                     name: name.clone(),
                     package: package_ref,
                     signed_length: target.length,

@@ -22,6 +22,7 @@ Extensions 的总类、能力类型与 Marketplace 层级由[扩展产品层级]
 | Ash 签名分发                | GitHub Pages（地址由产品服务配置提供）                                  | catalog、publisher、签名、撤销、TUF metadata 和 package targets |
 | Extensions registry adapter | `crates/core-plugins/src/registry.rs`                                   | HTTPS/TUF、远端发现和 verified download 的私有适配              |
 | Core Plugins                | `crates/core-plugins`                                                   | Plugin 来源聚合、安装、authority、lease 和 opaque resource      |
+| Plugin archive verification | `crates/plugin-archive-verification`                                    | 解压前校验压缩包签名，按来源和身份缓存公钥                      |
 | Plugin materialization      | `crates/plugin-materialization`                                         | 清单读取、快照、解包、摘要复核与不可变存储                      |
 | Plugin definitions          | `crates/plugin`                                                         | 包身份、清单与路径契约                                          |
 | App Server                  | `crates/app-server`                                                     | 稳定 RPC、connection-owned lease 和 error mapping               |
@@ -66,6 +67,7 @@ Renderer
 → ash-core-plugins
 → ash-core-plugins::registry
 → HTTPS/TUF Extensions
+→ ash-plugin-archive-verification / detached signature when present
 → verified opaque payload
 → ash-plugin-materialization / immutable artifact
 → ExtensionPackageManager / installation record
@@ -326,7 +328,17 @@ generation；同一 profile 也会拒绝绑定第二个 Extensions authority。
 | remote 网络不可用                                         | `serviceUnavailable`                    | Extensions 功能不可用，其他 App Server 能力继续工作 |
 
 v2 清单允许省略 `license` 标签，许可证正文随包放在根目录 `LICENSE` 中。缺少标签时，包详情中的 `license` 字符串为空。
-v1 清单仍须提供标签。registry 在下载前核对刷新后的 ZIP 摘要、签名长度和文件统计，使用同一份签名记录生成安装能力。
+v1 清单仍须提供标签。registry 在下载前核对刷新后的 ZIP 摘要、字节数、文件统计和独立签名，使用同一份签名记录生成安装能力。
+
+所有远端包都要通过 TUF 校验。发布者可在 ZIP target 的 `custom.release.signing` 中附加独立签名。
+缺少该字段或值为 `null` 时跳过独立验签，不请求公钥。字段存在时，`ash-plugin-archive-verification`
+先核对原始 ZIP 的小写十六进制 `sha256`，再按 `key_id` 选择公钥，使用 `RSA_PKCS1_SHA256` 校验 Base64 编码的 `signature`。
+格式错误或验签失败会阻止解压和安装，已安装版本保持不变。
+
+公开来源只从配置的 `metadataBaseUrl` 下的 `ps/plugins/signing-keys` 获取发布公钥，
+沿用该来源的 HTTPS 信任配置，拒绝重定向，不发送账号凭据，也不接受评估密钥。
+公钥列表按服务端 `cache_ttl_seconds` 在内存中复用，未知密钥会触发一次刷新。密钥服务不可用时下载失败，可重试。
+
 `ash-plugin-materialization` 将 ZIP 解压到新目录，按 `marketplace-package-v1` 计算内容摘要，并核对签名的文件数和总字节数。
 Manager 提交安装前，存储层再次检查复制后的内容或已有 artifact。安装、升级和卸载记录写入失败时，内存状态保持不变。
 并发安装相同摘要的包时，复用校验通过的同一份内容，并清理未采用的临时目录。

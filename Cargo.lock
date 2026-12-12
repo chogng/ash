@@ -1464,6 +1464,7 @@ dependencies = [
  "ash-http-client",
  "ash-http-test-support",
  "ash-plugin",
+ "ash-plugin-archive-verification",
  "ash-plugin-materialization",
  "ash-tools",
  "ash-utils-path",
@@ -2977,6 +2978,23 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "ash-plugin-archive-verification"
+version = "0.1.0"
+dependencies = [
+ "ash-http-client",
+ "ash-http-test-support",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "hex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

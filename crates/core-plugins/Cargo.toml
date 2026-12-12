@@ -27,6 +27,7 @@ tokio.workspace = true
 tough.workspace = true
 url.workspace = true
 ash-plugin = { workspace = true }
+ash-plugin-archive-verification.workspace = true
 ash-plugin-materialization.workspace = true
 ash-tools.workspace = true
 ash-utils-path.workspace = true

@@ -16,13 +16,14 @@ use crate::SearchPackagesResult;
 use crate::registry::catalog::Catalog;
 use crate::registry::remote::CatalogRead;
 use crate::registry::remote::RemoteExtensionsConfig;
+use crate::registry::remote::RemoteSource;
 
 const DEFAULT_SEARCH_LIMIT: usize = 50;
 const MAX_SEARCH_LIMIT: usize = 200;
 
 /// HTTPS/TUF client for one product-pinned remote Extensions distribution.
 pub struct ExtensionsRemoteClient {
-    config: RemoteExtensionsConfig,
+    source: RemoteSource,
     catalog: Mutex<Option<Catalog>>,
 }
 
@@ -30,7 +31,7 @@ impl ExtensionsRemoteClient {
     /// Creates a lazy remote client without making App Server startup depend on network access.
     pub fn new(config: RemoteExtensionsConfig) -> Self {
         Self {
-            config,
+            source: RemoteSource::new(config),
             catalog: Mutex::new(None),
         }
     }
@@ -47,7 +48,7 @@ impl ExtensionsRemoteClient {
         // Readers share one verified index. Keep the lock through refresh so
         // concurrent first reads cannot race to publish different repositories.
         if mode == CatalogRead::Refresh || !catalog.as_ref().is_some_and(Catalog::is_fresh) {
-            *catalog = Some(Catalog::load_remote(self.config.clone(), mode)?);
+            *catalog = Some(Catalog::load_remote(&self.source, mode)?);
         }
         operation(catalog.as_ref().expect("catalog was initialized"))
     }
@@ -55,7 +56,7 @@ impl ExtensionsRemoteClient {
 
 impl ExtensionSource for ExtensionsRemoteClient {
     fn product_runtime_authority(&self, package_name: &str) -> Option<String> {
-        self.config.product_runtime_authority(package_name)
+        self.source.config().product_runtime_authority(package_name)
     }
 
     fn search_page(
@@ -123,7 +124,7 @@ impl ExtensionSource for ExtensionsRemoteClient {
         let Some(path) = &release.manifest.icon else {
             return Ok(None);
         };
-        release.target.icon(&self.config, || {
+        release.target.icon(self.source.config(), || {
             local(&release.target.package().digest, path)
         })
     }
@@ -151,7 +152,8 @@ impl ExtensionSource for ExtensionsRemoteClient {
         let package_id = package_id(&request.package_id)?;
         self.with_catalog(CatalogRead::Refresh, |catalog| {
             let release = catalog.resolve(&package_id, request.version.as_deref())?;
-            Ok(Box::new(catalog.materialize(&release)?) as Box<dyn ExtensionPackagePayload>)
+            Ok(Box::new(self.source.materialize(&release.target)?)
+                as Box<dyn ExtensionPackagePayload>)
         })
     }
 }

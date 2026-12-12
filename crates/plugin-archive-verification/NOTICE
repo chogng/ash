@@ -1,0 +1,7 @@
+OpenAI Codex
+Copyright 2025 OpenAI
+
+Ash adapts codex-rs/plugin-archive-verification and its test vector from
+revision cc02805fc5 under Apache-2.0. Ash uses its own HTTPS transport,
+registry trust policy and diagnostics.
+The Apache License is included in ../uds/LICENSE-APACHE.
