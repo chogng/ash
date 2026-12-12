@@ -32,12 +32,14 @@ import type { WorkspaceTrustPermission } from '../../../../platform/workspace/co
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../../../../platform/browserView/common/browserDownloads.js';
-import { BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
+import { BrowserChatToolsSettingId, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
 import { createContributedSettingsSections, SettingsRenderer, type SettingsCompositionItem, type SettingsCompositionModel, type SettingsItemRevealRequest, type SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MODELS_SETTINGS_SECTION } from '../../../../workbench/contrib/chat/common/constants.js';
+import { ChatToolsSettingsModel } from '../../../../workbench/contrib/chat/browser/chatToolsSettingsModel.js';
+import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { PROMPT_TIMELINE_DISPLAY_SETTING } from '../../../../workbench/contrib/chat/common/promptTimeline.js';
 import './media/sessionsPreferences.css';
 import '../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
@@ -160,6 +162,7 @@ const storageSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sess
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsCategories = () => localize('sessions.settings.categories', 'Settings categories');
 const modelsTitle = () => localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models');
+const toolCatalogTitle = () => localize({ bundle: 'ash.settings', key: 'toolCatalog.category' }, 'Tool catalog');
 const computerUseTitle = () => localize('sessions.settings.computerUse', 'Computer Use');
 const appSnapshotsTitle = () => localize('sessions.settings.appSnapshots', 'App Snapshots');
 const supportsComputerUse = isWindows && environment.arch === 'x64';
@@ -239,6 +242,7 @@ const sessionSettingsActions = [
 	['dictation', () => localize('sessions.settings.voice', 'Voice')],
 	['agents', () => localize('sessions.settings.agents', 'Agents')],
 	['symphony', () => localize('symphony.openSettings', 'Symphony settings')],
+	['chat-tools', toolCatalogTitle],
 	[MEMORY_SETTINGS_CATEGORY, memorySettingsTitle],
 	['execution-trace', () => localize('sessions.settings.executionTrace', 'Execution trace')],
 	['github', () => localize('sessions.settings.codexCloudReview', 'Codex PR cloud review')],
@@ -915,6 +919,11 @@ export class SessionsPreferences extends Disposable {
 		}, {
 			title: localize('sessions.settings.section.tools', 'Tools'),
 			categories: [
+				{
+					id: 'chat-tools', title: toolCatalogTitle(), icon: Lxicon.listUnordered,
+					settings: registeredSettings.filter(setting => setting.id.startsWith('chat.tools.') || setting.id.startsWith('chat.extensionTools.')
+						|| setting.id === COMPARE_AGENTS_TOOLS_ENABLED_SETTING || isNative && setting.id === BrowserChatToolsSettingId),
+				},
 				...desktopTools,
 				{ id: 'design', title: localize('sessions.settings.design', 'Design'), icon: Lxicon.symbolColor, settings: designSettings },
 				{
@@ -1637,6 +1646,35 @@ registerSettingsSection({
 	id: 'execution-permissions', categoryId: 'environment', host: 'sessions', model: new SyncDescriptor(ExecutionSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.ExecutionSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ExecutionSettings,
+});
+
+class SessionsChatToolsSettingsModel extends ChatToolsSettingsModel {
+	constructor(
+		document: Document,
+		@IConfigurationService configuration: IConfigurationService,
+		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
+	) {
+		super(document, configuration);
+		this._register(scopes.onDidChange(() => this.bind()));
+		this._register(scopes.onDidChangeScopes(() => this.bind()));
+	}
+
+	protected currentService() {
+		try {
+			const scope = this.scopes.getScope();
+			scope.assertCurrent();
+			return scope.services.tools;
+		} catch {
+			return undefined;
+		}
+	}
+}
+
+registerSettingsSection({
+	id: 'sessions.tools.catalog', categoryId: 'chat-tools', host: 'sessions',
+	createModel: (instantiation, context) => instantiation.createInstance(SessionsChatToolsSettingsModel, context.container.ownerDocument),
+	accessibleViewProviderId: AccessibleViewProviderId.ChatTools,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatTools,
 });
 
 type InstructionKind = 'commit' | 'pullRequest';

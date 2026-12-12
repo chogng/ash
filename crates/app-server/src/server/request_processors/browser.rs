@@ -3,10 +3,12 @@ use super::RpcError;
 use super::decode;
 use super::result;
 use crate::browser_favicons::BrowserFavicons;
+use ash_app_server_protocol::protocol::agent::AgentToolsChangedParams;
 use ash_app_server_protocol::protocol::browser::BrowserFaviconCancelParams;
 use ash_app_server_protocol::protocol::browser::BrowserFaviconReadParams;
 use ash_app_server_protocol::protocol::browser::BrowserFaviconReadResult;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
+use ash_app_server_protocol::protocol::registry::ServerNotificationMethod;
 use ash_async_utils::CancellationToken;
 use ash_http_client::OutboundNetworkPolicy;
 use serde_json::Value;
@@ -206,11 +208,20 @@ impl<'a> BrowserRequestProcessor<'a> {
     ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::browser::BrowserConfigureParams =
             decode(params)?;
-        self.browser_host
+        let window_changed = self
+            .browser_host
             .configure(connection.connection_id, &params)
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ResourceNotOwner))?;
         self.synchronize_tool_availability()
             .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?;
+        if window_changed && connection.window().is_some() {
+            connection
+                .outbound_notifications
+                .push(super::update_broker::notification(
+                    ServerNotificationMethod::AgentToolsChanged,
+                    &AgentToolsChangedParams { session_id: None },
+                ));
+        }
         result(&())
     }
     pub(super) fn authorize_network(

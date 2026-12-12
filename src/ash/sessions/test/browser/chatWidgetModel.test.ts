@@ -860,6 +860,22 @@ for (const kind of ['Code', 'Cowork'] as const) {
 	});
 }
 
+test('Tool preferences narrow the picker, new messages and queued turns without replacing chat choices', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	await f.model.initialize();
+	const key = 'chat.tools.disabled';
+	for (const invalid of [['bad name'], ['tool', 'tool'], [''], [1]]) await assert.rejects(f.configuration.updateValue(key, invalid));
+	await f.configuration.updateValue(key, ['read_file']);
+	assert.ok(f.model.toolScope?.disabled?.includes('read_file'));
+	await f.model.send('Read', undefined, [{ kind: 'toolSelection', name: 'Tools', content: '["read_file","edit"]' }]);
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: ['read_file', 'edit', ...unboundArtifactToolSelection.disabled] });
+	await f.chat.queueTurn({ sessionId: 'session', threadId: 'A', expectedSequence: 2, text: 'Next', toolScope: { allowed: ['edit'] } });
+	assert.deepEqual(f.queues[0].input[0], { type: 'toolSelection', disabled: ['read_file'], allowed: ['edit'] });
+	await f.configuration.updateValue(key, []);
+	assert.deepEqual(f.model.toolScope?.disabled, unboundArtifactToolSelection.disabled);
+});
+
 test('An artifact Tool scope narrows start and queued Turns while preserving user-disabled tools', async () => {
 	const f = fixture('Code');
 	using resources = f.resources;

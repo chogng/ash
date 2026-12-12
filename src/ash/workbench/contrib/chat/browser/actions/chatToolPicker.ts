@@ -1,7 +1,9 @@
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
-import type { ILanguageModelToolCatalog, IToolData, IToolSet, ToolSource } from '../../common/tools/languageModelToolsService.js';
+import { chatToolDescription } from '../tools/chatToolDescriptions.js';
+import { groupChatTools } from '../tools/chatToolGroups.js';
+import type { ILanguageModelToolCatalog } from '../../common/tools/languageModelToolsService.js';
 import type { IQuickInputService, IQuickTreeItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { maxDisabledChatTools } from '../../../../services/chat/common/chatContextService.js';
 import Severity from '../../../../../base/common/severity.js';
@@ -10,21 +12,6 @@ interface ToolPick extends IQuickTreeItem {
 	readonly id: string;
 	readonly toolName?: string;
 	readonly children?: readonly ToolPick[];
-}
-
-export function toolSetLabel(set: IToolSet): string {
-	if (set.kind === 'capability') {
-		return set.id === 'core.browser' ? localize('chat.tools.browser', 'Browser tools') : set.referenceName;
-	}
-	const labels: Record<ToolSource, string> = {
-		environment: localize('chat.tools.environment', 'Environment tools'),
-		dynamic: localize('chat.tools.dynamic', 'Client tools'),
-		extension: localize('chat.tools.extension', 'Extension tools'),
-		host: localize('chat.tools.host', 'Host tools'),
-		local: localize('chat.tools.local', 'Built-in tools'),
-		mcp: localize('chat.tools.mcp', 'MCP tools'),
-	};
-	return set.sourceId ? localize('chat.tools.sourceGroup', '{0}: {1}', labels[set.source], set.sourceId) : labels[set.source];
 }
 
 /** Edits an unsent selection. Escape discards it; Apply commits it to the originating composer. */
@@ -48,29 +35,21 @@ export function showToolsPicker(quickInput: IQuickInputService, toolsService: IL
 			resources.dispose();
 		};
 		const render = (): void => {
-			const tools = [...toolsService.getAllToolsIncludingDisabled()].filter(tool => tool.exposure !== 'hidden');
-			const toolSets = [...toolsService.toolSets.get()];
 			const active = picker.activeItems[0]?.id;
-			const assigned = new Set<string>();
-			const toolItem = (tool: IToolData): ToolPick => ({
-				id: `tool:${tool.id}`, toolName: tool.id, label: tool.displayName,
-				description: tool.id, detail: tool.modelDescription, checked: !disabled.has(tool.id),
-			});
-			const items: ToolPick[] = [];
-			const addGroup = (id: string, label: string, members: readonly IToolData[]): void => {
-				const children = members.filter(tool => !assigned.has(tool.id)).map(tool => { assigned.add(tool.id); return toolItem(tool); });
-				if (children.length) items.push({ id, label, children });
-			};
-			for (const kind of ['capability', 'source'] as const) {
-				for (const set of toolSets) {
-					if (set.kind === kind) addGroup(`set:${set.id}`, toolSetLabel(set), [...set.getTools()]);
-				}
-			}
-			for (const tool of tools) {
-				if (!assigned.has(tool.id)) items.push(toolItem(tool));
-			}
+			const byId = new Map<string, ToolPick>();
+			const retain = (item: ToolPick) => { byId.set(item.id, item); return item; };
+			const items = groupChatTools(toolsService, false).map(section => retain({
+				id: `source:${section.id}`, label: section.label,
+				children: section.groups.map(group => retain({
+					id: `group:${group.id}`, label: group.label, description: group.description,
+					children: group.tools.map(tool => retain({
+						id: `tool:${tool.id}`, toolName: tool.id, label: tool.displayName,
+						description: chatToolDescription(tool), checked: !disabled.has(tool.id),
+					})),
+				})),
+			}));
 			picker.setItemTree(items);
-			const retained = active && items.flatMap(item => [item, ...(item.children ?? [])]).find(item => item.id === active);
+			const retained = active && byId.get(active);
 			if (retained) picker.activeItems = [retained];
 		};
 		resources.add(toolsService.onDidChangeTools(() => render()));

@@ -39,7 +39,7 @@ import type { ApprovalMode } from '../../workbench/services/chat/common/chatServ
 import type { AgentModelDefaults, ModelExecutionAvailability, ModelSelectionAvailability } from '../../platform/models/common/agentModels.js';
 import { observableValue } from '../../base/common/observable.js';
 import type { IChatSessionHistoryStatus } from '../../platform/chat/common/chatSessionHistory.js';
-import { withComputerUseAccess } from '../../workbench/services/chat/common/computerUse.js';
+import { configuredChatToolScope } from '../../workbench/services/chat/common/chatToolScope.js';
 import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings.js';
 import type { IBackgroundShellSource } from '../../platform/terminal/common/terminal.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
@@ -433,7 +433,7 @@ export class ChatWidgetModel extends Disposable {
 
 	get toolScope() {
 		const active = this.activeSession;
-		return withComputerUseAccess(this.configuration, active ? this.captureToolScope(active).toolScope : undefined);
+		return configuredChatToolScope(this.configuration, active ? this.captureToolScope(active).toolScope : undefined);
 	}
 
 	get canRestoreArchivedSession(): boolean {

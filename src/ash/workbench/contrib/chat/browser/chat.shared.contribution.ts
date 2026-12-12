@@ -95,6 +95,7 @@ import { LanguageModelToolsService } from './tools/languageModelToolsService.js'
 import { IChatWidgetService } from './chat.js';
 import { SubscriptionUsageSettingsModel } from './subscriptionUsageSettingsModel.js';
 import { ChatUsageSettingsModel } from './chatUsageSettingsModel.js';
+import { WorkbenchChatToolsSettingsModel } from './chatToolsSettingsModel.js';
 import { registerSettingsSection } from '../../preferences/browser/settingsTreeModels.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ChatWidgetService } from './widget/chatWidgetService.js';
@@ -186,6 +187,12 @@ registerSettingsSection({
 	id: 'chat.codeReview', categoryId: 'agents', model: new SyncDescriptor(AgentTaskModelSettingsModel, ['codeReviewModel']),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
+});
+registerSettingsSection({
+	id: 'chat.tools.catalog', categoryId: 'chat-tools', host: 'workbench',
+	createModel: (instantiation, context) => instantiation.createInstance(WorkbenchChatToolsSettingsModel, context.container.ownerDocument),
+	accessibleViewProviderId: AccessibleViewProviderId.ChatTools,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatTools,
 });
 registerSettingsSection({
 	id: 'chat.subscriptionUsage', categoryId: 'chat-usage', host: 'workbench', model: new SyncDescriptor(SubscriptionUsageSettingsModel),

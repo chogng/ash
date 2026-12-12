@@ -1,5 +1,5 @@
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { withComputerUseAccess } from '../common/computerUse.js';
+import { configuredChatToolScope } from '../common/chatToolScope.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import type { AskInlineOptions, ChatContextUsage, IChatRequestSubmittedEvent, RewriteChatRequestOptions, StartReviewOptions } from '../common/chatService.js';
 import { getAcceptedChatRequest, isTaskSlashCommand } from '../common/chatService.js';
@@ -205,7 +205,7 @@ export class ChatService extends Disposable implements IChatService {
 			const firstText = input.findIndex(item => item.type === 'text');
 			input.splice(firstText, 1, ...messageInput(options.text, options.contexts));
 		}
-		applyToolScope(input, withComputerUseAccess(this.configuration));
+		applyToolScope(input, configuredChatToolScope(this.configuration));
 		const commandInterpretation = options.text === undefined ? 'accepted'
 			: isTaskSlashCommand(options.text) ? 'product' : options.commandInterpretation;
 		if (this.isDisposed || epoch !== this.connectionEpoch) throw canceled();
@@ -550,7 +550,7 @@ function toContextInput(context: ResolvedChatContext): AgentInput {
 
 function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts' | 'toolScope'>, configuration: IConfigurationService): AgentInput[] {
 	const input = messageInput(options.text, options.contexts);
-	applyToolScope(input, withComputerUseAccess(configuration, options.toolScope));
+	applyToolScope(input, configuredChatToolScope(configuration, options.toolScope));
 	return [...(options.skills ?? []).map(skill => ({ type: 'skill' as const, skill })), ...input];
 }
 

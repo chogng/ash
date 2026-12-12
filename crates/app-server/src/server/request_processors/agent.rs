@@ -9,6 +9,8 @@ use ash_app_server_protocol::protocol::agent::AgentToolCapabilityDto;
 use ash_app_server_protocol::protocol::agent::AgentToolSourceGroupDto;
 use ash_app_server_protocol::protocol::agent::AgentToolsReadResult;
 use ash_app_server_protocol::protocol::agent::ToolExposureDto;
+use ash_app_server_protocol::protocol::agent::ToolSourceDto;
+use ash_app_server_protocol::protocol::app_tools::AppToolsCapability;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::goal::ThreadGoalClearParams;
 use ash_app_server_protocol::protocol::goal::ThreadGoalClearResponse;
@@ -116,6 +118,11 @@ pub(super) fn resolve_task_command(
         TaskSlashCommand::Debug => ash_protocol::TaskExecution::Debug,
         TaskSlashCommand::Swarm => ash_protocol::TaskExecution::Swarm,
     })
+}
+
+pub(super) struct WindowToolCapabilities {
+    pub(super) application: Option<AppToolsCapability>,
+    pub(super) browser: bool,
 }
 
 pub(super) struct SessionMutation {
@@ -501,12 +508,42 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
     pub(super) fn agent_tools_read(
         &self,
         disabled_mcp: &std::collections::BTreeSet<String>,
+        window: Option<WindowToolCapabilities>,
     ) -> Result<Value, RpcError> {
-        let (tools, tool_sets) = self
+        let (mut tools, mut tool_sets) = self
             .context
             .local_tool_runtime()
             .map(|ports| ports.tool_catalog(disabled_mcp))
             .unwrap_or_default();
+        // Project a single generation into the requesting window. This is a
+        // discovery view only; individual turns still enforce their own scope.
+        if let Some(window) = window {
+            let desktop = window.application.as_ref().is_some_and(|host| host.desktop);
+            let computer_use = tool_sets.iter().find(|set| set.id == "core.computer-use");
+            tools.retain(|tool| {
+                if tool.source != ToolSourceDto::Host {
+                    return true;
+                }
+                if tool.category == Some(ash_protocol::ToolCategory::Browser) {
+                    return window.browser;
+                }
+                if !desktop
+                    && computer_use
+                        .is_some_and(|set| set.tools.iter().any(|name| name.as_str() == tool.name))
+                {
+                    return false;
+                }
+                app_tools::supports_window(&tool.name, window.application.as_ref())
+            });
+            let names = tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            for set in &mut tool_sets {
+                set.tools.retain(|name| names.contains(name.as_str()));
+            }
+            tool_sets.retain(|set| !set.tools.is_empty());
+        }
         result(&AgentToolsReadResult {
             source_groups: tool_source_groups(&tools)?,
             tools,

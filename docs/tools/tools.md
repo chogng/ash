@@ -387,11 +387,15 @@ JavaScript 使用 `tools` 调用已投影的目标。[嵌套调用](../../crates
 
 ### 17.4 查看工具目录与范围诊断
 
+在 IDE 打开 **设置 → 聊天 → 工具**，在 Agent Window 打开 **设置 → 工具 → 工具目录**。内置工具按用途分组，扩展和 MCP 工具按提供方分组。可按工具名、来源或类别搜索，展开条目查看完整说明和访问要求。Agent Window 跟随当前会话的执行主机。隐藏工具仅供查看。
+
+组开关旁显示已选择数和可选总数。搜索时，组开关只更改匹配项。设置页将关闭的工具 ID 保存在用户设置 `chat.tools.disabled` 中，对所有窗口新发送的消息生效。聊天中的“配置工具”可进一步限制当前对话。已选择的工具仍受功能开关、会话范围和权限限制。
+
 在命令面板运行 **开发者：查看 Agent 工具目录**（Developer: Show Agent Tool Catalog）。[命令](../../src/ash/workbench/contrib/preferences/browser/preferencesActions.ts) ID 为 `workbench.action.chat.showToolCatalog`。每次运行都会刷新并打开一个新的只读 JSON 快照，旧快照保留原内容。
 
 快照包含 `profiles`、`categories` 和 `toolSets`。工具集的 `kind` 区分来源分组和能力集合。目录包含被禁用的工具，不能据此判断某轮实际可用的权限。
 
-`agent/tools/read` 提供轻量目录，传入 Session ID 时应用对应的 MCP 排除规则。`agent/capabilities/read` 提供沙箱等能力诊断。定位特定轮次的问题，还需查看该轮快照、请求定义与实际审批记录。
+`agent/tools/read` 按发起请求的窗口连接筛选宿主工具，并同步筛选来源分组和工具集。例如，模型评测和绑定画布编辑需要 Agent Window 的应用宿主。传入 Session ID 时还会应用对应的 MCP 排除规则。`agent/capabilities/read` 提供沙箱等能力诊断。定位特定轮次的问题，还需查看该轮快照、请求定义与实际审批记录。
 
 ## 18. 产品组合规划
 

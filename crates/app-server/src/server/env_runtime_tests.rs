@@ -503,6 +503,102 @@ fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
 }
 
 #[test]
+fn tool_catalog_follows_each_window_on_a_shared_host() {
+    use serde_json::Value;
+    use serde_json::json;
+
+    let dir = TestDir::new("catalog-windows", "file.txt");
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    server.switch_local_dir_root(dir.path.clone()).unwrap();
+    let connect = |capabilities| {
+        let mut connection = server.product_host_connection();
+        let response: Value = serde_json::from_str(
+            &server.handle_json(
+                &mut connection,
+                &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "clientInfo":{"name":"ash-test","version":"1"},"capabilities":capabilities
+                }})
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert!(response.get("result").is_some(), "{response}");
+        connection
+    };
+    let browser = json!({"version":4,"observe":true,"input":true});
+    let mut ide = connect(json!({"window":"ide","browser":browser}));
+    let mut agents = connect(json!({"window":"agentWindow","browser":browser,
+        "appTools":{"version":1,"agents":true,"desktop":true}}));
+    let mut web = connect(json!({"window":"agentWindow",
+        "appTools":{"version":1,"agents":true,"desktop":false}}));
+    let read = |connection: &mut ConnectionState, id: u32| {
+        let response: Value = serde_json::from_str(&server.handle_json(
+            connection,
+            &json!({"jsonrpc":"2.0","id":id,"method":"agent/tools/read","params":{}}).to_string(),
+        ))
+        .unwrap();
+        let catalog = &response["result"];
+        let names = catalog["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect::<BTreeSet<_>>();
+        for group in ["toolSets", "sourceGroups"] {
+            for set in catalog[group].as_array().unwrap() {
+                let members = set["tools"].as_array().unwrap();
+                assert!(!members.is_empty());
+                assert!(
+                    members
+                        .iter()
+                        .all(|name| names.contains(name.as_str().unwrap()))
+                );
+            }
+        }
+        names
+    };
+    let shared = read(&mut ide, 2);
+    let desktop = read(&mut agents, 2);
+    let browser_window = read(&mut web, 2);
+    assert!(shared.contains("list_threads") && shared.contains("browser_open"));
+    for name in [
+        "get_comparison_models",
+        "edit_bound_canvas",
+        "list_sidebar_sections",
+        "tasks_list",
+    ] {
+        assert!(!shared.contains(name), "{name}");
+        assert!(
+            desktop.contains(name) && browser_window.contains(name),
+            "{name}"
+        );
+    }
+    assert!(desktop.contains("check_app_update"));
+    assert!(!browser_window.contains("check_app_update"));
+    assert!(!browser_window.contains("browser_open"));
+    ide.outbound_notifications.drain();
+    server.handle_json(
+        &mut ide,
+        &json!({"jsonrpc":"2.0","id":3,"method":"browser/configure",
+        "params":{"enabled":false,"cdpEnabled":false}})
+        .to_string(),
+    );
+    assert!(
+        ide.outbound_notifications
+            .drain()
+            .iter()
+            .any(|event| event["method"] == "agent/tools/changed")
+    );
+    assert!(!read(&mut ide, 4).contains("browser_open"));
+    assert!(read(&mut agents, 4).contains("browser_open"));
+    for connection in [ide, agents, web] {
+        server.close_connection(connection);
+    }
+}
+
+#[test]
 fn tool_catalog_notifications_follow_successful_installation_only() {
     let directory = TestDir::new("catalog-change", "file.txt");
     let server = server()

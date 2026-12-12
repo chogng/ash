@@ -1,6 +1,7 @@
 //! Model-facing definitions and export for the built-in App Tools service.
 use std::collections::BTreeMap;
 
+use ash_app_server_protocol::protocol::app_tools::AppToolsCapability;
 use ash_app_server_protocol::protocol::app_tools::ArtifactCanvasEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactTableEdit;
@@ -19,6 +20,57 @@ use contract::AppTool;
 use contract::Domain;
 
 include!(concat!(env!("OUT_DIR"), "/app_tool_catalog.rs"));
+
+/// A shared server registers App Tools once. Only operations dispatched back to
+/// the initiating window require that connection's application host.
+pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
+    let Some(tool) = AppTool::named(name) else {
+        return true;
+    };
+    let agents = host.is_some_and(|host| host.agents);
+    match tool {
+        AppTool::CheckAppUpdate => agents && host.is_some_and(|host| host.desktop),
+        AppTool::ReadAttemptComparison
+        | AppTool::CompleteAttemptComparison
+        | AppTool::ListThreads
+        | AppTool::ReadThread
+        | AppTool::CreateThread
+        | AppTool::ForkThread
+        | AppTool::SetThreadArchived
+        | AppTool::RecordPullRequestArtifact
+        | AppTool::ListProjects
+        | AppTool::AutomationList
+        | AppTool::AutomationView
+        | AppTool::AutomationRuns
+        | AppTool::AutomationSave
+        | AppTool::AutomationDelete
+        | AppTool::AutomationRun
+        | AppTool::AutomationStop
+        // File and review targets can also be opened through an attached IDE.
+        | AppTool::OpenInAsh => true,
+        AppTool::GetComparisonModels
+        | AppTool::CreateModelComparison
+        | AppTool::ListModelComparisons
+        | AppTool::ReadModelComparison
+        | AppTool::TasksList
+        | AppTool::TasksRun
+        | AppTool::TasksStatus
+        | AppTool::TasksOutput
+        | AppTool::TasksCancel
+        | AppTool::NavigateToAshPage
+        | AppTool::ListSidebarSections
+        | AppTool::CreateSidebarSection
+        | AppTool::RenameSidebarSection
+        | AppTool::DeleteSidebarSection
+        | AppTool::MoveThreadToSidebarSection
+        | AppTool::ReorderSection
+        | AppTool::FireConfetti
+        | AppTool::ReadBoundArtifact
+        | AppTool::EditBoundDocument
+        | AppTool::EditBoundTable
+        | AppTool::EditBoundCanvas => agents,
+    }
+}
 
 pub(super) fn capability(name: &str) -> Option<(ToolCategory, &'static str)> {
     let (_, domain, _) = AppTool::named(name)?.binding();

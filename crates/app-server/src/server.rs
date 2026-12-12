@@ -3108,7 +3108,11 @@ impl AppServer {
         &self.threads
     }
 
-    fn agent_tools_read(&self, params: &Value) -> Result<Value, RpcError> {
+    fn agent_tools_read(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::agent::AgentToolsReadParams =
             decode(params)?;
         let mut disabled_mcp = BTreeSet::new();
@@ -3127,7 +3131,16 @@ impl AppServer {
                     .map_err(|error| core_error(error.into()))?;
             }
         }
-        self.agent_processor().agent_tools_read(&disabled_mcp)
+        let window = connection
+            .window()
+            .map(|_| operations::WindowToolCapabilities {
+                application: self
+                    .client_host
+                    .app_tools_capability(connection.connection_id),
+                browser: self.browser_host.supports_tools(connection.connection_id),
+            });
+        self.agent_processor()
+            .agent_tools_read(&disabled_mcp, window)
     }
 
     pub fn with_workflow_store(mut self, store: Arc<workflows::Store>) -> Self {
@@ -4024,7 +4037,9 @@ impl AppServer {
             Some(ClientMethod::AgentCapabilitiesRead) => {
                 self.agent_processor().agent_capabilities_read(connection)
             }
-            Some(ClientMethod::AgentToolsRead) => self.agent_tools_read(&request.params),
+            Some(ClientMethod::AgentToolsRead) => {
+                self.agent_tools_read(connection, &request.params)
+            }
             Some(ClientMethod::SessionList) => self
                 .session_processor()
                 .session_list(connection, &request.params),

@@ -746,12 +746,20 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IGitHubReviewModel, githubReview);
 	services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 	services.registerInstance(IAgentCapabilitiesService, { isAvailable: true, onDidChange: Event.None, read: async () => ({ localProcessSandboxConfigured: false, sandboxBackends: [], directoryGrantsReadable: false, sandboxDiagnostics: [] }) });
-	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService({ isAvailable: true, read: async () => ({ sourceGroups: [], tools: [{ name: 'read_file', description: 'Read authorized files', source: 'local', sourceDetails: ['Ash'], exposure: 'direct', authority: 'directoryRead' }] }) }));
+	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService({
+		isAvailable: true,
+		read: async () => ({
+			sourceGroups: [],
+			tools: [{ name: 'read_file', category: 'read', description: 'Read authorized files', source: 'local', sourceDetails: ['Ash'], exposure: 'direct', authority: 'directoryRead' }],
+		}),
+	}));
 	services.registerInstance(IWorkspaceTrustApi, { onDidChangeTrust: Event.None } as import('../../../platform/workspace/common/workspaceTrust.js').IWorkspaceTrustApi);
 	const baseHost = createDisconnectedRendererApi();
 	const settingsHost = { ...baseHost, executionSettings: services.get(IAgentExecutionSettingsService), workspaceTrust: services.get(IWorkspaceTrustApi), agentCapabilities: services.get(IAgentCapabilitiesService), appServer: { ...baseHost.appServer, getConnectionState: async () => 'ready' as const } };
-	const settingsScope: ISessionProviderScope = { providerId: 'primary', services: { host: settingsHost } as unknown as SessionProviderServices, thread: settingsHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent: () => { } };
-	services.registerInstance(ISessionProviderScopeService, { getScope: () => settingsScope, onDidChange: Event.None, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService);
+	const settingsScope: ISessionProviderScope = { providerId: 'primary', services: { host: settingsHost, tools: services.get(ILanguageModelToolsService) } as unknown as SessionProviderServices, thread: settingsHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent: () => { } };
+	using scopeChanged = new Emitter<void>();
+	let activeScope = settingsScope;
+	services.registerInstance(ISessionProviderScopeService, { getScope: () => activeScope, onDidChange: scopeChanged.event, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService);
 	let editorReveals = 0;
 	let editorRevealing = false;
 	services.registerInstance(ILayoutService, { isPartVisible: () => false, onDidChangePartVisibility: Event.None } as unknown as import('../../browser/workbench.js').IAgentWorkbenchLayoutService);
@@ -806,7 +814,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(categoryButton('models').textContent, 'Models');
 	assert.equal(categoryButton('models').closest('[role="group"]')?.getAttribute('aria-label'), 'Development');
 	assert.equal(categoryButton('models').nextElementSibling, categoryButton('agents'));
-	for (const id of ['computer-use', 'app-snapshots', 'design', 'browser']) {
+	for (const id of ['chat-tools', 'computer-use', 'app-snapshots', 'design', 'browser']) {
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
 	}
 	assert.equal(categoryButton('projects'), null);
@@ -995,7 +1003,37 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	cancelledMenu.menu.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 	assert.equal(cancelledMenu.menu.isConnected, false);
 	assert.equal(window.document.activeElement, cancelledMenu.control);
-	assert.equal([...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].some(button => button.textContent === 'Tools'), false);
+	assert.equal(categoryButton('chat-tools').textContent, 'Tool catalog');
+	categoryButton('chat-tools').click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const tool = (name: string) => settingsPage()!.querySelector(`[data-settings-tree-item-id="chat.tools.catalog.${name}"]`);
+	assert.ok(tool('read_file'));
+	assert.ok(settingsPage()!.querySelector('[data-configuration-key="chat.tools.autoExpandFailures"]'));
+	const pendingTools = new DeferredPromise<void>();
+	using remoteTools = createTestLanguageModelToolsService({
+		isAvailable: true, read: async () => {
+			await pendingTools.p;
+			return { sourceGroups: [], tools: [{ name: 'remote_search', description: 'Remote search', source: 'extension', sourceDetails: ['Remote'], exposure: 'deferred', authority: 'providerDefined' }] };
+		}
+	});
+	const remoteScope = { ...settingsScope, providerId: 'remote', services: { ...settingsScope.services, tools: remoteTools } as unknown as SessionProviderServices };
+	activeScope = remoteScope;
+	scopeChanged.fire();
+	assert.equal(tool('read_file'), null);
+	activeScope = settingsScope;
+	scopeChanged.fire();
+	await pendingTools.complete();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(tool('remote_search'), null);
+	assert.ok(tool('read_file'));
+	activeScope = remoteScope;
+	scopeChanged.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	await preferences.open({ query: '@id:chat.tools.catalog.remote_search' });
+	assert.match(tool('remote_search')?.textContent ?? '', /On demand/u);
+	assert.equal(tool('read_file'), null);
+	activeScope = settingsScope;
+	scopeChanged.fire();
 	await preferences.open({ section: 'chat-usage' });
 	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page', 'old Usage links open Models');
 	assert.equal(window.document.querySelector('[data-settings-category-id="account"]'), null);
@@ -1620,6 +1658,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(window.document.activeElement, reopenedMenu.control);
 		await preferences.open({ section: 'general' });
 		assert.equal(window.document.querySelector('[data-configuration-key="workbench.locale"] [role="combobox"]')?.getAttribute('aria-label'), '界面语言');
+		await commands.executeCommand('sessions.manage.chat-tools');
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(categoryButton('chat-tools').textContent, '工具目录');
+		assert.match(tool('read_file')?.textContent ?? '', /读取文件.*内置工具.*直接提供/u);
+		assert.equal(tool('read_file')?.querySelector('.ash-tools-description')?.textContent, '读取文件内容并标出行号。');
+		assert.match(tool('read_file')?.querySelector('.ash-tools-metadata')?.textContent ?? '', /Read authorized files/u);
 		await preferences.open({ section: 'code-intelligence' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="codebase"] input[aria-label="重排序模型"]')?.value, 'local/rank');

@@ -445,6 +445,20 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 });
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: AccessibilityVerbositySettingId.ChatTools,
+	defaultValue: true,
+	parse(value: unknown): boolean {
+		if (typeof value !== 'boolean') throw new TypeError(localize({ bundle: 'ash.settings', key: 'toolCatalog.verbosityInvalid' }, 'Tool catalog accessibility hints must be enabled or disabled.'));
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize({ bundle: 'ash.settings', key: 'toolCatalog.verbosityTitle' }, 'Tool catalog accessibility help'); },
+		get description() { return localize({ bundle: 'ash.settings', key: 'toolCatalog.verbosityDescription' }, 'Announce how to open accessibility help for the tool catalog.'); },
+	},
+});
+
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.ChatUsage,
 	defaultValue: true,
 	parse(value: unknown): boolean {

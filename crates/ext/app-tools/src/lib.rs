@@ -12,3 +12,4 @@ pub use tool::ModelEvaluationWorkspace;
 pub use tool::OpenTarget;
 pub use tool::TaskRecipe;
 pub use tool::app_tool_catalog;
+pub use tool::supports_window;

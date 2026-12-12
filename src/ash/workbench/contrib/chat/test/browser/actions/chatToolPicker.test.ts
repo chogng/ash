@@ -7,11 +7,35 @@ import { scheduleAtNextAnimationFrame } from '../../../../../../base/browser/sch
 import { TestQuickInputService } from '../../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import type { IQuickTree, IQuickTreeItem } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { showToolsPicker } from '../../../browser/actions/chatToolPicker.js';
+import { groupChatTools } from '../../../browser/tools/chatToolGroups.js';
 import { createTestLanguageModelToolsService } from '../../common/tools/testLanguageModelToolsService.js';
 import { Emitter } from '../../../../../../base/common/event.js';
 
 // The document's module-owned ARIA root has the isolated test process's lifetime.
 setARIAContainer(document.body);
+
+test('per-action extension sources share their capability group while MCP servers stay separate', async () => {
+	const actions = ['board_read', 'board_write'];
+	const servers = ['first', 'second'];
+	using service = createTestLanguageModelToolsService({
+		isAvailable: true, read: async () => ({
+			tools: [...actions, ...servers].map(name => ({
+				name, description: name, category: 'read' as const,
+				source: actions.includes(name) ? 'extension' as const : 'mcp' as const,
+				sourceDetails: [name], exposure: 'direct' as const, authority: 'providerDefined' as const,
+			})),
+			sourceGroups: [
+				...actions.map(name => ({ id: name, source: 'extension' as const, sourceId: name, tools: [name] })),
+				...servers.map(name => ({ id: name, source: 'mcp' as const, sourceId: name, tools: [name] })),
+			],
+			toolSets: [{ id: 'agent.collaboration', tools: actions }],
+		})
+	});
+	await service.refresh();
+	const [extensions, mcp] = groupChatTools(service, false);
+	assert.deepEqual(extensions.groups.map(group => [group.label, group.tools.map(tool => tool.id)]), [['Agent collaboration', actions]]);
+	assert.deepEqual(mcp.groups.map(group => group.label), servers);
+});
 
 test('browser group selection uses available built-in names without disabling a similarly named MCP tool', async () => {
 	using resources = new DisposableStore();
@@ -36,7 +60,10 @@ test('browser group selection uses available built-in names without disabling a 
 	resources.add(toDisposable(() => cancellation.abort()));
 	const result = showToolsPicker(quick, service, [], cancellation.signal);
 	const picker = quick.currentQuickInput as IQuickTree<IQuickTreeItem>;
-	const browser = picker.itemTree.find(item => item.label === 'Browser tools')!;
+	const builtIn = picker.itemTree.find(item => item.label === 'Built-in tools')!;
+	const browser = builtIn.children!.find(item => item.label === 'Browser tools')!;
+	assert.equal(browser.children?.length, 2);
+	assert.equal(picker.itemTree.find(item => item.label === 'MCP tools')?.children?.length, 1);
 	assert.ok(browser);
 	picker.activeItems = [browser];
 	quick.toggle();

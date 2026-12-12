@@ -27,7 +27,8 @@ import { GitHubIssueState, IGitHubService, type GitHubRepository } from '../../.
 import { parseGitHubLinkPath } from '../../../../../platform/github/common/githubUrls.js';
 import { filterQuickPickItems } from '../../../../../platform/quickinput/browser/quickInputList.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
-import { showToolsPicker, toolSetLabel } from './chatToolPicker.js';
+import { showToolsPicker } from './chatToolPicker.js';
+import { toolSetLabel } from '../tools/chatToolGroups.js';
 import { createToolSelectionAttachment, readChatSelectedTools } from '../widget/input/chatSelectedTools.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';

@@ -95,6 +95,12 @@ struct BrowserHostOwner {
     cdp_enabled: bool,
 }
 
+impl BrowserHostOwner {
+    fn supports_tools(&self) -> bool {
+        self.enabled && self.capability.observe && self.capability.input
+    }
+}
+
 /// Routes semantic Core browser requests to the exact capable client connection and target owner.
 pub(crate) struct BrowserHost {
     state: Arc<Mutex<BrowserHostState>>,
@@ -281,7 +287,7 @@ impl BrowserHost {
         &self,
         connection_id: u64,
         params: &ash_app_server_protocol::protocol::browser::BrowserConfigureParams,
-    ) -> Result<(), BrowserError> {
+    ) -> Result<bool, BrowserError> {
         let mut state = self
             .state
             .lock()
@@ -290,7 +296,9 @@ impl BrowserHost {
             .owners
             .get_mut(&connection_id)
             .ok_or(BrowserError::CapabilityUnavailable)?;
+        let was_available = owner.supports_tools();
         owner.enabled = params.enabled;
+        let changed = was_available != owner.supports_tools();
         // Older hosts may reopen raw paths instead of consuming authorized upload bytes.
         owner.cdp_enabled = params.enabled && params.cdp_enabled && owner.capability.version == 4;
         state.owner_revision = state.owner_revision.wrapping_add(1);
@@ -309,7 +317,13 @@ impl BrowserHost {
                 true
             });
         }
-        Ok(())
+        // When another window keeps the shared registry active, only this
+        // connection needs a catalog invalidation.
+        Ok(changed
+            && state
+                .owners
+                .iter()
+                .any(|(id, owner)| *id != connection_id && owner.supports_tools()))
     }
 
     pub(crate) fn set_sharing(
@@ -370,6 +384,15 @@ impl BrowserHost {
         Ok(())
     }
 
+    pub(crate) fn supports_tools(&self, connection_id: u64) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .owners
+            .get(&connection_id)
+            .is_some_and(BrowserHostOwner::supports_tools)
+    }
+
     pub(crate) fn owner_availability(&self) -> (u64, bool) {
         let state = self
             .state
@@ -377,10 +400,7 @@ impl BrowserHost {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         (
             state.owner_revision,
-            state
-                .owners
-                .values()
-                .any(|owner| owner.enabled && owner.capability.observe && owner.capability.input),
+            state.owners.values().any(BrowserHostOwner::supports_tools),
         )
     }
 
@@ -404,12 +424,7 @@ impl BrowserHost {
             .map_err(|_| BrowserError::Failed("browser host state lock poisoned".into()))?
             .owners
             .get(&selected)
-            .filter(|owner| {
-                owner.enabled
-                    && matches!(owner.capability.version, 3 | 4)
-                    && owner.capability.observe
-                    && owner.capability.input
-            })
+            .filter(|owner| owner.supports_tools() && matches!(owner.capability.version, 3 | 4))
             .map(|_| selected)
             .ok_or(BrowserError::CapabilityUnavailable)
     }

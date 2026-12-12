@@ -404,10 +404,7 @@ test('developer command opens a grouped read-only tool snapshot outside ordinary
 	using model = await services.get(IFileTextModelService).acquire(opened[0], new AbortController().signal);
 	assert.equal(model.model.getText(), opened[0].initialText);
 
-	assert.equal(
-		SettingsCategories.some(category => category.id === 'tools'),
-		false,
-	);
+	assert.ok(SettingsCategories.some(category => category.id === 'chat-tools'));
 });
 
 test('Chinese Codebase settings explain indexed Grep in the control and accessibility help', async () => {
@@ -2072,6 +2069,9 @@ test('font preferences show translated labels and the actual platform defaults',
 		assert.ok(defaults.get('editor.fontSize').description.includes(String(EDITOR_FONT_DEFAULTS.fontSize)));
 		assert.equal(defaults.get('editor.lineHeight').description, '编辑器每行的高度（像素）。');
 		const appearance = layout.createSettingsLayout(defaults.all).find(category => category.id === 'chat-appearance')!;
+		const tools = layout.createSettingsLayout(defaults.all).find(category => category.id === 'chat-tools')!;
+		assert.equal(tools.descriptor.label, '工具');
+		assert.equal(tools.groups[0].settings.find(setting => setting.id === 'chat.tools.autoExpandFailures')?.title, '展开失败命令的输出');
 		assert.equal(appearance.descriptor.label, '外观');
 		assert.equal(appearance.descriptor.description, '设置聊天消息、消息输入框和代码块的显示方式。');
 		assert.deepEqual(appearance.groups.map(group => group.title), ['消息正文', '消息输入', '代码块', '对话']);
@@ -2114,6 +2114,7 @@ test('settingsLayout is the single projection from registered settings to catego
 	const layout = createSettingsLayout(defaults.all);
 	const model = new SettingsEditorModel(defaults.all);
 	assert.equal(findSettingCategory(layout, 'workbench.browser.openLinks'), 'browser');
+	assert.equal(findSettingCategory(layout, 'chat.tools.autoExpandFailures'), 'chat-tools');
 	assert.deepEqual(layout.find(category => category.id === 'browser')?.groups.find(group => group.id === 'downloads')?.settings.map(setting => setting.id), [
 		'workbench.browser.downloadDirectory', 'workbench.browser.askBeforeDownload',
 	]);
@@ -2155,6 +2156,7 @@ test('settingsLayout is the single projection from registered settings to catego
 			'chat-appearance',
 			'chat-sharing',
 			'agents',
+			'chat-tools',
 			'teams',
 			'memory',
 			'agent-defaults',
@@ -3290,11 +3292,14 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 			};
 		},
 	});
+	let toolReads = 0;
+	let toolReadError = false;
 	services.registerSingleton(ILanguageModelToolsService, () =>
 		createTestLanguageModelToolsService({
 			isAvailable: true,
 			read: async () => {
-				capabilityReads++;
+				toolReads++;
+				if (toolReadError) throw new Error('Catalog offline');
 				return {
 					sourceGroups: [],
 					tools: [
@@ -3306,6 +3311,14 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 							sourceDetails: ['ash-app-server'],
 							exposure: 'direct',
 							authority: 'directoryRead',
+						},
+						{
+							name: 'list_files', category: 'read', description: 'List files.',
+							source: 'local', sourceDetails: ['Ash'], exposure: 'direct', authority: 'directoryRead',
+						},
+						{
+							name: 'hidden_record', description: 'Internal <script>description</script>',
+							source: 'mcp', sourceDetails: ['server-a'], exposure: 'hidden', authority: 'providerDefined',
 						},
 					],
 				};
@@ -3932,7 +3945,65 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] > .ash-settings-card-title')?.textContent, 'Advisor');
 	assert.ok(root.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] > .ash-settings-card'));
 	assert.equal(root.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"]')?.textContent?.includes('Refresh'), false);
-	assert.equal(root.querySelector('[data-settings-category-id="tools"]'), null);
+	const toolPage = root.querySelector<HTMLElement>('[data-settings-category-id="chat-tools"]')!;
+	assert.equal(toolPage.textContent, 'Tools');
+	const beforeTools = toolReads;
+	toolPage.click();
+	await nextTurn();
+	assert.equal(toolReads, beforeTools + 1);
+	assert.ok(root.querySelector('[data-settings-item-id="chat.tools.autoExpandFailures"] [role="switch"]'));
+	const toolRow = root.querySelector<HTMLElement>('[data-settings-tree-item-id="chat.tools.catalog.read_file"]')!;
+	assert.match(toolRow.textContent ?? '', /Read files.*Built-in tools.*Direct/u);
+	toolRow.querySelector('summary')!.click();
+	assert.ok(toolRow.matches('details[open]') || toolRow.querySelector('details[open]'));
+	assert.match(toolRow.textContent ?? '', /Read a file\./u);
+	const group = () => root.querySelector<HTMLElement>('[data-settings-tree-group-id="chat.tools.group.local.read"]')!;
+	const groupToggle = () => group().querySelector<HTMLInputElement>('.ash-tools-heading [role=switch]')!;
+	const readToggle = toolRow.querySelector<HTMLInputElement>('[role=switch]')!;
+	assert.equal(group().querySelector('.ash-tools-count')?.textContent, '2/2');
+	group().querySelector('button')!.click();
+	assert.equal(group().querySelector('button')?.getAttribute('aria-expanded'), 'false');
+	group().querySelector('button')!.click();
+	readToggle.click();
+	await nextTurn();
+	assert.deepEqual(configuration.getValue('chat.tools.disabled'), ['read_file']);
+	assert.equal(group().querySelector('.ash-tools-count')?.textContent, '1/2');
+	assert.equal(groupToggle().checked, false);
+	groupToggle().click();
+	await nextTurn();
+	assert.equal(readToggle.checked, true);
+	groupToggle().click();
+	await nextTurn();
+	assert.deepEqual(configuration.getValue('chat.tools.disabled'), ['list_files', 'read_file']);
+	await preferences.openSettings({ query: '@id:chat.tools.catalog.read_file' });
+	assert.equal(group().querySelector('.ash-tools-count')?.textContent, '0/1');
+	groupToggle().click();
+	await nextTurn();
+	assert.deepEqual(configuration.getValue('chat.tools.disabled'), ['list_files']);
+	await preferences.openSettings({ section: 'chat-tools' });
+	await nextTurn();
+	groupToggle().click();
+	await nextTurn();
+	assert.deepEqual(configuration.getValue('chat.tools.disabled'), []);
+	const refreshTools = () => [...root.querySelectorAll<HTMLButtonElement>('[data-settings-tree-group-id="chat.tools.catalog.group"] button')].find(button => button.textContent === 'Refresh')!.click();
+	toolReadError = true;
+	refreshTools();
+	await nextTurn();
+	assert.match(root.textContent ?? '', /Could not load tools.*Catalog offline/u);
+	toolReadError = false;
+	refreshTools();
+	await nextTurn();
+	assert.doesNotMatch(root.textContent ?? '', /Catalog offline/u);
+	assert.equal(toolReads, beforeTools + 3);
+	await preferences.openSettings({ query: '@id:chat.tools.catalog.hidden_record' });
+	const hiddenTool = root.querySelector('[data-settings-tree-item-id="chat.tools.catalog.hidden_record"]')!;
+	assert.match(hiddenTool.textContent ?? '', /server-a.*Hidden/u);
+	assert.equal(hiddenTool.querySelector('script'), null);
+	assert.equal(hiddenTool.querySelector<HTMLInputElement>('[role=switch]')?.disabled, true);
+	assert.equal(toolRow.isConnected, false);
+	await preferences.openSettings({ section: 'chat-tools' });
+	await nextTurn();
+	assert.ok(root.querySelector('[data-settings-tree-item-id="chat.tools.catalog.read_file"]'));
 	await openManagement('sandbox');
 	await nextTurn();
 	assert.equal(root.querySelector('[data-settings-tree-item-id="agents.definitions"]'), null, 'Agent definitions leave the page when navigating away');
