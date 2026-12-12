@@ -29,6 +29,7 @@ registerAction2(class RepairArchivedProjects extends Action2 {
 		const notifications = accessor.get(INotificationService);
 		const load = async () => {
 			await sessions.refresh();
+			while (sessions.hasMoreSessions?.(false)) await sessions.loadMoreSessions!(false);
 			const archived = (await projects.list()).filter(project => project.archived && project.sessionCount > 0);
 			const details = await Promise.all(archived.map(project => projects.read(project.id)));
 			const membership = new Map<string, Project[]>();
@@ -73,6 +74,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 		const notifications = accessor.get(INotificationService);
 		const load = async () => {
 			await sessions.refresh();
+			while (sessions.hasMoreSessions?.(false)) await sessions.loadMoreSessions!(false);
 			const existing = await readCodeProjects(projects);
 			const organized = new Set([...existing.flatMap(project => project.sessionIds), ...groups.getGroups().flatMap(group => group.sessionIds)]);
 			const byFolder = new Map<string, Project[]>();

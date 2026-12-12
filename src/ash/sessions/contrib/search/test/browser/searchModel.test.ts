@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../base/common/observable.js';
@@ -40,6 +41,31 @@ function fixture() {
 }
 
 suite('Sessions search model', () => {
+	test('history search retains message hits outside the window and ignores a superseded query', async () => {
+		const source = fixture();
+		const first = new DeferredPromise<readonly ISession[]>();
+		const started = new DeferredPromise<AbortSignal>();
+		const old = { ...source.sessions.sessions[0]!, sessionId: 'unloaded' };
+		source.sessions.searchSessions = async (text, signal) => {
+			if (text === 'original') {
+				await started.complete(signal);
+				return first.p;
+			}
+			return [old, old];
+		};
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);
+		model.setQuery('original');
+		const signal = await started.p;
+		model.setQuery('message');
+		assert.equal(signal.aborted, true);
+		await expect.poll(() => model.state.get().loading).toBe(false);
+		await first.complete([source.sessions.sessions[0]!]);
+		assert.deepEqual(model.state.get().results.map(entry => entry.target), [{ kind: 'session', sessionId: 'unloaded', threadId: 'root' }]);
+		assert.equal(source.sessions.sessions.length, 3);
+		model.setCategory('projects');
+		assert.deepEqual(model.state.get().results, []);
+	});
+
 	test('queries and categories belong to each search', () => {
 		const source = fixture();
 		using first = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github);

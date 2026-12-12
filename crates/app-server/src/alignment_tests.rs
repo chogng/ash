@@ -13,6 +13,11 @@ fn session_list_inclusion_exclusion_and_validation_are_applied_by_the_server() {
     for (index, (params, expected)) in [
         (json!({}), 2),
         (json!({"includedSessionIds":null}), 2),
+        (
+            json!({"search":"TASK","archived":false,"page":{"limit":1}}),
+            1,
+        ),
+        (json!({"search":"no matching title"}), 0),
         (json!({"includedSessionIds":[]}), 0),
         (
             json!({"includedSessionIds":[second, first, "missing"], "excludedSessionIds":[first]}),
@@ -38,6 +43,9 @@ fn session_list_inclusion_exclusion_and_validation_are_applied_by_the_server() {
         json!({"includedSessionIds":vec![first; 101]}),
         json!({"excludedSessionIds":vec![first; 101]}),
         json!({"includedSessionIds":[""]}),
+        json!({"search":"  "}),
+        json!({"search":"x".repeat(257)}),
+        json!({"search":"task","includedSessionIds":[first]}),
     ]
     .into_iter()
     .enumerate()

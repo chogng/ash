@@ -32,7 +32,13 @@ export interface ISessionsManagementService {
 	readonly navigationRevision: number;
 	readonly onDidChange: Event<void>;
 	readonly sessions: readonly ISession[];
-	/** The current catalog includes a successful enumeration of the primary host. */
+	getSession?(id: SessionId): ISession | undefined;
+	/** Resolve stored identities before treating a partial catalog as evidence of deletion. */
+	resolveSessions?(ids: readonly SessionId[]): Promise<void>;
+	hasMoreSessions?(archived: boolean): boolean;
+	loadMoreSessions?(archived: boolean): Promise<void>;
+	searchSessions?(text: string, signal: AbortSignal): Promise<readonly ISession[]>;
+	/** The primary host returned its initial page. Older records may still be unloaded. */
 	readonly primaryCatalogReady: boolean;
 	readonly active: IActiveSessionThread | undefined;
 	readonly untitledSessions: readonly IUntitledChatSession[];

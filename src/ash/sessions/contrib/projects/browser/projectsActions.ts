@@ -156,6 +156,7 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 		if (current.archived) return action === 'archive';
 		if (current.sessionIds.length) {
 			await sessions.refresh();
+			await sessions.resolveSessions?.(current.sessionIds);
 			// Membership can change while the catalog is loading.
 			const latest = await projects.read(id, scope);
 			if (latest.archived) return action === 'archive';

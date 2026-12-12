@@ -1,7 +1,7 @@
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
-import { findAgentRoleDefinition, type AgentRoleDefinition, type SessionArchiveReason } from '../../../../platform/agentHost/common/agent.js';
+import { findAgentRoleDefinition, type AgentRoleDefinition, type SessionCatalogCursor, type SessionArchiveReason } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { ISecretStorageService } from '../../../../platform/secrets/common/secrets.js';
 import { IProjectService, projectFolders, type Project } from '../../../../platform/projects/common/projectService.js';
@@ -15,7 +15,7 @@ import { raceCancellationError, runWhenGlobalIdle } from '../../../../base/commo
 import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import {
@@ -45,7 +45,20 @@ import { backendSession, projectSession } from '../common/sessionIdentity.js';
 /** Keeps the rendered Session list and drafts; App Server owns durable Session data. */
 export class SessionsManagementService extends Disposable implements ISessionsManagementService {
 	private readonly _onDidChange = this._register(new Emitter<void>());
-	private _sessions: readonly ISession[] = [];
+	// A late page may still contain an identity removed after that read began.
+	private readonly removedFromGeneration = new Set<SessionId>();
+	private readonly byId = new Map<SessionId, ISession>();
+	private snapshot: readonly ISession[] | undefined;
+	private get _sessions(): readonly ISession[] { return this.snapshot ??= Array.from(this.byId.values()); }
+	private set _sessions(sessions: readonly ISession[]) {
+		this.byId.clear();
+		for (const session of sessions) this.byId.set(session.sessionId, session);
+		this.snapshot = undefined;
+	}
+	private readonly pages = new Map<ISessionsProvider, { active?: SessionCatalogCursor; archived?: SessionCatalogCursor | null; }>();
+	private readonly idleHydrations = this._register(new DisposableMap<SessionId, DisposableStore>());
+	private readonly pendingPages = new Map<boolean, Promise<void>>();
+	private notificationPending = false;
 	private _primaryCatalogReady = false;
 	private _active: IActiveSessionThread | undefined;
 	private _untitledSessions: readonly IUntitledChatSession[] = [];
@@ -236,6 +249,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			if (this.isDisposed || signal?.aborted) { throw canceled(); }
 			if (this._state === 'error') { throw new Error(this._error); }
 			const generation = this.catalogGeneration;
+			if (sessionIds) await this.resolveSessions(sessionIds);
 			const requested = sessionIds ? new Set(sessionIds) : undefined;
 			await Promise.all(this._sessions.filter(session => session.status === 'active' && (!requested || requested.has(session.sessionId)))
 				.map(session => this.hydrateSession(session.sessionId)));
@@ -320,12 +334,12 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		await this.initialize();
 		this.assertNotDisposed();
 		const generation = this.catalogGeneration;
-		let listed = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		let listed = this.byId.get(sessionId);
 		if (!listed?.chats.some(chat => chat.threadId === threadId && chat.status === 'active')) {
 			listed = await this.readCatalog(sessionId);
 		}
 		if (this.isDisposed || generation !== this.catalogGeneration) throw canceled();
-		if (!listed || listed.sessionId !== sessionId || listed.status !== 'active') throw new Error(`Session is not available: ${sessionId}`);
+		if (this.removedFromGeneration.has(sessionId) || !listed || listed.sessionId !== sessionId || listed.status !== 'active') throw new Error(`Session is not available: ${sessionId}`);
 		if (!listed.chats.some(chat => chat.threadId === threadId && chat.status === 'active')) throw new Error(`Active Session Thread is not available: ${threadId}`);
 		this.replaceSession(listed);
 		await this.hydrateSession(sessionId);
@@ -334,7 +348,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	selectThread(sessionId: SessionId, threadId: ThreadId): void {
 		this.selectionRevision++;
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		const session = this.byId.get(sessionId);
 		const thread = session?.chats.find(candidate => candidate.threadId === threadId && candidate.status === 'active');
 		if (!session || !thread || session.status !== 'active') throw new Error(`Active Session Thread is not available: ${threadId}`);
 		if (this._active?.session.sessionId === sessionId && this._active.threadId === threadId && this._activeUntitledSessionId === undefined) return;
@@ -346,7 +360,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	async interruptThread(sessionId: SessionId, threadId: ThreadId): Promise<void> {
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
+		const session = this.activeSession(sessionId);
 		if (!session) throw new Error(`Active Session is not available: ${sessionId}`);
 		await this.owner(sessionId).interrupt(backendSession(session, this.defaultProviderId), parseSessionIdentity(threadId, this.defaultProviderId).backendSessionId);
 	}
@@ -602,7 +616,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (this.isDisposed || signal?.aborted) throw canceled();
 		const materialized = this.materializedSessions.get().get(untitledSessionId);
 		if (materialized) {
-			const session = this._sessions.find(candidate => candidate.sessionId === materialized.sessionId && candidate.status === 'active');
+			const session = this.activeSession(materialized.sessionId);
 			const active = session && activeThread(session, materialized.threadId);
 			return active ? Promise.resolve(active) : Promise.reject(new Error(`Active Session Thread is not available: ${materialized.threadId}`));
 		}
@@ -719,7 +733,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const wasActive = this._activeUntitledSessionId === untitledSessionId;
 		const draft = this._untitledSessions.find(draft => draft.untitledSessionId === untitledSessionId);
 		const nested = !!draft?.forkSource;
-		const current = this._sessions.find(session => session.sessionId === active.session.sessionId);
+		const current = this.byId.get(active.session.sessionId);
 		if (!nested && current && activeThread(current, active.threadId)) active = { session: current, threadId: active.threadId };
 		if (this.storage && draft?.creationKind) writePendingCreationKind(this.storage, active, draft.creationKind);
 		this._untitledSessions = this._untitledSessions.filter(session => session.untitledSessionId !== untitledSessionId);
@@ -773,7 +787,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	getDirectoryPicker(sessionId: SessionId): (() => Promise<string | undefined>) | undefined {
 		const provider = this.owner(sessionId);
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		const session = this.byId.get(sessionId);
 		if (!session || !provider.pickDirectory) return undefined;
 		return async () => {
 			const path = await provider.pickDirectory!(backendSession(session, this.defaultProviderId));
@@ -783,7 +797,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	canChangeDirectory(sessionId: SessionId, options?: { readonly ignoreActivity?: true; }): boolean {
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		const session = this.byId.get(sessionId);
 		const root = session?.chats.find(chat => chat.threadId === sessionId);
 		const provider = this.providers.getProvider(parseSessionIdentity(sessionId, this.defaultProviderId).providerId);
 		if (!session || session.source || session.status !== 'active' || !root || root.origin.type !== 'root'
@@ -804,14 +818,14 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.directory.changeUnavailable' }, 'This session cannot change directories right now.'));
 		}
 		const provider = this.owner(sessionId);
-		const expectedRoot = this._sessions.find(session => session.sessionId === sessionId)?.workspace?.root;
+		const expectedRoot = this.byId.get(sessionId)?.workspace?.root;
 		await provider.changeDirectory!(parseSessionIdentity(sessionId, this.defaultProviderId).backendSessionId, root, createUuid(), signal, expectedRoot);
 		this.assertCurrentProvider(provider);
 		await this.refresh();
 	}
 
 	getChatMoveDestinations(sessionId: SessionId, threadId: ThreadId): readonly ISession[] {
-		const source = this._sessions.find(session => session.sessionId === sessionId);
+		const source = this.byId.get(sessionId);
 		const thread = source?.chats.find(chat => chat.threadId === threadId);
 		if (!source || source.source || source.kind === 'chat' || source.status !== 'active' || !thread || threadId === sessionId
 			|| !source.chats.some(chat => chat.threadId === sessionId && chat.status === 'active')
@@ -868,8 +882,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	async unarchiveSession(sessionId: SessionId): Promise<void> {
 		await this.initialize();
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'archived');
-		if (!session) throw new Error(localize('chatSession.archived.missing', 'Archived session is unavailable: {0}', sessionId));
+		await this.resolveSessions([sessionId]);
+		const session = this.byId.get(sessionId);
+		if (session?.status !== 'archived') throw new Error(localize('chatSession.archived.missing', 'Archived session is unavailable: {0}', sessionId));
 		try {
 			const provider = this.owner(sessionId);
 			const result = await provider.unarchiveSession(backendSession(session, this.defaultProviderId));
@@ -880,7 +895,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				if (this.initializePromise === pending) break;
 			}
 			this.assertCurrentProvider(provider);
-			const current = this._sessions.find(candidate => candidate.sessionId === sessionId);
+			const current = this.byId.get(sessionId);
 			if (this.isDisposed || !current) throw canceled();
 			if (current.status === 'archived') this.replaceSession(this.project(result, provider));
 			this._error = undefined;
@@ -893,7 +908,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	async renameSession(sessionId: SessionId, title: string): Promise<void> {
 		await this.initialize();
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		const session = this.byId.get(sessionId);
 		if (!session) throw new Error(localize('chatSession.rename.missing', 'Open a session before renaming it.'));
 		const generation = this.catalogGeneration;
 		const provider = this.owner(sessionId);
@@ -908,14 +923,18 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	async deleteSession(sessionId: SessionId): Promise<void> {
 		await this.initialize();
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		const session = this.byId.get(sessionId);
 		if (!session) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
-		await this.owner(sessionId).deleteSession(backendSession(session, this.defaultProviderId));
-		if (this.isDisposed) return;
-		// A fresh catalog generation retires reads that began before the deletion,
-		// so a delayed notification response cannot reinsert the removed Session.
-		this._sessions = this._sessions.filter(candidate => candidate.sessionId !== sessionId);
-		await this.loadSessions();
+		const provider = this.owner(sessionId);
+		await provider.deleteSession(backendSession(session, this.defaultProviderId));
+		this.assertCurrentProvider(provider);
+		this.removeSession(sessionId);
+		if (this._active?.session.sessionId === sessionId) {
+			this._active = this.firstActiveThread();
+			this.restoreSelection();
+			if (this._active && !this._active.session.agentTree) void this.hydrateSession(this._active.session.sessionId).catch(error => this.setError(error));
+		}
+		this._onDidChange.fire();
 	}
 
 	async setModel(model: ModelRef): Promise<void> {
@@ -933,7 +952,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			let created: IActiveSessionThread;
 			if (forkSource) {
 				if (options?.token.isCancellationRequested) throw canceled();
-				const source = this._sessions.find(session => session.sessionId === forkSource.sessionId && session.status === 'active');
+				const source = this.activeSession(forkSource.sessionId);
 				if (!source?.chats.some(chat => chat.threadId === forkSource.threadId && chat.status === 'active') || this.owner(source.sessionId) !== provider || !provider.forkChat) {
 					throw new Error(localize('sessions.nestedChat.sourceUnavailable', 'The source conversation is unavailable.'));
 				}
@@ -961,7 +980,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const archiveOwner = state === 'archiving' ? this.owner(sessionId) : undefined;
 		await this.initialize();
 		if (archiveOwner) this.assertCurrentProvider(archiveOwner);
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
+		const session = this.activeSession(sessionId);
 		if (!session) throw new Error(`Active Session is not available: ${sessionId}`);
 		this.setState(state);
 		try {
@@ -984,21 +1003,19 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const generation = ++this.catalogGeneration;
 		this._primaryCatalogReady = false;
 		// Superseded jobs can finish later, but must not own the new catalog's refresh slots.
+		this.removedFromGeneration.clear();
+		this.idleHydrations.clearAndDisposeAll();
 		this.hydrating.clear();
 		this.refreshes.clear();
 		this.setState('loading');
 		try {
 			const providers = this.availableProviders();
 			const primary = providers[0];
-			const { sessions, primaryReady } = providers.length === 1 && primary?.id === this.defaultProviderId
-				? {
-					sessions: await primary.list(this._sessions.length ? undefined : firstPage => {
-						if (this.isDisposed || generation !== this.catalogGeneration || this._sessions.length) return;
-						this._sessions = firstPage;
-						this._onDidChange.fire();
-					}), primaryReady: true
-				}
-				: await this.loadProviderCatalogs(providers);
+			this.pendingPages.clear();
+			for (const provider of this.pages.keys()) if (!providers.includes(provider)) this.pages.delete(provider);
+			const result = await this.loadProviderCatalogs(providers, generation);
+			const { primaryReady } = result;
+			const sessions = result.sessions.filter(session => !this.removedFromGeneration.has(session.sessionId));
 			if (this.isDisposed || generation !== this.catalogGeneration) return;
 			this._primaryCatalogReady = primaryReady && (!primary?.connectionStatus || primary.connectionStatus.get() === 'connected');
 			const hydrated = this._sessions.filter(session => session.agentTree !== undefined).map(session => session.sessionId);
@@ -1016,17 +1033,123 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 	}
 
-	private async loadProviderCatalogs(providers: readonly ISessionsProvider[]): Promise<{ sessions: readonly ISession[]; primaryReady: boolean; }> {
+	private async loadProviderCatalogs(providers: readonly ISessionsProvider[], generation: number): Promise<{ sessions: readonly ISession[]; primaryReady: boolean; }> {
 		const results = await Promise.allSettled(providers.map(async provider => {
-			const listed = await provider.list();
+			if (!provider.listPage) {
+				const listed = await provider.list();
+				this.assertCurrentProvider(provider);
+				return listed.map(session => this.project(session, provider));
+			}
+			const first = await provider.listPage({ limit: 50, archived: false });
 			this.assertCurrentProvider(provider);
-			return listed.map(session => this.project(session, provider));
+			if (generation !== this.catalogGeneration) throw canceled();
+			const sessions = first.sessions.map(session => this.project(session, provider));
+			const seen = new Set(sessions.map(session => session.sessionId));
+			// Refresh only records already in the window. Re-read their identities because a
+			// cursor cannot distinguish moved, archived and deleted rows on reconnect.
+			const missing = this._sessions.filter(old => (old.providerId ?? this.defaultProviderId) === provider.id
+				&& !seen.has(old.sessionId) && (old.status === 'archived' || first.nextCursor || old.agentTree || this._active?.session === old));
+			if (missing.length) sessions.push(...await this.lookup(provider, missing.map(session => session.sessionId)));
+			this.assertCurrentProvider(provider);
+			if (generation !== this.catalogGeneration) throw canceled();
+			this.pages.set(provider, { active: first.nextCursor, archived: null });
+			return sessions;
 		}));
 		if (results.length && results.every(result => result.status === 'rejected')) throw results[0].reason;
 		return {
-			sessions: results.flatMap((result, index) => result.status === 'fulfilled' ? result.value : this._sessions.filter(session => session.providerId === providers[index].id)),
+			sessions: results.flatMap((result, index) => result.status === 'fulfilled' ? result.value : this._sessions.filter(session => (session.providerId ?? this.defaultProviderId) === providers[index].id)),
 			primaryReady: providers[0]?.id === this.defaultProviderId && results[0]?.status === 'fulfilled',
 		};
+	}
+
+	hasMoreSessions(archived: boolean): boolean {
+		const key = archived ? 'archived' : 'active';
+		return Array.from(this.pages.values()).some(page => page[key] !== undefined);
+	}
+
+	loadMoreSessions(archived: boolean): Promise<void> {
+		const pending = this.pendingPages.get(archived);
+		if (pending) return pending;
+		const request = this.appendPage(archived).finally(() => {
+			if (this.pendingPages.get(archived) === request) this.pendingPages.delete(archived);
+		});
+		this.pendingPages.set(archived, request);
+		return request;
+	}
+
+	private async appendPage(archived: boolean): Promise<void> {
+		const generation = this.catalogGeneration;
+		const key = archived ? 'archived' : 'active';
+		const results = await Promise.all(Array.from(this.pages, async ([provider, state]) => {
+			const cursor = state[key];
+			if (cursor === undefined || !provider.listPage) return;
+			const page = await provider.listPage({ limit: 50, archived, ...(cursor && { after: cursor }) });
+			this.assertCurrentProvider(provider);
+			if (cursor && page.nextCursor?.sessionId === cursor.sessionId && page.nextCursor.statusChangedAtUnixMs === cursor.statusChangedAtUnixMs) {
+				throw new Error('Session catalog cursor did not advance');
+			}
+			return { provider, state, page };
+		}));
+		if (generation !== this.catalogGeneration || this.isDisposed) throw canceled();
+		for (const result of results) {
+			if (!result) continue;
+			const { provider, state, page } = result;
+			state[key] = page.nextCursor;
+			for (const record of page.sessions) {
+				const session = this.project(record, provider);
+				if (!this.removedFromGeneration.has(session.sessionId) && !this.byId.has(session.sessionId)) this.byId.set(session.sessionId, session);
+			}
+		}
+		this.snapshot = undefined;
+		this._onDidChange.fire();
+	}
+
+	private async lookup(provider: ISessionsProvider, ids: readonly SessionId[]): Promise<ISession[]> {
+		if (provider.listByIds && ids.length > 1) {
+			const result = await provider.listByIds(ids.map(id => parseSessionIdentity(id, this.defaultProviderId).backendSessionId));
+			this.assertCurrentProvider(provider);
+			return result.map(session => this.project(session, provider));
+		}
+		const found: ISession[] = [];
+		for (const id of ids) {
+			const session = await this.readCatalog(id);
+			if (session?.sessionId === id) found.push(session);
+		}
+		return found;
+	}
+
+	async resolveSessions(ids: readonly SessionId[]): Promise<void> {
+		const generation = this.catalogGeneration;
+		const missing = new Map<ISessionsProvider, SessionId[]>();
+		for (const id of new Set(ids)) {
+			if (this.byId.has(id)) continue;
+			const provider = this.providers.getProvider(parseSessionIdentity(id, this.defaultProviderId).providerId);
+			if (!provider?.listPage) continue;
+			const group = missing.get(provider) ?? [];
+			group.push(id);
+			missing.set(provider, group);
+		}
+		if (!missing.size) return;
+		const found = (await Promise.all(Array.from(missing, ([provider, ids]) => this.lookup(provider, ids)))).flat();
+		if (!found.length || generation !== this.catalogGeneration || this.isDisposed) return;
+		for (const session of found) if (!this.removedFromGeneration.has(session.sessionId) && !this.byId.has(session.sessionId)) this.byId.set(session.sessionId, session);
+		this.snapshot = undefined;
+		this._onDidChange.fire();
+	}
+
+	async searchSessions(text: string, signal: AbortSignal): Promise<readonly ISession[]> {
+		const search = text.trim();
+		if (!search || [...search].length > 256) return [];
+		throwIfCancelled(signal);
+		const generation = this.catalogGeneration;
+		const results = await raceCancellationError(Promise.allSettled(this.availableProviders().filter(provider => provider.listPage).map(async provider => {
+			const page = await provider.listPage!({ limit: 50, search });
+			this.assertCurrentProvider(provider);
+			return page.sessions.map(session => this.project(session, provider));
+		})), signal);
+		if (this.isDisposed || generation !== this.catalogGeneration) throw canceled();
+		if (results.length && results.every(result => result.status === 'rejected')) throw results[0].reason;
+		return results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
 	}
 
 	private scheduleRefresh(sessionId: SessionId): Promise<void> {
@@ -1047,8 +1170,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			while (this.pendingRefreshes.delete(sessionId)) {
 				await this.hydrating.get(sessionId);
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
-				const current = this._sessions.find(candidate => candidate.sessionId === sessionId);
-				const hasCurrentBase = () => this._sessions.find(candidate => candidate.sessionId === sessionId) === current;
+				const current = this.byId.get(sessionId);
+				const hasCurrentBase = () => this.byId.get(sessionId) === current;
 				const listed = await this.readCatalog(sessionId, current);
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
 				if (!hasCurrentBase()) {
@@ -1067,16 +1190,16 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					this.pendingRefreshes.add(sessionId);
 					continue;
 				}
-				if (sameSession(current, refreshed)) continue;
+				if (this.removedFromGeneration.has(sessionId) || sameSession(current, refreshed)) continue;
 				if (refreshed) this.replaceSession(refreshed);
-				else this._sessions = this._sessions.filter(candidate => candidate.sessionId !== sessionId);
+				else this.removeSession(sessionId);
 				const refreshedActive = this._active?.session.sessionId === sessionId;
 				if (refreshedActive && this._active) {
 					this._active = refreshed?.status === 'active' ? activeThread(refreshed, this._active.threadId) ?? this.firstActiveThread() : this.firstActiveThread();
 				}
 				this.restoreSelection();
 				this._error = undefined;
-				this._onDidChange.fire();
+				this.notifyRefresh(refreshedActive);
 				if (refreshedActive && this._active && !this._active.session.agentTree) void this.hydrateSession(this._active.session.sessionId).catch(error => this.setError(error));
 			}
 		} catch (error) {
@@ -1093,15 +1216,17 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				// A fast sidebar reply can synchronously refresh the list while the visible Chat is
 				// binding history. Start the detail read in idle time, with a deadline for busy windows.
 				await new Promise<void>(resolve => {
-					const idle = runWhenGlobalIdle(() => { idle.dispose(); resolve(); }, 100);
+					const idle = this.idleHydrations.set(sessionId, new DisposableStore());
+					idle.add(toDisposable(resolve));
+					idle.add(runWhenGlobalIdle(() => this.idleHydrations.deleteAndDispose(sessionId), 100));
 				});
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
 			}
-			const current = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
+			const current = this.activeSession(sessionId);
 			if (!current || current.agentTree && current.chats.every(chat => chat.status !== 'active' || chat.workspace !== undefined)) return;
 			const session = await this.subscribe(current);
 			if (this.isDisposed || generation !== this.catalogGeneration) return;
-			const latest = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
+			const latest = this.activeSession(sessionId);
 			if (!latest) {
 				await this.unsubscribe(sessionId);
 				return;
@@ -1127,10 +1252,41 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._activeUntitledSessionId = this._untitledSessions[0]?.untitledSessionId;
 	}
 
+	getSession(id: SessionId): ISession | undefined { return this.byId.get(id); }
+
+	private activeSession(id: SessionId): ISession | undefined {
+		const session = this.byId.get(id);
+		return session?.status === 'active' ? session : undefined;
+	}
+
+	private removeSession(id: SessionId): void {
+		this.removedFromGeneration.add(id);
+		this.byId.delete(id);
+		this.snapshot = undefined;
+	}
+
 	private replaceSession(session: ISession): void {
-		this._sessions = this._sessions.some(candidate => candidate.sessionId === session.sessionId)
-			? this._sessions.map(candidate => candidate.sessionId === session.sessionId ? session : candidate)
-			: [session, ...this._sessions];
+		if (this.removedFromGeneration.has(session.sessionId)) return;
+		if (!this.byId.has(session.sessionId)) {
+			this._sessions = [session, ...this._sessions];
+		} else if (this.byId.get(session.sessionId) !== session) {
+			this.byId.set(session.sessionId, session);
+			this.snapshot = undefined;
+		}
+	}
+
+	private notifyRefresh(foreground: boolean): void {
+		if (foreground) {
+			this.notificationPending = false;
+			this._onDidChange.fire();
+		} else if (!this.notificationPending) {
+			this.notificationPending = true;
+			queueMicrotask(() => {
+				if (!this.notificationPending || this.isDisposed) return;
+				this.notificationPending = false;
+				this._onDidChange.fire();
+			});
+		}
 	}
 
 	private firstActiveThread(): IActiveSessionThread | undefined { return firstActiveThread(this._sessions); }

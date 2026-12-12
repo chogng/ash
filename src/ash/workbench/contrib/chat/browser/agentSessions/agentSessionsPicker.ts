@@ -24,6 +24,8 @@ interface ISessionPickItem extends IQuickPickItem {
 	readonly session: IAgentSession;
 }
 
+type HistoryPickItem = ISessionPickItem | (IQuickPickItem & { readonly loadArchived: boolean; });
+
 interface ISessionPickerAction extends IAction {
 	readonly keepPickerOpen?: boolean;
 	run(): void | string | Promise<void | string>;
@@ -51,7 +53,7 @@ export class AgentSessionsPicker {
 	pickAgentSession(): Promise<void> {
 		const model = this.agentSessionsService.model;
 		const disposables = new DisposableStore();
-		const picker = disposables.add(this.quickInputService.createQuickPick<ISessionPickItem>());
+		const picker = disposables.add(this.quickInputService.createQuickPick<HistoryPickItem>());
 		const dismissed = new DeferredPromise<void>();
 		const cancellationToken = cancelOnDispose(disposables);
 		let suspended = false;
@@ -107,7 +109,9 @@ export class AgentSessionsPicker {
 			if (event.affectsConfiguration(ChatSessionArchiveActionWordingSettingId)) refresh();
 		}));
 		disposables.add(picker.onDidTriggerItemButton(event => {
-			const action = event.button.id === 'more' ? undefined : this.actions(event.item.session, true).find(action => action.id === event.button.id);
+			if (!('session' in event.item)) return;
+			const { session } = event.item;
+			const action = event.button.id === 'more' ? undefined : this.actions(session, true).find(action => action.id === event.button.id);
 			if (action) {
 				void runOperation(() => action.run(), false, action.keepPickerOpen);
 				return;
@@ -122,7 +126,7 @@ export class AgentSessionsPicker {
 				layer: 200,
 				getAnchor: () => button,
 				autoSelectFirstItem: event.fromKeyboard,
-				getActions: () => this.actions(event.item.session).map(action => action instanceof Separator ? action : {
+				getActions: () => this.actions(session).map(action => action instanceof Separator ? action : {
 					...action,
 					run: () => runOperation(() => action.run(), false, action.keepPickerOpen),
 				}),
@@ -139,6 +143,10 @@ export class AgentSessionsPicker {
 		disposables.add(picker.onDidAccept(() => {
 			const item = picker.selectedItems[0];
 			if (!item) return;
+			if ('loadArchived' in item) {
+				void runOperation(() => model.loadMore?.(item.loadArchived), false, true);
+				return;
+			}
 			const overrideSessionOpen = this.options?.overrideSessionOpen?.bind(this.options);
 			const open = prepareSessionOpen(this.agentSessionsService, item.session.resource, { allowArchived: true, overrideSessionOpen });
 			if (!open) { refresh(); return; }
@@ -157,7 +165,7 @@ export class AgentSessionsPicker {
 		picker.show();
 		return dismissed.p;
 	}
-	private items(): readonly (ISessionPickItem | IQuickPickSeparator)[] {
+	private items(): readonly (HistoryPickItem | IQuickPickSeparator)[] {
 		const dates = new Intl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium', timeStyle: 'medium' });
 		const wording = getChatSessionArchiveActionWording(this.configuration);
 		const presentation = getChatSessionArchiveActionPresentation(wording);
@@ -200,10 +208,14 @@ export class AgentSessionsPicker {
 			if (a.session.kind === 'draft' || b.session.kind === 'draft') return Number(b.session.kind === 'draft') - Number(a.session.kind === 'draft');
 			return (b.session.updatedAt ?? 0) - (a.session.updatedAt ?? 0);
 		});
+		const more = (loadArchived: boolean): HistoryPickItem[] => this.agentSessionsService.model.hasMore?.(loadArchived)
+			? [{ id: `more:${loadArchived}`, label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.more' }, 'Load more'), loadArchived, alwaysShow: true }] : [];
+		const moreArchived = more(true);
 		return [
 			...(pinned.length ? [{ type: 'separator' as const, label: localize('sessions.list.pinned', 'Pinned'), presentation: 'section' as const }, ...pinned] : []),
 			...(recent.length ? [{ type: 'separator' as const, label: localize('sessions.history.recent', 'Recent'), presentation: 'section' as const }, ...recent] : []),
-			...(archived.length ? [{ type: 'separator' as const, label: getChatSessionArchivedSectionLabel(wording), presentation: 'section' as const }, ...archived] : []),
+			...more(false),
+			...(archived.length || moreArchived.length ? [{ type: 'separator' as const, label: getChatSessionArchivedSectionLabel(wording), presentation: 'section' as const }, ...archived, ...moreArchived] : []),
 		];
 	}
 

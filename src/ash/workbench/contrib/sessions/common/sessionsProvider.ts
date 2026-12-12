@@ -6,7 +6,7 @@ import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../..
 import type { ChatAgent, DirectoryChatAgent } from '../../../services/chat/common/chatService.js';
 import type { IAutomationStore } from '../../../services/automation/common/automationService.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
-import type { AgentRoleCatalog, SessionArchiveReason, SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
+import type { AgentRoleCatalog, SessionCatalogCursor, SessionCatalogPage, SessionArchiveReason, SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
 import type { GitWorktreeWatchEvent } from '../../../../platform/git/common/localGitService.js';
 
 export interface ISessionWorktree {
@@ -42,6 +42,11 @@ export interface ISessionsProviderAutomations extends IAutomationStore {
 	getAutomationByBackendId?(id: string): ReturnType<IAutomationStore['getAutomation']>;
 }
 
+export interface ISessionsPage {
+	readonly sessions: readonly ISession[];
+	readonly nextCursor?: SessionCatalogCursor;
+}
+
 /** Adapts one backend into frontend Session and Chat objects. */
 export interface ISessionsProvider extends IDisposable {
 	/** Borrowed scope used by conversation owners to construct provider-scoped presentation. */
@@ -56,8 +61,9 @@ export interface ISessionsProvider extends IDisposable {
 	/** The catalog and its detail subscriptions must be read again; selection remains frontend-owned. */
 	readonly onDidChangeCatalog: Event<void>;
 	readonly onDidChangeSession: Event<{ sessionId: SessionId; detailChanged: boolean; }>;
-	/** Optional early presentation of a first page. Completion returns the entire catalog. */
-	list(onFirstPage?: (sessions: readonly ISession[]) => void): Promise<readonly ISession[]>;
+	list(): Promise<readonly ISession[]>;
+	listPage?(page: SessionCatalogPage): Promise<ISessionsPage>;
+	listByIds?(ids: readonly SessionId[]): Promise<readonly ISession[]>;
 	listAgents(): Promise<readonly DirectoryChatAgent[]>;
 	readRoleCatalog?(): Promise<AgentRoleCatalog>;
 	readCatalog(sessionId: SessionId, previous?: ISession): Promise<ISession | undefined>;

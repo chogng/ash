@@ -185,7 +185,7 @@ export interface IAgentSessionService {
 	deleteUserRole?(role: { readonly name: string; readonly expectedContentDigest: string; readonly coordinatorResponsibility: string; }): Promise<void>;
 	read(params: Agent.SessionReadParams): Promise<Agent.SessionResult>;
 	readCatalog(params: Agent.SessionReadParams): Promise<Agent.SessionCatalogReadResult>;
-	list(page?: Agent.SessionCatalogPage): Promise<Agent.SessionListResult>;
+	list(query?: Agent.SessionCatalogPage | { readonly includedSessionIds: readonly Agent.SessionId[]; }): Promise<Agent.SessionListResult>;
 	/** Each consumer releases only its own interest in the connection's catalog. */
 	subscribeCatalog(owner: object, page?: Agent.SessionCatalogPage): Promise<Agent.SessionListResult>;
 	unsubscribeCatalog(owner: object): Promise<void>;

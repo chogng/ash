@@ -1219,6 +1219,8 @@ fn remote_catalog_preserves_each_session_root_and_deduplicates_host_views() {
         PendingCatalog {
             response: serde_json::json!({"jsonrpc":"2.0","id":7,"result":{"sessions":[]}}),
             remaining: 2,
+            page_limit: None,
+            has_more: false,
         },
     )])));
     let (outbound, received) = crate::server::message_queue::outbound_queue(16);
@@ -1227,6 +1229,41 @@ fn remote_catalog_preserves_each_session_root_and_deduplicates_host_views() {
     complete_catalog(&catalogs, 1, remote, &outbound);
     let merged: Value = serde_json::from_str(&received.recv().unwrap().raw).unwrap();
     assert_eq!(merged["result"]["sessions"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn merged_catalog_pages_seek_across_hosts_and_break_timestamp_ties_by_identity() {
+    let catalogs: Catalogs = Arc::new(Mutex::new(BTreeMap::from([(
+        1,
+        PendingCatalog {
+            response: serde_json::json!({"jsonrpc":"2.0","id":7,"result":{"sessions":[]}}),
+            remaining: 2,
+            page_limit: Some(2),
+            has_more: false,
+        },
+    )])));
+    let (outbound, received) = crate::server::message_queue::outbound_queue(16);
+    let row = |id: &str, time: u64| serde_json::json!({"sessionId":id,"manager":{"statusChangedAtUnixMs":time}});
+    for rows in [
+        vec![row("a", 10), row("d", 9)],
+        vec![row("b", 11), row("c", 10)],
+    ] {
+        complete_catalog(
+            &catalogs,
+            1,
+            serde_json::json!({"result":{"sessions":rows}}),
+            &outbound,
+        );
+    }
+    let merged: Value = serde_json::from_str(&received.recv().unwrap().raw).unwrap();
+    assert_eq!(
+        merged["result"]["sessions"],
+        serde_json::json!([row("b", 11), row("c", 10)])
+    );
+    assert_eq!(
+        merged["result"]["nextCursor"],
+        serde_json::json!({"statusChangedAtUnixMs":10,"sessionId":"c"})
+    );
 }
 
 #[test]

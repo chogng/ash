@@ -18,7 +18,7 @@ import { CancellationError, canceled } from '../../../base/common/errors.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { createAppServerResourceApi, readAppServerResource } from './appServerApi.js';
 import { Event } from '../../../base/common/event.js';
-import type { AgentSession, AgentExecutionNode, SessionCatalogPage, SessionListResult, SessionResult, SessionThreadResult } from '../common/agent.js';
+import type { AgentSession, AgentExecutionNode, SessionListResult, SessionResult, SessionThreadResult } from '../common/agent.js';
 import { AppServerRemoteError } from '../common/appServerError.js';
 import { AgentThreadHistoryAnchorError, AgentThreadHistoryConflictError, AgentWireLogCaptureUnavailableError, AgentQueueConflictError } from '../common/agentService.js';
 import type {
@@ -154,8 +154,12 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 	const catalogOwners = new Set<object>();
 	let catalogGeneration: number | undefined;
 	const canObserveRuntimeEngineAvailability = () => connection.capabilities?.contracts.sessionRuntimeEngineAvailability?.version === 1;
-	const listCatalog = async (subscribe: boolean, page?: SessionCatalogPage): Promise<SessionListResult> => {
-		const params = page ? { page } : {};
+	const listCatalog = async (subscribe: boolean, page?: Parameters<IAgentSessionService['list']>[0]): Promise<SessionListResult> => {
+		const params = page && 'includedSessionIds' in page ? { includedSessionIds: [...page.includedSessionIds] } : page ? {
+			page: { limit: page.limit, ...(page.after && { after: page.after }) },
+			...(page.archived !== undefined && { archived: page.archived }),
+			...(page.search && { search: page.search }),
+		} : {};
 		const result = await appServerRequest(connection, subscribe ? 'session/catalog/subscribe' : 'session/list', params);
 		return {
 			sessions: result.sessions.map(session => toAgentSession(session, remoteHost)),

@@ -9,6 +9,7 @@ import { IAutomationDialogService } from '../../../../workbench/contrib/chat/com
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { SessionsSearchPicker } from './searchPicker.js';
 import type { SearchResult, SearchTarget } from './searchModel.js';
 
@@ -55,6 +56,12 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 			while (target?.kind === 'session') {
 				const navigation = this.sessionCatalog.navigationRevision;
 				try {
+					await this.sessionCatalog.resolveSessions?.([target.sessionId]);
+					if (this.sessionCatalog.navigationRevision !== navigation || picker.isDisposed) return;
+					if (target.chat) {
+						if (await this.commands.executeCommand(SHOW_ASH_CHAT_COMMAND) !== false) this.sessions.selectChatThread(target.sessionId, target.threadId);
+						return;
+					}
 					await this.sessions.openSession(target.sessionId, target.threadId, { reveal: 'code' });
 					// A catalog change can remove the target before navigation reaches selection.
 					if (this.sessionCatalog.navigationRevision !== navigation) return;
@@ -86,10 +93,10 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 		const navigation = this.sessionCatalog.navigationRevision;
 		await this.sessionCatalog.unarchiveSession(sessionId);
 		if (!isCurrent() || this.sessionCatalog.navigationRevision !== navigation) return undefined;
-		const session = this.sessionCatalog.sessions.find(candidate => candidate.sessionId === sessionId && candidate.kind !== 'chat');
+		const session = this.sessionCatalog.sessions.find(candidate => candidate.sessionId === sessionId);
 		const root = session?.chats.find(thread => thread.origin.type === 'root' && thread.status === 'active');
 		if (!root) throw new Error('The restored session has no active root conversation');
-		return { kind: 'session', sessionId, threadId: root.threadId };
+		return { kind: 'session', sessionId, threadId: root.threadId, ...(session?.kind === 'chat' && { chat: true as const }) };
 	}
 
 	focus(): void { this.active.value?.focus(); }

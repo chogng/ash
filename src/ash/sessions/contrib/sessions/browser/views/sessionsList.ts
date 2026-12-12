@@ -155,6 +155,7 @@ export class SessionsList extends DomWidget {
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
 	private selectedNativeRow: SessionListItem | undefined;
+	private readonly nativeRows = new WeakMap<SessionListItem, { session: ISession; projectName?: string; management?: SessionManagementInfo; }>();
 	private activeUnlistedSessionId: string | undefined;
 	private projects: readonly (ProjectSummary & { readonly sessionIds: readonly string[]; readonly description?: string; })[] = [];
 	private readonly repositoryGroups = new Map<string, SessionBucket | undefined>();
@@ -182,6 +183,10 @@ export class SessionsList extends DomWidget {
 	private readonly catalogPaging = this._register(new RunOnceScheduler(() => {
 		if (!this.domNode.isConnected || !this.domNode.clientHeight) return;
 		const viewport = this.catalogViewport;
+		if (!this.catalog && viewport && viewport.scrollTop > 0 && this.sessionService.state === 'ready' && this.sessionService.hasMoreSessions?.(false)
+			&& viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 96) {
+			void this.sessionService.loadMoreSessions?.(false).catch(error => this.notifications.error(toErrorMessage(error)));
+		}
 		if (viewport && this.tree.isCollapsed('section:recent') === false
 			&& viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 32) {
 			this.catalog?.loadMore?.();
@@ -283,8 +288,8 @@ export class SessionsList extends DomWidget {
 				this.list.classList.add('ash-chat-navigation-scrollable');
 				this.tree.element.classList.add('ash-chat-navigation-list');
 			}
-			this.catalogViewport = this.list.querySelector(':scope > .ash-scrollbar-viewport');
 		}
+		this.catalogViewport = this.list.querySelector(':scope > .ash-scrollbar-viewport');
 		if (mode === 'code' || contributed) this.tree.setCurrent(undefined);
 		this._register(this.tree.onDidChangeCollapseState(({ element, node, collapsed }) => {
 			const fork = this.catalogForks.get(element);
@@ -403,6 +408,8 @@ export class SessionsList extends DomWidget {
 		if (!this.catalog) { this._register(viewService.onDidChange(() => this.updateNativeSelection())); }
 		this._register(github.onDidChange(() => this.render()));
 		this._register(groups.onDidChange(() => this.render()));
+		this._register(this.tree.onDidScroll(() => this.catalogPaging.schedule()));
+		this._register(observeResize(this.domNode, () => this.catalogPaging.schedule()));
 		if (contributed) {
 			const { accessibility, catalog } = contributed;
 			if (accessibility) {
@@ -412,9 +419,7 @@ export class SessionsList extends DomWidget {
 					}
 				}));
 			}
-			this._register(this.tree.onDidScroll(() => this.catalogPaging.schedule()));
 			this._register(addDisposableListener(this.list, 'focusin', () => this.catalogPaging.schedule()));
-			this._register(observeResize(this.domNode, () => this.catalogPaging.schedule()));
 			this._register(autorun(reader => {
 				catalog.snapshot.read(reader);
 				this.render();
@@ -670,6 +675,7 @@ export class SessionsList extends DomWidget {
 
 	private shouldMigrateCodeFolderProjects(): boolean {
 		return this.mode === 'code' && this.sessionService.state === 'ready' && this.sessionService.primaryCatalogReady
+			&& !this.sessionService.hasMoreSessions?.(false)
 			&& !this.storage.getBoolean(codeFolderProjectMigrationKey, StorageScope.PROFILE, false);
 	}
 
@@ -1591,26 +1597,39 @@ export class SessionsList extends DomWidget {
 			const nested = activeChats.filter(chat => chat !== thread && chat.origin.type !== 'agentSpawn');
 			const item = itemFor(`session:${session.sessionId}`, 'conversation');
 			sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
-			const target = { sessionId: session.sessionId, threadId: alert?.threadId ?? thread.threadId };
-			item.target = target;
-			item.selectionThreadId = thread.threadId;
-			const open = () => this.openRow(options => this.viewService.openSession(target.sessionId, target.threadId, options));
+			const targetId = alert?.threadId ?? thread.threadId;
 			const management = alert?.reason === 'input' ? activeChats.find(chat => chat.threadId === alert.threadId)?.management ?? session.management : session.management;
 			const selected = current?.threadId === thread.threadId;
-			item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected, open, management);
+			const previous = this.nativeRows.get(item);
+			// A different Session's notification must not recreate menus, previews and status icons.
+			if (previous?.session !== session || previous.management !== management || previous.projectName !== projectName || item.target?.threadId !== targetId) {
+				this.nativeRows.set(item, { session, management, projectName });
+				item.target = { sessionId: session.sessionId, threadId: targetId };
+				item.selectionThreadId = thread.threadId;
+				item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected,
+					() => this.openRow(options => this.viewService.openSession(session.sessionId, targetId, options)), management);
+				item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
+				this.updateSessionPreview(item, thread, projectName);
+			} else {
+				item.setSelected(selected);
+			}
 			if (selected) { selectedNativeRow = item; }
-			item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
 			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requestLabels.join('\n'));
-			this.updateSessionPreview(item, thread, projectName);
 			const children = nested.map(chat => {
 				const child = itemFor(`chat:${JSON.stringify([session.sessionId, chat.threadId])}`, 'conversation');
-				child.target = { sessionId: session.sessionId, threadId: chat.threadId };
 				const selected = current?.threadId === chat.threadId;
-				child.update(chat.title || localize('sessions.list.untitledChat', 'Untitled Chat'), selected,
-					() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
-				if (selected) { selectedNativeRow = child; }
-				this.updateSessionPreview(child, chat, projectName);
-				child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
+				const previous = this.nativeRows.get(child);
+				if (previous?.session !== session || previous.projectName !== projectName) {
+					this.nativeRows.set(child, { session, projectName });
+					child.target = { sessionId: session.sessionId, threadId: chat.threadId };
+					child.update(chat.title || localize('sessions.list.untitledChat', 'Untitled Chat'), selected,
+						() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
+					this.updateSessionPreview(child, chat, projectName);
+					child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
+				} else {
+					child.setSelected(selected);
+				}
+				if (selected) selectedNativeRow = child;
 				return child.domNode;
 			});
 			childrenByRow.set(item.domNode, [...children, ...(nestedDrafts.get(session.sessionId) ?? [])]);
@@ -1731,6 +1750,14 @@ export class SessionsList extends DomWidget {
 				if (flat) toolbarSection = recents;
 			}
 			if (showEmpty && emptyStatus) ordered.push(this.empty);
+			// A filtered or collapsed first page may not fill a viewport. Keep the cursor keyboard-accessible.
+			if (!this.catalog && !loading && this.sessionService.hasMoreSessions?.(false)) {
+				const more = itemFor('history:next', 'command');
+				more.update(localize({ bundle: 'ash.sessions', key: 'sessions.list.moreProjectConversations' }, 'Load more conversations'), false, () => {
+					void this.sessionService.loadMoreSessions?.(false).catch(error => this.notifications.error(toErrorMessage(error)));
+				});
+				ordered.push(more.domNode);
+			}
 		}
 		const toolbar = this.listToolbar.element;
 		const movedTo = toolbar.parentElement !== toolbarSection ? toolbarSection : undefined;
@@ -1784,7 +1811,7 @@ export class SessionsList extends DomWidget {
 		if (movedTo && focused && toolbar.contains(focused)) {
 			this.tree.reveal(SessionsListTree.id(movedTo));
 		}
-		if (this.catalog) this.catalogPaging.schedule();
+		if (this.catalog || this.sessionService.hasMoreSessions?.(false)) this.catalogPaging.schedule();
 		if (this.mode === 'code' || this.catalog) this.syncTreeSelection();
 		if (focused?.isConnected && !focused.closest('[hidden]') && ownerDocument.activeElement !== focused) focused.focus({ preventScroll: true });
 		else if (focusedRow && !focusedRow.isConnected && this.tree.model.has(SessionsListTree.id(focusedRow))) this.tree.focusRow(focusedRow, true);

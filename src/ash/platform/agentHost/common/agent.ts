@@ -219,6 +219,8 @@ export interface SessionCatalogCursor {
 }
 
 export interface SessionCatalogPage {
+	readonly archived?: boolean;
+	readonly search?: string;
 	readonly limit: number;
 	readonly after?: SessionCatalogCursor;
 }

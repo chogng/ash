@@ -28,6 +28,8 @@ export interface IAgentSession {
 export interface IAgentSessionsModel {
 	/** Refreshes through the catalog owner without changing the selected conversation. */
 	refresh?(): Promise<void>;
+	hasMore?(archived: boolean): boolean;
+	loadMore?(archived: boolean): Promise<void>;
 	readonly onDidChangeSessions: Event<void>;
 	readonly sessions: readonly IAgentSession[];
 	getSession(resource: URI): IAgentSession | undefined;

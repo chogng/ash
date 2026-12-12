@@ -602,6 +602,24 @@ impl ThreadStore for SqliteThreadStore {
             ash_protocol::SessionKind::Chat => "chat",
             ash_protocol::SessionKind::Code => "code",
         });
+        // User text is data, including FTS operators and quotes. Match each term
+        // as a literal prefix within one message, never across unrelated turns.
+        let words = query
+            .search
+            .as_deref()
+            .map(|text| text.split_whitespace().collect::<Vec<_>>());
+        let title_terms = words
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(storage_error)?;
+        let message_terms = words.as_ref().map(|words| {
+            words
+                .iter()
+                .map(|word| format!("\"{}\"*", word.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(" AND ")
+        });
         let after = query.after.as_ref().map(|cursor| {
             (
                 i64::try_from(cursor.status_changed_at_unix_ms).unwrap_or(i64::MAX),
@@ -620,6 +638,19 @@ impl ThreadStore for SqliteThreadStore {
                 AND CASE WHEN json_valid(record_json) THEN
                     (?1 IS NULL OR json_extract(record_json, '$.kind') = ?1)
                     AND (?2 IS NULL OR (json_extract(record_json, '$.status') = 'archived') = ?2)
+                     AND (?6 IS NULL OR NOT EXISTS (
+                         SELECT 1 FROM json_each(?6) AS term
+                         WHERE instr(lower(json_extract(session_catalog.record_json, '$.title')), lower(term.value)) = 0
+                         AND NOT EXISTS (
+                             SELECT 1 FROM json_each(session_catalog.record_json, '$.threads') AS chat
+                             WHERE instr(lower(json_extract(chat.value, '$.title')), lower(term.value)) > 0
+                         )
+                     ) OR session_id IN (
+                         SELECT catalog.session_id FROM session_message_search
+                         JOIN session_search_keys AS keys ON keys.id = session_message_search.rowid
+                         JOIN thread_catalog AS catalog ON catalog.thread_id = keys.thread_id
+                         WHERE session_message_search MATCH ?7
+                     ))
                 ELSE 1 END
                 {seek}
                 ORDER BY status_changed_at_unix_ms DESC, session_id DESC LIMIT ?3
@@ -640,7 +671,9 @@ impl ThreadStore for SqliteThreadStore {
                     query.archived,
                     i64::from(query.limit.get()) + 1,
                     after.map(|key| key.0),
-                    after.map(|key| key.1)
+                    after.map(|key| key.1),
+                    title_terms,
+                    message_terms
                 ],
                 |row| {
                     Ok((

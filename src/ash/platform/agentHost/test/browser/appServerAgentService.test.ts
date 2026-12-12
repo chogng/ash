@@ -33,6 +33,24 @@ test('Agent role catalog maps source paths to the owning local or SSH editor res
 	assert.deepEqual(methods, ['agent/roles/catalog', 'agent/roles/catalog']);
 });
 
+test('Session list sends search, archive and identity filters outside the cursor', async () => {
+	const sent: unknown[] = [];
+	const after = { sessionId: 'previous', statusChangedAtUnixMs: 23 };
+	const service = createAppServerAgentSessionService({
+		async request(_method: unknown, params: unknown) {
+			sent.push(params);
+			return { sessions: [], nextCursor: after };
+		},
+	} as unknown as AppServerProtocolClient);
+	const page = await service.list({ search: 'history', archived: false, limit: 50, after });
+	assert.deepEqual(page.nextCursor, after);
+	await service.list({ includedSessionIds: ['saved', 'other'] });
+	assert.deepEqual(sent, [
+		{ search: 'history', archived: false, page: { limit: 50, after } },
+		{ includedSessionIds: ['saved', 'other'] },
+	]);
+});
+
 suite('Session runtime connection ownership', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 

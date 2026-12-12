@@ -59,6 +59,38 @@ fn database_path(label: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn session_search_backfills_version_two_history_without_replaying_events() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("history-backfill.sqlite");
+    let (store, threads, thread_id, _) = history_window_fixture(&path, 2);
+    let events = store.load(&thread_id).unwrap();
+    drop(threads);
+    drop(store);
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "DROP TABLE session_search_keys;
+             DROP TABLE session_message_search;
+             UPDATE ash_schema_migrations SET version = 2 WHERE component = 'thread-history-index';",
+        )
+        .unwrap();
+    drop(connection);
+    let store = SqliteThreadStore::open(&path).unwrap();
+    let results = store
+        .list_sessions_page(&ash_thread_store::SessionCatalogQuery {
+            search: Some("contin tas".into()),
+            after: None,
+            limit: std::num::NonZeroU32::new(1).unwrap(),
+            kind: Some(ash_protocol::SessionKind::Code),
+            archived: Some(false),
+        })
+        .unwrap();
+    assert_eq!(results.sessions.len(), 1);
+    assert_eq!(results.sessions[0].session_id.as_str(), thread_id.as_str());
+    assert_eq!(store.load(&thread_id).unwrap(), events);
+}
+
+#[test]
 fn manual_pull_requests_survive_reopen_and_follow_session_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
@@ -2981,6 +3013,43 @@ fn history_window_metadata_updates_do_not_rewrite_existing_message_bodies() {
 }
 
 #[test]
+fn session_catalog_search_indexes_only_user_input_and_forgets_deleted_history() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("search.sqlite");
+    let (store, _threads, thread_id, _) = history_window_fixture(&path, 2);
+    let find = |search: &str| {
+        store
+            .list_sessions_page(&ash_thread_store::SessionCatalogQuery {
+                search: Some(search.into()),
+                after: None,
+                limit: std::num::NonZeroU32::new(5).unwrap(),
+                kind: None,
+                archived: None,
+            })
+            .unwrap()
+            .sessions
+            .len()
+    };
+    assert_eq!(find("History Window"), 1);
+    assert_eq!(find("contin tas"), 1);
+    assert_eq!(find("Answer"), 0);
+    assert_eq!(find("Continue OR unrelated"), 0);
+    assert_eq!(find("\""), 0);
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON")
+        .unwrap();
+    connection
+        .execute(
+            "DELETE FROM thread_history_index WHERE thread_id = ?1",
+            [thread_id.as_str()],
+        )
+        .unwrap();
+    assert_eq!(find("contin tas"), 0);
+    assert_eq!(find("History"), 1);
+}
+
+#[test]
 fn history_window_cache_encoding_upgrade_preserves_canonical_events() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("history-cache-upgrade.sqlite");
@@ -3012,7 +3081,7 @@ fn history_window_cache_encoding_upgrade_preserves_canonical_events() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
 }
 
 #[path = "sqlite/voice_history_tests.rs"]

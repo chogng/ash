@@ -231,6 +231,7 @@ pub struct ThreadAgentTreeFacts {
 /// A bounded walk of the visible Session catalog. Connection-specific filtering applies
 /// before the page boundary so callers can advance through catalogs with mixed kinds.
 pub struct SessionCatalogQuery {
+    pub search: Option<String>,
     pub after: Option<ash_protocol::SessionCatalogCursor>,
     pub limit: std::num::NonZeroU32,
     pub kind: Option<ash_protocol::SessionKind>,
@@ -390,7 +391,12 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
 
         let mut sessions = self.list_sessions()?;
         sessions.retain(|session| {
-            query.kind.is_none_or(|kind| session.kind == kind)
+            query.search.as_ref().is_none_or(|search| {
+                let title = session.title.to_lowercase();
+                search
+                    .split_whitespace()
+                    .all(|word| title.contains(&word.to_lowercase()))
+            }) && query.kind.is_none_or(|kind| session.kind == kind)
                 && query
                     .archived
                     .is_none_or(|archived| (session.status == SessionStatus::Archived) == archived)

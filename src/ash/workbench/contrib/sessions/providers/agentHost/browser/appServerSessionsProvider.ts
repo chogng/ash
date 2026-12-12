@@ -1,13 +1,13 @@
 import { IAgentConnection, IAgentSessionService, IAgentTurnService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { AgentHostAutomationStore } from './agentHostAutomationStore.js';
-import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, SessionArchiveReason, ThreadSubscription, TurnStatus } from '../../../../../../platform/agentHost/common/agent.js';
+import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, SessionCatalogPage, SessionArchiveReason, ThreadSubscription, TurnStatus } from '../../../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../../../nls.js';
 import { Emitter, type Event } from '../../../../../../base/common/event.js';
 import { canceled } from '../../../../../../base/common/errors.js';
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
 import type { GitRepositoryContext, GitWorktreeWatchEvent } from '../../../../../../platform/git/common/localGitService.js';
-import { raceCancellationError, TaskQueue, timeout } from '../../../../../../base/common/async.js';
+import { raceCancellationError, TaskQueue } from '../../../../../../base/common/async.js';
 import { createUuid } from '../../../../../../base/common/uuid.js';
 import { IAppServerApi } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentModelsService } from '../../../../../../platform/models/common/agentModels.js';
@@ -24,7 +24,7 @@ import { agentHostSessionWorkspaceKey, buildAgentHostChatWorkspace, buildAgentHo
 import { getSessionApplication } from '../../../../../services/sessions/common/sessionApplication.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import type { URI } from '../../../../../../base/common/uri.js';
-import type { ISessionCreateOptions, ISessionWorktree, ISessionWorktreeQueryOptions } from '../../../common/sessionsProvider.js';
+import type { ISessionCreateOptions, ISessionsPage, ISessionWorktree, ISessionWorktreeQueryOptions } from '../../../common/sessionsProvider.js';
 import { IDevContainerAgentHostService } from '../../../common/devContainerAgentHostService.js';
 import { devContainerSourcePath } from '../../remoteAgentHost/browser/devContainerSource.js';
 import { extUri } from '../../../../../../base/common/resources.js';
@@ -52,10 +52,12 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	public readonly connectionStatus = observableValue<'connecting' | 'connected' | 'disconnected'>(this, 'connecting');
 	private readonly subscribed = new Set<SessionId>();
 	private catalogSubscribed = false;
+	private initialPage = true;
 	private connectionEpoch = 0;
 	private get connectionReady(): boolean { return this.connectionStatus.get() === 'connected'; }
 	private readonly initialConnectionState: Promise<void>;
-	private catalogSubscription: Promise<readonly ISession[]> | undefined;
+	private catalogSubscription: { page?: SessionCatalogPage; promise: Promise<ISessionsPage>; } | undefined;
+	private fullCatalog: Promise<readonly ISession[]> | undefined;
 	private readonly subscriptions = new Map<SessionId, { readonly revision: number; readonly promise: Promise<ISession>; }>();
 	private readonly releases = new Map<SessionId, Promise<void>>();
 	private readonly subscriptionRevisions = new Map<SessionId, number>();
@@ -107,6 +109,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			this.catalogSubscribed = false;
 			this.subscribed.clear();
 			this.catalogSubscription = undefined;
+			this.fullCatalog = undefined;
 			this.subscriptions.clear();
 			this.releases.clear();
 			this.subscriptionRevisions.clear();
@@ -149,52 +152,70 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		}
 	}
 
-	list(onFirstPage?: (sessions: readonly ISession[]) => void): Promise<readonly ISession[]> {
+	list(): Promise<readonly ISession[]> {
+		if (this.fullCatalog) return this.fullCatalog;
+		const request = this.fullCatalog = this.loadCatalog().then(result => result.sessions);
+		const finish = (): void => { if (this.fullCatalog === request) this.fullCatalog = undefined; };
+		void request.then(finish, finish);
+		return request;
+	}
+
+	async listByIds(ids: readonly SessionId[]): Promise<readonly ISession[]> {
 		this.assertNotDisposed();
-		if (!this.catalogSubscribed && this.catalogSubscription) return this.catalogSubscription;
-		const subscribing = !this.catalogSubscribed;
-		const result = this.readList(subscribing, onFirstPage);
-		if (subscribing) {
-			this.catalogSubscription = result;
-			const finish = (): void => { if (this.catalogSubscription === result) this.catalogSubscription = undefined; };
-			void result.then(finish, finish);
+		const generation = this.appServer.connectionGeneration;
+		const epoch = this.connectionEpoch;
+		const sessions: ISession[] = [];
+		for (let offset = 0; offset < ids.length; offset += 100) {
+			const includedSessionIds = ids.slice(offset, offset + 100);
+			const result = await this.sessionApi.list({ includedSessionIds });
+			this.assertCurrentConnection(generation, epoch);
+			const requested = new Set(includedSessionIds);
+			for (const record of result.sessions) {
+				if (requested.has(record.sessionId)) sessions.push(this.toSession(record, this.sessionArtifacts(record.sessionId)));
+			}
 		}
+		return sessions;
+	}
+
+	listPage(page: SessionCatalogPage): Promise<ISessionsPage> {
+		return this.loadCatalog(page);
+	}
+
+	private loadCatalog(page?: SessionCatalogPage): Promise<ISessionsPage> {
+		this.assertNotDisposed();
+		if (page?.search || page?.archived || page?.after || this.catalogSubscribed) return this.readList(false, page);
+		const pending = this.catalogSubscription;
+		if (pending) {
+			return pending.page?.limit === page?.limit && pending.page?.archived === page?.archived
+				? pending.promise : pending.promise.then(() => this.readList(false, page));
+		}
+		const result = this.readList(true, page);
+		this.catalogSubscription = { page, promise: result };
+		const finish = (): void => { if (this.catalogSubscription?.promise === result) this.catalogSubscription = undefined; };
+		void result.then(finish, finish);
 		return result;
 	}
 
-	private async readList(subscribing: boolean, onFirstPage?: (sessions: readonly ISession[]) => void): Promise<readonly ISession[]> {
+	private async readList(subscribing: boolean, page?: SessionCatalogPage): Promise<ISessionsPage> {
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
-		const page = onFirstPage ? { limit: 50 } : undefined;
 		const result = await (subscribing ? this.sessionApi.subscribeCatalog(this, page) : this.sessionApi.list(page));
 		await this.initialConnectionState;
 		if (this.isDisposed && generation === this.appServer.connectionGeneration && epoch === this.connectionEpoch && subscribing) {
 			await this.sessionApi.unsubscribeCatalog(this);
 		}
 		this.assertCurrentConnection(generation, epoch);
-		this.catalogSubscribed = true;
-		const convert = (entries: typeof result.sessions): ISession[] => entries.map(session => this.toSession(session, this.sessionArtifacts(session.sessionId)));
-		let sessions = convert(result.sessions);
-		if (result.nextCursor && page) {
-			onFirstPage?.(sessions);
-			await timeout(0);
-			const byId = new Map(sessions.map(session => [session.sessionId, session]));
-			let cursor: typeof result.nextCursor | undefined = result.nextCursor;
-			while (cursor) {
-				this.assertCurrentConnection(generation, epoch);
-				const next = await this.sessionApi.list({ ...page, after: cursor });
-				this.assertCurrentConnection(generation, epoch);
-				for (const session of convert(next.sessions)) byId.set(session.sessionId, session);
-				cursor = next.nextCursor;
-			}
-			sessions = [...byId.values()];
-		}
-		if (page && (result.nextCursor || !result.sessions.some(session => session.executionTarget?.type === 'ssh'))) {
-			// Preserve the complete local catalog order used by selection and restore.
+		if (subscribing) this.catalogSubscribed = true;
+		// Searching must not create Git subscriptions or retain artifacts for unopened hits.
+		const sessions = result.sessions.map(session => page?.search
+			? toSession(session, undefined)
+			: this.toSession(session, this.sessionArtifacts(session.sessionId)));
+		if (page && this.initialPage && subscribing && !page.after && !page.search && !result.nextCursor && !result.sessions.some(session => session.executionTarget?.type === 'ssh')) {
 			sessions.sort((left, right) => left.sessionId < right.sessionId ? -1 : left.sessionId > right.sessionId ? 1 : 0);
 		}
-		this.pruneGitBranches(new Set(sessions.flatMap(session => session.chats.map(chat => chat.threadId))));
-		return sessions;
+		if (subscribing) this.initialPage = false;
+		if (!page) this.pruneGitBranches(new Set(sessions.flatMap(session => session.chats.map(chat => chat.threadId))));
+		return { sessions, nextCursor: result.nextCursor ?? undefined };
 	}
 
 	async listAgents(): Promise<readonly DirectoryChatAgent[]> {

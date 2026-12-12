@@ -24,6 +24,12 @@ This specification defines stable placement and state-ownership rules. Row styli
 
 Desktop Chat and Code each retain a Sessions tree with its own grouping, sorting, row order, and collapse state. Pins and custom-group membership remain attached to their conversation identities. Native Session rows retain their thread hierarchy. Workspace grouping uses the Agent's bound execution directory, which can be a worktree or container for the same Project.
 
+### Catalog completeness
+
+The management service owns independent active and archived pages for each provider. A ready catalog can contain only part of a host's history. Navigation resolves saved identities through the owner before discarding a reference. Project operations resolve their members, and bulk actions that require a complete scope read that scope before making changes.
+
+Chat, Code and history share the loaded records. Search can return records outside those pages. They enter the shared catalog only when explicitly resolved or opened.
+
 ### Conversation adapter boundary
 
 Shared Ash code sees conversations through the Ash Chat catalog contract. The adapter translates ChatGPT conversations into that contract before the views and actions consume them.

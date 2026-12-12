@@ -42,7 +42,7 @@ function fixture() {
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerInstance(ISessionGroupsService, { getGroups() { return groups; }, onDidChange: groupChanged.event } as ISessionGroupsService);
 	services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('Unexpected mutation'); } });
-	const catalog = services.createInstance(ChatHistoryModel);
+	const catalog = resources.add(services.createInstance(ChatHistoryModel));
 	return Object.assign(resources, {
 		catalog, opened,
 		setSessions(value: ISession[]) { sessions = value; changed.fire(); },
@@ -58,6 +58,10 @@ suite('Shared Agent Sessions catalog', () => {
 	test('list and history borrow one Session and its exact Thread targets', () => {
 		using f = fixture();
 		const model = f.catalog.model;
+		const first = model.sessions[0]!;
+		assert.equal(model.sessions[0], first);
+		assert.equal(model.getSession(first.resource), first);
+		assert.equal(model.getSession(first.children![0]!.resource), first.children![0]);
 		assert.equal(model, f.catalog);
 		const parent = model.sessions[0]!;
 		assert.equal(parent.description, 'Reading files');

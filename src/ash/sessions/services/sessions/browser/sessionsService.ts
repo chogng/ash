@@ -142,6 +142,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		const reference = this.chatSelection.get();
 		if (reference?.kind === 'thread') {
 			await this.sessionService.initialize();
+			await this.sessionService.resolveSessions?.([reference.sessionId]);
 			if (this.isDisposed || this.chatSelection.get() !== reference || this.getChatSelection()) return;
 			if (!this.sessionService.primaryCatalogReady) {
 				throw new Error(this.sessionService.error ?? localize('sessions.chat.ashHistoryUnavailable', 'This Ash Chat conversation is unavailable.'));
@@ -201,6 +202,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 
 	async initialize(): Promise<void> {
 		await this.sessionService.initialize();
+		if (!this.initialized && this.storedState && !this.slots.hasSlots && !this.isDisposed) {
+			await this.sessionService.resolveSessions?.(this.storedState.visible.flatMap(entry => entry.kind === 'session' ? [entry.sessionId] : []));
+		}
 		if (this.isDisposed) return;
 		if (!this.initialized) {
 			let restoredNavigation = false;

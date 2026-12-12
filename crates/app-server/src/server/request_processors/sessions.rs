@@ -919,7 +919,21 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        if let Some(page) = params.page {
+        if params.search.as_deref().is_some_and(|text| {
+            text.trim().is_empty() || text.chars().count() > 256 || text.contains('\0')
+        }) {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        // Search always has a result bound, including for callers without an explicit page.
+        let page = params.page.or_else(|| {
+            params.search.as_ref().map(|_| {
+                ash_app_server_protocol::protocol::session::SessionCatalogPageParams {
+                    after: None,
+                    limit: 100,
+                }
+            })
+        });
+        if let Some(page) = page {
             if params.included_session_ids.is_some() || params.excluded_session_ids.is_some() {
                 return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
             }
@@ -930,6 +944,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 .context
                 .agent_runtime()
                 .list_sessions_page(&thread_store::SessionCatalogQuery {
+                    search: params.search,
                     after: page.after,
                     limit,
                     kind: connection

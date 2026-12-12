@@ -74,6 +74,77 @@ test('a new Code Project session uses its saved primary folder and attaches the 
 	assert.deepEqual(folders, [['new', source.fsPath, 'files']]);
 });
 
+test('deletion retires late pages without reloading the full catalog or replacing the active thread', async () => {
+	const current = session('now', 'new-root');
+	const old: SessionDto = { ...session('past', 'past-root'), status: 'archived' };
+	const fake = sessionHost([current, old]);
+	fake.host.session.subscribeCatalog = async () => ({ sessions: [current] });
+	const lagging = new DeferredPromise<{ sessions: SessionDto[]; }>();
+	let reads = 0;
+	fake.host.session.list = () => { reads++; return lagging.p; };
+	using service = createManagement(fake);
+	await service.initialize();
+	await service.resolveSessions(['past']);
+	const page = service.loadMoreSessions(true);
+	await service.deleteSession('past');
+	await lagging.complete({ sessions: [old] });
+	await page;
+	assert.equal(reads, 1);
+	assert.equal(service.getSession('past'), undefined);
+	assert.equal(service.active?.threadId, 'new-root');
+});
+
+test('archive, exact restore and history search do not advance the active page', async () => {
+	const current = session('now', 'new-root');
+	const old = session('old', 'old-root');
+	const archived: SessionDto = { ...session('past', 'past-root'), status: 'archived' };
+	const fake = sessionHost([current, old, archived]);
+	const nextCursor = { statusChangedAtUnixMs: 14, sessionId: current.sessionId };
+	fake.host.session.subscribeCatalog = async () => ({ sessions: [current], nextCursor });
+	const queries: unknown[] = [];
+	fake.host.session.list = async page => {
+		queries.push(page);
+		return { sessions: page && 'search' in page ? [old] : [archived] };
+	};
+	using service = createManagement(fake);
+	await service.initialize();
+	assert.deepEqual(queries, []);
+	const result = await service.searchSessions(' words ', new AbortController().signal);
+	assert.equal(result[0]?.sessionId, 'old');
+	assert.equal(service.getSession('old'), undefined);
+	await service.resolveSessions(['old', 'old']);
+	assert.equal(fake.readCatalogCount, 1);
+	assert.equal(service.getSession('old')?.title, old.title);
+	await service.loadMoreSessions(true);
+	assert.equal(service.getSession('past')?.status, 'archived');
+	assert.deepEqual(queries, [{ limit: 50, search: 'words' }, { limit: 50, archived: true }]);
+	assert.equal(service.hasMoreSessions(false), true);
+	assert.equal(service.hasMoreSessions(true), false);
+});
+
+test('a burst of background changes publishes one immutable snapshot and preserves the foreground selection', async () => {
+	const fake = sessionHost([session('a', 'first'), session('b', 'second'), session('c', 'third')]);
+	using service = createManagement(fake);
+	await service.initialize();
+	await waitFor(() => service.active?.session.agentTree !== undefined);
+	const before = service.sessions;
+	let changes = 0;
+	using listener = service.onDidChange(() => { changes++; });
+	for (const index of [1, 2]) {
+		const current = fake.sessions[index]!;
+		fake.sessions[index] = { ...current, title: 'Updated' };
+		fake.emit({ method: 'session/changed', params: { sessionId: current.sessionId, agentTreeChanged: false } });
+	}
+	await waitFor(() => changes > 0);
+	assert.equal(changes, 1);
+	assert.equal(service.sessions[0], before[0]);
+	assert.notEqual(before[1]?.title, 'Updated');
+	assert.equal(service.getSession('c')?.title, 'Updated');
+	service.selectThread('b', 'second');
+	assert.equal(changes, 2);
+	assert.equal(service.active?.threadId, 'second');
+});
+
 test('lists only addressable roles from the current host with their exact sources', async () => {
 	const workspace = { type: 'local', root: '/project' } as const;
 	const fake = sessionHost([{ ...session('source', 'root'), executionTarget: workspace }]);
@@ -1181,32 +1252,36 @@ test('management initializes the catalog from provider-owned Session mapping', a
 	assert.equal(service.sessions[1]?.agentTree, undefined);
 });
 
-test('the local catalog publishes its first page while the next page is pending', async () => {
+test('the local catalog defers the next page until requested and shares concurrent reads', async () => {
 	const newer = session('session-2', 'thread-2');
 	const older = session('session-1', 'thread-1');
 	const fake = sessionHost([older, newer]);
 	const nextCursor = { statusChangedAtUnixMs: 25, sessionId: newer.sessionId };
 	fake.host.session.subscribeCatalog = async (_owner, page) => {
-		assert.deepEqual(page, { limit: 50 });
+		assert.deepEqual(page, { limit: 50, archived: false });
 		return { sessions: [newer], nextCursor };
 	};
 	const nextPageRequested = new DeferredPromise<void>();
 	const release = new DeferredPromise<void>();
 	fake.host.session.list = async page => {
-		assert.deepEqual(page, { limit: 50, after: nextCursor });
+		assert.deepEqual(page, { limit: 50, archived: false, after: nextCursor });
 		await nextPageRequested.complete();
 		await release.p;
 		return { sessions: [older] };
 	};
 	using service = createManagement(fake);
-	const initializing = service.initialize();
-	await nextPageRequested.p;
-	assert.deepEqual(service.sessions.map(entry => entry.sessionId), [newer.sessionId]);
-	assert.equal(service.primaryCatalogReady, false);
-	await release.complete();
-	await initializing;
-	assert.deepEqual(service.sessions.map(entry => entry.sessionId), [older.sessionId, newer.sessionId]);
+	await service.initialize();
+	assert.equal(nextPageRequested.isSettled, false);
 	assert.equal(service.primaryCatalogReady, true);
+	assert.equal(service.hasMoreSessions(false), true);
+	assert.deepEqual(service.sessions.map(entry => entry.sessionId), [newer.sessionId]);
+	const loading = service.loadMoreSessions(false);
+	assert.equal(service.loadMoreSessions(false), loading);
+	await nextPageRequested.p;
+	await release.complete();
+	await loading;
+	assert.deepEqual(service.sessions.map(entry => entry.sessionId), [newer.sessionId, older.sessionId]);
+	assert.equal(service.hasMoreSessions(false), false);
 });
 
 test('a complete local catalog on the first page retains session ID order', async () => {

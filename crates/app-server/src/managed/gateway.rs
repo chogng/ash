@@ -266,6 +266,8 @@ fn remote_request(
 
 struct PendingCatalog {
     response: Value,
+    page_limit: Option<usize>,
+    has_more: bool,
     remaining: usize,
 }
 
@@ -497,16 +499,14 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         )?;
                         continue;
                     }
-                    // A cursor describes the local ordering, so a federated catalog
-                    // returns the full combined snapshot using the existing routing path.
-                    let mut catalog_request = request.clone();
-                    if let Some(params) = catalog_request
-                        .get_mut("params")
-                        .and_then(Value::as_object_mut)
-                    {
-                        params.remove("page");
-                    }
-                    let raw = serde_json::to_string(&catalog_request).map_err(io::Error::other)?;
+                    // Every host seeks below the same (status timestamp, Session ID) pair.
+                    // Its first N records contain every candidate for the merged first N.
+                    let catalog_request = request.clone();
+                    let page_limit = request
+                        .pointer("/params/page/limit")
+                        .and_then(Value::as_u64)
+                        .filter(|limit| (1..=100).contains(limit))
+                        .map(|limit| limit as usize);
                     let batch_id = next_catalog_id;
                     next_catalog_id += 1;
                     catalogs
@@ -517,6 +517,8 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                             PendingCatalog {
                                 response: serde_json::json!({"jsonrpc":"2.0", "id": id, "result":{"sessions":[]}}),
                                 remaining: profiles.len() + 1,
+                                page_limit,
+                                has_more: false,
                             },
                         );
                     let local_catalogs = Arc::clone(&catalogs);
@@ -1303,6 +1305,15 @@ fn annotate_remote_sessions(value: &mut Value, key: &RemoteKey, sessions: &Remot
     }
 }
 
+fn catalog_key(session: &Value) -> (u64, &str) {
+    (
+        session["manager"]["statusChangedAtUnixMs"]
+            .as_u64()
+            .unwrap_or_default(),
+        session["sessionId"].as_str().unwrap_or_default(),
+    )
+}
+
 fn complete_catalog(
     catalogs: &Catalogs,
     batch_id: usize,
@@ -1323,6 +1334,9 @@ fn complete_catalog(
             .remove("result");
         pending.response["error"] = error.clone();
     } else if pending.response.get("error").is_none() {
+        pending.has_more |= remote
+            .pointer("/result/nextCursor")
+            .is_some_and(Value::is_object);
         if let (Some(sessions), Some(remote_sessions)) = (
             pending
                 .response
@@ -1342,11 +1356,25 @@ fn complete_catalog(
     }
     pending.remaining -= 1;
     if pending.remaining == 0 {
-        let response = catalogs
+        let completed = catalogs
             .remove(&batch_id)
-            .expect("completed catalog exists")
-            .response;
+            .expect("completed catalog exists");
         drop(catalogs);
+        let mut response = completed.response;
+        if let Some(limit) = completed.page_limit
+            && let Some(rows) = response
+                .pointer_mut("/result/sessions")
+                .and_then(Value::as_array_mut)
+        {
+            rows.sort_unstable_by(|a, b| catalog_key(b).cmp(&catalog_key(a)));
+            let has_more = completed.has_more || rows.len() > limit;
+            rows.truncate(limit);
+            if has_more && let Some(last) = rows.last() {
+                let (time, id) = catalog_key(last);
+                let cursor = serde_json::json!({"statusChangedAtUnixMs":time,"sessionId":id});
+                response["result"]["nextCursor"] = cursor;
+            }
+        }
         let _ = outbound.send(response.to_string().into());
     }
 }

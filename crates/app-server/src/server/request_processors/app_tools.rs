@@ -152,6 +152,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 let page = self
                     .context
                     .list_sessions_page(&thread_store::SessionCatalogQuery {
+                        search: None,
                         after: cursor,
                         limit,
                         kind: None,

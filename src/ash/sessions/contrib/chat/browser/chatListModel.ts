@@ -337,6 +337,10 @@ export class ChatListCatalog extends Disposable implements IChatListCatalog {
 export class NativeChatCatalogSource extends Disposable implements ChatListSource {
 	readonly snapshot;
 
+	loadMore(): void {
+		if (this.management.hasMoreSessions?.(false)) void this.management.loadMoreSessions?.(false).catch(onUnexpectedError);
+	}
+
 	constructor(
 		@ISessionsListModelService list: ISessionsListModelService,
 		@ISessionGroupsService groups: ISessionGroupsService,
@@ -344,7 +348,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@ISessionsSearchService search: ISessionsSearchService,
-		@ISessionsManagementService management: ISessionsManagementService,
+		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionsService view: ISessionsService,
 	) {
 		super();

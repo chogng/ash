@@ -142,7 +142,14 @@ test('Code folder migration waits for the primary catalog and retries when it re
 	};
 	const remote = { ...session, sessionId: 'remote', backendSessionId: 'local' };
 	let primaryReady = false;
+	let more = true;
 	const management = {
+		hasMoreSessions: () => more,
+		loadMoreSessions: async (archived: boolean) => {
+			assert.equal(archived, false);
+			more = false;
+			catalogChanged.fire();
+		},
 		pendingArchives: noPendingArchives,
 		get sessions() { return primaryReady ? [session, remote] : [remote]; },
 		get primaryCatalogReady() { return primaryReady; },
@@ -185,6 +192,12 @@ test('Code folder migration waits for the primary catalog and retries when it re
 
 	primaryReady = true;
 	catalogChanged.fire();
+	assert.equal(migrated(), false);
+	const load = list.domNode.querySelector<HTMLButtonElement>('[data-item="history:next"] button');
+	assert.ok(load);
+	load.click();
+	assert.equal(more, false);
+	assert.equal(list.domNode.querySelector('[data-item="history:next"]'), null);
 	primaryReady = false;
 	await firstMigrationRead.complete(undefined);
 	await displayReadStarted.p;

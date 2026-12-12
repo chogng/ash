@@ -215,7 +215,7 @@ test('Chat opens explicit and plain-text file references at the correct line in 
 		const files = resources.add(new FileService());
 		resources.add(files.registerProvider('file', resources.add(new DiskFileSystemProvider([URI.file(first), URI.file(second)]))));
 		services.registerInstance(IFileService, files);
-		services.registerInstance(IFileSearchService, new BrowserFileSearchService(files));
+		services.registerSingleton(IFileSearchService, () => services.createInstance(BrowserFileSearchService));
 		const openEditor = mock.fn<IEditorService['openEditor']>(async () => { });
 		using widget = services.createInstance(ChatListWidget, document.createElement('main'), {
 			onDidRequestLink: (target: string) => { void openChatMarkdownLink(target, undefined, { openEditor }); },

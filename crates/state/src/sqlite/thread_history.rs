@@ -42,7 +42,13 @@ fn error(value: impl std::fmt::Display) -> ThreadStoreError {
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "thread-history-index",
-    &[Migration::legacy_baseline(2, upgrade_to_v2)],
+    &[
+        Migration::legacy_baseline(2, upgrade_to_v2),
+        Migration::sql(
+            3,
+            include_str!("../../migrations/thread-history-index/0003_message_search.sql"),
+        ),
+    ],
 );
 
 pub(super) fn create_schema(connection: &mut Connection) -> Result<(), ThreadStoreError> {
@@ -142,6 +148,18 @@ pub(super) fn write(
             connection.execute("INSERT INTO thread_history_items(thread_id, turn_id, ordinal, item_json, item_digest) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![thread_id.as_str(), entry.turn.turn_id.as_str(), i64::try_from(ordinal).map_err(error)?, json,
                     ContentDigest::sha256(json.as_bytes()).as_str()]).map_err(error)?;
+            if let ash_protocol::ThreadItem::UserMessage { text, .. } = item {
+                connection.execute(
+                    "INSERT INTO session_search_keys(thread_id, turn_id, ordinal) VALUES (?1, ?2, ?3)",
+                    params![thread_id.as_str(), entry.turn.turn_id.as_str(), i64::try_from(ordinal).map_err(error)?],
+                ).map_err(error)?;
+                connection
+                    .execute(
+                        "INSERT INTO session_message_search(rowid, body) VALUES (?1, ?2)",
+                        params![connection.last_insert_rowid(), text],
+                    )
+                    .map_err(error)?;
+            }
         }
     }
     Ok(())

@@ -316,24 +316,28 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			}
 			return attention;
 		});
+		const occurrenceFor = ({ session, threads, source }: ReturnType<typeof sessionEntries.get>[number]): string => {
+			// Viewing or dismissing a Thread must not reopen the Session's Done occurrence.
+			return JSON.stringify([
+				session.management?.status, session.management?.statusChangedAtUnixMs,
+				threads.map(thread => [thread.threadId, thread.management?.status, thread.executionStatus,
+				thread.management?.statusChangedAtUnixMs ?? thread.updatedAt?.getTime()]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+				...source.filter(item => isPullRequestNotificationKind(item.kind)).map(item => item.id).sort(),
+			]);
+		};
 		this.sessionRows = derived(reader => {
 			if (!presenting.read(reader)) return [];
 			const workflow = this.workflow.read(reader);
 			const rows: IInboxSessionRow[] = [];
-			for (const { session, resource, source, notifications, threads, root, working, tab: attentionTab } of sessionEntries.read(reader)) {
+			for (const entry of sessionEntries.read(reader)) {
+				const { session, resource, notifications, threads, root, working, tab: attentionTab } = entry;
 				const id = resource.toString();
 				const preference = workflow.get(id);
 				const completed = [session.management, ...threads.map(thread => thread.management)].some(management =>
 					management?.status === 'completed' || management?.status === 'readyForReview' || management?.status === 'failed')
 					|| threads.some(thread => thread.executionStatus === 'completed' || thread.executionStatus === 'failed');
 				if (!preference?.hold && !notifications.length && !working && !completed) continue;
-				// Viewing or dismissing a Thread must not reopen the Session's Done occurrence.
-				const occurrence = JSON.stringify([
-					session.management?.status, session.management?.statusChangedAtUnixMs,
-					threads.map(thread => [thread.threadId, thread.management?.status, thread.executionStatus,
-					thread.management?.statusChangedAtUnixMs ?? thread.updatedAt?.getTime()]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-					...source.filter(item => isPullRequestNotificationKind(item.kind)).map(item => item.id).sort(),
-				]);
+				const occurrence = occurrenceFor(entry);
 				const tab = preference?.hold ? InboxTab.OnHold
 					: preference?.done === occurrence ? InboxTab.Done
 						: notifications.length ? attentionTab : working ? InboxTab.Working : InboxTab.Done;
@@ -354,8 +358,17 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			}
 			return rows.sort(comparator.read(reader));
 		});
-		this.attentionCount = derived(reader => this.sessionRows.read(reader)
-			.filter(row => row.tab === InboxTab.ReadyForYou || row.tab === InboxTab.ReadyToMerge).length);
+		this.attentionCount = derived(reader => {
+			if (!presenting.read(reader)) return 0;
+			const workflow = this.workflow.read(reader);
+			let count = 0;
+			for (const entry of sessionEntries.read(reader)) {
+				if (!entry.notifications.length || entry.tab !== InboxTab.ReadyForYou && entry.tab !== InboxTab.ReadyToMerge) continue;
+				const preference = workflow.get(entry.resource.toString());
+				if (!preference?.hold && (!preference?.done || preference.done !== occurrenceFor(entry))) count++;
+			}
+			return count;
+		});
 		this.dismissedNotifications = derived(reader => {
 			if (!presenting.read(reader)) return [];
 			const dismissed = this.dismissedIds.read(reader);

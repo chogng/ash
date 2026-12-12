@@ -1,19 +1,20 @@
 import { equals } from '../../../../base/common/arrays.js';
-import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derived, observableSignalFromEvent, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { ThemeIcon } from '../../../../base/common/themables.js';
 import { localize } from '../../../../nls.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { isInlineFollowUp, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, type ISession, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 
 export type SearchCategory = 'all' | 'sessions' | 'projects' | 'scheduled' | 'bots';
 export type SearchTarget =
 	| { readonly kind: 'draft'; readonly id: string; }
-	| { readonly kind: 'session'; readonly sessionId: SessionId; readonly threadId: ThreadId; }
+	| { readonly kind: 'session'; readonly sessionId: SessionId; readonly threadId: ThreadId; readonly chat?: true; }
 	| { readonly kind: 'archivedSession'; readonly sessionId: SessionId; }
 	| { readonly kind: 'project'; readonly id: string; }
 	| { readonly kind: 'automation'; readonly id: string; }
@@ -56,6 +57,30 @@ export class SessionsSearchModel extends Disposable {
 	) {
 		super();
 		const sessionsChanged = observableSignalFromEvent(this, sessions.onDidChange);
+		const history = observableValue<{ hits: readonly ISession[]; loading: boolean; error?: string; }>(this, { hits: [], loading: false });
+		if (sessions.searchSessions) {
+			const pending = this._register(new MutableDisposable());
+			const scheduler = this._register(new RunOnceScheduler(() => {
+				const request = new AbortController();
+				pending.value = toDisposable(() => request.abort());
+				void sessions.searchSessions!(this.query.get(), request.signal).then(hits => {
+					if (!request.signal.aborted) history.set({ hits, loading: false });
+				}, () => {
+					if (!request.signal.aborted) history.set({
+						hits: [], loading: false, error: localize('sessions.search.historyFailed', 'Could not search the conversation history.'),
+					});
+				});
+			}, 120));
+			this._register(autorun(reader => {
+				const category = this.category.read(reader);
+				const text = this.query.read(reader).trim();
+				scheduler.cancel();
+				pending.clear();
+				const loading = !!text && (category === 'all' || category === 'sessions');
+				history.set({ hits: [], loading });
+				if (loading) scheduler.schedule();
+			}));
+		}
 		const pullRequestsChanged = observableSignalFromEvent(this, github.onDidChange);
 		const pullRequestNumber = derived(reader => {
 			const category = this.category.read(reader);
@@ -85,6 +110,7 @@ export class SessionsSearchModel extends Disposable {
 			const contributed = sourceResults.read(reader);
 			const number = pullRequestNumber.read(reader);
 			if (number !== undefined) pullRequestsChanged.read(reader);
+			const remote = history.read(reader);
 			const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
 			const results: SearchResult[] = [];
 			const archived: SearchResult[] = [];
@@ -135,6 +161,27 @@ export class SessionsSearchModel extends Disposable {
 					}, results, thread === primary ? matchingPullRequests : undefined);
 				}
 			}
+			// Message matches need not contain the query in their label. Prefer any exact local thread match.
+			const matched = new Set([...results, ...archived].flatMap(({ target }) =>
+				target.kind === 'session' || target.kind === 'archivedSession' ? [target.sessionId] : []));
+			const contributedIds = new Set(results.map(result => result.id));
+			for (const session of remote.hits) {
+				const id = session.sessionId;
+				if (matched.has(id) || session.kind === 'chat' && (session.backendSessionId || contributedIds.has(`ash:${id}`))) continue;
+				const active = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
+				const thread = active.find(thread => thread.title && words.every(word => thread.title!.toLocaleLowerCase().includes(word)))
+					?? active.find(thread => thread.origin.type === 'root') ?? active[0];
+				const isArchived = session.status === 'archived';
+				if (!thread && !isArchived) continue;
+				matched.add(id);
+				(isArchived ? archived : results).push({
+					id: isArchived ? `archived:${id}` : `session:${id}:${thread!.threadId}`,
+					category: 'sessions', title: thread?.title?.trim() || session.title.trim() || localize('chat.sessions.new', 'New Session'),
+					description: session.providerLabel, icon: Lxicon.chat,
+					target: isArchived ? { kind: 'archivedSession', sessionId: id }
+						: { kind: 'session', sessionId: id, threadId: thread!.threadId, ...(session.kind === 'chat' && { chat: true as const }) },
+				});
+			}
 			for (const project of projectState.projects) {
 				if (!project.archived) {
 					addResult({
@@ -165,8 +212,8 @@ export class SessionsSearchModel extends Disposable {
 			return {
 				query, category,
 				results: [...results, ...archived.map((result, index) => index === 0 ? { ...result, startsArchivedSection: true as const } : result)],
-				loading: this.refreshingSources.read(reader) || sessions.state === 'loading' || projectState.loading || scheduleState === 'loading',
-				error: this.error.read(reader),
+				loading: remote.loading || this.refreshingSources.read(reader) || sessions.state === 'loading' || projectState.loading || scheduleState === 'loading',
+				error: remote.error ?? this.error.read(reader),
 			};
 		});
 	}

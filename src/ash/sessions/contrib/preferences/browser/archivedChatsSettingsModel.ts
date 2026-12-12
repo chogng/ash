@@ -110,6 +110,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		const loading = this.pending || !!this.externalRequest;
 		const kind = this.kind;
 		const external = kind === 'chat' ? this.external : undefined;
+		const moreLocal = this.sessions.hasMoreSessions?.(true) ?? false;
 		const showProjects = this.collection === 'projects';
 		const rows = showProjects ? this.projectRows() : this.rows;
 		return [
@@ -159,9 +160,12 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			{ kind: 'list', id: 'conversations', projectRows: true, label: this.collections.find(tab => tab.id === this.collection)!.label, rows, actionsEnabled: !this.busy },
 			{
 				kind: 'action', id: 'more', nodeId: 'archivedChats.loadMore', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.more' }, 'Load more'),
-				hidden: showProjects || this.nextOffset === undefined,
-				enabled: this.nextOffset !== undefined && !loading && !this.busy,
-				run: async () => { if (this.nextOffset !== undefined) await this.loadExternal(this.nextOffset); },
+				hidden: showProjects || !moreLocal && this.nextOffset === undefined,
+				enabled: (moreLocal || this.nextOffset !== undefined) && !loading && !this.busy,
+				run: async () => {
+					if (moreLocal) await this.load();
+					else if (this.nextOffset !== undefined) await this.loadExternal(this.nextOffset);
+				},
 			},
 		];
 	}
@@ -223,7 +227,10 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		this.pending = true;
 		this.localError = '';
 		this.changed.fire();
-		try { await this.sessions.initialize(); }
+		try {
+			await this.sessions.initialize();
+			if (this.sessions.hasMoreSessions?.(true)) await this.sessions.loadMoreSessions?.(true);
+		}
 		catch { this.localError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.loadFailed' }, 'Could not load archived chats.'); }
 		finally {
 			this.pending = false;
@@ -345,6 +352,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			let refreshExternal = false;
 			try {
 				await this.sessions.refresh();
+				while (!request.signal.aborted && this.sessions.hasMoreSessions?.(true)) await this.sessions.loadMoreSessions!(true);
 				if (request.signal.aborted) return;
 				if (!this.sessions.primaryCatalogReady) throw new Error('Archived session catalog unavailable');
 				const sessions = this.archivedSessions(kind);
