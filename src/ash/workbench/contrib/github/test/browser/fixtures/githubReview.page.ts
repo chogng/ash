@@ -11,7 +11,6 @@ import { ILogService, NullLoggerService } from '../../../../../../platform/log/c
 import { ManagementFormRenderer } from '../../../../preferences/browser/settingsTree.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { IAppServerRemoteAgentService } from '../../../../../services/remote/common/appServerRemoteAgentService.js';
-import { IPreferencesService } from '../../../../../services/preferences/common/preferences.js';
 import type { EditorPane } from '../../../../../browser/parts/editor/editorPane.js';
 import '../../../../../../platform/theme/common/sizes/baseSizes.js';
 import '../../../../../../editor/browser/widget/diffEditor/registrations.contribution.js';
@@ -225,7 +224,10 @@ function showSettings(): void {
 	if (item.kind === 'item' && 'rendererId' in item.value) { root.append(section.renderItem(item.value)); }
 	section.setVisible(true);
 }
-services.registerInstance(IPreferencesService, { openSettings: async () => { showSettings(); }, openUserSettings: async () => { }, openGlobalKeybindingSettings: async () => { } });
+resources.add(CommandsRegistry.register('workbench.action.openManagement', (_accessor, section) => {
+	if (section !== 'github') throw new Error(`Unexpected management section: ${section}`);
+	showSettings();
+}));
 const commands = resources.add(new CommandService(services));
 window.ashGitHubReview = {
 	setCommentStyle: style => services.get(IConfigurationService).updateValue(COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING, style),

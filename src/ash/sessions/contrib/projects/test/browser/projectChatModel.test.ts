@@ -148,7 +148,14 @@ class ProjectChatFixture extends Disposable {
 		};
 		this.services.registerInstance(ISessionPrimaryProviderServices, { chat, prompts, models, execution } as SessionProviderServices);
 		this.services.registerInstance(IContextKeyService, this._register(new ContextKeyService()));
-		this.services.registerInstance(IStorageService, { get: () => undefined } as unknown as IStorageService);
+		const workspaceStorage = new Map<string, string>();
+		this.services.registerInstance(IStorageService, {
+			get: (key: string) => workspaceStorage.get(key),
+			store: (key: string, value: string | undefined) => {
+				if (value === undefined) workspaceStorage.delete(key);
+				else workspaceStorage.set(key, value);
+			},
+		} as unknown as IStorageService);
 		this.services.registerInstance(IConfigurationService, this._register(new TestConfigurationService()));
 		const projects = {
 			read: async (id: string, scope?: string) => {

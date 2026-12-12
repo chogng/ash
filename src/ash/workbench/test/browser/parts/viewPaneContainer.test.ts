@@ -296,6 +296,7 @@ suite('viewpaneLayout browser component', () => {
 				await tree.press('Enter');
 				await expect.poll(() => page.evaluate(() => window.viewpaneLayoutIntegration.commands)).toEqual(['fixture.open']);
 				await testInfo.attach(`timeline-${locale}-${theme || 'light'}`, { body: await pane.screenshot(), contentType: 'image/png' });
+				await tree.hover();
 				const longName = 'a-very-long-filename-that-must-not-push-the-view-title-out-of-the-header.txt';
 				await page.evaluate(name => window.viewpaneLayoutIntegration.timeline.setFile(`/fixture/${name}`), longName);
 				await expect(filename).toHaveText(longName);

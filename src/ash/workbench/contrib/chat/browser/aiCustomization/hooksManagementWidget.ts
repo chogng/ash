@@ -39,7 +39,7 @@ import { ITextFileService } from '../../../../services/textfile/common/textfiles
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
 import { canEditHookConfiguration, getHookConfigurationResource, openBuiltinHookConfiguration, openHookConfiguration, projectHooksResource, showConfigureHooksQuickPick, type HookConfigurationTarget, type IHookQuickPickOptions } from '../promptSyntax/hookActions.js';
-import '../../../preferences/browser/media/settingsCard.css';
+import '../../../../browser/media/settingsCard.css';
 import './media/aiCustomizationManagement.css';
 
 interface HookConfigurationProject {

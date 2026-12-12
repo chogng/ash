@@ -398,7 +398,7 @@ suite('githubReview browser component', () => {
 		await page.goto('/githubReview.html?settings');
 		await expect(page.locator('.ash-settings-section').getByRole('heading')).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Check repository access', exact: true })).toBeEnabled();
-		await expect(page.locator('.ash-settings-section')).toContainText('Ash’s built-in review');
+		await expect(page.locator('.ash-settings-section')).toContainText('The Ash code review model has its own setting.');
 		await expect(page.locator('.ash-settings-section')).not.toContainText('Existing Codex account');
 		await expect(page.locator('.ash-settings-section')).not.toContainText('Codex login');
 		await page.getByRole('textbox', { name: 'Repository (owner/name)', exact: true }).fill('team/repo');

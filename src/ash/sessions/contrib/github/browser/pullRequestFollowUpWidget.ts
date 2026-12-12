@@ -1,4 +1,5 @@
 import { agentMergeOptions, agentMergePrompt } from './agentMerge.js';
+import './media/checksWidget.css';
 import { ArtifactActivities } from '../../../../workbench/contrib/sessions/browser/chat/artifactActivities.js';
 import { ArtifactButtons } from '../../../../workbench/contrib/sessions/browser/chat/artifactButtons.js';
 import { ArtifactDetailsCard, type ArtifactDetailsCardState } from '../../../../workbench/contrib/sessions/browser/chat/artifactDetailsCard.js';

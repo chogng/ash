@@ -210,7 +210,12 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 			await expect(suggestions).toBeVisible();
 			const after = (await composer.boundingBox())!;
 			const panel = (await suggestions.boundingBox())!;
-			expect(Math.abs(after.y - before.y)).toBeLessThan(1);
+			if (viewport.height === 800) {
+				expect(Math.abs(after.y - before.y)).toBeLessThan(1);
+			} else {
+				// The welcome spacer yields in a short window so the suggestions fit.
+				expect(after.y).toBeLessThanOrEqual(before.y + 1);
+			}
 			expect(panel.y).toBeGreaterThan(after.y + after.height);
 			expect(panel.y + panel.height).toBeLessThanOrEqual(surface.y + surface.height);
 			await email.press('Escape');
@@ -1553,6 +1558,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await mockChatGPTRequests(page);
 		await page.goto('/chatgptNavigation.html?locale=en');
 		await page.getByRole('button', { name: 'Synthetic conversation', exact: true }).click();
+		await expect(page.locator('.ash-chat-item-agentMessage').getByText('Synthetic answer', { exact: true })).toBeVisible();
 		await fillMessage(page, 'Read the repository');
 		await page.getByRole('button', { name: 'Send', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => typeof Reflect.get(globalThis, 'pushExecution'))).toBe('function');

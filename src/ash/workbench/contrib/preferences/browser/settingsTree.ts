@@ -1,5 +1,5 @@
 import './media/settingsTree.css';
-import './media/settingsCard.css';
+import '../../../browser/media/settingsCard.css';
 import type { ObjectTreeNode } from '../../../../base/browser/ui/tree/objectTreeModel.js';
 import { Disposable, toDisposable, DisposableMap, type IDisposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import {

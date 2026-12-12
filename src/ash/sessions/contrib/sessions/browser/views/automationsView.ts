@@ -100,10 +100,12 @@ class AutomationsNavigationView extends ViewPane {
 			...defaultButtonStyles, label: automationPlansLabel(kind), presentation: 'quiet',
 			onClick: () => views.showCustomView(viewId, { state: automationPlansSection }),
 		}));
-		this._register(new Button(navigation, {
+		const history = this._register(new Button(navigation, {
 			...defaultButtonStyles, label: localize('automations.history', 'Run history'), presentation: 'quiet',
 			onClick: () => views.showCustomView(viewId, { state: automationHistorySection }),
 		}));
+		this.plans.toggleClassName('ash-sessions-sidebar-link', true);
+		history.toggleClassName('ash-sessions-sidebar-link', true);
 	}
 
 	public override focus(): void { this.plans.focus(); }

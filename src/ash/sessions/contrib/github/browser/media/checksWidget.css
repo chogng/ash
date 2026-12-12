@@ -6,6 +6,11 @@
 	font-size: var(--ash-fontSize-body2);
 }
 
+.ash-session-artifact-details-body > .ash-sessions-follow-up {
+	max-height: none;
+	overflow: visible;
+}
+
 .ash-sessions-checks-body ul {
 	list-style: none;
 	margin: 0;

@@ -19,7 +19,7 @@ test('Claude migration preserves supported commands in disabled declarations and
 	assert.equal(result.skipped, 4);
 	assert.equal(result.commands[1]?.program, 'policy-hook');
 	assert.deepEqual(result.commands[1]?.args, ['a b', '$HOME']);
-	assert.match(result.toml, /^\[hooks\.hooks\."user:hook:claude-fixture-001"\]/u);
+	assert.match(result.toml, /^\["user:hook:claude-fixture-001"\]\n/u);
 	assert.ok(result.toml.includes('enablement = "disabled"'));
 	assert.ok(result.toml.includes('timeoutSeconds = 4'));
 	assert.ok(result.toml.includes(`args = ${JSON.stringify(['-c', command])}`));

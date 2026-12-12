@@ -18,6 +18,7 @@ import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/commo
 import { createArtifactSession } from '../../contrib/artifact/browser/newArtifactAction.js';
 import { IArtifactTableService } from '../../contrib/artifact/common/artifactTableService.js';
 import { readArtifactSessionBindings } from '../../common/artifactSessionBinding.js';
+import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { URI } from '../../../base/common/uri.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../common/chatWorkspace.js';
@@ -141,13 +142,13 @@ test('navigation New uses the active entry owner before the default ChatGPT entr
 	assert.deepEqual(calls, ['native', 'chatgpt']);
 });
 
-test('artifact creation saves its blank table before binding and opening a native Chat', async () => {
+for (const kind of ['sheet', 'docs'] as const) test(`artifact creation saves its blank ${kind} before binding and opening a native Chat`, async () => {
 	using services = new InstantiationService();
 	const values = new Map<string, string>();
 	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
 	const calls: string[] = [];
 	let mode = 'chat';
-	const resource = URI.file('/artifacts/table.json');
+	const resource = URI.file(kind === 'docs' ? '/artifacts/document.md' : '/artifacts/table.json');
 	services.registerInstance(IContextKeyService, { getValue: () => mode } as unknown as IContextKeyService);
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IArtifactTableService, {
@@ -158,22 +159,26 @@ test('artifact creation saves its blank table before binding and opening a nativ
 		async startNewSession(_title: string, options: { providerId: string; creation: { kind: string; }; }) {
 			assert.equal(options.providerId, 'local-agent-host');
 			assert.equal(options.creation.kind, 'chat');
-			assert.deepEqual(calls, ['sheet']);
+			assert.deepEqual([...calls], [kind]);
 			calls.push('chat');
 			return { session: { sessionId: 'session' }, threadId: 'thread' };
 		},
 	} as unknown as ISessionsManagementService);
-	using open = CommandsRegistry.register('sessions.artifacts.openTable', (_accessor, target) => {
+	using createDocs = CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, () => {
+		calls.push('docs');
+		return resource;
+	});
+	using open = CommandsRegistry.register(kind === 'docs' ? OPEN_DOCS_ARTIFACT_COMMAND_ID : 'sessions.artifacts.openTable', (_accessor, target) => {
 		assert.equal(target, resource.toString());
-		assert.deepEqual(readArtifactSessionBindings(storage), [{ resource, sessionId: 'session', threadId: 'thread', kind: 'sheet' }]);
+		assert.deepEqual(readArtifactSessionBindings(storage), [{ resource, sessionId: 'session', threadId: 'thread', kind }]);
 		calls.push('editor');
 	});
 	using commands = new CommandService(services);
 	services.registerInstance(ICommandService, commands);
-	await services.invokeFunction(createArtifactSession, 'sheet');
+	await services.invokeFunction(createArtifactSession, kind);
 	mode = 'code';
 	await services.invokeFunction(createArtifactSession, 'data');
-	assert.deepEqual(calls, ['sheet', 'chat', 'editor']);
+	assert.deepEqual(calls, [kind, 'chat', 'editor']);
 });
 
 test('Code navigation New creates a Session and opens its workspace without the shared Chat view', async () => {

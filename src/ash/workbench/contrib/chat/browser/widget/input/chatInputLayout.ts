@@ -15,6 +15,13 @@ export function installChatInputLayout(container: HTMLElement, input: IChatInput
 
 	const fitsOnSingleLine = input.fitsOnSingleLine?.bind(input);
 	if (!fitsOnSingleLine) return store;
+	// The stacked setting is known before measurement. Apply it before the first
+	// frame so mounting a replacement draft does not briefly show one input row.
+	if (alwaysExpanded?.get()) {
+		container.classList.add('expanded');
+		input.setCompactLayout?.(false, 0);
+		input.layout();
+	}
 	const layout = store.add(new RunOnceScheduler(() => {
 		if (container.clientWidth === 0) return;
 		const style = getWindow(container).getComputedStyle(container);

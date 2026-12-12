@@ -84,12 +84,12 @@
 	font-size: var(--ash-lxiconFontSize-large);
 }
 
-.ash-symphony-start-choice.checked .ash-symphony-start-pin {
-	color: var(--ash-charts-orange);
+.ash-symphony-start-pin {
+	color: var(--ash-description-foreground);
 }
 
-.ash-symphony-start-choice:not(.checked) .ash-symphony-start-pin {
-	color: var(--ash-description-foreground);
+.ash-symphony-start-choice.checked .ash-symphony-start-pin {
+	color: var(--ash-charts-orange);
 }
 
 .ash-symphony-start-actions {

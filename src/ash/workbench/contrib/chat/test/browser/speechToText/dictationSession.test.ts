@@ -14,14 +14,13 @@ import { NullLoggerService } from '../../../../../../platform/log/common/log.js'
 import { ChatSpeechToTextState, IChatSpeechToTextService, type IChatDictationTranscript, type IDictationAccuracyMeasurement, type ChatDictationSurface } from '../../../browser/speechToText/chatSpeechToTextService.js';
 import { activeDictationEditor, cancelDictation, isDictating, notifyDictationSubmitted, onDidChangeDictationEditor, startDictation, stopDictation, stopDictationForEditor } from '../../../browser/speechToText/dictationSession.js';
 import { registerChatSpeechToTextActions } from '../../../browser/actions/chatSpeechToTextActions.js';
-import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { ILocalTranscriptionModelService } from '../../../../../../platform/localTranscription/common/localTranscription.js';
 import { ILogService } from '../../../../../../platform/log/common/log.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
-import { IPreferencesService } from '../../../../../services/preferences/common/preferences.js';
 import { ISpeechService } from '../../../../speech/common/speechService.js';
 import { IChatWidgetService, type IChatWidget } from '../../../browser/chat.js';
 import { ChatWidgetService } from '../../../browser/widget/chatWidgetService.js';
@@ -296,7 +295,10 @@ function commandFixture() {
 	services.registerInstance(IConfigurationService, {} as IConfigurationService);
 	services.registerInstance(ILocalTranscriptionModelService, {} as ILocalTranscriptionModelService);
 	services.registerInstance(ISpeechService, { hasSpeechProvider: true } as ISpeechService);
-	services.registerInstance(IPreferencesService, { openSettings: async () => { throw new Error('Unexpected settings'); } } as unknown as IPreferencesService);
+	services.registerInstance(ICommandService, {
+		onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
+		executeCommand: async id => { throw new Error(`Unexpected command: ${id}`); },
+	});
 	services.registerInstance(IKeybindingService, { enableKeybindingHoldMode: (command: string) => command.endsWith('.holdToSpeechToText') ? released.p : undefined } as unknown as IKeybindingService);
 	const run = (id = 'toggleSpeechToText', context?: unknown) => services.invokeFunction(accessor => CommandsRegistry.getCommand(`workbench.action.chat.${id}`)!(accessor, context));
 	return { ...f, services, widgets, widget, hidden, changed, released, registration, run, [Symbol.dispose]: () => resources.dispose() };

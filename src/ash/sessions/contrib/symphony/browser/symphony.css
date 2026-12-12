@@ -250,7 +250,7 @@
 	background: var(--ash-list-hoverBackground);
 }
 
-.ash-symphony-card[aria-pressed="true"] {
+.ash-symphony-card.selected {
 	background: var(--ash-sessions-selectionBackground);
 }
 

@@ -143,7 +143,7 @@ suite('Sessions list toolbar', () => {
 					await expect(list.getByRole('heading', { level: 2 })).toHaveCount(0);
 					await expect(heading).toBeVisible();
 					await expect(title.locator('.ash-sessions-list-more')).toHaveCount(0);
-					await expect(toolbar.getByRole('button')).toHaveCount(2);
+					await expect(toolbar.getByRole('button')).toHaveCount(mode === 'code' ? 3 : 2);
 					await titleLabel.hover();
 					await expect(toolbar).toHaveCSS('opacity', '0');
 					await expect(toolbar).toHaveCSS('pointer-events', 'none');

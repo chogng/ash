@@ -28,7 +28,6 @@
     "src/ash/platform/utilityProcess/electron-main/**/*.ts",
     "src/ash/platform/clipboard/electron-main/**/*.ts",
     "src/ash/platform/configuration/common/**/*.ts",
-    "src/ash/platform/configuration/electron-main/**/*.ts",
     "src/ash/platform/contextkey/common/**/*.ts",
     "src/ash/platform/files/electron-main/**/*.ts",
     "src/ash/platform/ipc/electron-main/**/*.ts",

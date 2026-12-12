@@ -64,6 +64,11 @@
 	min-width: 0;
 }
 
+.ash-projects-skeleton-card {
+	display: flex;
+	align-items: center;
+}
+
 .ash-projects-skeleton-name {
 	width: 70%;
 	height: 1.4em;

@@ -53,14 +53,16 @@ test('Workbench services do not depend on contribution implementations', () => {
 	assert.deepEqual(violations, []);
 });
 
-test('Feature settings cross the Preferences boundary as data, never renderer implementations', () => {
+test('Feature settings use the Preferences data and composition contracts without importing the renderer at runtime', () => {
 	const contributions = join(sourceRoot, 'workbench/contrib');
 	const preferences = join(contributions, 'preferences/browser');
 	const dataContract = join(preferences, 'settingsTreeModels.ts');
+	const composition = join(preferences, 'settingsTree.ts');
 	const violations: string[] = [];
 	for (const file of productionTypeScriptFiles(contributions)) {
 		if (file.startsWith(join(contributions, 'preferences') + sep)) continue;
-		for (const target of localImports(file)) {
+		for (const { target, typeOnly } of localImportEdges(file)) {
+			if (typeOnly && target === composition) continue;
 			if (target.startsWith(preferences + sep) && target !== dataContract) {
 				violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
 			}

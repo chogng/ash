@@ -66,6 +66,7 @@ export class ChatInlineFollowUpPart extends Disposable {
 		this.submitButton = this._register(new Button(form, {
 			...defaultButtonStyles, presentation: 'secondary', label: localize('chat.btw.send', 'Send follow-up'),
 		}));
+		this.submitButton.toggleClassName('ash-chat-inline-follow-up-submit', true);
 		this.domNode.append(this.summary, this.messages, this.status, form);
 		this.domNode.open = expansion.get(rowId) ?? false;
 		this._register(addDisposableListener(this.domNode, 'toggle', () => {

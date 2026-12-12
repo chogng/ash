@@ -139,13 +139,15 @@ suite('Disk provider byte publication and watch disposal', () => {
 	test('missing files stay idle and bind after a duplicate subscription is disposed without creation hints', async () => {
 		const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-idle-watch-')));
 		const path = join(directory, 'settings.json');
+		const root = URI.file(directory);
+		const resource = URI.file(path);
 		const parentReady = new DeferredPromise<void>();
 		const fileReady = new DeferredPromise<void>();
 		const handles: Array<EventEmitter & { closed: boolean; close(): void; }> = [];
 		let pathChecks = 0;
 		const originalStat = fs.promises.lstat;
 		const stat = mock.method(fs.promises, 'lstat', (async (...args: Parameters<typeof originalStat>) => {
-			if (String(args[0]).startsWith(directory)) pathChecks++;
+			if (extUriBiasedIgnorePathCase.isEqualOrParent(URI.file(String(args[0])), root)) pathChecks++;
 			return originalStat(...args);
 		}) as typeof originalStat);
 		const nativeWatch = mock.method(fs, 'watch', ((watchedPath) => {
@@ -158,9 +160,9 @@ suite('Disk provider byte publication and watch disposal', () => {
 		}) as typeof fs.watch);
 		syncBuiltinESMExports();
 		try {
-			using files = new DiskFileSystemProvider([URI.file(directory)]);
-			using removedWatcher = files.watch(URI.file(path), { recursive: false, excludes: [] });
-			using watcher = files.watch(URI.file(path), { recursive: false, excludes: [] });
+			using files = new DiskFileSystemProvider([root]);
+			using removedWatcher = files.watch(resource, { recursive: false, excludes: [] });
+			using watcher = files.watch(resource, { recursive: false, excludes: [] });
 			await parentReady.p;
 			// The remaining subscription must retain its shared native stat watcher.
 			removedWatcher.dispose();
@@ -172,7 +174,7 @@ suite('Disk provider byte publication and watch disposal', () => {
 			assert.equal(pathChecks, baseline, 'An unchanged absent entry must not repeatedly re-enter path validation');
 			await writeFile(path, 'externally created');
 			await fileReady.p;
-			assert.equal(new TextDecoder().decode((await files.readFile(URI.file(path))).bytes), 'externally created');
+			assert.equal(new TextDecoder().decode((await files.readFile(resource)).bytes), 'externally created');
 			watcher.dispose();
 			assert.ok(handles.every(handle => handle.closed && handle.listenerCount('error') === 0));
 		} finally {

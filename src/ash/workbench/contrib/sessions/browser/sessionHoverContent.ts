@@ -1,4 +1,3 @@
-import './media/sessionHoverContent.css';
 import { h } from '../../../../base/browser/dom.js';
 import { observeIntersection } from '../../../../base/browser/observer.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';

@@ -171,7 +171,7 @@ suite('Built-in Symphony presentation', () => {
 		await service.refresh();
 		assert.equal(service.state.get().projects.length, 2);
 		assert.deepEqual(service.sidebarPreferences.get().pinned, []);
-		assert.equal(service.state.get().project?.directory, first.directory);
+		assert.equal(service.state.get().project?.directory, URI.file(first.directory).fsPath);
 		assert.deepEqual(currentIssues(), ['one', 'local']);
 
 		service.selectProject('project:two');
@@ -185,7 +185,7 @@ suite('Built-in Symphony presentation', () => {
 
 		using reopened = new SymphonyService(api, storage);
 		await reopened.refresh();
-		assert.equal(reopened.state.get().project?.directory, first.directory);
+		assert.equal(reopened.state.get().project?.directory, URI.file(first.directory).fsPath);
 		assert.equal(await reopened.archiveProject(one), true);
 		assert.equal(reopened.state.get().project?.projectRecord.id, two.id);
 		assert.equal(reopened.state.get().selected, 'two');

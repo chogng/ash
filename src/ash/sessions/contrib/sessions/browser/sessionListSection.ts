@@ -1,4 +1,5 @@
 import './media/sessionsList.css';
+import './media/sessionHoverContent.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../base/browser/contextmenu.js';
 import { observeResize } from '../../../../base/browser/observer.js';

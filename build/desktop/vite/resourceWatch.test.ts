@@ -23,14 +23,19 @@ async function iconFixture(t: TestContext, minimal = false) {
 	await cp(join(repository, 'resources/icons'), sourceDirectory, { recursive: true });
 	if (minimal) {
 		// Exercise the real compiler and both faces with its required variable glyphs.
-		const names = ['add', 'code', 'projects', 'clockface'];
+		const names = new Set(['add', 'code', 'projects', 'clockface']);
 		for (const file of await readdir(sourceDirectory)) {
-			if (file.endsWith('.svg') && !names.includes(file.slice(0, -4))) { await unlink(join(sourceDirectory, file)); }
+			if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, file)); }
 		}
 		const profilePath = join(sourceDirectory, 'font/sessions.json');
 		const profile = JSON.parse(await readFile(profilePath, 'utf8'));
-		for (const field of ['outlinedFills', 'outlineShapes', 'omitShapes', 'insetStrokes', 'sourceWidths']) {
-			profile[field] = Object.fromEntries(Object.entries(profile[field] ?? {}).filter(([name]) => names.includes(name)));
+		for (const field of ['outlinedFills', 'outlineShapes', 'omitShapes', 'insetStrokes', 'sourceWidths', 'strokeWidths']) {
+			profile[field] = Object.fromEntries(Object.entries(profile[field] ?? {}).filter(([name]) => names.has(name)));
+		}
+		const opticalSizes: Record<string, { aliases?: Record<string, string>; centerlines?: Record<string, string>; }> = profile.opticalSizes;
+		for (const optical of Object.values(opticalSizes)) {
+			optical.aliases = Object.fromEntries(Object.entries(optical.aliases ?? {}).filter(([name, target]) => names.has(name) && names.has(target)));
+			optical.centerlines = Object.fromEntries(Object.entries(optical.centerlines ?? {}).filter(([name]) => names.has(name)));
 		}
 		await writeFile(profilePath, JSON.stringify(profile));
 	}

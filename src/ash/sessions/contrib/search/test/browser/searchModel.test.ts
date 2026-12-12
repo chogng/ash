@@ -214,6 +214,11 @@ suite('Sessions pull request search', () => {
 		await input.press('Enter');
 		await expect(dialog).toHaveCount(0);
 		await toggle.click();
-		await expect(sidebar.locator('.ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' })).toBeVisible();
+		const current = sidebar.locator('.ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' });
+		await expect(current).toBeVisible();
+		await current.press('ControlOrMeta+f');
+		await expect(input).toBeFocused();
+		await input.press('Escape');
+		await expect(current).toBeFocused();
 	});
 });

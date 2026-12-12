@@ -10,7 +10,8 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import { isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { createDocsDraftFile, createDocsOpener } from '../../docs/browser/documentActions.js';
+import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
+import type { URI } from '../../../../base/common/uri.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import { openArtifactCommands } from '../common/artifactWorkspace.js';
 import { IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
@@ -27,9 +28,8 @@ export async function createArtifactSession(accessor: ServicesAccessor, kind: un
 	const artifact = await instantiation.invokeFunction(async accessor => {
 		switch (kind) {
 			case 'docs': {
-				const open = createDocsOpener(accessor);
-				const resource = await createDocsDraftFile(accessor, 'document.md');
-				return { resource, open: () => open(resource, { label: title }) };
+				const resource = await commands.executeCommand<URI>(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID);
+				return { resource, open: () => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title) };
 			}
 			case 'sheet':
 			case 'data': {

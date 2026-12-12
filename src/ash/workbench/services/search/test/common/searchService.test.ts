@@ -200,12 +200,14 @@ test('explicit open resources search outside the workspace without disk access a
 	const complete = await service.textSearch(textQuery, CancellationToken.None, progress => {
 		if ('resource' in progress) { result.addFileMatch(progress); }
 	});
-	assert.deepEqual({ resources: result.files.map(file => file.resource.toString()), count: result.count, roots: result.children.length, messages: complete.messages, limitHit: complete.limitHit }, {
-		resources: [draft.toString(), outside.toString()], count: 3, roots: 0, messages: [], limitHit: false,
+	assert.deepEqual({ resources: result.files.map(file => file.resource.toString()).sort(), count: result.count, roots: result.children.length, messages: complete.messages, limitHit: complete.limitHit }, {
+		resources: [outside.toString(), draft.toString()], count: 3, roots: 0, messages: [], limitHit: false,
 	});
-	result.batchRemove([result.files[0]!.matches[0]!, result.files[1]!]);
+	const draftMatch = result.files.find(file => file.resource.toString() === draft.toString())!;
+	const outsideMatch = result.files.find(file => file.resource.toString() === outside.toString())!;
+	result.batchRemove([draftMatch.matches[0]!, outsideMatch]);
 	assert.equal(result.count, 1);
-	result.addFileMatch(complete.results[0]!);
+	result.addFileMatch(complete.results.find(file => file.resource.toString() === draft.toString())!);
 	assert.equal(result.count, 2);
 	textQuery.includePattern = { '**/*.ts': true };
 	assert.deepEqual((await service.textSearch(textQuery)).results.map(file => file.resource.toString()), [outside.toString()]);

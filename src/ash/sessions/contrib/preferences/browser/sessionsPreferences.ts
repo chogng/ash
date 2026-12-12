@@ -41,7 +41,7 @@ import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MOD
 import { PROMPT_TIMELINE_DISPLAY_SETTING } from '../../../../workbench/contrib/chat/common/promptTimeline.js';
 import './media/sessionsPreferences.css';
 import '../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
-import '../../../../workbench/contrib/preferences/browser/media/settingsCard.css';
+import '../../../../workbench/browser/media/settingsCard.css';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';

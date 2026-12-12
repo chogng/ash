@@ -624,9 +624,7 @@ impl ActionPolicyService for ComputerUsePolicy {
         let name = request.provenance().source_id();
         if request.action_policy_revision().as_str() != REVISION
             || request.provenance().source() != &ActionSource::BuiltInTool
-            || !DEFINITIONS
-                .iter()
-                .any(|(definition, ..)| *definition == name)
+            || !super::computer_use_catalog::contains(name)
             || request.action().kind() != &ActionKind::SystemOperation
             || request.action().required_capabilities() != &capability()
             || !matches!(request.phase(), ActionReviewPhase::Initial)

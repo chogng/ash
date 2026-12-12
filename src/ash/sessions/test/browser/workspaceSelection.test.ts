@@ -57,7 +57,7 @@ test('container source selection filters both window folders and recent remote t
 	assert.equal(picker.items.length, 1);
 	const item = picker.items[0];
 	assert.ok(item && 'description' in item);
-	assert.equal(item.description, '/source');
+	assert.equal(item.description, URI.file('/source').fsPath);
 	hidden.fire();
 	assert.equal(await pending, undefined);
 });

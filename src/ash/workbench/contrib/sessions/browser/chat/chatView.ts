@@ -1,4 +1,3 @@
-import './media/chatView.css';
 import { h } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable, type DisposableStore, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../../base/common/observable.js';

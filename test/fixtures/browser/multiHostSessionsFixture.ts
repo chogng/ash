@@ -259,7 +259,7 @@ export function installMultiHostSessionsFixture(): {
 					const sessionId = sessionIdentity(name, session.sessionId, 'local-agent-host');
 					const repliedAt = Date.now() - 1000;
 					services.get(IStorageService).store(
-						'sessions.bots.conversation.' + JSON.stringify([name, { type: 'local', root: '/workspace/host-a' }, false, 'reviewer']),
+						'sessions.bots.conversation.' + JSON.stringify([name, { type: 'local', root: URI.file('/workspace/host-a').fsPath }, false, 'reviewer']),
 						sessionId, StorageScope.PROFILE, StorageTarget.MACHINE,
 					);
 					session = {

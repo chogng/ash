@@ -652,13 +652,7 @@ test('Debug breakpoint reveal retires a command after frame selection changes an
 suite('debug browser component', () => {
 	const browserTests = useBrowserTests();
 	async function glyphPoint(page: Page, lineNumber: number) {
-		return page.evaluate(lineNumber => {
-			const editor = window.ashDebugIntegration.getControl();
-			const root = editor.getDomNode()!.getBoundingClientRect();
-			const layout = editor.getLayoutInfo();
-			const position = editor.getScrolledVisiblePosition({ lineNumber, column: 1 })!;
-			return { x: root.left + layout.glyphMarginLeft + 4, y: root.top + position.top + position.height / 2 };
-		}, lineNumber);
+		return page.evaluate(lineNumber => window.ashDebugIntegration.glyphPoint(lineNumber), lineNumber);
 	}
 
 	for (const locale of ['en', 'zh-cn']) test(`glyph margin adds, disables, enables and removes breakpoints without moving the selection (${locale})`, async function () {

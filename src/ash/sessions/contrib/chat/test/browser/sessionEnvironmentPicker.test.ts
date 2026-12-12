@@ -144,7 +144,7 @@ test('A saved Worktree Project reference survives a fresh draft and first materi
 	const blank = fixture.newDraft();
 	await fixture.select(worktreeEnvironment.name);
 	assert.equal(fixture.management.activeUntitledSession!.projectId, 'original-project');
-	assert.deepEqual(fixture.recent.map(resource => resource.fsPath), ['/worktree']);
+	assert.deepEqual(fixture.recent.map(resource => resource.path), ['/worktree']);
 	const active = await fixture.management.materializeUntitledSession(blank.untitledSessionId);
 	assert.deepEqual(fixture.created, [{ type: 'local', root: '/worktree' }]);
 	assert.deepEqual(fixture.catalog.get('original-project')!.sessionIds, [active.session.sessionId]);

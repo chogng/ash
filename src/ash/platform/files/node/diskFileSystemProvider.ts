@@ -80,7 +80,7 @@ export class DiskFileSystemProvider extends Disposable implements IFileSystemPro
 			return toDisposable(() => this.watchers.deleteAndDispose(id));
 		}
 		void this.path(resource).then(async path => {
-			const entryWatch = resources.add(new MutableDisposable<DisposableStore>());
+			const entryWatch = resources.add(new MutableDisposable<DisposableStore & { readonly isDirectory: boolean; }>());
 			const missingEntryPoll = resources.add(new MutableDisposable<IDisposable>());
 			let entryIdentity: string | undefined;
 			let revision = 0;
@@ -110,7 +110,7 @@ export class DiskFileSystemProvider extends Disposable implements IFileSystemPro
 				// the same inode can discard its queued child notifications on macOS.
 				if (entryWatch.value && entryIdentity === identity) return;
 				const isDirectory = metadata.isDirectory();
-				const owner = new DisposableStore();
+				const owner = Object.assign(new DisposableStore(), { isDirectory });
 				let watcher: ReturnType<typeof watch>;
 				try {
 					// Native directory events use the physical path on macOS (for example
@@ -207,11 +207,14 @@ export class DiskFileSystemProvider extends Disposable implements IFileSystemPro
 			if (dirname(path) !== path) {
 				const parentPath = await realpath(dirname(path));
 				if (resources.isDisposed) return;
-				const parentWatch = watch(parentPath, { persistent: this.nativeWatchOptions.persistent }, (_event, filename) => {
+				const parentWatch = watch(parentPath, { persistent: this.nativeWatchOptions.persistent }, (event, filename) => {
 					if (resources.isDisposed) return;
 					if (filename !== null) {
 						const name = filename.toString();
 						if (process.platform === 'win32' ? name.toLowerCase() !== basename(path).toLowerCase() : name !== basename(path)) return;
+						// Windows also reports child writes as a named change of their directory.
+						// Its live watch reports the changed child, with exclusions applied.
+						if (process.platform === 'win32' && event === 'change' && entryWatch.value?.isDirectory) return;
 						if (excludes.some(matches => matches(name) || matches(path))) return;
 					}
 					this.changes.fire({ resources: [resource] });
@@ -242,7 +245,7 @@ export class DiskFileSystemProvider extends Disposable implements IFileSystemPro
 	public async readDirectory(resource: URI): Promise<readonly IFileEntry[]> {
 		try {
 			const path = await this.path(resource);
-			return (await readdir(path, { withFileTypes: true })).map(entry => ({ resource: URI.file(resolve(path, entry.name)), name: entry.name, kind: entry.isSymbolicLink() ? FileKind.SymbolicLink : entry.isFile() ? FileKind.File : entry.isDirectory() ? FileKind.Directory : FileKind.Other }));
+			return (await readdir(path, { withFileTypes: true })).map(entry => ({ resource: URI.joinPath(resource, entry.name), name: entry.name, kind: entry.isSymbolicLink() ? FileKind.SymbolicLink : entry.isFile() ? FileKind.File : entry.isDirectory() ? FileKind.Directory : FileKind.Other }));
 		} catch (error) { throw fileError(error, resource); }
 	}
 

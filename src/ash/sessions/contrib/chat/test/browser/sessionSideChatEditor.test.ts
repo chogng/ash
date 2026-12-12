@@ -37,7 +37,7 @@ suite('Side Chat', () => {
 		await expect(chat.locator('.ash-chat-code-reference')).toHaveText('draft.txt');
 		await expect(model).toHaveText('Host B model');
 		await model.press('ArrowDown');
-		const picker = page.locator('.ash-chat-model-picker');
+		const picker = page.getByRole('dialog', { name: 'Choose a chat model' });
 		await expect(picker.getByRole('menuitemradio', { name: 'Host A model' })).toHaveCount(0);
 		await picker.getByRole('menuitemradio', { name: 'Host B alternative' }).press('Enter');
 		await expect(model).toHaveText('Host B alternative');

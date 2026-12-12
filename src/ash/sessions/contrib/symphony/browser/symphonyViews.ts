@@ -847,7 +847,9 @@ class SymphonyBoard extends Disposable {
 			card.pullRequest.hidden = !prLabel;
 			updateText(card.pullRequest, requests.length > 1 ? localize('symphony.morePullRequests', '{0} (+{1})', prLabel, requests.length - 1) : prLabel);
 			card.pullRequest.title = requests.map(getPullRequestLabel).join('\n');
-			card.button.setAttribute('aria-pressed', String(item.id === selected));
+			const isSelected = item.id === selected;
+			card.button.classList.toggle('selected', isSelected);
+			card.button.setAttribute('aria-pressed', String(isSelected));
 			counts.set(item.stage, (counts.get(item.stage) ?? 0) + 1);
 		}
 		for (const [stage, column] of this.columns) {

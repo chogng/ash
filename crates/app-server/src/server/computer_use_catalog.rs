@@ -31,6 +31,12 @@ const DEFINITIONS: [(&str, &str, &str); 4] = [
     ),
 ];
 
+pub(super) fn contains(name: &str) -> bool {
+    DEFINITIONS
+        .iter()
+        .any(|(definition, ..)| *definition == name)
+}
+
 pub(super) fn definitions() -> Vec<ToolDefinition> {
     DEFINITIONS
         .iter()

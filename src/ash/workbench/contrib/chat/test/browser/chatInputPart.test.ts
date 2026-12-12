@@ -3698,10 +3698,11 @@ suite('chatInput browser component', () => {
 				});
 				const input = page.locator('.ash-chat-textarea-input');
 				await input.fill('Keep my draft');
+				const composer = page.locator('.ash-chat-input-container');
 				const footer = page.locator('.ash-chat-secondary-toolbar');
-				const add = footer.getByRole('button', { name: locale === 'en' ? 'Add context' : '添加上下文', exact: true });
-				await expect(page.locator('.ash-chat-input-container').getByRole('button', { name: locale === 'en' ? 'Add context' : '添加上下文', exact: true })).toHaveCount(0);
-				await expect(add).toBeVisible();
+				const addContextLabel = locale === 'en' ? 'Add context' : '添加上下文';
+				await expect(composer.getByRole('button', { name: addContextLabel, exact: true })).toBeVisible();
+				await expect(footer.getByRole('button', { name: addContextLabel, exact: true })).toHaveCount(0);
 				const permissions = footer.getByRole('button', { name: locale === 'en' ? 'Permissions: Manual' : '权限：手动' });
 				const context = footer.locator('.ash-chat-context-usage-button');
 				const status = footer.getByRole('button', { name: 'Extension status' });
@@ -3743,16 +3744,10 @@ suite('chatInput browser component', () => {
 				await page.locator('.ash-chat-view').evaluate(element => { element.style.removeProperty('--ash-auxiliaryBar-background'); });
 				await expect(page.locator('main')).toHaveCSS('background-color', conversationBackground);
 
-				const composer = await page.locator('.ash-chat-input-container').boundingBox();
+				const composerBounds = await composer.boundingBox();
 				const footerBounds = await footer.boundingBox();
-				expect(footerBounds!.y).toBeGreaterThanOrEqual(composer!.y + composer!.height);
-				const addBounds = (await add.boundingBox())!;
-				const permissionBounds = (await permissions.boundingBox())!;
-				expect(permissionBounds.x - (addBounds.x + addBounds.width)).toBe(4);
-				await add.focus();
-				await page.keyboard.press('ArrowRight');
-				await expect(permissions).toBeFocused();
-				await page.keyboard.press('Enter');
+				expect(footerBounds!.y).toBeGreaterThanOrEqual(composerBounds!.y + composerBounds!.height);
+				await permissions.press('Enter');
 				const picker = page.locator('.ash-action-widget');
 				await expect(picker).toBeVisible();
 				await expect(picker.getByRole('menuitemradio')).toHaveCount(3);
@@ -3844,7 +3839,7 @@ suite('chatInput browser component', () => {
 					await expect(context).toBeVisible();
 					await expect(status).toBeVisible();
 					const bounds = await footer.boundingBox();
-					for (const button of [add, updatedPermissions, context, status]) {
+					for (const button of [updatedPermissions, context, status]) {
 						const buttonBounds = await button.boundingBox();
 						expect(buttonBounds!.x + buttonBounds!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width + 1);
 					}

@@ -672,7 +672,8 @@ suite('Projects toolbar', () => {
 			await page.keyboard.press('Escape');
 			await expect(dialog).toHaveCount(0);
 
-			await expect(toolbar.getByRole('button')).toHaveCount(2);
+			await expect(toolbar.getByRole('button')).toHaveCount(3);
+			await expect(toolbar.getByRole('button', { name: chinese ? /^(收起|展开)所有项目$/ : /^(Collapse|Expand) All Projects$/ })).toBeVisible();
 			await expect(toolbar.locator('[data-ash-icon-id="search"]')).toHaveCount(0);
 			await expect(globalSearch).toBeVisible();
 			const filterIcon = filter.locator('[data-ash-icon-id="list-filter"]');

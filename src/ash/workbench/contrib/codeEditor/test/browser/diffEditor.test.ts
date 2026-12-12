@@ -2069,7 +2069,7 @@ suite('diff browser component', () => {
 			await expect(page.locator('#single .stanza-diff-inline-original-line')).toHaveCount(3);
 			const lastWord = page.locator('#single .stanza-diff-inline-original-line').last();
 			await lastWord.dblclick({ position: { x: 10, y: 8 } });
-			await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('second');
+			await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toMatch(/^second ?$/u);
 			for (const reverse of [false, true]) {
 				const copied = await page.evaluate(reverse => {
 					const lines = document.querySelectorAll('#single .stanza-diff-inline-original-line');

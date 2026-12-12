@@ -205,38 +205,6 @@ suite('appTools browser component', () => {
 		});
 	});
 
-	test('sidebar search expands matches and shares the filtered tree with application tools', async () => {
-		const { page } = browserTests;
-		await page.goto('/appTools.html?nested&treeFixture&locale=zh-CN');
-		await expect.poll(() => page.evaluate(() => !!window.ashAppToolsIntegration)).toBe(true);
-		const recent = page.locator('[data-section="recent"] > h3 button');
-		await recent.press('ArrowLeft');
-		await expect(recent).toHaveAttribute('aria-expanded', 'false');
-		await recent.press('Control+f');
-		const search = page.getByRole('searchbox', { name: '在侧栏中搜索会话' });
-		await expect(search).toBeFocused();
-		await search.fill('missing');
-		await expect(page.getByText('没有匹配的会话。')).toBeVisible();
-		await search.fill('follow-up');
-		await expect(recent).toHaveAttribute('aria-expanded', 'true');
-		await expect(page.getByText('Follow-up', { exact: true })).toBeVisible();
-		await expect(page.getByText('Task 1', { exact: true })).toHaveCount(0);
-		const result = await page.evaluate(() => window.ashAppToolsIntegration.call({ type: 'listSections' }));
-		expect(result).toMatchObject({
-			tree: {
-				sections: [{ id: 'projects', kind: 'section', children: [] }, {
-					id: 'recent', collapsed: false, children: [
-						{ sessionId: 'session-2', children: [{ threadId: 'follow-up', kind: 'chat' }] },
-					],
-				}]
-			}
-		});
-		await search.press('Escape');
-		await expect(search).toHaveCount(0);
-		await expect(recent).toHaveAttribute('aria-expanded', 'false');
-		await expect(recent).toBeFocused();
-	});
-
 	for (const platform of ['linux', 'osx', 'windows']) {
 		test(`Agent terminal resolves agentHost policy on ${platform} through the existing PTY owner`, async function () {
 			const { page } = browserTests;

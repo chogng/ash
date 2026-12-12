@@ -1,5 +1,5 @@
 import { withProcessRun } from '../../build/processes.ts';
-import { constants, copyFileSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { constants, copyFileSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, resolve, sep } from 'node:path';
 import { startBrowserUnitServer } from './browser/server.ts';
@@ -18,6 +18,25 @@ interface Selection extends CoverageOptions {
 
 const desktopDirectory = resolve(import.meta.dirname, '../..');
 const compiledDirectory = resolve(process.env.ASH_UNIT_TEST_OUTPUT_DIRECTORY ?? resolve(desktopDirectory, '.build/desktop/test'));
+
+function linkExtensionDependencies(source: string, target: string): void {
+	if (!existsSync(source)) return;
+	if (process.platform !== 'win32') {
+		symlinkSync(source, target, 'dir');
+		return;
+	}
+	// Windows resolves a relative pnpm link through a junction from the snapshot's
+	// path. Link each package to its resolved directory in the original install.
+	const names = readdirSync(source).flatMap(name =>
+		name.startsWith('@') ? readdirSync(resolve(source, name)).map(packageName => `${name}/${packageName}`) : [name]);
+	for (const name of names) {
+		const dependency = resolve(source, name);
+		if (!statSync(dependency, { throwIfNoEntry: false })?.isDirectory()) continue;
+		const link = resolve(target, name);
+		mkdirSync(dirname(link), { recursive: true });
+		symlinkSync(realpathSync(dependency), link, 'junction');
+	}
+}
 
 export async function runUnitTests(patterns: readonly string[], editorEnvironment: boolean, project = 'tsconfig.test.json'): Promise<void> {
 	const requiredVersion = readFileSync(resolve(desktopDirectory, '.nvmrc'), 'utf8').trim();
@@ -122,7 +141,7 @@ File paths start with src/, extensions/, or test/ and accept / or \\ separators.
 		for (const extension of existsSync(extensionsDirectory) ? readdirSync(extensionsDirectory, { withFileTypes: true }) : []) {
 			if (!extension.isDirectory()) continue;
 			const dependencies = resolve(desktopDirectory, 'extensions', extension.name, 'node_modules');
-			if (existsSync(dependencies)) symlinkSync(dependencies, resolve(extensionsDirectory, extension.name, 'node_modules'), 'junction');
+			linkExtensionDependencies(dependencies, resolve(extensionsDirectory, extension.name, 'node_modules'));
 		}
 		// TypeScript resolves vendored declarations but does not emit their adjacent JavaScript implementations.
 		for (const path of ['src/ash/base/common/marked/marked.js', 'src/ash/base/browser/dompurify/dompurify.js']) {

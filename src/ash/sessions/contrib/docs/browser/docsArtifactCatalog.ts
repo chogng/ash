@@ -4,7 +4,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
 import { localize } from '../../../../nls.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
-import { OPEN_ARTIFACT_CONVERSATION_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { basename } from '../../../../base/common/resources.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -45,7 +45,7 @@ registerArtifactCatalogSource(accessor => {
 				cards.push({
 					title: localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle('docs')),
 					kind: 'docs', owner: 'you', resource: binding.resource, detail: getArtifactTitle('docs'),
-					command: { id: 'sessions.docs.openDocument', args: [identity] },
+					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
 			for (const input of editors.groups.flatMap(group => group.editors.map(editor => editor.input))) {
@@ -58,7 +58,7 @@ registerArtifactCatalogSource(accessor => {
 					title: input.label ?? basename(input.resource).replace(/\.md$/iu, ''),
 					kind: 'docs', owner: 'you', resource: input.resource,
 					detail: getArtifactTitle('docs'),
-					command: { id: 'sessions.docs.openDocument', args: [identity] },
+					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
 			return cards;

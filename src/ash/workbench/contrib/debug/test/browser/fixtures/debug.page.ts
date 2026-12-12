@@ -53,7 +53,8 @@ import { ServiceCollection } from '../../../../../../platform/instantiation/comm
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
 import { lightColorTheme, darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
-import { create, createModel } from '../../../../../../editor/standalone/browser/standaloneEditor.js';
+import { StandaloneEditor, type IStandaloneCodeEditor } from '../../../../../../editor/standalone/browser/standaloneCodeEditor.js';
+import { createModel } from '../../../../../../editor/standalone/browser/standaloneEditor.js';
 import { formatNlsMessage, setNlsResolver } from '../../../../../../nls.js';
 import { IEditorService, type EditorOpenOptions } from '../../../../../services/editor/common/editorService.js';
 import { productLanguagePackCatalogs } from '../../../../../services/localization/common/localizationCatalogs.js';
@@ -134,7 +135,6 @@ session.disassemble = async (reference: string, offset: number, instructionOffse
 	return Array.from({ length: instructionCount }, (_, index) => ({ address: '0x' + (Number(reference) + offset + (instructionOffset + index) * 4).toString(16), instructionBytes: '90 90', instruction: 'mov r0, r1', symbol: index === 0 ? 'main' : undefined, location: new URLSearchParams(location.search).has('virtual') ? { name: 'generated.ts', sourceReference: 33 } : { name: 'main.ts', resource }, line: 2, column: 1 }));
 };
 session.stackTrace = async () => [{ id: 10, name: 'main', source: { name: 'main.ts', resource }, lineNumber: 2, columnNumber: 1, instructionPointerReference: new URLSearchParams(location.search).has('no-address') ? undefined : '0x1000' }];
-StandaloneServices.initialize().registerInstance(IDebugService, debug);
 const model = store.add(createModel('const answer = 42;\nconsole.log(answer);\nconsole.log("finished");', 'javascript', resource));
 if (new URLSearchParams(location.search).has('breakpoints')) {
 	debug.toggleBreakpoint(resource, 2);
@@ -192,9 +192,11 @@ const openedLinks: string[] = [];
 services.get(IOpenerService).setDefaultExternalOpener({ openExternal: async target => { openedLinks.push(target); return true; } });
 const storage = store.add(new BrowserStorageService({ ownerWindow: window, workspaceId: new URLSearchParams(location.search).get('console-workspace') ?? 'debug-console-integration', flushInterval: 0 }));
 services.registerInstance(IStorageService, storage);
-StandaloneServices.initialize().registerInstance(IExtensionService, services.get(IExtensionService));
-StandaloneServices.initialize().registerInstance(IAccessibleViewService, services.get(IAccessibleViewService));
-const editor = store.add(create(document.querySelector<HTMLElement>('#editor')!, { model, automaticLayout: true }));
+const editorServices = store.add(StandaloneServices.initialize().createChild(new ServiceCollection(
+	[IDebugService, debug], [IExtensionService, services.get(IExtensionService)], [IAccessibleViewService, services.get(IAccessibleViewService)],
+)));
+const createEditor = (container: HTMLElement): IStandaloneCodeEditor => store.add(editorServices.createInstance(StandaloneEditor, { container, model, automaticLayout: true }, null, false));
+const editor = createEditor(document.querySelector<HTMLElement>('#editor')!);
 
 if (new URLSearchParams(location.search).has('status-color')) {
 	const statusbar = store.add(new StatusbarService());
@@ -239,12 +241,18 @@ let pendingDataInfo: DeferredPromise<IDataBreakpointInfoResponse> | undefined;
 
 window.ashDebugIntegration = {
 	getControl: () => editor,
+	glyphPoint: lineNumber => {
+		const bounds = editor.getDomNode()!.getBoundingClientRect();
+		const layout = editor.getLayoutInfo();
+		const position = editor.getScrolledVisiblePosition(new Position(lineNumber, 1))!;
+		return { x: bounds.left + layout.glyphMarginLeft + 4, y: bounds.top + position.top + position.height / 2 };
+	},
 	breakpointDefinitions: () => debug.breakpoints,
 	createSplitEditor: () => {
 		const node = document.createElement('div');
 		node.id = 'editor-copy'; node.style.width = '600px'; node.style.height = '200px';
 		document.body.append(node);
-		store.add(create(node, { model, automaticLayout: true }));
+		createEditor(node);
 	},
 	endSessions: () => { for (const candidate of debug.sessions) (candidate as MockDebugSession).state = 'terminated'; debug.activate(undefined); },
 	loadedSourcesView: async () => { await services.get(IViewsService).openView('workbench.debug.loadedScriptsView', true); },
@@ -354,7 +362,8 @@ window.addEventListener('pagehide', () => store.dispose(), { once: true });
 declare global {
 	interface Window {
 		ashDebugIntegration: {
-			getControl(): typeof editor;
+			getControl(): IStandaloneCodeEditor;
+			glyphPoint(lineNumber: number): { x: number; y: number; };
 			breakpointDefinitions(): readonly IDebugBreakpoint[];
 			createSplitEditor(): void;
 			endSessions(): void;

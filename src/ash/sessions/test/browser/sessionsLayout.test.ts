@@ -135,7 +135,7 @@ suite('sessions browser component', () => {
 		expect(offset.y).toBeLessThanOrEqual(1);
 	}
 
-	async function expectActivityIconSize(navigation: Locator, size: number, position: 'default' | 'top' | 'bottom' = 'default', count = 6): Promise<void> {
+	async function expectActivityIconSize(navigation: Locator, size: number, position: 'default' | 'top' | 'bottom' = 'default', count = 5): Promise<void> {
 		const horizontal = position !== 'default';
 		await expect.poll(() => navigation.evaluate(element => element.classList.contains('horizontal'))).toBe(horizontal);
 		await expect(navigation).not.toHaveClass(/compact/);
@@ -315,10 +315,12 @@ suite('sessions browser component', () => {
 		const spinner = download.locator('.ash-loading-spinner');
 		const account = page.locator('.ash-sessions-activity-host.bottom');
 		await expect(download).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'bottom'));
+		await expect(account).toBeVisible();
 		await page.evaluate(() => window.ashSessionsIntegration.setUpdateState('downloading'));
 		await expect(download.locator('.ash-sessions-update-row')).toHaveText('正在下载更新...');
 		await expect(download).toHaveAttribute('role', 'status');
-		await expect(spinner).toHaveCSS('inline-size', '16px');
+		await expect(spinner).toHaveCSS('inline-size', '18px');
 		const statusBounds = (await download.boundingBox())!;
 		const accountBounds = (await account.boundingBox())!;
 		expect(Math.abs(statusBounds.y + statusBounds.height - accountBounds.y)).toBeLessThan(1);
@@ -488,7 +490,7 @@ suite('sessions browser component', () => {
 		await projects.click();
 		await expect(projectsPage).toBeVisible();
 		await expect(chatMode).toHaveAttribute('aria-pressed', 'true');
-		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
+		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects-filled');
 		await projects.click();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
 		await expect(activityNavigation.getByRole('button', { name: 'More', exact: true })).toBeVisible();
@@ -514,7 +516,7 @@ suite('sessions browser component', () => {
 		const current = activityNavigation.locator('[aria-current="page"]');
 		await expect(current).toHaveText('New Chat');
 		await expect(chat).toHaveCSS('background-color', 'rgb(212, 212, 212)');
-		await expect(page.locator('.ash-sessions-list-row.selected:has(> .ash-sessions-list-item[aria-current="page"])').first()).toHaveCSS('background-color', 'rgb(212, 212, 212)');
+		await expect(page.locator('.ash-sessions-list [data-item^="untitled:"]')).toHaveCount(0);
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(page.locator('html')).toHaveAttribute('data-color-theme', theme);
@@ -919,7 +921,7 @@ suite('sessions browser component', () => {
 			for (const [section, categories] of [
 				['Basics', ['General', 'Appearance', 'Voice']],
 				['Development', ['Agents', 'Design', 'Browser']],
-				['Coding', ['Hooks', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
+				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
 				for (const category of categories) {
@@ -1528,7 +1530,7 @@ suite('sessions browser component', () => {
 		await expect(activityBar).toHaveCount(0);
 		const topHost = page.locator('.ash-sessions-activity-host.top');
 		await expect(topHost).toBeVisible();
-		await expectActivityIconSize(activityNavigation, 16, 'top');
+		await expectActivityIconSize(activityNavigation, 18, 'top');
 		const createProject = activityNavigation.getByRole('button', { name: 'Create project', exact: true });
 		await expect(createProject).toHaveCount(0);
 		const sidebarAccounts = sidebar.getByRole('button', { name: 'Accounts', exact: true });
@@ -1545,7 +1547,7 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitemradio', { name: 'Bottom' }).click();
 		await expect(page.locator('.ash-sessions-activity-host.bottom')).toBeVisible();
 		await expect(topHost).toBeHidden();
-		await expectActivityIconSize(activityNavigation, 16, 'bottom');
+		await expectActivityIconSize(activityNavigation, 18, 'bottom');
 		await page.locator('.ash-sessions-activity-host.bottom button').first().click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Side' }).click();
@@ -1556,13 +1558,13 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Top' }).click();
 		await expect(topHost).toBeVisible();
-		await expectActivityIconSize(activityNavigation, 16, 'top');
+		await expectActivityIconSize(activityNavigation, 18, 'top');
 		await topHost.locator('button').first().click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Bottom' }).click();
 		const bottomHost = page.locator('.ash-sessions-activity-host.bottom');
 		await expect(bottomHost).toBeVisible();
-		await expectActivityIconSize(activityNavigation, 16, 'bottom');
+		await expectActivityIconSize(activityNavigation, 18, 'bottom');
 		await sidebarAccounts.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Side' }).click();
@@ -1619,34 +1621,35 @@ suite('sessions browser component', () => {
 		const titlebar = page.locator("[data-part='titlebar']");
 		await expect(titlebar).toBeVisible();
 		await expect(titlebar.getByRole('button', { name: 'Return to Workbench' })).toHaveCount(0);
-		const chatTitle = titlebar.getByRole('button', { name: 'Chat actions (New Chat)', exact: true });
+		const chatTitle = titlebar.locator('.ash-sessions-titlebar-conversation-title');
+		const chatActions = titlebar.getByRole('button', { name: 'More chat actions (New Chat)', exact: true });
 		const rename = page.getByRole('menuitem', { name: 'Rename', exact: true });
 		const input = titlebar.getByRole('textbox', { name: 'Session name', exact: true });
-		await expect(chatTitle).toHaveAttribute('aria-haspopup', 'menu');
-		await expect(chatTitle).toHaveCSS('gap', '4px');
-		await expect(chatTitle).toHaveCSS('font-weight', '400');
+		await expect(chatTitle).toHaveText('New Chat');
+		await expect(chatActions).toHaveAttribute('aria-haspopup', 'menu');
 		await expect(titlebar.getByRole('button', { name: 'More Sessions Actions', exact: true })).toHaveCount(0);
-		await chatTitle.getByText('New Chat', { exact: true }).click();
-		await expect(chatTitle).toHaveAttribute('aria-expanded', 'true');
+		await chatActions.press('Enter');
+		await expect(chatActions).toHaveAttribute('aria-expanded', 'true');
 		await expect(rename).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: 'Open in new window', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Set Workspace…', exact: true })).toHaveCount(0);
 		await expect(input).toBeHidden();
 		await page.keyboard.press('Escape');
-		await expect(chatTitle).toBeFocused();
-		await chatTitle.locator('.ash-dropdown-menu-indicator').click();
+		await expect(chatActions).toBeFocused();
+		await chatActions.press('Enter');
 		await rename.click();
 		await expect(input).toBeFocused();
 		await expect(chatTitle).toBeHidden();
 		await input.fill('Discarded title');
 		await input.press('Escape');
-		await expect(chatTitle).toBeFocused();
-		await expect(chatTitle).toHaveAttribute('aria-expanded', 'false');
+		await expect(chatTitle).toHaveText('New Chat');
+		await expect(chatActions).toBeFocused();
+		await expect(chatActions).toHaveAttribute('aria-expanded', 'false');
 		const titlebarActions = titlebar.getByRole('toolbar', { name: 'Title bar left actions', exact: true });
 		await expect(titlebarActions).toBeVisible();
 		await expect(titlebarActions.getByRole('menuitem', { name: 'Application menu', exact: true })).toBeVisible();
 		const titlebarButtons = titlebarActions.locator('button');
-		const expectedTitlebarActions = ['Application menu', 'Hide sidebar', 'Back', 'Forward'];
+		const expectedTitlebarActions = ['Application menu', 'Hide sidebar', 'Back', 'Forward', 'Global Search'];
 		await expect(titlebarButtons).toHaveCount(expectedTitlebarActions.length);
 		await expect(titlebarActions).toHaveCSS('gap', '2px');
 		for (const button of await titlebarButtons.all()) {
@@ -1689,8 +1692,8 @@ suite('sessions browser component', () => {
 			expect(sidebarBounds.x + sidebarBounds.width - modeBounds.x - modeBounds.width).toBeCloseTo(9, 1);
 			if (delta < 0) {
 				expect(sidebarWidth).toBe(270);
-				const forwardBounds = (await titlebarButtons.last().boundingBox())!;
-				expect(modeBounds.x - forwardBounds.x - forwardBounds.width).toBeGreaterThanOrEqual(8);
+				const lastActionBounds = (await titlebarButtons.last().boundingBox())!;
+				expect(modeBounds.x - lastActionBounds.x - lastActionBounds.width).toBeGreaterThanOrEqual(8);
 			}
 		}
 	});
@@ -2424,7 +2427,7 @@ suite('sessions browser component', () => {
 		const workspace = draft.locator('.ash-sessions-workspace-picker');
 		await expect(draft.locator('.ash-chat-input-editor').getByRole('textbox')).toBeFocused();
 		await expect(workspace).toHaveText(expectedName);
-		await expect(workspace).toHaveAttribute('aria-label', /\/workspace\/second$/u);
+		await expect(workspace).toHaveAttribute('aria-label', /[\\/]workspace[\\/]second$/u);
 		const created = list.getByRole('button', { name: expectedName, exact: true });
 		await expect(created.locator('[data-ash-icon-id="clockface"]')).toHaveCSS('color', previewColor);
 	});
@@ -2489,7 +2492,7 @@ suite('sessions browser component', () => {
 		await project.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: /新建.*对话/u }).click();
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker'))
-			.toHaveAttribute('aria-label', /\/workspace\/second$/u);
+			.toHaveAttribute('aria-label', /[\\/]workspace[\\/]second$/u);
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
@@ -2694,7 +2697,8 @@ suite('sessions browser component', () => {
 		const hosts = dialog.getByRole('menu', { name: runInLabel, exact: true });
 		const thisComputer = hosts.getByRole('menuitemradio', { name: chinese ? '此电脑' : 'This Computer', exact: true });
 		await expect(runIn).toBeVisible();
-		const worktreeLabel = chinese ? '/workspace/host-a 的工作树' : 'Worktree for /workspace/host-a';
+		const worktreePath = URI.file('/workspace/host-a').fsPath;
+		const worktreeLabel = chinese ? `${worktreePath} 的工作树` : `Worktree for ${worktreePath}`;
 		const worktree = dialog.getByRole('button', { name: worktreeLabel, exact: true });
 		await expect(worktree).toBeVisible();
 		await expect(dialog.getByRole('button', { name: chinese ? '环境变量' : 'Environment variables', exact: true })).toBeVisible();
@@ -2887,9 +2891,9 @@ suite('sessions browser component', () => {
 		await accounts.click();
 		await expect(settingsAction).toHaveCSS('font-size', '14px');
 		await settingsAction.click();
-		const settingsView = page.getByRole('region', { name: chinese ? '设置' : 'Settings', exact: true });
-		await expect(settingsView.getByRole('heading', { name: chinese ? '设置' : 'Settings', exact: true })).toHaveCSS('font-size', '26px');
-		const categoryTitle = settings.locator('.ash-sessions-settings-page-title');
+		const appearance = chinese ? '外观' : 'Appearance';
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: appearance, exact: true }).click();
+		const categoryTitle = settings.getByRole('heading', { name: appearance, exact: true, level: 1 });
 		await expect(categoryTitle).toHaveCSS('font-size', '14px');
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
 		await expect(sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]')).toHaveCount(0);

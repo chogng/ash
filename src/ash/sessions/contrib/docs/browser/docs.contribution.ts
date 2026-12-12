@@ -32,8 +32,9 @@ import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.j
 import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat/common/model/chatMarkdownRichContent.js';
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
 import { DOCS_DEFAULT_MODE_SETTING, DOCS_ARKDOWN_EDITOR_ID, type DocsEditorMode } from '../common/docs.js';
-import { createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
+import { createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
 import { readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
+import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifact, importDocumentArtifact, openWritingDraft } from './docsImportExport.js';
 import { createArkdownDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
@@ -141,9 +142,11 @@ registerAction2(class ChooseDocsMode extends Action2 {
 	}
 });
 
-CommandsRegistry.register('sessions.docs.openDocument', (accessor, value) => {
+CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, accessor => createDocsDraftFile(accessor, 'document.md'));
+
+CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label) => {
 	const bound = readArtifactSessionBindings(accessor.get(IStorageService)).find(binding => binding.kind === 'docs' && binding.resource.toString() === value);
-	if (bound) return createDocsOpener(accessor)(bound.resource, { label: localize('sessions.artifacts.untitledDocument', 'Untitled document') });
+	if (bound) return createDocsOpener(accessor)(bound.resource, { label: typeof label === 'string' ? label : localize('sessions.artifacts.untitledDocument', 'Untitled document') });
 	// Card targets must still belong to a retained document editor.
 	const generated = accessor.get(IArtifactCatalogService);
 	const input = accessor.get(IEditorPart).groups.flatMap(group => group.editors.map(editor => editor.input)).find(input =>

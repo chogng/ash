@@ -33,20 +33,24 @@ export class ArtifactNavigationView extends ViewPane {
 		if (hint) { navigation.setAttribute('aria-description', hint); }
 		const getPage = () => editors.visibleEditorPanes.find(pane => pane instanceof ArtifactEditorPane)?.page;
 		const page = observableFromEvent(this, Event.any(editors.onDidActiveEditorChange, editors.onDidVisibleEditorsChange), getPage);
-		const createButton = (kind: ChatCreationKind | 'any', label: string): Button => this._register(new Button(navigation, {
-			...defaultButtonStyles, label, presentation: 'quiet',
-			onClick: () => {
-				const current = getPage();
-				if (current && !current.activeWorkspaceRequest) {
-					current.setCatalogKind(kind);
-					return;
-				}
-				void instantiation.invokeFunction(accessor => openArtifacts(accessor, catalog => {
-					catalog.showHome();
-					catalog.setCatalogKind(kind);
-				})).catch(error => notifications.error(String(error)));
-			},
-		}));
+		const createButton = (kind: ChatCreationKind | 'any', label: string): Button => {
+			const button = this._register(new Button(navigation, {
+				...defaultButtonStyles, label, presentation: 'quiet',
+				onClick: () => {
+					const current = getPage();
+					if (current && !current.activeWorkspaceRequest) {
+						current.setCatalogKind(kind);
+						return;
+					}
+					void instantiation.invokeFunction(accessor => openArtifacts(accessor, catalog => {
+						catalog.showHome();
+						catalog.setCatalogKind(kind);
+					})).catch(error => notifications.error(String(error)));
+				},
+			}));
+			button.toggleClassName('ash-sessions-sidebar-link', true);
+			return button;
+		};
 		this.allTypes = createButton('any', localize('sessions.artifacts.all', 'All'));
 		const types = chatCreationKinds.map(kind => ({ kind, button: createButton(kind, getArtifactTitle(kind)) }));
 		this._register(autorun(reader => {

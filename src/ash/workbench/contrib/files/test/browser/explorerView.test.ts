@@ -9,6 +9,11 @@ import { IProgressService } from '../../../../../platform/progress/common/progre
 import { BrowserStorageService } from '../../../../services/storage/browser/storageService.js';
 import { Disposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { createTestFileService } from '../../../../test/common/testEditorServices.js';
+import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
+import { UriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentityService.js';
+import { BrowserWorkingCopyService } from '../../../../services/workingCopy/browser/browserWorkingCopyService.js';
+import { IWorkingCopyFileService, WorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
+import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { noFileIconTheme } from '../../../../../platform/theme/common/themeService.js';
 import { EditorOpenSource } from '../../../../../platform/editor/common/editor.js';
@@ -260,6 +265,9 @@ test('ExplorerView opens workspace files on single click', async () => {
 		services.registerInstance(IConfigurationService, configurationService);
 		services.registerInstance(IWorkspaceContextService, workspaceContextService);
 		services.registerInstance(IFileService, fileService);
+		services.registerSingleton(IUriIdentityService, () => services.createInstance(UriIdentityService));
+		services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
+		services.registerSingleton(IWorkingCopyFileService, () => services.createInstance(WorkingCopyFileService));
 		services.registerInstance(IDialogService, { confirm: async () => { throw new Error('Unexpected drag confirmation'); } } as unknown as IDialogService);
 		services.registerInstance(IResourceIconRenderer, resourceIconRenderer);
 		services.registerInstance(IHoverService, hoverService);

@@ -5,6 +5,7 @@ import bundledLightTheme from '../../../extensions/theme-defaults/themes/ash-lig
 import bundledHighContrastDarkTheme from '../../../extensions/theme-defaults/themes/ash-high-contrast-dark.json' with { type: 'json' };
 import bundledHighContrastLightTheme from '../../../extensions/theme-defaults/themes/ash-high-contrast-light.json' with { type: 'json' };
 import { TestUriIdentityServices } from '../../../src/ash/platform/uriIdentity/test/common/uriIdentityTestServices.js';
+import { IUriIdentityService } from '../../../src/ash/platform/uriIdentity/common/uriIdentity.js';
 import { createTestEditorServices, createTestFileService } from '../../../src/ash/workbench/test/common/testEditorServices.js';
 
 import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browser/rendererApi.js';
@@ -74,6 +75,7 @@ import { BulkEditService } from '../../../src/ash/workbench/contrib/bulkEdit/bro
 import { BulkEditPane } from '../../../src/ash/workbench/contrib/bulkEdit/browser/preview/bulkEditPane.js';
 import { ITextModelResourceService } from '../../../src/ash/workbench/services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkingCopyService } from '../../../src/ash/workbench/services/workingCopy/common/workingCopyService.js';
+import { IWorkingCopyFileService, WorkingCopyFileService } from '../../../src/ash/workbench/services/workingCopy/common/workingCopyFileService.js';
 import { BrowserWorkingCopyService } from '../../../src/ash/workbench/services/workingCopy/browser/browserWorkingCopyService.js';
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { MemoryFileService, MemoryResourceStore, TestDialogService } from '../../../src/ash/workbench/contrib/bulkEdit/test/browser/bulkEditTestServices.js';
@@ -2981,7 +2983,8 @@ window.ashStandaloneIntegration = {
 	prepareCodeActionPreview: (kind = 'single') => {
 		if (!(callerModel instanceof stanza.TextModel)) throw new Error('Preview requires the shared text model');
 		actionPreviewResources.clear();
-		const uriIdentityServices = actionPreviewResources.add(new TestUriIdentityServices());
+		const files = actionPreviewResources.add(createTestFileService(new MemoryFileService([[callerModel.uri, 'value']]), [callerModel.uri.scheme]));
+		const uriIdentityServices = actionPreviewResources.add(new TestUriIdentityServices(files));
 		callerEditor.setValue('value');
 		const parent = StandaloneServices.initialize();
 		// Seed the host on the parent that owns the inherited label registrations.
@@ -3017,7 +3020,9 @@ window.ashStandaloneIntegration = {
 		});
 		services.registerInstance(IWorkingCopyService, actionPreviewResources.add(uriIdentityServices.createInstance(BrowserWorkingCopyService)));
 		services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: EventUtils.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
-		services.registerSingleton(IFileService, () => createTestFileService(new MemoryFileService([[callerModel.uri, 'value']]), [callerModel.uri.scheme]));
+		services.registerInstance(IFileService, files);
+		services.registerInstance(IUriIdentityService, uriIdentityServices.get(IUriIdentityService));
+		services.registerSingleton(IWorkingCopyFileService, () => services.createInstance(WorkingCopyFileService));
 		services.registerInstance(IDialogService, new TestDialogService());
 		services.registerInstance(IEditorService, {
 			save: async () => { throw new Error('Saving is outside this fixture'); },

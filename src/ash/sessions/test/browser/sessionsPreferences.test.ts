@@ -1667,8 +1667,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		rejectRootChange = false;
 		changeRoot.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
-		assert.equal(worktreePreferences.root, '/new worktrees');
-		assert.equal(rootPath.textContent, '/new worktrees');
+		assert.equal(worktreePreferences.root, URI.file('/new worktrees').fsPath);
+		assert.equal(rootPath.textContent, URI.file('/new worktrees').fsPath);
 		assert.equal(rootStatus.textContent, '重启 App Server 后使用新的工作树根目录。');
 		selectedFolder = URI.file('/worktrees');
 		changeRoot.click();

@@ -47,6 +47,10 @@ import { Event } from '../../../../../base/common/event.js';
 import { createFileSystemProviderError, IFileService, FileKind, FileNotFoundError, FileSystemProviderErrorCode, type IFileService as FileServiceContract } from '../../../../../platform/files/common/files.js';
 import { FILE_DOWNLOAD_CHUNK_BYTES, saveFileDownload } from '../../../../../platform/files/common/diskFileSystemProviderClient.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
+import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
+import { UriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentityService.js';
+import { BrowserWorkingCopyService } from '../../../../services/workingCopy/browser/browserWorkingCopyService.js';
+import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { ISystemFileTransferService } from '../../../../../platform/files/common/systemFileTransferService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IQuickInputService, type IQuickInputService as QuickInputServiceContract } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -1277,10 +1281,14 @@ function createExplorerService(workspace: TestWorkspaceService): ExplorerService
 
 function createFileActionServices(os: OperatingSystem = OperatingSystem.Linux): InstantiationService {
 	const host = createDisconnectedRendererApi();
-	const services = configurations.add(new InstantiationService(new ServiceCollection(...getSingletonServiceDescriptors())));
+	const registrations = new ServiceCollection(...getSingletonServiceDescriptors());
+	// These fixtures mock file operations directly. Their URI identity has no provider overrides.
+	registrations.set(IUriIdentityService, configurations.add(new UriIdentityService(configurations.add(new FileService()))));
+	const services = configurations.add(new InstantiationService(registrations));
 	registerTestWorkbenchHostServices(services, { ...host, appServer: { ...host.appServer, operatingSystem: os, isAvailable: true } });
 	services.registerInstance(IConfigurationService, configurations.add(new InMemoryConfigurationService()));
 	services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+	services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 	return services;
 }
 

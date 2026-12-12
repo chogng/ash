@@ -60,7 +60,7 @@
 	:is(
 		.ash-composite-bar-vertical .ash-composite-bar-item,
 		.ash-activity-bar-navigation .ash-button
-	):not(:disabled):hover::after {
+	):where(:not(:disabled):hover)::after {
 	background: var(
 		--ash-activity-bar-hover-highlight,
 		var(--ash-modernActivityBarItem-hoverBackground)

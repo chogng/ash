@@ -18,11 +18,6 @@
 	padding: 0 var(--ash-spacing-size120) var(--ash-spacing-size120);
 }
 
-.ash-session-artifact-details-body > .ash-sessions-follow-up {
-	max-height: none;
-	overflow: visible;
-}
-
 .ash-session-artifact-details > h2,
 .ash-session-artifact-details p {
 	margin: 0;

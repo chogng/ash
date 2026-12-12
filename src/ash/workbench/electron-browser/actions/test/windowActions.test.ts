@@ -60,7 +60,7 @@ test('desktop dialog and window routes reject malformed requests', async () => {
 	const openAgents = routes.find(route => route.channel === NATIVE_HOST_OPEN_AGENTS_WINDOW_CHANNEL);
 	assert.ok(openAgents);
 	assert.throws(() => openAgents.validate({ windowId: 1 }), /Invalid Agents Window options/);
-	assert.throws(() => openAgents.validate({}), /requires a conversation or draft/);
+	assert.throws(() => openAgents.validate({}), /Agents Window options require a target/);
 	assert.throws(() => openAgents.validate({ conversation: { sessionId: '', threadId: 'thread' } }), /Invalid Agents Window conversation/);
 	assert.throws(() => openAgents.validate({ draft: { text: 'Review this', contexts: [{ id: 'file' }] } }), /Invalid Agents Window context/);
 	const handoff = { conversation: { sessionId: 'session', threadId: 'thread' }, draft: { text: 'Review this', contexts: [{ id: 'file', kind: 'file', name: 'file.ts', content: 'const value = 1;' }] } };

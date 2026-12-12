@@ -4,7 +4,8 @@ import { parseJsonc } from '../../../../base/common/jsonc.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { DEFAULT_LOG_LEVEL, ILoggerService, ILogService, LogLevelToString, parseLogLevel, type ILogger, type LogLevel } from '../../../../platform/log/common/log.js';
-import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
+import { createDecorator, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IFileService, FileSystemProviderErrorCode, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
 import { IWorkbenchEnvironmentService } from '../../environment/common/environmentService.js';
@@ -60,6 +61,7 @@ export class DefaultLogLevelsService extends Disposable implements IDefaultLogLe
 		@ILoggerService private readonly loggers: ILoggerService,
 		@IOutputService private readonly output: IOutputService,
 		@ILifecycleService lifecycle: ILifecycleService,
+		@IInstantiationService private readonly services: InstantiationService,
 	) {
 		super();
 		this.state = initial ?? this.startupLevels();
@@ -135,6 +137,8 @@ export class DefaultLogLevelsService extends Disposable implements IDefaultLogLe
 	}
 
 	private initializeChannels(): void {
+		// Unregistering an output channel can notify listeners during direct scope disposal.
+		if (this.services.isDisposed) return;
 		for (const channel of this.output.channels) {
 			const logger = channel.descriptor.logger?.control;
 			if (logger && !this.initialized.has(logger)) {

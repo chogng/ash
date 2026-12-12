@@ -21,7 +21,6 @@
     "src/ash/platform/actions/common/**/*.ts",
     "src/ash/platform/commands/common/**/*.ts",
     "src/ash/platform/configuration/common/**/*.ts",
-    "src/ash/platform/configuration/electron-main/**/*.ts",
     "src/ash/platform/contextkey/common/**/*.ts",
     "src/ash/platform/contextview/browser/**/*.ts",
     "src/ash/platform/hover/**/*.ts",

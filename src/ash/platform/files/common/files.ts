@@ -202,21 +202,17 @@ export interface IFileChangeEvent {
 
 /** Matches invalidations using the provider's path identity for this batch. */
 export class FileChangesEvent implements IFileChangeEvent {
-	readonly #identity: Pick<IExtUri, 'isEqualOrParent'>;
-
-	constructor(readonly resources: readonly URI[] | undefined, identity: Pick<IExtUri, 'isEqualOrParent'> = extUri) {
-		this.#identity = identity;
-	}
+	constructor(readonly resources: readonly URI[] | undefined, private readonly identity: Pick<IExtUri, 'isEqualOrParent'> = extUri) { }
 
 	/** A reported ancestor may invalidate the resource, such as after a directory move. */
 	contains(resource: URI): boolean {
-		return this.resources?.some(changed => this.#identity.isEqualOrParent(resource, changed)) ?? true;
+		return this.resources?.some(changed => this.identity.isEqualOrParent(resource, changed)) ?? true;
 	}
 
 	/** A reported descendant also affects the contents of the resource. */
 	affects(resource: URI): boolean {
 		return this.resources?.some(changed =>
-			this.#identity.isEqualOrParent(resource, changed) || this.#identity.isEqualOrParent(changed, resource)) ?? true;
+			this.identity.isEqualOrParent(resource, changed) || this.identity.isEqualOrParent(changed, resource)) ?? true;
 	}
 }
 
