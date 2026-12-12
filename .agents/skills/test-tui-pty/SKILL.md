@@ -1,18 +1,16 @@
 ---
 name: test-tui-pty
-description: Test Ash Code behavior across the real CLI process, PTY, and host terminal. Use for raw mode, terminal encoding or resize, signals, process composition, resume across startup, and transport wiring; use test-tui for in-process App and rendering behavior.
+description: Test Ash Code behavior that depends on the real CLI process, PTY, or host terminal. Covers raw mode, terminal encoding and resize, signals, process composition, resume across startup, and transport wiring.
 ---
 
 # Test Ash Code across a real terminal boundary
-
-Use this skill only when behavior depends on the real `ash` CLI process, PTY, or host terminal. Examples include raw-mode lifecycle, PTY encoding, terminal resize/reflow, signal handling, process composition, resume across process startup, and transport wiring. For detailed App interaction and rendering states, use [test-tui](../test-tui/SKILL.md); keep PTY snapshots to representative checks of the boundary that only a real process can exercise.
 
 ## Own the real-process scenario
 
 - Group scenario bodies by the behavior they verify under `cli/tests/tui/` and keep `cli/tests/tui_real_scenarios.rs` as the single integration-test entry point. Reuse `cli/tests/support`; do not add a separate Cargo test target for each scenario.
 - Drive the CLI through `TuiProcess` and use its `assert_snapshot` method for terminal frames. Snapshots are stored under `cli/tests/snapshots/`.
 - Assert observable state, output, timing, lifecycle, protocol payloads, and side effects separately where the scenario makes a behavioral claim. A terminal snapshot alone does not prove a command or side effect occurred.
-- Keep detailed state combinations in App simulation tests. Add only the PTY cases needed to prove process, terminal, or transport behavior.
+- Keep detailed interaction and rendering combinations in App simulation tests. Choose representative PTY cases that demonstrate behavior specific to a real process, terminal, or transport.
 
 ## Make capture deterministic
 

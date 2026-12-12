@@ -1,4 +1,4 @@
 interface:
   display_name: "Rust Development"
-  short_description: "Implement and validate Ash Rust changes"
-  default_prompt: "Use $rust-development to implement and validate this Ash Rust change."
+  short_description: "Design Rust module boundaries and validate Ash changes"
+  default_prompt: "Use $rust-development to identify the owning Ash modules, implement this Rust change, and validate affected callers."

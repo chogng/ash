@@ -1,52 +1,45 @@
 ---
 name: upstream-file-convergence
-description: Explicit-only workflow for refactoring or retiring project files by aligning local ownership, callers, tests, and documentation. Use only when the user explicitly invokes $upstream-file-convergence; never activate it from task similarity or editor context.
+description: Refactor, consolidate, or retire Ash TypeScript and Rust files by tracing ownership and migrating callers. Use only when the current user request explicitly invokes $upstream-file-convergence.
 ---
 
 # Upstream File Convergence
 
-Run this workflow only when the current user request explicitly invokes `$upstream-file-convergence`. Do not activate it automatically because a request mentions refactoring, restructuring, consolidation, retirement, file removal, VS Code, Codex, or a path that appears related. Editor context and earlier turns do not count as invocation.
+## Scope and references
 
-After explicit invocation, use this skill when the user asks to refactor, restructure, consolidate, “重构”, “收掉”, “退场”, retire, or remove a TypeScript or Rust file or responsibility that should converge with its upstream implementation. If the prompt says “this path”, “under this directory”, or equivalent, include the supplied path and all descendants; resolve that scope for the current task instead of hardcoding a path from an earlier task.
+Resolve the target from the requested path or the active file when the user refers to it. For a directory, include its descendants in the investigation. Ask if the target remains ambiguous. Keep edits within the requested scope and protect unrelated changes.
 
-## Reference routing
+Use Ash evidence by default. Invoking this skill alone does not authorize opening or searching an upstream checkout. Only inspect a repository the user explicitly asks to examine in the current request. For mixed changes, apply the mapping separately to each file.
 
-| Target | Reference repository | Typical root |
+| Target | Reference when requested | Typical root |
 | --- | --- | --- |
 | TypeScript (`.ts`, `.tsx`) | VS Code | `../vscode` |
 | Rust (`.rs`) | Codex | `../codex` |
 
-For a mixed TypeScript and Rust change, route each target file independently. Do not infer an upstream repository for other file types without explicit repository evidence or user direction.
+For other file types, establish the mapping from repository evidence or user direction. Treat upstream as read-only unless the user explicitly requests a cross-repository edit. If working from Ash alone, proceed with local evidence and report only what was verified.
 
-## Upstream access boundary
+## Find the owner
 
-- Do not start, open, search, or inspect `../vscode` or `../codex` during the default workflow.
-- Access an upstream repository only when the current user request explicitly asks to look at that repository, such as “看 vscode” or “看 codex”.
-- Without that explicit request, use evidence from the current repository only. Do not claim that the result was compared with upstream, and do not block solely because upstream evidence is unavailable.
-- When the user explicitly requests one upstream repository, inspect only the repository relevant to the target language; do not access the other repository unless the user asks for it too.
+1. Trace the production entry point through callers and exports to the state owner. Identify who creates and releases resources, enforces invariants, and reports failures. Check tests and adjacent modules for existing owners.
+2. When comparing upstream, map each responsibility by its contract, lifecycle, side effects, and callers. Use paths such as `src/vs/...` and `src/ash/...` to locate candidates. For Rust, compare crate responsibilities and apply the [Rust module design guidance](../rust-development/SKILL.md#module-design).
+3. Identify a plausible future change and the modules it would touch. Prefer the design that keeps that change local while preserving dependency direction and Ash-specific behavior. If ownership remains ambiguous or a requested comparison has no safe local counterpart, pause that move and explain the evidence.
 
-## Outcome
+## Choose the change by responsibility
 
-The local implementation has one canonical owner, and all callers, tests, build metadata, and current architecture documentation point to that owner. When upstream inspection was explicitly requested, the owner also corresponds to the relevant upstream responsibility. When the user asked for retirement, remove the original file; when the user asked only for refactoring, preserve files that still have a legitimate responsibility.
+| Finding | Action |
+| --- | --- |
+| The owner and name already fit | Keep the file and limit changes to the requested contract or behavior. |
+| The owner fits but the name obscures its role | Rename in place. Use the upstream name when it accurately describes the local role. |
+| A file mixes independent responsibilities | Move each part to its existing owner. Introduce a module only for a distinct responsibility with a real caller. |
+| Multiple files implement the same responsibility | Consolidate state and behavior in one owner and migrate callers together. |
+| The user requests retirement | Migrate each surviving responsibility and verify that no required references remain before deleting the file. |
 
-## Workflow
+## Migrate and verify
 
-1. Resolve the target file from the user's path or active editor context. If the target is ambiguous, ask before editing.
-2. Read the repository's `AGENTS.md`, root instructions, and every scoped instruction matching the target and any file that will receive moved responsibility. Preserve unrelated working-tree changes.
-3. If the current user request explicitly asks to inspect VS Code or Codex, select the reference repository from the target language and inspect the matching upstream responsibility by exports, callers, lifecycle and ownership role, side effects, and neighboring modules. Otherwise, skip upstream access and establish ownership from local evidence. Do not edit an upstream tree unless the user explicitly asks for a cross-repository change.
-4. Locate the local counterpart semantically; a matching basename alone is insufficient. When upstream inspection was explicitly requested, use established mappings such as `src/vs/...` to `src/ash/...` when repository evidence supports them. For Rust, derive the mapping from Codex crate and module responsibilities rather than VS Code layout. Without upstream inspection, derive the counterpart from local ownership, callers, tests, and documentation.
-5. Merge the target's concrete responsibility into the local counterpart. Preserve local APIs and project-specific behavior unless the requested alignment requires a change; keep dependency direction and the counterpart's existing ownership intact. Do not copy unrelated upstream code or create a speculative abstraction.
-6. Update imports, exports, tests, generated or build manifests, and documentation that name the old module or describe its old ownership. For retirement, remove the old file only after a repository-wide search shows no required references remain; do not leave a compatibility shim unless an explicit external contract requires one. For refactoring, keep or rename the old file only when it still owns a distinct responsibility.
-7. Verify the result with a repository-wide stale-reference search, the smallest relevant checks and tests, and a focused diff and status review. Report pre-existing failures separately from failures introduced by the change.
-
-## Decision boundaries
-
-- Compare responsibilities, not just filenames. If upstream inspection was explicitly requested and the selected upstream has no safe local counterpart, or two local files plausibly own the same responsibility, stop and explain the evidence instead of guessing.
-- Treat “this path” as prompt-time scope: use the nearest explicit path in the request, or the active file's containing directory when the IDE context clearly supplies it, and include descendants. Never turn that resolved example into a permanent skill-specific path.
-- The selected upstream tree is a reference for ownership and correspondence, not authorization to broaden the change or overwrite local behavior.
-- Keep the change inside the current project and follow its `AGENTS.md` boundaries.
-- A retired file may have a dedicated behavior test retained under its feature name; move the test only when doing so improves the canonical ownership boundary without reducing coverage.
+- Implement the agreed behavior and tests independently in Ash. Preserve existing public contracts unless the task changes them. Keep a compatibility path only for a verified external requirement.
+- Update imports, exports, tests, build inputs, and documentation that describes the old owner. Regenerate affected outputs from their source definitions. Search the repository for stale references and duplicate registrations.
+- Run focused checks through affected consumers. Review the diff and status, including untracked files. Report the resulting ownership, verified behavior, any pre-existing failures, and remaining gaps.
 
 ## Learnings
 
-* 收敛项目文件时，必须先按语言选择参考仓库：TypeScript 对照 `../vscode`，Rust 对照 `../codex`；不得因为当前技能名称含 VS Code 就把 Rust 实现映射到 VS Code。
+- A feature test can still describe a stable public contract after its original implementation file is retired. Keep that coverage with the feature unless moving it makes the tested boundary clearer.
