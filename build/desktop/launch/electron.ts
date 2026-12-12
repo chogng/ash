@@ -75,7 +75,9 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 	try {
 		process.exitCode = await new Promise<number>((resolveExit, reject) => {
 			child.once('error', reject);
-			child.once('close', (code, signal) => resolveExit(stopCode ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : code ?? 1)));
+			// Closing IPC to cancel a launch can leave 'close' pending after the
+			// supervisor exits. Its exit status is authoritative. The pipes drain independently.
+			child.once('exit', (code, signal) => resolveExit(stopCode ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : code ?? 1)));
 		});
 	} finally {
 		process.off('SIGINT', interrupt);
