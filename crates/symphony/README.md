@@ -19,13 +19,33 @@ repository URLs and source folders are saved with the project. Saving a URL
 does not clone a repository. Creating a local issue or pulling GitHub issues
 can add a source folder.
 
-Each issue belongs to a workflow. A Symphony project board shows the workflows
+An issue submitted or pulled by a project keeps its project ID, even if two
+projects share a working directory. A GitHub source accepts refreshes from
+its owning project. Another project must use a separate source directory.
+Older issues without a project ID still appear by matching workflow.
+
+A Symphony project board shows the workflows
 whose canonical source directories match its folders. An imported workflow
 uses its file's parent directory. The built-in local workflow uses the issue's
 chosen execution folder. Removing a project in the desktop app archives its
 catalog entry. Restore it from **Archived → Code → Projects** in Settings.
 Its workflows and issues remain in the scheduler. A built-in GitHub source
 must also match one of the project's GitHub repository URLs.
+
+### Issue teams
+
+At first dispatch the App Server uses the project's selected issue team,
+falling back to the project's own Bot roster if present. With neither,
+the default agent handles the issue. An archived team blocks a new run until
+it is restored or the project selects a different team.
+
+The coordinator opens the issue's Session and receives the workflow prompt
+and the team's member list. The coordinator can delegate to individual members
+as needed. Retries and follow-up turns use the same Team run and member snapshot.
+Editing the project or team affects future runs. Symphony still controls the
+working directory, hooks, approvals, scheduling and issue lifecycle.
+
+### Local and GitHub issues
 
 New issue uses the built-in local scheduler. Pull issues uses a linked GitHub
 repository or asks for one. Both use the project's working directory, prompting

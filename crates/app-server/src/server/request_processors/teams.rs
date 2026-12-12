@@ -307,21 +307,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         if !thread.turns.is_empty() {
             return Ok(());
         }
-        let members = run
-            .members
-            .values()
-            .map(|member| {
-                format!(
-                    "- {} (member_id: {}): {}",
-                    member.name, member.agent_id, member.responsibility
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let prompt = format!(
-            "Team task (team_run_id: {}): {}\n\nTeam members:\n{}\n\nCoordinate the work. Delegate to a listed member with spawn_agent, passing team_run_id and member_id. Use team_read_messages for earlier decisions and team_post_message to preserve decisions for later tasks.",
-            run.run_id, run.objective, members,
-        );
+        let prompt = team_task_prompt(run, &run.objective).map_err(team_error)?;
         let turn_command = CommandId::new(format!("team-run:{}:turn", run.run_id))
             .map_err(|error| team_error(TeamError::InvalidInput(error.to_string())))?;
         self.context.start_agent_turn_request(
@@ -433,6 +419,30 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             .as_deref()
             .ok_or_else(|| RpcError::new(-32100, AppServerErrorName::TeamsUnavailable))
     }
+}
+
+/// Both manual tasks and scheduled issues use the frozen membership of the same run.
+pub(super) fn team_task_prompt(run: &TeamRun, objective: &str) -> Result<String, TeamError> {
+    let lead = run
+        .members
+        .get(&run.coordinator_id)
+        .ok_or_else(|| TeamError::MemberUnauthorized)?;
+    let members = run
+        .members
+        .values()
+        .filter(|member| member.agent_id != run.coordinator_id)
+        .map(|member| {
+            format!(
+                "- {} (member_id: {}): {}",
+                member.name, member.agent_id, member.responsibility
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(format!(
+        "Team task (team_run_id: {}): {}\n\nYou are the team lead, {}. Your responsibility: {}\n\nOther team members:\n{}\n\nCoordinate the work. Involve only the members needed for this task. Delegate with spawn_agent using the listed member_id and team_run_id. Collect results before reporting what was verified and what remains open. Use team_read_messages for earlier decisions and team_post_message to preserve decisions for later tasks.",
+        run.run_id, objective, lead.name, lead.responsibility, members,
+    ))
 }
 
 fn team_member(member: TeamMemberDto) -> TeamMember {

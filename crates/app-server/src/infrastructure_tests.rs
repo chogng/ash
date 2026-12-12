@@ -2168,7 +2168,7 @@ fn production_skill_metrics_reach_diagnostics_rpc_and_reviewed_feedback() {
 
 #[test]
 fn literal_queued_messages_never_enter_code_commands_after_reopen() {
-    for text in ["/init", "/develop add offline search", "/team status"] {
+    for text in ["/init", "/team add offline search", "/team status"] {
         let root = tempfile::tempdir().unwrap();
         let (server, _) = queued_server(root.path());
         let mut connection = server.connection();

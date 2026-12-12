@@ -96,7 +96,13 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             .unwrap();
         assert_eq!(thread.agent_id, AgentId::new("lead-a").unwrap());
         assert_eq!(thread.turns.len(), 1);
-        assert!(thread.items.iter().any(|item| matches!(item, ash_protocol::ThreadItem::UserMessage { text, .. } if text.contains(run["runId"].as_str().unwrap()))));
+        assert!(thread.items.iter().any(|item| matches!(item,
+            ash_protocol::ThreadItem::UserMessage { text, .. }
+            if text.contains(run["runId"].as_str().unwrap())
+                && text.contains("team lead, Lead. Your responsibility: Coordinate work")
+                && text.contains("Reviewer (member_id: reviewer-a): Review code")
+                && !text.contains("member_id: lead-a")
+        )));
         assert_eq!(run["members"].as_array().unwrap().len(), 2);
         let scopes = server.memory_scope_labels(Some(&thread.thread_id)).unwrap();
         assert!(scopes.iter().any(|(scope, label)| *scope

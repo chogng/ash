@@ -25,6 +25,7 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     ];
     let details = ProjectDetails {
         name: " Delivery ".into(),
+        issue_team_id: Some(ash_protocol::TeamId::new("software").unwrap()),
         description: " Coordinate deliveries. ".into(),
         repository_urls: repositories.clone(),
         source_folders: folders.clone(),
@@ -56,6 +57,10 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     let catalog = Catalog::open(&database).unwrap();
     let project = catalog.read(&id).unwrap();
     assert_eq!(project.details.description, "Coordinate deliveries.");
+    assert_eq!(
+        project.details.issue_team_id.as_ref().unwrap().as_str(),
+        "software"
+    );
     assert_eq!(project.details.repository_urls, repositories);
     assert_eq!(
         project.details.source_folders,
@@ -96,6 +101,7 @@ fn replays_name_only_creation_from_a_legacy_receipt() {
     let catalog = Catalog::open(std::path::Path::new(":memory:")).unwrap();
     let details = ProjectDetails {
         name: "Delivery".into(),
+        issue_team_id: None,
         description: String::new(),
         repository_urls: Vec::new(),
         source_folders: Vec::new(),

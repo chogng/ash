@@ -1366,7 +1366,7 @@ fn git_default_reference_is_optional_and_publication_carries_the_reviewed_head()
 #[test]
 fn literal_command_interpretation_round_trips_without_changing_legacy_turn_requests() {
     let legacy = serde_json::json!({"type":"startTurn", "threadId":"thread", "expectedSequence":0,
-        "input":[{"type":"text", "text":"/develop ordinary message"}]});
+        "input":[{"type":"text", "text":"/team ordinary message"}]});
     let request: SessionRequest = serde_json::from_value(legacy.clone()).unwrap();
     assert_eq!(serde_json::to_value(request).unwrap(), legacy);
     let mut literal = legacy;

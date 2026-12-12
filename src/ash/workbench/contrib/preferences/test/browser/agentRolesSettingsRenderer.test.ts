@@ -42,7 +42,7 @@ class RolesFixture extends DisposableStore {
 	public readonly connection = this.add(new Emitter<RemoteConnectionState>());
 	public readonly inputs: IResourceEditorInput[] = [];
 	public catalog: AgentRoleCatalog = {
-		agents: [definition('reviewer'), definition('develop/intent', 'workflow'), {
+		agents: [definition('reviewer'), definition('team/coordinator', 'workflow'), {
 			...definition('reviewer', 'any'), source: { type: 'directory', id: 'project' },
 			resource: URI.file('/workspace/.ash/agents/reviewer.md'), contentDigest: 'custom-reviewer', prompt: 'Instructions for the custom reviewer',
 		}], diagnostics: [],
@@ -106,7 +106,7 @@ test('Agent settings only show custom definitions and keep their editor links cu
 	assert.deepEqual([...f.root.querySelectorAll('h4')].map(node => node.textContent), ['Custom Agents']);
 	assert.equal(f.root.querySelectorAll('details.ash-settings-record').length, 1);
 	assert.deepEqual(f.model.visibleItems.map(item => item.id), ['agents.definitions', 'agents.definitions/project/reviewer']);
-	f.model.setQuery('develop/intent');
+	f.model.setQuery('team/coordinator');
 	assert.equal(f.model.visibleItems.length, 0, 'Internal workflow roles are not searchable in settings');
 	f.model.setQuery('');
 	const custom = f.root.querySelector<HTMLDetailsElement>('details.ash-settings-record')!;
@@ -152,7 +152,7 @@ test('Agent settings retire late reads on disconnect, report diagnostics and pro
 	assert.match(help.provideContent(), /accessible view lists custom Agents/);
 	const view = f.services.invokeFunction(accessor => providers.find(provider => provider.type === AccessibleViewType.View)!.getProvider(accessor))!;
 	assert.match(view.provideContent(), /Instructions for the custom reviewer/);
-	assert.doesNotMatch(view.provideContent(), /Instructions for reviewer|develop\/intent/);
+	assert.doesNotMatch(view.provideContent(), /Instructions for reviewer|team\/coordinator/);
 	help.dispose(); view.dispose(); assert.equal(browserEnvironment.window.document.activeElement, summary);
 	f.form.dispose();
 	assert.equal(AccessibleViewRegistry.getImplementations().some(provider => provider.name.startsWith('settingsSection-')), false);

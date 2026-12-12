@@ -79,7 +79,9 @@ export function issueColumn(item: SymphonyConversation): SymphonyBoardColumn {
 export function projectIssues(conversations: readonly SymphonyConversation[], project: SymphonyProject | undefined): readonly SymphonyConversation[] {
 	if (!project) return [];
 	const workflows = new Set(project.workflows.map(workflow => workflow.id));
-	return conversations.filter(item => workflows.has(item.workflowId));
+	// Older jobs carry only the workflow. A shared directory alone cannot
+	// establish ownership once the scheduler records the issuing project.
+	return conversations.filter(item => item.projectId ? item.projectId === project.projectRecord.id : workflows.has(item.workflowId));
 }
 
 function sourceFolderKey(resource: URI): string {
@@ -314,7 +316,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	public async submit(directory: string, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean> {
 		let created: SymphonyConversation | undefined;
 		const submitted = await this.mutate(async () => {
-			created = await this.backend!.submit(directory, title, prompt, mode);
+			created = await this.backend!.submit(directory, title, prompt, mode, projectId);
 		});
 		if (submitted && created) {
 			const { workflowId, id } = created;
@@ -333,7 +335,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		return this.mutate(async () => {
 			// Let the scheduler validate the repository and host directory before
 			// saving either in the catalog. Retries coalesce into the same pull.
-			await this.backend!.pull(target);
+			await this.backend!.pull(target, project.id);
 			if ('workflowId' in target) return;
 			const addRepository = !project.repositoryUrls.some(url => githubRepository(url) === target.repository);
 			const addFolder = !project.sourceFolders.length;

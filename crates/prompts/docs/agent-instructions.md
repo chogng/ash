@@ -38,7 +38,7 @@ Core 按独立来源组装指令。工具、目录和外部服务的授权由对
 | 沙箱 read-only/workspace-write/full-access             | `templates/permissions/actions.md`                                                      | Ash 按 Tool Call 解析文件、网络和沙箱授权；不从可访问目录推断写权限，不描述不存在的全局沙箱状态       |
 | approval never/on-request/unless-trusted、扩展权限工具 | `templates/permissions/approval/*`                                                      | 使用 Ash 的三种真实批准模式；不引入 Codex 专用参数和工具                                              |
 | compact prompt / summary prefix                        | [`compact.rs`](../src/compact.rs)                                                       | 原生成模板继续使用；补上 `checkpoint_prompt`，保留 ID/来源摘要并转义摘要内容                          |
-| review rubric / review request                         | [角色正文](../../agent-roles/assets/reviewer.md)、[目标渲染](../src/review.rs)          | App Server 从角色目录冻结审查职责；Git 比较仍经授权工具执行，prompt crate 只渲染目标                  |
+| review rubric / review request                         | [角色正文](../../agent-roles/assets/code-review.md)、[目标渲染](../src/review.rs)       | App Server 从角色目录冻结审查职责；Git 比较仍经授权工具执行，prompt crate 只渲染目标                  |
 | review exit success / interrupted                      | `review_exit_prompt`                                                                    | 按已保存的结果选择 completed/interrupted/failed，结果正文保留在原 Assistant 消息，不重复复制          |
 | 普通 Turn 中断说明                                     | `TURN_INTERRUPTED_PROMPT`                                                               | 将 Core 中的共享文案收归 prompts，不假定中断一定由用户主动发起                                        |
 | realtime start / end / backend                         | 尚未接入                                                                                | Ash 没有实时语音会话、转写来源与转发执行链路；不放入声称这些能力已存在的模板                          |
@@ -310,7 +310,7 @@ aggregate_and_intervals / failure_examples / artifacts_and_digests / decision
 6. 更新外部参考：记录新提交或文档复核日期、行为差异、采用决定与受影响实验；保留旧证据的固定版本。
 7. 结论不成立时追加原因和替代决定，旧实验原始结果不覆盖。模型版本、工具契约、核心模板或 renderer 变更后重新核定既有成绩的适用范围。
 
-普通维护直接更新上述长期文档，不自动生成 `/develop` 阶段产物。代码验证执行所属 package 的最小检查；纯文档修改只做本地链接、锚点、Markdown 结构与差异检查，不能据此声称产品或模型评测通过。
+普通维护直接更新上述长期文档。代码验证执行所属 package 的最小检查；纯文档修改只做本地链接、锚点、Markdown 结构与差异检查，不能据此声称产品或模型评测通过。
 
 ## 实现入口与兼容性
 
@@ -325,7 +325,7 @@ aggregate_and_intervals / failure_examples / artifacts_and_digests / decision
 | `core/src/multi_agent`                                                             | 角色隔离、委托恢复、上下文、并发和能力上限                    |
 | `crates/tui/src/issues`                                                            | Issue 浏览与通用 Session 创建、稳定首 Turn 请求               |
 
-当前协议和历史兼容性见 [App Server 协议](../../app-server-protocol/README.md#agent-模式)。
+当前协议和历史兼容性见 [App Server 协议](../../app-server-protocol/README.md#agent-任务命令)。
 
 App Server 默认使用 `ModelInstructionCatalog::built_in()`。`AppServer::with_model_instructions(ModelInstructionCatalog)` 可在创建环境宿主前整体替换目录；传入空目录建立 Generic 对照。catalog 由准确 `ModelRef` 与带 owner/id/revision 的 `InstructionText` 构建；重复模型、空白正文与超过 64 KiB 的资产会被拒绝。当前初版已启用，现有运行仍保留已冻结的指令，新内容只影响后续解析。
 

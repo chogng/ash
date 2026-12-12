@@ -81,8 +81,14 @@ impl Store {
         {
             return Err(CoreError::CommandConflict);
         }
-        let plan: Plan = serde_json::from_str(&plan).map_err(journal)?;
-        let (Some(turn_id), Some(sequence)) = (plan.turn, plan.response_sequence) else {
+        // The receipt remains readable independently of the executable workflow definition.
+        #[derive(serde::Deserialize)]
+        struct Completed {
+            turn: Option<protocol::TurnId>,
+            response_sequence: Option<u64>,
+        }
+        let receipt: Completed = serde_json::from_str(&plan).map_err(journal)?;
+        let (Some(turn_id), Some(sequence)) = (receipt.turn, receipt.response_sequence) else {
             return Err(CoreError::Journal(
                 "Completed workflow receipt is missing".into(),
             ));
@@ -112,13 +118,24 @@ impl Store {
             }
             return serde_json::from_str(&plan).map_err(journal);
         }
-        let pending: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM agent_workflow_commands WHERE session=?1 AND root=?2 AND finished<2)", params![session.as_str(), root.as_str()], |row| row.get(0)).map_err(journal)?;
+        // Only Team work can block or resume a Team command. Other modes may still have
+        // historical receipts in this profile, including submissions interrupted at shutdown.
+        let pending: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_workflow_commands
+             WHERE session=?1 AND root=?2 AND finished<2
+               AND json_extract(plan, '$.transition.work.mode')='team')",
+                params![session.as_str(), root.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(journal)?;
         if pending {
             return Err(CoreError::InvalidInput("A workflow command is still being committed; resume it before issuing another command".into()));
         }
         let previous: Option<String> = transaction
             .query_row(
-                "SELECT state FROM agent_workflows WHERE session=?1 AND root=?2",
+                "SELECT state FROM agent_workflows WHERE session=?1 AND root=?2
+                 AND json_extract(state, '$.mode')='team'",
                 params![session.as_str(), root.as_str()],
                 |row| row.get(0),
             )
@@ -176,7 +193,9 @@ impl Store {
             .map_err(|_| CoreError::Journal("Workflow store lock poisoned".into()))?;
         let mut statement = database
             .prepare(
-                "SELECT root, plan FROM agent_workflow_commands WHERE finished<2 ORDER BY rowid",
+                "SELECT root, plan FROM agent_workflow_commands
+                 WHERE finished<2 AND json_extract(plan, '$.transition.work.mode')='team'
+                 ORDER BY rowid",
             )
             .map_err(journal)?;
         let rows = statement

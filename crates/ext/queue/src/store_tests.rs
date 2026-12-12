@@ -533,7 +533,7 @@ fn literal_messages_preserve_command_interpretation_after_edit_and_reopen() {
             &crate::QueueEdit::ReplaceText {
                 task_command: None,
                 command_interpretation: None,
-                text: "/develop ordinary message".into(),
+                text: "/team ordinary message".into(),
             },
         )
         .unwrap();
@@ -551,7 +551,7 @@ fn literal_messages_preserve_command_interpretation_after_edit_and_reopen() {
     assert_eq!(
         saved.request.input,
         vec![UserInput::Text {
-            text: "/develop ordinary message".into()
+            text: "/team ordinary message".into()
         }]
     );
 }

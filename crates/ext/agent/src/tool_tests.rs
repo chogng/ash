@@ -49,8 +49,8 @@ fn spawn_agent_describes_the_built_in_issue_role() {
         .unwrap();
 
     assert!(description.contains("issue: Coordinates one or more GitHub issues"));
-    assert!(!description.contains("develop/intent"));
-    assert!(!description.contains("develop/researcher"));
+    assert!(!description.contains("team/coordinator"));
+    assert!(!description.contains("team/reviewer"));
 }
 
 #[test]
@@ -86,10 +86,10 @@ fn spawn_agent_flat_role_arguments_decode_to_existing_selections() {
 
     let built_in: SpawnArguments = decode_arguments(&json!({
         "task": "Inspect the parser",
-        "name": "investigator",
+        "name": "reviewer",
         "agent": {
             "type": "exact",
-            "name": "develop/investigator",
+            "name": "team/reviewer",
             "source": {"type": "builtIn", "id": null}
         },
         "context": null,
@@ -102,7 +102,7 @@ fn spawn_agent_flat_role_arguments_decode_to_existing_selections() {
         protocol::AgentRoleSelection::Exact {
             source: protocol::AgentRoleSource::BuiltIn,
             ref name
-        } if name == "develop/investigator"
+        } if name == "team/reviewer"
     ));
 
     let directory: SpawnArguments = decode_arguments(&json!({
@@ -170,7 +170,7 @@ fn refuses_execution_without_durable_turn_identity() {
 }
 
 #[test]
-fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
+fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
     for mode in [
         protocol::TaskExecution::Agent,
         protocol::TaskExecution::Plan,
@@ -202,7 +202,7 @@ fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
         let role = crate::resolve_launched_agent(
             &protocol::AgentRoleSelection::Exact {
                 source: protocol::AgentRoleSource::BuiltIn,
-                name: "develop/intent".into(),
+                name: "team/coordinator".into(),
             },
             None,
             tools.clone().into(),
@@ -226,8 +226,8 @@ fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
                         capability_scope: role.capability_scope,
                         base_instructions: Some(prompts::AGENT_INSTRUCTIONS.freeze()),
                     }),
-                    command_id: CommandId::new("intent-parent").unwrap(),
-                    title: "Intent".into(),
+                    command_id: CommandId::new("coordinator-parent").unwrap(),
+                    title: "Coordinator".into(),
                 },
             )
             .unwrap();
@@ -236,7 +236,7 @@ fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
                 &parent.thread_id,
                 StartTurnRequest {
                     context_policy: Default::default(),
-                    command_id: CommandId::new("intent-turn").unwrap(),
+                    command_id: CommandId::new("coordinator-turn").unwrap(),
                     expected_sequence: SequenceExpectation::Exact(1),
                     model: None,
                     reasoning_effort: None,
@@ -312,7 +312,7 @@ fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
                 .as_ref()
                 .unwrap()
                 .name,
-            "develop/investigator"
+            "team/reviewer"
         );
         assert!(
             child
@@ -658,7 +658,7 @@ impl core_api::ModelService for PrivateSpawnModel {
             protocol::ResponseItem::ToolCall(ToolCall {
                 id: ToolCallId::new("private-spawn").unwrap(),
                 name: ToolName::new("spawn_agent").unwrap(),
-                arguments: json!({"task":"Read the current module", "name":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"develop/investigator"}, "context":null}),
+                arguments: json!({"task":"Read the current module", "name":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"team/reviewer"}, "context":null}),
             })
         };
         Ok(protocol::ModelResponse {

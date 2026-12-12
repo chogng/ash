@@ -170,6 +170,17 @@ impl MultiAgentToolService {
                                     member_id,
                                 )
                                 .map_err(|error| CoreError::Policy(error.to_string()))?;
+                            // A fresh child has no copy of the lead's roster. Carry its
+                            // frozen responsibility as task text, with no change to authority.
+                            if arguments.task.trim().is_empty() {
+                                return Err(CoreError::InvalidInput(
+                                    "Team assignment is empty".into(),
+                                ));
+                            }
+                            arguments.task = format!(
+                                "Team member: {}\nResponsibility: {}\n\nAssignment: {}",
+                                member.name, member.responsibility, arguments.task
+                            );
                             arguments.agent = member.role.clone();
                             Some(member)
                         }

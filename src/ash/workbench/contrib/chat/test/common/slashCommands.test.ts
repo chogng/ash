@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'mocha';
 import { ProductSlashCommands, type SlashCommandDefinition } from '../../../../services/chat/common/chatService.js';
-import { DesktopSlashCommands, matchedCharacterIndices, parseSlashCommandInput, SlashCommandCatalog } from '../../common/slashCommands.js';
+import { DesktopSlashCommands, isCodeWorkflowSlashCommand, matchedCharacterIndices, parseSlashCommandInput, SlashCommandCatalog } from '../../common/slashCommands.js';
 
 const local = [{
 	definition: { name: 'history', description: 'Show chat history', argumentMode: 'none' as const },
@@ -72,7 +72,7 @@ test('Slash Command catalog rejects invalid and colliding definitions', () => {
 });
 
 test('Code exposes task commands and Side Chat through the same slash catalog', () => {
-	const server: SlashCommandDefinition[] = ['ask', 'plan', 'debug', 'swarm', 'develop'].map(name => ({ name, description: name, argumentMode: 'optional' }));
+	const server: SlashCommandDefinition[] = ['ask', 'plan', 'debug', 'swarm', 'team'].map(name => ({ name, description: name, argumentMode: 'optional' }));
 	const code = new SlashCommandCatalog(DesktopSlashCommands, server);
 	code.setClientCommands([ProductSlashCommands.side, ProductSlashCommands.btw].map(definition => ({ command: definition.name, detail: definition.description, argumentHint: definition.argumentHint })));
 
@@ -86,7 +86,8 @@ test('Code exposes task commands and Side Chat through the same slash catalog', 
 		assert.equal(followUp.argumentsText, 'Check it');
 	}
 	assert.deepEqual(code.binding('plan'), { origin: 'server', delivery: 'message' });
-	assert.deepEqual(code.binding('develop'), { origin: 'server', delivery: 'command' });
+	assert.equal(isCodeWorkflowSlashCommand('/develop status'), false);
+	assert.deepEqual(code.binding('team'), { origin: 'server', delivery: 'command' });
 	for (const name of ['ask', 'side', 'btw', 'debug', 'plan', 'swarm']) {
 		assert.ok(code.matching(name).some(command => command.name === name));
 		assert.equal(parseSlashCommandInput(`/${name} Check it`, code).kind, 'command');

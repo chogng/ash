@@ -1177,7 +1177,7 @@ export class ChatWidgetModel extends Disposable {
 		}
 		if (this.commandInterpretation !== 'literal' && !this.activeSession) {
 			if (name === 'compact') throw new Error(localize('chat.compact.needsHistory', 'Send a message in this conversation before compacting context.'));
-			if (name === 'team' || name === 'develop') {
+			if (name === 'team') {
 				const verb = argumentsText.trim().split(/\s/u, 1)[0];
 				// These actions address work or history in an existing conversation.
 				if (!verb || ['status', 'resume', 'cancel', 'accept', 'revise'].includes(verb)) {

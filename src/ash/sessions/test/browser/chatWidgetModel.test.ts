@@ -1612,11 +1612,11 @@ test('Chat rewrites task prompts with the intended command interpretation', asyn
 	const request = { sessionId: 'session', threadId: 'A', turnId: turn.turnId, itemId: 'original-input', commandId: 'rewrite' };
 	f.threadApi.read = async () => ({ ...read, thread: { ...read.thread, turns: [{ ...turn, status: 'completed', items }] } });
 	await f.chat.rewriteRequest(request);
-	await f.chat.rewriteRequest({ ...request, text: '/develop Discuss this command', commandInterpretation: 'literal' });
+	await f.chat.rewriteRequest({ ...request, text: '/team Discuss this command', commandInterpretation: 'literal' });
 	await f.chat.rewriteRequest({ ...request, text: '/plan Compare the options', commandInterpretation: 'literal' });
 	assert.deepEqual(rewrites, [
 		{ text: prompt, interpretation: 'accepted' },
-		{ text: '/develop Discuss this command', interpretation: 'literal' },
+		{ text: '/team Discuss this command', interpretation: 'literal' },
 		{ text: '/plan Compare the options', interpretation: 'product' },
 	]);
 });
@@ -1863,7 +1863,7 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} submits a task com
 });
 
 test('Code workflows start a new turn after active work', async () => {
-	for (const name of ['init', 'team', 'develop']) {
+	for (const name of ['init', 'team']) {
 		const f = fixture('Code', undefined, true);
 		using resources = f.resources;
 		await f.model.initialize();
@@ -1881,10 +1881,10 @@ test('Cowork submits slash text literally for start and queue', async () => {
 		using resources = f.resources;
 		await f.model.initialize();
 		assert.deepEqual(f.model.inputState.slashCommands, []);
-		await f.model.send('/develop Keep this as a message', undefined, undefined, route === 'queue' ? { queue: ChatRequestQueueKind.Queued } : undefined);
+		await f.model.send('/team Keep this as a message', undefined, undefined, route === 'queue' ? { queue: ChatRequestQueueKind.Queued } : undefined);
 		const request = route === 'start' ? f.starts[0]! : f.queues[0]!;
 		assert.equal(request.commandInterpretation, 'literal');
-		assert.deepEqual(request.input, [unboundArtifactToolSelection, { type: 'text', text: '/develop Keep this as a message' }]);
+		assert.deepEqual(request.input, [unboundArtifactToolSelection, { type: 'text', text: '/team Keep this as a message' }]);
 		assert.equal(f.compacts.length, 0);
 		assert.equal(f.consults.length, 0);
 	}

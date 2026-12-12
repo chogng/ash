@@ -15,7 +15,7 @@ use protocol::ToolName;
 use super::resolve_agent_selection;
 
 #[test]
-fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
+fn team_roles_require_their_trusted_launchers() {
     use super::AgentLaunch;
     use super::resolve_launched_agent;
     let catalogs = [agent_roles::built_in_roles()];
@@ -41,19 +41,7 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
         source: AgentRoleSource::BuiltIn,
         name: name.into(),
     };
-    for name in [
-        "team/coordinator",
-        "team/implementer",
-        "team/reviewer",
-        "develop/intent",
-        "develop/spec",
-        "develop/plan",
-        "develop/implementer",
-        "develop/acceptance",
-        "develop/investigator",
-        "develop/researcher",
-        "develop/conflict-reviewer",
-    ] {
+    for name in ["team/coordinator", "team/implementer", "team/reviewer"] {
         assert!(
             resolve_agent_selection(&selection(name), None, tools.clone(), &[], &catalogs, &[])
                 .is_err(),
@@ -73,8 +61,8 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
             "{name}"
         );
     }
-    let intent = resolve_launched_agent(
-        &selection("develop/intent"),
+    let team = resolve_launched_agent(
+        &selection("team/coordinator"),
         None,
         tools.clone().into(),
         &[],
@@ -83,32 +71,30 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
         AgentLaunch::Workflow,
     )
     .unwrap();
-    for name in [
-        "develop/investigator",
-        "develop/researcher",
-        "develop/conflict-reviewer",
-    ] {
-        let investigator = resolve_launched_agent(
+    for name in ["team/implementer", "team/reviewer"] {
+        let member = resolve_launched_agent(
             &selection(name),
             None,
             tools.clone().into(),
             &[],
             &catalogs,
             &[],
-            AgentLaunch::Delegation(intent.role.as_ref()),
+            AgentLaunch::Delegation(team.role.as_ref()),
         )
         .unwrap();
-        assert!(investigator.capability_scope.delegation_tools.is_empty());
-        assert!(
-            !investigator
-                .capability_scope
-                .tools
-                .iter()
-                .any(|tool| matches!(
-                    tool.as_str(),
-                    "write_file" | "shell-command" | "spawn_agent"
-                ))
-        );
+        assert!(member.capability_scope.delegation_tools.is_empty());
+        assert!(!member.capability_scope.tools.iter().any(|tool| {
+            matches!(tool.as_str(), "create_goal" | "update_goal" | "spawn_agent")
+        }));
+        if name == "team/reviewer" {
+            assert!(
+                !member
+                    .capability_scope
+                    .tools
+                    .iter()
+                    .any(|tool| { matches!(tool.as_str(), "write_file" | "shell-command") })
+            );
+        }
     }
     assert!(
         resolve_launched_agent(
@@ -118,77 +104,26 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
             &[],
             &catalogs,
             &[],
-            AgentLaunch::Delegation(intent.role.as_ref())
+            AgentLaunch::Delegation(team.role.as_ref())
         )
         .is_err()
     );
     assert!(
         resolve_launched_agent(
-            &selection("develop/implementer"),
+            &selection("team/coordinator"),
             None,
             tools.clone().into(),
             &[],
             &catalogs,
             &[],
-            AgentLaunch::Delegation(intent.role.as_ref())
+            AgentLaunch::Delegation(team.role.as_ref())
         )
         .is_err()
     );
-    let mut spoof = intent.role.unwrap();
+    let mut spoof = team.role.unwrap();
     spoof.definition.as_mut().unwrap().source = AgentRoleSource::Directory {
         id: "same-name".into(),
     };
-    assert!(
-        resolve_launched_agent(
-            &selection("develop/researcher"),
-            None,
-            tools.clone().into(),
-            &[],
-            &catalogs,
-            &[],
-            AgentLaunch::Delegation(Some(&spoof))
-        )
-        .is_err()
-    );
-    let implementer = resolve_launched_agent(
-        &selection("develop/implementer"),
-        None,
-        tools.clone().into(),
-        &[],
-        &catalogs,
-        &[],
-        AgentLaunch::Workflow,
-    )
-    .unwrap();
-    let team = resolve_launched_agent(
-        &selection("team/coordinator"),
-        None,
-        tools.clone().into(),
-        &[],
-        &catalogs,
-        &[],
-        AgentLaunch::Delegation(implementer.role.as_ref()),
-    )
-    .unwrap();
-    let worker = resolve_launched_agent(
-        &selection("team/implementer"),
-        None,
-        tools.clone().into(),
-        &[],
-        &catalogs,
-        &[],
-        AgentLaunch::Delegation(team.role.as_ref()),
-    )
-    .unwrap();
-    for agent in [&implementer, &worker] {
-        assert!(
-            !agent
-                .capability_scope
-                .tools
-                .iter()
-                .any(|tool| matches!(tool.as_str(), "create_goal" | "update_goal"))
-        );
-    }
     assert!(
         resolve_launched_agent(
             &selection("team/reviewer"),
@@ -197,19 +132,7 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
             &[],
             &catalogs,
             &[],
-            AgentLaunch::Delegation(team.role.as_ref())
-        )
-        .is_ok()
-    );
-    assert!(
-        resolve_launched_agent(
-            &selection("develop/researcher"),
-            None,
-            tools.into(),
-            &[],
-            &catalogs,
-            &[],
-            AgentLaunch::Delegation(team.role.as_ref())
+            AgentLaunch::Delegation(Some(&spoof))
         )
         .is_err()
     );

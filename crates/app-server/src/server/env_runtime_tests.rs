@@ -6403,7 +6403,7 @@ fn literal_messages_bypass_all_product_command_selection() {
     for text in [
         "/init",
         "/init workspace",
-        "/develop add offline search",
+        "/team add offline search",
         "/team status",
         "/advisor Question",
         "/compact",
@@ -6421,7 +6421,7 @@ fn literal_messages_bypass_all_product_command_selection() {
         assert_eq!(input, original);
     }
     let mut input = vec![UserInput::Text {
-        text: "/develop add offline search".into(),
+        text: "/team add offline search".into(),
     }];
     let selection = server
         .agent_processor()
@@ -6431,4 +6431,22 @@ fn literal_messages_bypass_all_product_command_selection() {
         selection,
         crate::server::operations::TurnInstructionSelection::Workflow(_)
     ));
+}
+
+#[test]
+fn retired_develop_input_is_not_a_workflow() {
+    let server = server();
+    let mut input = vec![UserInput::Text {
+        text: "/develop add offline search".into(),
+    }];
+    let original = input.clone();
+    let selection = server
+        .agent_processor()
+        .turn_instruction_selection(&mut input, ash_protocol::CommandInterpretation::Product)
+        .unwrap();
+    assert!(matches!(
+        selection,
+        crate::server::operations::TurnInstructionSelection::Agent
+    ));
+    assert_eq!(input, original);
 }

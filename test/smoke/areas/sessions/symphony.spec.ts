@@ -46,13 +46,14 @@ async function addProjectFolder(client: Awaited<ReturnType<typeof connectProfile
 	});
 }
 
-async function dispatchTask(page: Page, directory: string, title: string, instructions: string): Promise<void> {
+async function dispatchTask(page: Page, directory: string, title: string, instructions: string, team?: string): Promise<void> {
 	await page.getByRole('button', { name: 'New issue', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'New issue', exact: true });
 	await dialog.getByRole('textbox', { name: 'Issue title' }).fill(title);
 	await dialog.getByRole('textbox', { name: 'Issue description' }).fill(instructions);
 	await dialog.getByRole('textbox', { name: 'Execution folder' }).fill(directory);
 	await expect(dialog.getByText(/Workflow:/)).toHaveCount(0);
+	if (team) await expect(dialog.getByText(`Assigned to ${team} on dispatch.`, { exact: true })).toBeVisible();
 	await dialog.getByRole('button', { name: 'Create and dispatch', exact: true }).click();
 	await expect(dialog).toHaveCount(0);
 }
@@ -94,6 +95,44 @@ test('Symphony creates one pinned project with the selected Bots and no issues',
 		await expect(projectsTree.getByRole('treeitem', { name: 'Projects', exact: true })).not.toHaveAttribute('aria-expanded');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(page.locator(`.ash-sessions-list:visible [data-project-id="${projectId}"]`)).toHaveCount(0);
+	} finally { await connection.close(); }
+});
+
+test('Symphony dispatches an Issue to the selected software development team in one session', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }, testInfo) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	await page.locator('[data-action-id="sessions.activity.more"] button').click();
+	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	const form = page.getByRole('form', { name: 'New project' });
+	await form.getByRole('textbox', { name: 'Project name' }).fill('Delivery');
+	await form.getByRole('button', { name: 'Default Bot, Ash' }).click();
+	await page.getByRole('menuitemradio', { name: 'Software development team', exact: true }).click();
+	await expect(form.getByRole('button', { name: 'Issue team, Software development team' })).toBeVisible();
+	await expect(form.getByRole('button', { name: /Project members/ })).toHaveCount(0);
+	await form.screenshot({ path: testInfo.outputPath('symphony-team.png') });
+	await form.getByRole('button', { name: 'New project', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Delivery', exact: true })).toBeVisible();
+	await dispatchTask(page, testWorkspace.directory, 'Verify export', 'Check the generated report', 'Software development team');
+	await expect(page.getByRole('list', { name: 'Human review', exact: true }).getByRole('button', { name: /Verify export/ })).toBeVisible({ timeout: 20_000 });
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const { projects } = await client.request(APP_SERVER_METHODS['symphony/project/list'], {});
+		const project = projects[0]!;
+		expect(project.issueTeamId).toBe('team:builtin:software-development');
+		expect(project.defaultTeamId).toBeFalsy();
+		const { conversations } = await client.request(APP_SERVER_METHODS['symphony/read'], {});
+		expect(conversations).toHaveLength(1);
+		expect(conversations[0]!.projectId).toBe(project.projectId);
+		const { runs } = await client.request(APP_SERVER_METHODS['team/run/list'], { teamId: project.issueTeamId! });
+		expect(runs).toHaveLength(1);
+		const run = runs[0]!;
+		expect(run.members).toHaveLength(6);
+		expect(run.sessionId).toBe(conversations[0]!.sessionId);
+		expect(run.coordinatorThreadId).toBe(conversations[0]!.threadId);
+		expect(symphonyModel.requests).toHaveLength(1);
+		for (const part of ['team_run_id: ' + run.runId, 'team lead, Project manager', 'Test engineer (member_id:', 'Check the generated report']) {
+			expect(symphonyModel.requests[0]).toContain(part);
+		}
 	} finally { await connection.close(); }
 });
 
@@ -161,6 +200,10 @@ test.describe('Symphony project menu', () => {
 			await description.press('Enter');
 			await page.keyboard.insertText(descriptionLines[1]!);
 			await expect(description).toHaveValue(descriptionLines.join('\n'));
+			const team = form.getByRole('combobox', { name: '处理 Issue 的团队' });
+			await team.click();
+			await page.getByRole('option', { name: '软件开发团队', exact: true }).click();
+			await expect(team).toHaveText('软件开发团队');
 			const repositories = ['https://example.test/team/frontend.git', 'git@example.test:team/backend.git'];
 			const repositoryFields = form.getByRole('group', { name: '仓库 URL', exact: true });
 			const urls = repositoryFields.getByRole('textbox');
@@ -215,7 +258,7 @@ test.describe('Symphony project menu', () => {
 			await expect(item).toBeVisible();
 			const { projects: saved } = await connection.client.request(APP_SERVER_METHODS['symphony/project/list'], {});
 			expect(saved).toHaveLength(1);
-			expect(saved[0]).toMatchObject({ name: 'Delivery', description: descriptionLines.join('\n'), repositoryUrls: repositories });
+			expect(saved[0]).toMatchObject({ name: 'Delivery', issueTeamId: 'team:builtin:software-development', description: descriptionLines.join('\n'), repositoryUrls: repositories });
 			expect(saved[0]!.sourceFolders.map(folder => fileURLToPath(folder))).toEqual(folders);
 			for (const folder of folders) expect(await readdir(folder)).toEqual([]);
 
@@ -223,6 +266,10 @@ test.describe('Symphony project menu', () => {
 			await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
 			const edit = page.getByRole('dialog', { name: '编辑项目', exact: true });
 			await expect(edit.getByRole('textbox', { name: '项目描述', exact: true })).toHaveValue(descriptionLines.join('\n'));
+			const editTeam = edit.getByRole('combobox', { name: '处理 Issue 的团队' });
+			await expect(editTeam).toHaveText('软件开发团队');
+			await editTeam.click();
+			await page.getByRole('option', { name: '默认智能体', exact: true }).click();
 			const editUrls = edit.getByRole('group', { name: '仓库 URL', exact: true });
 			await expect(editUrls.getByRole('textbox', { name: '仓库 URL 1', exact: true })).toHaveValue(repositories[0]!);
 			await expect(editUrls.getByRole('textbox', { name: '仓库 URL 2', exact: true })).toHaveValue(repositories[1]!);
@@ -236,6 +283,7 @@ test.describe('Symphony project menu', () => {
 			await edit.getByRole('button', { name: '保存更改', exact: true }).click();
 			await expect(edit).toBeHidden();
 			const project = await connection.client.request(APP_SERVER_METHODS['symphony/project/read'], { projectId: saved[0]!.projectId });
+			expect(project.issueTeamId).toBeUndefined();
 			expect(project.repositoryUrls).toEqual(repositories.slice(0, 1));
 			expect(project.sourceFolders.map(folder => fileURLToPath(folder))).toEqual(folders.slice(0, 1));
 		} finally {

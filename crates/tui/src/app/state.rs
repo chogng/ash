@@ -4098,10 +4098,7 @@ impl App {
                 let task_command =
                     ash_slash_commands::TaskSlashCommand::from_name(&invocation.command.name)
                         .is_some();
-                let workflow_command = matches!(
-                    invocation.command.name.as_str(),
-                    "init" | "team" | "develop"
-                );
+                let workflow_command = matches!(invocation.command.name.as_str(), "init" | "team");
                 let submission = invocation.into_forwarded_submission();
                 if task_command || workflow_command {
                     return self.handle_chat_composer_outcome(

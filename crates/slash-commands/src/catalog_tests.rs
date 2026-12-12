@@ -15,12 +15,12 @@ fn command(name: &str) -> SlashCommandDefinition {
 fn default_catalog_advertises_product_commands() {
     let catalog = SlashCommandCatalog::default();
 
-    assert_eq!(catalog.commands().len(), 9);
+    assert_eq!(catalog.commands().len(), 8);
     for task in ["ask", "plan", "debug", "swarm"] {
         assert_eq!(catalog.origin(task), Some(SlashCommandOrigin::Server));
     }
     assert_eq!(catalog.origin("team"), Some(SlashCommandOrigin::Server));
-    assert_eq!(catalog.origin("develop"), Some(SlashCommandOrigin::Server));
+    assert!(catalog.command_named("develop").is_none());
     assert_eq!(catalog.commands()[0].name, "advisor");
     assert_eq!(
         catalog.commands()[0].argument_hint.as_deref(),

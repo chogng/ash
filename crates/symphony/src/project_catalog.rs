@@ -48,6 +48,9 @@ pub struct Project {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ProjectDetails {
     pub name: String,
+    /// An existing team can handle issues without becoming the project's editable Bot roster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_team_id: Option<TeamId>,
     // Keep the command receipt for a name-only creation identical to older versions.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
@@ -228,6 +231,7 @@ impl ProjectDetails {
         }
         Ok(Self {
             name,
+            issue_team_id: self.issue_team_id,
             description: self.description.trim().to_owned(),
             repository_urls,
             source_folders,

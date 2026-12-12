@@ -1,9 +1,12 @@
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Editor } from '../../../automation/editor.js';
+import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
+import { connectProfile } from './sessionProfileFixture.js';
 
 test('Agent settings show model controls, role definitions and Teams together', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 	const definitions = join(testWorkspace.directory, '.ash', 'agents');
@@ -53,6 +56,11 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	await expect(role).toBeVisible();
 	await expect(panel).toHaveCount(0);
 	await search.clear();
+	const software = panel.locator('details').filter({ has: page.locator('summary', { hasText: 'Software development team · 6' }) });
+	await software.locator('summary').click();
+	await expect(software.getByRole('list', { name: 'Members' })).toContainText('Project manager');
+	await software.getByRole('button', { name: 'Archive', exact: true }).click();
+	await expect(software.getByRole('button', { name: 'Restore', exact: true })).toBeEnabled();
 	await panel.getByRole('button', { name: 'New Team', exact: true }).click();
 	for (const [name, value] of [
 		['Team name', 'Synthetic review team'],
@@ -68,6 +76,11 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	const team = panel.locator('details[data-settings-tree-item-id^="agents.teams."]').filter({ hasText: 'Synthetic review team' });
 	await expect(team).toHaveAttribute('open', '');
 	await expect(team.getByRole('list', { name: 'Members' })).toContainText('Casey');
+	const summaryStyle = (element: HTMLElement | SVGElement) => {
+		const { fontSize, fontWeight, padding, lineHeight } = getComputedStyle(element);
+		return { fontSize, fontWeight, padding, lineHeight };
+	};
+	expect(await software.locator('summary').evaluate(summaryStyle)).toEqual(await team.locator('summary').evaluate(summaryStyle));
 	await expect(team.getByText('Restore', { exact: true })).toBeHidden();
 	await team.getByRole('button', { name: 'Archive', exact: true }).click();
 	await expect(team.getByRole('button', { name: 'Restore', exact: true })).toBeEnabled();
@@ -103,6 +116,9 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	page = await workbench.reopenAgentsWindow(application, page);
 	await new Editor(page.locator('.ash-sessions-chat-slot.active:visible')).waitForEditorContents(text => text === draft);
 	panel = await openSettings();
+	const archived = panel.locator('details').filter({ has: page.locator('summary', { hasText: 'Software development team · 6' }) });
+	await archived.locator('summary').click();
+	await expect(archived.getByRole('button', { name: 'Restore', exact: true })).toBeEnabled();
 	await panel.locator('summary').filter({ hasText: 'Synthetic review team · 1' }).click();
 	await expect(panel.getByText('Casey: Keep this synthetic decision', { exact: true })).toBeVisible();
 	await panel.getByRole('button', { name: 'View role', exact: true }).click();
@@ -127,6 +143,13 @@ test.describe('Agents Chinese interface', () => {
 		await expect(settings.getByRole('button', { name: '刷新定义', exact: true })).toBeEnabled();
 		await expect(settings.getByRole('heading', { name: '自定义 Agent', exact: true })).toBeVisible();
 		await expect(panel.getByRole('button', { name: '新建团队', exact: true })).toBeVisible();
+		const software = settings.locator('details').filter({ has: page.locator('summary', { hasText: '软件开发团队 · 6' }) });
+		await software.locator('summary').click();
+		for (const member of ['项目经理', '产品经理', '架构师', '开发工程师', '测试工程师', '代码审查员']) {
+			await expect(software.getByRole('list', { name: '成员' })).toContainText(member);
+		}
+		await expect(software.getByRole('button', { name: '开始任务', exact: true })).toBeEnabled();
+		await software.screenshot({ path: testInfo.outputPath('software-team-zh-CN.png') });
 		await panel.getByRole('button', { name: '新建团队', exact: true }).focus();
 		await page.keyboard.press('Alt+F1');
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/按 Tab 在自定义 Agent 和团队控件之间移动/);
@@ -143,7 +166,86 @@ test.describe('Agents Chinese interface', () => {
 		}
 		await page.setViewportSize({ width: 620, height: 860 });
 		await expect.poll(() => panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+		await expect.poll(() => software.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 		await expect(panel.getByRole('button', { name: '新建团队', exact: true })).toBeVisible();
 		await page.locator('.ash-sessions-settings').screenshot({ path: testInfo.outputPath('agents-narrow-zh-CN.png') });
 	});
+});
+
+const teamTest = test.extend<{ teamModel: { url: string; prompts: string[]; }; }>({
+	teamModel: async ({ }, use) => {
+		const prompts: string[] = [];
+		const server = createServer(async (request, response) => {
+			if (request.method !== 'POST' || request.url !== '/v1/responses') { response.writeHead(404).end(); return; }
+			let body = '';
+			for await (const chunk of request) { body += chunk; }
+			const { input } = JSON.parse(body) as { input: { role?: string; type: string; }[]; };
+			const prompt = JSON.stringify(input.filter(item => item.role === 'user'));
+			prompts.push(prompt);
+			const run = /Team task \(team_run_id: ([^)]+)\)/u.exec(prompt);
+			const engineer = /Test engineer \(member_id: ([^)]+)\)/u.exec(prompt);
+			const output = run && engineer && !input.some(item => item.type === 'function_call_output') ? {
+				type: 'function_call', id: 'item-team-test', call_id: 'team-test', name: 'spawn_agent',
+				arguments: JSON.stringify({
+					task: 'Check the synthetic boundary case.', name: null, agent: { type: 'default', name: null, source: null },
+					context: null, project_id: null, team_run_id: run[1], member_id: engineer[1],
+				}),
+			} : {
+				type: 'message', id: 'team-answer', role: 'assistant', phase: 'final_answer',
+				content: [{ type: 'output_text', text: 'Team fixture completed.' }],
+			};
+			const packet = { type: 'response.completed', response: { id: 'team-reply-' + prompts.length, status: 'completed', output: [output], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } };
+			response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+			response.end('event: response.completed\ndata: ' + JSON.stringify(packet) + '\n\n');
+		});
+		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+		const address = server.address();
+		if (!address || typeof address === 'string') { throw new Error('Expected Team fixture address'); }
+		try { await use({ url: 'http://127.0.0.1:' + address.port + '/v1', prompts }); }
+		finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+	},
+	backendConfiguration: async ({ teamModel }, use) => {
+		await use(`schemaVersion = 10
+[agent.model]
+provider = "custom-team-fixture"
+model = "gpt-6-luna"
+[connections.custom-team-fixture]
+provider = "custom-team-fixture"
+connection = "custom-team-fixture"
+baseUrl = ${JSON.stringify(teamModel.url)}
+[connections.custom-team-fixture.custom]
+protocol = "responses"
+name = "Team fixture"
+contextWindow = 272000
+order = 0
+model = "gpt-6-luna"
+`);
+	},
+});
+
+teamTest('The built-in software team starts a task and delegates to its test engineer', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace, teamModel }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, page);
+	try {
+		await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'custom-team-fixture', apiKey: 'isolated-team-fixture-key' });
+		await new QuickAccess(page).runCommand('workbench.action.openSettings');
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Agents', exact: true }).click();
+		const team = settings.locator('details').filter({ has: page.locator('summary', { hasText: 'Software development team · 6' }) });
+		await team.locator('summary').click();
+		await team.getByRole('button', { name: 'Start task', exact: true }).click();
+		const task = page.getByRole('dialog', { name: 'Team task' }).getByRole('textbox');
+		await task.fill('Verify the development team handoff');
+		await task.press('Enter');
+		await expect(settings).toHaveCount(0);
+		await expect.poll(() => teamModel.prompts.some(prompt => prompt.includes('team lead, Project manager') && prompt.includes('Verify the development team handoff'))).toBe(true);
+		await expect.poll(() => teamModel.prompts.find(prompt => prompt.includes('Team member: Test engineer'))).toContain('Assignment: Check the synthetic boundary case.');
+		const child = teamModel.prompts.find(prompt => prompt.includes('Team member: Test engineer'))!;
+		expect(child).toContain('Test acceptance criteria and edge cases');
+		expect(child).not.toContain('team lead, Project manager');
+		await new QuickAccess(page).runCommand('workbench.action.openSettings');
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Agents', exact: true }).click();
+		await team.locator('summary').click();
+		await expect(team.getByRole('list', { name: 'Tasks' })).toContainText('Verify the development team handoff');
+	} finally { await close(); }
 });

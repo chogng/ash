@@ -62,20 +62,24 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
     let github = Workflow::load(&github_file).unwrap();
     let db = root.path().join("state.db");
     let store = Store::open(&db).unwrap();
-    store.configure("previous", configured.clone()).unwrap();
+    store
+        .configure("previous", None, configured.clone())
+        .unwrap();
     let old_job = store
         .submit(
             "old",
+            None,
             &configured.id,
             "Previous issue",
             "",
             SymphonySubmitMode::Queue,
         )
         .unwrap();
-    store.configure("current", github.clone()).unwrap();
+    store.configure("current", None, github.clone()).unwrap();
     let github_job = store
         .submit(
             "github",
+            None,
             &github.id,
             "GitHub issue",
             "",
@@ -85,6 +89,7 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
     let local_job = store
         .submit_builtin(
             "local",
+            None,
             root.path(),
             "Local issue",
             "",
@@ -146,13 +151,21 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
     let store = Store::open(&db).unwrap();
     assert!(
         store
-            .submit_builtin("invalid", root.path(), "", "", SymphonySubmitMode::Backlog)
+            .submit_builtin(
+                "invalid",
+                None,
+                root.path(),
+                "",
+                "",
+                SymphonySubmitMode::Backlog
+            )
             .is_err()
     );
     assert!(store.board().unwrap().workflows.is_empty());
     let id = store
         .submit_builtin(
             "first",
+            None,
             root.path(),
             "Review",
             "Check the report",
@@ -169,7 +182,7 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
     assert!(!root.path().join("WORKFLOW.md").exists());
 
     let custom = workflow(&root, "tracker:\n  kind: local");
-    store.configure("configure", custom.clone()).unwrap();
+    store.configure("configure", None, custom.clone()).unwrap();
     assert_ne!(builtin.id, custom.id);
     store.set_enabled("pause", &builtin.id, false).unwrap();
     drop(store);
@@ -179,6 +192,7 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
         store
             .submit_builtin(
                 "first",
+                None,
                 root.path(),
                 "Review",
                 "Check the report",
@@ -188,7 +202,14 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
         id
     );
     store
-        .submit_builtin("second", root.path(), "Next", "", SymphonySubmitMode::Queue)
+        .submit_builtin(
+            "second",
+            None,
+            root.path(),
+            "Next",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     let workflows = store.board().unwrap().workflows;
     assert_eq!(workflows.len(), 2);
@@ -208,10 +229,11 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
     let plan = workflow(&root, "tracker:\n  kind: local");
     let path = root.path().join("state.db");
     let store = Store::open(&path).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     let id = store
         .submit(
             "submit",
+            None,
             &plan.id,
             "Review delivery",
             "",
@@ -226,6 +248,7 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
     assert!(matches!(
         store.submit(
             "submit",
+            None,
             &plan.id,
             "Review delivery",
             "",
@@ -264,16 +287,21 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
         "owner/repo/extra",
         "owner/repo\n",
     ] {
-        assert!(store.request_repository_pull(root.path(), invalid).is_err());
+        assert!(
+            store
+                .request_repository_pull(root.path(), invalid, None)
+                .is_err()
+        );
     }
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
     store
-        .request_repository_pull(root.path(), "Owner/Repo")
+        .request_repository_pull(root.path(), "Owner/Repo", Some(&owner))
         .unwrap();
     assert!(store.needs_host().unwrap());
     drop(store);
     let store = Store::open(&db).unwrap();
     store
-        .request_repository_pull(root.path(), "owner/repo")
+        .request_repository_pull(root.path(), "owner/repo", None)
         .unwrap();
     let board = store.board().unwrap();
     assert_eq!(board.workflows.len(), 1);
@@ -285,11 +313,17 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
     store.ingest(&workflow, issues.clone(), 100).unwrap();
     assert!(!store.needs_host().unwrap());
     assert!(store.reserve(101).unwrap().is_empty());
-    store.request_pull(&source.id).unwrap();
+    let other = ash_protocol::SymphonyProjectId::new("other").unwrap();
+    assert!(matches!(
+        store.request_pull(&source.id, Some(&other)),
+        Err(Error::Conflict)
+    ));
+    store.request_pull(&source.id, None).unwrap();
     store.ingest(&workflow, issues, 200).unwrap();
     let jobs = store.board().unwrap().jobs;
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].1, SymphonyBoardStage::Todo);
+    assert_eq!(jobs[0].0.project_id, Some(owner));
     let id = &jobs[0].0.id;
     store.control("dispatch", id, SymphonyControl::Run).unwrap();
     let job = store.reserve(201).unwrap().remove(0);
@@ -306,6 +340,64 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
 }
 
 #[test]
+fn issue_ownership_survives_reopen_and_shared_workflow_directories() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("catalog.db");
+    let first = ash_protocol::SymphonyProjectId::new("first").unwrap();
+    let second = ash_protocol::SymphonyProjectId::new("second").unwrap();
+    let tracker = workflow(
+        &root,
+        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo]",
+    );
+    let store = Store::open(&db).unwrap();
+    store
+        .configure("import", Some(&first), tracker.clone())
+        .unwrap();
+    assert!(matches!(
+        store.configure("import", Some(&second), tracker.clone()),
+        Err(Error::Conflict)
+    ));
+    let local = store
+        .submit_builtin(
+            "local",
+            Some(&second),
+            root.path(),
+            "Shared",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    assert!(matches!(
+        store.submit_builtin(
+            "local",
+            Some(&first),
+            root.path(),
+            "Shared",
+            "",
+            SymphonySubmitMode::Queue
+        ),
+        Err(Error::Conflict)
+    ));
+    drop(store);
+    let store = Store::open(&db).unwrap();
+    let original = issue("A", "Todo", 1);
+    store.ingest(&tracker, vec![original.clone()], 10).unwrap();
+    store
+        .configure("reimport", Some(&second), tracker.clone())
+        .unwrap();
+    store
+        .ingest(&tracker, vec![original, issue("B", "Todo", 1)], 20)
+        .unwrap();
+    let jobs = store.jobs().unwrap();
+    assert_eq!(jobs.len(), 3);
+    for job in jobs {
+        let expected = if job.issue.id == "A" { &first } else { &second };
+        assert_eq!(job.project_id.as_ref(), Some(expected));
+    }
+    assert_eq!(store.job(&local).unwrap().project_id, Some(second));
+}
+
+#[test]
 fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses() {
     let root = tempfile::tempdir().unwrap();
     let manual = workflow(
@@ -314,13 +406,13 @@ fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses()
     );
     let db = root.path().join("state.db");
     let store = Store::open(&db).unwrap();
-    store.configure("configure", manual.clone()).unwrap();
+    store.configure("configure", None, manual.clone()).unwrap();
     store
         .set_enabled("pause-workflow", &manual.id, false)
         .unwrap();
     assert!(!store.work_due(100, WorkflowReload::Deferred).unwrap());
     assert!(store.work_due(100, WorkflowReload::Due).unwrap());
-    store.request_pull(&manual.id).unwrap();
+    store.request_pull(&manual.id, None).unwrap();
     assert!(store.work_due(100, WorkflowReload::Deferred).unwrap());
     assert!(store.needs_host().unwrap());
     assert!(store.board().unwrap().workflows[0].pull_requested);
@@ -381,7 +473,7 @@ fn tracker_review_terminal_and_missing_issues_have_distinct_board_stages() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo, In Progress]\n  review_states: [Validation]",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .ingest(&plan, vec![issue("ONE", "Todo", 1)], 0)
         .unwrap();
@@ -419,10 +511,11 @@ fn concurrent_open_preserves_existing_v1_symphony_state() {
         let plan = workflow(&directory, "agent:\n  max_concurrent_agents: 1");
         let job = legacy.then(|| {
             let store = Store::open(&path).unwrap();
-            store.configure("configure", plan.clone()).unwrap();
+            store.configure("configure", None, plan.clone()).unwrap();
             let id = store
                 .submit(
                     "submit",
+                    None,
                     &plan.id,
                     "saved",
                     "verify",
@@ -459,10 +552,11 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
     let plan = workflow(&root, "agent:\n  max_concurrent_agents: 1");
     let path = root.path().join("state.db");
     let store = Store::open(&path).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     let id = store
         .submit(
             "submit",
+            None,
             &plan.id,
             "First",
             "Instructions",
@@ -473,6 +567,7 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
         store
             .submit(
                 "submit",
+                None,
                 &plan.id,
                 "First",
                 "Instructions",
@@ -484,6 +579,7 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
     assert!(matches!(
         store.submit(
             "submit",
+            None,
             &plan.id,
             "Changed",
             "Instructions",
@@ -530,7 +626,7 @@ fn concurrency_state_limits_priority_and_blockers_are_enforced_before_io() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_concurrent_agents: 2\n  max_concurrent_agents_by_state:\n    Todo: 1",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     let mut blocked = issue("BLOCKED", "Todo", 0);
     blocked
         .blocked_by
@@ -577,7 +673,7 @@ fn failed_poll_does_not_retire_jobs_but_full_snapshot_reconciles_removals() {
         "tracker:\n  kind: github\n  auto_dispatch: true\n  provider:\n    repo: owner/repo",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .ingest(&plan, vec![issue("1", "open", 1)], 1000)
         .unwrap();
@@ -608,13 +704,27 @@ fn bad_reload_blocks_new_dispatch_without_changing_an_accepted_attempt() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(&root, "agent:\n  max_concurrent_agents: 1");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
-        .submit("first", &plan.id, "First", "", SymphonySubmitMode::Queue)
+        .submit(
+            "first",
+            None,
+            &plan.id,
+            "First",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     let first = store.reserve(1000).unwrap().remove(0);
     store
-        .submit("second", &plan.id, "Second", "", SymphonySubmitMode::Queue)
+        .submit(
+            "second",
+            None,
+            &plan.id,
+            "Second",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     store
         .reload(&plan, Err(Error::Invalid("bad YAML".into())))
@@ -644,13 +754,27 @@ fn invalid_template_in_one_workflow_does_not_starve_another() {
     let other = tempfile::tempdir().unwrap();
     let good = workflow(&other, "");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("bad", bad.clone()).unwrap();
-    store.configure("good", good.clone()).unwrap();
+    store.configure("bad", None, bad.clone()).unwrap();
+    store.configure("good", None, good.clone()).unwrap();
     store
-        .submit("bad-job", &bad.id, "Bad", "", SymphonySubmitMode::Queue)
+        .submit(
+            "bad-job",
+            None,
+            &bad.id,
+            "Bad",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     store
-        .submit("good-job", &good.id, "Good", "", SymphonySubmitMode::Queue)
+        .submit(
+            "good-job",
+            None,
+            &good.id,
+            "Good",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     assert_eq!(store.reserve(1000).unwrap()[0].workflow_id, good.id);
     assert!(
@@ -673,7 +797,7 @@ fn continuation_batches_keep_the_thread_and_failure_backoff_resets_after_success
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_turns: 2",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .ingest(&plan, vec![issue("1", "In Progress", 1)], 0)
         .unwrap();
@@ -744,10 +868,11 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo, In Progress]",
     );
     let store = std::sync::Arc::new(Store::open(&root.path().join("state.db")).unwrap());
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .submit(
             "submit",
+            None,
             &plan.id,
             "Shutdown",
             "",
@@ -776,10 +901,11 @@ fn progress_timeout_resets_on_core_events_and_excludes_interactive_waits() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(&root, "codex:\n  stall_timeout_ms: 1000");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .submit(
             "submit",
+            None,
             &plan.id,
             "Progress",
             "",
@@ -801,12 +927,26 @@ fn idempotency_fingerprints_distinguish_delimiters_inside_user_text() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(&root, "");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
-        .submit("submit", &plan.id, "a:b", "c", SymphonySubmitMode::Queue)
+        .submit(
+            "submit",
+            None,
+            &plan.id,
+            "a:b",
+            "c",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     assert!(matches!(
-        store.submit("submit", &plan.id, "a", "b:c", SymphonySubmitMode::Queue),
+        store.submit(
+            "submit",
+            None,
+            &plan.id,
+            "a",
+            "b:c",
+            SymphonySubmitMode::Queue
+        ),
         Err(Error::Conflict)
     ));
 }
@@ -884,7 +1024,7 @@ fn dispatch_normalizes_states_and_priorities_and_rejects_terminal_or_unroutable_
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, Done]\nagent:\n  max_concurrent_agents: 3\n  max_concurrent_agents_by_state:\n    ' TODO ': 1",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     let mut unknown_priority = issue("ZERO", "Todo", 0);
     unknown_priority.created_at = String::new();
     let mut unroutable = issue("UNROUTABLE", "Todo", 1);
@@ -915,7 +1055,7 @@ fn continuation_uses_guidance_and_failure_after_clean_exit_uses_twenty_second_ba
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_turns: 2",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .ingest(&plan, vec![issue("ONE", "In Progress", 1)], 0)
         .unwrap();
@@ -966,7 +1106,7 @@ fn id_refresh_stops_a_terminal_issue_without_retiring_other_claims() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .ingest(
             &plan,
@@ -991,20 +1131,41 @@ fn a_retry_without_a_slot_increments_backoff_but_new_pending_work_does_not() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(&root, "agent:\n  max_concurrent_agents: 1");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     let retry_id = store
-        .submit("first", &plan.id, "First", "", SymphonySubmitMode::Queue)
+        .submit(
+            "first",
+            None,
+            &plan.id,
+            "First",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     let first = store.reserve(0).unwrap().remove(0);
     store
         .observe(&first, observation(SymphonyTaskStatus::Retrying), 1)
         .unwrap();
     store
-        .submit("second", &plan.id, "Second", "", SymphonySubmitMode::Queue)
+        .submit(
+            "second",
+            None,
+            &plan.id,
+            "Second",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     let second = store.reserve(2).unwrap().remove(0);
     let pending_id = store
-        .submit("third", &plan.id, "Third", "", SymphonySubmitMode::Queue)
+        .submit(
+            "third",
+            None,
+            &plan.id,
+            "Third",
+            "",
+            SymphonySubmitMode::Queue,
+        )
         .unwrap();
     assert!(store.reserve(10001).unwrap().is_empty());
     let retry = store.job(&retry_id).unwrap();
@@ -1030,7 +1191,7 @@ fn blockers_discovered_before_dispatch_release_the_claim_without_removing_the_wo
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .ingest(&plan, vec![issue("ONE", "Todo", 1)], 0)
         .unwrap();
@@ -1052,7 +1213,7 @@ fn continuation_keeps_its_worker_slot_when_a_higher_priority_issue_arrives() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_concurrent_agents: 1\n  max_turns: 2",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", plan.clone()).unwrap();
+    store.configure("configure", None, plan.clone()).unwrap();
     store
         .ingest(&plan, vec![issue("RUNNING", "In Progress", 4)], 0)
         .unwrap();
@@ -1091,6 +1252,7 @@ fn idle_schedule_tracks_local_and_external_commits_and_retry_deadlines() {
     writer
         .submit_builtin(
             "external",
+            None,
             root.path(),
             "Run",
             "",
@@ -1117,7 +1279,9 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", workflow.clone()).unwrap();
+    store
+        .configure("configure", None, workflow.clone())
+        .unwrap();
     let initial = store.scheduler_snapshot().unwrap();
     store.ingest(&workflow, vec![], 100).unwrap();
     let polled = store.scheduler_snapshot().unwrap();
@@ -1139,7 +1303,7 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
     let paused = store.scheduler_snapshot().unwrap();
     assert!(paused.changed_since(&failed));
     assert!(!paused.poll_due(&paused.plans[&workflow.id], u64::MAX));
-    store.request_pull(&workflow.id).unwrap();
+    store.request_pull(&workflow.id, None).unwrap();
     let requested = store.scheduler_snapshot().unwrap();
     assert!(requested.changed_since(&paused));
     assert!(requested.poll_due(&requested.plans[&workflow.id], 201));
@@ -1180,6 +1344,7 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
     let id = store
         .submit_builtin(
             "submit",
+            None,
             root.path(),
             "Replay",
             "",

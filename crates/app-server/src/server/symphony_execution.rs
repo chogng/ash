@@ -1,6 +1,9 @@
 use super::AppServer;
 use super::operations::ThreadMutation;
+use super::operations::TurnInstructionSelection;
 use super::operations::TurnModelSelection;
+use super::operations::TurnToolModeSelection;
+use super::team_operations::team_task_prompt;
 use ash_app_server_protocol::protocol::turn::InputItem;
 use ash_async_utils::CancellationToken;
 use ash_protocol::CommandId;
@@ -9,13 +12,58 @@ use ash_protocol::SymphonyTaskStatus;
 use ash_protocol::TurnStatus;
 use ash_symphony::Job;
 use ash_symphony::Observation;
+use ash_teams::Team;
+use ash_teams::TeamRun;
+use ash_teams::TeamRunRequest;
+use ash_teams::TeamStatus;
 use core_api::AgentRuntime;
 use core_api::StartThreadRequest;
 use core_api::ThreadWorktreeBinder;
 use core_api::ThreadWorktreeBindingRequest;
 use std::time::Duration;
 
+enum Assignment {
+    Individual,
+    Start(Team),
+    Resume(TeamRun),
+}
+
 impl AppServer {
+    // Resolve the project only on first dispatch. Retries, continuations and host
+    // restarts use the committed run, even after the roster or project changes.
+    fn symphony_assignment(&self, job: &Job) -> Result<Assignment, String> {
+        let Some(project_id) = &job.project_id else {
+            return Ok(Assignment::Individual);
+        };
+        let teams = self.teams.as_ref().ok_or("Team service is unavailable")?;
+        if let Some((_, run)) = teams
+            .read_run_command(&command("team", &job.id, 0)?)
+            .map_err(|error| error.to_string())?
+        {
+            return Ok(Assignment::Resume(run));
+        }
+        if job.session_id.is_some() {
+            return Ok(Assignment::Individual);
+        }
+        let project = self
+            .symphony_projects
+            .as_ref()
+            .ok_or("Symphony project catalog is unavailable")?
+            .read(project_id)
+            .map_err(|error| error.to_string())?;
+        if project.archived {
+            return Err("The Symphony project is archived".into());
+        }
+        let Some(id) = project.details.issue_team_id.or(project.default_team_id) else {
+            return Ok(Assignment::Individual);
+        };
+        let team = teams.read(&id).map_err(|error| error.to_string())?;
+        if team.status != TeamStatus::Active {
+            return Err("The Symphony issue team is archived".into());
+        }
+        Ok(Assignment::Start(team))
+    }
+
     pub(crate) fn cleanup_terminal_symphony(
         &self,
         workflow: &ash_symphony::Workflow,
@@ -178,6 +226,18 @@ impl AppServer {
         let turn_command = command(&format!("turn-{}", job.turn_number), &job.id, job.attempt)?;
         let session_command = command("session", &job.id, 0)?;
         cancellation.check().map_err(|error| error.to_string())?;
+        let assignment = if job.desired == SymphonyControl::Run && job.turn_id.is_none() {
+            match self.symphony_assignment(&job) {
+                Ok(assignment) => assignment,
+                Err(error) => {
+                    observed.status = SymphonyTaskStatus::Retrying;
+                    observed.error = Some(error);
+                    return Ok(observed);
+                }
+            }
+        } else {
+            Assignment::Individual
+        };
         let snapshot = match &job.thread_id {
             Some(id) => self
                 .agent_runtime()
@@ -193,44 +253,106 @@ impl AppServer {
                     observed.status = SymphonyTaskStatus::Paused;
                     return Ok(observed);
                 }
-                None => match self
-                    .threads
-                    .start_thread(
-                        &SymphonyBinder {
-                            server: self,
-                            job: &job,
-                            cancellation,
-                        },
-                        StartThreadRequest {
-                            kind: ash_protocol::SessionKind::Code,
-                            command_id: session_command.clone(),
-                            title: job.issue.title.clone(),
-                            branch_name: None,
-                            worktree_start: None,
-                            agent_id: None,
-                            agent: None,
-                            execution_target: Some(ash_protocol::SessionExecutionTarget::Local {
-                                root: invocation.workflow.directory.clone().into(),
-                            }),
-                        },
-                    )
-                    .map(Into::<core_api::ThreadView>::into)
-                {
-                    Ok(snapshot) => snapshot,
-                    Err(error) => match self
-                        .agent_runtime()
-                        .read_started_thread(&session_command)
-                        .map_err(|error| error.to_string())?
-                    {
-                        Some(snapshot) => snapshot,
-                        None => {
-                            observed.status = SymphonyTaskStatus::Retrying;
-                            observed.error = Some(error.to_string());
-                            return Ok(observed);
+                None => {
+                    let (agent_id, agent) = match &assignment {
+                        Assignment::Start(team) => {
+                            let lead = team
+                                .members
+                                .get(&team.coordinator_id)
+                                .ok_or("Symphony team lead is missing")?;
+                            let agent = match self.resolve_root_agent(&lead.role) {
+                                Ok(agent) => agent,
+                                Err(error) => {
+                                    observed.status = SymphonyTaskStatus::Retrying;
+                                    observed.error = Some(error.to_string());
+                                    return Ok(observed);
+                                }
+                            };
+                            (Some(lead.agent_id.clone()), agent)
                         }
-                    },
-                },
+                        Assignment::Resume(_) => {
+                            return Err("Symphony team session is missing".into());
+                        }
+                        Assignment::Individual => (None, None),
+                    };
+                    match self
+                        .threads
+                        .start_thread(
+                            &SymphonyBinder {
+                                server: self,
+                                job: &job,
+                                cancellation,
+                            },
+                            StartThreadRequest {
+                                kind: ash_protocol::SessionKind::Code,
+                                command_id: session_command.clone(),
+                                title: job.issue.title.clone(),
+                                branch_name: None,
+                                worktree_start: None,
+                                agent_id,
+                                agent,
+                                execution_target: Some(
+                                    ash_protocol::SessionExecutionTarget::Local {
+                                        root: invocation.workflow.directory.clone().into(),
+                                    },
+                                ),
+                            },
+                        )
+                        .map(Into::<core_api::ThreadView>::into)
+                    {
+                        Ok(snapshot) => snapshot,
+                        Err(error) => match self
+                            .agent_runtime()
+                            .read_started_thread(&session_command)
+                            .map_err(|error| error.to_string())?
+                        {
+                            Some(snapshot) => snapshot,
+                            None => {
+                                observed.status = SymphonyTaskStatus::Retrying;
+                                observed.error = Some(error.to_string());
+                                return Ok(observed);
+                            }
+                        },
+                    }
+                }
             },
+        };
+        let team_run = match assignment {
+            Assignment::Individual => None,
+            Assignment::Resume(run) => {
+                if run.session_id != snapshot.session_id
+                    || run.coordinator_thread_id != snapshot.thread_id
+                {
+                    return Err("Symphony team run belongs to a different session".into());
+                }
+                Some(run)
+            }
+            Assignment::Start(team) => {
+                // A crash can leave only the session receipt. Never attach a new
+                // coordinator to the previous lead's already-created Thread.
+                if snapshot.agent_id != team.coordinator_id {
+                    observed.status = SymphonyTaskStatus::Retrying;
+                    observed.error = Some("Symphony team lead changed during dispatch".into());
+                    return Ok(observed);
+                }
+                let request = TeamRunRequest {
+                    command_id: command("team", &job.id, 0)?,
+                    run_id: ash_protocol::TeamRunId::new(format!("symphony:{}", job.id))
+                        .map_err(|error| error.to_string())?,
+                    team_id: team.team_id,
+                    expected_team_revision: team.revision,
+                    session_id: snapshot.session_id.clone(),
+                    coordinator_thread_id: snapshot.thread_id.clone(),
+                    objective: format!("{} · {}", job.issue.identifier, job.issue.title),
+                };
+                let (run, _) = self
+                    .teams
+                    .as_ref()
+                    .ok_or("Team service is unavailable")?
+                    .start_run(&request)
+                    .map_err(|error| error.to_string())?;
+                Some(run)
+            }
         };
         observed.session_id = Some(snapshot.session_id.clone());
         observed.thread_id = Some(snapshot.thread_id.clone());
@@ -343,25 +465,46 @@ impl AppServer {
                         .map_err(|error| error.to_string())?,
                 },
             };
-            let started = self.agent_processor().start_turn_request(
-                ThreadMutation {
-                    window: None,
-                    ide_window_id: None,
-                    connection_id: None,
-                    command_id: turn_command.clone(),
-                    session_id: snapshot.session_id.clone(),
-                    expected_sequence: snapshot.sequence,
-                },
-                snapshot.thread_id.clone(),
-                Some(approval_mode),
-                model_selection,
-                reasoning_effort,
-                None,
-                ash_protocol::CommandInterpretation::Product,
-                vec![InputItem::Text {
-                    text: invocation.prompt.clone(),
-                }],
-            );
+            let mutation = ThreadMutation {
+                window: None,
+                ide_window_id: None,
+                connection_id: None,
+                command_id: turn_command.clone(),
+                session_id: snapshot.session_id.clone(),
+                expected_sequence: snapshot.sequence,
+            };
+            let started = if let Some(run) = team_run {
+                let prompt = team_task_prompt(&run, &invocation.prompt)
+                    .map_err(|error| error.to_string())?;
+                self.resolve_turn_approval_mode(&snapshot.session_id, Some(approval_mode))
+                    .and_then(|mode| {
+                        self.agent_processor().start_agent_turn_request(
+                            mutation,
+                            snapshot.thread_id.clone(),
+                            mode,
+                            ash_protocol::TaskExecution::Swarm,
+                            TurnToolModeSelection::ConfiguredDefault,
+                            vec![ash_protocol::UserInput::Text { text: prompt }],
+                            ash_protocol::TurnKind::Coding,
+                            TurnInstructionSelection::TaskCommand,
+                            model_selection,
+                            reasoning_effort,
+                        )
+                    })
+            } else {
+                self.agent_processor().start_turn_request(
+                    mutation,
+                    snapshot.thread_id.clone(),
+                    Some(approval_mode),
+                    model_selection,
+                    reasoning_effort,
+                    None,
+                    ash_protocol::CommandInterpretation::Product,
+                    vec![InputItem::Text {
+                        text: invocation.prompt.clone(),
+                    }],
+                )
+            };
             if self
                 .agent_runtime()
                 .accepted_turn(&snapshot.thread_id, &turn_command)

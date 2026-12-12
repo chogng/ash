@@ -2,6 +2,7 @@
 
 use crate::ModelUsageSummary;
 use crate::SessionId;
+use crate::SymphonyProjectId;
 use crate::ThreadId;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -73,6 +74,9 @@ pub struct SymphonyWorkflow {
 pub struct SymphonyConversation {
     pub id: String,
     pub workflow_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<SymphonyProjectId>,
     pub identifier: String,
     pub title: String,
     pub issue_url: Option<String>,

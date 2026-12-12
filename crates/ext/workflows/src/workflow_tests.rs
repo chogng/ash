@@ -79,7 +79,7 @@ fn prepared_artifact_workflow_retains_its_authority_across_restart() {
             store: Store::open(&database).unwrap(),
             backend: Backend::default(),
         };
-        let text = "/develop Fix CI";
+        let text = "/team Fix CI";
         let interrupted = fixture.runtime().execute_with_turn_submission(
             &fixture.root,
             Command::parse(text).unwrap().unwrap(),
@@ -221,10 +221,17 @@ impl Fixture {
             self.request(id, text),
         )
     }
-    fn complete(&self, child: &ThreadId, outcome: &str, content: &str) {
+    fn complete(&self, child: &ThreadId, report: &str) {
         let snapshot = self.threads.read_thread(child).unwrap();
         let turn = &snapshot.turns.last().unwrap().turn_id;
-        self.threads.complete_turn_with_agent_message(child, turn, ItemId::new(format!("result:{turn}")).unwrap(), serde_json::json!({"outcome":outcome,"content":content,"evidence":["src/main.rs:10; test-command exit 0"]}).to_string()).unwrap();
+        self.threads
+            .complete_turn_with_agent_message(
+                child,
+                turn,
+                ItemId::new(format!("result:{turn}")).unwrap(),
+                report.into(),
+            )
+            .unwrap();
     }
     fn report(&self) -> String {
         self.threads
@@ -239,204 +246,6 @@ impl Fixture {
             })
             .unwrap()
     }
-}
-
-#[test]
-fn develop_requires_each_exact_candidate_and_uses_independent_restricted_roles() {
-    let fixture = Fixture::new(Store::in_memory().unwrap());
-    let first = fixture
-        .command("begin", "/develop implement search")
-        .unwrap();
-    let intent = first.child.unwrap();
-    let replay = fixture
-        .command("begin", "/develop implement search")
-        .unwrap();
-    assert_eq!(replay.child.as_ref(), Some(&intent));
-    assert_eq!(
-        fixture
-            .threads
-            .read_thread(&fixture.root)
-            .unwrap()
-            .delegations
-            .len(),
-        1
-    );
-    assert!(fixture.command("early", "/develop accept 1").is_err());
-    let root = fixture.threads.read_thread(&fixture.root).unwrap();
-    assert_eq!(
-        root.turns.len(),
-        1,
-        "invalid transitions do not create a Turn"
-    );
-    fixture.complete(&intent, "ready", "Accepted intent marker");
-    assert!(fixture.command("stale", "/develop accept 9").is_err());
-    let mut child = fixture
-        .command("accept-intent", "/develop accept 1")
-        .unwrap()
-        .child
-        .unwrap();
-    for (revision, role, content) in [
-        (2, "develop/spec", "Spec marker"),
-        (3, "develop/plan", "Plan marker"),
-        (4, "develop/implementer", "Implementation marker"),
-        (5, "develop/acceptance", "Acceptance marker"),
-    ] {
-        let snapshot = fixture.threads.read_thread(&child).unwrap();
-        let seed = snapshot.agent_context_seed.as_ref().unwrap();
-        assert_eq!(seed.agent.role.as_ref().unwrap().name, role);
-        assert!(seed.task.instructions.contains("Accepted intent marker"));
-        assert_eq!(seed.inheritance, AgentContextMode::Fresh);
-        if role != "develop/implementer" {
-            assert!(
-                !seed
-                    .agent
-                    .capability_scope
-                    .tools
-                    .iter()
-                    .any(|tool| matches!(
-                        tool.as_str(),
-                        "write_file" | "shell-command" | "spawn_agent"
-                    ))
-            );
-            assert!(seed.agent.capability_scope.delegation_tools.is_empty());
-        }
-        fixture.complete(
-            &child,
-            if revision == 5 { "passed" } else { "ready" },
-            content,
-        );
-        let accepted = fixture
-            .command(
-                &format!("accept-{revision}"),
-                &format!("/develop accept {revision}"),
-            )
-            .unwrap();
-        if revision < 5 {
-            child = accepted.child.unwrap();
-        } else {
-            assert!(accepted.child.is_none());
-        }
-    }
-    assert!(fixture.report().contains("completed"));
-    assert_eq!(
-        fixture
-            .threads
-            .read_thread(&fixture.root)
-            .unwrap()
-            .delegations
-            .len(),
-        5
-    );
-}
-
-#[test]
-fn revision_invalidates_downstream_and_preserves_old_candidates_after_reopening() {
-    let directory = tempfile::tempdir().unwrap();
-    let database = directory.path().join("state.db");
-    let mut fixture = Fixture::new(Store::open(&database).unwrap());
-    let intent = fixture
-        .command("begin", "/develop feature")
-        .unwrap()
-        .child
-        .unwrap();
-    fixture.complete(&intent, "ready", "original intent");
-    let spec = fixture
-        .command("accept", "/develop accept 1")
-        .unwrap()
-        .child
-        .unwrap();
-    fixture.complete(&spec, "ready", "original spec");
-    fixture.store = Store::open(&database).unwrap();
-    let revised = fixture
-        .command("revise", "/develop revise intent add offline support")
-        .unwrap()
-        .child
-        .unwrap();
-    let snapshot = fixture.threads.read_thread(&revised).unwrap();
-    let context = &snapshot
-        .agent_context_seed
-        .as_ref()
-        .unwrap()
-        .task
-        .instructions;
-    assert!(context.contains("original intent"));
-    assert!(context.contains("add offline support"));
-    assert!(context.contains("\"accepted\":[]"));
-    assert!(fixture.command("stale", "/develop accept 2").is_err());
-    fixture.complete(&revised, "ready", "revised intent");
-    let next = fixture
-        .command("accept-revision", "/develop accept 3")
-        .unwrap()
-        .child
-        .unwrap();
-    let snapshot = fixture.threads.read_thread(&next).unwrap();
-    assert!(
-        snapshot
-            .agent_context_seed
-            .as_ref()
-            .unwrap()
-            .task
-            .instructions
-            .contains("revised intent")
-    );
-    let context: serde_json::Value = serde_json::from_str(
-        snapshot
-            .agent_context_seed
-            .as_ref()
-            .unwrap()
-            .task
-            .instructions
-            .split_once('\n')
-            .unwrap()
-            .1,
-    )
-    .unwrap();
-    assert!(!context["accepted"].to_string().contains("original spec"));
-    assert_eq!(
-        context["previous_candidate"]["invalidation"],
-        "add offline support"
-    );
-}
-
-#[test]
-fn decisions_and_invalid_candidates_cannot_advance_the_workflow() {
-    let fixture = Fixture::new(Store::in_memory().unwrap());
-    let intent = fixture
-        .command("begin", "/develop feature")
-        .unwrap()
-        .child
-        .unwrap();
-    fixture.complete(
-        &intent,
-        "needs_user_decision",
-        "Choose local or remote storage",
-    );
-    assert!(fixture.command("reject", "/develop accept 1").is_err());
-    assert!(fixture.command("empty", "/develop resume").is_err());
-    let retry = fixture
-        .command("answer", "/develop resume local storage")
-        .unwrap()
-        .child
-        .unwrap();
-    assert_ne!(retry, intent);
-    let snapshot = fixture.threads.read_thread(&retry).unwrap();
-    assert!(
-        snapshot
-            .agent_context_seed
-            .as_ref()
-            .unwrap()
-            .task
-            .instructions
-            .contains("local storage")
-    );
-    fixture.complete(&retry, "passed", "Intent cannot pass acceptance");
-    assert!(fixture.command("invalid", "/develop accept 2").is_err());
-    fixture.command("status", "/develop status").unwrap();
-    assert!(
-        fixture
-            .report()
-            .contains("did not return a valid candidate")
-    );
 }
 
 #[test]
@@ -485,7 +294,7 @@ fn team_cancel_interrupts_the_coordinator_and_replay_does_not_create_another_chi
             .name,
         "team/coordinator"
     );
-    assert!(fixture.command("different", "/develop status").is_err());
+    assert!(fixture.command("different", "/team other work").is_err());
     fixture.command("cancel", "/team cancel").unwrap();
     assert_eq!(
         fixture.threads.read_thread(&child).unwrap().turns[0].status,
@@ -537,8 +346,8 @@ fn unavailable_tools_fail_before_accepting_a_command_and_children_cannot_control
             .runtime()
             .execute(
                 &child,
-                Command::parse("/develop work").unwrap().unwrap(),
-                fixture.request("child", "/develop work")
+                Command::parse("/team work").unwrap().unwrap(),
+                fixture.request("child", "/team work")
             )
             .is_err()
     );
@@ -548,8 +357,14 @@ fn unavailable_tools_fail_before_accepting_a_command_and_children_cannot_control
 fn command_parser_rejects_malformed_controls_and_leaves_ordinary_text_alone() {
     assert!(Command::parse("please /team work").unwrap().is_none());
     assert!(Command::parse("/teams work").unwrap().is_none());
-    assert!(Command::parse("/develop accept latest").is_err());
-    assert!(Command::parse("/develop revise spec").is_err());
+    for text in [
+        "/develop",
+        "/develop work",
+        "/develop accept 1",
+        "/develop status",
+    ] {
+        assert!(Command::parse(text).unwrap().is_none());
+    }
     assert!(Command::parse("/team cancel extra").is_err());
 }
 
@@ -663,7 +478,7 @@ fn prepared_and_accepted_commands_recover_once_with_core_and_workflow_in_the_sam
             backend: Backend::default(),
             root,
         };
-        let mut request = fixture.request("start", "/develop durable feature");
+        let mut request = fixture.request("start", "/team durable feature");
         let execution = protocol::TaskExecution::Swarm;
         request.reasoning_effort = Some(protocol::ReasoningEffort::High);
         request.instructions = request
@@ -674,7 +489,7 @@ fn prepared_and_accepted_commands_recover_once_with_core_and_workflow_in_the_sam
             .runtime()
             .prepare(
                 &fixture.root,
-                Command::parse("/develop durable feature").unwrap().unwrap(),
+                Command::parse("/team durable feature").unwrap().unwrap(),
                 request,
             )
             .unwrap();
@@ -741,35 +556,37 @@ fn prepared_and_accepted_commands_recover_once_with_core_and_workflow_in_the_sam
                 .task_instructions(),
             Some(&task_command_templates::instructions(protocol::TaskExecution::Agent).as_text()),
         );
-        fixture.complete(child, "ready", "durable intent");
-        fixture.command("accept", "/develop accept 1").unwrap();
+        fixture.complete(child, "durable report");
+        fixture.command("status", "/team status").unwrap();
+        assert!(fixture.report().contains("durable report"));
+        assert!(fixture.report().contains("completed"));
     }
 }
 
 #[test]
 fn stale_command_admission_leaves_workflow_state_unchanged() {
     let fixture = Fixture::new(Store::in_memory().unwrap());
-    let mut request = fixture.request("stale", "/develop feature");
+    let mut request = fixture.request("stale", "/team feature");
     request.expected_sequence = SequenceExpectation::Exact(0);
     assert!(
         fixture
             .runtime()
             .execute(
                 &fixture.root,
-                Command::parse("/develop feature").unwrap().unwrap(),
+                Command::parse("/team feature").unwrap().unwrap(),
                 request
             )
             .is_err()
     );
     assert!(fixture.store.pending().unwrap().is_empty());
-    fixture.command("start", "/develop feature").unwrap();
+    fixture.command("start", "/team feature").unwrap();
 }
 
 #[test]
-fn waiting_stage_keeps_its_identity_and_cancellation_reaches_its_pending_interaction() {
+fn waiting_coordinator_keeps_its_identity_and_cancellation_reaches_its_pending_interaction() {
     let fixture = Fixture::new(Store::in_memory().unwrap());
     let child = fixture
-        .command("start", "/develop feature")
+        .command("start", "/team feature")
         .unwrap()
         .child
         .unwrap();
@@ -801,9 +618,9 @@ fn waiting_stage_keeps_its_identity_and_cancellation_reaches_its_pending_interac
             },
         )
         .unwrap();
-    fixture.command("status", "/develop status").unwrap();
+    fixture.command("status", "/team status").unwrap();
     assert!(fixture.report().contains("Agent running"));
-    let resumed = fixture.command("resume", "/develop resume").unwrap();
+    let resumed = fixture.command("resume", "/team resume").unwrap();
     assert_eq!(resumed.child.as_ref(), Some(&child));
     assert_eq!(
         fixture
@@ -814,7 +631,7 @@ fn waiting_stage_keeps_its_identity_and_cancellation_reaches_its_pending_interac
             .len(),
         1
     );
-    fixture.command("cancel", "/develop cancel").unwrap();
+    fixture.command("cancel", "/team cancel").unwrap();
     assert_eq!(
         fixture
             .threads
@@ -836,7 +653,7 @@ fn dispatch_failure_is_visible_and_can_be_retried_without_a_stuck_command() {
         .1
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let failed = fixture
-        .command("start", "/develop feature")
+        .command("start", "/team feature")
         .unwrap()
         .child
         .unwrap();
@@ -854,7 +671,7 @@ fn dispatch_failure_is_visible_and_can_be_retried_without_a_stuck_command() {
     assert!(fixture.report().contains("executor unavailable"));
     assert!(fixture.store.pending().unwrap().is_empty());
     let retry = fixture
-        .command("retry", "/develop resume")
+        .command("retry", "/team resume")
         .unwrap()
         .child
         .unwrap();
@@ -873,22 +690,112 @@ fn dispatch_failure_is_visible_and_can_be_retried_without_a_stuck_command() {
 }
 
 #[test]
-fn spawn_capacity_failure_preserves_accepted_artifacts_and_allows_cancellation() {
+fn spawn_capacity_failure_allows_cancellation() {
     let mut fixture = Fixture::new(Store::in_memory().unwrap());
     fixture.agents = MultiAgentCoordinator::new(
         fixture.threads.clone(),
         AgentTreeLimits::new(1, 1, 1).unwrap(),
     );
-    let intent = fixture
-        .command("start", "/develop feature")
+    let first = fixture
+        .command("start", "/team feature")
         .unwrap()
         .child
         .unwrap();
-    fixture.complete(&intent, "ready", "accepted intent");
-    let next = fixture.command("accept", "/develop accept 1").unwrap();
+    fixture.complete(&first, "Completed the first task");
+    let next = fixture.command("next", "/team another feature").unwrap();
     assert!(next.child.is_none());
     assert!(fixture.report().contains("maximum"));
     assert!(fixture.store.pending().unwrap().is_empty());
-    fixture.command("cancel", "/develop cancel").unwrap();
+    fixture.command("cancel", "/team cancel").unwrap();
     assert!(fixture.report().contains("cancelled"));
+}
+
+#[test]
+fn retired_work_does_not_resume_or_block_team_in_the_same_thread() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("state.db");
+    let mut fixture = Fixture::new(Store::open(&database).unwrap());
+    let session = fixture
+        .threads
+        .read_thread(&fixture.root)
+        .unwrap()
+        .session_id;
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    let work = serde_json::json!({"mode":"develop","stage":"intent","status":"active"});
+    let plan = serde_json::json!({"transition":{"work":work}});
+    connection
+        .execute(
+            "INSERT INTO agent_workflows(session, root, state) VALUES (?1, ?2, ?3)",
+            rusqlite::params![session.as_str(), fixture.root.as_str(), work.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO agent_workflow_commands(session, root, command, request, plan, finished)
+             VALUES (?1, ?2, 'old-start', 'old-request', ?3, 1)",
+            rusqlite::params![session.as_str(), fixture.root.as_str(), plan.to_string()],
+        )
+        .unwrap();
+    fixture.store = Store::open(&database).unwrap();
+    assert_eq!(fixture.recover().unwrap(), 0);
+    assert!(fixture.command("status", "/team status").is_err());
+    let team = fixture.command("start", "/team improve search").unwrap();
+    assert!(team.child.is_some());
+    assert_eq!(fixture.backend.0.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn completed_receipts_do_not_require_an_executable_workflow() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("state.db");
+    let fixture = Fixture::new(Store::open(&database).unwrap());
+    let session = fixture
+        .threads
+        .read_thread(&fixture.root)
+        .unwrap()
+        .session_id;
+    let request = fixture.request("historical", "/develop status");
+    let key = store::command_request_key(
+        &request.input,
+        None,
+        request.tool_mode,
+        request.approval_mode,
+        false,
+    )
+    .unwrap();
+    let plan = serde_json::json!({
+        "turn": "historical-turn", "response_sequence": 7,
+        "transition": {"work": {"mode": "develop", "stage": "intent"}}
+    });
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute(
+            "INSERT INTO agent_workflow_commands(session, root, command, request, plan, finished)
+         VALUES (?1, ?2, ?3, ?4, ?5, 2)",
+            rusqlite::params![
+                session.as_str(),
+                fixture.root.as_str(),
+                request.command_id.as_str(),
+                key,
+                plan.to_string()
+            ],
+        )
+        .unwrap();
+    let receipt = fixture
+        .store
+        .replay_completed(
+            &session,
+            &fixture.root,
+            &request.command_id,
+            &request.input,
+            None,
+            request.tool_mode,
+            request.approval_mode,
+            false,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt.turn_id.as_str(), "historical-turn");
+    assert_eq!(receipt.sequence, 7);
+    assert_eq!(fixture.recover().unwrap(), 0);
 }

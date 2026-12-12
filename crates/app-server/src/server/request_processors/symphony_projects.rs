@@ -37,6 +37,37 @@ pub(super) struct SymphonyProjectProcessor<'a> {
 }
 
 impl SymphonyProjectProcessor<'_> {
+    pub(super) fn validate_dispatch_owner(
+        &self,
+        connection: &ConnectionState,
+        id: Option<&ash_protocol::SymphonyProjectId>,
+    ) -> Result<(), RpcError> {
+        let Some(id) = id else { return Ok(()) };
+        require_teams(connection)?;
+        let project = self.catalog(connection)?.read(id).map_err(error)?;
+        if project.archived {
+            return Err(error(Error::Conflict));
+        }
+        Ok(())
+    }
+
+    fn validate_issue_team(
+        &self,
+        connection: &ConnectionState,
+        id: Option<&ash_protocol::TeamId>,
+    ) -> Result<(), RpcError> {
+        let Some(id) = id else { return Ok(()) };
+        require_teams(connection)?;
+        let team = self
+            .teams()?
+            .read(id)
+            .map_err(super::team_operations::team_error)?;
+        if team.status != ash_teams::TeamStatus::Active {
+            return Err(error(Error::Conflict));
+        }
+        Ok(())
+    }
+
     pub(super) fn list(
         &self,
         connection: &ConnectionState,
@@ -73,12 +104,14 @@ impl SymphonyProjectProcessor<'_> {
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SymphonyProjectCreateParams = decode(params)?;
+        self.validate_issue_team(connection, params.issue_team_id.as_ref())?;
         self.respond(self.catalog(connection)?.apply(
             &params.project_id,
             &params.command_id,
             0,
             Command::Create(ProjectDetails {
                 name: params.name,
+                issue_team_id: params.issue_team_id,
                 description: params.description.unwrap_or_default(),
                 repository_urls: params.repository_urls.unwrap_or_default(),
                 source_folders: host_folders(params.source_folders.unwrap_or_default())?,
@@ -96,15 +129,20 @@ impl SymphonyProjectProcessor<'_> {
             SymphonyProjectChange::Rename { name } => Command::Rename { name },
             SymphonyProjectChange::Edit {
                 name,
+                issue_team_id,
                 description,
                 repository_urls,
                 source_folders,
-            } => Command::Edit(ProjectDetails {
-                name,
-                description,
-                repository_urls,
-                source_folders: host_folders(source_folders)?,
-            }),
+            } => {
+                self.validate_issue_team(connection, issue_team_id.as_ref())?;
+                Command::Edit(ProjectDetails {
+                    name,
+                    issue_team_id,
+                    description,
+                    repository_urls,
+                    source_folders: host_folders(source_folders)?,
+                })
+            }
             SymphonyProjectChange::AddSourceFolder { folder } => Command::AddSourceFolder {
                 folder: host_folder(folder)?,
             },
@@ -262,6 +300,7 @@ fn projection(project: Project) -> Result<SymphonyProjectDto, RpcError> {
         updated_at_ms: project.updated_at_ms,
         source_folders,
         default_team_id: project.default_team_id,
+        issue_team_id: project.details.issue_team_id,
         archived: project.archived,
         deleted: project.deleted,
     })

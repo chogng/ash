@@ -303,17 +303,18 @@ test('Desktop Code composers share the same slash command catalog', { tag: ['@el
 			await expect(labels.getByText(advertised, { exact: true })).toBeVisible({ timeout: 1_000 });
 		}).toPass({ timeout: 10_000 });
 		const commands = await labels.allTextContents();
-		await input.press('Escape');
+		// Clear the query without Escape, which also dismisses Quick Chat.
 		await input.press('Backspace');
 		return commands;
 	};
-	const ideCommands = await readCommands(page.locator('.ash-chat-view-pane:visible .ash-chat-input-part').first(), '/develop');
-	expect(ideCommands).toEqual(expect.arrayContaining(['/ask', '/btw', '/side', '/debug', '/plan', '/swarm', '/config', '/permission', '/init', '/team', '/develop']));
+	const ideCommands = await readCommands(page.locator('.ash-chat-view-pane:visible .ash-chat-input-part').first(), '/team');
+	expect(ideCommands).toEqual(expect.arrayContaining(['/ask', '/btw', '/side', '/debug', '/plan', '/swarm', '/config', '/permission', '/init', '/team']));
 	expect(ideCommands).not.toContain('/history');
+	expect(ideCommands).not.toContain('/develop');
 
 	await workbench.quickaccess.runCommand('workbench.action.openQuickChat');
 	const quickChat = page.getByRole('dialog', { name: 'Quick Chat', exact: true });
-	expect(await readCommands(quickChat.locator('.ash-chat-input-part'), '/develop')).toEqual(ideCommands);
+	expect(await readCommands(quickChat.locator('.ash-chat-input-part'), '/team')).toEqual(ideCommands);
 	await quickChat.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(quickChat).toBeHidden();
 

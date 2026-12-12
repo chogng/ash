@@ -16,7 +16,7 @@
 
 Core 在审批前拒绝 Ask 和 Plan 的文件及外部状态修改。调查进程使用只读、禁网沙箱，委托继承只读约束。计划交付后，用户发送新请求开始实施。见[权限系统](../../docs/permissions.md#快速理解)。
 
-Ask 和 Plan 将参数中的工作流命令当作调查对象，完成后等待用户。执行请求可使用 `/team`、`/develop` 和 Goal。Goal 续跑复用已冻结的指令与执行约束。见 [Goal](../ext/goal/README.md)。
+Ask 和 Plan 将参数中的工作流命令当作调查对象，完成后等待用户。执行请求可使用 `/team` 和 Goal。Goal 续跑复用已冻结的指令与执行约束。见 [Goal](../ext/goal/README.md)。
 
 ## Turn、切换与排队
 

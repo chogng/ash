@@ -11,11 +11,12 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { SymphonyProjectDetails, SymphonyProjectRecord, SymphonySubmitMode } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { githubRepository, type ISymphonyService } from './symphonyService.js';
+import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
+import { githubRepository, ISymphonyService } from './symphonyService.js';
 
 interface FormEffects {
 	browse(action: () => Promise<void>): Promise<void>;
@@ -25,7 +26,11 @@ interface FormEffects {
 export class SymphonyDialogs extends Disposable {
 	private readonly active = this._register(new MutableDisposable<DisposableStore>());
 
-	constructor(private readonly symphony: ISymphonyService, private readonly files: IFileDialogService) { super(); }
+	constructor(
+		@ISymphonyService private readonly symphony: ISymphonyService,
+		@IFileDialogService private readonly files: IFileDialogService,
+		@ITeamsManagementService private readonly teams: ITeamsManagementService,
+	) { super(); }
 
 	public newProject(host: HTMLElement, create: (id: string, details: SymphonyProjectDetails) => Promise<boolean>): Promise<boolean> {
 		const label = localize('symphony.newProject', 'New project');
@@ -52,6 +57,30 @@ export class SymphonyDialogs extends Disposable {
 			}));
 			description.inputElement.classList.add('ash-symphony-project-description-input');
 			description.value = initial?.description ?? '';
+
+			const teamLabel = localize('symphony.issueTeam', 'Issue team');
+			const teamField = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, teamLabel));
+			form.append(teamField);
+			const initialTeam = initial?.issueTeamId ?? '';
+			const options = () => {
+				const teams = this.teams.teams.get().filter(team => team.status === 'active' && team.teamId !== initial?.defaultTeamId)
+					.map(team => ({ value: team.teamId, label: team.name }));
+				if (initialTeam && !teams.some(team => team.value === initialTeam)) {
+					teams.push({ value: initialTeam, label: localize('symphony.teamUnavailable', 'Unavailable team') });
+				}
+				const label = initial?.defaultTeamId ? localize('symphony.projectBots', 'Project Bots') : localize('symphony.defaultAgent', 'Default agent');
+				return [{ value: '', label }, ...teams];
+			};
+			const team = resources.add(new SelectBox(teamField, {
+				ariaLabel: teamLabel, presentation: 'field', options: options(),
+			}, defaultSelectBoxStyles));
+			team.value = initialTeam;
+			resources.add(team.onDidSelect(() => effects.changed()));
+			void this.teams.refresh().then(() => {
+				if (!resources.isDisposed) team.setOptions(options());
+			}, () => {
+				if (!resources.isDisposed) teamField.append(h(document, 'span', { attributes: { role: 'status' } }, localize('symphony.teamsUnavailable', 'Could not refresh teams.')));
+			});
 
 			const initialRepositoryUrls = initial?.repositoryUrls ?? [];
 			const repositories = this.repositoryFields(form, resources, initialRepositoryUrls, effects.changed);
@@ -101,7 +130,7 @@ export class SymphonyDialogs extends Disposable {
 			renderFolders();
 			const details = (): SymphonyProjectDetails => ({
 				name: name.value.trim(), description: description.value.trim(), sourceFolders: [...folders.values()],
-				repositoryUrls: repositories.urls(),
+				repositoryUrls: repositories.urls(), issueTeamId: team.value || undefined,
 			});
 			// Existing file-backed sources can continue dispatching after the board closes.
 			// Keep their pause controls in project settings without requiring setup for new issues.
@@ -122,7 +151,7 @@ export class SymphonyDialogs extends Disposable {
 			});
 			const changedRules = () => rules.filter(({ source, select }) => (select.value === 'enabled') !== source.enabled);
 			const changedDetails = () => name.value !== (initial?.name ?? '') || description.value !== (initial?.description ?? '')
-				|| !equals(repositories.urls(), initialRepositoryUrls)
+				|| team.value !== initialTeam || !equals(repositories.urls(), initialRepositoryUrls)
 				|| !equals([...folders.values()], initial?.sourceFolders ?? [], (left, right) => extUriBiasedIgnorePathCase.isEqual(left, right));
 			const dirty = () => changedDetails() || changedRules().length > 0;
 			return {
@@ -136,7 +165,7 @@ export class SymphonyDialogs extends Disposable {
 					}
 				},
 				onBusyChange: (busy, browsing) => {
-					name.enabled = description.enabled = !busy;
+					name.enabled = description.enabled = team.enabled = !busy;
 					repositories.setEnabled(!busy);
 					for (const { select } of rules) select.enabled = !busy;
 					browse.enabled = !busy || browsing;
@@ -296,6 +325,19 @@ export class SymphonyDialogs extends Disposable {
 			}));
 			const folder = this.executionFolder(form, resources, effects, project, fallback);
 			const initial = folder.value();
+			const teamId = project.issueTeamId ?? project.defaultTeamId;
+			if (teamId) {
+				const assignment = h(form.ownerDocument, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
+				form.append(assignment);
+				void this.teams.read(teamId).then(team => {
+					if (resources.isDisposed) return;
+					assignment.textContent = team.status === 'active'
+						? localize('symphony.willDispatchToTeam', 'Assigned to {0} on dispatch.', team.name)
+						: localize('symphony.archivedIssueTeam', 'This team is archived. Choose an active team in Edit project before dispatching.');
+				}, () => {
+					if (!resources.isDisposed) assignment.textContent = localize('symphony.teamUnavailable', 'Unavailable team');
+				});
+			}
 			const submit = (mode: SymphonySubmitMode) => this.symphony.submit(folder.value(), title.value.trim(), instructions.value, mode, project.id);
 			return {
 				valid: () => !!title.value.trim() && !!folder.value(),

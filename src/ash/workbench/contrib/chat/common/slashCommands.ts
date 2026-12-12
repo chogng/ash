@@ -247,7 +247,7 @@ export const DesktopSlashCommands: readonly LocalSlashCommandRegistration[] = Ob
 
 export function isCodeWorkflowSlashCommand(text: string): boolean {
 	const command = text.trimStart().split(/\s/, 1)[0];
-	return command === '/init' || command === '/team' || command === '/develop';
+	return command === '/init' || command === '/team';
 }
 
 export function parseSlashCommandInput(value: string, catalog: SlashCommandCatalog): SlashCommandInput {

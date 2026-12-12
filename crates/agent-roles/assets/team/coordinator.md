@@ -1,9 +1,8 @@
 ---
 name: "coordinator"
-version: 2
+version: 3
 description: "You coordinate one explicitly requested Team task"
 launch: "workflow"
-callers: ["develop/implementer"]
 delegates: ["team/implementer", "team/reviewer"]
 tools: ["read_file", "grep", "glob", "board_read", "board_write", "spawn_agent", "send_agent_message", "wait_agent"]
 ---

@@ -28,44 +28,37 @@ pub struct SlashCommandCatalog {
 
 impl Default for SlashCommandCatalog {
     fn default() -> Self {
-        Self::new([
-            SlashCommandDefinition {
-                name: "advisor".into(),
-                description: "Configure or ask the advisor for a second opinion".into(),
-                argument_mode: SlashCommandArgumentMode::Optional,
-                argument_hint: Some("<question|provider/model|off|clear>".into()),
-            },
-            SlashCommandDefinition {
-                name: "compact".into(),
-                description: "Summarize conversation history to free context space".into(),
-                argument_mode: SlashCommandArgumentMode::Optional,
-                argument_hint: None,
-            },
-            SlashCommandDefinition {
-                name: "init".into(),
-                description: "Create or update Ash-specific ASH.md guidance".into(),
-                argument_mode: SlashCommandArgumentMode::Optional,
-                argument_hint: Some("[workspace|user]".into()),
-            },
-            SlashCommandDefinition {
-                name: "team".into(),
-                description: "Coordinate a task with dedicated implementation and review Agents"
-                    .into(),
-                argument_mode: SlashCommandArgumentMode::Optional,
-                argument_hint: Some("<task|status|resume|cancel>".into()),
-            },
-            SlashCommandDefinition {
-                name: "develop".into(),
-                description:
-                    "Develop through versioned Intent, Spec, Plan, implementation, and acceptance"
-                        .into(),
-                argument_mode: SlashCommandArgumentMode::Optional,
-                argument_hint: Some(
-                    "<task|status|accept revision|resume decision|revise stage reason|cancel>"
-                        .into(),
-                ),
-            },
-        ].into_iter().chain(TaskSlashCommand::ALL.map(TaskSlashCommand::definition)))
+        Self::new(
+            [
+                SlashCommandDefinition {
+                    name: "advisor".into(),
+                    description: "Configure or ask the advisor for a second opinion".into(),
+                    argument_mode: SlashCommandArgumentMode::Optional,
+                    argument_hint: Some("<question|provider/model|off|clear>".into()),
+                },
+                SlashCommandDefinition {
+                    name: "compact".into(),
+                    description: "Summarize conversation history to free context space".into(),
+                    argument_mode: SlashCommandArgumentMode::Optional,
+                    argument_hint: None,
+                },
+                SlashCommandDefinition {
+                    name: "init".into(),
+                    description: "Create or update Ash-specific ASH.md guidance".into(),
+                    argument_mode: SlashCommandArgumentMode::Optional,
+                    argument_hint: Some("[workspace|user]".into()),
+                },
+                SlashCommandDefinition {
+                    name: "team".into(),
+                    description:
+                        "Coordinate a task with dedicated implementation and review Agents".into(),
+                    argument_mode: SlashCommandArgumentMode::Optional,
+                    argument_hint: Some("<task|status|resume|cancel>".into()),
+                },
+            ]
+            .into_iter()
+            .chain(TaskSlashCommand::ALL.map(TaskSlashCommand::definition)),
+        )
         .expect("built-in slash command definitions are valid")
     }
 }

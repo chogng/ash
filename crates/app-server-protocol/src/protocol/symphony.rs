@@ -14,6 +14,9 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonyConfigureParams {
     pub command_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<SymphonyProjectId>,
     pub path: String,
 }
 
@@ -21,6 +24,9 @@ pub struct SymphonyConfigureParams {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonySubmitParams {
     pub command_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<SymphonyProjectId>,
     #[serde(default)]
     #[ts(optional)]
     pub workflow_id: Option<String>,
@@ -54,9 +60,15 @@ pub struct SymphonyEnableParams {
 #[serde(untagged, rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum SymphonyPullParams {
     Existing {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        project_id: Option<SymphonyProjectId>,
         workflow_id: String,
     },
     Repository {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        project_id: Option<SymphonyProjectId>,
         directory: String,
         repository: String,
     },
@@ -83,6 +95,9 @@ pub struct SymphonyProjectDto {
     pub updated_at_ms: u64,
     pub source_folders: Vec<PathUri>,
     pub default_team_id: Option<TeamId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub issue_team_id: Option<TeamId>,
     pub archived: bool,
     pub deleted: bool,
 }
@@ -112,6 +127,9 @@ pub struct SymphonyProjectReadParams {
 pub struct SymphonyProjectCreateParams {
     pub command_id: CommandId,
     pub project_id: SymphonyProjectId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub issue_team_id: Option<TeamId>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -140,6 +158,9 @@ pub enum SymphonyProjectChange {
     },
     Edit {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        issue_team_id: Option<TeamId>,
         description: String,
         repository_urls: Vec<String>,
         source_folders: Vec<PathUri>,

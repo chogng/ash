@@ -1,9 +1,9 @@
-//! User-owned Team and Develop commands, immutable candidates, and dedicated Agent launches.
+//! Team command execution, coordination and durable recovery.
 mod model;
 mod parallel;
 mod store;
 pub use model::Command;
-pub use model::Mode;
+use model::Mode;
 pub use parallel::AcceptanceRecord;
 pub use parallel::CheckEvidence;
 pub use parallel::CheckOutcome;
@@ -36,7 +36,6 @@ use model::Action;
 use model::Candidate;
 use model::Outcome;
 use model::Plan;
-use model::Stage;
 use model::Status;
 use model::Work;
 use model::invalid;
@@ -53,6 +52,8 @@ use protocol::TurnId;
 use protocol::TurnStatus;
 use sha2::Digest;
 use sha2::Sha256;
+
+const COORDINATOR: &str = "team/coordinator";
 
 /// Runs product workflow transitions over the existing Thread and Agent owners.
 pub struct Runtime<'a> {
@@ -192,7 +193,6 @@ impl Runtime<'_> {
                 }
                 Work::start(
                     request.command_id.to_string(),
-                    command.mode,
                     task.clone(),
                     parent.sequence,
                 )
@@ -211,19 +211,9 @@ impl Runtime<'_> {
                         _ => None,
                     })
                     .ok_or_else(|| invalid("Start the workflow with an explicit task"))?;
-                Work::start(
-                    request.command_id.to_string(),
-                    command.mode,
-                    task,
-                    parent.sequence,
-                )
+                Work::start(request.command_id.to_string(), task, parent.sequence)
             }
-            (_, Some(work)) if work.mode == command.mode => work,
-            (_, Some(_)) => {
-                return Err(invalid(
-                    "The active work belongs to the other workflow mode",
-                ));
-            }
+            (_, Some(work)) => work,
             (_, None) => return Err(invalid("There is no workflow in this Thread")),
         };
         // Validate the transition and role before accepting a command Turn.
@@ -245,7 +235,7 @@ impl Runtime<'_> {
             let selected = agent::resolve_launched_agent(
                 &AgentRoleSelection::Exact {
                     source: AgentRoleSource::BuiltIn,
-                    name: transition.work.stage.role().into(),
+                    name: COORDINATOR.into(),
                 },
                 request.model.as_ref(),
                 ceiling.into(),
@@ -387,9 +377,9 @@ impl Runtime<'_> {
                     delegation_id: attempt.delegation.clone(),
                     session_id: parent.session_id.clone(),
                     parent_thread_id: root.clone(),
-                    parent_turn_id: attempt.parent_turn.clone().expect("activated stage launch"),
+                    parent_turn_id: attempt.parent_turn.clone().expect("activated Team launch"),
                     task: DelegatedTask {
-                        title: format!("{} · {}", attempt.stage.role(), revision),
+                        title: format!("{COORDINATOR} · {revision}"),
                         instructions: format!("Fixed workflow context ({digest}):\n{context}"),
                     },
                     role: agent.role.clone(),
@@ -397,12 +387,8 @@ impl Runtime<'_> {
                         .base_instructions
                         .clone()
                         .expect("workflow base instructions"),
-                    inheritance: if matches!(attempt.stage, Stage::Intent | Stage::Team) {
-                        AgentContextMode::ForkedPrefix {
-                            selection: protocol::ForkedAgentContext::Full,
-                        }
-                    } else {
-                        AgentContextMode::Fresh
+                    inheritance: AgentContextMode::ForkedPrefix {
+                        selection: protocol::ForkedAgentContext::Full,
                     },
                     policy_ceiling: DelegatedPolicyCeiling {
                         policy_revision: turn.policy_revision.clone(),
@@ -465,7 +451,6 @@ impl Runtime<'_> {
         plan.transition.work.attempts[revision as usize - 1].candidate = Some(Candidate {
             outcome: Outcome::Failed,
             content: message,
-            evidence: Vec::new(),
         });
         self.store
             .activate(&self.threads.read_thread(root)?.session_id, root, plan)
@@ -510,12 +495,7 @@ impl Runtime<'_> {
             return Ok(());
         }
         let parent = self.threads.read_thread(root)?;
-        let Some(attempt) = work
-            .attempts
-            .iter_mut()
-            .rev()
-            .find(|attempt| attempt.stage == work.stage && attempt.invalidation.is_none())
-        else {
+        let Some(attempt) = work.attempts.last_mut() else {
             return Ok(());
         };
         if attempt.candidate.is_some() {
@@ -531,7 +511,7 @@ impl Runtime<'_> {
                     &turn.turn_id == parent_turn
                         && !matches!(turn.status, TurnStatus::Created | TurnStatus::Running)
                 }) {
-                    attempt.candidate = Some(Candidate { outcome: Outcome::Failed, content: "Stage launch was interrupted before creating its Agent. Resume to start a new attempt.".into(), evidence: Vec::new() });
+                    attempt.candidate = Some(Candidate { outcome: Outcome::Failed, content: "Team launch was interrupted before creating its Agent. Resume to start a new attempt.".into() });
                 }
             }
             return Ok(());
@@ -553,36 +533,21 @@ impl Runtime<'_> {
         let failed = |message: String| Candidate {
             outcome: Outcome::Failed,
             content: message,
-            evidence: Vec::new(),
         };
         let candidate = if latest.status != TurnStatus::Completed {
             failed(format!(
-                "Stage Agent ended with {:?}. Inspect its Thread and use resume to create a new attempt.",
+                "Team coordinator ended with {:?}. Inspect its Thread and use resume to create a new attempt.",
                 latest.status
             ))
-        } else if work.mode == Mode::Team {
-            match output.filter(|text| !text.trim().is_empty()) {
-                Some(output) => Candidate {
-                    outcome: Outcome::Ready,
-                    content: output.into(),
-                    evidence: Vec::new(),
-                },
-                None => {
-                    failed("Team ended without a final report. Resume to request a report.".into())
-                }
+        } else if let Some(output) = output.filter(|text| !text.trim().is_empty()) {
+            work.status = Status::Completed;
+            Candidate {
+                outcome: Outcome::Ready,
+                content: output.into(),
             }
         } else {
-            match output.and_then(|text| serde_json::from_str::<Candidate>(text).ok()) {
-                Some(candidate) if !candidate.content.trim().is_empty() && candidate.content.len() <= 128 * 1024
-                    && (candidate.outcome != Outcome::Passed || attempt.stage == Stage::Acceptance)
-                    && (attempt.stage != Stage::Acceptance || candidate.outcome != Outcome::Ready)
-                    && (!matches!(attempt.stage, Stage::Implementation | Stage::Acceptance) || !matches!(candidate.outcome, Outcome::Ready | Outcome::Passed) || !candidate.evidence.is_empty()) => candidate,
-                _ => failed("The Agent did not return a valid candidate with the required outcome and evidence. Resume to request a corrected candidate.".into()),
-            }
+            failed("Team ended without a final report. Resume to request a report.".into())
         };
-        if work.mode == Mode::Team && candidate.outcome == Outcome::Ready {
-            work.status = Status::Completed;
-        }
         attempt.candidate = Some(candidate);
         Ok(())
     }

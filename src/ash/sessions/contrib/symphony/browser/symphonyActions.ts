@@ -62,7 +62,7 @@ registerAction2(class CreateSymphonyProject extends Action2 {
 			menu: { id: Menus.SymphonyProjectsToolbar, group: 'navigation', order: 2, when: SymphonyCanCreateProjectContext.isEqualTo(true) },
 		});
 	}
-	override async run(accessor: ServicesAccessor, projectId?: unknown, name?: unknown): Promise<SymphonyProjectRecord | undefined> {
+	override async run(accessor: ServicesAccessor, projectId?: unknown, name?: unknown, issueTeamId?: unknown): Promise<SymphonyProjectRecord | undefined> {
 		const editor = getSymphonyEditor(accessor);
 		if (!editor) return;
 		const symphony = accessor.get(ISymphonyService);
@@ -74,7 +74,7 @@ registerAction2(class CreateSymphonyProject extends Action2 {
 			return project;
 		};
 		if (typeof projectId === 'string' && typeof name === 'string') {
-			return create(projectId, { name, description: '', repositoryUrls: [], sourceFolders: [] });
+			return create(projectId, { name, issueTeamId: typeof issueTeamId === 'string' ? issueTeamId : undefined, description: '', repositoryUrls: [], sourceFolders: [] });
 		}
 		await editor.showCreateProject(async (id, details) => !!await create(id, details));
 	}

@@ -1065,7 +1065,12 @@ impl AppServer {
         symbol_index_operations::SymbolIndexRequestProcessor::new(self)
     }
     fn symphony_processor(&self) -> symphony_operations::SymphonyRequestProcessor<'_, Self> {
-        symphony_operations::SymphonyRequestProcessor::new(self, &self.symphony, &self.updates)
+        symphony_operations::SymphonyRequestProcessor::new(
+            self,
+            &self.symphony,
+            self.symphony_project_processor(),
+            &self.updates,
+        )
     }
     fn symphony_tracker_processor(
         &self,
@@ -4201,19 +4206,19 @@ impl AppServer {
             Some(ClientMethod::SymphonyRead) => self.symphony_processor().symphony_read(),
             Some(ClientMethod::SymphonyConfigure) => self
                 .symphony_processor()
-                .symphony_configure(&request.params),
-            Some(ClientMethod::SymphonySubmit) => {
-                self.symphony_processor().symphony_submit(&request.params)
-            }
+                .symphony_configure(connection, &request.params),
+            Some(ClientMethod::SymphonySubmit) => self
+                .symphony_processor()
+                .symphony_submit(connection, &request.params),
             Some(ClientMethod::SymphonyControl) => {
                 self.symphony_processor().symphony_control(&request.params)
             }
             Some(ClientMethod::SymphonyEnable) => {
                 self.symphony_processor().symphony_enable(&request.params)
             }
-            Some(ClientMethod::SymphonyPull) => {
-                self.symphony_processor().symphony_pull(&request.params)
-            }
+            Some(ClientMethod::SymphonyPull) => self
+                .symphony_processor()
+                .symphony_pull(connection, &request.params),
             Some(ClientMethod::SymphonyMessages) => {
                 self.symphony_processor().symphony_messages(&request.params)
             }

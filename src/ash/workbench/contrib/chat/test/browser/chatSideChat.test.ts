@@ -92,7 +92,7 @@ test('/btw creates an inline follow-up without navigating, even when the source 
 
 for (const commandInterpretation of [undefined, 'literal'] as const) {
 	for (const command of [undefined, 'ask'] as const) {
-		for (const query of ['/init', '/develop synthetic task', '/debug Reproduce the failure']) {
+		for (const query of ['/init', '/team synthetic task', '/debug Reproduce the failure']) {
 			test(`Side Chat preserves ${commandInterpretation ?? 'product'} input semantics for ${command ?? 'plain'} ${query}`, async () => {
 				using f = fixture(false, commandInterpretation, command);
 				// A native Chat pane can present the same Code Thread as a retained hidden Code widget.
@@ -119,13 +119,13 @@ test('Side Chat retains literal semantics after a failed submission is retried',
 		await start(options);
 		if (++attempts === 1) throw new Error('Synthetic admission failure');
 	};
-	await assert.rejects(f.commands.executeCommand('side', '/develop synthetic task', f.resource), /Synthetic admission failure/);
+	await assert.rejects(f.commands.executeCommand('side', '/team synthetic task', f.resource), /Synthetic admission failure/);
 	assert.deepEqual(f.calls.navigate, []);
-	await f.commands.executeCommand('side', '/develop synthetic task', f.resource);
+	await f.commands.executeCommand('side', '/team synthetic task', f.resource);
 	assert.deepEqual(f.calls.start.map(value => {
 		const submission = value as Record<string, unknown>;
 		return { text: submission.text, commandInterpretation: submission.commandInterpretation };
-	}), Array.from({ length: 2 }, () => ({ text: '/develop synthetic task', commandInterpretation: 'literal' })));
+	}), Array.from({ length: 2 }, () => ({ text: '/team synthetic task', commandInterpretation: 'literal' })));
 	assert.deepEqual(f.calls.navigate, [['session', 'side']]);
 });
 

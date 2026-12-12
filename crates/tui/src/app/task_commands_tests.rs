@@ -706,9 +706,9 @@ fn render_effort(app: &App) -> String {
 }
 
 #[test]
-fn slash_task_commands_submit_directly() {
+fn slash_task_and_team_commands_submit_directly() {
     for screen in [ScreenMode::Fullscreen, ScreenMode::Inline] {
-        for verb in ["ask", "plan", "debug", "swarm"] {
+        for verb in ["ask", "plan", "debug", "swarm", "team"] {
             let mut app = App::for_dir_with_slash_commands(
                 std::path::Path::new("."),
                 ash_slash_commands::SlashCommandCatalog::default(),

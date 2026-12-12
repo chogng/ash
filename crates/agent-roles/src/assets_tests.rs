@@ -5,7 +5,7 @@ fn built_in_roles_are_packaged_as_validated_definitions() {
     let snapshot = built_in_roles();
 
     assert!(snapshot.diagnostics().is_empty());
-    assert_eq!(snapshot.entries().len(), 14);
+    assert_eq!(snapshot.entries().len(), 6);
     let role = snapshot
         .entries()
         .iter()
@@ -59,13 +59,13 @@ fn addressable_roles_keep_consultation_and_code_review_instructions_in_the_catal
 }
 
 #[test]
-fn scoped_ids_distinguish_the_two_implementation_roles() {
+fn team_roles_are_scoped_to_the_coordinator() {
     let roles = built_in_roles();
     let team = roles.get("team/implementer").unwrap();
-    let develop = roles.get("develop/implementer").unwrap();
+    let coordinator = roles.get("team/coordinator").unwrap();
     assert_eq!(team.relative_path(), Path::new("team/implementer.md"));
-    assert_eq!(develop.relative_path(), Path::new("develop/implementer.md"));
+    assert_eq!(team.callers(), ["team/coordinator"]);
     assert!(team.delegates().unwrap().is_empty());
-    assert_eq!(develop.delegates().unwrap(), ["team/coordinator"]);
+    assert!(coordinator.callers().is_empty());
     assert!(roles.get("implementer").is_none());
 }

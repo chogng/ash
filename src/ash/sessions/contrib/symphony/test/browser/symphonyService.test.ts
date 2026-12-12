@@ -131,7 +131,7 @@ suite('Built-in Symphony presentation', () => {
 		const api = backend(async () => submissions
 			? { workflows: [workflow('workflow', '/canonical', true)], conversations: [issue] }
 			: { workflows: [], conversations: [] }, async () => ({ conversation: issue, description: '', messages: [] }), projects);
-		api.submit = async () => { submissions++; return issue; };
+		api.submit = async (_directory, _title, _prompt, _mode, owner) => { assert.equal(owner, project.id); submissions++; return issue; };
 		using service = new SymphonyService(api, storage);
 		await service.refresh();
 		service.selectProject('project:delivery');
@@ -158,7 +158,7 @@ suite('Built-in Symphony presentation', () => {
 		assert.equal(await service.pull(project, target), false);
 		assert.deepEqual(project.sourceFolders, []);
 		assert.deepEqual(project.repositoryUrls, []);
-		api.pull = async () => { };
+		api.pull = async (_target, owner) => { assert.equal(owner, project.id); };
 		assert.equal(await service.pull(project, target), true);
 		assert.deepEqual(project.sourceFolders, [URI.file('/project')]);
 		assert.deepEqual(project.repositoryUrls, ['https://github.com/ash/repo']);
@@ -182,6 +182,10 @@ suite('Built-in Symphony presentation', () => {
 		const projects = service.state.get().projects;
 		assert.deepEqual(pullSources(projects[0]).map(item => item.label), ['ash/repo', 'ash/second']);
 		assert.deepEqual(projects[1].workflows, []);
+		const jobs = [one, two].map(project => ({ ...conversation(project.id), projectId: project.id, workflowId: source.id }));
+		const legacy = { ...conversation('legacy'), workflowId: source.id };
+		assert.deepEqual(projectIssues([...jobs, legacy], projects[0]), [jobs[0], legacy]);
+		assert.deepEqual(projectIssues([...jobs, legacy], projects[1]), [jobs[1]]);
 	});
 
 	test('groups workflows under saved projects and ignores legacy directory and workflow preferences', async () => {

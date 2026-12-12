@@ -43,4 +43,4 @@
 
 修改前阅读 [AGENTS.md](../AGENTS.md) 和适用的[专项规范](../.github/instructions)。文档内容与位置遵循[文档写作规范](../.github/instructions/documentation.instructions.md)。
 
-普通开发直接完成实现和测试，并更新受影响的现有文档。只有显式使用 `/develop` 时，才采用[阶段产物与验收流程](development-workflow.md)；其设计背景见[意图驱动开发](develop.md)。
+完成实现和测试后，更新受影响的现有文档。

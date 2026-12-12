@@ -1081,7 +1081,7 @@ impl crate::model_catalog::ModelCatalog for FollowUpAdmissionCatalog {
 #[test]
 fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() {
     for reattach in [false, true] {
-        for prompt in ["Fix CI", "/develop Fix CI"] {
+        for prompt in ["Fix CI", "/team Fix CI"] {
             let profile = tempfile::tempdir().unwrap();
             let directory = tempfile::tempdir().unwrap();
             let api = Arc::new(FollowUpApi::default());
@@ -1220,13 +1220,8 @@ fn queued_pr_workflows_from_before_admission_guards_recover_only_with_original_a
         let directory = tempfile::tempdir().unwrap();
         let api = Arc::new(FollowUpApi::default());
         let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
-        let run = artifact_follow_up_plan(
-            &server,
-            &store,
-            directory.path(),
-            "legacy",
-            "/develop Fix CI",
-        );
+        let run =
+            artifact_follow_up_plan(&server, &store, directory.path(), "legacy", "/team Fix CI");
         let event = ash_protocol::AutomationEvent {
             key: "legacy-ci-failure".into(),
             context: "Build failed".into(),

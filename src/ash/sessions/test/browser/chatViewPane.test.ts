@@ -570,7 +570,7 @@ test('registered Chat host rejects missing service registrations before creating
 
 for (const [query, submission] of [
 	['A quick question', '/ask A quick question'],
-	['/develop Explain the parser', '/develop Explain the parser'],
+	['/team Explain the parser', '/team Explain the parser'],
 ] as const) test(`Quick Chat retains its composer through hide, submission of "${query}" and reveal`, async () => {
 	const dom = new JSDOM('<!doctype html><body><button>Editor</button></body>');
 	using browserOwner = toDisposable(() => dom.window.close());
@@ -579,7 +579,7 @@ for (const [query, submission] of [
 	const fake = fakeApi({
 		sessions: [session('existing', 'existing-thread')],
 		createSession: session('session-1', 'thread-1'),
-		slashCommands: [{ name: 'develop', description: 'Develop a change', argumentMode: 'optional' }],
+		slashCommands: [{ name: 'team', description: 'Coordinate a task', argumentMode: 'optional' }],
 	});
 	using sessions = new SessionsManagementService(fake.api);
 	using chat = createChatService(fake.api);
@@ -4322,7 +4322,6 @@ test('History and workflow commands keep an unsent Code draft', async () => {
 	await assert.rejects(model.executeServerCommand('recap', ''), /before using \/recap/);
 	for (const [name, argument] of [
 		['team', ''], ['team', 'status'], ['team', 'resume use the prior decision'], ['team', 'cancel'],
-		['develop', ''], ['develop', 'status'], ['develop', 'accept 2'], ['develop', 'revise plan refine tests'], ['develop', 'cancel'],
 	]) {
 		await assert.rejects(model.executeServerCommand(name, argument), /Open a conversation with an existing task/);
 	}
@@ -4341,15 +4340,16 @@ test('Code workflow and task commands submit to the originating Thread', async (
 	await model.initialize();
 
 	const commands = [
-		['init', 'workspace'], ['team', 'Plan the migration'], ['develop', 'status'],
+		['init', 'workspace'], ['team', 'Plan the migration'], ['team', 'status'],
 		['ask', 'Explain the decision'], ['plan', 'Propose a fix'], ['debug', 'Investigate the failure'], ['swarm', 'Compare two files'],
 	];
 	for (const [name, argument] of commands) {
 		await model.executeServerCommand(name, argument);
 	}
 	assert.equal(fake.createSessionRequests.length, 0);
+	const toolSelection = { type: 'toolSelection', disabled: ['read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'] };
 	assert.deepEqual(fake.turnStartRequests.map(request => [request.sessionId, request.threadId, request.input]),
-		commands.map(([name, argument]) => ['session-1', 'thread-1', [{ type: 'text', text: `/${name} ${argument}` }]]));
+		commands.map(([name, argument]) => ['session-1', 'thread-1', [toolSelection, { type: 'text', text: `/${name} ${argument}` }]]));
 });
 
 test('ChatWidgetModel queues a task command while keeping the active Turn unchanged', async () => {

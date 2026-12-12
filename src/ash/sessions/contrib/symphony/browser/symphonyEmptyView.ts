@@ -3,7 +3,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
-import type { IAction } from '../../../../base/common/actions.js';
+import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Keybinding, logicalKey, resolveKeybinding, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
@@ -18,6 +18,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import type { SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { getBotRoleMetadata } from '../../../../workbench/contrib/sessions/common/agentBot.js';
+import type { Team } from '../../../../workbench/services/teams/common/team.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { addProjectBots, projectBotCandidates, type ProjectBotCandidate } from '../../projectRoster/browser/projectBots.js';
 import { SymphonyProjectCommands } from './symphonyProjectCommands.js';
@@ -25,13 +26,14 @@ import { ISymphonyService } from './symphonyService.js';
 import './media/symphonyEmptyView.css';
 
 export function symphonyWelcomeHelp(): string {
-	return localize('symphony.welcomeHelp', 'Name the first project, choose its default Bot and members, and toggle Pin. Press Enter in the name field to create the project.');
+	return localize('symphony.welcomeHelp', 'Name the first project, choose a Bot or team from the default Bot menu, and toggle Pin. Press Enter in the name field to create the project.');
 }
 
 /** Owns only the first-project draft. A scheduler refresh must not recreate the form. */
 export class SymphonyEmptyView extends Disposable {
 	private readonly name: HTMLInputElement;
 	private readonly members = new Map<string, ProjectBotCandidate>();
+	private issueTeam: Pick<Team, 'teamId' | 'name'> | undefined;
 	private coordinator: ProjectBotCandidate | undefined;
 	private readonly ash = getBotRoleMetadata({ type: 'default' }).handle;
 	private readonly projectId = generateUuid();
@@ -40,7 +42,7 @@ export class SymphonyEmptyView extends Disposable {
 		container: HTMLElement, projectCreated: () => void,
 		@ISymphonyService symphony: ISymphonyService,
 		@ICommandService commands: ICommandService,
-		@ITeamsManagementService teams: ITeamsManagementService,
+		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 		@IAgentConnection private readonly connection: IAgentConnection,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -73,7 +75,6 @@ export class SymphonyEmptyView extends Disposable {
 				this._register(button.onDidClick(() => void this.pickBots(lead, members, button)));
 			}
 			this.updateLabels(lead, members);
-			appendLine(invite, localize('symphony.invite', 'Invite {0} and {1} to bring the idea to life.'), lead.element, members.element);
 			form.append(invite);
 		}
 
@@ -102,8 +103,9 @@ export class SymphonyEmptyView extends Disposable {
 			const pinned = pin.checked;
 			const members = [...this.members.values()];
 			const coordinator = this.coordinator;
+			const issueTeamId = this.issueTeam?.teamId;
 			form.inert = true;
-			const project = await commands.executeCommand<SymphonyProjectRecord | undefined>(SymphonyProjectCommands.create, this.projectId, name);
+			const project = await commands.executeCommand<SymphonyProjectRecord | undefined>(SymphonyProjectCommands.create, this.projectId, name, issueTeamId);
 			if (!project) {
 				form.inert = false;
 				this.focus();
@@ -114,7 +116,7 @@ export class SymphonyEmptyView extends Disposable {
 			if (pinned) await commands.executeCommand(SymphonyProjectCommands.pin, 'project:' + project.id);
 			projectCreated();
 			try {
-				if (projects) await addProjectBots(projects, teams, project.id, members, coordinator);
+				if (projects && !issueTeamId) await addProjectBots(projects, teams, project.id, members, coordinator);
 			} catch (error) {
 				notifications.error(localize('symphony.botSetupFailed', 'Project created. Could not finish setting up its Bots. {0}', toErrorMessage(error)));
 			}
@@ -130,13 +132,21 @@ export class SymphonyEmptyView extends Disposable {
 	}
 
 	private updateLabels(lead: Button, members: Button): void {
-		lead.label = this.coordinator?.name ?? this.ash;
-		lead.icon = this.coordinator ? Lxicon.bot : Lxicon.ashMark;
+		const invite = lead.element.parentElement!;
+		const focused = lead.hasFocus() ? lead : members.hasFocus() ? members : undefined;
+		if (this.issueTeam) {
+			appendLine(invite, localize('symphony.assignTeam', 'Assign issues to {0}.'), lead.element);
+		} else {
+			appendLine(invite, localize('symphony.invite', 'Invite {0} and {1} to bring the idea to life.'), lead.element, members.element);
+		}
+		focused?.focus();
+		lead.label = this.issueTeam?.name ?? this.coordinator?.name ?? this.ash;
+		lead.icon = this.issueTeam || this.coordinator ? Lxicon.bot : Lxicon.ashMark;
 		const selected = [...this.members.values()].map(bot => bot.name).join(', ');
 		members.label = selected || localize('symphony.members', 'members');
 		members.element.classList.toggle('unselected', !selected);
 		for (const [button, label] of [
-			[lead, localize('symphony.defaultBot', 'Default Bot, {0}', lead.label)],
+			[lead, this.issueTeam ? localize('symphony.chosenTeam', 'Issue team, {0}', lead.label) : localize('symphony.defaultBot', 'Default Bot, {0}', lead.label)],
 			[members, localize('symphony.projectMembers', 'Project members, {0}', members.label)],
 		] as const) {
 			button.element.setAttribute('aria-label', label);
@@ -148,24 +158,28 @@ export class SymphonyEmptyView extends Disposable {
 		if (trigger.element.hasAttribute('aria-busy')) return;
 		trigger.element.setAttribute('aria-busy', 'true');
 		try {
-			const { agents } = await this.connection.session.readRoleCatalog();
+			const choosingLead = trigger === lead;
+			const [{ agents }] = await Promise.all([
+				this.connection.session.readRoleCatalog(),
+				choosingLead && this.teams.refresh().catch(error => { if (!this.isDisposed) this.notifications.error(toErrorMessage(error)); }),
+			]);
 			if (this.isDisposed || !trigger.hasFocus()) return;
 			const bots = projectBotCandidates(agents);
 			const choices: IAction[] = [];
-			const choosingLead = trigger === lead;
 			if (choosingLead) {
 				choices.push({
-					id: 'ash', label: this.ash, tooltip: '', checked: !this.coordinator, enabled: true,
-					run: () => { this.coordinator = undefined; this.updateLabels(lead, members); },
+					id: 'ash', label: this.ash, tooltip: '', checked: !this.issueTeam && !this.coordinator, enabled: true,
+					run: () => { this.issueTeam = undefined; this.coordinator = undefined; this.updateLabels(lead, members); },
 				});
 			}
 			for (const bot of bots) {
 				if (choosingLead ? !bot.canBeDefault : this.coordinator?.handle === bot.handle) continue;
 				choices.push({
 					id: bot.handle, label: bot.name, tooltip: bot.description, enabled: true,
-					checked: choosingLead ? this.coordinator?.handle === bot.handle : this.members.has(bot.handle),
+					checked: choosingLead ? !this.issueTeam && this.coordinator?.handle === bot.handle : this.members.has(bot.handle),
 					run: () => {
 						if (choosingLead) {
+							this.issueTeam = undefined;
 							this.coordinator = bot;
 							this.members.delete(bot.handle);
 						} else if (!this.members.delete(bot.handle)) {
@@ -179,7 +193,14 @@ export class SymphonyEmptyView extends Disposable {
 				this.notifications.info(localize('symphony.noMembers', 'No other Bots are available for this project.'));
 				return;
 			}
-			this.showMenu(trigger, choices, choosingLead);
+			const teams: IAction[] = choosingLead ? this.teams.teams.get().filter(team => team.status === 'active').map(team => ({
+				id: team.teamId, label: team.name, tooltip: team.description, enabled: true, checked: this.issueTeam?.teamId === team.teamId,
+				run: () => {
+					this.issueTeam = { teamId: team.teamId, name: team.name };
+					this.updateLabels(lead, members);
+				},
+			})) : [];
+			this.showMenu(trigger, Separator.join(choices, teams), choosingLead);
 		} catch (error) {
 			if (!this.isDisposed) this.notifications.error(toErrorMessage(error));
 		} finally {

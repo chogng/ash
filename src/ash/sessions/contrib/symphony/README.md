@@ -4,10 +4,15 @@ This Sessions page monitors the built-in Rust scheduler in
 [`crates/symphony`](../../../../../crates/symphony/README.md). The Activity Bar
 entry opens the board and task details in the stable `ash-symphony:/monitor` editor.
 
+For a first project, open **Ash** and select **Software development team**
+or another active team. For an existing project, choose **Edit → Issue team**.
+Selecting a team keeps the project's Bot roster intact. Returning to **Project Bots**
+uses that roster, or **Default agent** when the project has no Bots. The choice
+applies when an issue first runs. A retry keeps the original team and conversation.
+
 New issue uses the built-in local workflow. Ash fills the project folder when the
 window has one local root and otherwise asks for an execution folder. The first
 local issue saves the workflow to the profile without writing a `WORKFLOW.md` file.
-Import and switch custom workflows from the sidebar's Manage workflows menu.
 Pull issues refreshes the selected GitHub repository. Pulled issues stay in
 To do until dispatched, with an automatic mode available through `tracker.auto_dispatch`.
 The sidebar lists issues by source and reveals the selected issue on the board.

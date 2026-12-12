@@ -3,6 +3,7 @@ import type { Event } from '../../../base/common/event.js';
 import type { URI } from '../../../base/common/uri.js';
 
 export interface SymphonyProjectDetails {
+	readonly issueTeamId?: string;
 	readonly name: string;
 	readonly description: string;
 	readonly repositoryUrls: readonly string[];
@@ -49,6 +50,7 @@ export interface SymphonyWorkflow {
 	readonly error: string | undefined;
 }
 export interface SymphonyConversation {
+	readonly projectId?: string;
 	readonly id: string;
 	readonly workflowId: string;
 	readonly identifier: string;
@@ -74,10 +76,10 @@ export interface ISymphonyBackend {
 	readonly onDidChange: Event<void>;
 	readonly projects?: ISymphonyProjectCatalog;
 	read(): Promise<SymphonySnapshot>;
-	submit(directory: string, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<SymphonyConversation>;
+	submit(directory: string, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation>;
 	control(id: string, control: SymphonyControl): Promise<void>;
 	enable(workflowId: string, enabled: boolean): Promise<void>;
-	pull(target: SymphonyPullTarget): Promise<void>;
+	pull(target: SymphonyPullTarget, projectId?: string): Promise<void>;
 	messages(id: string): Promise<{ readonly conversation: SymphonyConversation; readonly description: string; readonly messages: readonly SymphonyMessage[]; }>;
 }
 

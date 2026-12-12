@@ -169,10 +169,13 @@ fn paused_reservation_never_starts_a_thread() {
     std::fs::write(&path, "{{ issue.title }}").unwrap();
     let workflow = Workflow::load(&path).unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
-    store.configure("configure", workflow.clone()).unwrap();
+    store
+        .configure("configure", None, workflow.clone())
+        .unwrap();
     let id = store
         .submit(
             "submit",
+            None,
             &workflow.id,
             "Never start",
             "",
@@ -189,4 +192,134 @@ fn paused_reservation_never_starts_a_thread() {
     assert!(observed.thread_id.is_none());
     store.observe(&original, observed, 0).unwrap();
     assert_eq!(store.job(&id).unwrap().status, SymphonyTaskStatus::Paused);
+}
+
+#[test]
+fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
+    let catalog =
+        ash_symphony::project_catalog::Catalog::open(&profile.path().join("projects.db")).unwrap();
+    let server = super::directory_test_server(profile.path(), root.path())
+        .with_symphony_store(Arc::clone(&store))
+        .with_symphony_projects(Arc::new(catalog));
+    let mut connection = server.product_host_connection();
+    super::initialize_directory_test_connection(&server, &mut connection);
+    let mut id = 1;
+    let mut request = |method: &str, params: serde_json::Value| {
+        id += 1;
+        let response = call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+        );
+        assert!(response.get("error").is_none(), "{method}: {response}");
+        response["result"].clone()
+    };
+    request(
+        "team/command",
+        json!({
+            "commandId":"create-development", "teamId":"dev", "expectedRevision":0,
+            "command": {"type":"create","name":"Development","description":"","coordinatorId":"lead","members":[
+                {"agentId":"lead","name":"Manager","responsibility":"Coordinate","role":{"type":"default"}},
+                {"agentId":"test","name":"Test engineer","responsibility":"Run checks","role":{"type":"default"}}
+            ]}
+        }),
+    );
+    request(
+        "symphony/project/create",
+        json!({
+            "commandId":"create-project","projectId":"delivery","name":"Delivery","issueTeamId":"dev"
+        }),
+    );
+    let submitted = request(
+        "symphony/submit",
+        json!({
+            "commandId":"issue","projectId":"delivery","directory":root.path(),"title":"Check export","prompt":"Inspect the exported file."
+        }),
+    );
+    assert_eq!(submitted["projectId"], "delivery");
+    let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
+    let token = CancellationSource::new().token();
+    let first = server.advance_symphony(&job, &token).unwrap();
+    let thread = server
+        .threads()
+        .read_thread(first.thread_id.as_ref().unwrap())
+        .unwrap();
+    assert_eq!(thread.agent_id.as_str(), "lead");
+    let runs = request("team/run/list", json!({"teamId":"dev"}));
+    let run = &runs["runs"][0];
+    assert_eq!(run["sessionId"], thread.session_id.as_str());
+    assert_eq!(run["coordinatorThreadId"], thread.thread_id.as_str());
+    assert!(thread.items.iter().any(
+        |item| matches!(item, ash_protocol::ThreadItem::UserMessage { text, .. }
+        if text.contains("Inspect the exported file.") && text.contains("member_id: test")
+        && text.contains(run["runId"].as_str().unwrap()))
+    ));
+    request(
+        "team/command",
+        json!({
+            "commandId":"change-lead","teamId":"dev","expectedRevision":1,
+            "command":{"type":"setCoordinator","agentId":"test"}
+        }),
+    );
+    let mut replay = server.advance_symphony(&job, &token).unwrap();
+    assert_eq!(first.turn_id, replay.turn_id);
+    assert_eq!(first.thread_id, replay.thread_id);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while replay.status != SymphonyTaskStatus::Completed && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        replay = server.advance_symphony(&job, &token).unwrap();
+    }
+    assert_eq!(replay.status, SymphonyTaskStatus::Completed, "{replay:?}");
+    // Simulate a recoverable worker failure after the first Turn finished.
+    let now = ash_symphony::now();
+    replay.status = SymphonyTaskStatus::Retrying;
+    store.observe(&job, replay, now).unwrap();
+    let retried = store.reserve(now + 600_000).unwrap().remove(0);
+    let retry = server.advance_symphony(&retried, &token).unwrap();
+    assert_eq!(first.thread_id, retry.thread_id);
+    assert!(retry.turn_id.is_some(), "{retry:?}");
+    assert_ne!(first.turn_id, retry.turn_id);
+    let thread = server.threads().read_thread(&thread.thread_id).unwrap();
+    assert_eq!(
+        thread
+            .items
+            .iter()
+            .filter(
+                |item| matches!(item, ash_protocol::ThreadItem::UserMessage { text, .. }
+        if text.contains("team lead, Manager") && text.contains("member_id: test"))
+            )
+            .count(),
+        2
+    );
+    assert_eq!(request("team/run/list", json!({"teamId":"dev"})), runs);
+    request(
+        "team/command",
+        json!({
+            "commandId":"archive","teamId":"dev","expectedRevision":2,"command":{"type":"archive"}
+        }),
+    );
+    request(
+        "symphony/submit",
+        json!({
+            "commandId":"next","projectId":"delivery","directory":root.path(),"title":"Another issue","prompt":"Inspect again."
+        }),
+    );
+    store
+        .observe(
+            &retried,
+            ash_symphony::Observation {
+                status: SymphonyTaskStatus::Completed,
+                ..retry
+            },
+            ash_symphony::now(),
+        )
+        .unwrap();
+    let next = store.reserve(ash_symphony::now()).unwrap().remove(0);
+    let blocked = server.advance_symphony(&next, &token).unwrap();
+    assert_eq!(blocked.status, SymphonyTaskStatus::Retrying);
+    assert!(blocked.session_id.is_none());
+    assert!(blocked.error.unwrap().contains("archived"));
 }

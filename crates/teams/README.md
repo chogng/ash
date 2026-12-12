@@ -25,7 +25,7 @@ Code Project 可保存一个默认 `TeamId`。添加第一个项目 Bot 时，Ap
 
 ## 一次任务如何使用 Team
 
-1. 用户或受授权的工作流选择 Team、目标、执行位置及本次授权范围。App Server 持久提交一个 `TeamRunId`，固定 Team 修订号和参与成员，并关联一个明确的 `SessionId`。独立 Team 任务建立新 Session；`/develop` 阶段可以使用其已有 Session。
+1. 用户或受授权的工作流选择 Team、目标、执行位置及本次授权范围。App Server 持久提交一个 `TeamRunId`，固定 Team 修订号和参与成员，并关联一个明确的 `SessionId`。独立 Team 任务建立新 Session，也可以将任务关联到已有 Session。
 2. 指定协调者以其已有 `AgentId` 获得本次协调 Thread；独立任务使用根 Thread，阶段工作可使用委托 Thread。协调者按任务依赖启动成员；每位成员的子 Thread 使用其原有 `AgentId`，并创建本次独立的 `DelegationId`。直接与一名成员交谈时，该成员是本次任务的负责人，不改变 Team 默认协调者。
 3. 现有 Agent 树处理委托、消息投递、等待、预算、取消和恢复。Team 任务仅保存关联与固定成员快照，结果引用指向原有工作流和 Thread 事实。一个 Session 可包含多个 Team 任务，但每个 Team 任务只能属于一个 Session。
 4. 下一次任务建立新的协调 Thread 与成员 Thread，并可再次绑定相同 `AgentId`。它不会继承上次任务的可变上下文、权限、取消域或未完成委托。
@@ -44,9 +44,13 @@ Team 的任务列表从 `TeamRunId` 关联和所属 Session 的事实构成。�
 
 ## 产品入口与已有命令
 
+在 Agents 窗口的「设置 → 智能体 → 团队」中展开「软件开发团队」，选择「开始任务」即可使用。项目经理负责协调，按任务需要选择产品经理、架构师、开发工程师、测试工程师和代码审查员参与。启动任务时，负责人收到本次成员名单和分工。通过 `team_run_id` 委派时，成员收到任务快照中的姓名、职责和具体指派。职责用于指导工作，工具权限仍由角色和运行时策略决定。
+
+Agents 窗口首次加载团队列表时，按当前界面语言为该 profile 创建完整的六人团队。所有成员初始使用默认 Agent 配置，用户可以调整成员、角色和负责人。团队身份固定，后续刷新或切换语言保留已保存的名称、职责和归档状态。创建团队不会启动任务，也不会改变 Code 或 Symphony 项目的默认团队。
+
 长期产品入口分别提供 Team 的创建、成员管理、讨论、任务启动和历史查看。Agents Window 展示 Team 列表、成员、团队讨论和关联任务；进入某次任务后继续使用现有 Agent 树视图。直接与某个成员交谈时，明确选择 Team 和成员，建立归属于该成员的新 Thread，而不修改其旧 Thread。
 
-`/team <任务>`、`/team status|resume|cancel` 管理一次有协调、实施和审查角色的协作工作流。历史 `/team` 记录保留原 Session 和委托事实。`/develop` 的阶段工作可使用已有 Team，版本和验收由 `/develop` 管理。当前 Agent 直接委托并行任务的行为见 [Swarm](../task-command-templates/README.md#swarm-的执行边界)。
+`/team <任务>`、`/team status|resume|cancel` 管理一次有协调、实施和审查角色的协作工作流。历史 `/team` 记录保留原 Session 和委托事实。当前 Agent 直接委托并行任务的行为见 [Swarm](../task-command-templates/README.md#swarm-的执行边界)。
 
 ## 所有权与接口
 
@@ -59,8 +63,8 @@ Team 的任务列表从 `TeamRunId` 关联和所属 Session 的事实构成。�
 
 App Server 提供 `team/list|read|command`、`team/run/start|attach|read|list` 和 `team/message/post|list`。`team/run/start` 新建 Session 和协调 Thread，并启动第一轮任务；`team/run/attach` 将已用协调者身份创建的 Thread 关联到它所在的 Session。两者均保存成员快照。Agent 工具通过 `team_run_id` 和 `member_id` 指定委托对象，并通过 `team_read_messages`、`team_post_message` 继续讨论。Memory 的 Team 作用域只向参与该任务的 Thread 提供，具体读取与写入仍受 Memory 策略控制。
 
-Agents Window 目前提供 Team 名册、成员和角色修改、任务启动、历史任务及讨论。`/develop` 的已有 Session 可通过 `team/run/attach` 关联 Team。直接选择 Team 的命令参数和成员自动选择尚未接入。
+Agents Window 目前提供 Team 名册、成员和角色修改、任务启动、历史任务及讨论。已有 Session 可通过 `team/run/attach` 关联 Team。直接选择 Team 的命令参数和成员自动选择尚未接入。
 
 ## 完成条件
 
-从真实入口完成“创建 Team → 加入两个固定 `AgentId` → 启动任务 → 成员协作与结束 → 启动第二个任务”后，应能证明两个任务使用相同成员身份、不同 Thread 与独立取消域，并能按来源读取前次明确保存的决定。还要覆盖在已有 `/develop` Session 中启动 Team 任务、重启恢复、成员变更与运行中快照、跨 Team 消息隔离、重复命令、任务内权限收窄，以及 Desktop 的成员和任务操作。Web 与 Electron 界面使用 Playwright 验证状态和交互，不以截图判断通过。
+从真实入口完成“创建 Team → 加入两个固定 `AgentId` → 启动任务 → 成员协作与结束 → 启动第二个任务”后，应能证明两个任务使用相同成员身份、不同 Thread 与独立取消域，并能按来源读取前次明确保存的决定。还要覆盖在已有 Session 中启动 Team 任务、重启恢复、成员变更与运行中快照、跨 Team 消息隔离、重复命令、任务内权限收窄，以及 Desktop 的成员和任务操作。Web 与 Electron 界面使用 Playwright 验证状态和交互，不以截图判断通过。

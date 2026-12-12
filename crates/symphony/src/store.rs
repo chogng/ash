@@ -5,6 +5,7 @@ use crate::workflow::identity;
 use ash_protocol::SessionId;
 use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyControl;
+use ash_protocol::SymphonyProjectId;
 use ash_protocol::SymphonySubmitMode;
 use ash_protocol::SymphonyTaskStatus;
 use ash_protocol::SymphonyWorkflow;
@@ -29,6 +30,9 @@ const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 pub struct Job {
     pub id: String,
     pub workflow_id: String,
+    /// The submitting project, or the tracker import's owner when the issue was first seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<SymphonyProjectId>,
     pub issue: Issue,
     pub status: SymphonyTaskStatus,
     pub desired: SymphonyControl,
@@ -86,6 +90,8 @@ pub struct Observation {
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Plan {
     pub workflow: Workflow,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project_id: Option<SymphonyProjectId>,
     pub enabled: bool,
     pub error: Option<String>,
     #[serde(default)]
@@ -149,6 +155,23 @@ pub(crate) enum WorkflowReload {
 }
 
 impl Plan {
+    fn request_pull(&mut self, project_id: Option<&SymphonyProjectId>) -> Result<(), Error> {
+        if !matches!(self.workflow.tracker, crate::Tracker::Github { .. }) {
+            return Err(Error::Invalid(
+                "a GitHub workflow is required to pull issues".into(),
+            ));
+        }
+        // A coalesced poll must never send another project's issues to a different team.
+        if let Some(owner) = project_id {
+            if self.project_id.as_ref().is_some_and(|id| id != owner) {
+                return Err(Error::Conflict);
+            }
+            self.project_id = Some(owner.clone());
+        }
+        self.pull_requested = true;
+        Ok(())
+    }
+
     // A repository pull should not keep the host polling after the user leaves.
     // Running jobs still revalidate their tracker state.
     fn poll_when_idle(&self) -> bool {
@@ -307,18 +330,20 @@ impl Store {
         Ok(result)
     }
 
-    pub fn configure(&self, command: &str, workflow: Workflow) -> Result<String, Error> {
+    pub fn configure(
+        &self,
+        command: &str,
+        project_id: Option<&SymphonyProjectId>,
+        workflow: Workflow,
+    ) -> Result<String, Error> {
         self.mutate(|state| {
-            let fingerprint = identity(&serde_json::to_string(&(
-                "configure",
-                &workflow.path,
-                &workflow.digest,
-            ))?);
+            let fingerprint =
+                project_fingerprint(project_id, &("configure", &workflow.path, &workflow.digest))?;
             if let Some(id) = receipt(state, command, &fingerprint)? {
                 return Ok(id);
             }
             let id = workflow.id.clone();
-            save_workflow(state, workflow)?;
+            save_workflow(state, workflow, project_id)?;
             state
                 .commands
                 .insert(command.into(), (fingerprint, id.clone()));
@@ -341,52 +366,64 @@ impl Store {
     }
 
     /// Coalesce refresh requests with the tracker poll already running for this workflow.
-    pub fn request_pull(&self, workflow_id: &str) -> Result<(), Error> {
+    pub fn request_pull(
+        &self,
+        workflow_id: &str,
+        project_id: Option<&SymphonyProjectId>,
+    ) -> Result<(), Error> {
         self.mutate(|state| {
-            let plan = state
+            state
                 .workflows
                 .get_mut(workflow_id)
-                .ok_or(Error::NotFound)?;
-            if !matches!(plan.workflow.tracker, crate::Tracker::Github { .. }) {
-                return Err(Error::Invalid(
-                    "a GitHub workflow is required to pull issues".into(),
-                ));
-            }
-            plan.pull_requested = true;
-            Ok(())
+                .ok_or(Error::NotFound)?
+                .request_pull(project_id)
         })
     }
 
-    pub fn request_repository_pull(&self, directory: &Path, repository: &str) -> Result<(), Error> {
+    pub fn request_repository_pull(
+        &self,
+        directory: &Path,
+        repository: &str,
+        project_id: Option<&SymphonyProjectId>,
+    ) -> Result<(), Error> {
         let workflow = Workflow::builtin_github(directory, repository)?;
         self.mutate(|state| {
             let id = workflow.id.clone();
             if !state.workflows.contains_key(&id) {
-                save_workflow(state, workflow)?;
+                save_workflow(state, workflow, project_id)?;
             }
             state
                 .workflows
                 .get_mut(&id)
                 .ok_or(Error::NotFound)?
-                .pull_requested = true;
-            Ok(())
+                .request_pull(project_id)
         })
     }
 
     pub fn submit(
         &self,
         command: &str,
+        project_id: Option<&SymphonyProjectId>,
         workflow_id: &str,
         title: &str,
         description: &str,
         mode: SymphonySubmitMode,
     ) -> Result<String, Error> {
-        self.submit_task(command, workflow_id, None, title, description, mode)
+        self.submit_task(
+            command,
+            project_id,
+            workflow_id,
+            None,
+            title,
+            description,
+            mode,
+        )
     }
 
     pub fn submit_builtin(
         &self,
         command: &str,
+        project_id: Option<&SymphonyProjectId>,
         directory: &Path,
         title: &str,
         description: &str,
@@ -396,6 +433,7 @@ impl Store {
         let workflow_id = workflow.id.clone();
         self.submit_task(
             command,
+            project_id,
             &workflow_id,
             Some(workflow),
             title,
@@ -407,6 +445,7 @@ impl Store {
     fn submit_task(
         &self,
         command: &str,
+        project_id: Option<&SymphonyProjectId>,
         workflow_id: &str,
         builtin: Option<Workflow>,
         title: &str,
@@ -419,17 +458,13 @@ impl Store {
                 SymphonySubmitMode::Queue => "submit",
                 SymphonySubmitMode::Backlog => "submit-backlog",
             };
-            let fingerprint = identity(&serde_json::to_string(&(
-                kind,
-                workflow_id,
-                title,
-                description,
-            ))?);
+            let fingerprint =
+                project_fingerprint(project_id, &(kind, workflow_id, title, description))?;
             if let Some(id) = receipt(state, command, &fingerprint)? {
                 return Ok(id);
             }
             if !state.workflows.contains_key(workflow_id) {
-                save_workflow(state, builtin.ok_or(Error::NotFound)?)?;
+                save_workflow(state, builtin.ok_or(Error::NotFound)?, None)?;
             }
             let id = identity(&format!("local:{command}"));
             let issue = Issue {
@@ -450,7 +485,7 @@ impl Store {
                 dispatchable: true,
             };
             issue.validate()?;
-            let job = insert_job(state, workflow_id, issue)?;
+            let job = insert_job(state, workflow_id, project_id.cloned(), issue)?;
             if mode == SymphonySubmitMode::Backlog {
                 job.desired = SymphonyControl::Pause;
                 job.status = SymphonyTaskStatus::Paused;
@@ -615,6 +650,7 @@ impl Store {
                 return Ok(());
             }
             let auto_dispatch = plan.enabled && workflow.auto_dispatch;
+            let project_id = plan.project_id.clone();
             let present: std::collections::BTreeSet<_> =
                 issues.iter().map(|issue| issue.id.clone()).collect();
             for job in state.jobs.values_mut().filter(|job| {
@@ -656,7 +692,7 @@ impl Store {
                     job.issue = issue;
                 } else if workflow.active(&issue) {
                     let queue = auto_dispatch && workflow.dispatchable(&issue);
-                    let job = insert_job(state, &workflow.id, issue)?;
+                    let job = insert_job(state, &workflow.id, project_id.clone(), issue)?;
                     if !queue {
                         hold_for_dispatch(job);
                     }
@@ -1142,7 +1178,11 @@ fn board_stage(workflows: &BTreeMap<String, Plan>, job: &Job) -> SymphonyBoardSt
     }
 }
 
-fn save_workflow(state: &mut State, workflow: Workflow) -> Result<(), Error> {
+fn save_workflow(
+    state: &mut State,
+    workflow: Workflow,
+    project_id: Option<&SymphonyProjectId>,
+) -> Result<(), Error> {
     if state.workflows.len() >= 100 && !state.workflows.contains_key(&workflow.id) {
         return Err(Error::Invalid("too many workflows".into()));
     }
@@ -1150,6 +1190,7 @@ fn save_workflow(state: &mut State, workflow: Workflow) -> Result<(), Error> {
         workflow.id.clone(),
         Plan {
             workflow,
+            project_id: project_id.cloned(),
             enabled: true,
             error: None,
             reload_error: None,
@@ -1175,6 +1216,7 @@ fn queue_issue(job: &mut Job) {
 fn insert_job<'a>(
     state: &'a mut State,
     workflow_id: &str,
+    project_id: Option<SymphonyProjectId>,
     issue: Issue,
 ) -> Result<&'a mut Job, Error> {
     if state.jobs.len() >= 2000 {
@@ -1187,6 +1229,7 @@ fn insert_job<'a>(
         .insert_entry(Job {
             id,
             workflow_id: workflow_id.into(),
+            project_id,
             issue,
             status: SymphonyTaskStatus::Pending,
             desired: SymphonyControl::Run,
@@ -1212,6 +1255,18 @@ fn insert_job<'a>(
             awaiting_dispatch: false,
         })
         .into_mut())
+}
+
+fn project_fingerprint(
+    project: Option<&SymphonyProjectId>,
+    input: &impl Serialize,
+) -> Result<String, Error> {
+    // Existing standalone command receipts use the original tuple.
+    let body = match project {
+        Some(id) => serde_json::to_string(&(id, input))?,
+        None => serde_json::to_string(input)?,
+    };
+    Ok(identity(&body))
 }
 
 fn receipt(state: &State, command: &str, fingerprint: &str) -> Result<Option<String>, Error> {

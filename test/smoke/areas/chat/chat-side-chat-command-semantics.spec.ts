@@ -97,7 +97,7 @@ for (const surface of ['Code', 'native Chat'] as const) {
 				expectedThreads.push(isolated.threadId);
 			}
 			const entries = surface === 'Code' ? ['slash'] as const : ['slash', 'menu'] as const;
-			for (const entry of entries) for (const query of ['/init', '/ask /develop synthetic task', ...(surface === 'native Chat' ? ['/develop synthetic task'] : [])]) {
+			for (const entry of entries) for (const query of ['/init', '/ask /team synthetic task', ...(surface === 'native Chat' ? ['/team synthetic task'] : [])]) {
 				await expect(chat).toHaveAttribute('data-thread-id', threadId);
 				await draft.focus();
 				await page.keyboard.insertText(`${entry === 'slash' ? '/side ' : ''}${query}`);
@@ -143,7 +143,7 @@ for (const surface of ['Code', 'native Chat'] as const) {
 				expect(turn.model).toEqual(model);
 				expect((await readSource()).turns.map(value => ({ id: value.turnId, status: value.status, messages: value.items.filter(item => item.type === 'userMessage').map(item => item.text) }))).toEqual([{ id: source.turns[0].turnId, status: 'running', messages: ['Synthetic source conversation'] }]);
 				outcomes.push({ entry, query, sideThreadId, turn });
-				await page.screenshot({ path: testInfo.outputPath(`${entry}-${query.startsWith('/init') ? 'init' : 'develop'}.png`) });
+				await page.screenshot({ path: testInfo.outputPath(`${entry}-${query.slice(1).split(' ')[0]}.png`) });
 				await chat.locator('.ash-chat-side-chat-origin').getByRole('button').click();
 				await expect(chat).toHaveAttribute('data-thread-id', threadId);
 				// Keep one side pane open at a time. The catalog assertion above checks retained branches.

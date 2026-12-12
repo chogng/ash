@@ -28,7 +28,7 @@ import { SubmenuItemAction } from '../../../../platform/actions/common/actions.j
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
@@ -315,7 +315,6 @@ export class SymphonyMonitorEditor extends EditorPane {
 		@IOpenerService private readonly opener: IOpenerService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IFileDialogService files: IFileDialogService,
 		@IDialogService private readonly confirmations: IDialogService,
 		@ILayoutService private readonly layoutService: ILayoutService,
 		@IContextMenuService private readonly menus: IContextMenuService,
@@ -325,7 +324,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 		@IThemeService theme: IThemeService, @IStorageService storage: IStorageService,
 	) {
 		super('sessions.editor.symphony', theme, storage);
-		this.dialogs = this._register(new SymphonyDialogs(symphony, files));
+		this.dialogs = this._register(instantiation.createInstance(SymphonyDialogs));
 	}
 
 	public showCreateProject(create: (id: string, details: SymphonyProjectDetails) => Promise<boolean>): Promise<boolean> {

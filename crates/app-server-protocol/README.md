@@ -342,7 +342,12 @@ Ash JS 扩展在等待时以 `dormant` 返回，无 incarnation、输出或 prov
 | `symphony/messages`  | 当前对话最近的用户与助手消息                                                                                                    |
 | `symphony/changed`   | 无载荷的失效通知；客户端先订阅，再重新读取快照                                                                                  |
 
-变更方法携带 `commandId`，重复请求核对完整输入指纹。
+`symphonyProjects.version = 5` 支持在创建和编辑项目时指定 `issueTeamId`。
+编辑时省略该字段会恢复项目的默认 Bot 团队，未设置 Bot 时使用默认智能体。
+`symphony/submit`、`symphony/configure` 和 `symphony/pull` 接受可选的 `projectId`。
+对话快照返回已记录的项目 ID。首次派发时创建的团队任务与 Issue 共用会话，重试沿用原成员快照。
+
+携带 `commandId` 的变更方法在重复请求时核对完整输入指纹。
 任务的 Thread 身份跨暂停、恢复与重试保留；调度域不另存 Token 或消息。
 错误使用 `SymphonyUnavailable`、`SymphonyNotFound`、`SymphonyConflict`、
 `SymphonyInvalid` 和 `SymphonyOperationFailed`，客户端按枚举映射文案。

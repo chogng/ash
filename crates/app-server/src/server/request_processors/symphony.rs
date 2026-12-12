@@ -29,6 +29,7 @@ pub(super) trait SymphonyRequestProcessorContext: Send + Sync {
 pub(super) struct SymphonyRequestProcessor<'ctx, C: SymphonyRequestProcessorContext + ?Sized> {
     context: &'ctx C,
     symphony: &'ctx Option<super::Arc<ash_symphony::Store>>,
+    projects: super::symphony_projects::SymphonyProjectProcessor<'ctx>,
     updates: &'ctx super::Arc<super::UpdateBroker>,
 }
 
@@ -36,11 +37,13 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
     pub(super) fn new(
         context: &'ctx C,
         symphony: &'ctx Option<super::Arc<ash_symphony::Store>>,
+        projects: super::symphony_projects::SymphonyProjectProcessor<'ctx>,
         updates: &'ctx super::Arc<super::UpdateBroker>,
     ) -> Self {
         Self {
             context,
             symphony,
+            projects,
             updates,
         }
     }
@@ -82,23 +85,36 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         })
     }
 
-    pub(super) fn symphony_configure(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) fn symphony_configure(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: SymphonyConfigureParams = decode(params)?;
+        self.projects
+            .validate_dispatch_owner(connection, params.project_id.as_ref())?;
         let workflow = ash_symphony::Workflow::load(Path::new(&params.path)).map_err(error)?;
         self.symphony_store()?
-            .configure(&params.command_id, workflow)
+            .configure(&params.command_id, params.project_id.as_ref(), workflow)
             .map_err(error)?;
         self.updates.publish_symphony_changed();
         self.symphony_read()
     }
 
-    pub(super) fn symphony_submit(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) fn symphony_submit(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: SymphonySubmitParams = decode(params)?;
+        self.projects
+            .validate_dispatch_owner(connection, params.project_id.as_ref())?;
         let store = self.symphony_store()?;
         let mode = params.mode.unwrap_or_default();
         let id = match (&params.workflow_id, &params.directory) {
             (Some(workflow_id), None) => store.submit(
                 &params.command_id,
+                params.project_id.as_ref(),
                 workflow_id,
                 &params.title,
                 &params.prompt,
@@ -106,6 +122,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             ),
             (None, Some(directory)) => store.submit_builtin(
                 &params.command_id,
+                params.project_id.as_ref(),
                 Path::new(directory),
                 &params.title,
                 &params.prompt,
@@ -139,15 +156,31 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         Ok(Value::Null)
     }
 
-    pub(super) fn symphony_pull(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) fn symphony_pull(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: SymphonyPullParams = decode(params)?;
+        let (SymphonyPullParams::Existing { project_id, .. }
+        | SymphonyPullParams::Repository { project_id, .. }) = &params;
+        self.projects
+            .validate_dispatch_owner(connection, project_id.as_ref())?;
         let store = self.symphony_store()?;
         match params {
-            SymphonyPullParams::Existing { workflow_id } => store.request_pull(&workflow_id),
+            SymphonyPullParams::Existing {
+                workflow_id,
+                project_id,
+            } => store.request_pull(&workflow_id, project_id.as_ref()),
             SymphonyPullParams::Repository {
+                project_id,
                 directory,
                 repository,
-            } => store.request_repository_pull(Path::new(&directory), &repository),
+            } => store.request_repository_pull(
+                Path::new(&directory),
+                &repository,
+                project_id.as_ref(),
+            ),
         }
         .map_err(error)?;
         self.updates.publish_symphony_changed();
@@ -223,6 +256,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         SymphonyConversation {
             id: job.id.clone(),
             workflow_id: job.workflow_id.clone(),
+            project_id: job.project_id.clone(),
             identifier: job.issue.identifier.clone(),
             title: job.issue.title.clone(),
             issue_url: job.issue.url.clone(),

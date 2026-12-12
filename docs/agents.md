@@ -1,6 +1,6 @@
 # Agent：统一定义、专化职责与启动关系
 
-> 状态：Proposed。本文件拥有 Ash Agent Role 的产品边界、统一契约、内置清单和维护规则；当前实现见 [`ash-agent-roles`](../crates/agent-roles/README.md)，委托运行与 Agent 树见 [`core-multi-agent.md`](core-multi-agent.md)，自定义对象和 `.ash` 边界见 [`agent-customizations.md`](agent-customizations.md)，`/develop` 的阶段、产物和失效流程见 [`develop.md`](develop.md)。
+> 状态：Proposed。本文件拥有 Ash Agent Role 的产品边界、统一契约、内置清单和维护规则；当前实现见 [`ash-agent-roles`](../crates/agent-roles/README.md)，委托运行与 Agent 树见 [`core-multi-agent.md`](core-multi-agent.md)，自定义对象和 `.ash` 边界见 [`agent-customizations.md`](agent-customizations.md)。
 
 > 2026-09-09 设计复核：默认启动改为 `Default`，根与子 Thread 共用角色解析；共同规则、模型指导和 Role 的组合、Codex/Claude Code/VS Code 参考与性能评测统一维护在 [Agent 指令组合、模型专化与评测](../crates/prompts/docs/agent-instructions.md)。通用启动与组合已接入；本文第 8 节区分已实现能力和剩余产品契约。
 
@@ -21,7 +21,6 @@ Agent 定义回答“使用什么职责、提示词、模型策略、工具和�
 | 设置里能看到内置专化 Agent 吗？ | Agents 设置按用户可配置的职责提供用途说明和模型选择，定义管理只显示自定义 Agent。内置提示词、工具声明和工作流私有角色不进入设置；会话选择器继续按启动策略筛选。 |
 | 根 Agent 一定可以调用其他 Agent 吗？ | 不一定。只有实际工具集中包含委托工具、目标定义允许被它调用，并且预算与权限都满足时才能委托。 |
 | 被委托的 Agent 能继续委托吗？ | 可以，但不是默认权利；仍按相同工具、目标范围、深度、预算和权限规则继续收窄。 |
-| `/develop` 的阶段 Agent 也在这里维护吗？ | 是。定义、提示词、工具和启动范围在本文维护；`develop.md` 只维护阶段流程、输入产物和验收门。 |
 | 会继承发起者的全部对话吗？ | 默认不会。定义始终使用自己的提示词；委托运行只接收创建时明确物化并冻结的上下文。 |
 | 会继承主模型吗？ | 没有“主模型”这一特殊概念。默认使用当前 Session 的模型与推理配置；没有 Session 的工作流使用自己的模型基线。定义或本次启动可以显式请求其他模型，委托不会自动继续传播中间调用者的临时模型覆盖。 |
 | 会继承发起者的全部工具和权限吗？ | 不会。会话入口受系统、会话和环境上限约束；委托运行还要与调用方上限求交集。任何启动来源都不能扩大权限。 |
@@ -52,8 +51,7 @@ crates/agent-roles/
 │   ├── advisor.md
 │   ├── issue.md
 │   ├── code-review.md
-│   ├── team/             # coordinator.md、implementer.md、reviewer.md
-│   └── develop/          # 阶段与私有调查角色，文件名只写职责
+│   └── team/             # coordinator.md、implementer.md、reviewer.md
 └── src/
     ├── assets.rs
     ├── catalog.rs
@@ -78,7 +76,7 @@ crates/agent-roles/
 
 每个 Role 使用 Markdown 正文与 YAML frontmatter，内置资源位于 `assets/**/*.md`，自定义资源位于 `.ash/agents/*.md`，共用解析与校验。正文直接维护角色提示词，frontmatter 保存可检查的配置；完整文件作为一个版本单元发布。选择 Markdown 是因为提示词需要分段、列表和代码示例，配置字段保持简短；没有必要把长篇正文放进 TOML 字符串，再为自定义角色维护另一套格式。
 
-`assets` 本身就表示随产品发布的资源，不再增加 `builtins` 层。`team` 与 `develop` 提供作用域，因此文件分别命名为 `coordinator.md`、`implementer.md` 等。frontmatter 的 `name` 是本地文件名；运行时 ID 从相对路径生成，如 `team/implementer` 与 `develop/implementer`。跨角色引用写准确 ID，来源由加载器注入；两个同名文件不会互相覆盖。
+`assets` 本身就表示随产品发布的资源，不再增加 `builtins` 层。`team` 目录提供作用域，因此文件分别命名为 `coordinator.md`、`implementer.md` 等。frontmatter 的 `name` 是本地文件名；运行时 ID 从相对路径生成，如 `team/implementer`。跨角色引用写准确 ID，来源由加载器注入；两个同名文件不会互相覆盖。
 
 Advisor 和代码审查的角色定义分别位于 `advisor.md` 和 `code-review.md`。两者支持独立会话和显式委托。顾问咨询的模型与次数由咨询服务管理。专用 Review Turn 管理代码比较、行评论和只读 Shell。普通审查角色会话和委托使用文件读取工具。权限审查提示词与授权响应协议由 `guardian-reviewer` 管理。
 
@@ -123,19 +121,19 @@ delegates: []
 - `context` 同时限制默认上下文和调用方可请求的模式；调用方不能越过角色允许范围。
 - `launch.allowed` 明确一份定义能否从会话、委托或工作流启动；它限制使用位置，不把 Agent 分成不同类型。
 - `launch.allowed_callers` 只约束委托来源，使用准确的定义来源身份；空列表表示不额外限制调用方，非空列表表示只允许列出的来源。调用方可见的目标集合由目标定义反向计算，不在两端重复保存同一条边。
-- `launch.workflows` 只约束工作流来源，绑定准确的工作流和阶段；只有 `launch.allowed` 包含 `workflow` 时才允许非空，普通 Agent 不能伪造工作流身份。
+- `launch.workflows` 只约束工作流来源，绑定准确的工作流；只有 `launch.allowed` 包含 `workflow` 时才允许非空，普通 Agent 不能伪造工作流身份。
 
 | 启动来源 | 谁能创建 | 额外绑定 |
 | --- | --- | --- |
 | `session` | 用户或产品创建会话入口时的 Agent 选择器 | 没有父 Agent；使用会话的模型、目录和权限基线。 |
 | `delegation` | 当前工具与目标策略允许的任意 Agent 运行 | 记录调用方 Thread 与 `DelegationId`；`allowed_callers` 非空时只允许准确来源身份。 |
-| `workflow` | 指定的确定性工作流 | 必须绑定工作流 ID 和阶段；用户或普通 Agent 不能伪造该来源。 |
+| `workflow` | 指定的确定性工作流 | 必须绑定工作流 ID；用户或普通 Agent 不能伪造该来源。 |
 
 创建会话入口或委托 Thread 前，App Server 必须冻结启动来源、定义来源、定义版本、内容摘要、提示词摘要、请求模型、实际模型、模型替换原因、推理与服务等级、工具集合、Skill 集合、能力上限、上下文输入和选择原因。恢复旧 Thread 时继续使用冻结值，不能因应用升级、定义变化或模型目录刷新改写历史执行身份。
 
 ## 4. 启动与继承规则
 
-Agent 定义本身不继承另一个 Agent。会话入口从会话已经解析的模型、目录、Instructions 和权限基线启动；委托运行拥有独立模型会话，只消费创建时明确物化的输入，调用方之后发生的变化只能通过有来源的 Agent 消息传递；工作流运行只消费该阶段绑定的上下文包。
+Agent 定义本身不继承另一个 Agent。会话入口从会话已经解析的模型、目录、Instructions 和权限基线启动；委托运行拥有独立模型会话，只消费创建时明确物化的输入，调用方之后发生的变化只能通过有来源的 Agent 消息传递；工作流运行只消费创建任务时固定的上下文。
 
 | 内容 | 委托运行的默认行为 | 例外与限制 |
 | --- | --- | --- |
@@ -184,7 +182,7 @@ Agent 只声明默认值、覆盖权限、替换范围和能力要求。App Serv
 
 ## 5. 内置 Agent 清单
 
-普通会话和 worker 默认选择 `Default`。Bots 侧栏按角色目录打开独立会话。用户在对话中输入 `@角色` 时，当前 Agent 使用委托工具请求协作，在原线程汇总结果。内置的普通角色有 `issue`、`advisor` 和 `code-review`。Team 和 Develop 工作流角色由各自入口启动。下表中的其他普通角色属于设计目标。
+普通会话和 worker 默认选择 `Default`。Bots 侧栏按角色目录打开独立会话。用户在对话中输入 `@角色` 时，当前 Agent 使用委托工具请求协作，在原线程汇总结果。内置的普通角色有 `issue`、`advisor` 和 `code-review`。Team 角色由协作工作流启动。下表中的其他普通角色属于设计目标。
 
 ### 5.1 普通可选 Agent
 
@@ -205,59 +203,17 @@ Agent 只声明默认值、覆盖权限、替换范围和能力要求。App Serv
 
 `process_start`、`process_wait` 与 `process_terminate` 表示计划中的显式进程资源契约。当前 App Server 的 `shell-command` 默认 30 秒超时，不能可靠承载长测试，也不能单靠工具名证明“只读”。专化角色上线前必须让进程动作产生准确的文件、进程和网络能力需求，以角色能力上限执行检查，并支持等待、取消、超时和未知结果；不能用反复调用短时 shell 维持长任务。
 
-### 5.2 `/develop` 阶段角色
+### 5.2 Team 角色
 
-`/develop` 的阶段状态机根据已接受产物创建这些角色。它们不参与普通任务的自动选择，也不能由用户绕过流程直接调用。阶段角色只消费该阶段不可变上下文包，不继承当前聊天的实时完整历史。
-
-| ID | 自己的提示词重点 | 默认上下文 | 自己的工具集 | 执行能力上限 | 产物与停止条件 |
-| --- | --- | --- | --- | --- | --- |
-| `develop/intent` | 从用户原话和有来源证据中提炼问题、期望、约束、非目标与未决判断，不把方案伪装成意图 | `selected`：命令锚点、用户决定和调查证据 | `write_intent_candidate`、`spawn_agent`、`send_agent_message`、`wait_agent` | 只能写当前工作 Intent 候选并调用三个私有角色 | 产出可追溯候选；缺产品判断时返回 `NeedsUserDecision` 并停止，由工作流向用户提问 |
-| `develop/spec` | 把已接受 Intent 转换成可观察行为、系统边界、失败语义、风险和验收标准 | `selected`：已接受 Intent、项目事实和领域文档 | `read_file`、`grep`、`glob`、`search_code`、`write_spec_candidate` | 项目只读，只能写当前工作 Spec 候选 | 产出 Spec 候选；不能改变 Intent 或实施代码 |
-| `develop/plan` | 根据已接受 Spec 和固定代码基线形成有顺序、可验证的工作契约与执行方式 | `selected`：已接受 Intent/Spec、代码基线、测试入口 | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate`、`write_plan_candidate` | 源码只读、只读进程检查，只能写当前工作 Plan 候选 | 产出 Plan 候选；不能降低验收标准 |
-| `develop/implementer` | 严格按已接受工作契约修改分配范围，保留他人改动并产生可封存 ChangeSet | `selected`：已接受 Intent/Spec/Plan、工作契约和代码检查点 | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate`、`apply_patch`、`edit`、`write_file` | 只读写分配的代码范围并运行获准验证 | 工作完成、失败或工作契约失效时停止；不能改写上游产物和验收规则 |
-| `develop/acceptance` | 独立对照原始意图、固定 Spec、最终差异和真实证据判断是否满足验收标准 | `fresh` 加显式选择的固定验收包 | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate`、获准的 `browser_*` 验证工具、`write_acceptance_candidate` | 源码与控制资源只读，只能运行已定义验证并写验收候选 | 返回逐项证据和未满足项；不能修改候选代码或接受自己的工作 |
-
-`write_intent_candidate`、`write_spec_candidate`、`write_plan_candidate` 与 `write_acceptance_candidate` 是计划中的领域工具，当前不注册。当前阶段 Agent 用最终 JSON 提交候选，工作流只接收所绑定阶段 Thread 的终态结果，再按版本保存；接受与失效只能由用户命令触发，普通 `write_file` 不能改写领域候选。Spec、Plan、Acceptance 当前仅有 `read_file/grep/glob/board_read/board_write`，不获任意 Shell；Intent 另有协调工具。实现者使用获准工具上限，并且只能委托 Team 协调者。表中的进程资源、按文件范围授权与封存契约仍为目标。
-
-`develop/acceptance` 的浏览器工具不是每次全部加载。工作流从已接受 Spec 的验证方法推导本次必需工具，并在创建时冻结实际子集；任何必需工具不可用时验收阻塞，不能删掉该验收项继续通过。
-
-表格中的 `browser_*` 是阅读缩写，实际 Role frontmatter 必须逐项列出允许的浏览器工具。通用专化角色通过声明的工具范围使用 Connector。
-
-`issue` 绑定 GitHub Skill 和 `core.github.issues` 工具集。App Server 从已连接的[官方 GitHub MCP 服务](https://github.com/github/github-mcp-server#remote-github-mcp-server)识别 Issue 工具，角色启动时冻结当前获准的精确名称。延迟工具通过 `tool_search` 加载，MCP 调用沿用现有工具审批。旧版本的 Issue 会话需要重新选择角色创建会话才能使用该工具集。
-
-### 5.3 Intent 私有角色
-
-以下角色只注册到 `develop/intent` 的私有能力面：不进入普通协调层 catalog、不接受用户直接选择，也不能被其他阶段 Agent 调用。每次委托只回答一个可验证问题并返回有来源的证据，不写任何阶段产物。
-
-| ID | 自己的提示词重点 | 默认上下文 | 自己的工具集 | 执行能力上限 | 唯一允许的调用方 |
-| --- | --- | --- | --- | --- | --- |
-| `develop/investigator` | 调查一个明确的本地事实，返回源码、Git、测试证据、代码基线与不确定性 | `fresh` 或 `selected` | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate` | 项目只读、只读 Git/构建/测试进程、仅构建产物目录可写 | `develop/intent` |
-| `develop/researcher` | 调查一个明确的外部事实，优先一手来源并说明时间、版本、适用范围和不确定性 | `fresh` 或 `selected` | `web_search`、`browser_open`、`browser_observe`、`browser_navigate`、`browser_close` | 网络和外部来源只读；不得登录、提交或修改外部状态 | `develop/intent` |
-| `develop/conflict-reviewer` | 比较指定的用户原话、项目事实、外部来源和候选产物，列出冲突双方、影响与可确定优先级 | `selected` | `read_file`、`grep` | 只读明确提供的来源 | `develop/intent` |
-
-三个私有角色都声明 `launch: delegation`，`callers` 只包含内置 `develop/intent`；Intent 的 `delegates` 列出这三个准确 ID。委托入口核对父角色来源、冻结摘要及目标限制，`Default` 不能绕过；仅靠提示词要求“不要调用其他 Agent”不构成隔离。
-
-### 5.4 与 `/develop` 的责任联动
-
-| 契约 | Canonical owner |
+| Team 角色 | 入口与当前工具边界 |
 | --- | --- |
-| 角色 ID、提示词、工具、能力、模型与启动范围 | 本文件和 `ash-agent-roles` |
-| 阶段顺序、接受门、产物版本、上游失效、恢复与用户等待 | [`develop.md`](develop.md) |
-| 委托 Thread、上下文种子、消息、取消、等待和持久结果 | [`core-multi-agent.md`](core-multi-agent.md) |
-| 一次任务的委托、消息、等待和结果 | [`core-multi-agent.md`](core-multi-agent.md) |
-| 跨任务 Team 的成员关系和生命周期 | [Agent Team](../crates/teams/README.md) |
-
-阶段协调必须由确定性工作流完成，不能把 `develop.md` 整篇作为提示词交给会话入口 Agent。工作流创建阶段 Agent 时提交固定阶段身份、已接受上游版本、代码基线、工具范围、预算、时间和停止条件；阶段 Agent 只返回候选或证据，不能自行推进、接受或重写工作流状态。
+| `team/coordinator` | 仅由 `/team` 启动，源码读取、讨论板与协调工具，只能委托下面两个角色 |
+| `team/implementer` | 仅协调者委托；继承获准实现工具，不能继续委托 |
+| `team/reviewer` | 仅协调者委托；源码与已有证据读取、讨论板，不获代码写入或 Shell |
 
 ## 6. 选择、可见性与执行流程
 
 当前内置定义用 `launch: any/workflow/delegation/host`、`callers` 与 `delegates` 表达启动范围。运行时校验准确内置来源、调用方定义摘要及委托目标；普通选择目录只列通用角色，Default 也不能绕过私有角色门禁。资源正文归 `crates/agent-roles/assets`。
-
-| Team 角色 | 入口与当前工具边界 |
-| --- | --- |
-| `team/coordinator` | `/team` 或 `develop/implementer` 委托；源码读取、讨论板与协调工具，只能委托下面两个角色 |
-| `team/implementer` | 仅协调者委托；继承获准实现工具，不能继续委托 |
-| `team/reviewer` | 仅协调者委托；源码与已有证据读取、讨论板，不获代码写入或 Shell |
 
 ```mermaid
 flowchart LR
@@ -276,7 +232,7 @@ flowchart LR
 选择规则：
 
 1. 先按 `launch` 筛选本次会话、委托或工作流允许的定义，再按所需工具、能力、模型和上下文模式计算可用集合；不可执行的定义不能被启动。
-2. 委托来源继续检查准确调用方身份、Agent 树深度和预算；工作流来源继续检查工作流与阶段身份。
+2. 委托来源继续检查准确调用方身份、Agent 树深度和预算；工作流来源继续检查工作流身份。
 3. 显式选择必须解析到唯一的来源身份；显式名称也不能绕过调用范围，内置名称不能被自定义定义覆盖。
 4. 省略专用角色表示 `Default`，不按任务关键词匹配，也不继承父 Role。描述和 `specialties` 可供用户或模型选择时参考；准确指定的定义不存在或有歧义时必须返回错误。
 5. 选择成功后冻结全部输入，再创建 Thread；不能先创建再补工具、权限或提示词。
@@ -290,7 +246,7 @@ flowchart LR
 - **无同名覆盖**：自定义定义不能替换内置定义；迁移旧的裸名称前必须先增加来源身份。
 - **无身份特权**：位于根节点不会自动获得委托能力，被委托节点也不会自动失去委托能力；是否可以继续委托完全由冻结工具、允许目标、深度、预算和权限决定。
 - **委托能力显式受控**：自身 Tool 决定能否调用委托工具，下放 Tool 上限独立决定后代能获得什么；不能仅凭角色名称授予或禁止委托。当前 `issue` Role 已把自身协调 Tool 与实现 Tool 下放上限分离；目标限制、深度与预算仍由通用运行时检查，不能只依赖提示词。
-- **控制资源隔离**：Intent、Spec、Plan、验收记录、测试入口、项目指令、权限和验证配置不能通过普通文件写工具越权修改；修改控制资源的角色不能用修改后的规则批准自己的结果。
+- **控制资源隔离**：测试入口、项目指令、权限和验证配置不能通过普通文件写工具越权修改；修改控制资源的角色不能用修改后的规则批准自己的结果。
 - **无实时上下文共享**：委托运行只读冻结种子和有来源的后续消息；不能读取调用方实时草稿、未提交推理或其他 Agent 的内存。
 - **批准保持可见**：内置定义不可配置不代表可以绕过批准、沙箱、网络规则、凭据边界或外部修改审查。
 - **本地文档不是最终事实**：设计与实现状态必须由源码、测试和一手外部文档交叉验证；发现冲突时在文档中明确 Current 与 Proposed，不能选择更方便的一份作为事实。
@@ -311,18 +267,17 @@ flowchart LR
 | 会话入口选择 Agent 定义 | 已实现 | `session/create.agent` 接收带来源的选择，配置与 ThreadCreated 同批提交；重试复用原配置。 |
 | Default 与共同规则、模型指导、Role 组合 | 已实现 | 共同规则归 prompts，模型指导独立冻结，Role 通过统一 Thread 配置生效；见 [指令组合设计](../crates/prompts/docs/agent-instructions.md)。 |
 | 统一定义契约 | 部分具备 | 内置与目录 Markdown 共用解析器并产出 `AgentRole`；内置启动范围已接入，模型完整策略、上下文策略和带作用范围能力仍需补齐。 |
-| 内置专化 catalog 与本文角色资源 | 部分具备 | `issue`、Advisor、代码审查、Team、Develop 阶段与 Intent 私有角色已打包；其他普通角色仍未加入。 |
-| 启动来源与 `/develop` 私有范围 | 已实现当前入口 | 会话、工作流与委托入口检查准确内置来源、调用方摘要和允许目标；私有角色不进入通用工具目录，不能通过 Default 绕过。 |
+| 内置专化 catalog 与本文角色资源 | 部分具备 | `issue`、Advisor、代码审查与 Team 角色已打包；其他普通角色仍未加入。 |
+| 启动来源与 Team 角色范围 | 已实现当前入口 | 会话、工作流与委托入口检查准确内置来源、调用方摘要和允许目标；私有角色不进入通用工具目录，不能通过 Default 绕过。 |
 | 带来源的定义身份 | 已实现 | `AgentRole` 与 `FrozenAgentDefinitionRef` 都冻结 `BuiltIn` 或准确目录 ID，内置 Role 同时冻结版本与内容摘要。 |
 | 每个角色的带作用范围执行能力上限 | 尚未完成 | 当前 `AgentCapabilityScope` 已分离自身与下放 Tool，但仍需冻结并执行检查文件、进程、网络等 `Capability` 上限。 |
 | 委托基础指令与角色隔离 | 已实现 | 新委托冻结自己的共享规则和模型指导，不复制父 Role 或父 Turn 的专用审查模板；目录规则继续由实际环境提供。 |
 | 长时进程资源 | 尚未完成 | 当前 `shell-command` 默认 30 秒超时；需要可等待、可取消、可终止并能表达结果未知的进程资源，以及准确的构建产物写入范围。 |
 | 动态外部工具的动作 metadata | 尚未完成 | 当前 `ToolDefinition` 没有权威只读/修改分类；在来源签名、动作能力和摘要冻结完成前，专化角色不动态接入 Connector。 |
-| `/develop` 用户判断交互 | 部分具备 | `needs_user_decision` 候选保存问题，用户用 `/develop resume <决定>` 作答；交互式 server request 尚未接入。 |
 | 自定义 Agent 设置 | 已实现 | 设置从 `agent/roles/catalog` 投影已授权的目录定义及诊断，支持查看和编辑。选择器使用独立的 `agent/roles/list`。 |
 | 内置角色选择与评测 | 部分具备 | 已覆盖准确来源、Default、根角色、缺 Tool/Skill、白黑名单与恢复；真实模型任务质量评测仍未完成。 |
 
-当前代码里“委托 Role 未声明模型时使用调用方当前模型”和“未传上下文时使用 `fresh`”已经存在，但前者不是目标继承语义：目标是从 Session 基线、Role 偏好和获准的本次启动请求生成一个请求模型，再由统一模型目录选择并冻结实际模型。会话入口已可选择并冻结 Agent Role；`issue` 对普通入口开放，Team、Develop 及 Intent 私有角色按入口和调用方收窄，Default 不读取专用定义。会话、委托与工作流复用同一解析契约；执行继续复用既有子 Thread、上下文种子和工具/Skill 冻结机制，不建立第二套运行时。
+当前代码里“委托 Role 未声明模型时使用调用方当前模型”和“未传上下文时使用 `fresh`”已经存在，但前者不是目标继承语义：目标是从 Session 基线、Role 偏好和获准的本次启动请求生成一个请求模型，再由统一模型目录选择并冻结实际模型。会话入口已可选择并冻结 Agent Role；`issue` 对普通入口开放，Team 角色按入口和调用方收窄，Default 不读取专用定义。会话、委托与工作流复用同一解析契约；执行继续复用既有子 Thread、上下文种子和工具/Skill 冻结机制，不建立第二套运行时。
 
 ## 9. 维护与验收
 

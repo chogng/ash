@@ -11,32 +11,6 @@ pub fn built_in_roles() -> Arc<AgentRoleCatalogSnapshot> {
         let assets = [
             ("advisor.md", include_str!("../assets/advisor.md")),
             ("code-review.md", include_str!("../assets/code-review.md")),
-            (
-                "develop/acceptance.md",
-                include_str!("../assets/develop/acceptance.md"),
-            ),
-            (
-                "develop/conflict-reviewer.md",
-                include_str!("../assets/develop/conflict-reviewer.md"),
-            ),
-            (
-                "develop/implementer.md",
-                include_str!("../assets/develop/implementer.md"),
-            ),
-            (
-                "develop/intent.md",
-                include_str!("../assets/develop/intent.md"),
-            ),
-            (
-                "develop/investigator.md",
-                include_str!("../assets/develop/investigator.md"),
-            ),
-            ("develop/plan.md", include_str!("../assets/develop/plan.md")),
-            (
-                "develop/researcher.md",
-                include_str!("../assets/develop/researcher.md"),
-            ),
-            ("develop/spec.md", include_str!("../assets/develop/spec.md")),
             ("issue.md", include_str!("../assets/issue.md")),
             (
                 "team/coordinator.md",

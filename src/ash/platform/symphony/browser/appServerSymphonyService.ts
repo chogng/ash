@@ -19,11 +19,11 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed') { this.changed.fire(); } }));
 	}
 	public get projects(): ISymphonyProjectCatalog | undefined {
-		return this.client.capabilities?.contracts.symphonyProjects?.version === 4 ? this.catalog : undefined;
+		return this.client.capabilities?.contracts.symphonyProjects?.version === 5 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
-	public async submit(directory: string, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<SymphonyConversation> {
-		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { directory, title, prompt, commandId: generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => {
+	public async submit(directory: string, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation> {
+		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { directory, title, prompt, projectId, commandId: generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => {
 			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
 				throw new Error(localize('symphony.invalidLocalIssue', 'Check the issue title and the absolute folder path on the App Server host.'));
 			}
@@ -32,7 +32,7 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 	}
 	public async control(id: string, control: SymphonyControl): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, commandId: generateUuid() }).catch(explain); }
 	public async enable(workflowId: string, enabled: boolean): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/enable'], { workflowId, enabled, commandId: generateUuid() }).catch(explain); }
-	public async pull(target: SymphonyPullTarget): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/pull'], target).catch(explain); }
+	public async pull(target: SymphonyPullTarget, projectId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/pull'], { ...target, projectId }).catch(explain); }
 	public async messages(id: string) {
 		const result = await this.client.request(APP_SERVER_METHODS['symphony/messages'], { id }).catch(explain);
 		return { conversation: conversation(result.conversation), description: result.description ?? '', messages: result.messages };
@@ -84,16 +84,16 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 	}
 }
 
-function projectDetailsToDto({ name, description, repositoryUrls, sourceFolders }: SymphonyProjectDetails) {
+function projectDetailsToDto({ name, description, repositoryUrls, sourceFolders, issueTeamId }: SymphonyProjectDetails) {
 	return {
-		name, description, repositoryUrls: [...repositoryUrls],
+		name, description, issueTeamId, repositoryUrls: [...repositoryUrls],
 		sourceFolders: sourceFolders.map(folder => folder.toString()),
 	};
 }
 
 function projectFromDto(project: SymphonyProjectDto): SymphonyProjectRecord {
 	return {
-		id: project.projectId, name: project.name, revision: project.revision,
+		id: project.projectId, issueTeamId: project.issueTeamId, name: project.name, revision: project.revision,
 		description: project.description, repositoryUrls: project.repositoryUrls,
 		createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
 		sourceFolders: project.sourceFolders.map(folder => URI.parse(folder)), defaultTeamId: project.defaultTeamId ?? undefined, archived: project.archived,
@@ -128,7 +128,7 @@ function snapshot(value: SnapshotDto): SymphonySnapshot {
 }
 function conversation(value: ConversationDto): SymphonyConversation {
 	return {
-		id: value.id, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
+		id: value.id, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
 		stage: value.stage ?? legacyStage(value.status), issueUrl: issueUrl(value.issueUrl), issueState: value.issueState ?? undefined,
 		labels: value.labels ?? [], priority: value.priority ?? undefined, sessionId: value.sessionId ?? undefined, threadId: value.threadId ?? undefined,
 		tokens: value.usage.inputTokens.reported + value.usage.outputTokens.reported, tokensComplete: value.usage.inputTokens.complete && value.usage.outputTokens.complete,

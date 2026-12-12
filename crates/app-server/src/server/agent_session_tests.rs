@@ -576,20 +576,17 @@ impl ModelService for WorkflowModel {
             .unwrap()
             .recv_timeout(Duration::from_secs(10))
             .unwrap();
-        let acceptance = request
-            .instructions
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Independently inspect the implementation against");
         Ok(ModelResponse {
-            output: vec![ResponseItem::Text(serde_json::json!({"outcome":if acceptance { "passed" } else { "ready" },"content":"Candidate backed by the test fixture","evidence":["fixture source and recorded checks"]}).to_string())],
-            usage: None, billing: None, stop_reason: StopReason::Completed,
+            output: vec![ResponseItem::Text("Search review complete".into())],
+            usage: None,
+            billing: None,
+            stop_reason: StopReason::Completed,
         })
     }
 }
 
 #[test]
-fn workflow_commands_run_dedicated_agents_through_rpc_and_require_user_acceptance() {
+fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -616,7 +613,7 @@ fn workflow_commands_run_dedicated_agents_through_rpc_and_require_user_acceptanc
         &server,
         &mut connection,
         "session/create",
-        serde_json::json!({"commandId":"forbidden-role", "title":"No workflow bypass", "kind":"code", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"develop/implementer"}}),
+        serde_json::json!({"commandId":"forbidden-role", "title":"No workflow bypass", "kind":"code", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"team/coordinator"}}),
     );
     assert!(rejected.get("error").is_some(), "{rejected}");
     let created = call(
@@ -637,114 +634,50 @@ fn workflow_commands_run_dedicated_agents_through_rpc_and_require_user_acceptanc
             serde_json::json!({"commandId":id,"sessionId":session,"request":{"type":"startTurn","threadId":session,"expectedSequence":sequence,"input":[{"type":"text","text":text}]}}),
         )
     };
-    let start = submit("workflow-start", "/develop add offline search");
+    let start = submit("workflow-start", "/team inspect search changes");
     assert!(start.get("error").is_none(), "{start}");
-    for (revision, role) in [
-        (1, "develop/intent"),
-        (2, "develop/spec"),
-        (3, "develop/plan"),
-        (4, "develop/implementer"),
-        (5, "develop/acceptance"),
-    ] {
-        let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
-        let snapshot = threads.read_thread(&root).unwrap();
-        let delegation = snapshot
-            .delegations
-            .values()
-            .find(|delegation| {
-                delegation
-                    .seed
-                    .agent
-                    .role
-                    .as_ref()
-                    .is_some_and(|selected| selected.name == role)
-            })
-            .unwrap();
-        let child = delegation.child_thread_id.clone().unwrap();
-        let child_snapshot = threads.read_thread(&child).unwrap();
-        let binding = server
-            .client_host
-            .binding(&child, &child_snapshot.turns.last().unwrap().turn_id)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            (binding.connection_id, binding.text_documents),
-            (owner, true)
-        );
-        allow_result.send(()).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while threads
-            .read_thread(&child)
-            .unwrap()
-            .turns
-            .last()
-            .unwrap()
-            .status
-            != ash_protocol::TurnStatus::Completed
-        {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "stage Agent did not complete"
-            );
-            std::thread::yield_now();
-        }
+    let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    let snapshot = threads.read_thread(&root).unwrap();
+    assert_eq!(snapshot.delegations.len(), 1);
+    let delegation = snapshot.delegations.values().next().unwrap();
+    assert_eq!(
+        delegation.seed.agent.role.as_ref().unwrap().name,
+        "team/coordinator"
+    );
+    let child = delegation.child_thread_id.clone().unwrap();
+    let child_snapshot = threads.read_thread(&child).unwrap();
+    let binding = server
+        .client_host
+        .binding(&child, &child_snapshot.turns.last().unwrap().turn_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (binding.connection_id, binding.text_documents),
+        (owner, true)
+    );
+    allow_result.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while threads
+        .read_thread(&child)
+        .unwrap()
+        .turns
+        .last()
+        .unwrap()
+        .status
+        != ash_protocol::TurnStatus::Completed
+    {
         assert!(
-            snapshot
-                .turns
-                .iter()
-                .all(|turn| turn.status == ash_protocol::TurnStatus::Completed)
+            std::time::Instant::now() < deadline,
+            "Team coordinator did not complete"
         );
-        assert!(
-            request
-                .instructions
-                .as_deref()
-                .unwrap()
-                .contains("Return your final response as one JSON object")
-        );
-        if role != "develop/implementer" {
-            assert!(
-                !request
-                    .tools
-                    .iter()
-                    .any(|tool| tool.name.as_str() == "write_file")
-            );
-        }
-        let status = submit(&format!("status-{revision}"), "/develop status");
-        assert!(status.get("error").is_none(), "{status}");
-        assert!(
-            requests.try_recv().is_err(),
-            "status must not invoke a model"
-        );
-        let advanced = submit(
-            &format!("accept-{revision}"),
-            &format!("/develop accept {revision}"),
-        );
-        assert!(advanced.get("error").is_none(), "{advanced}");
+        std::thread::yield_now();
     }
     assert!(
-        requests.try_recv().is_err(),
-        "final acceptance must not launch another Agent"
-    );
-    let snapshot = threads.read_thread(&root).unwrap();
-    assert_eq!(snapshot.delegations.len(), 5);
-    assert!(
         snapshot
-            .items
+            .turns
             .iter()
-            .rev()
-            .find_map(|item| match item {
-                ash_protocol::ThreadItem::AgentMessage { text, .. } => Some(text),
-                _ => None,
-            })
-            .unwrap()
-            .contains("completed")
+            .all(|turn| turn.status == ash_protocol::TurnStatus::Completed)
     );
-    let replay = submit("workflow-start", "/develop add offline search");
-    assert_eq!(replay["result"], start["result"]);
-    let team = submit("team-start", "/team inspect search changes");
-    assert!(team.get("error").is_none(), "{team}");
-    let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
-    allow_result.send(()).unwrap();
     assert!(
         request
             .instructions
@@ -770,6 +703,20 @@ fn workflow_commands_run_dedicated_agents_through_rpc_and_require_user_acceptanc
             .iter()
             .any(|tool| tool.name.as_str() == "write_file")
     );
+    let status = submit("workflow-status", "/team status");
+    assert!(status.get("error").is_none(), "{status}");
+    let snapshot = threads.read_thread(&root).unwrap();
+    assert!(snapshot.items.iter().any(|item| matches!(item,
+        ash_protocol::ThreadItem::AgentMessage { text, .. }
+            if text.contains("completed") && text.contains("Search review complete")
+    )));
+    let replay = submit("workflow-start", "/team inspect search changes");
+    assert_eq!(replay["result"], start["result"]);
+    assert!(
+        requests.try_recv().is_err(),
+        "status and replay must not invoke a model"
+    );
+    assert_eq!(threads.read_thread(&root).unwrap().delegations.len(), 1);
 }
 
 struct SkillConfig;
@@ -1600,7 +1547,7 @@ fn analysis_modes_inspect_workflow_commands_without_launching_workflow_agents() 
             "session/request",
             serde_json::json!({"commandId":"analysis-turn","sessionId":id,
                 "request":{"type":"startTurn","threadId":id,"expectedSequence":1,
-                    "input":[{"type":"text","text":format!("{command} /develop add search")}]}}),
+                    "input":[{"type":"text","text":format!("{command} /team add search")}]}}),
         );
         assert!(response.get("error").is_none(), "{response}");
         requests.recv_timeout(Duration::from_secs(10)).unwrap();

@@ -27,8 +27,8 @@
 ## 2. 公共契约
 
 - `SlashCommandCatalog::new` 构造 server-only snapshot；
-- `SlashCommandCatalog::default` 构造包含 `/advisor`、`/compact`、`/init`、`/team` 与 `/develop` 的服务端快照；`/advisor` 无参数打开配置，`/advisor <provider/model|off|clear>` 调整配置，其他参数作为直接咨询的问题；
-  前者由产品 adapter 绑定到 typed context-compaction request，后两者分别冻结细分 Instruction 与 `ASH.md` 的创建提示；
+- `SlashCommandCatalog::default` 构造包含 `/advisor`、`/compact`、`/init`、`/team` 和任务命令的服务端快照。`/advisor` 无参数打开配置，`/advisor <provider/model|off|clear>` 调整配置，其他参数作为直接咨询的问题；
+  `/compact` 触发上下文压缩，`/init` 创建或更新 `ASH.md`，`/team` 管理[一次协作任务](../ext/workflows/README.md)。
 - `SlashCommandCatalog::with_local_and_server` 按 local、server 顺序合并并拒绝任何重名；
 - `SlashCommandCatalog::matching` 先对命令名按完整、前缀、连字符后词首、连续片段、有序字符排序，再按描述的词首、连续片段、有序字符排序；空查询保留 catalog 顺序，单字符查询只匹配名称前缀，同分保留 catalog 顺序。候选匹配忽略大小写，提交解析仍要求完整的规范命令名；
 - `SlashCommandInput` 对同一 catalog 提供 query、completion、invocation、argument hint 与 command element range；

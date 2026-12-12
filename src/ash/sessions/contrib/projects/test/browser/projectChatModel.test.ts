@@ -215,7 +215,7 @@ class ProjectChatFixture extends Disposable {
 }
 
 suite('Project chat submission', () => {
-	for (const text of ['/advisor Question', '/advisor off', '/compact', '/config', '/init', '/develop Request', '/team Request', '/unknown']) {
+	for (const text of ['/advisor Question', '/advisor off', '/compact', '/config', '/init', '/team Request', '/unknown']) {
 		test(`project sends ${text} as a literal first message with membership and navigation`, async () => {
 			using fixture = new ProjectChatFixture();
 			await fixture.model.send(text);

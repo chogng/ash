@@ -460,7 +460,7 @@ fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     assert!(
         definitions
             .iter()
-            .any(|role| role["name"] == "develop/intent" && role["launch"] == "workflow")
+            .any(|role| role["name"] == "team/coordinator" && role["launch"] == "workflow")
     );
     let custom = definitions
         .iter()
