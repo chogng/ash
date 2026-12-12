@@ -39,10 +39,10 @@ for (const surface of ['IDE', 'Agent Window']) {
 		await commands.runCommand('workbench.action.chat.managePlugins');
 		if (surface === 'Agent Window') {
 			const customize = page.locator('.ash-customize');
-			await expect(customize.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
+			await expect(customize.getByRole('region', { name: 'Your plugins', exact: true })).toBeVisible();
 			await expect(page.locator('.ash-extensions-view-container')).toHaveCount(0);
 			await customize.getByRole('button', { name: 'Chat plugin fixture', exact: true }).press('Enter');
-			const details = customize.locator('.ash-extension-editor:visible');
+			const details = customize.locator('.ash-customize-resource-details:visible');
 			await expect(details.locator('.extension-detail-header')).toContainText('Chat plugin fixture');
 			await expect(details.getByRole('switch')).not.toBeChecked();
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();

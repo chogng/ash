@@ -474,6 +474,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		] as const;
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
 			hasIcon: withArtwork && id === 'marketplace.github@ash',
+			...(id === 'marketplace.chatgpt-web@ash' && { localizedDescriptions: { en: 'Continue ChatGPT conversations.', 'zh-CN': '继续 ChatGPT 对话。' } }),
 			id, version: '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
 		})));
 	}
@@ -583,7 +584,9 @@ if (new URL(location.href).searchParams.has('customize')) {
 			},
 			get: async ({ packageId }) => {
 				const summary = summaries.find(item => item.id === packageId)!;
-				return { ...summary, package: { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
+				return { ...summary,
+					...(packageId === 'marketplace.chatgpt-web@ash' && { localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
+					package: { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
 					capabilities: [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
 			},
 		},

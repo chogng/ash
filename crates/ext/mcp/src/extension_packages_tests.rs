@@ -270,6 +270,7 @@ impl ExtensionSource for Registry {
         Ok(SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![PackageSummary {
+                localized_descriptions: None,
                 has_icon: false,
                 id: "marketplace.github".into(),
                 version: "1.0.0".into(),
@@ -284,6 +285,8 @@ impl ExtensionSource for Registry {
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
         let payload = Payload::new(request.package_id);
         Ok(PackageDetails {
+            localized_descriptions: None,
+            localized_overviews: None,
             package: payload.package,
             package_type: "plugin".into(),
             display_name: "GitHub".into(),

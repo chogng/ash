@@ -74,7 +74,12 @@ pub struct ExtensionsPackageSummaryDto {
     pub version: String,
     pub package_type: String,
     pub display_name: String,
+    /// Manifest fallback when the registry has no localized listing.
     pub description: String,
+    /// Single-line list and header descriptions by language tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub localized_descriptions: Option<std::collections::BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub has_icon: Option<bool>,
@@ -180,7 +185,16 @@ pub struct ExtensionsPackageDetailsDto {
     pub package: ExtensionsPackageRefDto,
     pub package_type: String,
     pub display_name: String,
+    /// Manifest fallback when the registry has no localized listing.
     pub description: String,
+    /// Single-line list and header descriptions by language tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub localized_descriptions: Option<std::collections::BTreeMap<String, String>>,
+    /// Overview body by language tag. Only returned by the detail request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub localized_overviews: Option<std::collections::BTreeMap<String, String>>,
     pub license: String,
     pub source: ExtensionsPackageSourceDto,
     pub upstream: Option<ExtensionsUpstreamReferenceDto>,

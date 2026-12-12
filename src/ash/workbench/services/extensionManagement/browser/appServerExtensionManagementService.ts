@@ -1,7 +1,7 @@
 import { isRecord } from '../../../../base/common/types.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { localize } from '../../../../nls.js';
+import { getNLSLanguage, localize } from '../../../../nls.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionUpdatePolicy, ExtensionUpdatesSnapshot } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionsPackageSummaryDto } from '../../../../../../.build/protocol/typescript/index.js';
@@ -183,7 +183,9 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		const details = await this.api.get({ packageId, version: version ?? null, ...(options?.forceRefresh && { forceRefresh: true }) });
 		return {
 			package: details.package, packageType: details.packageType, displayName: details.displayName,
-			description: details.description, license: details.license, source: details.source, upstream: details.upstream,
+			description: localizedText(details.localizedDescriptions) ?? details.description,
+			...(details.localizedOverviews && { overview: localizedText(details.localizedOverviews) }),
+			license: details.license, source: details.source, upstream: details.upstream,
 			capabilities: details.capabilities,
 			...(details.uiTargets ? { uiTargets: uiTargets(details.uiTargets) } : {}),
 		};
@@ -271,6 +273,17 @@ function uiTargets(value: readonly ('ide' | 'agents')[]): readonly ExtensionUiTa
 	return value.map(target => target === 'ide' ? ExtensionUiTarget.IDE : ExtensionUiTarget.Agents);
 }
 
+function localizedText(translations: Readonly<Record<string, string>> | undefined): string | undefined {
+	if (!translations) { return undefined; }
+	const locale = getNLSLanguage();
+	return translations[locale] ?? translations[locale.split('-')[0]!] ?? translations.en;
+}
+
 function packageSummary(value: ExtensionsPackageSummaryDto): ExtensionsPackageSummary {
-	return { id: value.id, version: value.version, packageType: value.packageType, displayName: value.displayName, description: value.description, ...(value.hasIcon && { hasIcon: true }), ...(value.uiTargets ? { uiTargets: uiTargets(value.uiTargets) } : {}) };
+	return {
+		id: value.id, version: value.version, packageType: value.packageType, displayName: value.displayName,
+		description: localizedText(value.localizedDescriptions) ?? value.description,
+		...(value.hasIcon && { hasIcon: true }),
+		...(value.uiTargets ? { uiTargets: uiTargets(value.uiTargets) } : {}),
+	};
 }

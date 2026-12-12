@@ -54,6 +54,10 @@ async function openConnections(page: Page, agents: boolean): Promise<Locator> {
 	return pane;
 }
 
+function resourceDetails(page: Page, agents: boolean): Locator {
+	return page.locator(agents ? '.ash-customize-resource-details:visible' : '.ash-extension-editor:visible');
+}
+
 async function showConnectionCatalog(page: Page, agents: boolean): Promise<void> {
 	if (!agents) return;
 	const back = page.getByRole('button', { name: 'Back to Connectors', exact: true });
@@ -164,7 +168,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			await expect(token.getByPlaceholder('API token', { exact: true })).toHaveAttribute('type', 'password');
 			await token.getByPlaceholder('API token', { exact: true }).fill('synthetic-account-token');
 			await token.getByRole('button', { name: 'Connect', exact: true }).click();
-			let details = page.locator('.ash-extension-editor:visible');
+			let details = resourceDetails(page, agents);
 			await expect(details.getByRole('heading', { name: 'Smoke service account', exact: true })).toBeVisible();
 			await expect(details.getByRole('status')).toHaveText('Connected · Smoke user');
 			await showConnectionCatalog(page, agents);
@@ -186,7 +190,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 				await expect(connectionRow(pane, 'Smoke service account', agents)).toHaveCount(1);
 				await expect(pane.getByRole('option').filter({ hasText: 'acme/account-smoke' })).toHaveCount(0);
 				await connectionRow(pane, 'Smoke service account', agents).click();
-				details = page.locator('.ash-extension-editor:visible');
+				details = resourceDetails(page, agents);
 				await expect(details.getByRole('status')).toHaveText('Disconnected');
 				await expect(details.getByRole('switch')).not.toBeChecked();
 				await expect(details.locator('.extension-detail-info')).toContainText('smoke-user');
@@ -196,9 +200,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 				await page.screenshot({ path: restoredImage });
 				await testInfo.attach('Service account restored after restart', { path: restoredImage, contentType: 'image/png' });
 				await details.getByRole('button', { name: 'Open MCP server details', exact: true }).click();
-				await expect(page.locator('.ash-extension-editor:visible').getByRole('status')).toHaveText(recovery === 'offline' ? /^Unavailable · MCP initialize failed:/u : 'Connected');
+				await expect(resourceDetails(page, agents).getByRole('status')).toHaveText(recovery === 'offline' ? /^Unavailable · MCP initialize failed:/u : 'Connected');
 				if (recovery === 'offline') {
-					await expect(page.locator('.ash-extension-editor:visible')).toContainText('MCP initialize failed');
+					await expect(resourceDetails(page, agents)).toContainText('MCP initialize failed');
 					const offlineImage = testInfo.outputPath(`offline-mcp-${window}.png`);
 					await page.screenshot({ path: offlineImage });
 					await testInfo.attach('Unavailable MCP after cold restart', { path: offlineImage, contentType: 'image/png' });
@@ -248,7 +252,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			await add.getByPlaceholder('HTTP or HTTPS server URL', { exact: true }).fill('http://127.0.0.1:9/mcp');
 			await add.getByPlaceholder('Credential reference (optional)', { exact: true }).fill('persistent-http-credential');
 			await add.getByRole('button', { name: 'Save', exact: true }).click();
-			let details = page.locator('.ash-extension-editor:visible');
+			let details = resourceDetails(page, agents);
 			await expect(details.getByRole('heading', { name: 'Persistent MCP test', exact: true })).toBeVisible();
 			await expect(details.getByRole('status')).toHaveText('Disabled');
 			await addConnection(page, mcp, agents);
@@ -270,7 +274,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			dialogs = new Dialogs(page);
 			mcp = await openConnections(page, agents);
 			await connectionRow(mcp, 'Persistent MCP test', agents).click();
-			details = page.locator('.ash-extension-editor:visible');
+			details = resourceDetails(page, agents);
 			await expect(details.getByRole('status')).toHaveText('Disabled');
 			await confirm('Edit MCP server', 'HTTP server', () => details.getByRole('button', { name: 'Edit MCP server', exact: true }).click());
 			const edit = page.getByRole('dialog', { name: 'Edit MCP server', exact: true });
@@ -374,13 +378,20 @@ for (const window of ['Code', 'Agents']) {
 		} else {
 			const row = page.locator('[data-view-id="ash.extensions.skills"]').getByRole('option').filter({ hasText: 'skill-creator' });
 			await expect(row.locator('.extension-description')).toHaveText('Create and update Ash skills.');
-			await expect(row.locator('.extension-metadata')).toHaveText('Ash · Enabled');
+			await expect(row.locator('.extension-metadata')).toHaveText('Ash');
 			await expect(row).not.toContainText('builtin:skill-source:ash-release');
 			await row.click();
 		}
-		const editor = page.locator('.ash-extension-editor');
-		await expect(editor.locator('.extension-metadata')).toHaveText('Developer: Ash · Version: 1.0.0 · Updated: 2026-10-22');
-		await expect(editor.getByRole('tabpanel', { name: 'Details', exact: true })).toContainText('Creates or updates concise, valid Agent Skills for Ash.');
+		const agents = window === 'Agents';
+		const editor = resourceDetails(page, agents);
+		if (agents) {
+			await expect(editor.locator('.extension-summary')).toHaveText('Create and update Ash skills.');
+			await expect(editor.getByRole('complementary').locator('dd')).toHaveText(['Ash', 'skill-creator', '1.0.0', '2026-10-22', 'Built-in', 'Compatible']);
+		} else {
+			await expect(editor.locator('.extension-metadata')).toHaveText('Developer: Ash · Version: 1.0.0 · Updated: 2026-10-22');
+		}
+		await expect(editor.getByRole('tabpanel', { name: agents ? 'Overview' : 'Details', exact: true })).toContainText('Creates or updates concise, valid Agent Skills for Ash.');
+		await expect(editor.getByRole('switch', { name: 'Enable skill' })).toBeChecked();
 		await expect(editor.locator('.extension-actions')).toBeHidden();
 		await editor.getByRole('tab', { name: 'Instructions', exact: true }).focus();
 		await editor.getByRole('tab', { name: 'Instructions', exact: true }).press('Enter');

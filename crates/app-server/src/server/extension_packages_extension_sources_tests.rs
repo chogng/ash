@@ -481,6 +481,8 @@ impl ExtensionSource for Registry {
         let mut package = payload.package_ref();
         package.id = request.package_id;
         Ok(PackageDetails {
+            localized_descriptions: None,
+            localized_overviews: None,
             ui_targets: None,
             package,
             package_type: "editor".into(),

@@ -109,3 +109,25 @@ fn product_runtime_trust_requires_explicit_publisher_and_pinned_root() {
         other_root.product_runtime_authority("ash.academy")
     );
 }
+
+#[test]
+fn signed_listing_requires_distinct_bounded_copy_for_each_language() {
+    let mut value = serde_json::json!({
+        "description": {"en": "Read a file.", "zh-CN": "读取文件。"},
+        "overview": {"en": "Ask about tables.", "zh-CN": "询问表格内容。"}
+    });
+    let listing = super::package_listing(&value).unwrap();
+    assert_eq!(listing.description["en"], "Read a file.");
+    assert_eq!(listing.overview["zh-CN"], "询问表格内容。");
+    for invalid in [
+        serde_json::json!(" "),
+        serde_json::json!("Read a file."),
+        serde_json::json!(123),
+        serde_json::json!("x".repeat(4097)),
+    ] {
+        value["overview"]["en"] = invalid;
+        assert!(super::package_listing(&value).is_none());
+    }
+    value["overview"] = serde_json::json!({"en": "Ask about tables."});
+    assert!(super::package_listing(&value).is_none());
+}

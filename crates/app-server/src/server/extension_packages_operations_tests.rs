@@ -103,6 +103,14 @@ fn app_server_exposes_only_the_manager_business_contract() {
         "extensions/get",
         json!({"packageId": "extensions/docs-mcp", "version": "1.2.3"}),
     );
+    assert_eq!(
+        details["result"]["localizedDescriptions"]["en"],
+        "Search documentation."
+    );
+    assert_eq!(
+        details["result"]["localizedOverviews"]["en"],
+        "Find examples in the documentation."
+    );
     assert_eq!(details["result"]["upstream"]["registry"], "officialMcp");
     assert_eq!(details["result"]["uiTargets"], json!(["ide", "agents"]));
     assert_eq!(details["result"]["upstream"]["name"], "ac.example/docs-mcp");
@@ -247,6 +255,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         Ok(ash_core_plugins::SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![ash_core_plugins::PackageSummary {
+                localized_descriptions: None,
                 has_icon: true,
                 ui_targets: Some(vec![ash_core_plugins::ExtensionUiTarget::Agents]),
                 id: "extensions/github".to_owned(),
@@ -276,6 +285,14 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         _: ash_core_plugins::GetPackageRequest,
     ) -> Result<ash_core_plugins::PackageDetails, ash_core_plugins::ExtensionsClientError> {
         Ok(ash_core_plugins::PackageDetails {
+            localized_descriptions: Some(std::collections::BTreeMap::from([(
+                "en".into(),
+                "Search documentation.".into(),
+            )])),
+            localized_overviews: Some(std::collections::BTreeMap::from([(
+                "en".into(),
+                "Find examples in the documentation.".into(),
+            )])),
             ui_targets: Some(vec![ash_core_plugins::ExtensionUiTarget::Ide, ash_core_plugins::ExtensionUiTarget::Agents]),
             package: ash_core_plugins::PackageRef {
                 id: "extensions/docs-mcp".to_owned(),

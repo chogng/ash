@@ -8,6 +8,7 @@ use ash_core_plugins::CapabilityKind;
 use ash_core_plugins::ExtensionPackageManager;
 use ash_core_plugins::ExtensionPackageService;
 use ash_core_plugins::ExtensionsRemoteClient;
+use ash_core_plugins::GetPackageRequest;
 use ash_core_plugins::InstallPackageRequest;
 use ash_core_plugins::RemoteExtensionsConfig;
 use ash_core_plugins::SearchPackagesRequest;
@@ -63,6 +64,32 @@ fn main() -> Result<(), Box<dyn Error>> {
                     format!("{package_id} package was not found"),
                 )
             })?;
+        if package_type == "plugin" {
+            let details = manager.get(GetPackageRequest {
+                package_id: package.id.clone(),
+                version: Some(package.version.clone()),
+                force_refresh: false,
+            })?;
+            if package.localized_descriptions != details.localized_descriptions {
+                return Err(io::Error::other("catalog and detail descriptions differ").into());
+            }
+            for locale in ["en", "zh-CN"] {
+                let description = package
+                    .localized_descriptions
+                    .as_ref()
+                    .and_then(|t| t.get(locale));
+                let overview = details
+                    .localized_overviews
+                    .as_ref()
+                    .and_then(|t| t.get(locale));
+                if description.is_none() || overview.is_none() || description == overview {
+                    return Err(io::Error::other(format!(
+                        "invalid {locale} listing for {package_id}"
+                    ))
+                    .into());
+                }
+            }
+        }
         let icon = manager.icon(&package.id, &package.version)?;
         if package.has_icon != icon.is_some()
             || ((package_type == "plugin" || package_id == "marketplace/plugin-starter")

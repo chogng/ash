@@ -17,12 +17,18 @@ import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { CUSTOMIZE_NAVIGATION_CONTAINER, CUSTOMIZE_NAVIGATION_VIEW, CustomizeEditorPane } from './customizeEditor.js';
+import { CustomizeEditorPane } from './customizeEditor.js';
+import { CUSTOMIZE_NAVIGATION_CONTAINER, CUSTOMIZE_NAVIGATION_VIEW } from './customizeWidget.js';
+import { registerCustomizeCapabilityDetails } from './customizeCapabilityDetails.js';
+import { registerCustomizePackageDetails } from './customizePackageDetails.js';
 import { connectorsSection } from './customizeConnectorsSection.js';
 import { pluginsSection } from './customizePluginsSection.js';
 import { customizeSectionRegistry } from './customizeSectionRegistry.js';
 import { skillsSection } from './customizeSkillsSection.js';
 import { CustomizeView } from './views/customizeView.js';
+
+registerCustomizePackageDetails();
+registerCustomizeCapabilityDetails();
 
 customizeSectionRegistry.register(pluginsSection);
 customizeSectionRegistry.register(skillsSection);
@@ -66,7 +72,7 @@ registerAction2(class OpenCustomize extends Action2 {
 		const { category, collection, query } = source;
 		if (typeof category === 'string' && (collection === 'yours' || collection === 'discover')
 			&& (query === undefined || typeof query === 'string')) {
-			editors.activePane.openCatalog(category, collection, query);
+			editors.activePane.widget?.openCatalog(category, collection, query);
 		}
 	}
 });

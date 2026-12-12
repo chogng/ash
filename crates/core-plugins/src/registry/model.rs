@@ -80,6 +80,8 @@ pub struct PackageSummary {
     pub display_name: String,
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub localized_descriptions: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_targets: Option<Vec<ExtensionUiTarget>>,
 }
 
@@ -114,6 +116,10 @@ pub struct PackageDetails {
     pub package_type: String,
     pub display_name: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub localized_descriptions: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub localized_overviews: Option<std::collections::BTreeMap<String, String>>,
     pub license: String,
     pub source: PackageSource,
     #[serde(skip_serializing_if = "Option::is_none")]

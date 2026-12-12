@@ -148,6 +148,7 @@ impl ExtensionSource for Registry {
         Ok(SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![PackageSummary {
+                localized_descriptions: None,
                 has_icon: false,
                 ui_targets: None,
                 id: "marketplace.demo-plugin".into(),
@@ -162,6 +163,8 @@ impl ExtensionSource for Registry {
     fn get(&self, _: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
         let payload = Payload::new();
         Ok(PackageDetails {
+            localized_descriptions: None,
+            localized_overviews: None,
             ui_targets: None,
             package: payload.package,
             package_type: "plugin".into(),

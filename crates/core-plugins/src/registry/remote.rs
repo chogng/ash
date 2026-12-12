@@ -25,6 +25,7 @@ use url::Url;
 use crate::ExtensionsClientError;
 use crate::registry::archive;
 use crate::registry::catalog::CatalogManifest;
+use crate::registry::catalog::PackageListing;
 use crate::registry::catalog::Release;
 
 mod cache;
@@ -482,6 +483,36 @@ struct PackageTargetMetadata {
     package_digest: String,
 }
 
+// Optional copy belongs to the same signed target as the package. Ignore invalid
+// translations without making an otherwise valid release unavailable.
+fn package_listing(value: &serde_json::Value) -> Option<PackageListing> {
+    let listing = PackageListing::deserialize(value).ok()?;
+    if listing.description.len() > 32
+        || !listing.description.contains_key("en")
+        || !listing.description.keys().eq(listing.overview.keys())
+    {
+        return None;
+    }
+    for (locale, description) in &listing.description {
+        let overview = &listing.overview[locale];
+        if locale.is_empty()
+            || locale.len() > 35
+            || !locale
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            || description.trim().is_empty()
+            || description.contains(['\r', '\n'])
+            || description.chars().count() > 120
+            || overview.trim().is_empty()
+            || overview.trim() == description.trim()
+            || overview.len() > 4096
+        {
+            return None;
+        }
+    }
+    Some(listing)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CatalogTargetMetadata {
@@ -609,6 +640,10 @@ fn collect_delegated_targets(
                 })
             });
             let release = Release {
+                listing: target
+                    .custom
+                    .get("marketplaceListing")
+                    .and_then(package_listing),
                 manifest: catalog.manifest,
                 target: RemotePackageTarget {
                     icon,

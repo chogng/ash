@@ -109,7 +109,7 @@ registerWorkbenchContribution('workbench.contrib.extensions', WorkbenchPhase.Blo
 		canOpen: input => input instanceof ExtensionsInput || input instanceof ExtensionsCapabilityInput ? EditorPaneMatch.Default : EditorPaneMatch.None,
 		create: options => {
 			if (!options.instantiationService) throw new Error('Extensions editor requires the Instantiation Service');
-			return options.instantiationService.createInstance(ExtensionEditor, {});
+			return options.instantiationService.createInstance(ExtensionEditor);
 		},
 	}));
 	registrations.add(registerExtensionsViewContainer(ViewsRegistry));

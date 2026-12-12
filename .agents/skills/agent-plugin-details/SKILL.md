@@ -5,7 +5,7 @@ description: 在 Ash 自定义页面接入或修改插件详情模板，按插�
 
 # 接入插件详情页
 
-从用户在「自定义 → 插件」中选择的包出发。沿 `customizePluginsSection.ts`、`ExtensionEditor` 和 `agentPluginEditor/` 检查实际数据流。一个插件复用一套详情页，未提供的可选内容不显示空页签。
+从用户在「自定义 → 插件」中选择的包出发。沿 `customizePluginsSection.ts`、`customizePackageDetails.ts` 和 `CustomizeDetailWidget` 检查实际数据流。详情提供者通过 `customize.contribution.ts` 注册，提交结构化摘要、字段、动作和可选内容。公共页头、字段顺序、页签和响应式布局由基座负责，未提供的可选内容不显示空页签。
 
 ## 选择插件来源
 

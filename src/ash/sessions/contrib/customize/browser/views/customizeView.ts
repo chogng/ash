@@ -55,7 +55,7 @@ export class CustomizeView extends ViewPane {
 		const verbosity = AccessibilityVerbositySettingId.Customize;
 		const root = h(document, 'nav', { className: 'ash-sessions-sidebar-links ash-customize-navigation', attributes: { 'aria-label': title } });
 		this.contentElement.append(root);
-		const activePane = () => editors.visibleEditorPanes.find(pane => pane instanceof CustomizeEditorPane);
+		const activeWidget = () => editors.visibleEditorPanes.find(pane => pane instanceof CustomizeEditorPane)?.widget;
 		this.tree = this._register(new SidebarTree<NavigationItem>(root, {
 			configurationService,
 			ariaLabel: title,
@@ -68,7 +68,7 @@ export class CustomizeView extends ViewPane {
 				? item.icon
 				: item.id === 'discover' ? Lxicon.telescope : undefined,
 			getAction: item => () => {
-				const editor = activePane();
+				const editor = activeWidget();
 				if (item.kind === 'catalog') editor?.openSidebarCatalog(item.id);
 				else editor?.openSidebarResource(item.category, item.resourceId, () => this.focusItem(item.id, item.category));
 			},
@@ -77,8 +77,8 @@ export class CustomizeView extends ViewPane {
 		if (hint) this.tree.element.setAttribute('aria-description', hint);
 		this._register(contextKeys.createScoped(root)).createKey('sessionsCustomizeSidebarFocused', true);
 
-		const pane = observableFromEvent(this, Event.any(editors.onDidActiveEditorChange, editors.onDidVisibleEditorsChange), activePane);
-		const syncSelection = (state = activePane()?.navigation.get()) => {
+		const pane = observableFromEvent(this, Event.any(editors.onDidActiveEditorChange, editors.onDidVisibleEditorsChange), activeWidget);
+		const syncSelection = (state = activeWidget()?.navigation.get()) => {
 			const selected = state?.selected && resourceTreeId(state.selected.category, state.selected.id);
 			const current = selected && this.tree.getVisibleElements().some(item => item.id === selected) ? selected : state?.current;
 			this.tree.setCurrent(current);

@@ -126,10 +126,10 @@ suite('Customize page', () => {
 		const skill = nav.getByRole('treeitem', { name: 'research-notes' });
 		const tree = nav.getByRole('tree');
 		await plugin.click();
-		await expect(root.locator('.ash-extension-editor')).toContainText('Local productivity');
+		await expect(root.locator('.ash-customize-resource-details')).toContainText('Local productivity');
 		await expect(plugin).toHaveAttribute('aria-selected', 'true');
 		await skill.click();
-		await expect(root.locator('.ash-extension-editor')).toContainText('Reusable research instructions.');
+		await expect(root.locator('.ash-customize-resource-details')).toContainText('Reusable research instructions.');
 		await expect(root.locator('.extension-detail-icon [data-ash-icon-id="skill"]')).toBeVisible();
 		await expect(skill).toHaveAttribute('aria-selected', 'true');
 		await root.getByRole('button', { name: 'Back to Skills' }).press('Enter');
@@ -210,9 +210,9 @@ suite('Customize page', () => {
 		await tree.press('ArrowRight');
 		await tree.press('ArrowDown');
 		await tree.press('Enter');
-		await expect(root.locator('.ash-extension-editor')).toContainText('code-review');
+		await expect(root.locator('.ash-customize-resource-details')).toContainText('code-review');
 		await title.click();
-		await expect(root.locator('.ash-extension-editor')).toHaveCount(0);
+		await expect(root.locator('.ash-customize-resource-details')).toHaveCount(0);
 		await expect(names).toHaveText(['code-review', 'research-notes', 'writing-guide']);
 	});
 
@@ -237,7 +237,7 @@ suite('Customize page', () => {
 		await expect(lastSkill).toBeInViewport();
 		await expect(tree).toHaveAttribute('aria-activedescendant', (await lastSkill.getAttribute('id'))!);
 		await tree.press('Enter');
-		await expect(root.locator('.ash-extension-editor')).toContainText('Reusable writing instructions.');
+		await expect(root.locator('.ash-customize-resource-details')).toContainText('Reusable writing instructions.');
 		await root.getByRole('button', { name: 'Back to Skills' }).press('Enter');
 		await expect(tree).toBeFocused();
 		await expect(lastSkill).toBeInViewport();
@@ -286,6 +286,27 @@ suite('Customize page', () => {
 			await expect(root.getByRole('switch')).toBeChecked({ checked: enabled });
 			await expect(root.locator('.extension-actions button')).toHaveCount(0);
 			await expect(root.getByText('Native GitHub overview', { exact: true })).toBeVisible();
+		});
+	}
+
+	for (const locale of ['en', 'zh-CN']) {
+		test(`shows localized registry descriptions and overview before installation in ${locale}`, async () => {
+			const { page } = browser;
+			await page.setViewportSize({ width: 1400, height: 900 });
+			await page.goto(`/sessions.html?customize&pluginSkills&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const root = page.locator('.ash-customize');
+			const summary = locale === 'en' ? 'Continue ChatGPT conversations.' : '继续 ChatGPT 对话。';
+			await expect(root.getByText(summary, { exact: true })).toBeVisible();
+			await root.getByRole('button', { name: 'ChatGPT Web', exact: true }).click();
+			await expect(root.locator('.extension-summary')).toHaveText(summary);
+			const body = root.locator('.extension-detail-content p');
+			await expect(body).toHaveText(locale === 'en' ? 'Open an existing chat.\n\nReload after installation.' : '打开已有对话。\n\n安装后重新加载窗口。');
+			const info = root.locator('.extension-detail-info');
+			await expect(info).toContainText('marketplace.chatgpt-web@ash');
+			const bounds = (await body.boundingBox())!;
+			expect((await info.boundingBox())!.x).toBeGreaterThan(bounds.x + bounds.width);
 		});
 	}
 
@@ -466,9 +487,11 @@ suite('Customize page', () => {
 		expect(secondRow.x).toBe(firstRow.x);
 		expect(secondRow.y - firstRow.y - firstRow.height).toBeCloseTo(1, 1);
 		await registryPlugin.press('Enter');
-		const details = root.locator('.ash-extension-editor');
+		const details = root.locator('.ash-customize-resource-details');
 		await expect(details).toContainText('Plugin connections');
 		await expect(details.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(details.locator('.extension-summary')).not.toHaveText(/fixture\.package-0/u);
+		await expect(details.getByRole('complementary').getByText('fixture.package-0', { exact: true })).toBeVisible();
 		await expect(details.getByRole('tabpanel').getByRole('heading', { name: 'About' })).toHaveCount(0);
 		const info = details.getByRole('complementary');
 		await expect(info.locator('dt').filter({ hasText: /^(Source|Last updated)$/ })).toHaveCount(0);
@@ -594,16 +617,16 @@ suite('Customize page', () => {
 		const scrollTop = await catalog.evaluate(element => element.scrollTop);
 		expect(scrollTop).toBeGreaterThan(0);
 		await open.press('Enter');
-		const detail = root.locator('.ash-extension-editor.page');
+		const detail = root.locator('.ash-customize-resource-details');
 		await expect(detail.getByRole('heading', { name: 'code-review', exact: true })).toBeVisible();
-		await expect(detail.getByRole('tab')).toHaveText(['Details', 'Instructions', 'Diagnostics']);
+		await expect(detail.getByRole('tab')).toHaveText(['Overview', 'Instructions', 'Diagnostics']);
 		await expect(catalog).toBeHidden();
 		const back = root.getByRole('button', { name: 'Back to Skills', exact: true });
 		await expect(back).toBeFocused();
 		await expect(
 			page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Customize', exact: true }),
 		).toHaveAttribute('aria-current', 'page');
-		await detail.getByRole('tab', { name: 'Details', exact: true }).focus();
+		await detail.getByRole('tab', { name: 'Overview', exact: true }).focus();
 		await page.keyboard.press('End');
 		await expect(detail.getByRole('tab', { name: 'Diagnostics', exact: true })).toBeFocused();
 		await page.keyboard.press('Enter');
@@ -624,13 +647,13 @@ suite('Customize page', () => {
 		]);
 		expect(await catalog.evaluate(element => element.scrollTop)).toBe(scrollTop);
 		await open.press('Enter');
-		await expect(root.locator('.ash-extension-editor')).toHaveCount(1);
-		await expect(detail.getByRole('tab', { name: 'Details', exact: true })).toHaveAttribute(
+		await expect(root.locator('.ash-customize-resource-details')).toHaveCount(1);
+		await expect(detail.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
 			'aria-selected',
 			'true',
 		);
 		await back.press('Enter');
-		await expect(root.locator('.ash-extension-editor-scrollable')).toHaveCount(0);
+		await expect(root.locator('.ash-customize-resource-scrollable')).toHaveCount(0);
 	});
 
 	test('returns from a pending detail read and ignores its late result after opening another skill', async () => {
@@ -639,17 +662,17 @@ suite('Customize page', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.setCustomizeDetailsRead('hold'));
 		const root = page.locator('.ash-customize');
 		await root.getByRole('button', { name: 'writing-guide', exact: true }).click();
-		await expect(root.locator('.ash-extension-editor')).toContainText('Loading Extensions');
+		await expect(root.locator('.ash-customize-resource-details')).toContainText('Loading resources');
 		await expect(root.locator('.extension-detail-icon [data-ash-icon-id="skill"]')).toBeVisible();
 		await root.getByRole('button', { name: 'Back to Skills', exact: true }).click();
 		await root.getByRole('button', { name: 'research-notes', exact: true }).click();
-		await expect(root.locator('.ash-extension-editor')).toContainText('Reusable research instructions.');
+		await expect(root.locator('.ash-customize-resource-details')).toContainText('Reusable research instructions.');
 		await page.evaluate(() => window.ashSessionsIntegration.completeCustomizeDetails());
-		await expect(root.locator('.ash-extension-editor')).toHaveCount(1);
+		await expect(root.locator('.ash-customize-resource-details')).toHaveCount(1);
 		await expect(
-			root.locator('.ash-extension-editor').getByRole('heading', { name: 'research-notes', exact: true }),
+			root.locator('.ash-customize-resource-details').getByRole('heading', { name: 'research-notes', exact: true }),
 		).toBeVisible();
-		await expect(root.locator('.ash-extension-editor')).not.toContainText('Reusable writing instructions.');
+		await expect(root.locator('.ash-customize-resource-details')).not.toContainText('Reusable writing instructions.');
 	});
 
 	test('failed detail reads return to the skill row with a visible error', async () => {
@@ -662,9 +685,9 @@ suite('Customize page', () => {
 		await expect(root.getByRole('status')).toContainText('Synthetic detail failure');
 		await expect(root.locator('.ash-customize-catalog')).toBeVisible();
 		await expect(skill).toBeFocused();
-		await expect(root.locator('.ash-extension-editor')).toHaveCount(0);
+		await expect(root.locator('.ash-customize-resource-details')).toHaveCount(0);
 		await skill.press('Enter');
-		await expect(root.locator('.ash-extension-editor')).toContainText('Reusable writing instructions.');
+		await expect(root.locator('.ash-customize-resource-details')).toContainText('Reusable writing instructions.');
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
@@ -704,7 +727,7 @@ suite('Customize page', () => {
 			});
 			const rowIcon = await iconStyle(skill.locator('[data-ash-icon-id="skill"]'));
 			await skill.click();
-			const detail = root.locator('.ash-extension-editor.page');
+			const detail = root.locator('.ash-customize-resource-details');
 			await expect(detail.getByRole('heading', { name: 'writing-guide', exact: true })).toHaveCSS(
 				'font-size',
 				'18px',
@@ -715,8 +738,11 @@ suite('Customize page', () => {
 			await expect(detailIcon).toHaveText('');
 			expect(await iconStyle(detailIcon.locator('.ash-icon'))).toEqual(rowIcon);
 			await expect(detail.getByRole('tab')).toHaveText(
-				chinese ? ['详情', '说明', '诊断'] : ['Details', 'Instructions', 'Diagnostics'],
+				chinese ? ['概览', '说明', '诊断'] : ['Overview', 'Instructions', 'Diagnostics'],
 			);
+			await expect(detail.getByRole('tablist', { name: chinese ? '资源详情' : 'Resource details' })).toBeVisible();
+			await expect(detail.locator('.extension-summary')).toHaveText('Reusable writing instructions.');
+			await expect(detail.getByRole('complementary').getByText('writing-guide', { exact: true })).toBeVisible();
 			await expect(detail.getByRole('tab').first()).toHaveCSS('font-weight', '400');
 			await expect(detail.getByRole('tab').first()).toHaveCSS('padding-left', '12px');
 			await expect(detail.getByRole('tab').first().locator('..')).toHaveCSS('height', '40px');
@@ -739,18 +765,13 @@ suite('Customize page', () => {
 				expect((await back.boundingBox())!.x).toBeCloseTo(x);
 			};
 			await checkDetailColumn();
+			const body = (await detail.locator('.extension-detail-body').boundingBox())!;
+			expect((await detail.getByRole('complementary').boundingBox())!.x).toBe(body.x);
 			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-				await expect(detail.locator('.extension-detail-info')).not.toHaveCSS(
-					'background-color',
-					'rgba(0, 0, 0, 0)',
-				);
-				if (theme.includes('high-contrast')) {
-					await expect(detail.locator('.extension-detail-info')).not.toHaveCSS(
-						'border-top-color',
-						'rgba(0, 0, 0, 0)',
-					);
-				}
+				await expect(detail.locator('.extension-detail-info')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await expect(detail.locator('.extension-detail-info')).toHaveCSS('padding', '0px');
+				await expect(detail.locator('.extension-detail-info')).toHaveCSS('border-top-width', '0px');
 			}
 			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 			await page.screenshot({ path: browser.info.outputPath(`customize-detail-${locale}.png`) });
@@ -824,7 +845,7 @@ suite('Customize page', () => {
 			await page.screenshot({ path: browser.info.outputPath(`customize-skills-${width}.png`) });
 		}
 		await description.click();
-		await expect(page.locator('.ash-extension-editor').getByRole('heading', { name: 'code-review', exact: true })).toBeVisible();
+		await expect(page.locator('.ash-customize-resource-details').getByRole('heading', { name: 'code-review', exact: true })).toBeVisible();
 	});
 
 	test('keeps search editing and focus in the shared toolbar slot', async () => {
@@ -917,8 +938,8 @@ suite('Customize page', () => {
 		await root.getByRole('searchbox').fill('data');
 		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Data explorer']);
 		await root.getByRole('button', { name: 'Data explorer', exact: true }).click();
-		await expect(page.locator('.ash-extension-editor')).toBeVisible();
-		await expect(page.locator('.ash-extension-editor')).toContainText('Data explorer');
+		await expect(page.locator('.ash-customize-resource-details')).toBeVisible();
+		await expect(page.locator('.ash-customize-resource-details')).toContainText('Data explorer');
 	});
 
 	test('package actions install connectors and plugins from Discover and then offer the details action', async () => {
@@ -1009,7 +1030,7 @@ suite('Customize page', () => {
 				}
 			}
 			await arrow.click();
-			await expect(page.locator('.ash-extension-editor')).toContainText('Data explorer');
+			await expect(page.locator('.ash-customize-resource-details')).toContainText('Data explorer');
 			await expect(toast).toHaveCount(0);
 		});
 	}

@@ -33,7 +33,14 @@ pub(crate) struct Catalog {
 #[derive(Clone)]
 pub(crate) struct Release {
     pub manifest: CatalogManifest,
+    pub(super) listing: Option<PackageListing>,
     pub target: RemotePackageTarget,
+}
+
+#[derive(Clone, Deserialize)]
+pub(super) struct PackageListing {
+    pub description: BTreeMap<String, String>,
+    pub overview: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -252,9 +259,7 @@ impl Catalog {
         releases
             .values()
             .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
-            .filter(|release| {
-                release.manifest.matches_filters(request) && release.manifest.matches(&query)
-            })
+            .filter(|release| release.manifest.matches_filters(request) && release.matches(&query))
             .take(limit)
             .map(Release::summary)
             .collect()
@@ -279,9 +284,7 @@ impl Catalog {
         let packages = releases
             .values()
             .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
-            .filter(|release| {
-                release.manifest.matches_filters(request) && release.manifest.matches(&query)
-            })
+            .filter(|release| release.manifest.matches_filters(request) && release.matches(&query))
             .map(Release::summary)
             .collect();
         let identities = releases
@@ -359,6 +362,16 @@ fn index_releases(
 }
 
 impl Release {
+    fn matches(&self, query: &str) -> bool {
+        self.manifest.matches(query)
+            || self.listing.as_ref().is_some_and(|listing| {
+                listing
+                    .description
+                    .values()
+                    .any(|text| text.to_ascii_lowercase().contains(query))
+            })
+    }
+
     fn summary(&self) -> PackageSummary {
         PackageSummary {
             has_icon: self.target.has_icon(),
@@ -367,6 +380,10 @@ impl Release {
             package_type: self.manifest.package_type.as_str().to_owned(),
             display_name: self.manifest.display_name.clone(),
             description: self.manifest.description.clone(),
+            localized_descriptions: self
+                .listing
+                .as_ref()
+                .map(|listing| listing.description.clone()),
             ui_targets: self.manifest.ui_targets.clone(),
         }
     }
@@ -377,6 +394,14 @@ impl Release {
             package_type: self.manifest.package_type.as_str().to_owned(),
             display_name: self.manifest.display_name.clone(),
             description: self.manifest.description.clone(),
+            localized_descriptions: self
+                .listing
+                .as_ref()
+                .map(|listing| listing.description.clone()),
+            localized_overviews: self
+                .listing
+                .as_ref()
+                .map(|listing| listing.overview.clone()),
             license: self.manifest.license.clone(),
             source: self.manifest.source,
             upstream: self

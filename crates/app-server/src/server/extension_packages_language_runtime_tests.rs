@@ -517,6 +517,7 @@ impl ExtensionSource for LanguageRegistry {
         Ok(SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![PackageSummary {
+                localized_descriptions: None,
                 has_icon: false,
                 ui_targets: None,
                 id: "example.demo-language".into(),
@@ -531,6 +532,8 @@ impl ExtensionSource for LanguageRegistry {
     fn get(&self, _: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
         let payload = LanguagePayload::new();
         Ok(PackageDetails {
+            localized_descriptions: None,
+            localized_overviews: None,
             ui_targets: None,
             package: payload.package,
             package_type: "language".into(),

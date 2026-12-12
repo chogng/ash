@@ -23,12 +23,12 @@ const test = base.extend({
 });
 
 test('Real Prompt catalog pins nested resources, reports diagnostics and preserves stale-revision enablement conflicts', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
-	const page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const connection = await connectTraceAppServer(application, page, testWorkspace.directory);
 	try {
 		const created = await connection.client.request(APP_SERVER_METHODS['session/create'], { commandId: 'c-skill-session', kind: 'code', title: 'C Prompt fixture', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 		const sessionId = created.session.sessionId;
-		await page.locator('.ash-sessions-list-item').filter({ hasText: 'C Prompt fixture' }).click();
+		await page.locator(`[data-item="session:${sessionId}"] > .ash-sessions-list-item`).click();
 		const backend = createAppServerSkillOperations(connection.client);
 		const before = await backend.read(sessionId);
 		const skill = before.catalog.skills.find(skill => skill.id.name === 'c-review')!;
@@ -46,10 +46,10 @@ test('Real Prompt catalog pins nested resources, reports diagnostics and preserv
 		expect(disabled.catalog.skills.find(item => item.id.name === 'c-review')!.enabled).toBe(false);
 		await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 		await page.locator('.ash-customize').getByRole('button', { name: 'c-review', exact: true }).click();
-		const detail = page.locator('.ash-extension-editor');
+		const detail = page.locator('.ash-customize-resource-details');
 		await expect(detail.getByRole('heading', { name: 'c-review', exact: true })).toBeVisible();
-		await expect(detail.getByRole('status')).toHaveText('Disabled');
-		await detail.getByRole('button', { name: 'Open instructions', exact: true }).click();
+		await expect(detail.getByRole('switch', { name: 'Enable skill' })).not.toBeChecked();
+		await detail.getByRole('link', { name: 'SKILL.md', exact: true }).click();
 		const editor = page.getByRole('region', { name: 'c-review/SKILL.md', exact: true });
 		await expect(editor.locator('.stanza-editor-input')).toHaveAttribute('aria-readonly', 'true');
 		await expect(editor.locator('.view-lines')).toContainText('Reviews the synthetic C fixture.');
@@ -59,7 +59,7 @@ test('Real Prompt catalog pins nested resources, reports diagnostics and preserv
 		const reopened = await workbench.reopenAgentsWindow(application, page);
 		await new QuickAccess(reopened).runCommand('workbench.action.chat.configure.skills');
 		await reopened.locator('.ash-customize').getByRole('button', { name: 'c-review', exact: true }).click();
-		await expect(reopened.locator('.ash-extension-editor').getByRole('status')).toHaveText('Disabled');
+		await expect(reopened.locator('.ash-customize-resource-details').getByRole('switch', { name: 'Enable skill' })).not.toBeChecked();
 	} finally { await connection.close(); }
 });
 

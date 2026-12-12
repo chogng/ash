@@ -69,10 +69,12 @@ pub(super) fn package_details(value: PackageDetails) -> ExtensionsPackageDetails
         package: package_ref(value.package),
         package_type: value.package_type,
         display_name: value.display_name,
+        localized_descriptions: value.localized_descriptions,
         description: value.description,
         ui_targets: value
             .ui_targets
             .map(|targets| targets.into_iter().map(ui_target).collect()),
+        localized_overviews: value.localized_overviews,
         license: value.license,
         source: package_source(value.source),
         upstream: value.upstream.map(upstream_reference),
@@ -147,6 +149,7 @@ pub(super) fn package_summary(value: PackageSummary) -> ExtensionsPackageSummary
         version: value.version,
         package_type: value.package_type,
         display_name: value.display_name,
+        localized_descriptions: value.localized_descriptions,
         description: value.description,
         ui_targets: value
             .ui_targets

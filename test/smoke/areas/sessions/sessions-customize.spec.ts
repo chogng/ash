@@ -234,9 +234,9 @@ test.describe('Built-in Agent plugins', () => {
 		let toggle = page.getByRole('switch', { name: '启用扩展' });
 		await expect(toggle).toBeChecked();
 		await expect(page.locator('.extension-detail-icon [data-ash-icon-id="github"]')).toBeVisible();
-		const detail = page.locator('.ash-extension-editor');
+		const detail = page.locator('.ash-customize-resource-details');
 		await expect(detail.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(1);
-		await expect(detail.locator('.extension-metadata')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
+		await expect(detail.locator('.extension-summary')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
 		const info = detail.getByRole('complementary');
 		await expect(info).toContainText('ash.github');
 		await expect(info.locator('dt')).toHaveText(['开发方', '标识符', '版本', '适用窗口', '更新日期']);

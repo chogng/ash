@@ -862,6 +862,7 @@ impl ExtensionSource for FakeRegistry {
         Ok(SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![PackageSummary {
+                localized_descriptions: None,
                 has_icon: false,
                 ui_targets: None,
                 id: "demo".into(),
@@ -876,6 +877,8 @@ impl ExtensionSource for FakeRegistry {
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
         let payload = FakePayload::new(request.version.as_deref().unwrap_or("2.0.0"));
         Ok(PackageDetails {
+            localized_descriptions: None,
+            localized_overviews: None,
             ui_targets: None,
             package: payload.package.clone(),
             package_type: "skill".into(),

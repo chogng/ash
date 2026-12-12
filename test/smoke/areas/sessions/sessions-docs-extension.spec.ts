@@ -22,10 +22,11 @@ test('Optional Academy opens research papers alongside built-in Docs', { tag: ['
 	const quick = new QuickAccess(page);
 	await quick.runCommand('workbench.action.chat.managePlugins');
 	const customize = page.locator('.ash-customize');
+	await expect(customize.getByRole('region', { name: 'Your plugins', exact: true })).toBeVisible();
+	await page.getByRole('treeitem', { name: 'Discover', exact: true }).click();
 	await expect(customize.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
-	await customize.getByRole('button', { name: 'Discover', exact: true }).click();
 	await customize.locator(`[data-resource-id^="${registry.packageId}/"] .ash-customize-row-name`).click();
-	const details = customize.locator('.ash-extension-editor');
+	const details = customize.locator('.ash-customize-resource-details');
 	await details.getByRole('button', { name: 'Install', exact: true }).click();
 	await page.getByRole('dialog', { name: 'Install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
 	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId }, state: 'installed' }]);

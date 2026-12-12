@@ -86,6 +86,7 @@ export interface ExtensionsPackageDetails {
 	readonly packageType: string;
 	readonly displayName: string;
 	readonly description: string;
+	readonly overview?: string;
 	readonly license: string;
 	readonly source: 'official' | 'thirdParty';
 	readonly upstream: {
