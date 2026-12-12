@@ -25,7 +25,7 @@ import { ChatService } from '../../../workbench/services/chat/browser/chatServic
 import { createDisconnectedAgentSessionService, createDisconnectedAgentThreadService } from '../../../platform/agentHost/browser/appServerAgentService.js';
 import type { IAgentTurnService } from '../../../platform/agentHost/common/agentService.js';
 import type { AgentInteractionOffer, QueuedMessage, ThreadRead, ThreadSnapshotHistory, ThreadSubscription, ThreadUpdateEnvelope, ThreadTranscriptUpdateEnvelope, SessionOperationInput, ThreadItem, Turn } from '../../../platform/agentHost/common/agent.js';
-import type { AdvisorConfig, IAgentModelsService } from '../../../platform/models/common/agentModels.js';
+import type { AdvisorConfig, IAgentModelsService, ModelCatalogEntry } from '../../../platform/models/common/agentModels.js';
 import type { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import type { IAppServerApi, AppServerConnectionState } from '../../../platform/agentHost/common/appServerApi.js';
 import type { ITurnChangesApi, TurnChangeDetails, TurnChangeSetSummary, TurnChangesUpdate } from '../../../platform/agentHost/common/agentTurnChanges.js';
@@ -373,6 +373,43 @@ function creationHistory(status: Turn['status'] = 'completed', kind = 'docs', re
 		transcript: { ...base.transcript, entries: items.map(item => ({ type: 'item', entryId: `item:${item.itemId}`, turnId: 'shared-turn', item, transient: status !== 'completed' })) },
 	};
 }
+
+test('Compact Ash Chat keeps project drafts ready and reuses catalog setup across navigation', async () => {
+	const history = new DeferredPromise<ThreadSubscription>();
+	const f = fixture('Cowork', async threadId => threadId === 'B' ? history.p : { ...snapshot(threadId), updates: [] });
+	using resources = f.resources;
+	f.model.dispose();
+	const catalog = new DeferredPromise<readonly ModelCatalogEntry[]>();
+	let catalogReads = 0;
+	let approvalReads = 0;
+	f.models.listModelCatalog = () => { catalogReads++; return catalog.p; };
+	const execution: IAgentExecutionSettingsService = { ...f.execution, read: () => { approvalReads++; return f.execution.read(); } };
+	const entry: ModelCatalogEntry = { model: { provider: 'provider', model: 'chat' }, displayName: 'Chat', longContext: null };
+	const draft: IUntitledChatSession = { untitledSessionId: 'plain', kind: 'chat', title: '', workspace: { type: 'current' }, model: entry.model, agent: undefined };
+	class RetainedChat extends AshChatModel {
+		retarget(selection: ChatWidgetSelection): void { this.bindSelection(selection); }
+	}
+	using model = new RetainedChat({ kind: 'untitled', session: draft }, 'compact', f.sessions, f.chat, f.prompts, f.models, execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined);
+	assert.deepEqual([model.state, model.inputState.inputBlocked], ['ready', true]);
+	const projectDraft = { ...draft, untitledSessionId: 'project-draft', projectId: 'project' };
+	model.retarget({ kind: 'untitled', session: projectDraft });
+	assert.deepEqual([model.untitledSessionId, model.state, catalogReads, approvalReads], ['project-draft', 'ready', 1, 1]);
+	const initialization = DeferredPromise.fromPromise(model.initialize());
+	await turnTask();
+	assert.equal(initialization.isSettled, false);
+	await catalog.complete([entry]);
+	await initialization.p;
+	assert.equal(model.inputState.inputBlocked, false);
+
+	model.retarget({ kind: 'session', active: { session: f.session, threadId: 'B' } });
+	const loadingHistory = model.initialize();
+	assert.equal(model.state, 'loading');
+	model.retarget({ kind: 'untitled', session: { ...projectDraft, untitledSessionId: 'next-draft' } });
+	assert.deepEqual([model.untitledSessionId, model.state, model.inputState.inputBlocked], ['next-draft', 'ready', false]);
+	await history.complete({ ...snapshot('B'), updates: [] });
+	await Promise.all([loadingHistory, model.initialize()]);
+	assert.deepEqual([model.untitledSessionId, model.state, catalogReads, approvalReads], ['next-draft', 'ready', 1, 1]);
+});
 
 test('Chat creation contexts use stable names and actionable directions for all choices', () => {
 	assert.deepEqual(chatCreationKinds, ['docs', 'slides', 'design', 'sheet', 'whiteboard', 'data', 'motion']);

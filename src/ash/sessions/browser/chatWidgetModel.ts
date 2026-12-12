@@ -145,6 +145,7 @@ export class ChatWidgetModel extends Disposable {
 	private durableSequence = 0;
 	private snapshotRequest = 0;
 	private initializePromise: Promise<void> | undefined;
+	private initialCatalogSetup: Promise<void> | undefined;
 	private subscriptionThreadId: ThreadId | undefined;
 	private subscriptionPromise: Promise<void> | undefined;
 	private modelCatalog: readonly ModelCatalogEntry[] = [];
@@ -159,7 +160,7 @@ export class ChatWidgetModel extends Disposable {
 	private readonly historyRedo: ChatHistoryRedoModel;
 	private queueGeneration = 0;
 	private readonly threadModelSelection = new SessionModelSelection();
-	private readonly defaultApprovalMode = observableValue<ApprovalMode>(this, 'manual');
+	private readonly defaultApprovalMode = observableValue<ApprovalMode | undefined>(this, undefined);
 	private approvalGeneration = 0;
 	private readonly selectedApprovalModes = observableValue<ReadonlyMap<string, ApprovalMode>>(this, new Map());
 	// A New Chat's key is replaced with its Thread ID when the first message materializes it.
@@ -197,6 +198,7 @@ export class ChatWidgetModel extends Disposable {
 	protected get supportsChatCreation(): boolean { return false; }
 	get commandInterpretation(): 'literal' | undefined { return this.requestHandler ? 'literal' : undefined; }
 	protected get useSkillSelectors(): boolean { return this.commandInterpretation !== 'literal'; }
+	protected get catalogsFollowSelection(): boolean { return true; }
 	protected get snapshotHistory(): ThreadSnapshotHistory | undefined {
 		return { type: 'latest', turnLimit: CHAT_HISTORY_PAGE_TURNS, previewToolResults: true };
 	}
@@ -313,7 +315,7 @@ export class ChatWidgetModel extends Disposable {
 			changesScope: this.supportsConversationChangeReview && this.selection.kind === 'session' ? 'conversation' : undefined,
 			changesError: this.threadChangesError,
 			contextUsage: this.contextUsage,
-			approvalMode: this.selectedApprovalModes.get().get(this.composerIdentity) ?? this._thread?.turns.at(-1)?.approvalMode ?? this.defaultApprovalMode.get(),
+			approvalMode: this.selectedApprovalModes.get().get(this.composerIdentity) ?? this._thread?.turns.at(-1)?.approvalMode ?? this.defaultApprovalMode.get() ?? 'manual',
 			models: this._models,
 			canSelectModel: this.requestHandler ? false : undefined,
 			modelsError: this.modelsError,
@@ -1355,6 +1357,12 @@ export class ChatWidgetModel extends Disposable {
 			this.setState('ready');
 			return;
 		}
+		if (this.selection.kind === 'untitled' && !this.catalogsFollowSelection) {
+			// The draft is already editable. First send still awaits its provider's setup.
+			this.setState('ready');
+			await this.initializeCatalogs();
+			return;
+		}
 		this.setState('loading');
 		if (this.selection.kind === 'untitled') {
 			await this.loadCatalogs();
@@ -1363,7 +1371,18 @@ export class ChatWidgetModel extends Disposable {
 			}
 			return;
 		}
-		await Promise.all([this.subscribe(this.selection.active), this.loadCatalogs()]);
+		await Promise.all([this.subscribe(this.selection.active), this.initializeCatalogs()]);
+	}
+
+	private initializeCatalogs(): Promise<void> {
+		if (this.catalogsFollowSelection) return this.loadCatalogs();
+		if (this.initialCatalogSetup) {
+			this.refreshModelAvailability();
+			return this.initialCatalogSetup;
+		}
+		return this.initialCatalogSetup = this.loadCatalogs().then(() => {
+			if (this.modelsError !== undefined || this.defaultApprovalMode.get() === undefined) this.initialCatalogSetup = undefined;
+		});
 	}
 
 	private async loadDefaultApprovalMode(): Promise<void> {

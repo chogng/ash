@@ -30,6 +30,7 @@ export class AshChatModel extends ChatWidgetModel {
 	override get commandInterpretation(): 'literal' { return 'literal'; }
 	protected override get isCodeConversation(): boolean { return false; }
 	protected override get useSkillSelectors(): boolean { return this.presentation === 'session'; }
+	protected override get catalogsFollowSelection(): boolean { return this.presentation === 'session'; }
 	protected override get snapshotHistory() { return this.presentation === 'session' ? undefined : super.snapshotHistory; }
 	protected override get submissionApprovalMode() { return this.presentation === 'session' ? this.inputState.approvalMode : super.submissionApprovalMode; }
 	override get isAutomaticModel(): boolean { return this.presentation === 'session' && super.isAutomaticModel; }
