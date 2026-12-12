@@ -52,7 +52,13 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(info.getByText('ash.docs', { exact: true })).toBeVisible();
 	await expect(info.getByText('扩展市场', { exact: true })).toBeVisible();
 	await expect(info.getByText('2026-12-12', { exact: true })).toBeVisible();
-	await expect(info.getByRole('term').filter({ hasText: /: docs$/ })).toBeVisible();
+	// The development profile may not have the optional managed Python bundle.
+	// In that case the UI shows the signed capability ID and an explicit status.
+	const reader = info.getByRole('term').filter({ hasText: /^(?:ash\.docs@ash: )?docs$/ });
+	await expect(reader).toBeVisible();
+	if (await reader.textContent() === 'docs') {
+		await expect(info.getByRole('definition').filter({ hasText: '未报告运行状态' })).toBeVisible();
+	}
 	await expect(card.locator('.extension-connector-name')).toHaveText('Microsoft Word');
 	await expect(info.getByRole('term').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await root.getByRole('tab', { name: '技能', exact: true }).click();
