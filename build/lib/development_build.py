@@ -239,6 +239,7 @@ class DevelopmentBuildPlan:
         dep_info = {}
         artifacts = set()
         script_aliases = set()
+        script_outputs = []
         resolved = {}
         dependency_files = set()
         package_roots = {
@@ -329,6 +330,7 @@ class DevelopmentBuildPlan:
                         self.groups.pop(key, None)
                         return
                     tracked.add(str(output))
+                    script_outputs.append(output)
                     for line in output.read_text(encoding="utf-8").splitlines():
                         match = re.match(r"cargo::?rerun-if-changed=(.*)", line)
                         if match:
@@ -339,19 +341,30 @@ class DevelopmentBuildPlan:
                                 tracked.add(str(path))
         if not roots or not artifacts:
             return
+        before = self.before.get(key)
+        cutoff = self.started - 1_000_000_000
+        # First builds often have fresh build-script output. Those inputs already
+        # rule out a reusable group, so save discovery without hashing the graph.
+        sources = None
         try:
-            sources = _sources(sorted(roots), sorted(tracked), self.checked)
+            if before is not None or not any(
+                stamp is not None and max(stamp[1:3]) > cutoff
+                for stamp in map(_stamp, script_outputs)
+            ):
+                sources = _sources(sorted(roots), sorted(tracked), self.checked)
         except OSError:
             self.groups.pop(key, None)
             return
         # A save during compilation belongs to the next build. Never bless a
         # post-save snapshot as the inputs of an earlier compiler invocation.
-        before = self.before.get(key)
-        if (before is not None and before != sources) or (
-            before is None
-            and any(
-                stamp and max(stamp[1:3]) > self.started - 1_000_000_000
-                for stamp in sources.values()
+        if (
+            sources is None
+            or (before is not None and before != sources)
+            or (
+                before is None
+                and any(
+                    stamp and max(stamp[1:3]) > cutoff for stamp in sources.values()
+                )
             )
         ):
             self.groups.pop(key, None)

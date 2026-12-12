@@ -291,6 +291,24 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Optional package executable"):
                 validate_package_directory(output, spec)
 
+    def test_component_digest_is_checked_against_package_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            spec = TARGETS["x86_64-pc-windows-msvc"]
+            output = create_runtime_package(Path(temporary), spec.target)
+            metadata_path = output / "ash-package.json"
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            component = metadata["components"]["appServer"]
+            self.assertEqual(
+                component["binarySha256"], metadata["files"][metadata["entrypoint"]]
+            )
+
+            component["binarySha256"] = "0" * 64
+            metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+            with self.assertRaisesRegex(
+                RuntimeError, "Package component digest does not match: appServer"
+            ):
+                validate_package_directory(output, spec)
+
     def test_product_services_requires_every_sources_regular_trust_root(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

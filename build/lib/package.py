@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, Mapping, Optional
 from urllib.parse import urlsplit
@@ -357,20 +358,18 @@ def assemble_package(staging: Path, inputs: dict) -> None:
         )
 
     suffix = ".exe" if is_windows else ""
-    for component, relative in package_binary_layout(executables).items():
-        destination = staging / relative.format(exe=suffix)
-        copy_executable(Path(executables[component]), destination, is_windows)
+    binary_paths = {
+        component: relative.format(exe=suffix)
+        for component, relative in package_binary_layout(executables).items()
+    }
     if is_windows:
-        copy_executable(
-            Path(executables["windowsSandbox"]),
-            binary_dir / "ash-windows-sandbox.exe",
-            True,
+        binary_paths.update(
+            windowsSandbox="bin/ash-windows-sandbox.exe",
+            windowsSandboxService="bin/ash-windows-sandbox-service.exe",
         )
-        copy_executable(
-            Path(executables["windowsSandboxService"]),
-            binary_dir / "ash-windows-sandbox-service.exe",
-            True,
-        )
+    for component, relative in binary_paths.items():
+        copy_executable(Path(executables[component]), staging / relative, is_windows)
+    if is_windows:
         copy_windows_sandbox_notices(source_root, resources / "licenses")
     ripgrep = inputs["ripgrep"]
     tgrep = inputs["tgrep"]
@@ -415,19 +414,9 @@ def assemble_package(staging: Path, inputs: dict) -> None:
         if options["buildProfile"] != "release":
             raise RuntimeError("Companion symbols require the release profile")
         store = SymbolStore(Path(inputs["symbolsDir"]), source_root)
-        for component, relative in package_binary_layout(executables).items():
+        for component, relative in binary_paths.items():
             if component != "livekit":
-                store.collect(
-                    Path(executables[component]),
-                    staging / relative.format(exe=suffix),
-                    target,
-                )
-        if is_windows:
-            for component, name in (
-                ("windowsSandbox", "ash-windows-sandbox.exe"),
-                ("windowsSandboxService", "ash-windows-sandbox-service.exe"),
-            ):
-                store.collect(Path(executables[component]), binary_dir / name, target)
+                store.collect(Path(executables[component]), staging / relative, target)
 
     components = {
         "tgrep": {
@@ -441,22 +430,6 @@ def assemble_package(staging: Path, inputs: dict) -> None:
             if key in ("archive", "archiveSha256", "binarySha256", "source", "version")
         },
     }
-    for component, relative in package_binary_layout(executables).items():
-        components[component] = {
-            "source": "cargo-build",
-            "binarySha256": file_sha256(staging / relative.format(exe=suffix)),
-        }
-    if options["updatePublicKey"] is not None:
-        components["appServer"]["updatePublicKey"] = options["updatePublicKey"]
-    if is_windows:
-        components["windowsSandbox"] = {
-            "source": "cargo-build",
-            "binarySha256": file_sha256(binary_dir / "ash-windows-sandbox.exe"),
-        }
-        components["windowsSandboxService"] = {
-            "source": "cargo-build",
-            "binarySha256": file_sha256(binary_dir / "ash-windows-sandbox-service.exe"),
-        }
     if node is not None:
         components["node"] = {
             key: node[key]
@@ -487,6 +460,16 @@ def assemble_package(staging: Path, inputs: dict) -> None:
             "sourceArchiveSha256": bubblewrap["archiveSha256"],
             "version": bubblewrap["version"],
         }
+
+    # Component and package identities describe the same staged executable bytes.
+    files = package_files(staging)
+    for component, relative in binary_paths.items():
+        components[component] = {
+            "source": "cargo-build",
+            "binarySha256": files[relative],
+        }
+    if options["updatePublicKey"] is not None:
+        components["appServer"]["updatePublicKey"] = options["updatePublicKey"]
 
     remote_release = inputs.get("remoteRuntimeRelease")
     catalog = None
@@ -538,7 +521,6 @@ def assemble_package(staging: Path, inputs: dict) -> None:
                 "Electron contract requires a valid version and host-provided Node"
             )
         identity["javascriptRuntime"]["electronVersion"] = electron_version
-    files = package_files(staging)
     metadata = {
         **identity,
         "buildId": package_build_id(identity, files),
@@ -646,6 +628,7 @@ def validate_package_directory(package: Path, spec: TargetSpec) -> None:
     if "app" in components:
         first_party_artifacts["app"] = package / "bin" / spec.app_name
         executables.append(package / "bin" / spec.app_name)
+    files = package_files(package)
     for component_name, artifact in first_party_artifacts.items():
         component = components.get(component_name)
         expected_digest = (
@@ -654,12 +637,11 @@ def validate_package_directory(package: Path, spec: TargetSpec) -> None:
         if (
             not isinstance(expected_digest, str)
             or re.fullmatch(r"[a-f0-9]{64}", expected_digest) is None
-            or file_sha256(artifact) != expected_digest
+            or files.get(artifact.relative_to(package).as_posix()) != expected_digest
         ):
             raise RuntimeError(
                 "Package component digest does not match: {}".format(component_name)
             )
-    files = package_files(package)
     if metadata.get("files") != files:
         raise RuntimeError("Package file manifest does not match its contents")
     identity = {
@@ -1097,7 +1079,7 @@ def write_json(path: Path, value: object) -> None:
 
 
 def package_files(package: Path) -> Dict[str, str]:
-    files = {}
+    paths = {}
 
     def visit(directory: Path) -> None:
         for path in sorted(directory.iterdir(), key=lambda candidate: candidate.name):
@@ -1108,14 +1090,20 @@ def package_files(package: Path) -> Dict[str, str]:
             elif path.is_file():
                 relative = path.relative_to(package).as_posix()
                 if relative not in (METADATA_FILE, ".lease"):
-                    files[relative] = file_sha256(path)
+                    paths[relative] = path
             else:
                 raise RuntimeError(
                     "Package contains an unsupported file: {}".format(path)
                 )
 
     visit(package)
-    return files
+    # Fresh package files can block reads on filesystem scanning. Bound the
+    # workers and preserve the manifest's traversal order.
+    workers = min(os.cpu_count() or 1, 8, (len(paths) + 63) // 64)
+    if workers <= 1:
+        return {relative: file_sha256(path) for relative, path in paths.items()}
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        return dict(zip(paths, executor.map(file_sha256, paths.values()), strict=True))
 
 
 def package_build_id(identity: Dict[str, object], files: Dict[str, str]) -> str:

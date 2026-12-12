@@ -314,6 +314,32 @@ class DevelopmentBuildTests(unittest.TestCase):
         self.assertIsNone(plan.reuse(["first"]))
         self.assertIsNone(self.plan().packages)
 
+    def test_new_build_script_output_records_discovery_without_hashing_sources(self):
+        name = "first"
+        plan = self.plan()
+        plan.packages = {name}
+        extra = self.root / "external.rs"
+        extra.write_text("build input")
+        output = self.root / "target/build/first/output"
+        output.parent.mkdir(parents=True)
+        output.write_text(f"cargo:rerun-if-changed={extra}\n")
+        self.messages[name].append(
+            {
+                "reason": "build-script-executed",
+                "package_id": name,
+                "out_dir": str(output.parent / "out"),
+            }
+        )
+
+        with patch("build.lib.development_build._sources") as capture:
+            plan.record([name], self.outputs[name], self.messages[name])
+            capture.assert_not_called()
+        plan.save()
+
+        discovery = self.plan()
+        self.assertIsNone(discovery.reuse([name]))
+        self.assertIn(str(extra), discovery.discoveries[json.dumps([name])]["tracked"])
+
     def test_build_script_directory_inputs_are_not_lost(self):
         extra = self.root / "extra"
         extra.mkdir()
