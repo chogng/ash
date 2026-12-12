@@ -3,6 +3,8 @@ use crate::Job;
 use crate::Observation;
 use crate::Store;
 use crate::Workflow;
+use crate::store::SchedulerSnapshot;
+use crate::store::WorkflowReload;
 use crate::store::active;
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
@@ -43,188 +45,7 @@ impl Runtime {
         let (stop, receiver) = mpsc::channel();
         let worker = std::thread::Builder::new()
             .name("ash-symphony".into())
-            .spawn(move || {
-                let (poll_result, results) = mpsc::sync_channel(4);
-                let mut polls: BTreeMap<String, JoinHandle<()>> = BTreeMap::new();
-                let (execution_result, observations) = mpsc::sync_channel(100);
-                let mut executions: BTreeMap<String, JoinHandle<()>> = BTreeMap::new();
-                let mut retry_execution = BTreeMap::new();
-                let mut last_reload = 0;
-                loop {
-                    let before = store.jobs().ok();
-                    let plans_before = store.workflows().ok();
-                    let current = now();
-                    while let Ok((workflow, result)) = results.try_recv() {
-                        let workflow: Workflow = workflow;
-                        if let Some(worker) = polls.remove(&workflow.id) {
-                            let _ = worker.join();
-                        }
-                        let saved = match result {
-                            Ok(issues) => store.ingest(&workflow, issues, current),
-                            Err(error) => {
-                                store.poll_error(&workflow.id, &workflow.digest, error, current)
-                            }
-                        };
-                        if let Err(error) = saved {
-                            let message = error.to_string();
-                            let _ = store.poll_error(
-                                &workflow.id,
-                                &workflow.digest,
-                                message.clone(),
-                                current,
-                            );
-                            executor.report_error(&message);
-                        }
-                    }
-                    while let Ok((job, result)) = observations.try_recv() {
-                        let job: Job = job;
-                        if let Some(worker) = executions.remove(&job.id) {
-                            let _ = worker.join();
-                        }
-                        match result {
-                            Ok(observation) => {
-                                if let Err(error) = store.observe(&job, observation, current) {
-                                    executor.report_error(&error.to_string());
-                                }
-                            }
-                            Err(error) => {
-                                // An uncertain delivery keeps its frozen command and input. Never reserve a second attempt.
-                                retry_execution
-                                    .insert(job.id.clone(), current.saturating_add(5000));
-                                let _ = store.advance_error(&job, error);
-                            }
-                        }
-                    }
-                    let reloading = current.saturating_sub(last_reload) >= 2000;
-                    if reloading {
-                        last_reload = current;
-                    }
-                    match store.plans() {
-                        Ok(plans) => {
-                            for mut plan in plans {
-                                if reloading && !plan.workflow.builtin {
-                                    plan = match store.reload(
-                                        &plan.workflow,
-                                        Workflow::load(Path::new(&plan.workflow.path)),
-                                    ) {
-                                        Ok(plan) => plan,
-                                        Err(error) => {
-                                            executor.report_error(&error.to_string());
-                                            continue;
-                                        }
-                                    };
-                                }
-                                let scheduled = (plan.enabled
-                                    || before.as_ref().is_some_and(|jobs| {
-                                        jobs.iter().any(|job| {
-                                            job.workflow_id == plan.workflow.id
-                                                && active(job.status)
-                                        })
-                                    }))
-                                    && current.saturating_sub(plan.polled_at)
-                                        >= plan.workflow.poll_interval_ms;
-                                if (plan.pull_requested || scheduled)
-                                    && !matches!(plan.workflow.tracker, crate::Tracker::Local)
-                                    && polls.len() < 4
-                                    && !polls.contains_key(&plan.workflow.id)
-                                {
-                                    let workflow = plan.workflow;
-                                    let id = workflow.id.clone();
-                                    let digest = workflow.digest.clone();
-                                    let executor = Arc::clone(&executor);
-                                    let token = token.clone();
-                                    let results = poll_result.clone();
-                                    match std::thread::Builder::new()
-                                        .name("ash-symphony-tracker".into())
-                                        .spawn(move || {
-                                            let result = executor.poll(&workflow, &token);
-                                            // The channel has one slot per admitted poll, so shutdown cannot deadlock.
-                                            let _ = results.send((workflow, result));
-                                        }) {
-                                        Ok(worker) => {
-                                            polls.insert(id, worker);
-                                        }
-                                        Err(error) => {
-                                            let _ = store.poll_error(
-                                                &id,
-                                                &digest,
-                                                error.to_string(),
-                                                current,
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Err(error) => executor.report_error(&error.to_string()),
-                    }
-                    if let Err(error) = store.reserve(current) {
-                        executor.report_error(&error.to_string());
-                    }
-                    match store.jobs() {
-                        Ok(jobs) => {
-                            for job in jobs
-                                .into_iter()
-                                .filter(|job| active(job.status) || job.cleanup_pending)
-                            {
-                                if token.is_cancelled() {
-                                    break;
-                                }
-                                if executions.len() >= 100
-                                    || executions.contains_key(&job.id)
-                                    || retry_execution
-                                        .get(&job.id)
-                                        .is_some_and(|retry| *retry > current)
-                                {
-                                    continue;
-                                }
-                                let worker_executor = Arc::clone(&executor);
-                                let token = token.clone();
-                                let results = execution_result.clone();
-                                let id = job.id.clone();
-                                match std::thread::Builder::new()
-                                    .name("ash-symphony-execution".into())
-                                    .spawn(move || {
-                                        let result = if !active(job.status) && job.cleanup_pending {
-                                            worker_executor.cleanup(&job, &token).map(|()| {
-                                                Observation {
-                                                    status: job.status,
-                                                    session_id: job.session_id.clone(),
-                                                    thread_id: job.thread_id.clone(),
-                                                    turn_id: job.turn_id.clone(),
-                                                    error: None,
-                                                }
-                                            })
-                                        } else {
-                                            worker_executor.advance(&job, &token)
-                                        };
-                                        let _ = results.send((job, result));
-                                    }) {
-                                    Ok(worker) => {
-                                        executions.insert(id, worker);
-                                    }
-                                    Err(error) => executor.report_error(&error.to_string()),
-                                }
-                            }
-                        }
-                        Err(error) => executor.report_error(&error.to_string()),
-                    }
-                    if before != store.jobs().ok() || plans_before != store.workflows().ok() {
-                        executor.changed();
-                    }
-                    match receiver.recv_timeout(Duration::from_millis(250)) {
-                        Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    }
-                }
-                // Cancellation is raised by Drop before joining this coordinator.
-                for (_, worker) in executions {
-                    let _ = worker.join();
-                }
-                for (_, worker) in polls {
-                    let _ = worker.join();
-                }
-            })?;
+            .spawn(move || Scheduler::new(store, executor, token).run(receiver))?;
         Ok(Self {
             cancellation,
             stop,
@@ -239,6 +60,255 @@ impl Drop for Runtime {
         let _ = self.stop.send(());
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
+        }
+    }
+}
+
+/// One handle per admitted key. The handle owns its result, so a worker can
+/// always finish during shutdown without a coordinator draining a channel.
+struct Workers<T> {
+    handles: BTreeMap<String, JoinHandle<T>>,
+    limit: usize,
+}
+
+impl<T: Send + 'static> Workers<T> {
+    fn new(limit: usize) -> Self {
+        Self {
+            handles: BTreeMap::new(),
+            limit,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.handles.is_empty()
+    }
+
+    fn try_start(
+        &mut self,
+        id: &str,
+        name: &str,
+        task: impl FnOnce() -> T + Send + 'static,
+    ) -> std::io::Result<()> {
+        if self.handles.len() >= self.limit || self.handles.contains_key(id) {
+            return Ok(());
+        }
+        let handle = std::thread::Builder::new().name(name.into()).spawn(task)?;
+        self.handles.insert(id.to_owned(), handle);
+        Ok(())
+    }
+
+    fn finished(&mut self, executor: &dyn Executor) -> impl Iterator<Item = T> {
+        self.handles
+            .extract_if(.., |_, worker| worker.is_finished())
+            .filter_map(move |(id, worker)| match worker.join() {
+                Ok(result) => Some(result),
+                Err(_) => {
+                    executor.report_error(&format!("Symphony worker panicked for {id}"));
+                    None
+                }
+            })
+    }
+
+    fn join(self) {
+        for worker in self.handles.into_values() {
+            let _ = worker.join();
+        }
+    }
+}
+
+struct Scheduler {
+    store: Arc<Store>,
+    executor: Arc<dyn Executor>,
+    cancellation: CancellationToken,
+    polls: Workers<(Workflow, Result<Vec<Issue>, String>)>,
+    executions: Workers<(Job, Result<Observation, String>)>,
+    retry_at: BTreeMap<String, u64>,
+    next_reload: u64,
+}
+
+impl Scheduler {
+    fn new(
+        store: Arc<Store>,
+        executor: Arc<dyn Executor>,
+        cancellation: CancellationToken,
+    ) -> Self {
+        Self {
+            store,
+            executor,
+            cancellation,
+            polls: Workers::new(4),
+            executions: Workers::new(100),
+            retry_at: BTreeMap::new(),
+            next_reload: 0,
+        }
+    }
+
+    fn run(mut self, stop: mpsc::Receiver<()>) {
+        while !self.cancellation.is_cancelled() {
+            if let Err(error) = self.tick(now()) {
+                self.executor.report_error(&error.to_string());
+            }
+            if stop.recv_timeout(Duration::from_millis(250)) != Err(mpsc::RecvTimeoutError::Timeout)
+            {
+                break;
+            }
+        }
+        // Runtime cancels IO before joining the coordinator.
+        self.executions.join();
+        self.polls.join();
+    }
+
+    fn tick(&mut self, now: u64) -> Result<(), crate::Error> {
+        let reload = if now >= self.next_reload {
+            WorkflowReload::Due
+        } else {
+            WorkflowReload::Deferred
+        };
+        // In-flight work must be reconciled even if a control paused the workflow.
+        if self.polls.is_empty()
+            && self.executions.is_empty()
+            && !self.store.work_due(now, reload)?
+        {
+            return Ok(());
+        }
+        let before = self.store.scheduler_snapshot()?;
+        let refreshed;
+        let inputs = if self.reconcile(now) {
+            // Poll timestamps and paused workflows with active jobs may have changed.
+            refreshed = self.store.scheduler_snapshot()?;
+            &refreshed
+        } else {
+            &before
+        };
+        if reload == WorkflowReload::Due {
+            self.next_reload = now.saturating_add(2_000);
+        }
+        self.poll_workflows(inputs, reload, now);
+        if let Err(error) = self.store.reserve(now) {
+            self.executor.report_error(&error.to_string());
+        }
+        let after = self.store.scheduler_snapshot()?;
+        let changed = after.changed_since(&before);
+        self.dispatch(after, now);
+        if changed {
+            self.executor.changed();
+        }
+        Ok(())
+    }
+
+    fn reconcile(&mut self, now: u64) -> bool {
+        let mut completed = false;
+        for (workflow, result) in self.polls.finished(self.executor.as_ref()) {
+            completed = true;
+            let saved = match result {
+                Ok(issues) => self.store.ingest(&workflow, issues, now),
+                Err(error) => self
+                    .store
+                    .poll_error(&workflow.id, &workflow.digest, error, now),
+            };
+            if let Err(error) = saved {
+                let message = error.to_string();
+                let _ = self
+                    .store
+                    .poll_error(&workflow.id, &workflow.digest, message.clone(), now);
+                self.executor.report_error(&message);
+            }
+        }
+        for (job, result) in self.executions.finished(self.executor.as_ref()) {
+            completed = true;
+            let saved = match result {
+                Ok(observation) => self.store.observe(&job, observation, now),
+                Err(error) => {
+                    // Reconcile the frozen command on retry, without reserving a second attempt.
+                    self.retry_at
+                        .insert(job.id.clone(), now.saturating_add(5_000));
+                    self.store.advance_error(&job, error)
+                }
+            };
+            if let Err(error) = saved {
+                self.executor.report_error(&error.to_string());
+            }
+        }
+        completed
+    }
+
+    fn poll_workflows(&mut self, inputs: &SchedulerSnapshot, reload: WorkflowReload, now: u64) {
+        for plan in inputs.plans.values() {
+            if self.cancellation.is_cancelled() {
+                break;
+            }
+            let reloaded;
+            let plan = if reload == WorkflowReload::Due && !plan.workflow.builtin {
+                match self.store.reload(
+                    &plan.workflow,
+                    Workflow::load(Path::new(&plan.workflow.path)),
+                ) {
+                    Ok(current) => {
+                        reloaded = current;
+                        &reloaded
+                    }
+                    Err(error) => {
+                        self.executor.report_error(&error.to_string());
+                        continue;
+                    }
+                }
+            } else {
+                plan
+            };
+            if !inputs.poll_due(plan, now) {
+                continue;
+            }
+            let workflow = plan.workflow.clone();
+            let executor = Arc::clone(&self.executor);
+            let token = self.cancellation.clone();
+            if let Err(error) =
+                self.polls
+                    .try_start(&plan.workflow.id, "ash-symphony-tracker", move || {
+                        let result = executor.poll(&workflow, &token);
+                        (workflow, result)
+                    })
+                && let Err(error) = self.store.poll_error(
+                    &plan.workflow.id,
+                    &plan.workflow.digest,
+                    error.to_string(),
+                    now,
+                )
+            {
+                self.executor.report_error(&error.to_string());
+            }
+        }
+    }
+
+    fn dispatch(&mut self, snapshot: SchedulerSnapshot, now: u64) {
+        self.retry_at.retain(|_, retry| *retry > now);
+        for (id, job) in snapshot.jobs {
+            if self.cancellation.is_cancelled() {
+                break;
+            }
+            if (!active(job.status) && !job.cleanup_pending) || self.retry_at.contains_key(&id) {
+                continue;
+            }
+            let executor = Arc::clone(&self.executor);
+            let token = self.cancellation.clone();
+            if let Err(error) =
+                self.executions
+                    .try_start(&id, "ash-symphony-execution", move || {
+                        let result = if active(job.status) {
+                            executor.advance(&job, &token)
+                        } else {
+                            executor.cleanup(&job, &token).map(|()| Observation {
+                                status: job.status,
+                                session_id: job.session_id.clone(),
+                                thread_id: job.thread_id.clone(),
+                                turn_id: job.turn_id.clone(),
+                                error: None,
+                            })
+                        };
+                        (job, result)
+                    })
+            {
+                self.executor.report_error(&error.to_string());
+            }
         }
     }
 }

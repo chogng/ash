@@ -88,6 +88,15 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     assert_eq!(messages["result"]["conversation"]["status"], "completed");
     assert_eq!(messages["result"]["messages"][0]["role"], "user");
     assert_eq!(messages["result"]["messages"][0]["text"], "Say hello");
+    let board = call(
+        &server,
+        &mut second,
+        json!({"jsonrpc":"2.0","id":11,"method":"symphony/read","params":{}}),
+    );
+    assert_eq!(
+        board["result"]["conversations"][0],
+        messages["result"]["conversation"]
+    );
     let previous_duration = messages["result"]["conversation"]["durationMs"]
         .as_u64()
         .unwrap();

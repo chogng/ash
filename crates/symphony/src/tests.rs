@@ -3,6 +3,7 @@ use crate::Issue;
 use crate::Observation;
 use crate::Store;
 use crate::Workflow;
+use crate::store::WorkflowReload;
 use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyControl;
 use ash_protocol::SymphonySubmitMode;
@@ -111,16 +112,16 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
     drop(connection);
 
     let store = Store::open(&db).unwrap();
-    assert_eq!(store.workflows().unwrap().len(), 2);
+    assert_eq!(store.board().unwrap().workflows.len(), 2);
     assert_eq!(
-        store.monitor_job(&local_job).unwrap().0.issue.title,
+        store.board_job(&local_job).unwrap().0.issue.title,
         "Local issue"
     );
     assert_eq!(
-        store.monitor_job(&github_job).unwrap().0.issue.title,
+        store.board_job(&github_job).unwrap().0.issue.title,
         "GitHub issue"
     );
-    assert!(matches!(store.monitor_job(&old_job), Err(Error::NotFound)));
+    assert!(matches!(store.board_job(&old_job), Err(Error::NotFound)));
     assert!(store.reserve(1).unwrap().is_empty());
     drop(store);
 
@@ -148,7 +149,7 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
             .submit_builtin("invalid", root.path(), "", "", SymphonySubmitMode::Backlog)
             .is_err()
     );
-    assert!(store.workflows().unwrap().is_empty());
+    assert!(store.board().unwrap().workflows.is_empty());
     let id = store
         .submit_builtin(
             "first",
@@ -158,13 +159,13 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
             SymphonySubmitMode::Backlog,
         )
         .unwrap();
-    let builtin = store.workflows().unwrap().pop().unwrap();
+    let builtin = store.board().unwrap().workflows.pop().unwrap();
     assert!(builtin.builtin);
     assert_eq!(
         builtin.directory,
         root.path().canonicalize().unwrap().to_string_lossy()
     );
-    assert_eq!(store.monitor_job(&id).unwrap().1, SymphonyBoardStage::Todo);
+    assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Todo);
     assert!(!root.path().join("WORKFLOW.md").exists());
 
     let custom = workflow(&root, "tracker:\n  kind: local");
@@ -189,7 +190,7 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
     store
         .submit_builtin("second", root.path(), "Next", "", SymphonySubmitMode::Queue)
         .unwrap();
-    let workflows = store.workflows().unwrap();
+    let workflows = store.board().unwrap().workflows;
     assert_eq!(workflows.len(), 2);
     assert!(
         !workflows
@@ -221,7 +222,7 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
 
     let store = Store::open(&path).unwrap();
     assert!(store.reserve(0).unwrap().is_empty());
-    assert_eq!(store.monitor_job(&id).unwrap().1, SymphonyBoardStage::Todo);
+    assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Todo);
     assert!(matches!(
         store.submit(
             "submit",
@@ -235,20 +236,20 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
     store.control("start", &id, SymphonyControl::Run).unwrap();
     let job = store.reserve(1).unwrap().remove(0);
     assert_eq!(
-        store.monitor_job(&id).unwrap().1,
+        store.board_job(&id).unwrap().1,
         SymphonyBoardStage::InProgress
     );
     store
         .observe(&job, observation(SymphonyTaskStatus::Completed), 2)
         .unwrap();
     assert_eq!(
-        store.monitor_job(&id).unwrap().1,
+        store.board_job(&id).unwrap().1,
         SymphonyBoardStage::InReview
     );
     store
         .control("accept", &id, SymphonyControl::Complete)
         .unwrap();
-    assert_eq!(store.monitor_job(&id).unwrap().1, SymphonyBoardStage::Done);
+    assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Done);
 }
 
 #[test]
@@ -264,15 +265,18 @@ fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses()
     store
         .set_enabled("pause-workflow", &manual.id, false)
         .unwrap();
+    assert!(!store.work_due(100, WorkflowReload::Deferred).unwrap());
+    assert!(store.work_due(100, WorkflowReload::Due).unwrap());
     store.request_pull(&manual.id).unwrap();
+    assert!(store.work_due(100, WorkflowReload::Deferred).unwrap());
     assert!(store.needs_host().unwrap());
-    assert!(store.workflows().unwrap()[0].pull_requested);
+    assert!(store.board().unwrap().workflows[0].pull_requested);
     drop(store);
 
     let store = Store::open(&db).unwrap();
     let issues = vec![issue("MANUAL", "Todo", 1), issue("AUTO", "Todo", 2)];
     store.ingest(&manual, issues.clone(), 1000).unwrap();
-    assert!(!store.workflows().unwrap()[0].pull_requested);
+    assert!(!store.board().unwrap().workflows[0].pull_requested);
     assert_eq!(store.jobs().unwrap().len(), 2);
     assert!(!store.needs_host().unwrap());
     store
@@ -286,7 +290,7 @@ fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses()
         .find(|job| job.issue.id == "MANUAL")
         .unwrap();
     assert_eq!(
-        store.monitor_job(&manual_job.id).unwrap().1,
+        store.board_job(&manual_job.id).unwrap().1,
         SymphonyBoardStage::Todo
     );
     store
@@ -333,25 +337,25 @@ fn tracker_review_terminal_and_missing_issues_have_distinct_board_stages() {
         .ingest(&plan, vec![issue("ONE", "Validation", 1)], 1)
         .unwrap();
     assert_eq!(
-        store.monitor_job(&id).unwrap().1,
+        store.board_job(&id).unwrap().1,
         SymphonyBoardStage::InReview
     );
     store.ingest(&plan, Vec::new(), 2).unwrap();
     assert_eq!(
-        store.monitor_job(&id).unwrap().1,
+        store.board_job(&id).unwrap().1,
         SymphonyBoardStage::Attention
     );
     store
         .ingest(&plan, vec![issue("ONE", "Unplanned", 1)], 3)
         .unwrap();
     assert_eq!(
-        store.monitor_job(&id).unwrap().1,
+        store.board_job(&id).unwrap().1,
         SymphonyBoardStage::Attention
     );
     store
         .ingest(&plan, vec![issue("ONE", "Done", 1)], 4)
         .unwrap();
-    assert_eq!(store.monitor_job(&id).unwrap().1, SymphonyBoardStage::Done);
+    assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Done);
 }
 
 #[test]
@@ -567,7 +571,7 @@ fn bad_reload_blocks_new_dispatch_without_changing_an_accepted_attempt() {
         .unwrap();
     assert!(store.reserve(2000).unwrap().is_empty());
     assert!(
-        store.workflows().unwrap()[0]
+        store.board().unwrap().workflows[0]
             .error
             .as_ref()
             .unwrap()
@@ -1021,4 +1025,137 @@ fn continuation_keeps_its_worker_slot_when_a_higher_priority_issue_arrives() {
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].id, first.id);
     assert_eq!(next[0].turn_number, 2);
+}
+
+#[test]
+fn idle_schedule_tracks_local_and_external_commits_and_retry_deadlines() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("state.db");
+    let store = Store::open(&path).unwrap();
+    let writer = Store::open(&path).unwrap();
+    assert!(!store.work_due(10, WorkflowReload::Due).unwrap());
+    assert!(!store.needs_host().unwrap());
+    writer
+        .submit_builtin(
+            "external",
+            root.path(),
+            "Run",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    assert!(store.needs_host().unwrap());
+    assert!(store.work_due(10, WorkflowReload::Deferred).unwrap());
+    let job = store.reserve(10).unwrap().pop().unwrap();
+    store
+        .observe(&job, observation(SymphonyTaskStatus::Retrying), 20)
+        .unwrap();
+    let retry_at = store.job(&job.id).unwrap().retry_at;
+    assert!(retry_at > 20);
+    assert!(!store.work_due(retry_at - 1, WorkflowReload::Due).unwrap());
+    assert!(store.work_due(retry_at, WorkflowReload::Deferred).unwrap());
+}
+
+#[test]
+fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let workflow = workflow(
+        &root,
+        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo",
+    );
+    let store = Store::open(&root.path().join("state.db")).unwrap();
+    store.configure("configure", workflow.clone()).unwrap();
+    let initial = store.scheduler_snapshot().unwrap();
+    store.ingest(&workflow, vec![], 100).unwrap();
+    let polled = store.scheduler_snapshot().unwrap();
+    assert!(!polled.changed_since(&initial));
+    let plan = &polled.plans[&workflow.id];
+    assert!(!polled.poll_due(plan, 99 + workflow.poll_interval_ms));
+    assert!(polled.poll_due(plan, 100 + workflow.poll_interval_ms));
+    store
+        .poll_error(
+            &workflow.id,
+            &workflow.digest,
+            "tracker unavailable".into(),
+            200,
+        )
+        .unwrap();
+    let failed = store.scheduler_snapshot().unwrap();
+    assert!(failed.changed_since(&polled));
+    store.set_enabled("pause", &workflow.id, false).unwrap();
+    let paused = store.scheduler_snapshot().unwrap();
+    assert!(paused.changed_since(&failed));
+    assert!(!paused.poll_due(&paused.plans[&workflow.id], u64::MAX));
+    store.request_pull(&workflow.id).unwrap();
+    let requested = store.scheduler_snapshot().unwrap();
+    assert!(requested.changed_since(&paused));
+    assert!(requested.poll_due(&requested.plans[&workflow.id], 201));
+}
+
+#[test]
+fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart() {
+    use ash_async_utils::CancellationToken;
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    struct Uncertain {
+        dispatched: mpsc::Sender<crate::Job>,
+        changed: mpsc::Sender<()>,
+    }
+    impl crate::Executor for Uncertain {
+        fn poll(&self, _: &Workflow, _: &CancellationToken) -> Result<Vec<Issue>, String> {
+            panic!("local jobs do not poll a tracker")
+        }
+        fn advance(&self, job: &crate::Job, _: &CancellationToken) -> Result<Observation, String> {
+            self.dispatched.send(job.clone()).unwrap();
+            Err("delivery uncertain".into())
+        }
+        fn cleanup(&self, _: &crate::Job, _: &CancellationToken) -> Result<(), String> {
+            panic!("uncertain attempts still own their workspace")
+        }
+        fn changed(&self) {
+            self.changed.send(()).unwrap();
+        }
+        fn report_error(&self, error: &str) {
+            panic!("{error}");
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
+    let id = store
+        .submit_builtin(
+            "submit",
+            root.path(),
+            "Replay",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let (dispatched, attempts) = mpsc::channel();
+    let (changed, notifications) = mpsc::channel();
+    let executor = Arc::new(Uncertain {
+        dispatched,
+        changed,
+    });
+    let runtime = crate::Runtime::start(store.clone(), executor.clone()).unwrap();
+    let timeout = Duration::from_secs(3);
+    let first = attempts.recv_timeout(timeout).unwrap();
+    notifications.recv_timeout(timeout).unwrap(); // Reservation.
+    notifications.recv_timeout(timeout).unwrap(); // Persisted delivery error.
+    assert_eq!(
+        store.job(&id).unwrap().error.as_deref(),
+        Some("delivery uncertain")
+    );
+    drop(runtime);
+    assert!(attempts.try_recv().is_err());
+
+    let runtime = crate::Runtime::start(store, executor).unwrap();
+    let replay = attempts.recv_timeout(timeout).unwrap();
+    drop(runtime);
+    assert_eq!(replay.id, id);
+    assert_eq!(replay.attempt, first.attempt);
+    assert_eq!(replay.turn_number, first.turn_number);
+    assert_eq!(replay.invocation, first.invocation);
 }

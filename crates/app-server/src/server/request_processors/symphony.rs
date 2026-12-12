@@ -17,6 +17,7 @@ use ash_protocol::SymphonySnapshot;
 use ash_protocol::ThreadItem;
 use core_api::AgentRuntime;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Coordinates the existing owners needed by the symphony adapter.
@@ -48,14 +49,35 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
 impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor<'ctx, C> {
     pub(super) fn symphony_read(&self) -> Result<Value, RpcError> {
         let store = self.symphony_store()?;
-        let conversations = store
-            .monitor_jobs()
-            .map_err(error)?
+        let ash_symphony::BoardSnapshot { jobs, workflows } = store.board().map_err(error)?;
+        let mut ids: Vec<_> = jobs
+            .iter()
+            .filter_map(|(job, _)| job.session_id.clone())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let runtime = self.context.agent_runtime();
+        let mut summaries = BTreeMap::new();
+        // Limit bound parameters. Missing, hidden and legacy catalog entries use the
+        // same exact thread read as before, also preserving per-job read errors.
+        for batch in ids.chunks(512) {
+            if let Ok(sessions) = runtime.list_sessions_by_ids(batch) {
+                for thread in sessions.into_iter().flat_map(|session| session.threads) {
+                    if thread.last_activity_at_unix_ms.is_some() {
+                        summaries.insert(thread.thread_id.clone(), thread);
+                    }
+                }
+            }
+        }
+        let conversations = jobs
             .into_iter()
-            .map(|(job, stage)| self.symphony_conversation(&job, stage))
+            .map(|(job, stage)| {
+                let summary = job.thread_id.as_ref().and_then(|id| summaries.get(id));
+                self.symphony_conversation(&job, stage, summary)
+            })
             .collect();
         result(&SymphonySnapshot {
-            workflows: store.workflows().map_err(error)?,
+            workflows,
             conversations,
         })
     }
@@ -95,8 +117,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         }
         .map_err(error)?;
         self.updates.publish_symphony_changed();
-        let (job, stage) = store.monitor_job(&id).map_err(error)?;
-        result(&self.symphony_conversation(&job, stage))
+        let (job, stage) = store.board_job(&id).map_err(error)?;
+        result(&self.symphony_conversation(&job, stage, None))
     }
 
     pub(super) fn symphony_control(&self, params: &Value) -> Result<Value, RpcError> {
@@ -130,8 +152,9 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         let params: SymphonyMessagesParams = decode(params)?;
         let (job, stage) = self
             .symphony_store()?
-            .monitor_job(&params.id)
+            .board_job(&params.id)
             .map_err(error)?;
+        let mut conversation = Self::conversation(&job, stage);
         let mut messages = Vec::new();
         if let Some(id) = &job.thread_id {
             let thread = self
@@ -139,8 +162,12 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                 .agent_runtime()
                 .read_thread(id)
                 .map_err(super::core_error)?;
-            for item in thread.items {
-                let message = match item {
+            set_thread_activity(&mut conversation, &thread);
+            messages = thread
+                .items
+                .into_iter()
+                .rev()
+                .filter_map(|item| match item {
                     ThreadItem::UserMessage { item_id, text, .. } => Some(SymphonyMessage {
                         id: item_id.to_string(),
                         text,
@@ -152,17 +179,13 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                         role: SymphonyMessageRole::Assistant,
                     }),
                     _ => None,
-                };
-                if let Some(message) = message {
-                    messages.push(message);
-                }
-            }
-            if messages.len() > 300 {
-                messages.drain(..messages.len() - 300);
-            }
+                })
+                .take(300)
+                .collect();
+            messages.reverse();
         }
         result(&SymphonyMessages {
-            conversation: self.symphony_conversation(&job, stage),
+            conversation,
             description: job.issue.description,
             messages,
         })
@@ -172,8 +195,26 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         &self,
         job: &ash_symphony::Job,
         stage: SymphonyBoardStage,
+        summary: Option<&ash_protocol::SessionThread>,
     ) -> SymphonyConversation {
-        let mut conversation = SymphonyConversation {
+        let mut conversation = Self::conversation(job, stage);
+        if let Some(thread) = summary {
+            conversation.duration_ms = duration_ms(
+                thread.completed_turn_duration_ms,
+                thread.active_turn_started_at_unix_ms,
+            );
+            conversation.usage = thread.usage.clone();
+        } else if let Some(thread_id) = &job.thread_id {
+            match self.context.agent_runtime().read_thread(thread_id) {
+                Ok(thread) => set_thread_activity(&mut conversation, &thread),
+                Err(error) => conversation.error = Some(error.to_string()),
+            }
+        }
+        conversation
+    }
+
+    fn conversation(job: &ash_symphony::Job, stage: SymphonyBoardStage) -> SymphonyConversation {
+        SymphonyConversation {
             id: job.id.clone(),
             workflow_id: job.workflow_id.clone(),
             identifier: job.issue.identifier.clone(),
@@ -190,21 +231,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             usage: Default::default(),
             duration_ms: 0,
             error: job.error.clone(),
-        };
-        if let Some(thread_id) = &job.thread_id {
-            match self.context.agent_runtime().read_thread(thread_id) {
-                Ok(thread) => {
-                    conversation.duration_ms = thread.completed_turn_duration_ms().saturating_add(
-                        thread
-                            .active_turn_started_at_unix_ms()
-                            .map_or(0, |start| ash_symphony::now().saturating_sub(start)),
-                    );
-                    conversation.usage = thread.usage;
-                }
-                Err(error) => conversation.error = Some(error.to_string()),
-            }
         }
-        conversation
     }
 
     fn symphony_store(&self) -> Result<&'ctx ash_symphony::Store, RpcError> {
@@ -212,6 +239,18 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             .as_deref()
             .ok_or_else(|| RpcError::new(-32200, AppServerErrorName::SymphonyUnavailable))
     }
+}
+
+fn set_thread_activity(conversation: &mut SymphonyConversation, thread: &core_api::ThreadView) {
+    conversation.duration_ms = duration_ms(
+        thread.completed_turn_duration_ms(),
+        thread.active_turn_started_at_unix_ms(),
+    );
+    conversation.usage = thread.usage.clone();
+}
+
+fn duration_ms(completed: u64, started: Option<u64>) -> u64 {
+    completed.saturating_add(started.map_or(0, |start| ash_symphony::now().saturating_sub(start)))
 }
 
 fn error(error: ash_symphony::Error) -> RpcError {
