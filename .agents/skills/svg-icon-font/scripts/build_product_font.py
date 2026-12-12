@@ -114,7 +114,7 @@ def validate_layers(path, layers):
 
 def compile_fonts(source, media, typescript, out):
     from build_font import PAINT_ALIASES, UPM, build, make_glyph, normalize_svg
-    from build_sessions_font import build_sessions, merge_sessions
+    from build_sessions_font import BASE_SIZE, build_sessions, design_stroke_width, merge_sessions
 
     generate(source)
     manifest = source / "font/manifest.json"
@@ -182,19 +182,19 @@ def compile_fonts(source, media, typescript, out):
     sessions_profile = source / "font/sessions.json"
     sessions = build_sessions(temporary, sessions_profile, out / "sessions", colors)
 
-    def sidebar_weights(destination, centerlines):
+    def sidebar_weights(size):
+        destination = out / f"variable-{size}"
+        centerlines = out / "sessions/sources"
+        if size != BASE_SIZE:
+            centerlines /= str(size)
         font = destination / "subset.woff2"
         subprocess.run([sys.executable, "-B", str(SCRIPTS / "build_sidebar_variable.py"), "--source-directory", str(source),
+            "--stroke-width", str(design_stroke_width(sessions, size)),
             "--centerline-directory", str(centerlines), "--out", str(destination), "--font-output", str(font)], cwd=ROOT, check=True)
         return font
 
-    sessions_font = sidebar_weights(out / "variable", source)
-    optical_fonts = []
-    for size in (12, 18):
-        destination = out / f"sessions-{size}"
-        optical = build_sessions(temporary, sessions_profile, destination, colors, size=size)
-        weight_font = sidebar_weights(destination / "variable", destination / "sources")
-        optical_fonts.append((size, optical["woff2"], weight_font, optical["aliases"]))
+    sessions_font = sidebar_weights(BASE_SIZE)
+    optical_fonts = [(size, mapping, sidebar_weights(size)) for size, mapping in sessions["opticalSizes"].items()]
     coverage = merge_sessions(sessions_font, sessions["woff2"], codepoints, optical_fonts)
     validate_layers(report["woff2"], layers)
     validate_layers(sessions_font, layers)

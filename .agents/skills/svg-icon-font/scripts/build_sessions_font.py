@@ -18,38 +18,45 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._f_v_a_r import Axis
 from fontTools.ttLib.tables.otTables import PaintFormat
 from fontTools.varLib.featureVars import addFeatureVariations
+from fontTools.varLib.models import normalizeValue
 from picosvg.svg_types import SVGPath, difference, union
 
 from build_font import SVG_NS, build as build_static, read_manifest
 
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 DEFINITIONS = {"defs", "mask", "clipPath"}
+BASE_SIZE = 16
 
 
-def design_stroke_width(optical, size):
-    return round(optical["strokeWidth"] * 16 / size, 3)
+def design_stroke_width(profile, size):
+    # A font scales its entire em square. Compensate before expanding the
+    # stroke so its visible width stays constant in CSS pixels.
+    width = profile["strokeWidth"]
+    if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
+        raise ValueError("Sessions stroke width must be a finite positive number")
+    return width * BASE_SIZE / size
 
 
 def prepare_svg(path, profile, size=None):
     root = ET.fromstring(path.read_text())
     optical = profile["opticalSizes"][str(size)] if size is not None else None
-    width = profile.get("strokeWidths", {}).get(path.stem, profile["strokeWidth"] if optical is None else design_stroke_width(optical, size))
+    width = profile.get("strokeWidths", {}).get(path.stem, design_stroke_width(profile, size or BASE_SIZE))
     if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
         raise ValueError(f"{path}: Sessions stroke width must be a finite positive number")
     viewbox = [float(value) for value in root.attrib["viewBox"].replace(",", " ").split()]
-    scale = max(viewbox[2:]) / 16
+    scale = max(viewbox[2:]) / BASE_SIZE
     outlined = set(profile.get("outlinedFills", {}).get(path.stem, []))
     hollow = set(profile.get("outlineShapes", {}).get(path.stem, []))
     omitted = set(profile.get("omitShapes", {}).get(path.stem, []))
     inset = set(profile.get("insetStrokes", {}).get(path.stem, []))
-    source_width = profile.get("sourceWidths", {}).get(path.stem, 1) * scale
+    source_width = profile.get("sourceWidths", {}).get(path.stem, 1)
     found, hollowed, removed = set(), set(), set()
     changed = {"strokes": 0, "filledOutlines": 0, "outlineShapes": 0, "omittedShapes": 0}
     native_path = optical and optical.get("centerlines", {}).get(path.stem)
     if native_path:
         root = ET.Element(f"{{{SVG_NS}}}svg", {"viewBox": f"0 0 {size} {size}", "fill": "none"})
         ET.SubElement(root, f"{{{SVG_NS}}}path", {"d": native_path, "stroke": "#000",
-            "stroke-width": str(optical["strokeWidth"]), "stroke-linecap": "round", "stroke-linejoin": "round"})
+            "stroke-width": str(profile["strokeWidth"]), "stroke-linecap": "round", "stroke-linejoin": "round"})
         changed["strokes"] = 1
         return ET.tostring(root, encoding="unicode"), changed
     index = 0
@@ -111,40 +118,56 @@ def prepare_svg(path, profile, size=None):
     return ET.tostring(root, encoding="unicode"), changed
 
 
-def build_sessions(manifest, profile_path, out, color_glyphs=(), size=None):
+def build_sessions(manifest, profile_path, out, color_glyphs=()):
     _, sources = read_manifest(manifest)
     profile = json.loads(profile_path.read_text())
     known = {name for name, _, _ in sources}
     for field in ("outlinedFills", "outlineShapes", "omitShapes", "insetStrokes", "sourceWidths", "strokeWidths"):
         if set(profile.get(field, {})) - known:
             raise ValueError(f"Unknown Sessions glyphs in {field}")
-    aliases = {}
-    if size is not None:
-        optical = profile["opticalSizes"][str(size)]
+    prepared = out / "sources"
+    prepared.mkdir(parents=True, exist_ok=True)
+    glyphs, changes = [], {}
+    for name, codepoint, path in sources:
+        artwork, changes[name] = prepare_svg(path, profile)
+        (prepared / path.name).write_text(artwork)
+        glyphs.append({"id": name, "unicode": f"{codepoint:04X}", "source": str((prepared / path.name).resolve())})
+
+    alternates, mappings = {}, {}
+    colors = set(color_glyphs)
+    for key, optical in profile.get("opticalSizes", {}).items():
+        size = int(key)
+        if size <= 0 or size == BASE_SIZE or key != str(size) or "strokeWidth" in optical:
+            raise ValueError(f"Invalid Sessions optical size: {key}")
         aliases = optical.get("aliases", {})
         centerlines = set(optical.get("centerlines", {}))
         selected = set(aliases) | set(aliases.values()) | centerlines
         if selected - known or selected & set(color_glyphs) or centerlines & set(aliases):
             raise ValueError(f"Invalid Sessions artwork for {size}px")
-    prepared = out / "sources"
-    prepared.mkdir(parents=True, exist_ok=True)
-    glyphs, changes = [], {}
-    for name, codepoint, path in sources:
-        if size is not None and (name in color_glyphs or name in profile.get("strokeWidths", {}) or name in aliases):
-            continue
-        # Both standard strokes have the same ratio to their em square. Reuse
-        # the base outline when the proportional stroke and artwork agree.
-        if size is not None and name not in centerlines and design_stroke_width(optical, size) == profile["strokeWidth"]:
-            continue
-        artwork, changes[name] = prepare_svg(path, profile, size)
-        if size is not None and not any(changes[name].values()):
-            continue
-        (prepared / path.name).write_text(artwork)
-        glyphs.append({"id": name, "unicode": f"{codepoint:04X}", "source": str((prepared / path.name).resolve())})
+        directory = prepared / key
+        directory.mkdir(exist_ok=True)
+        mapping = {}
+        for name, _, path in sources:
+            if name in profile.get("strokeWidths", {}) or name in aliases:
+                continue
+            if name not in centerlines and not any(changes[name].values()):
+                continue
+            artwork, _ = prepare_svg(path, profile, size)
+            variant = f"{name}.size{size}"
+            mapping[name] = variant
+            alternates[variant] = directory / path.name
+            alternates[variant].write_text(artwork)
+            if name in color_glyphs:
+                colors.add(variant)
+        # rvrn substitutes once, so aliases must point directly at the
+        # size-specific compact drawing, including its corrected stroke.
+        mapping.update({name: mapping.get(target, target) for name, target in aliases.items()})
+        mappings[size] = mapping
+
     generated = out / "manifest.json"
     generated.write_text(json.dumps({"family": "Ash UI Sessions", "glyphs": glyphs}, indent=2) + "\n")
-    report = build_static(generated, out / "font", color_glyphs if size is None else ())
-    report.update({"strokeWidth": profile["strokeWidth"] if size is None else optical["strokeWidth"], "changes": changes, "aliases": aliases})
+    report = build_static(generated, out / "font", colors, alternates=alternates)
+    report.update({"strokeWidth": profile["strokeWidth"], "changes": changes, "opticalSizes": mappings})
     (out / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -220,32 +243,27 @@ def add_optical_sizes(font, optical_fonts):
     # the compatible sidebar families. GSUB keeps the public cmap stable.
     axis = Axis()
     axis.axisTag = "opsz"
-    axis.minValue, axis.defaultValue, axis.maxValue = 12, 16, 24
+    sizes = sorted([BASE_SIZE, *(size for size, _, _ in optical_fonts)])
+    bounds = (sizes[0], BASE_SIZE, sizes[-1])
+    axis.minValue, axis.defaultValue, axis.maxValue = bounds
     axis.flags = 0
     axis.axisNameID = font["name"].addName("Optical Size")
     font["fvar"].axes.append(axis)
     buildStatTable(font, [{"tag": entry.axisTag, "name": entry.axisNameID} for entry in font["fvar"].axes])
-    order = list(font.getGlyphOrder())
     mappings = {}
-    for size, static_path, variable_path, aliases in optical_fonts:
-        mapping = dict(aliases)
-        with TTFont(static_path) as static, TTFont(variable_path) as variable:
-            varying = set(variable.getBestCmap().values())
-            for name in sorted(static.getBestCmap().values()):
-                source = variable if name in varying else static
-                variant = f"{name}.size{size}"
-                if name not in varying and source["glyf"][name].getCoordinates(source["glyf"]) == font["glyf"][name].getCoordinates(font["glyf"]):
-                    continue
-                order.append(variant)
-                mapping[name] = variant
-                font["glyf"][variant] = deepcopy(source["glyf"][name])
-                font["hmtx"][variant] = source["hmtx"][name]
-                font["gvar"].variations[variant] = source["gvar"].variations[name] if name in varying else []
+    for size, mapping, variable_path in optical_fonts:
+        with TTFont(variable_path) as variable:
+            for name in variable.getBestCmap().values():
+                variant = mapping[name]
+                font["glyf"][variant] = variable["glyf"][name]
+                font["hmtx"][variant] = variable["hmtx"][name]
+                font["gvar"].variations[variant] = variable["gvar"].variations[name]
         mappings[size] = mapping
-    font.setGlyphOrder(order)
-    font["glyf"].setGlyphOrder(order)
-    # Use size-specific artwork near the two CSS sizes only. The base drawing
-    # remains the default at 16px and at the larger activity-bar sizes.
-    zones = {12: (-1, -0.875), 18: (0.1875, 0.3125)}
-    addFeatureVariations(font, [([{"opsz": zones[size]}], mapping) for size, mapping in mappings.items()])
+
+    # Select the closest drawing. GSUB uses inclusive F2DOT14 bounds, so
+    # adjacent ranges must differ by one representable step at the midpoint.
+    edges = [round(normalizeValue((a + b) / 2, bounds) * 16384) for a, b in zip(sizes, sizes[1:])]
+    ranges = zip(sizes, [-16384, *edges], [*(edge - 1 for edge in edges), 16384])
+    addFeatureVariations(font, [([{"opsz": (low / 16384, high / 16384)}], mappings[size])
+                                for size, low, high in ranges if size != BASE_SIZE])
     return mappings

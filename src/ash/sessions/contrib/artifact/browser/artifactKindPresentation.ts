@@ -42,11 +42,12 @@ export function appendArtifactIcon(kind: ChatCreationKind, container: HTMLElemen
 	svg.setAttribute('viewBox', '0 0 64 64');
 	svg.setAttribute('fill', 'none');
 	svg.setAttribute('stroke', 'currentColor');
-	svg.setAttribute('stroke-width', '3');
 	svg.setAttribute('stroke-linecap', 'round');
 	svg.setAttribute('stroke-linejoin', 'round');
 	const path = document.createElementNS(svg.namespaceURI, 'path');
 	path.setAttribute('d', illustration);
+	path.setAttribute('stroke-width', '1.25');
+	path.setAttribute('vector-effect', 'non-scaling-stroke');
 	svg.append(path);
 	container.append(svg);
 	return svg;

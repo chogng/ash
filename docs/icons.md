@@ -71,12 +71,16 @@ VS Code 的 `base/browser/ui/icons/iconSelectBox.ts` 是图标选择控件。Ash
 
 ## 4. 当前实现
 
-Desktop 的字体成品由共享 `base/browser/ui/lxicons` 拥有。`lxicon.woff2` 保持 IDE 原稿的
-轮廓和线宽，默认字重 400；`lxicon-variable.woff2` 为 Agent Window 提供 16px 下的
-1px 线框轮廓，字体族和字重 400 仅由 `.ash-sessions-window` 选择。两份成品来自
-同一套 SVG 和码点清单。固定颜色、白色填充、透明描边按原绘制顺序保留在字体层内。
-只有四个已确认的侧栏字形支持真实粗细插值，其余 Agent Window
-字形固定在当前设计线宽，选中不切换实心。
+Desktop 的两份 WOFF2 使用同一套 SVG 和码点清单，由共享 `base/browser/ui/lxicons` 持有。
+独立 IDE 使用 `lxicon.woff2`，字重 400，保留原稿轮廓和线宽。
+Agent Window 由 `.ash-sessions-window` 选择 `lxicon-variable.woff2`，按
+[窗口图标规范](../src/ash/sessions/STYLE.md#图标与点击区域) 在各尺寸保持 1.25 CSS px 描边。
+
+生成器将目标线宽乘以 `16 / 图标尺寸`，再在 16 单位设计画布上展开描边。
+例如，24px 活动栏图标的设计线宽为 5/6 单位，显示时为 1.25px。
+运行时，字形伪元素根据自身字号设置 `opsz`，字体通过 GSUB 的 `rvrn` 选择对应轮廓，码点保持不变。
+`add`、`code`、`projects` 和 `clockface` 的字重母版也按尺寸换算，字重 550 对齐其余线框。
+固定颜色、白色填充和透明度按原绘制顺序保留在字体层内。控件可按选中状态切换实心图稿。
 
 Rust generator 扫描全部 canonical SVG，生成 164 个 crate-private `IconDefinition` binding；
 `library.rs` 显式登记与 Desktop `Lxicon` 图稿目录对应的公共 semantic constants、排序后的

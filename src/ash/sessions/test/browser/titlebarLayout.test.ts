@@ -108,7 +108,7 @@ suite('Sessions native titlebar layout', () => {
 		const icon = button.locator('.ash-icon:visible');
 		await expect(icon).toHaveCSS('font-family', '"Ash UI Variable"');
 		await expect(icon).toHaveCSS('font-size', '18px');
-		await expect(icon).toHaveCSS('font-weight', '600');
+		await expect(icon).toHaveCSS('font-weight', '550');
 		const glyph = (await icon.boundingBox())!;
 		expect(glyph.x + glyph.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);
 		expect(glyph.y + glyph.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);

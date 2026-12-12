@@ -303,18 +303,13 @@ class SvgFontTests(unittest.TestCase):
         expected = 12.25 ** 2 - 9.75 ** 2 + math.pi
         self.assertAlmostEqual(self.glyph_area(report, "mixed"), expected, delta=0.1)
 
-    def test_sessions_selects_optical_drawings_without_remapping_icons(self):
+    def test_sessions_uses_a_fixed_css_stroke_across_optical_sizes(self):
         path = ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2"
         with TTFont(path) as source:
             base = source.getBestCmap()
-            for size, menu, chevron in (
-                (12, "menu.size12", "chevron-down-compact"),
-                (16, "menu", "chevron-down"),
-                (18, "menu.size18", "chevron-down.size18"),
-                (20, "menu", "chevron-down"),
-            ):
+            for size in (12, 16, 18, 20, 24, 28, 32, 56):
                 with self.subTest(size=size):
-                    instance = instantiateVariableFont(source, {"opsz": size, "wght": 600})
+                    instance = instantiateVariableFont(source, {"opsz": size, "wght": 550})
                     self.assertEqual(instance.getBestCmap(), base)
                     substitutions = {}
                     if "GSUB" in instance:
@@ -324,20 +319,41 @@ class SvgFontTests(unittest.TestCase):
                                 for index in record.Feature.LookupListIndex:
                                     for subtable in gsub.LookupList.Lookup[index].SubTable:
                                         substitutions.update(subtable.mapping)
-                    self.assertEqual(substitutions.get("menu", "menu"), menu)
-                    self.assertEqual(substitutions.get("chevron-down", "chevron-down"), chevron)
-                    if size in (12, 18):
-                        self.assertEqual(substitutions["add"], f"add.size{size}")
-                        self.assertTrue(source["gvar"].variations[substitutions["add"]])
+
+                    def glyph(name):
+                        return instance["glyf"][substitutions.get(name, name)]
+
+                    # The briefcase sides and the clock circle span 13/16 em
+                    # between centerlines. Their outside width adds one stroke.
+                    for name in ("briefcase", "clockface"):
+                        outline = glyph(name)
+                        width = (outline.xMax - outline.xMin) * size / UPM
+                        self.assertAlmostEqual(width - 13 * size / 16, 1.25, delta=1.5 * size / UPM, msg=name)
+                    # The plus uses custom centerlines at 12 and 18px.
+                    span = {12: 8, 18: 14}.get(size, 12 * size / 16)
+                    self.assertAlmostEqual((glyph("add").xMax - glyph("add").xMin) * size / UPM - span,
+                                           1.25, delta=1.5 * size / UPM)
+                    for name in ("add", "code", "projects", "clockface"):
+                        self.assertTrue(source["gvar"].variations[substitutions.get(name, name)])
+                    if size == 12:
+                        self.assertEqual(substitutions["chevron-down"], substitutions["chevron-down-compact"])
+                        # Probe either side of the diagonal through (4, 6),
+                        # away from the compact drawing's curved end caps.
+                        glyphs = instance.getGlyphSet()
+                        for distance in (-0.65, -0.60, 0.60, 0.65):
+                            point = (4 * UPM / size, (6 - distance * math.sqrt(2)) * UPM / size)
+                            pen = PointInsidePen(glyphs, point)
+                            glyphs[substitutions["chevron-down"]].draw(pen)
+                            self.assertEqual(pen.getResult(), abs(distance) < 1.25 / 2)
 
     def test_sessions_default_and_optical_drawings_use_the_foreground_color(self):
         directory = ROOT / "src/ash/base/browser/ui/lxicons"
         with TTFont(directory / "lxicon-variable.woff2") as sessions, TTFont(directory / "lxicon.woff2") as ide:
             paints = {record.BaseGlyph: record.Paint for record in sessions["COLR"].table.BaseGlyphList.BaseGlyphPaintRecord}
             sessions_names = set(sessions.getBestCmap().values())
-            optical_names = {name for name in sessions.getGlyphOrder() if name.endswith((".size12", ".size18"))}
+            optical_names = {name for name in sessions.getGlyphOrder() if ".size" in name and ".paint" not in name}
             self.assertTrue(sessions_names | optical_names <= paints.keys())
-            for name in ("add", "add.size12", "add.size18", "chevron-down-compact"):
+            for name in ("add", "add.size12", "add.size18", "briefcase.size24", "chevron-down-compact.size12"):
                 with self.subTest(glyph=name):
                     paint = paints[name]
                     self.assertEqual(paint.Format, otTables.PaintFormat.PaintGlyph)
@@ -350,6 +366,18 @@ class SvgFontTests(unittest.TestCase):
             for name, paint in ide_paints.items():
                 self.assertEqual(paints[name].Format, paint.Format)
             self.assertEqual(sessions.reader["CPAL"], ide.reader["CPAL"])
+
+    def test_database_rims_keep_their_gaps_at_compact_and_card_sizes(self):
+        with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
+            glyphs = font.getGlyphSet()
+            for size in (12, 28, 32, 56):
+                # Avoid casting the ray through the compact ellipse's endpoints at y=4.
+                for y, filled in ((3.875, False), (4.125, False), (6, True), (7, False), (8.75, True),
+                                  (10, False), (11.5, True), (13, False), (14, True)):
+                    with self.subTest(size=size, y=y):
+                        pen = PointInsidePen(glyphs, (UPM / 2, (16 - y) * UPM / 16))
+                        glyphs[f"database.size{size}"].draw(pen)
+                        self.assertEqual(pen.getResult(), filled)
 
     def test_sessions_preserves_the_visible_width_of_an_inside_masked_stroke(self):
         source = self.svg('<mask id="edge" fill="white"><path d="M2 2H14V14H2Z"/></mask><path fill="none" stroke="#000" stroke-width="2" mask="url(#edge)" d="M2 2H14V14H2Z"/>', "inset")

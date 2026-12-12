@@ -142,11 +142,12 @@ def outlines(name, width, source_directory):
     return contours
 
 
-def write_masters(masters, source_directory, centerline_directory=None):
+def write_masters(masters, source_directory, centerline_directory, stroke_width):
     masters.mkdir(parents=True, exist_ok=True)
     for name in ICONS:
         artwork = centerline_directory if centerline_directory and (centerline_directory / f"{name}.svg").is_file() else source_directory
-        for label, width in (("regular", 1), ("bold", 1.5)):
+        # Weight 550 is halfway between 400 and 700 at every optical size.
+        for label, width in (("regular", stroke_width * 0.8), ("bold", stroke_width * 1.2)):
             paths = []
             for contour in outlines(name, width, artwork):
                 coordinates = " L".join(f"{x:.6f},{y:.6f}" for x, y in contour)
@@ -180,7 +181,10 @@ def main():
     parser.add_argument("--font-output", type=Path)
     parser.add_argument("--source-directory", type=Path, default=ROOT / "resources/icons")
     parser.add_argument("--centerline-directory", type=Path)
+    parser.add_argument("--stroke-width", type=float, default=1.25, help="Weight 550 stroke in the 16-unit design cell")
     args = parser.parse_args()
+    if not math.isfinite(args.stroke_width) or args.stroke_width <= 0:
+        parser.error("--stroke-width must be a finite positive number")
     spec = importlib.util.spec_from_file_location("vifont", ROOT / ".agents/skills/variable-iconfont/scripts/vifont.py")
     vifont = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = vifont
@@ -196,7 +200,7 @@ def main():
     vifont.build_master_font = build_square_master
     args.out.mkdir(parents=True, exist_ok=True)
     masters = args.out / "source-masters"
-    write_masters(masters, args.source_directory, args.centerline_directory)
+    write_masters(masters, args.source_directory, args.centerline_directory, args.stroke_width)
     source = yaml.safe_load((args.source_directory / "variable/sidebar/manifest.yaml").read_text())
     for glyph in source["glyphs"]:
         glyph["start"] = str((masters / f'{glyph["name"]}.regular.svg').resolve())

@@ -75,7 +75,7 @@ pnpm icons:build
 
 全量 Sessions 字体保留已确认四字形的真实可变数据，其余字形固定在 Sessions 配置指定的设计轮廓，不宣称这些固定字形支持粗细插值。`*-filled` 保留其语义对应的实心图稿；IDE 的码点和原字形保持不变。
 
-`opticalSizes` 按 Agent Window 的 CSS 图标尺寸设置线宽。`centerlines` 在目标尺寸画布上重绘描边，`aliases` 复用已登记的紧凑图稿。Sessions 字体用 `opsz` 和 GSUB `rvrn` 选择轮廓，现有码点仍指向默认字形。品牌、多色与保留的实心轮廓使用原图稿。修订紧凑轮廓时在 100% 和 125% 显示缩放下核对实际控件。
+`strokeWidth` 统一指定 [Agent Window 设计线宽](../../../src/ash/sessions/STYLE.md#图标与点击区域)，单位为 CSS px。`opticalSizes` 登记 16px 以外的图标尺寸，禁止逐尺寸覆盖线宽。普通描边、已分类的填充线框、多色图层中的描边和可变字形母版都要按尺寸反向换算。`sourceWidths` 使用原 SVG 的 viewBox 单位。`centerlines` 在目标尺寸画布上重绘描边，`aliases` 直接指向相应尺寸的紧凑轮廓。Sessions 字体用 `opsz` 和 GSUB `rvrn` 选择轮廓，现有码点仍指向默认字形。新增尺寸时检查成品 WOFF2 的实际线宽。修订紧凑轮廓时在 100% 和 125% 显示缩放下核对实际控件。
 
 Sessions 单色字形和光学替代字形以 COLRv1 前景色图层绘制原有轮廓，避免 Windows LCD 文字抗锯齿产生彩边。原有多色图层保留自身调色板。
 
@@ -113,4 +113,4 @@ cp .build/snapshot-icons/AshSnapshotIcons.woff2 src/ash/workbench/contrib/screen
 ```
 
 - 截图资源变更后，构建 Ash，确保原生窗口和浏览器帧加载当前的内置编辑器资源。复用 [截图组件测试](../../../src/ash/workbench/contrib/screenshotTool/test/browser/screenshotToolService.test.ts) 和 [原生截图 smoke](../../../test/smoke/areas/chat/chat-screenshot.spec.ts)，在真实截图窗口框选后检查工具栏及字体实际加载，并保留截图证据。
-- Webview 打包会将字体内联为 `data:` URL，原生 [imageView.html](../../../src/ash/code/electron-browser/imageView/imageView.html) 的 CSP 必须保留 `font-src 'self' data:`；普通浏览器组件测试不能替代这层验证。这是应用内部字体加载策略，不是用户授权弹窗或系统屏幕录制许可；替换字形无需增加授权流程，也不要为字体放宽脚本或网络策略。
+- Webview 打包会将字体内联为 `data:` URL，原生 [screenshot.html](../../../src/ash/code/electron-browser/screenshot/screenshot.html) 的 CSP 必须保留 `font-src 'self' data:`；普通浏览器组件测试不能替代这层验证。这是应用内部字体加载策略，不是用户授权弹窗或系统屏幕录制许可；替换字形无需增加授权流程，也不要为字体放宽脚本或网络策略。

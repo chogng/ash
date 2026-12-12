@@ -115,15 +115,17 @@ test('WOFF2 glyphs preserve source shapes, paints and theme foreground without S
 				await expectIconFontLoaded(icon);
 				const comparison = await icon.evaluate(async (element, profile) => {
 					const style = getComputedStyle(element);
-					// Compare geometry above UI size so SVG and font rasterizers' edge
-					// antialiasing does not dominate the source-fidelity measurement.
+					// Supersample the 16px drawing. A larger font size would select
+					// a different optical outline before the SVG comparison.
 					const size = 256;
 					const canvas = document.createElement('canvas');
 					canvas.width = canvas.height = size;
 					const context = canvas.getContext('2d')!;
-					context.font = `${style.fontStyle} ${style.fontWeight} ${size}px ${style.fontFamily}`;
+					context.scale(size / 16, size / 16);
+					context.font = `${style.fontStyle} ${style.fontWeight} 16px ${style.fontFamily}`;
 					context.fillStyle = style.color;
-					context.fillText(element.getAttribute('data-ash-icon-character')!, 0, size);
+					context.fillText(element.getAttribute('data-ash-icon-character')!, 0, 16);
+					context.resetTransform();
 					const actual = context.getImageData(0, 0, size, size).data;
 					let source = element.getAttribute('data-svg-reference')!.replace(/(fill|stroke)="(?:#000(?:000)?|black|currentColor)"/giu, `$1="${style.color}"`);
 					if (profile === 'Sessions') {
@@ -196,48 +198,78 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 		await expect(search).toBeVisible();
 		const ratio = await search.evaluate(async element => {
 			const character = element.getAttribute('data-ash-icon-character')!;
-			await document.fonts.load('550 64px "Ash UI Variable"', character);
-			await document.fonts.load('400 64px "Ash UI Icons"', character);
+			await document.fonts.load('550 16px "Ash UI Variable"', character);
+			await document.fonts.load('400 16px "Ash UI Icons"', character);
 			const canvas = document.createElement('canvas');
-			canvas.width = canvas.height = 64;
+			// Supersample both faces at their 16px optical size to reduce raster rounding.
+			const scale = 32;
+			canvas.width = canvas.height = 16 * scale;
 			const context = canvas.getContext('2d')!;
+			context.scale(scale, scale);
 			const ink = (font: string): number => {
-				context.clearRect(0, 0, 64, 64);
+				context.clearRect(0, 0, 16, 16);
 				context.font = font;
-				context.fillText(character, 0, 64);
-				const pixels = context.getImageData(0, 0, 64, 64).data;
+				context.fillText(character, 0, 16);
+				const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
 				let alpha = 0;
 				for (let index = 3; index < pixels.length; index += 4) alpha += pixels[index]!;
 				return alpha;
 			};
-			return ink('550 64px "Ash UI Variable"') / ink('400 64px "Ash UI Icons"');
+			return ink('550 16px "Ash UI Variable"') / ink('400 16px "Ash UI Icons"');
 		});
 		expect(ratio).toBeGreaterThan(1.18);
 		expect(ratio).toBeLessThan(1.35);
 		const account = agents.locator('span[data-ash-icon-id="account"]').first();
 		expect(await account.evaluate(async element => {
 			const character = element.getAttribute('data-ash-icon-character')!;
-			await document.fonts.load('550 64px "Ash UI Variable"', character);
-			await document.fonts.load('400 64px "Ash UI Icons"', character);
+			await document.fonts.load('550 16px "Ash UI Variable"', character);
+			await document.fonts.load('400 16px "Ash UI Icons"', character);
 			const canvas = document.createElement('canvas');
 			canvas.width = canvas.height = 64;
 			const context = canvas.getContext('2d')!;
 			const headCenter = (font: string): number => {
-				context.clearRect(0, 0, 64, 64);
+				context.setTransform(4, 0, 0, 4, 0, 0);
+				context.clearRect(0, 0, 16, 16);
 				context.font = font;
-				context.fillText(character, 0, 64);
+				context.fillText(character, 0, 16);
 				return context.getImageData(32, 28, 1, 1).data[3]!;
 			};
-			return { sessions: headCenter('550 64px "Ash UI Variable"'), ide: headCenter('400 64px "Ash UI Icons"') };
+			return { sessions: headCenter('550 16px "Ash UI Variable"'), ide: headCenter('400 16px "Ash UI Icons"') };
 		})).toEqual({ sessions: 0, ide: 255 });
+		const briefcase = navigation.locator('[data-ash-icon-id="briefcase"]');
+		await expectIconFontLoaded(briefcase);
+		const strokes = await briefcase.evaluate(element => {
+			const { fontFamily, fontWeight } = getComputedStyle(element, '::before');
+			const character = element.getAttribute('data-ash-icon-character')!;
+			const canvas = document.createElement('canvas');
+			const context = canvas.getContext('2d')!;
+			const scale = 16;
+			return [12, 16, 18, 20, 24, 28, 32, 56].map(size => {
+				canvas.width = canvas.height = size * scale;
+				context.scale(scale, scale);
+				context.font = `${fontWeight} ${size}px ${fontFamily}`;
+				context.fillText(character, 0, size);
+				// Sample the left vertical edge below the clasps and above the rounded corner.
+				const row = context.getImageData(0, canvas.height * 0.69, canvas.width / 2, 1).data;
+				let coverage = 0;
+				for (let i = 3; i < row.length; i += 4) coverage += row[i]! / 255;
+				return { size, width: coverage / scale };
+			});
+		});
+		for (const { size, width } of strokes) {
+			// Allow one integer font unit plus edge antialiasing.
+			expect(Math.abs(width - 1.25), `${size}px briefcase`).toBeLessThan(size / 1024 + 0.01);
+		}
 		const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
+		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
 		await projects.click();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
+		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects-filled');
 		const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts');
 		await creator.click();
 		await expect(creator).toHaveAttribute('aria-current', 'page');
-		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'symbol-color');
+		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts-filled');
 	} finally {
 		await agents.close();
 	}

@@ -1,7 +1,7 @@
 # Sidebar variable icon experiment
 
 Four existing monochrome sidebar icons, with a `wght` axis from 400 to 700.
-At 16px, the designed stroke range is 1px to 1.5px; 550 is the 1.25px midpoint.
+At 16px, the designed stroke ranges from 1px to 1.5px. Weight 550 gives 1.25px.
 There is no optical-size or animation axis in this experiment.
 
 The source centerlines come from `resources/icons/{add,code,projects,clockface}.svg`.
@@ -25,8 +25,8 @@ variation data, and renders five intermediate instances. The preview compares
 the original SVGs against real variable-font glyphs at matching sizes.
 
 The [Agent Window icon rules](../../../../src/ash/sessions/STYLE.md#图标与点击区域)
-specify the weight used for these four glyphs. Selection uses the control's
-highlight. The IDE uses the original outlines at weight 400.
+specify the weight used for these four glyphs. Selected controls can use a
+filled glyph such as `projects-filled`. The IDE keeps the original outlines at weight 400.
 
 To update the shipped static and variable fonts and their shared registry map, run:
 
@@ -37,4 +37,7 @@ python3 .agents/skills/svg-icon-font/scripts/build_product_font.py
 The shipped files live beside the shared renderer in
 `src/ash/base/browser/ui/lxicons/`. `lxicon.woff2` preserves IDE artwork.
 `lxicon-variable.woff2` combines these four variable glyphs with the fixed outlines
-from `resources/icons/font/sessions.json`. The sidebar builder writes preview artifacts.
+from `resources/icons/font/sessions.json`. For each registered optical size the
+product builder scales both weight masters by the inverse size ratio. This keeps
+the stroke at weight 550 aligned with the fixed outlines at every size. The
+standalone sidebar preview uses only the 16px masters.

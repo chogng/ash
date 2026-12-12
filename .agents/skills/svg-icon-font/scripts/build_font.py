@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 from array import array
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import html
+from itertools import chain
 import json
 import math
 import re
@@ -24,6 +26,7 @@ from fontTools.svgLib.path import parse_path
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
 from fontTools.ttLib.tables._g_l_y_f import GlyphCoordinates, flagOnCurve
+from pathops import PathOpsError
 from picosvg.svg import SVG
 from picosvg.svg_transform import Affine2D
 from picosvg.svg_types import SVGPath, union
@@ -172,11 +175,22 @@ def normalize_svg(path, preserve_paints=False):
         raise ValueError(f"{path}: expected opaque foreground paint, found {sorted(paints)}; fixed colors require explicit color-glyph classification")
     # Resolve each SVG fill rule before unioning the same-color paths. Overlap
     # removal keeps holes and joins correct in TrueType's nonzero winding model.
-    shapes = [s.as_path().remove_overlaps() for s in shapes if s.fill != "none"]
+    outlines = []
+    for shape in shapes:
+        if shape.fill == "none":
+            continue
+        outline = shape.as_path()
+        try:
+            outlines.append(outline.remove_overlaps())
+        except PathOpsError:
+            # Near-coincident curve endpoints (e.g. the database rims) can
+            # defeat Skia's winding resolution. Snap well below one font unit
+            # and retry the same fill rule, keeping all counters intact.
+            outlines.append(outline.round_floats(5).remove_overlaps())
     # Nearly touching clipped outlines can lose their holes in Skia's boolean
     # operations at small SVG coordinates. Use font units, as for stroking.
     scale = UPM / max(viewbox.w, viewbox.h)
-    enlarged = [s.apply_transform(Affine2D(scale, 0, 0, scale, 0, 0)) for s in shapes]
+    enlarged = [s.apply_transform(Affine2D(scale, 0, 0, scale, 0, 0)) for s in outlines]
     outline = SVGPath.from_commands(union(enlarged)).apply_transform(
         Affine2D(1 / scale, 0, 0, 1 / scale, 0, 0)).d
     if not outline:
@@ -221,15 +235,29 @@ def make_glyph(viewbox, outline):
     return glyph
 
 
-def build(manifest, out, color_glyphs=()):
+def convert_alternates(alternates, color_glyphs):
+    if not alternates:
+        return
+    # Normalizing every size multiplies the cost of the development rebuild.
+    # Keep manifest order stable even when curves finish out of order.
+    with ProcessPoolExecutor(max_workers=6) as workers:
+        outlines = workers.map(normalize_svg, alternates.values(), (name in color_glyphs for name in alternates), chunksize=16)
+        for (name, path), outline in zip(alternates.items(), outlines):
+            yield name, None, path, outline
+
+
+def build(manifest, out, color_glyphs=(), *, alternates=None):
     family, sources = read_manifest(manifest)
+    # Unencoded optical alternates share the base glyphs' palette and layer
+    # compiler. Only the public sources belong in the cmap and preview.
+    alternates = alternates or {}
     color_glyphs = set(color_glyphs)
-    if color_glyphs - {name for name, _, _ in sources}:
+    if color_glyphs - {name for name, _, _ in sources} - alternates.keys():
         raise ValueError("Color glyphs must name explicitly mapped sources")
     converted = [(name, cp, path, normalize_svg(path, name in color_glyphs)) for name, cp, path in sources]
     glyphs = {".notdef": TTGlyphPen(None).glyph()}
     color_paints, palette = {}, []
-    for name, _, _, (_, _, vb, outline) in converted:
+    for name, _, _, (_, _, vb, outline) in chain(converted, convert_alternates(alternates, color_glyphs)):
         if name not in color_glyphs:
             glyphs[name] = make_glyph(vb, outline)
             continue

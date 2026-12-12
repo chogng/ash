@@ -123,6 +123,8 @@ suite('sessions browser component', () => {
 		await expect(icon).toHaveCSS('width', `${size}px`);
 		await expect(icon).toHaveCSS('height', `${size}px`);
 		await expect(icon).toHaveCSS('font-size', `${size}px`);
+		await expect(icon).toHaveCSS('font-weight', '550');
+		expect(await icon.evaluate(element => getComputedStyle(element, '::before').fontVariationSettings)).toBe(`"opsz" ${size}`);
 		const offset = await icon.evaluate(element => {
 			const icon = element.getBoundingClientRect();
 			const button = element.closest('button')!.getBoundingClientRect();
@@ -200,6 +202,9 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
 		const creator = page.locator('.ash-artifacts');
 		await expect(creator).toHaveAccessibleName('Artifacts');
+		const docsIcon = creator.locator('[data-creation-kind="docs"] .ash-artifact-kind-icon path');
+		await expect(docsIcon).toHaveCSS('stroke-width', '1.25px');
+		await expect(docsIcon).toHaveCSS('vector-effect', 'non-scaling-stroke');
 		await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page')).toHaveCount(0);
 		const navigation = creator.locator('.ash-tab-list-navigation');
 		const tabs = navigation.getByRole('tablist', { name: '作品归属' });
