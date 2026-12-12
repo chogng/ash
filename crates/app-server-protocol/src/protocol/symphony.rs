@@ -51,9 +51,15 @@ pub struct SymphonyEnableParams {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SymphonyPullParams {
-    pub workflow_id: String,
+#[serde(untagged, rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum SymphonyPullParams {
+    Existing {
+        workflow_id: String,
+    },
+    Repository {
+        directory: String,
+        repository: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

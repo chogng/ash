@@ -60,6 +60,25 @@ pub enum Tracker {
     Github { repo: String },
 }
 
+impl Tracker {
+    fn github(repo: String) -> Result<Self, Error> {
+        let valid = |s: &str| {
+            !matches!(s, "" | "." | "..")
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        };
+        if !repo
+            .split_once('/')
+            .is_some_and(|(owner, name)| valid(owner) && valid(name))
+        {
+            return Err(Error::Invalid(
+                "GitHub provider.repo must be owner/repository".into(),
+            ));
+        }
+        Ok(Self::Github { repo })
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Hooks {
     pub after_create: Option<String>,
@@ -265,6 +284,15 @@ impl Workflow {
         Self::parse("", &directory, &directory, true)
     }
 
+    pub(crate) fn builtin_github(directory: &Path, repository: &str) -> Result<Self, Error> {
+        let repo = repository.to_ascii_lowercase();
+        let mut workflow = Self::builtin_local(directory)?;
+        workflow.id = identity(&format!("builtin-github:{repo}:{}", workflow.directory));
+        workflow.tracker = Tracker::github(repo)?;
+        workflow.active_states = vec!["open".into()];
+        Ok(workflow)
+    }
+
     fn parse(source: &str, path: &Path, directory: &Path, builtin: bool) -> Result<Self, Error> {
         let normalized = source.replace("\r\n", "\n");
         let (yaml, prompt) = frontmatter(&normalized);
@@ -277,24 +305,7 @@ impl Workflow {
         let options = definition.tracker;
         let tracker = match options.kind.as_str() {
             "" | "local" | "memory" => Tracker::Local,
-            "github" => {
-                let pieces: Vec<_> = options.provider.repo.split('/').collect();
-                if pieces.len() != 2
-                    || pieces.iter().any(|s| {
-                        s.is_empty()
-                            || !s
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-                    })
-                {
-                    return Err(Error::Invalid(
-                        "GitHub provider.repo must be owner/repository".into(),
-                    ));
-                }
-                Tracker::Github {
-                    repo: options.provider.repo,
-                }
-            }
+            "github" => Tracker::github(options.provider.repo)?,
             _ => {
                 return Err(Error::Invalid(
                     "supported trackers are local and github".into(),

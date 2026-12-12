@@ -141,9 +141,15 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
 
     pub(super) fn symphony_pull(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SymphonyPullParams = decode(params)?;
-        self.symphony_store()?
-            .request_pull(&params.workflow_id)
-            .map_err(error)?;
+        let store = self.symphony_store()?;
+        match params {
+            SymphonyPullParams::Existing { workflow_id } => store.request_pull(&workflow_id),
+            SymphonyPullParams::Repository {
+                directory,
+                repository,
+            } => store.request_repository_pull(Path::new(&directory), &repository),
+        }
+        .map_err(error)?;
         self.updates.publish_symphony_changed();
         Ok(Value::Null)
     }

@@ -3,11 +3,12 @@ import { observableValue, type IObservable } from '../../../../base/common/obser
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { parseGitHubLinkPath } from '../../../../platform/github/common/githubUrls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { SymphonyProjectDetails, SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog } from '../../../../platform/symphony/common/symphonyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { SymphonyControl, SymphonyConversation, SymphonyMessage, SymphonySnapshot, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
+import type { SymphonyBoardStage, SymphonyControl, SymphonyConversation, SymphonyMessage, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 
 export const SymphonyNavigationId = 'sessions.navigation.symphony';
 export const SymphonyProjectsViewId = SymphonyNavigationId + '.view';
@@ -59,13 +60,21 @@ export interface ISymphonyService {
 	archiveProject(project: SymphonyProjectRecord): Promise<boolean>;
 	restoreProject(project: SymphonyProjectRecord): Promise<boolean>;
 	select(id: string): void;
-	configure(path: string, projectId: string): Promise<boolean>;
-	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean>;
+	submit(directory: string, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean>;
 	control(id: string, control: SymphonyControl): Promise<void>;
-	enable(workflowId: string, enabled: boolean): Promise<void>;
-	pull(workflowId: string): Promise<void>;
+	enable(workflowId: string, enabled: boolean): Promise<boolean>;
+	pull(project: SymphonyProjectRecord, target: SymphonyPullTarget): Promise<boolean>;
 }
 export const ISymphonyService = createServiceIdentifier<ISymphonyService>('symphonyService');
+
+export type SymphonyBoardColumn = SymphonyBoardStage | 'backlog' | 'humanReview';
+
+/** Local issues can wait for dispatch or acceptance. Tracked issues follow the tracker's review state. */
+export function issueColumn(item: SymphonyConversation): SymphonyBoardColumn {
+	if (item.stage === 'todo' && item.status === 'paused' && item.issueState === undefined) return 'backlog';
+	if (item.stage === 'inReview' && (item.issueState === undefined || item.issueState.trim().toLowerCase() === 'human review')) return 'humanReview';
+	return item.stage;
+}
 
 export function projectIssues(conversations: readonly SymphonyConversation[], project: SymphonyProject | undefined): readonly SymphonyConversation[] {
 	if (!project) return [];
@@ -76,6 +85,25 @@ export function projectIssues(conversations: readonly SymphonyConversation[], pr
 function sourceFolderKey(resource: URI): string {
 	const path = resource.toEncodedComponents().path.replace(/\/+$/u, '') || '/';
 	return extUriBiasedIgnorePathCase.getComparisonKey(resource.withEncodedPath(path));
+}
+
+/** Canonical GitHub identity for HTTPS, SSH and scp-style project remotes. */
+export function githubRepository(value: string): string | undefined {
+	const path = /^(?:(?:https?|git|ssh):\/\/(?:git@)?github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+)\/?$/iu.exec(value.trim())?.[1];
+	if (!path) return undefined;
+	const target = parseGitHubLinkPath('/' + path.replace(/\.git$/iu, ''));
+	return target?.kind === 'repository' && ![target.owner, target.repo].some(part => part === '.' || part === '..')
+		? (target.owner + '/' + target.repo).toLowerCase() : undefined;
+}
+
+export function pullSources(project: SymphonyProject) {
+	const sources = project.workflows.filter(workflow => workflow.tracker === 'github');
+	const linked = new Set(sources.map(source => source.repository?.toLowerCase()));
+	const repos = new Set(project.projectRecord.repositoryUrls.map(githubRepository).filter((repo): repo is string => !!repo && !linked.has(repo)));
+	return [
+		...sources.map(source => ({ label: source.repository ?? source.path, workflow: source })),
+		...Array.from(repos, label => ({ label, workflow: undefined })),
+	];
 }
 
 function projectBoards(workflows: readonly SymphonyWorkflow[], catalog: readonly SymphonyProjectRecord[]): readonly SymphonyProject[] {
@@ -90,9 +118,11 @@ function projectBoards(workflows: readonly SymphonyWorkflow[], catalog: readonly
 	return catalog.map(projectRecord => {
 		const folders = projectRecord.sourceFolders;
 		const keys = new Set(folders.map(sourceFolderKey));
+		const repos = new Set(projectRecord.repositoryUrls.map(githubRepository));
 		return {
 			id: 'project:' + projectRecord.id, projectRecord, directory: folders[0]?.fsPath,
-			workflows: [...keys].flatMap(key => directories.get(key) ?? []),
+			workflows: [...keys].flatMap(key => directories.get(key) ?? []).filter(workflow =>
+				!workflow.builtin || workflow.tracker !== 'github' || (!!workflow.repository && repos.has(workflow.repository))),
 		};
 	});
 }
@@ -267,7 +297,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		});
 	}
 
-	// An accepted workflow or issue is durable. A failure to save its canonical
+	// An accepted issue is durable. A failure to save its canonical
 	// folder to the Symphony project must not prompt a second submission to the scheduler.
 	private async attachProjectFolder(projectId: string, directory: string): Promise<void> {
 		const projects = this.projectCatalog;
@@ -281,26 +311,15 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			this.catalog = undefined;
 		});
 	}
-	public async configure(path: string, projectId: string): Promise<boolean> {
-		const existing = new Set(this.view.get().workflows.map(workflow => workflow.id));
-		let imported: SymphonyWorkflow | undefined;
-		const configured = await this.mutate(async () => {
-			const snapshot = await this.backend!.configure(path);
-			const added = snapshot.workflows.filter(workflow => !existing.has(workflow.id));
-			imported = snapshot.workflows.find(workflow => !workflow.builtin && workflow.path === path) ?? (added.length === 1 ? added[0] : undefined);
-		});
-		if (configured && imported) await this.attachProjectFolder(projectId, imported.directory);
-		return configured;
-	}
-	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean> {
+	public async submit(directory: string, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean> {
 		let created: SymphonyConversation | undefined;
 		const submitted = await this.mutate(async () => {
-			created = await this.backend!.submit(target, title, prompt, mode);
+			created = await this.backend!.submit(directory, title, prompt, mode);
 		});
 		if (submitted && created) {
 			const { workflowId, id } = created;
 			const workflow = this.view.get().workflows.find(workflow => workflow.id === workflowId);
-			if (workflow && 'directory' in target) await this.attachProjectFolder(projectId, workflow.directory);
+			if (workflow) await this.attachProjectFolder(projectId, workflow.directory);
 			const project = this.view.get().project;
 			if (project?.projectRecord.id === projectId && project.workflows.some(workflow => workflow.id === workflowId)) {
 				this.select(id);
@@ -309,6 +328,24 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		return submitted;
 	}
 	public async control(id: string, control: SymphonyControl): Promise<void> { await this.mutate(() => this.backend!.control(id, control)); }
-	public async enable(workflowId: string, enabled: boolean): Promise<void> { await this.mutate(() => this.backend!.enable(workflowId, enabled)); }
-	public async pull(workflowId: string): Promise<void> { await this.mutate(() => this.backend!.pull(workflowId)); }
+	public async enable(workflowId: string, enabled: boolean): Promise<boolean> { return this.mutate(() => this.backend!.enable(workflowId, enabled)); }
+	public async pull(project: SymphonyProjectRecord, target: SymphonyPullTarget): Promise<boolean> {
+		return this.mutate(async () => {
+			// Let the scheduler validate the repository and host directory before
+			// saving either in the catalog. Retries coalesce into the same pull.
+			await this.backend!.pull(target);
+			if ('workflowId' in target) return;
+			const addRepository = !project.repositoryUrls.some(url => githubRepository(url) === target.repository);
+			const addFolder = !project.sourceFolders.length;
+			const projects = this.projectCatalog;
+			if (projects && (addRepository || addFolder)) {
+				await projects.edit(project, {
+					...project,
+					repositoryUrls: addRepository ? [...project.repositoryUrls, 'https://github.com/' + target.repository] : project.repositoryUrls,
+					sourceFolders: addFolder ? [URI.file(target.directory)] : project.sourceFolders,
+				});
+				this.catalog = undefined;
+			}
+		});
+	}
 }

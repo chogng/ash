@@ -134,8 +134,7 @@ impl SchedulerSnapshot {
 
     pub fn poll_due(&self, plan: &Plan, now: u64) -> bool {
         plan.poll_at().is_some_and(|at| at <= now)
-            && (plan.enabled
-                || plan.pull_requested
+            && (plan.poll_when_idle()
                 || self
                     .jobs
                     .values()
@@ -150,6 +149,12 @@ pub(crate) enum WorkflowReload {
 }
 
 impl Plan {
+    // A repository pull should not keep the host polling after the user leaves.
+    // Running jobs still revalidate their tracker state.
+    fn poll_when_idle(&self) -> bool {
+        self.pull_requested || (self.enabled && !self.workflow.builtin)
+    }
+
     fn poll_at(&self) -> Option<u64> {
         match self.workflow.tracker {
             crate::Tracker::Local => None,
@@ -176,7 +181,7 @@ impl Schedule {
         for plan in state.workflows.values() {
             schedule.reloadable |= !plan.workflow.builtin;
             // An active job already forces a tick, even for a paused workflow.
-            if (plan.enabled || plan.pull_requested)
+            if plan.poll_when_idle()
                 && let Some(at) = plan.poll_at()
             {
                 schedule.needs_host = true;
@@ -352,6 +357,22 @@ impl Store {
         })
     }
 
+    pub fn request_repository_pull(&self, directory: &Path, repository: &str) -> Result<(), Error> {
+        let workflow = Workflow::builtin_github(directory, repository)?;
+        self.mutate(|state| {
+            let id = workflow.id.clone();
+            if !state.workflows.contains_key(&id) {
+                save_workflow(state, workflow)?;
+            }
+            state
+                .workflows
+                .get_mut(&id)
+                .ok_or(Error::NotFound)?
+                .pull_requested = true;
+            Ok(())
+        })
+    }
+
     pub fn submit(
         &self,
         command: &str,
@@ -502,6 +523,10 @@ impl Store {
                 path: plan.workflow.path,
                 directory: plan.workflow.directory,
                 builtin: plan.workflow.builtin,
+                repository: match &plan.workflow.tracker {
+                    crate::Tracker::Github { repo } => Some(repo.clone()),
+                    crate::Tracker::Local => None,
+                },
                 tracker: match plan.workflow.tracker {
                     crate::Tracker::Local => "local",
                     crate::Tracker::Github { .. } => "github",
@@ -820,8 +845,15 @@ impl Store {
                 job.status = match job.desired {
                     SymphonyControl::Pause => SymphonyTaskStatus::Paused,
                     SymphonyControl::Complete => SymphonyTaskStatus::Completed,
+                    // Direct pulls run once per dispatch. Only configured trackers
+                    // opt into repeated turns until an external state change.
                     SymphonyControl::Run
-                        if job.issue.local && observed.status == SymphonyTaskStatus::Completed =>
+                        if observed.status == SymphonyTaskStatus::Completed
+                            && (job.issue.local
+                                || state
+                                    .workflows
+                                    .get(&job.workflow_id)
+                                    .is_some_and(|plan| plan.workflow.builtin)) =>
                     {
                         SymphonyTaskStatus::Completed
                     }
@@ -1094,7 +1126,10 @@ fn board_stage(workflows: &BTreeMap<String, Plan>, job: &Job) -> SymphonyBoardSt
             let workflow = workflows.get(&job.workflow_id).map(|plan| &plan.workflow);
             if workflow.is_some_and(|workflow| workflow.terminal(&job.issue)) {
                 SymphonyBoardStage::Done
-            } else if workflow.is_some_and(|workflow| workflow.in_review(&job.issue)) {
+            } else if workflow.is_some_and(|workflow| {
+                workflow.in_review(&job.issue)
+                    || (workflow.builtin && job.desired == SymphonyControl::Run)
+            }) {
                 SymphonyBoardStage::InReview
             } else {
                 SymphonyBoardStage::Attention

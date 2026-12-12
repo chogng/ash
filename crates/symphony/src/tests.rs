@@ -253,6 +253,59 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
 }
 
 #[test]
+fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("state.db");
+    let store = Store::open(&db).unwrap();
+    for invalid in [
+        "..",
+        "owner/..",
+        "/repo",
+        "owner/repo/extra",
+        "owner/repo\n",
+    ] {
+        assert!(store.request_repository_pull(root.path(), invalid).is_err());
+    }
+    store
+        .request_repository_pull(root.path(), "Owner/Repo")
+        .unwrap();
+    assert!(store.needs_host().unwrap());
+    drop(store);
+    let store = Store::open(&db).unwrap();
+    store
+        .request_repository_pull(root.path(), "owner/repo")
+        .unwrap();
+    let board = store.board().unwrap();
+    assert_eq!(board.workflows.len(), 1);
+    let source = &board.workflows[0];
+    assert!(source.builtin && source.pull_requested && !source.auto_dispatch);
+    assert_eq!(source.repository.as_deref(), Some("owner/repo"));
+    let workflow = store.workflow(&source.id).unwrap();
+    let issues = vec![issue("owner/repo#1", "open", 1)];
+    store.ingest(&workflow, issues.clone(), 100).unwrap();
+    assert!(!store.needs_host().unwrap());
+    assert!(store.reserve(101).unwrap().is_empty());
+    store.request_pull(&source.id).unwrap();
+    store.ingest(&workflow, issues, 200).unwrap();
+    let jobs = store.board().unwrap().jobs;
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].1, SymphonyBoardStage::Todo);
+    let id = &jobs[0].0.id;
+    store.control("dispatch", id, SymphonyControl::Run).unwrap();
+    let job = store.reserve(201).unwrap().remove(0);
+    store
+        .observe(&job, observation(SymphonyTaskStatus::Completed), 202)
+        .unwrap();
+    assert!(store.reserve(5000).unwrap().is_empty());
+    assert_eq!(store.board_job(id).unwrap().1, SymphonyBoardStage::InReview);
+    store
+        .ingest(&workflow, vec![issue("owner/repo#1", "closed", 1)], 6000)
+        .unwrap();
+    assert_eq!(store.board_job(id).unwrap().1, SymphonyBoardStage::Done);
+    assert!(!root.path().join("WORKFLOW.md").exists());
+}
+
+#[test]
 fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses() {
     let root = tempfile::tempdir().unwrap();
     let manual = workflow(

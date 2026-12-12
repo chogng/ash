@@ -135,7 +135,6 @@
 }
 
 .ash-symphony-monitor:focus-visible,
-.ash-symphony-board:focus-visible,
 .ash-symphony-card:focus-visible,
 .ash-symphony-messages:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
@@ -156,15 +155,42 @@
 	line-height: 1.5;
 }
 
+.ash-symphony-monitor.has-project {
+	padding: var(--ash-spacing-size160);
+	overflow: auto;
+}
+
 .ash-symphony-board-header {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--ash-spacing-size120);
+	padding-bottom: var(--ash-spacing-size120);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-symphony-project-heading {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	flex: 1 1 10em;
+	min-width: 0;
+}
+
+.ash-symphony-project-heading > .ash-icon {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-lxiconFontSize-large);
+}
+
+.ash-symphony-project-title {
+	min-width: 0;
 }
 
 .ash-symphony-board-header h1 {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 	font-size: var(--ash-fontSize-heading2);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
@@ -173,67 +199,135 @@
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	justify-content: flex-end;
+	min-width: 0;
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-symphony-empty {
+.ash-symphony-board-toolbar > .ash-input-box {
+	width: 13em;
+	max-width: 100%;
+}
+
+.ash-symphony-board-toolbar > .ash-select-box-field > .ash-select-box-button {
+	min-height: 30px;
+	padding-inline: var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-symphony-board-notice {
 	display: flex;
 	flex: 1;
-	flex-direction: column;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: center;
 	gap: var(--ash-spacing-size120);
-	padding: var(--ash-spacing-size160);
-	text-align: center;
 }
 
-.ash-symphony-empty h2 {
-	font-size: var(--ash-fontSize-heading3);
+.ash-symphony-board-notice.inline {
+	flex: none;
+	justify-content: flex-start;
+}
+
+.ash-symphony-board-notice h2 {
+	font: inherit;
+	color: var(--ash-description-foreground);
+}
+
+.ash-symphony-board-notice.first-issue {
+	flex-direction: column;
+	flex-wrap: nowrap;
+}
+
+.ash-symphony-board-notice.first-issue h2 {
+	color: var(--ash-foreground);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-symphony-empty .ash-symphony-actions {
+.ash-symphony-board-notice .ash-symphony-actions {
 	justify-content: center;
 }
 
-.ash-symphony-board {
-	display: grid;
-	grid-template-columns: repeat(5, minmax(11rem, 1fr));
-	align-items: stretch;
-	gap: var(--ash-spacing-size120);
-	overflow: auto;
+.ash-symphony-board.ash-scrollable-element {
 	flex: 1;
-	min-height: 8rem;
+	min-height: 12em;
+}
+
+.ash-symphony-columns.ash-scrollbar-content {
+	display: grid;
+	width: 100%;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(9em, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+	gap: var(--ash-spacing-size80);
 }
 
 .ash-symphony-column {
+	display: flex;
+	flex-direction: column;
 	min-width: 0;
-	padding: var(--ash-spacing-size80);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
-	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-sideBar-background);
+	gap: var(--ash-spacing-size80);
 }
 
 .ash-symphony-column-heading {
 	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: var(--ash-spacing-size80);
-	padding: var(--ash-spacing-size40) var(--ash-spacing-size40)
-		var(--ash-spacing-size80);
-	font-size: var(--ash-fontSize-heading3);
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	padding-inline: var(--ash-spacing-size20);
+	min-height: var(--ash-toolbar-actionSize);
+	font-size: var(--ash-fontSize-body1);
 	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-symphony-column-heading > .ash-icon {
+	flex: none;
+	font-size: var(--ash-lxiconFontSize-large);
+	color: var(--ash-description-foreground);
+}
+
+.ash-symphony-column-heading > .ash-icon-in-progress {
+	color: var(--ash-charts-yellow);
+}
+
+.ash-symphony-column-heading > .ash-icon-warning {
+	color: var(--ash-warning-foreground);
+}
+
+.ash-symphony-column-heading > .ash-icon-human-review {
+	color: var(--ash-charts-purple);
+}
+
+.ash-symphony-column-heading > .ash-icon-in-review {
+	color: var(--ash-charts-blue);
+}
+
+.ash-symphony-column-heading > .ash-icon-pass-filled {
+	color: var(--ash-success-foreground);
+}
+
+.ash-symphony-column-count {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+	font-weight: var(--ash-fontWeight-regular);
+	font-variant-numeric: tabular-nums;
 }
 
 .ash-symphony-column-list,
 .ash-symphony-pull-requests {
 	list-style: none;
-	padding: 0;
 	display: flex;
 	flex-direction: column;
 	gap: var(--ash-spacing-size80);
+}
+
+.ash-symphony-column-list {
+	flex: 1;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	padding: var(--ash-spacing-size60);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-sideBar-background);
 }
 
 .ash-symphony-card {
@@ -242,9 +336,10 @@
 	flex-direction: column;
 	gap: var(--ash-spacing-size40);
 	width: 100%;
-	padding: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size80);
+	box-sizing: border-box;
 	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
+		var(--ash-contrastBorder, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-large);
 	background: var(--ash-editor-background);
 	color: var(--ash-foreground);
@@ -259,15 +354,21 @@
 }
 
 .ash-symphony-card.selected {
-	background: var(--ash-sessions-selectionBackground);
+	border-color: var(--ash-focusBorder);
+	background: color-mix(
+		in srgb,
+		var(--ash-sessions-selectionBackground) 35%,
+		var(--ash-editor-background)
+	);
 }
 
 .ash-symphony-card-title {
-	font-weight: var(--ash-fontWeight-semiBold);
+	font-weight: var(--ash-fontWeight-regular);
 }
 
 .ash-symphony-card-status {
-	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
 }
 
 .ash-symphony-card-pr {
@@ -306,7 +407,7 @@
 
 .ash-symphony-pull-requests {
 	align-items: flex-start;
-	padding-bottom: var(--ash-spacing-size80);
+	padding: 0 0 var(--ash-spacing-size80);
 }
 
 .ash-symphony-messages {

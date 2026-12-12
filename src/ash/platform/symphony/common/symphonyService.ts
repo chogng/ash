@@ -35,13 +35,14 @@ export type SymphonyStatus = 'pending' | 'starting' | 'running' | 'blocked' | 'r
 export type SymphonyControl = 'run' | 'pause' | 'complete';
 export type SymphonyBoardStage = 'todo' | 'inProgress' | 'attention' | 'inReview' | 'done';
 export type SymphonySubmitMode = 'queue' | 'backlog';
-export type SymphonyTaskTarget = { readonly workflowId: string; } | { readonly directory: string; };
+export type SymphonyPullTarget = { readonly workflowId: string; } | { readonly repository: string; readonly directory: string; };
 export interface SymphonyWorkflow {
 	readonly id: string;
 	readonly path: string;
 	readonly directory: string;
 	readonly builtin: boolean;
 	readonly tracker: 'local' | 'github';
+	readonly repository?: string;
 	readonly enabled: boolean;
 	readonly autoDispatch: boolean;
 	readonly pullRequested: boolean;
@@ -73,11 +74,10 @@ export interface ISymphonyBackend {
 	readonly onDidChange: Event<void>;
 	readonly projects?: ISymphonyProjectCatalog;
 	read(): Promise<SymphonySnapshot>;
-	configure(path: string): Promise<SymphonySnapshot>;
-	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<SymphonyConversation>;
+	submit(directory: string, title: string, prompt: string, mode?: SymphonySubmitMode): Promise<SymphonyConversation>;
 	control(id: string, control: SymphonyControl): Promise<void>;
 	enable(workflowId: string, enabled: boolean): Promise<void>;
-	pull(workflowId: string): Promise<void>;
+	pull(target: SymphonyPullTarget): Promise<void>;
 	messages(id: string): Promise<{ readonly conversation: SymphonyConversation; readonly description: string; readonly messages: readonly SymphonyMessage[]; }>;
 }
 

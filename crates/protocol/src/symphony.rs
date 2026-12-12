@@ -56,6 +56,9 @@ pub struct SymphonyWorkflow {
     #[serde(default)]
     pub builtin: bool,
     pub tracker: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository: Option<String>,
     pub enabled: bool,
     #[serde(default)]
     pub auto_dispatch: bool,

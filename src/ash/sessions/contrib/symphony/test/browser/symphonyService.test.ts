@@ -6,7 +6,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog, type SymphonyConversation, type SymphonyProjectRecord, type SymphonySnapshot, type SymphonyWorkflow } from '../../../../../platform/symphony/common/symphonyService.js';
-import { projectIssues, SymphonyService } from '../../browser/symphonyService.js';
+import { githubRepository, issueColumn, projectIssues, pullSources, SymphonyService } from '../../browser/symphonyService.js';
 
 const workflow = (id: string, directory: string, builtin = false): SymphonyWorkflow => ({
 	id, directory, path: builtin ? directory : `${directory}/${id}.md`, builtin, tracker: 'local',
@@ -21,10 +21,25 @@ const projectRecord = (id: string, name: string, ...directories: string[]): Symp
 	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: directories.map(URI.file),
 });
 function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBackend['messages'], projects?: Partial<ISymphonyProjectCatalog>, onDidChange = Event.None): ISymphonyBackend {
-	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, configure: async () => ({ workflows: [], conversations: [] }), submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, pull: async () => { } };
+	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, pull: async () => { } };
 }
 
 suite('Built-in Symphony presentation', () => {
+	test('distinguishes local backlog and acceptance from queued, interrupted and tracked work', () => {
+		const local = conversation('local');
+		assert.equal(issueColumn({ ...local, stage: 'todo', status: 'paused' }), 'backlog');
+		assert.equal(issueColumn({ ...local, stage: 'todo', status: 'pending' }), 'todo');
+		assert.equal(issueColumn({ ...local, stage: 'todo', status: 'paused', issueState: 'Open' }), 'todo');
+		assert.equal(issueColumn({ ...local, stage: 'attention', status: 'paused' }), 'attention');
+		assert.equal(issueColumn({ ...local, stage: 'attention', status: 'retrying' }), 'attention');
+		const finished = { ...local, stage: 'inReview', status: 'completed' } as const;
+		assert.equal(issueColumn(finished), 'humanReview');
+		assert.equal(issueColumn({ ...finished, issueState: 'Human Review' }), 'humanReview');
+		assert.equal(issueColumn({ ...finished, issueState: 'In Review' }), 'inReview');
+		assert.equal(issueColumn({ ...finished, issueState: 'Custom review' }), 'inReview');
+		assert.equal(issueColumn({ ...finished, stage: 'done' }), 'done');
+	});
+
 	test('creates a Symphony project before the first issue and follows its name and folders across reloads', async () => {
 		const stored = new Map<string, string>();
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
@@ -120,13 +135,53 @@ suite('Built-in Symphony presentation', () => {
 		using service = new SymphonyService(api, storage);
 		await service.refresh();
 		service.selectProject('project:delivery');
-		assert.equal(await service.submit({ directory: '/source' }, 'First', '', 'backlog', project.id), true);
+		assert.equal(await service.submit('/source', 'First', '', 'backlog', project.id), true);
 		await service.refresh();
 		assert.equal(submissions, 1);
 		assert.equal(service.state.get().selected, undefined);
 		assert.equal(service.state.get().project?.projectRecord.id, project.id);
 		assert.deepEqual(service.state.get().conversations, [issue]);
 		assert.match(service.state.get().error!, /Folder update failed/u);
+	});
+
+	test('only links validated pull sources and reuses the project directory', async () => {
+		const storage = { keys: () => [], onDidChangeValue: Event.None, get: () => undefined, store: () => { } } as unknown as IStorageService;
+		let project = projectRecord('one', 'One');
+		const api = backend(async () => ({ workflows: [], conversations: [] }), async () => assert.fail(), {
+			list: async () => [project],
+			edit: async (record, details) => project = { ...record, ...details, revision: record.revision + 1 },
+		});
+		using service = new SymphonyService(api, storage);
+		await service.refresh();
+		const target = { repository: 'ash/repo', directory: '/project' };
+		api.pull = async () => { throw new Error('Invalid folder'); };
+		assert.equal(await service.pull(project, target), false);
+		assert.deepEqual(project.sourceFolders, []);
+		assert.deepEqual(project.repositoryUrls, []);
+		api.pull = async () => { };
+		assert.equal(await service.pull(project, target), true);
+		assert.deepEqual(project.sourceFolders, [URI.file('/project')]);
+		assert.deepEqual(project.repositoryUrls, ['https://github.com/ash/repo']);
+		assert.equal(await service.pull(project, target), true);
+		assert.equal(project.revision, 2);
+	});
+
+	test('recognizes GitHub remotes, de-duplicates imported sources and isolates projects sharing a folder', async () => {
+		assert.equal(githubRepository('git@github.com:Ash/Repo.git'), 'ash/repo');
+		assert.equal(githubRepository('ssh://git@github.com/ash/repo/'), 'ash/repo');
+		for (const url of ['https://github.com.example.org/ash/repo', 'https://gitlab.com/ash/repo', 'https://github.com/ash/repo/issues', 'https://github.com/../repo']) {
+			assert.equal(githubRepository(url), undefined);
+		}
+		const source = { ...workflow('git', '/shared', true), tracker: 'github' as const, repository: 'ash/repo' };
+		const one = { ...projectRecord('one', 'One', '/shared'), repositoryUrls: ['https://github.com/Ash/Repo', 'git@github.com:ASH/repo.git', 'https://github.com/ash/second'] };
+		const two = projectRecord('two', 'Two', '/shared');
+		const api = backend(async () => ({ workflows: [source], conversations: [] }), async () => assert.fail(), { list: async () => [one, two] });
+		const storage = { keys: () => [], onDidChangeValue: Event.None, get: () => undefined, store: () => { } } as unknown as IStorageService;
+		using service = new SymphonyService(api, storage);
+		await service.refresh();
+		const projects = service.state.get().projects;
+		assert.deepEqual(pullSources(projects[0]).map(item => item.label), ['ash/repo', 'ash/second']);
+		assert.deepEqual(projects[1].workflows, []);
 	});
 
 	test('groups workflows under saved projects and ignores legacy directory and workflow preferences', async () => {
@@ -162,7 +217,7 @@ suite('Built-in Symphony presentation', () => {
 			archive: project => updateArchive(project, true),
 			restore: project => updateArchive(project, false),
 		});
-		api.configure = async () => snapshot = { ...snapshot, workflows: [...snapshot.workflows, github] };
+		api.pull = async () => { snapshot = { ...snapshot, workflows: [...snapshot.workflows, github] }; };
 		using service = new SymphonyService(api, storage);
 		const currentIssues = () => {
 			const state = service.state.get();
@@ -180,7 +235,7 @@ suite('Built-in Symphony presentation', () => {
 		await service.refresh();
 		assert.deepEqual(currentIssues(), ['two']);
 		service.selectProject('project:one');
-		assert.equal(await service.configure(github.path, one.id), true);
+		assert.equal(await service.pull(one, { workflowId: github.id }), true);
 		assert.deepEqual(service.state.get().project?.workflows.map(workflow => workflow.id), ['first', 'builtin', 'github']);
 
 		using reopened = new SymphonyService(api, storage);

@@ -166,8 +166,8 @@ const symphony: ISymphonyService = {
 	selectProject: id => symphonyState.set({ ...symphonyState.get(), project: id === project.id ? project : undefined }),
 	createProject: async () => undefined,
 	editProject: async () => false, archiveProject: async () => false, restoreProject: async () => false,
-	select: () => { }, configure: async () => false, submit: async () => false,
-	control: async () => { }, enable: async () => { }, pull: async () => { },
+	select: () => { }, submit: async () => false,
+	control: async () => { }, enable: async () => false, pull: async () => false,
 };
 const editors: IEditorService = {
 	activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [], onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None,

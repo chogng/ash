@@ -11,6 +11,45 @@ use std::time::Duration;
 use std::time::Instant;
 
 #[test]
+fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
+    let server = super::directory_test_server(profile.path(), root.path())
+        .with_symphony_store(Arc::clone(&store));
+    let mut first = server.connection();
+    let mut second = server.connection();
+    super::initialize_directory_test_connection(&server, &mut first);
+    super::initialize_directory_test_connection(&server, &mut second);
+    let pulled = call(
+        &server,
+        &mut first,
+        json!({"jsonrpc":"2.0","id":2,"method":"symphony/pull","params":{"directory":root.path(),"repository":"owner/repo"}}),
+    );
+    assert!(pulled.get("error").is_none(), "{pulled}");
+    let read = call(
+        &server,
+        &mut second,
+        json!({"jsonrpc":"2.0","id":2,"method":"symphony/read","params":{}}),
+    );
+    let source = &read["result"]["workflows"][0];
+    assert_eq!(source["repository"], "owner/repo");
+    assert_eq!(source["builtin"], true);
+    let again = call(
+        &server,
+        &mut second,
+        json!({"jsonrpc":"2.0","id":3,"method":"symphony/pull","params":{"workflowId":source["id"]}}),
+    );
+    assert!(again.get("error").is_none(), "{again}");
+    let ambiguous = call(
+        &server,
+        &mut first,
+        json!({"jsonrpc":"2.0","id":3,"method":"symphony/pull","params":{"workflowId":source["id"],"directory":root.path(),"repository":"owner/repo"}}),
+    );
+    assert!(ambiguous.get("error").is_some());
+}
+
+#[test]
 fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();

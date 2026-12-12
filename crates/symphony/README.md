@@ -15,22 +15,28 @@ uses its existing connection and keeps only a disposable presentation cache.
 Symphony owns its project catalog in `symphony-catalog.sqlite3` and exposes it
 through its own `symphony/project/*` records and commands. A new catalog starts
 empty. Creating a project requires only a name. Its optional description,
-repository URLs and source folders are saved with the project. Repository URLs
-are catalog metadata and save without cloning. Importing a workflow from the
-board or creating a local issue can add a source folder.
+repository URLs and source folders are saved with the project. Saving a URL
+does not clone a repository. Creating a local issue or pulling GitHub issues
+can add a source folder.
 
 Each issue belongs to a workflow. A Symphony project board shows the workflows
 whose canonical source directories match its folders. An imported workflow
 uses its file's parent directory. The built-in local workflow uses the issue's
 chosen execution folder. Removing a project in the desktop app archives its
 catalog entry. Restore it from **Archived → Code → Projects** in Settings.
-Its workflows and issues remain in the scheduler. GitHub tracker configuration
-and `workspace.root` do not affect this grouping.
+Its workflows and issues remain in the scheduler. A built-in GitHub source
+must also match one of the project's GitHub repository URLs.
 
-New issue on a project board uses a workflow in that project. For a project
-without workflows, choose an execution folder for the built-in local workflow.
-GitHub workflows periodically pull matching issues. Pull issues refreshes that
-workflow's tracker immediately, including while its dispatch is paused.
+New issue uses the built-in local scheduler. Pull issues uses a linked GitHub
+repository or asks for one. Both use the project's working directory, prompting
+when it is missing or ambiguous. Neither requires a workflow file. Direct
+GitHub pulls are coalesced by repository and canonical directory. They refresh
+on request and during execution. A successful run waits for review until the
+issue is closed on GitHub and refreshed. Local results wait for human acceptance.
+
+File-backed sources configured through the scheduler API retain their execution
+rules. GitHub sources of this kind poll periodically. Pull issues can refresh a
+configured tracker even while its dispatch is paused.
 
 Newly pulled issues wait for dispatch by default. Set `tracker.auto_dispatch: true`
 to enqueue eligible issues automatically. Pausing a workflow prevents its queued
