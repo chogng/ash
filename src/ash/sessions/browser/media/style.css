@@ -12,6 +12,10 @@
 	--ash-fontSize-label1: 14px;
 	--ash-fontSize-label2: 11px;
 	--ash-fontSize-label3: 10px;
+	/* Retain the theme's stronger description color for text on highlighted rows. */
+	--ash-sessions-page-highlight-description: var(
+		--ash-description-foreground
+	);
 	--ash-sessions-sidebar-hover-background: var(
 		--ash-list-hoverBackground,
 		ButtonFace
@@ -38,6 +42,21 @@
 	/* Each optical size centers the variable masters on the same 1.25px stroke. */
 	--ash-icon-font-weight: 550;
 	--snapshot-presentation: neutral;
+}
+
+/* Scope the page palette to content so shared controls inherit it without
+ * changing window chrome or embedded editors elsewhere in the workbench. */
+.ash-sessions-window .ash-sessions-page {
+	--ash-foreground: var(--ash-sessions-page-foreground);
+	--ash-description-foreground: var(
+		--ash-sessions-page-descriptionForeground
+	);
+	--ash-button-foreground: var(--ash-foreground);
+	--ash-fontSize-heading3: 15px;
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-regular);
+	line-height: 1.5;
 }
 
 .ash-sessions-window[data-interface-font="system"] {

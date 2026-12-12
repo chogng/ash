@@ -3,7 +3,7 @@ import type { ColorValue } from '../../platform/theme/common/colorRegistry.js';
 import { mix, registerColor, transparent } from '../../platform/theme/common/colorUtils.js';
 import { primaryButtonBackground } from '../../platform/theme/common/colors/inputColors.js';
 import { actionBarToggledBackground, hoverBorder, tabListActiveBackground } from '../../platform/theme/common/colors/componentColors.js';
-import { accentForeground, foreground } from '../../platform/theme/common/colors/baseColors.js';
+import { accentForeground, contrastBorder, descriptionForeground, foreground, mutedForeground } from '../../platform/theme/common/colors/baseColors.js';
 import { editorBackground } from '../../platform/theme/common/colors/editorColors.js';
 import { listActiveSelectionBackground, listActiveSelectionForeground, listInactiveSelectionBackground } from '../../platform/theme/common/colors/listColors.js';
 import { ColorScheme } from '../../platform/theme/common/theme.js';
@@ -30,8 +30,8 @@ export function getSessionsWindowColorOverrides(scheme: ColorScheme, backgroundC
 		[listActiveSelectionBackground]: sessionsSelectionBackground,
 		[listInactiveSelectionBackground]: sessionsSelectionBackground,
 		[listActiveSelectionForeground]: foreground,
-		'settings.headerForeground': scheme === ColorScheme.Light ? mix(foreground, Color.black, 0.55) : mix(foreground, Color.white, 0.75),
-		'settings.itemSeparator': transparent(foreground, scheme === ColorScheme.Light ? 0.05 : 0.09),
+		'settings.headerForeground': pageForeground,
+		'settings.itemSeparator': pageSeparator,
 	};
 	if (scheme === ColorScheme.Light) {
 		overrides[editorBackground] = sessionsConversationBackground;
@@ -93,29 +93,36 @@ const sessionsSelectionBackground = registerColor('sessions.selectionBackground'
 	hcLight: '#dddddd',
 }, { description: 'Selected item background in the Sessions window.', owner: 'sessions' });
 
-registerColor(
-	'sessions.customize.cardNameForeground',
-	{ dark: '#eeeeee', light: '#202020', hcDark: foreground, hcLight: foreground },
-	{
-		description: localize(
-			'sessions.customize.cardNameForeground',
-			'Text color of resource names in Customize cards.',
-		),
-		owner: 'sessions.customize',
-	},
-);
+const pageForeground = registerColor('sessions.page.foreground', {
+	dark: mix(foreground, Color.white, 0.75),
+	light: mix(foreground, Color.black, 0.56),
+	hcDark: foreground,
+	hcLight: foreground,
+}, {
+	description: localize('sessions.page.foreground', 'Text color of headings, labels and body text on Agent Window pages.'),
+	owner: 'sessions',
+});
 
-registerColor(
-	'sessions.customize.cardDescriptionForeground',
-	{ dark: '#a0a0a0', light: '#707070', hcDark: foreground, hcLight: foreground },
-	{
-		description: localize(
-			'sessions.customize.cardDescriptionForeground',
-			'Text color of descriptions in Customize cards.',
-		),
-		owner: 'sessions.customize',
-	},
-);
+const pageDescription = mix(descriptionForeground, mutedForeground, 0.75);
+registerColor('sessions.page.descriptionForeground', {
+	dark: pageDescription,
+	light: pageDescription,
+	hcDark: descriptionForeground,
+	hcLight: descriptionForeground,
+}, {
+	description: localize('sessions.page.descriptionForeground', 'Text color of descriptions on Agent Window pages.'),
+	owner: 'sessions',
+});
+
+const pageSeparator = registerColor('sessions.page.separator', {
+	dark: transparent(foreground, 0.09),
+	light: transparent(foreground, 0.085),
+	hcDark: contrastBorder,
+	hcLight: contrastBorder,
+}, {
+	description: localize('sessions.page.separator', 'Color of dividers between items on Agent Window pages.'),
+	owner: 'sessions',
+});
 
 // Input cards keep their elevation when a theme changes the shadow of general floating widgets.
 registerColor('sessions.inputShadow', {

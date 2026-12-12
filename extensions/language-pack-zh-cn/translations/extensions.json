@@ -298,6 +298,7 @@
     "pluginConnectors": "连接器",
     "pluginConnectorDetails": "{0} 连接器详情",
     "pluginConnectorUrl": "连接器 URL",
+    "pluginCopyAddress": "复制",
     "pluginCopyUrl": "复制连接器 URL",
     "pluginMcpUrl": "MCP URL",
     "pluginCopyMcpUrl": "复制 MCP URL",

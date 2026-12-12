@@ -19,7 +19,7 @@ import { ExtensionsInputSource, type ExtensionsInput, type ExtensionsCapabilityT
 import { IExtensionIgnoredRecommendationsService, IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
 import { IExtensionRecommendationNotificationService } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
 import type { McpServerRuntimeState } from '../../../../platform/mcp/common/mcpServerStatusService.js';
-import type { ConnectorCatalogView, ConnectorPackageIssue, ConnectorState, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
+import type { ConnectorCatalogView, ConnectorPackageIssue, ConnectorState, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import type { IMcpServerManagementService, McpServerConfiguration, McpServerConfigurationSnapshot } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 
 /** Matches the marketplace MCP declaration identity supplied by the backend. */
@@ -119,6 +119,19 @@ export async function authorizeConnector(connectors: IConnectorService, dialogs:
 		await dialogs.info(connector.displayName, [describeConnectorState(connector.state, connector.enabled), connector.state.status === 'unavailable' ? connector.state.reason : ''].filter(Boolean).join('\n\n'));
 		return { kind: 'connector', connectorId: connector.id };
 	}
+	const authorization = await promptConnectorAuthorization(dialogs, connector);
+	if (!authorization || signal.aborted) { return undefined; }
+	if (authorization === 'oauth') {
+		await connectors.connectOAuth(connector, current.generation);
+	} else {
+		const input = await promptConnectorApiToken(dialogs, connector.displayName);
+		if (!input || signal.aborted) { return undefined; }
+		await connectors.connectApiToken(connector, current.generation, input);
+	}
+	return { kind: 'connector', connectorId: connector.id };
+}
+
+export async function promptConnectorAuthorization(dialogs: IDialogService, connector: ConnectorView): Promise<'oauth' | 'token' | undefined> {
 	const authorization = await dialogs.prompt<'oauth' | 'token'>({
 		title: connector.displayName,
 		message: localize({ bundle: 'ash.extensions', key: 'connectionChooseAuthorization' }, 'Choose how to authorize {0}.', connector.displayName),
@@ -128,15 +141,7 @@ export async function authorizeConnector(connectors: IConnectorService, dialogs:
 			...(connector.canConnectApiToken ? [{ label: localize({ bundle: 'ash.extensions', key: 'connectorConnectToken' }, 'Connect with API token'), run: () => 'token' as const }] : []),
 		],
 	});
-	if (!authorization.result || signal.aborted) { return undefined; }
-	if (authorization.result === 'oauth') {
-		await connectors.connectOAuth(connector, current.generation);
-	} else {
-		const input = await promptConnectorApiToken(dialogs, connector.displayName);
-		if (!input || signal.aborted) { return undefined; }
-		await connectors.connectApiToken(connector, current.generation, input);
-	}
-	return { kind: 'connector', connectorId: connector.id };
+	return authorization.result;
 }
 
 async function pickExtensionItem<T extends IQuickPickItem>(quickInput: IQuickInputService, label: string, placeholder: string, items: readonly T[], signal: AbortSignal): Promise<T | undefined> {

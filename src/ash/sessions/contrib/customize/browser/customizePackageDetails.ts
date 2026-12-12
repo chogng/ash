@@ -26,7 +26,8 @@ import { ExtensionsInput, ExtensionsInputSource, type ExtensionsCapabilityInput 
 import { changeExtensionPackage, describeExtensionCapabilities } from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
 import { describePluginPermission, reviewLocalExtensionPermissions, uninstallAgentPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginActions.js';
 import { findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
-import { GitHubPluginConnector } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/gitHubPluginConnector.js';
+import { type PluginConnector, PluginConnectors } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnectors.js';
+import { builtInPluginConnector, marketplacePluginConnectors } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnectorSources.js';
 import { builtInSkillOwner, localSkillOwner, PluginSkills, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { PluginToolPermissions } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginToolPermissions.js';
 import {
@@ -35,8 +36,8 @@ import {
 	type ExtensionDetailResource, type ExtensionDetailSection, type ExtensionDetails, type ExtensionDetailTab, type ExtensionDetailWidget,
 } from './customizeDetails.js';
 import {
-	changeExtensionEnablement, describeConnectorPackageIssue, describeConnectorState,
-	describeMcpServerState, getMarketplaceConnectorId, getMarketplaceMcpServerId, reviewExtensionExecution,
+	changeExtensionEnablement, describeConnectorPackageIssue,
+	describeMcpServerState, getMarketplaceMcpServerId, reviewExtensionExecution,
 } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
 
 interface LocalizedPackage {
@@ -68,7 +69,7 @@ class PackageDetailsProviders {
 
 	public builtIn(): ExtensionDetailProvider {
 		return {
-			onDidChange: Event.any(this.extensions.onDidChangeInstalled, this.enablement.onDidChangeEnablement),
+			onDidChange: Event.any(this.extensions.onDidChangeInstalled, this.enablement.onDidChangeEnablement, this.connectors.onDidChange),
 			preview: () => this.preview(),
 			resolve: context => this.resolveBuiltIn(context),
 		};
@@ -138,9 +139,10 @@ class PackageDetailsProviders {
 			const capabilities: string[] = manifest.ashRuntime?.capabilities ?? manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id) ?? [];
 			if (capabilities.length) { tabs.push({ id: 'features', label: featuresLabel, content: { kind: 'text', text: capabilities.join('\n') } }); }
 			let overviewWidget: ExtensionDetailWidget | undefined;
-			if (plugin?.connector?.accountProvider === 'github') {
-				const connector = plugin.connector;
-				overviewWidget = { mount: container => this.instantiation.createInstance(GitHubPluginConnector, container, connector, provider) };
+			if (plugin?.connector) {
+				const item = await builtInPluginConnector(plugin.connector, provider, this.input.summary.displayName, plugin.icon, this.connectors, this.instantiation);
+				if (!context.isCurrent()) { return; }
+				if (item) { overviewWidget = this.connectorWidget([item]); }
 			}
 			if (plugin && provider.tools?.length) {
 				tabs.push({
@@ -244,10 +246,10 @@ class PackageDetailsProviders {
 				}
 			}
 		};
-		const connector = installation && this.instantiation.invokeFunction(docsConnectorAction, installation);
+		const local = installation && this.instantiation.invokeFunction(docsConnectorAction, installation);
 		if (installation) {
 			actions.push(
-				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: !connector },
+				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: true },
 				{ label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), run: () => mutate('uninstall'), enabled: installation.state === 'installed' },
 			);
 		} else if (!hasInstalled) {
@@ -261,18 +263,21 @@ class PackageDetailsProviders {
 			facts, sections, tabs, status, actions: [...actions],
 		});
 		if (packageType === 'editorExtension' || packageType === 'editor') { void this.loadPackageDocument(context, facts); }
-		const packageConnections = installation ? this.readPackageConnections(installation, connector) : undefined;
+		const cards: PluginConnector[] = [];
+		const packageConnections = installation?.state === 'installed' ? this.readPackageConnections(installation, local) : undefined;
 		if (installation?.state === 'installed') {
 			const catalog = await this.extensions.listEditorExtensions();
 			if (!context.isCurrent()) { return; }
 			const policy = catalog.extensions.find(value => value.installationId === installation.installationId);
-			if (connector && policy?.enabled !== false) {
-				context.update({ status: connector.status });
-				actions.unshift({
-					label: connector.label, primary: true, enabled: connector.available,
-					run: async () => {
-						await connector.run(() => context.isCurrent());
-						if (context.isCurrent()) { await context.refresh(); }
+			if (local && policy?.enabled !== false) {
+				cards.push({
+					name: local.name, icon: Lxicon.connectors, enabled: local.available,
+					account: {
+						kind: 'local', status: local.status, label: local.label,
+						run: async () => {
+							await local.run(() => context.isCurrent());
+							if (context.isCurrent()) { await context.refresh(); }
+						},
 					},
 				});
 			}
@@ -300,7 +305,12 @@ class PackageDetailsProviders {
 			context.update({ actions });
 		}
 		const connections = await packageConnections;
-		if (connections) { context.update({ sections: [...sections, connections] }); }
+		if (!context.isCurrent()) { return; }
+		if (connections) {
+			cards.push(...connections.cards);
+			if (connections.section) { sections.push(connections.section); }
+		}
+		context.update({ sections: [...sections], overviewWidget: cards.length ? this.connectorWidget(cards) : undefined });
 	}
 
 	private setEnabled(input: ExtensionsInput, enabled: boolean): Promise<void> {
@@ -400,11 +410,15 @@ class PackageDetailsProviders {
 	}
 
 
-	private async readPackageConnections(installation: ExtensionsInstalledPackage, localConnector: ReturnType<typeof docsConnectorAction>): Promise<ExtensionDetailSection | undefined> {
+	private connectorWidget(cards: readonly PluginConnector[]): ExtensionDetailWidget {
+		return { mount: container => this.instantiation.createInstance(PluginConnectors).mount(container, cards) };
+	}
+
+	private async readPackageConnections(
+		installation: ExtensionsInstalledPackage, local: ReturnType<typeof docsConnectorAction>,
+	): Promise<{ cards: PluginConnector[]; section?: ExtensionDetailSection; } | undefined> {
 		const capabilities = installation.capabilities.filter(capability => capability.kind === 'mcp');
-		const accountIds = new Set(installation.capabilities.filter(capability => capability.kind === 'connector')
-			.map(capability => getMarketplaceConnectorId(installation.package.id, capability.id)));
-		if (!capabilities.length && !accountIds.size) return undefined;
+		if (!capabilities.length && !installation.capabilities.some(item => item.kind === 'connector')) { return undefined; }
 		const [accounts, runtime] = await Promise.allSettled([
 			this.connectors.list(),
 			capabilities.length && this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
@@ -413,28 +427,26 @@ class PackageDetailsProviders {
 		const catalog = accounts.status === 'fulfilled' ? accounts.value : undefined;
 		const issue = catalog?.packageIssues.get(installation.package.id);
 		if (issue) {
-			return { label, rows: [{ label: localize({ bundle: 'ash.extensions', key: 'mcpDiagnostic' }, 'Diagnostic'), value: describeConnectorPackageIssue(issue) }] };
+			const rows = [{ label: localize({ bundle: 'ash.extensions', key: 'mcpDiagnostic' }, 'Diagnostic'), value: describeConnectorPackageIssue(issue) }];
+			return { cards: [], section: { label, rows } };
 		}
-		const connectors = catalog?.connectors ?? [];
+		const cards = catalog ? await marketplacePluginConnectors(installation, catalog, this.extensions) : [];
+		const linked = new Set(cards.map(card => card.account?.kind === 'catalog' ? card.account.connector.mcpDeclarationId : undefined));
 		const servers = runtime.status === 'fulfilled' ? runtime.value?.servers ?? [] : [];
 		const missingStatus = runtime.status === 'fulfilled' && runtime.value
 			? localize({ bundle: 'ash.extensions', key: 'mcpStatusNotReported' }, 'No runtime status reported')
 			: localize({ bundle: 'ash.extensions', key: 'mcpStatusUnavailable' }, 'MCP server status is unavailable.');
-		const rows = connectors.filter(entry => !entry.mcpDeclarationId && accountIds.has(entry.id))
-			.map(entry => ({ label: entry.displayName, value: describeConnectorState(entry.state, entry.enabled) }));
-		rows.push(...capabilities.map(capability => {
+		const rows: { label: string; value: string; }[] = [];
+		for (const capability of capabilities) {
 			const id = getMarketplaceMcpServerId(installation.package.id, capability.id);
-			const connector = connectors.find(entry => entry.mcpDeclarationId === id || entry.mcpServerId === id);
-			if (connector) {
-				return { label: connector.displayName, value: describeConnectorState(connector.state, connector.enabled) };
-			}
+			if (linked.has(id)) { continue; }
 			const server = servers.find(entry => entry.id === id);
-			return {
-				label: localConnector?.serverLabel(capability.id) || server?.displayName || capability.id,
+			rows.push({
+				label: local?.serverLabel(capability.id) || server?.displayName || capability.id,
 				value: server ? describeMcpServerState(server.state) : missingStatus,
-			};
-		}));
-		return rows.length ? { label, rows } : undefined;
+			});
+		}
+		return { cards, section: rows.length ? { label, rows } : undefined };
 	}
 
 }

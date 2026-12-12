@@ -496,7 +496,7 @@ export class SessionsPreferences extends Disposable {
 		sidebar.append(search, navigation);
 		const page = h(ownerDocument, 'section');
 		page.id = 'ash-sessions-settings-content';
-		page.className = 'ash-sessions-settings-page';
+		page.className = 'ash-sessions-settings-page ash-sessions-page';
 		const pageContent = h(ownerDocument, 'div');
 		pageContent.className = 'ash-sessions-settings-page-content';
 		const heading = h(ownerDocument, 'h1', { attributes: { tabindex: '-1' } });

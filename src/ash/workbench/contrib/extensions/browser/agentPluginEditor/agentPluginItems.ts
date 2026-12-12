@@ -16,9 +16,9 @@ export const githubPluginIds = {
 } as const;
 
 export interface BuiltInPluginConnector {
-	readonly accountProvider: 'github';
-	readonly url: string;
-	readonly toolSet: string;
+	readonly accountProvider?: 'github';
+	readonly url?: string;
+	readonly toolSet?: string;
 	readonly mcp?: { readonly connectorId: string; readonly url: string; };
 }
 
@@ -82,18 +82,23 @@ export function getBuiltInAgentPlugin(manifest: unknown, document: Document, tar
 	};
 }
 
-function isPublicConnectorUrl(value: unknown): value is string {
-	const url = typeof value === 'string' && URL.parse(value);
-	return !!url && url.protocol === 'https:' && !!url.hostname && !url.username && !url.password && !url.search && !url.hash;
+export function isPublicConnectorUrl(value: unknown): value is string {
+	if (typeof value !== 'string' || value.length > 4096 || !value.startsWith('https://') || /[\s\\?#]/u.test(value)) { return false; }
+	const url = URL.parse(value);
+	return !!url && !!url.hostname && !url.username && !url.password;
 }
 
-// A connector describes the public service URL. Login destinations remain owned by the account service.
+// Account providers are product adapters. Other built-ins use their host-selected catalog connection.
 function pluginConnector(value: unknown): BuiltInPluginConnector | undefined {
-	if (!isRecord(value) || value.accountProvider !== 'github' || !isPublicConnectorUrl(value.url)
-		|| typeof value.toolSet !== 'string' || !/^core\.[a-z0-9.-]+$/u.test(value.toolSet)) { return undefined; }
-	const result = { accountProvider: value.accountProvider, url: value.url, toolSet: value.toolSet } as const;
-	const mcp = value.mcp;
-	if (!isRecord(mcp) || mcp.connectorId !== githubPluginIds.connector || !isPublicConnectorUrl(mcp.url)) { return result; }
+	if (!isRecord(value) || (value.accountProvider !== undefined && value.accountProvider !== 'github')) { return undefined; }
+	const { accountProvider, url, toolSet, mcp } = value;
+	if ((url !== undefined || accountProvider) && !isPublicConnectorUrl(url)) { return undefined; }
+	if ((toolSet !== undefined || accountProvider) && (typeof toolSet !== 'string' || !/^core\.[a-z0-9.-]+$/u.test(toolSet))) { return undefined; }
+	const result: BuiltInPluginConnector = {
+		accountProvider, url: typeof url === 'string' ? url : undefined, toolSet: typeof toolSet === 'string' ? toolSet : undefined,
+	};
+	if (!isRecord(mcp) || typeof mcp.connectorId !== 'string' || !/^builtin:[^:]+:connector:[^:]+$/u.test(mcp.connectorId)
+		|| !isPublicConnectorUrl(mcp.url)) { return accountProvider ? result : undefined; }
 	return { ...result, mcp: { connectorId: mcp.connectorId, url: mcp.url } };
 }
 

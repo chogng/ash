@@ -482,7 +482,11 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const githubIdentity = { name: 'github', publisher: 'ash', version: '0.1.0', displayName: 'GitHub' };
 	const manifestJson = JSON.stringify({
 		...githubIdentity, description: 'Native GitHub tools', ashUiTargets: ['agents'], ashRuntime: { kind: 'rust' },
-		ashAgentPlugin: { icon: 'github', overview: 'Native GitHub overview' },
+		ashAgentPlugin: {
+			icon: 'github', overview: 'Native GitHub overview',
+			connector: { accountProvider: 'github', url: 'https://api.github.com', toolSet: 'core.github',
+				mcp: { connectorId: 'builtin:ash.github:connector:github', url: 'https://api.githubcopilot.com/mcp/' } },
+		},
 	});
 	const digest = nativeGitHub ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(manifestJson)) : undefined;
 	if (nativeGitHub) {
@@ -499,9 +503,10 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const installed: Awaited<ReturnType<typeof disconnectedApi.extensionManagement.install>>[] = withPackageConnector ? [{
 		installationId: 'installed:fixture.package-0', package: { id: 'fixture.package-0', version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
 		...(withArtwork && { summary: { id: 'fixture.package-0', version: '1.0.0', packageType: 'plugin', displayName: 'Data explorer', description: 'Data tools', hasIcon: true } }),
-		capabilities: nativeAccount
-			? [{ reference: { id: 'connector:library' }, kind: 'connector', id: 'library', contractVersion: '1', permissions: [], authenticationProvider: 'library' }]
-			: [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp', id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
+		capabilities: [
+			{ reference: { id: 'connector:library' }, kind: 'connector', id: 'library', contractVersion: '1', permissions: [], authenticationProvider: 'library' },
+			...nativeAccount ? [] : [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp' as const, id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
+		],
 	}] : [];
 	const docsPlugin = new URL(location.href).searchParams.has('docsPlugin');
 	if (docsPlugin) {
@@ -558,7 +563,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			generation: 1,
 			packageIssues,
 			connectors: packageIssue ? [] : [{
-				id: nativeAccount ? 'marketplace:fixture.package-0:connector:library' : 'fixture.connector', displayName: 'Team library', description: 'Search shared project documents.',
+				id: withPackageConnector ? 'marketplace:fixture.package-0:connector:library' : 'fixture.connector', displayName: 'Team library', description: 'Search shared project documents.',
 				runtimeServerId: nativeAccount ? null : withPackageConnector ? 'marketplace:fixture.package-0:mcp:fixture.mcp' : 'fixture.mcp', mcpServerId: null,
 				definitionDigest: 'a'.repeat(64), connectionGeneration: 1, enabled: false, state: { status: 'disconnected' },
 				availableActions: [], oauthMethods: [], credentialCleanupPending: false,
@@ -582,6 +587,12 @@ if (new URL(location.href).searchParams.has('customize')) {
 			] : [] }),
 			listInstalled: async () => ({ instanceId: 'fixture', generation: 1 + installed.length, packages: installed }),
 			acquireCapability: async ({ capability }) => {
+				if (withPackageConnector && capability.id === 'mcp:fixture.mcp') {
+					return {
+						lease: { id: 'library', capability, installationId: 'installed:fixture.package-0' },
+						spec: { kind: 'mcp', contractVersion: '1', transport: { type: 'streamableHttp', url: 'https://library.example.test/mcp' }, networkHosts: ['library.example.test'] },
+					};
+				}
 				if (!docsPlugin || capability.id !== 'picker:marketplace.docs@ash') throw new Error('Unknown fixture connector');
 				return {
 					lease: { id: 'docs-picker', capability, installationId: 'installed:marketplace.docs@ash' },
@@ -589,6 +600,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 				};
 			},
 			releaseCapability: async ({ leaseId }) => {
+				if (leaseId === 'library') { document.body.dataset.libraryReleased = 'true'; }
 				if (leaseId === 'docs-picker') document.body.dataset.docsReleased = 'true';
 			},
 			install: async ({ packageId, version }) => {

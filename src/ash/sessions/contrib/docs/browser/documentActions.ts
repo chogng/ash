@@ -48,6 +48,8 @@ export function docsConnectorAction(accessor: ServicesAccessor, installation: Ex
 		}
 	}
 	return {
+		name: application ? localize({ bundle: 'ash.docs', key: 'wordApplication' }, 'Microsoft Word')
+			: localize({ bundle: 'ash.docs', key: 'localWordDocument' }, 'Local Word document'),
 		label, status, available,
 		serverLabel: (id: string) => id === 'docs' ? localize({ bundle: 'ash.docs', key: 'offlineReader' }, 'Optional read-only tool (Python)') : undefined,
 		async run(isCurrent: () => boolean): Promise<void> {

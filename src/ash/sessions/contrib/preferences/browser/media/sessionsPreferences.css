@@ -110,7 +110,6 @@
 }
 
 .ash-sessions-settings-page {
-	--ash-fontSize-heading3: 15px;
 	--ash-fontSize-body2: 13px;
 	flex: 1;
 	min-width: 0;
@@ -172,7 +171,6 @@
 	:is(.ash-sessions-settings-group-description, .ash-settings-section > p) {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-body2);
-	line-height: 1.5;
 }
 
 .ash-sessions-settings-page .ash-settings-card > .ash-settings-section-actions {
@@ -269,6 +267,13 @@
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
+.ash-sessions-settings-page
+	.ash-configuration-setting:is(:hover, :focus-within) {
+	--ash-description-foreground: var(
+		--ash-sessions-page-highlight-description
+	);
+}
+
 .ash-sessions-settings-page .ash-settings-configured-marker {
 	display: none;
 }
@@ -289,36 +294,11 @@
 
 .ash-sessions-settings-page
 	:is(
-		.ash-configuration-setting-title,
-		.ash-settings-field-copy > :first-child,
-		.ash-settings-card-title
-	) {
-	color: var(--ash-settings-headerForeground);
-}
-
-.ash-sessions-settings-page
-	:is(
 		.ash-configuration-setting-description,
 		.ash-settings-field-description
 	) {
-	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-body1);
-	line-height: 1.5;
-}
-
-:where([data-color-scheme="light"], [data-color-scheme="dark"])
-	.ash-sessions-settings-page
-	:is(
-		.ash-configuration-setting-description,
-		.ash-settings-field-description,
-		.ash-sessions-settings-group-description,
-		.ash-settings-section > p
-	) {
-	color: color-mix(
-		in srgb,
-		var(--ash-description-foreground) 25%,
-		var(--ash-muted-foreground)
-	);
+	line-height: inherit;
 }
 
 .ash-sessions-settings-page .ash-configuration-setting > .ash-select-box {

@@ -7,10 +7,7 @@
 	min-height: 100%;
 	min-width: 0;
 	padding: 0 var(--ash-spacing-size160) var(--ash-spacing-size320);
-	color: var(--ash-foreground);
 	background: var(--ash-editor-background);
-	font-size: var(--ash-fontSize-body1);
-	line-height: 1.6;
 	overflow-wrap: anywhere;
 }
 
@@ -32,7 +29,6 @@
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-large);
-	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-heading2);
 }
 
@@ -101,22 +97,17 @@
 	--ash-tab-height: var(--ash-spacing-size400);
 	--ash-tabList-itemContentInset: var(--ash-spacing-size120);
 	--ash-actionBar-gap: var(--ash-spacing-size120);
+	--ash-description-foreground: var(--ash-foreground);
 
+	box-sizing: border-box;
 	height: var(--ash-tab-height);
 	margin-bottom: var(--ash-spacing-size240);
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-widget-border);
-	font-size: var(--ash-fontSize-body1);
-	font-weight: var(--ash-fontWeight-regular);
+	border-bottom: var(--ash-strokeThickness) solid
+		var(--ash-sessions-page-separator);
 }
 
 .ash-customize-resource-details .extension-detail-tabs .ash-tab {
-	border-bottom: var(--ash-strokeThickness) solid transparent;
-	color: var(--ash-description-foreground);
-}
-
-.ash-customize-resource-details .extension-detail-tabs .ash-tab.checked {
-	border-bottom-color: var(--ash-foreground);
-	color: var(--ash-foreground);
+	border-bottom-width: calc(2 * var(--ash-strokeThickness));
 }
 
 .ash-customize-resource-details .extension-detail-body {
@@ -156,11 +147,11 @@
 }
 
 .ash-customize-resource-details .extension-detail-content > section > h2,
+.ash-customize-resource-details .extension-plugin-connectors h2,
 .ash-customize-resource-details .extension-detail-info h2 {
-	margin: 0 0 var(--ash-spacing-size160);
-	font-size: var(--ash-fontSize-body1);
-	font-weight: var(--ash-fontWeight-regular);
-	color: var(--ash-description-foreground);
+	margin: 0 0 var(--ash-spacing-size120);
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
 }
 
 .ash-customize-resource-details dl {
@@ -249,12 +240,12 @@
 	container-type: inline-size;
 }
 
-.ash-customize-resource-details .extension-plugin-connectors h2 {
-	margin-bottom: var(--ash-spacing-size120);
-	font-size: var(--ash-fontSize-body1);
+.ash-customize-resource-details .extension-connector + .extension-connector {
+	margin-top: var(--ash-spacing-size120);
 }
 
 .ash-customize-resource-details .extension-connector {
+	overflow-wrap: anywhere;
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	border-radius: var(--ash-cornerRadius-xLarge);
@@ -440,6 +431,7 @@
 
 .plugin-tool-heading > .ash-button:first-child {
 	padding-inline: var(--ash-spacing-size60);
+	font-size: var(--ash-fontSize-heading3);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
@@ -482,7 +474,7 @@
 
 .plugin-tool-row + .plugin-tool-row {
 	border-top: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
+		var(--ash-sessions-page-separator);
 }
 
 .plugin-tool-name,

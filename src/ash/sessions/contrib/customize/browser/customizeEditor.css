@@ -5,7 +5,6 @@
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	color: var(--ash-foreground);
 }
 
 .ash-customize-catalog {
@@ -142,7 +141,6 @@
 
 .ash-customize-hero p {
 	margin: 0;
-	line-height: 1.5;
 	color: var(--ash-description-foreground);
 }
 
@@ -156,7 +154,7 @@
 	align-items: center;
 	gap: var(--ash-spacing-size80);
 	margin: 0;
-	font-size: var(--ash-fontSize-body1);
+	font-size: var(--ash-fontSize-heading3);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
@@ -166,7 +164,6 @@
 
 .ash-customize-message {
 	color: var(--ash-description-foreground);
-	line-height: 1.5;
 	white-space: pre-wrap;
 	margin: var(--ash-spacing-size80) 0 var(--ash-spacing-size200);
 }
@@ -189,15 +186,25 @@ img.ash-customize-resource-icon {
 .ash-customize-resource-icon {
 	display: flex;
 	font-size: var(--ash-customize-resource-icon-size);
-	color: var(--ash-sessions-customize-cardNameForeground);
+	color: var(--ash-foreground);
 }
 
-.ash-button.ash-customize-row {
-	color: var(--ash-sessions-customize-cardNameForeground);
+.ash-customize-grid {
+	--ash-border: var(--ash-sessions-page-separator);
+}
+
+.ash-customize-item:hover {
+	--ash-description-foreground: var(
+		--ash-sessions-page-highlight-description
+	);
+}
+
+.ash-customize .ash-customize-row-text {
+	line-height: inherit;
 }
 
 .ash-customize-row-description {
-	color: var(--ash-sessions-customize-cardDescriptionForeground);
+	color: var(--ash-description-foreground);
 }
 
 .ash-customize.narrow .ash-customize-catalog,

@@ -149,7 +149,7 @@ export class CustomizeWidget extends Disposable {
 
 	public create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
-		this.root = h(document, 'section', { className: 'ash-customize' });
+		this.root = h(document, 'section', { className: 'ash-customize ash-sessions-page' });
 		parent.append(this.root);
 		const hint = this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize);
 		this.root.setAttribute('aria-label', `${localize('customize.title', 'Customize')}${hint ? ` ${hint}` : ''}`);

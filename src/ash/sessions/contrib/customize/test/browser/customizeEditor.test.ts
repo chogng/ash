@@ -266,7 +266,9 @@ suite('Customize page', () => {
 			const root = page.locator('.ash-customize');
 			await nav.getByRole('treeitem', { name: 'fixture.package-0', exact: true }).click();
 			const message = variant === 'native' ? 'Team library' : 'The required service is unavailable in this version of Ash.';
-			await expect(root.locator('.extension-detail-info')).toContainText(message);
+			await expect(root.locator(variant === 'native' ? '.extension-connector' : '.extension-detail-info')).toContainText(message);
+			await expect(root.locator('.extension-connector')).toHaveCount(variant === 'native' ? 1 : 0);
+			await expect(root.locator('.extension-connector-address')).toHaveCount(0);
 			await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();
 			await expect(root).toContainText(message);
 			await expect(root.locator('.ash-customize-row-name')).toHaveText(variant === 'native' ? ['Team library'] : []);
@@ -298,6 +300,10 @@ suite('Customize page', () => {
 			await expect(root.getByRole('switch')).toBeChecked({ checked: enabled });
 			await expect(root.locator('.extension-actions button')).toHaveCount(0);
 			await expect(root.getByText('Native GitHub overview', { exact: true })).toBeVisible();
+			const card = root.locator('.extension-connector');
+			await expect(card.locator('.extension-connector-name')).toHaveText('GitHub');
+			await expect(card.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com', 'https://api.githubcopilot.com/mcp/']);
+			if (!enabled) { await expect(card).toContainText('Enable the plugin to use its tools.'); }
 		});
 	}
 
@@ -324,6 +330,41 @@ suite('Customize page', () => {
 		});
 	}
 
+	test('keeps plugin names, descriptions and separators consistent from discovery to details across themes', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&nativeGitHub=enabled');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const plugin = root.getByRole('article').filter({ hasText: 'Native GitHub tools' });
+		const detail = root.locator('.ash-customize-resource-details');
+		const tabs = detail.locator('.extension-detail-tabs');
+		const active = tabs.locator('.ash-tab.checked');
+		for (const [theme, primary, description] of [
+			['ash-light', 'rgb(26, 26, 26)', 'rgb(113, 113, 113)'],
+			['ash-dark', 'rgb(242, 242, 242)', 'rgb(153, 153, 153)'],
+			['ash-high-contrast-light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)'],
+			['ash-high-contrast-dark', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'],
+		] as const) {
+			await page.evaluate(id => window.ashSessionsIntegration.setTheme(id), theme);
+			await expect(plugin.locator('.ash-customize-row-name')).toHaveCSS('color', primary);
+			await expect(plugin.locator('.ash-customize-row-description')).toHaveCSS('color', description);
+			const separator = await plugin.evaluate(row => getComputedStyle(row, '::before').backgroundColor);
+			if (theme.includes('high-contrast')) { expect(separator).toBe(primary); }
+			else { expect(separator).toMatch(/^rgba\(.+, 0\.0\d+\)$/); }
+			await plugin.getByRole('button', { name: 'GitHub', exact: true }).press('Enter');
+			await expect(detail.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCSS('color', primary);
+			await expect(detail.locator('.extension-summary')).toHaveCSS('color', description);
+			await expect(detail.getByText('Native GitHub overview')).toHaveCSS('color', primary);
+			await expect(detail.getByRole('heading', { name: 'Connectors' })).toHaveCSS('font-size', '15px');
+			await expect(active).toHaveCSS('border-bottom-color', primary);
+			await expect(active).toHaveCSS('border-bottom-width', '2px');
+			await expect(tabs).toHaveCSS('border-bottom-color', separator);
+			await page.screenshot({ path: browser.info.outputPath(`plugin-details-${theme}.png`) });
+			await root.getByRole('button', { name: /^Back to / }).click();
+		}
+	});
+
 	test('uses verified registry artwork in plugin discovery and details', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&pluginSkills&registryArtwork');
@@ -343,6 +384,25 @@ suite('Customize page', () => {
 		await expect(detail).toHaveAttribute('src', src!);
 	});
 
+	test('uses the shared connector card and localized keyboard controls for a market plugin in Chinese', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1400, height: 900 });
+		await page.goto('/sessions.html?customize&packageConnector&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		await customizeNavigation(page).getByRole('treeitem', { name: 'fixture.package-0', exact: true }).click();
+		const section = page.locator('.ash-customize .extension-plugin-connectors');
+		await expect(section.getByRole('heading', { name: '连接器', exact: true })).toBeVisible();
+		await expect(section.locator('dt')).toHaveText(['MCP URL', '登录']);
+		const toggle = section.getByRole('button', { name: 'Team library 连接器详情' });
+		await toggle.press('Enter');
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await expect(toggle).toBeFocused();
+		await toggle.press('Space');
+		await expect(section.getByRole('button', { name: '复制 MCP URL' })).toBeVisible();
+		await page.screenshot({ path: browser.info.outputPath('customize-plugin-connector-zh.png') });
+	});
+
 	test('the installed Docs connector opens the local picker and releases its lease on cancel', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1400, height: 900 });
@@ -355,6 +415,9 @@ suite('Customize page', () => {
 		await expect(page.locator('.ash-customize').getByRole('button', { name: 'Uninstall', exact: true })).toBeVisible();
 		await expect(pick).toHaveCount(0);
 		await nav.getByRole('treeitem', { name: 'Docs', exact: true }).click();
+		const card = page.locator('.ash-customize .extension-connector');
+		await expect(card.locator('dt')).toHaveText(['Status']);
+		await expect(card.locator('.extension-connector-name')).toHaveText('Local Word document');
 		await pick.click();
 		await expect(page.locator('body')).toHaveAttribute('data-docs-picked', 'true');
 		await expect(page.locator('body')).toHaveAttribute('data-docs-released', 'true');
@@ -519,7 +582,17 @@ suite('Customize page', () => {
 		expect(secondRow.y - firstRow.y - firstRow.height).toBeCloseTo(1, 1);
 		await registryPlugin.press('Enter');
 		const details = root.locator('.ash-customize-resource-details');
-		await expect(details).toContainText('Plugin connections');
+		const card = details.locator('.extension-connector');
+		await expect(card).toHaveCount(1);
+		await expect(card.locator('.extension-connector-address > span')).toHaveText('https://library.example.test/mcp');
+		await expect(page.locator('body')).toHaveAttribute('data-library-released', 'true');
+		await expect(details.getByRole('complementary')).not.toContainText('Team library');
+		const toggle = card.getByRole('button', { name: 'Team library connector details' });
+		await toggle.press('Enter');
+		await expect(card.locator('dl')).toBeHidden();
+		await toggle.press('Space');
+		await expect(card.locator('dl')).toBeVisible();
+		expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 		await expect(details.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(details.locator('.extension-summary')).not.toHaveText(/fixture\.package-0/u);
 		await expect(details.getByRole('complementary').getByText('fixture.package-0', { exact: true })).toBeVisible();
@@ -775,6 +848,7 @@ suite('Customize page', () => {
 			await expect(detail.locator('.extension-summary')).toHaveText('Reusable writing instructions.');
 			await expect(detail.getByRole('complementary').getByText('writing-guide', { exact: true })).toBeVisible();
 			await expect(detail.getByRole('tab').first()).toHaveCSS('font-weight', '400');
+			await expect(detail.getByRole('tab').nth(1)).toHaveCSS('color', 'rgb(26, 26, 26)');
 			await expect(detail.getByRole('tab').first()).toHaveCSS('padding-left', '12px');
 			await expect(detail.getByRole('tab').first().locator('..')).toHaveCSS('height', '40px');
 			await expect(detail.getByRole('tab').first().locator('..')).toHaveCSS(
@@ -829,6 +903,8 @@ suite('Customize page', () => {
 		const review = grid.getByRole('button', { name: 'code-review', exact: true });
 		const description = review.locator('.ash-customize-row-description');
 		const summary = (await description.textContent())!;
+		await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
+		await expect(description).toHaveCSS('line-height', '21px');
 		await expect(review).toHaveAccessibleDescription(summary);
 		await expect(description).toHaveCSS('white-space', 'nowrap');
 		await expect(description).toHaveCSS('text-overflow', 'ellipsis');
@@ -843,8 +919,11 @@ suite('Customize page', () => {
 		await review.press('Tab');
 		await expect(rows.nth(1)).toBeFocused();
 		await description.hover();
+		await expect(description).toHaveCSS('color', 'rgb(97, 97, 97)');
 		await expect(page.getByRole('tooltip')).toHaveText(summary);
 		await page.keyboard.press('Escape');
+		await page.mouse.move(0, 0);
+		await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
 		for (const width of [1280, 760]) {
 			await page.setViewportSize({ width, height: 900 });
 			await expect(page.locator('.ash-customize')).toHaveClass(width === 760 ? /narrow/ : /^(?!.*narrow)/);

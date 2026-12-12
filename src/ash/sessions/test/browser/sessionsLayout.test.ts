@@ -888,8 +888,12 @@ suite('sessions browser component', () => {
 				expect(await heading.evaluate(element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))).toBeCloseTo(textStart, 0);
 			}
 			await expect(settings.locator('.ash-setting-item-actions')).toHaveCount(0);
+			const description = row.locator('.ash-configuration-setting-description:not([hidden])');
+			await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
+			await expect(description).toHaveCSS('line-height', '21px');
 			await title.hover();
 			await expect(row).toHaveCSS('background-color', rowHover);
+			await expect(description).toHaveCSS('color', 'rgb(97, 97, 97)');
 			await title.click({ button: 'right' });
 			const menu = settings.getByRole('menu');
 			await expect(menu.getByRole('menuitem', { name: 'Copy Setting as JSON' })).toBeVisible();
@@ -901,8 +905,9 @@ suite('sessions browser component', () => {
 			await page.keyboard.press('Escape');
 			await expect(menu).toHaveCount(0);
 			await expect(control).toBeFocused();
-			await expect(title).toHaveCSS('color', 'rgb(27, 27, 27)');
-			await expect(row.locator('.ash-configuration-setting-description:not([hidden])')).toHaveCSS('color', 'color(srgb 0.442157 0.442157 0.442157)');
+			await expect(title).toHaveCSS('color', 'rgb(26, 26, 26)');
+			await expect(layout).toHaveCSS('color', 'rgb(26, 26, 26)');
+			await expect(description).toHaveCSS('color', 'rgb(97, 97, 97)');
 			const sidebar = sessionsSettingsNavigation(settings);
 			const settingsPage = settings.locator('.ash-sessions-settings-page');
 			const sidebarBounds = await sidebar.boundingBox();
