@@ -25,8 +25,8 @@ use ash_protocol::ToolName;
 use ash_protocol::ToolProfileSnapshot;
 use ash_protocol::TurnId;
 use ash_protocol::TurnStatus;
-use core_api::AcceptedCommand;
 use core_api::AgentRuntime;
+use core_api::CommandAcceptance;
 use core_api::CompactThreadRequest;
 use core_api::ContextInspection;
 use core_api::ContextInspectionRequest;
@@ -52,6 +52,9 @@ use core_api::SubmittedCommand;
 use core_api::ThreadUpdateSink;
 use core_api::ThreadView;
 use core_api::ThreadWorktreeBinder;
+use core_api::TurnCommandIntent;
+use core_api::TurnCommandObservation;
+use core_api::TurnCommandTarget;
 use core_api::TurnReceipt;
 
 use std::collections::BTreeSet;
@@ -197,13 +200,11 @@ impl<'a> Runtime<'a> {
     ) -> Result<(), CoreError> {
         if let Err(error) = result {
             let before = self.threads.read_thread(thread_id)?;
-            if before.turns.iter().any(|turn| {
-                &turn.turn_id == turn_id
-                    && !matches!(
-                        turn.status,
-                        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-                    )
-            }) {
+            if before
+                .turns
+                .iter()
+                .any(|turn| &turn.turn_id == turn_id && turn.is_active())
+            {
                 self.threads.fail_turn(
                     thread_id,
                     turn_id,
@@ -223,6 +224,66 @@ impl<'a> Runtime<'a> {
             .into_iter()
             .map(|thread| thread.session_id)
             .collect())
+    }
+}
+
+fn command_acceptance(
+    snapshot: &ThreadSnapshot,
+    command_id: &CommandId,
+    command: TurnCommandIntent<'_>,
+) -> CommandAcceptance {
+    let Some(entry) = snapshot
+        .commands
+        .iter()
+        .find(|entry| &entry.receipt.command_id == command_id)
+    else {
+        return CommandAcceptance::Unseen;
+    };
+    let matches = match (&entry.receipt.command, command) {
+        (
+            ThreadCommand::StartTurn {
+                input,
+                tool_mode,
+                approval_mode,
+                model_routing,
+                instructions,
+                ..
+            },
+            TurnCommandIntent::Start {
+                task_command,
+                input: wanted,
+                tool_mode: mode_tool,
+                approval_mode: approval,
+                automatic_model,
+            },
+        ) => {
+            input == wanted
+                && instructions
+                    .as_ref()
+                    .and_then(ash_protocol::TurnInstructions::task_command)
+                    == task_command
+                && *tool_mode == mode_tool
+                && *approval_mode == approval
+                && model_routing.is_some() == automatic_model
+        }
+        (
+            ThreadCommand::SteerTurn { input, turn_id },
+            TurnCommandIntent::Steer {
+                input: wanted,
+                turn_id: target,
+            },
+        ) => input == wanted && turn_id == target,
+        _ => false,
+    };
+    if !matches {
+        return CommandAcceptance::Conflict;
+    }
+    match &entry.result {
+        crate::ThreadCommandResult::TurnAccepted { turn_id }
+        | crate::ThreadCommandResult::TurnSteered { turn_id } => {
+            CommandAcceptance::Accepted(turn_id.clone())
+        }
+        _ => CommandAcceptance::Conflict,
     }
 }
 
@@ -449,64 +510,42 @@ impl AgentRuntime for Runtime<'_> {
         }))
     }
 
-    fn accepted_command(
+    fn observe_turn_command(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
-        command: AcceptedCommand<'_>,
-    ) -> Result<Option<TurnId>, CoreError> {
-        let snapshot = self.threads.read_thread(thread_id)?;
-        let Some(entry) = snapshot
-            .commands
-            .iter()
-            .find(|entry| &entry.receipt.command_id == command_id)
-        else {
-            return Ok(None);
-        };
-        let matches = match (&entry.receipt.command, command) {
-            (
-                ThreadCommand::StartTurn {
-                    input,
-                    tool_mode,
-                    approval_mode,
-                    model_routing,
-                    instructions,
-                    ..
+        command: TurnCommandIntent<'_>,
+    ) -> Result<TurnCommandObservation, CoreError> {
+        self.threads.with_thread_snapshot(thread_id, |snapshot| {
+            let target = match &command {
+                TurnCommandIntent::Start { .. } if snapshot.has_active_turn() => {
+                    TurnCommandTarget::StartBusy
+                }
+                TurnCommandIntent::Start { .. } => TurnCommandTarget::StartReady,
+                TurnCommandIntent::Steer { turn_id, .. } => match snapshot
+                    .turns
+                    .iter()
+                    .rev()
+                    .find(|turn| &turn.turn_id == *turn_id)
+                {
+                    Some(turn) if turn.is_active() => TurnCommandTarget::SteerActive {
+                        turn_id: turn.turn_id.clone(),
+                        mode: turn.execution_approach(),
+                    },
+                    Some(turn) => TurnCommandTarget::SteerFinished {
+                        mode: turn.execution_approach(),
+                    },
+                    None => TurnCommandTarget::SteerMissing,
                 },
-                AcceptedCommand::Turn {
-                    task_command,
-                    input: wanted,
-                    tool_mode: mode_tool,
-                    approval_mode: approval,
-                    automatic_model,
-                },
-            ) => {
-                input == wanted
-                    && instructions
-                        .as_ref()
-                        .and_then(ash_protocol::TurnInstructions::task_command)
-                        == task_command
-                    && *tool_mode == mode_tool
-                    && *approval_mode == approval
-                    && model_routing.is_some() == automatic_model
-            }
-            (
-                ThreadCommand::SteerTurn { input, turn_id },
-                AcceptedCommand::Steer {
-                    input: wanted,
-                    turn_id: target,
-                },
-            ) => input == wanted && turn_id == target,
-            _ => false,
-        };
-        if !matches {
-            return Err(CoreError::CommandConflict);
-        }
-        match &entry.result {
-            crate::ThreadCommandResult::TurnAccepted { turn_id }
-            | crate::ThreadCommandResult::TurnSteered { turn_id } => Ok(Some(turn_id.clone())),
-            _ => Err(CoreError::CommandConflict),
-        }
+            };
+            Ok(TurnCommandObservation {
+                session_id: snapshot.session_id.clone(),
+                sequence: snapshot.sequence,
+                status: snapshot.status,
+                target,
+                acceptance: command_acceptance(&snapshot, command_id, command),
+            })
+        })
     }
 
     fn accepted_turn(
@@ -737,14 +776,11 @@ impl AgentRuntime for Runtime<'_> {
         self.threads.delete_session_threads(session_id).map(|_| ())
     }
     fn has_active_turns(&self) -> Result<bool, CoreError> {
-        Ok(self.threads.list_loaded_threads()?.iter().any(|thread| {
-            thread.turns.iter().any(|turn| {
-                !matches!(
-                    turn.status,
-                    TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-                )
-            })
-        }))
+        Ok(self
+            .threads
+            .list_loaded_threads()?
+            .iter()
+            .any(|thread| thread.has_active_turn()))
     }
     fn tool_profile(&self) -> Result<ToolProfileSnapshot, CoreError> {
         self.executor.tool_profile_snapshot()
@@ -1045,20 +1081,13 @@ impl AgentRuntime for Runtime<'_> {
         let source = self
             .threads
             .read_thread_at_sequence(&thread_id, parent_sequence)?;
-        for turn in source.turns.iter().filter(|turn| {
-            !matches!(
-                turn.status,
-                TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-            )
-        }) {
+        for turn in source.turns.iter().filter(|turn| turn.is_active()) {
             let current = self.threads.read_thread(&thread_id)?;
-            if current.turns.iter().any(|candidate| {
-                candidate.turn_id == turn.turn_id
-                    && !matches!(
-                        candidate.status,
-                        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-                    )
-            }) {
+            if current
+                .turns
+                .iter()
+                .any(|candidate| candidate.turn_id == turn.turn_id && candidate.is_active())
+            {
                 self.interrupt_turn(
                     &thread_id,
                     InterruptTurnRequest {

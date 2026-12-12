@@ -18,7 +18,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 // Version 5 is already recorded in current profiles. Its request rewrite has been removed.
-const QUEUE_SCHEMA_VERSION: u32 = 5;
+const QUEUE_SCHEMA_VERSION: u32 = 6;
 const MIGRATIONS: &[(u32, &str)] = &[
     (1, include_str!("../migrations/0001_queue.sql")),
     (2, include_str!("../migrations/0002_approval_modes.sql")),
@@ -30,7 +30,22 @@ const MIGRATIONS: &[(u32, &str)] = &[
         4,
         include_str!("../migrations/0004_scoped_invalidations.sql"),
     ),
+    (6, include_str!("../migrations/0006_active_messages.sql")),
 ];
+
+/// A worker owns its place in the cross-thread scan. Edits can give different
+/// threads the same sort key, so the immutable position breaks ties.
+#[derive(Clone, Copy)]
+pub(crate) struct CandidateCursor {
+    sort_key: i64,
+    position: i64,
+}
+
+pub(crate) struct CandidatePage {
+    pub messages: Vec<QueuedMessage>,
+    /// None wraps the worker to the first head on its next scan.
+    pub next: Option<CandidateCursor>,
+}
 
 const INVALIDATION_HISTORY: i64 = 2048;
 
@@ -71,9 +86,12 @@ impl QueueStore {
         *signal = signal.wrapping_add(1);
         self.wake.notify_all();
     }
-    pub(crate) fn wait(&self, timeout: std::time::Duration) {
+    pub(crate) fn wake_generation(&self) -> u64 {
+        *self.signal.lock().expect("queue wake lock poisoned")
+    }
+
+    pub(crate) fn wait(&self, observed: u64, timeout: Duration) {
         let signal = self.signal.lock().expect("queue wake lock poisoned");
-        let observed = *signal;
         drop(
             self.wake
                 .wait_timeout_while(signal, timeout, |signal| *signal == observed)
@@ -431,6 +449,7 @@ impl QueueStore {
         )?;
         let result = read(&transaction, &input.command_id)?.ok_or(QueueError::NotFound)?;
         transaction.commit()?;
+        self.wake();
         Ok(result)
     }
 
@@ -440,16 +459,21 @@ impl QueueStore {
         thread: &ThreadId,
     ) -> Result<Vec<QueuedMessage>, QueueError> {
         let connection = self.lock()?;
-        // Terminal delivery receipts stay durable for deduplication; views show the latest 128.
-        let mut statement = connection.prepare("SELECT id FROM (SELECT id,sort_key FROM queued_messages WHERE session_id=?1 AND thread_id=?2 ORDER BY CASE WHEN status IN ('pending','paused','rejected','delivering') THEN 0 ELSE 1 END, position DESC LIMIT 256) ORDER BY sort_key")?;
-        let ids = statement
-            .query_map(params![session.as_str(), thread.as_str()], |row| {
-                row.get::<_, String>(0)
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        ids.into_iter()
-            .map(|id| read_id(&connection, &id)?.ok_or(QueueError::NotFound))
-            .collect()
+        // Select the bounded window by key before reading potentially large requests.
+        let mut statement = connection.prepare_cached(
+            "SELECT request,status,turn_id,error,revision FROM queued_messages
+             WHERE position IN (
+                 SELECT position FROM queued_messages WHERE session_id=?1 AND thread_id=?2
+                 ORDER BY CASE WHEN status IN ('pending','paused','rejected','delivering')
+                    THEN 0 ELSE 1 END, position DESC LIMIT 256)
+             ORDER BY sort_key,position",
+        )?;
+        let mut rows = statement.query(params![session.as_str(), thread.as_str()])?;
+        let mut messages = Vec::new();
+        while let Some(row) = rows.next()? {
+            messages.push(decode_message(row)?);
+        }
+        Ok(messages)
     }
 
     pub fn revision(&self) -> Result<i64, QueueError> {
@@ -533,23 +557,43 @@ impl QueueStore {
         )?;
         let result = read(&transaction, id)?.ok_or(QueueError::NotFound)?;
         transaction.commit()?;
+        self.wake();
         Ok(result)
     }
 
-    pub(crate) fn candidates(&self, now: i64) -> Result<Vec<QueuedMessage>, QueueError> {
+    pub(crate) fn candidate_page(
+        &self,
+        now: i64,
+        after: Option<CandidateCursor>,
+    ) -> Result<CandidatePage, QueueError> {
+        const PAGE_SIZE: usize = 128;
         let connection = self.lock()?;
-        // The scheduler repeats this query even when the queue is empty. Reuse its
-        // compiled statement; every execution still reads the current durable rows.
-        let mut statement = connection.prepare_cached("SELECT id FROM queued_messages q WHERE
-            ((status='pending' AND ready_at<=?1) OR (status='delivering' AND lease_until<=?1))
-            AND NOT EXISTS (SELECT 1 FROM queued_messages older WHERE older.thread_id=q.thread_id AND older.sort_key<q.sort_key AND older.status IN ('pending','paused','delivering'))
-            ORDER BY sort_key LIMIT 128")?;
-        let ids = statement
-            .query_map([now], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        ids.into_iter()
-            .map(|id| read_id(&connection, &id)?.ok_or(QueueError::NotFound))
-            .collect()
+        let mut statement = connection.prepare_cached(concat!(
+            "SELECT request,status,turn_id,error,revision,sort_key,position
+             FROM queued_messages q
+             WHERE (q.sort_key,q.position) > (?2,?3) AND ",
+            include_str!("delivery_eligibility.sql"),
+            " ORDER BY q.sort_key,q.position LIMIT ?4",
+        ))?;
+        let (key, position) = after.map_or((i64::MIN, 0), |c| (c.sort_key, c.position));
+        let mut rows = statement.query(params![now, key, position, (PAGE_SIZE + 1) as i64])?;
+        let mut messages = Vec::new();
+        while let Some(row) = rows.next()? {
+            messages.push(decode_message(row)?);
+            // Probe the extra row without deserializing it or advancing past it.
+            if messages.len() == PAGE_SIZE {
+                let last = CandidateCursor {
+                    sort_key: row.get(5)?,
+                    position: row.get(6)?,
+                };
+                let next = rows.next()?.map(|_| last);
+                return Ok(CandidatePage { messages, next });
+            }
+        }
+        Ok(CandidatePage {
+            messages,
+            next: None,
+        })
     }
 
     pub(crate) fn claim(
@@ -559,8 +603,21 @@ impl QueueStore {
     ) -> Result<Option<QueuedMessage>, QueueError> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let changed = transaction.execute("UPDATE queued_messages SET status='delivering', lease_until=?3 WHERE id=?1 AND revision=?2 AND ((status='pending' AND ready_at<=?4) OR (status='delivering' AND lease_until<=?4))",
-            params![message.request.command_id.as_str(), message.revision, now.saturating_add(60_000), now])?;
+        // A second connection can promote a different message while the executor
+        // checks readiness. The former head's own revision does not change in that case.
+        let changed = transaction.execute(
+            concat!(
+                "UPDATE queued_messages AS q SET status='delivering', lease_until=?4
+                 WHERE q.id=?2 AND q.revision=?3 AND ",
+                include_str!("delivery_eligibility.sql"),
+            ),
+            params![
+                now,
+                message.request.command_id.as_str(),
+                message.revision,
+                now.saturating_add(60_000),
+            ],
+        )?;
         if changed == 0 {
             return Ok(None);
         }
@@ -641,45 +698,34 @@ fn next_revision(
     Ok(revision)
 }
 fn read(connection: &Connection, id: &CommandId) -> Result<Option<QueuedMessage>, QueueError> {
-    read_id(connection, id.as_str())
+    let mut statement = connection.prepare_cached(
+        "SELECT request,status,turn_id,error,revision FROM queued_messages WHERE id=?1",
+    )?;
+    let mut rows = statement.query([id.as_str()])?;
+    rows.next()?.map(decode_message).transpose()
 }
-fn read_id(connection: &Connection, id: &str) -> Result<Option<QueuedMessage>, QueueError> {
-    let row = connection
-        .query_row(
-            "SELECT request,status,turn_id,error,revision FROM queued_messages WHERE id=?1",
-            [id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            },
-        )
-        .optional()?;
-    row.map(|(request, status, turn, error, revision)| {
-        Ok(QueuedMessage {
-            request: serde_json::from_str(&request)?,
-            status: match status.as_str() {
-                "pending" => QueueStatus::Pending,
-                "paused" => QueueStatus::Paused,
-                "delivering" => QueueStatus::Delivering,
-                "started" => QueueStatus::Started,
-                "rejected" => QueueStatus::Rejected,
-                "cancelled" => QueueStatus::Cancelled,
-                _ => return Err(QueueError::Storage("unknown queue status".into())),
-            },
-            turn_id: turn
-                .map(protocol::TurnId::new)
-                .transpose()
-                .map_err(|error| QueueError::Storage(format!("{error}")))?,
-            error,
-            revision,
-        })
+
+fn decode_message(row: &rusqlite::Row<'_>) -> Result<QueuedMessage, QueueError> {
+    let status: String = row.get(1)?;
+    Ok(QueuedMessage {
+        request: serde_json::from_str(&row.get::<_, String>(0)?)?,
+        status: match status.as_str() {
+            "pending" => QueueStatus::Pending,
+            "paused" => QueueStatus::Paused,
+            "delivering" => QueueStatus::Delivering,
+            "started" => QueueStatus::Started,
+            "rejected" => QueueStatus::Rejected,
+            "cancelled" => QueueStatus::Cancelled,
+            _ => return Err(QueueError::Storage("unknown queue status".into())),
+        },
+        turn_id: row
+            .get::<_, Option<String>>(2)?
+            .map(protocol::TurnId::new)
+            .transpose()
+            .map_err(|error| QueueError::Storage(format!("{error}")))?,
+        error: row.get(3)?,
+        revision: row.get(4)?,
     })
-    .transpose()
 }
 
 #[cfg(test)]

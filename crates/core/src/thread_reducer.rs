@@ -151,6 +151,10 @@ pub(crate) struct ForkImportSnapshot {
 }
 
 impl ThreadSnapshot {
+    pub(crate) fn has_active_turn(&self) -> bool {
+        self.turns.iter().rev().any(TurnSnapshot::is_active)
+    }
+
     /// Exact file boundary selected by undo/redo, until a new Turn resumes execution.
     /// A visible Turn can be only a prefix of its original capture at this boundary.
     pub fn restored_workspace(&self) -> Option<&ash_protocol::WorkspaceCheckpoint> {
@@ -238,57 +242,7 @@ impl ThreadSnapshot {
 
     /// Builds the canonical public Thread projection without exposing command receipts.
     pub fn public_thread(&self) -> Thread {
-        Thread {
-            agent_id: self.agent_id.clone(),
-            origin: self.origin.clone(),
-            session_id: self.session_id.clone(),
-            thread_id: self.thread_id.clone(),
-            parent_thread_id: self.parent_thread_id.clone(),
-            forked_from_id: self.forked_from_id.clone(),
-            title: self.title.clone(),
-            status: self.status,
-            sequence: self.sequence,
-            usage: self.usage.clone(),
-            reference_cost: self.reference_cost.clone(),
-            goal: self.goal.clone(),
-            advisor: self.advisor.clone(),
-            hook_runs: self.hook_runs.clone(),
-            turns: self
-                .turns
-                .iter()
-                .map(|turn| Turn {
-                    turn_id: turn.turn_id.clone(),
-                    status: turn.status,
-                    kind: turn.kind,
-
-                    instructions: turn.instructions.clone(),
-                    directory: turn.directory.clone(),
-                    model: turn.model.clone(),
-                    model_routing: turn.model_routing,
-                    reasoning_effort: turn.reasoning_effort,
-                    advisor: turn.advisor.clone(),
-                    tool_profile: turn.tool_profile.clone(),
-                    tool_mode: turn.tool_mode,
-                    approval_mode: turn.approval_mode,
-                    usage: turn.usage.clone(),
-                    context_usage: turn.context_usage.clone(),
-                    items: self
-                        .items
-                        .iter()
-                        .filter(|item| item.turn_id() == &turn.turn_id)
-                        .cloned()
-                        .collect(),
-                    plan: turn.plan.clone(),
-                    pending_interaction: turn
-                        .pending_interaction
-                        .as_ref()
-                        .map(TurnInteraction::pending_state),
-                    error: turn.failure.clone(),
-                    started_tool_call_ids: Some(self.started_tool_call_ids(&turn.turn_id)),
-                    skill_loads: (!turn.skill_loads.is_empty()).then(|| turn.skill_loads.clone()),
-                })
-                .collect(),
-        }
+        self.public_history_thread(0..self.turns.len())
     }
 
     /// Returns whether a Turn owns an exact durable Tool Call that has no terminal result.
@@ -379,6 +333,19 @@ pub struct TurnSnapshot {
 }
 
 impl TurnSnapshot {
+    /// Created and cancelling Turns still occupy the Thread until a terminal event.
+    pub(crate) fn is_active(&self) -> bool {
+        match self.status {
+            TurnStatus::Created
+            | TurnStatus::Running
+            | TurnStatus::WaitingForApproval
+            | TurnStatus::WaitingForUserInput
+            | TurnStatus::WaitingForCapability
+            | TurnStatus::Cancelling => true,
+            TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted => false,
+        }
+    }
+
     pub fn execution_approach(&self) -> ash_protocol::TaskExecution {
         if self.kind == TurnKind::Review {
             // Review may inspect Git through a shell only inside the read-only analysis sandbox.
@@ -832,12 +799,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     .commands
                     .iter()
                     .any(|entry| entry.receipt.command_id == receipt.command_id)
-                || snapshot.turns.iter().any(|turn| {
-                    !matches!(
-                        turn.status,
-                        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-                    )
-                })
+                || snapshot.has_active_turn()
             {
                 return Err(CoreError::Journal(
                     "Thread cannot change directories".into(),
@@ -877,12 +839,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     .commands
                     .iter()
                     .any(|entry| entry.receipt.command_id == receipt.command_id)
-                || snapshot.turns.iter().any(|turn| {
-                    !matches!(
-                        turn.status,
-                        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-                    )
-                })
+                || snapshot.has_active_turn()
             {
                 return Err(CoreError::Journal("Thread cannot change Sessions".into()));
             }
@@ -900,12 +857,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     "archive event Thread identity does not match the rollout".into(),
                 ));
             }
-            if snapshot.turns.iter().any(|turn| {
-                !matches!(
-                    turn.status,
-                    TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-                )
-            }) {
+            if snapshot.has_active_turn() {
                 return Err(CoreError::Journal(
                     "cannot archive a Thread with an active Turn".into(),
                 ));
@@ -3779,7 +3731,7 @@ pub(crate) fn resumable_model_providers(
         }
     }
     for turn in &snapshot.turns {
-        if !has_resumable_model_selection(turn.status) {
+        if !turn.is_active() {
             continue;
         }
         if let Some(model) = &turn.model {
@@ -3797,18 +3749,6 @@ pub(crate) fn resumable_model_providers(
         }
     }
     providers
-}
-
-fn has_resumable_model_selection(status: TurnStatus) -> bool {
-    match status {
-        TurnStatus::Created
-        | TurnStatus::Running
-        | TurnStatus::WaitingForApproval
-        | TurnStatus::WaitingForUserInput
-        | TurnStatus::WaitingForCapability
-        | TurnStatus::Cancelling => true,
-        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted => false,
-    }
 }
 
 /// Only resumable selections change. Invocation facts, usage and retained history remain exact.
@@ -3853,7 +3793,7 @@ pub(crate) fn migrate_model_providers(
         }
     }
     for turn in &mut snapshot.turns {
-        if !has_resumable_model_selection(turn.status) {
+        if !turn.is_active() {
             continue;
         }
         if let Some(model) = &mut turn.model {

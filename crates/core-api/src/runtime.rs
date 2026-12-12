@@ -145,9 +145,9 @@ pub enum SubmittedCommand<'a> {
     },
 }
 
-/// Identity of a durable submission. Acceptance does not imply successful execution.
-pub enum AcceptedCommand<'a> {
-    Turn {
+/// Immutable input to compare with a durable command, whether or not it was accepted.
+pub enum TurnCommandIntent<'a> {
+    Start {
         task_command: Option<ash_protocol::TaskExecution>,
         input: &'a [UserInput],
         tool_mode: ToolMode,
@@ -158,6 +158,39 @@ pub enum AcceptedCommand<'a> {
         input: &'a [UserInput],
         turn_id: &'a TurnId,
     },
+}
+
+/// Submission facts from one Thread sequence, without materializing history.
+pub struct TurnCommandObservation {
+    pub session_id: SessionId,
+    pub sequence: u64,
+    pub status: ash_protocol::ThreadStatus,
+    pub acceptance: CommandAcceptance,
+    pub target: TurnCommandTarget,
+}
+
+/// Starting waits for every active Turn. Steering addresses exactly one Turn,
+/// whose frozen execution mode still matters when replaying a finished command.
+#[derive(Debug, Eq, PartialEq)]
+pub enum TurnCommandTarget {
+    StartReady,
+    StartBusy,
+    SteerActive {
+        turn_id: TurnId,
+        mode: ash_protocol::TaskExecution,
+    },
+    SteerFinished {
+        mode: ash_protocol::TaskExecution,
+    },
+    SteerMissing,
+}
+
+/// Durable acceptance is independent of the outcome of execution.
+#[derive(Debug, Eq, PartialEq)]
+pub enum CommandAcceptance {
+    Unseen,
+    Accepted(TurnId),
+    Conflict,
 }
 
 /// Complete Agent operations consumed by product request handlers.
@@ -314,12 +347,12 @@ pub trait AgentRuntime {
         command: SubmittedCommand<'_>,
     ) -> Result<Option<TurnReceipt>, CoreError>;
     /// Checks durable acceptance for queue coordination, independently of execution success.
-    fn accepted_command(
+    fn observe_turn_command(
         &self,
         thread_id: &ThreadId,
         command_id: &CommandId,
-        command: AcceptedCommand<'_>,
-    ) -> Result<Option<TurnId>, CoreError>;
+        command: TurnCommandIntent<'_>,
+    ) -> Result<TurnCommandObservation, CoreError>;
     fn accepted_turn(
         &self,
         thread_id: &ThreadId,

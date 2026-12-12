@@ -1702,12 +1702,7 @@ impl ThreadController {
                     .hook_runs
                     .iter()
                     .any(|run| run.status == ash_protocol::HookRunStatus::Running)
-                || snapshot.turns.iter().any(|turn| {
-                    !matches!(
-                        turn.status,
-                        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-                    )
-                })
+                || snapshot.has_active_turn()
             {
                 return Ok(None);
             }
@@ -3996,7 +3991,8 @@ impl ThreadController {
 
     /// Borrows a live projection or replays a cold history for this operation alone.
     /// Read-only callers have no execution mailbox to evict an installed projection.
-    fn with_thread_snapshot<R>(
+    // Keep inspection synchronous and local. The loaded snapshot is borrowed under its slot lock.
+    pub(crate) fn with_thread_snapshot<R>(
         &self,
         thread_id: &ThreadId,
         operation: impl FnOnce(Cow<'_, ThreadSnapshot>) -> Result<R, CoreError>,

@@ -1,6 +1,7 @@
 use crate::QueueError;
 use crate::QueueStore;
 use crate::QueuedMessage;
+use crate::store::CandidateCursor;
 use protocol::TurnId;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -40,34 +41,7 @@ impl QueueRuntime {
         let worker_store = store.clone();
         let worker = std::thread::Builder::new()
             .name("ash-message-queue".into())
-            .spawn(move || {
-                let store = worker_store;
-                let mut revision = store.revision().ok();
-                loop {
-                    if let Err(error) = tick(&store, executor.as_ref()) {
-                        executor.report_error(&error.to_string());
-                    }
-                    match store.revision() {
-                        Ok(current) if revision != Some(current) => match revision
-                            .map(|previous| store.changes_since(previous, current))
-                            .transpose()
-                        {
-                            Ok(changes) => {
-                                revision = Some(current);
-                                executor.changed(changes.flatten().as_deref());
-                            }
-                            Err(error) => executor.report_error(&error.to_string()),
-                        },
-                        Ok(_) => {}
-                        Err(error) => executor.report_error(&error.to_string()),
-                    }
-                    match receiver.try_recv() {
-                        Ok(()) | Err(mpsc::TryRecvError::Disconnected) => break,
-                        Err(mpsc::TryRecvError::Empty) => {}
-                    }
-                    store.wait(Duration::from_millis(100));
-                }
-            })?;
+            .spawn(move || QueueWorker::new(&worker_store, executor.as_ref()).run(receiver))?;
         Ok(Self {
             stop,
             worker: Some(worker),
@@ -75,6 +49,7 @@ impl QueueRuntime {
         })
     }
 }
+
 impl Drop for QueueRuntime {
     fn drop(&mut self) {
         let _ = self.stop.send(());
@@ -84,34 +59,90 @@ impl Drop for QueueRuntime {
         }
     }
 }
-fn tick(store: &QueueStore, executor: &dyn QueueExecutor) -> Result<(), QueueError> {
-    let now = i64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| QueueError::Storage(error.to_string()))?
-            .as_millis(),
-    )
-    .map_err(|_| QueueError::Storage("clock overflow".into()))?;
-    for candidate in store.candidates(now)? {
-        if !executor.accepts(&candidate) {
-            continue;
-        }
-        match executor.ready(&candidate) {
-            Ok(false) => continue,
-            Ok(true) => {}
-            Err(error) => {
-                executor.report_error(&error);
-                continue;
-            }
-        }
-        let Some(message) = store.claim(&candidate, now)? else {
-            continue;
-        };
-        match executor.deliver(&message) {
-            Ok(delivery) => store.finish(&message, &delivery, now)?,
-            // Unknown delivery outcomes retain the lease and stable command ID for reconciliation.
-            Err(error) => executor.report_error(&error),
+
+struct QueueWorker<'a> {
+    store: &'a QueueStore,
+    executor: &'a dyn QueueExecutor,
+    cursor: Option<CandidateCursor>,
+    revision: Option<i64>,
+}
+
+impl<'a> QueueWorker<'a> {
+    fn new(store: &'a QueueStore, executor: &'a dyn QueueExecutor) -> Self {
+        Self {
+            store,
+            executor,
+            cursor: None,
+            revision: store.revision().ok(),
         }
     }
-    Ok(())
+
+    fn run(mut self, stop: mpsc::Receiver<()>) {
+        loop {
+            // An enqueue or idle notification during delivery must interrupt the next wait.
+            let observed = self.store.wake_generation();
+            if let Err(error) = self.dispatch_page() {
+                self.executor.report_error(&error.to_string());
+            }
+            if let Err(error) = self.publish_changes() {
+                self.executor.report_error(&error.to_string());
+            }
+            if stop.try_recv() != Err(mpsc::TryRecvError::Empty) {
+                break;
+            }
+            self.store.wait(observed, Duration::from_millis(100));
+        }
+    }
+
+    fn publish_changes(&mut self) -> Result<(), QueueError> {
+        let current = self.store.revision()?;
+        if self.revision == Some(current) {
+            return Ok(());
+        }
+        let changes = match self.revision {
+            Some(previous) => self.store.changes_since(previous, current)?,
+            None => None,
+        };
+        self.executor.changed(changes.as_deref());
+        self.revision = Some(current);
+        Ok(())
+    }
+
+    fn dispatch_page(&mut self) -> Result<(), QueueError> {
+        let now = i64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|error| QueueError::Storage(error.to_string()))?
+                .as_millis(),
+        )
+        .map_err(|_| QueueError::Storage("clock overflow".into()))?;
+        let page = self.store.candidate_page(now, self.cursor)?;
+        // A failed claim must not pin the scan to one page. Each candidate
+        // belongs to a different Thread and has its own transactional lease.
+        self.cursor = page.next;
+        for candidate in page.messages {
+            if let Err(error) = self.dispatch(&candidate, now) {
+                self.executor.report_error(&error);
+            }
+        }
+        Ok(())
+    }
+
+    fn dispatch(&self, candidate: &QueuedMessage, now: i64) -> Result<(), String> {
+        if !self.executor.accepts(candidate) || !self.executor.ready(candidate)? {
+            return Ok(());
+        }
+        let Some(message) = self
+            .store
+            .claim(candidate, now)
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(());
+        };
+        // Unknown delivery outcomes retain the lease and stable command ID for reconciliation.
+        let delivery = self.executor.deliver(&message)?;
+        self.store
+            .finish(&message, &delivery, now)
+            .map_err(|error| error.to_string())
+    }
 }

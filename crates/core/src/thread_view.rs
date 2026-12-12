@@ -1,16 +1,19 @@
+use std::collections::HashMap;
+
 impl From<crate::ThreadSnapshot> for core_api::ThreadView {
     fn from(snapshot: crate::ThreadSnapshot) -> Self {
         let agent = snapshot.agent_configuration().cloned();
-        let started_tool_calls = snapshot
-            .turns
-            .iter()
-            .map(|turn| {
-                (
-                    turn.turn_id.clone(),
-                    snapshot.started_tool_call_ids(&turn.turn_id),
-                )
-            })
-            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut started_tool_calls = HashMap::new();
+        if !snapshot.started_tool_calls.is_empty() {
+            for item in &snapshot.items {
+                if let Some(id) = snapshot.started_tool_call_id(item) {
+                    started_tool_calls
+                        .entry(item.turn_id().clone())
+                        .or_insert_with(Vec::new)
+                        .push(id);
+                }
+            }
+        }
         Self {
             agent_id: snapshot.agent_id,
             origin: snapshot.origin,
@@ -37,10 +40,8 @@ impl From<crate::ThreadSnapshot> for core_api::ThreadView {
                 .turns
                 .into_iter()
                 .map(|turn| {
-                    let started_tool_call_ids = started_tool_calls
-                        .get(&turn.turn_id)
-                        .cloned()
-                        .unwrap_or_default();
+                    let started_tool_call_ids =
+                        started_tool_calls.remove(&turn.turn_id).unwrap_or_default();
                     core_api::TurnView {
                         turn_id: turn.turn_id,
                         status: turn.status,
@@ -74,24 +75,17 @@ impl From<crate::ThreadSnapshot> for core_api::ThreadView {
 }
 
 impl crate::ThreadSnapshot {
-    /// Projects existing execution facts only for calls owned by this Turn.
-    pub(crate) fn started_tool_call_ids(
+    fn started_tool_call_id(
         &self,
-        turn_id: &ash_protocol::TurnId,
-    ) -> Vec<ash_protocol::ToolCallId> {
-        self.items
-            .iter()
-            .filter_map(|item| match item {
-                ash_protocol::ThreadItem::ToolCall {
-                    turn_id: owner,
-                    tool_call_id,
-                    ..
-                } if owner == turn_id && self.started_tool_calls.contains(tool_call_id) => {
-                    Some(tool_call_id.clone())
-                }
-                _ => None,
-            })
-            .collect()
+        item: &ash_protocol::ThreadItem,
+    ) -> Option<ash_protocol::ToolCallId> {
+        if let ash_protocol::ThreadItem::ToolCall { tool_call_id, .. } = item
+            && self.started_tool_calls.contains(tool_call_id)
+        {
+            Some(tool_call_id.clone())
+        } else {
+            None
+        }
     }
 
     pub(crate) fn public_history_thread(
@@ -101,11 +95,14 @@ impl crate::ThreadSnapshot {
         let selected = indices.map(|index| &self.turns[index]).collect::<Vec<_>>();
         let mut items = selected
             .iter()
-            .map(|turn| (&turn.turn_id, Vec::new()))
-            .collect::<std::collections::BTreeMap<_, _>>();
+            .map(|turn| (&turn.turn_id, (Vec::new(), Vec::new())))
+            .collect::<HashMap<_, _>>();
         if !items.is_empty() {
             for item in &self.items {
-                if let Some(turn_items) = items.get_mut(item.turn_id()) {
+                if let Some((turn_items, started)) = items.get_mut(item.turn_id()) {
+                    if let Some(id) = self.started_tool_call_id(item) {
+                        started.push(id);
+                    }
                     turn_items.push(item.clone());
                 }
             }
@@ -127,31 +124,35 @@ impl crate::ThreadSnapshot {
             hook_runs: self.hook_runs.clone(),
             turns: selected
                 .into_iter()
-                .map(|turn| ash_protocol::Turn {
-                    turn_id: turn.turn_id.clone(),
-                    status: turn.status,
-                    kind: turn.kind,
+                .map(|turn| {
+                    let (items, started) = items.remove(&turn.turn_id).unwrap_or_default();
+                    ash_protocol::Turn {
+                        turn_id: turn.turn_id.clone(),
+                        status: turn.status,
+                        kind: turn.kind,
 
-                    instructions: turn.instructions.clone(),
-                    directory: turn.directory.clone(),
-                    model: turn.model.clone(),
-                    model_routing: turn.model_routing,
-                    reasoning_effort: turn.reasoning_effort,
-                    advisor: turn.advisor.clone(),
-                    tool_profile: turn.tool_profile.clone(),
-                    tool_mode: turn.tool_mode,
-                    approval_mode: turn.approval_mode,
-                    usage: turn.usage.clone(),
-                    context_usage: turn.context_usage.clone(),
-                    items: items.remove(&turn.turn_id).unwrap_or_default(),
-                    plan: turn.plan.clone(),
-                    pending_interaction: turn
-                        .pending_interaction
-                        .as_ref()
-                        .map(ash_protocol::TurnInteraction::pending_state),
-                    error: turn.failure.clone(),
-                    started_tool_call_ids: Some(self.started_tool_call_ids(&turn.turn_id)),
-                    skill_loads: (!turn.skill_loads.is_empty()).then(|| turn.skill_loads.clone()),
+                        instructions: turn.instructions.clone(),
+                        directory: turn.directory.clone(),
+                        model: turn.model.clone(),
+                        model_routing: turn.model_routing,
+                        reasoning_effort: turn.reasoning_effort,
+                        advisor: turn.advisor.clone(),
+                        tool_profile: turn.tool_profile.clone(),
+                        tool_mode: turn.tool_mode,
+                        approval_mode: turn.approval_mode,
+                        usage: turn.usage.clone(),
+                        context_usage: turn.context_usage.clone(),
+                        items,
+                        plan: turn.plan.clone(),
+                        pending_interaction: turn
+                            .pending_interaction
+                            .as_ref()
+                            .map(ash_protocol::TurnInteraction::pending_state),
+                        error: turn.failure.clone(),
+                        started_tool_call_ids: Some(started),
+                        skill_loads: (!turn.skill_loads.is_empty())
+                            .then(|| turn.skill_loads.clone()),
+                    }
                 })
                 .collect(),
         }

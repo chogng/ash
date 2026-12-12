@@ -2426,6 +2426,47 @@ fn steering_accepts_interaction_waits_and_rejects_terminal_turns() {
 }
 
 #[test]
+fn thread_projections_preserve_interleaved_item_order_and_empty_turns() {
+    let writer = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let thread = create_thread(&writer, "interleaved");
+    let first = start_turn(&writer, &thread, "first");
+    writer
+        .complete_turn(&thread, &first, "done".into())
+        .unwrap();
+    let empty = start_turn(&writer, &thread, "empty");
+    writer
+        .complete_turn(&thread, &empty, "done".into())
+        .unwrap();
+    let last = start_turn(&writer, &thread, "last");
+    let mut snapshot = writer.read_thread(&thread).unwrap();
+    let message = |turn: &TurnId, id: &str| ThreadItem::AgentMessage {
+        item_id: ash_protocol::ItemId::new(id).unwrap(),
+        turn_id: turn.clone(),
+        text: id.to_owned(),
+        citations: None,
+        phase: None,
+    };
+    snapshot.items = vec![
+        message(&last, "a"),
+        message(&first, "b"),
+        message(&last, "c"),
+    ];
+    let public = snapshot.public_thread();
+    assert_eq!(public.turns[0].items, [message(&first, "b")]);
+    assert!(public.turns[1].items.is_empty());
+    assert_eq!(
+        public.turns[2].items,
+        [message(&last, "a"), message(&last, "c")]
+    );
+    let view = core_api::ThreadView::from(snapshot);
+    assert_eq!(view.public_thread(), public);
+    assert_eq!(
+        view.public_thread_with_latest_turns(2).turns,
+        public.turns[1..]
+    );
+}
+
+#[test]
 fn tool_execution_start_projects_into_live_and_recovered_history() {
     let store = Arc::new(InMemoryThreadStore::default());
     let writer = ThreadController::with_store(store.clone());
@@ -2479,7 +2520,14 @@ fn tool_execution_start_projects_into_live_and_recovered_history() {
         public.turns[1].started_tool_call_ids,
         Some(vec![call.tool_call_id.clone()])
     );
-    assert_eq!(core_api::ThreadView::from(snapshot).public_thread(), public);
+    let view = core_api::ThreadView::from(snapshot);
+    assert_eq!(view.public_thread(), public);
+    assert_eq!(
+        view.public_thread_with_latest_turns(1).turns,
+        public.turns[1..]
+    );
+    assert!(view.public_thread_with_latest_turns(0).turns.is_empty());
+    assert_eq!(view.public_thread_with_latest_turns(usize::MAX), public);
     // History indexing must advance for execution facts even when no Turn or Item text changes.
     assert_eq!(
         writer

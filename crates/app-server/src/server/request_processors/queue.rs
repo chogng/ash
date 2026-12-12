@@ -13,8 +13,10 @@ use ash_app_server_protocol::protocol::queue::QueueEditParams;
 use ash_app_server_protocol::protocol::queue::QueueEnqueueParams;
 use ash_app_server_protocol::protocol::queue::QueueListParams;
 use ash_app_server_protocol::protocol::queue::QueueListResult;
-use ash_protocol::TurnStatus;
 use core_api::AgentRuntime;
+use core_api::CommandAcceptance;
+use core_api::TurnCommandIntent;
+use core_api::TurnCommandTarget;
 use queue::Delivery;
 use queue::QueueError;
 use queue::QueuedMessage;
@@ -105,19 +107,9 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
 
 impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx, C> {
     pub fn queued_message_ready(&self, message: &QueuedMessage) -> Result<bool, String> {
-        let snapshot = self
-            .context
-            .agent_runtime()
-            .read_thread(&message.request.thread_id)
-            .map_err(|error| error.to_string())?;
-        Ok(message.request.steer_turn.is_some()
-            || accepted(&self.context.agent_runtime(), &message.request)
-                .map(|result| result.is_some())
-                .or_else(|error| match error {
-                    core_api::CoreError::CommandConflict => Ok(true),
-                    error => Err(error.to_string()),
-                })?
-            || !snapshot.turns.iter().any(|turn| active(turn.status)))
+        let snapshot = observe_queued_command(&self.context.agent_runtime(), &message.request)?;
+        Ok(snapshot.acceptance != CommandAcceptance::Unseen
+            || snapshot.target != TurnCommandTarget::StartBusy)
     }
 
     pub(super) fn queue_edit(
@@ -418,11 +410,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         if self.queue_directory != &request.directory {
             return Err("queue execution directory does not match the selected environment".into());
         }
-        let snapshot = self
-            .context
-            .agent_runtime()
-            .read_thread(&request.thread_id)
-            .map_err(|error| error.to_string())?;
+        let snapshot = observe_queued_command(&self.context.agent_runtime(), request)?;
         if snapshot.session_id != request.session_id {
             return Ok(Delivery::Rejected("sessionMismatch".into()));
         }
@@ -431,21 +419,14 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         }
         let mode = request.task_command.unwrap_or_default();
         // Steering must match the accepted task execution. Check the immutable target before replaying it.
-        if let Some(turn_id) = &request.steer_turn
-            && snapshot
-                .turns
-                .iter()
-                .any(|turn| &turn.turn_id == turn_id && turn.execution_approach() != mode)
+        if let TurnCommandTarget::SteerActive { mode: target, .. }
+        | TurnCommandTarget::SteerFinished { mode: target } = &snapshot.target
+            && *target != mode
         {
             return Ok(Delivery::Rejected("steerModeMismatch".into()));
         }
-        match accepted(&self.context.agent_runtime(), request) {
-            Ok(Some(turn)) => return Ok(Delivery::Started(turn)),
-            Err(core_api::CoreError::CommandConflict) => {
-                return Ok(Delivery::Rejected("commandConflict".into()));
-            }
-            Err(error) => return Err(error.to_string()),
-            Ok(None) => {}
+        if let Some(delivery) = recorded_delivery(snapshot.acceptance) {
+            return Ok(delivery);
         }
         if request
             .input
@@ -475,35 +456,25 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         {
             return Ok(Delivery::Rejected("executionTargetChanged".into()));
         }
-        if let Some(turn_id) = &request.steer_turn {
-            let current_turn = snapshot.turns.iter().find(|turn| &turn.turn_id == turn_id);
-            if !current_turn.is_some_and(|turn| active(turn.status)) {
-                return Ok(Delivery::Rejected("steerTargetFinished".into()));
+        match snapshot.target {
+            TurnCommandTarget::StartReady => self.start_queued_turn(request, snapshot.sequence),
+            TurnCommandTarget::StartBusy => Ok(Delivery::Waiting),
+            TurnCommandTarget::SteerFinished { .. } | TurnCommandTarget::SteerMissing => {
+                Ok(Delivery::Rejected("steerTargetFinished".into()))
             }
-            let result = self.context.agent_runtime().steer_turn(
-                &request.thread_id,
-                core_api::SteerTurnRequest {
-                    command_id: request.command_id.clone(),
-                    // Streaming advances the sequence between read and mutation. Core checks
-                    // the captured Turn's identity and active state atomically.
-                    expected_sequence: core_api::SequenceExpectation::Any,
-                    turn_id: turn_id.clone(),
-                    input: request.input.clone(),
-                },
-            );
-            return match result {
-                Ok(_) => Ok(Delivery::Started(turn_id.clone())),
-                Err(error) => {
-                    eprintln!("App Server queued steering failed: {error}");
-                    Ok(Delivery::Rejected("steeringRejected".into()))
-                }
-            };
+            TurnCommandTarget::SteerActive { turn_id, .. } => {
+                self.steer_queued_message(request, turn_id)
+            }
         }
-        if snapshot.turns.iter().any(|turn| active(turn.status)) {
-            return Ok(Delivery::Waiting);
-        }
+    }
+
+    fn start_queued_turn(
+        &self,
+        request: &queue::QueueInput,
+        expected_sequence: u64,
+    ) -> Result<Delivery, String> {
         self.context
-            .bind_session_runtime(&snapshot.session_id)
+            .bind_session_runtime(&request.session_id)
             .map_err(|error| error.to_string())?;
         let mut input = request.input.clone();
         let selection = if request.task_command.is_some() {
@@ -520,11 +491,11 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 connection_id: None,
                 command_id: request.command_id.clone(),
                 session_id: request.session_id.clone(),
-                expected_sequence: snapshot.sequence,
+                expected_sequence,
             },
             request.thread_id.clone(),
             request.approval_mode,
-            mode,
+            request.task_command.unwrap_or_default(),
             TurnToolModeSelection::Explicit(request.tool_mode),
             input,
             ash_protocol::TurnKind::Coding,
@@ -533,28 +504,56 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 .map_err(|error| format!("{:?}", error.message))?,
             request.reasoning_effort,
         );
-        let current = self
-            .context
-            .agent_runtime()
-            .read_thread(&request.thread_id)
-            .map_err(|error| error.to_string())?;
-        match accepted(&self.context.agent_runtime(), request) {
-            Ok(Some(turn)) => return Ok(Delivery::Started(turn)),
-            Err(core_api::CoreError::CommandConflict) => {
-                return Ok(Delivery::Rejected("commandConflict".into()));
-            }
-            Err(error) => return Err(error.to_string()),
-            Ok(None) => {}
+        let current = observe_queued_command(&self.context.agent_runtime(), request)?;
+        if let Some(delivery) = recorded_delivery(current.acceptance) {
+            return Ok(delivery);
         }
-        if current.turns.iter().any(|turn| active(turn.status))
-            || current.sequence != snapshot.sequence
-        {
+        if current.target == TurnCommandTarget::StartBusy || current.sequence != expected_sequence {
             return Ok(Delivery::Waiting);
         }
         match start {
             Err(error) => Ok(Delivery::Rejected(format!("{:?}", error.message))),
             Ok(_) => Err("queue command acceptance is not observable".into()),
         }
+    }
+
+    fn steer_queued_message(
+        &self,
+        request: &queue::QueueInput,
+        turn_id: ash_protocol::TurnId,
+    ) -> Result<Delivery, String> {
+        let runtime = self.context.agent_runtime();
+        let result = runtime.steer_turn(
+            &request.thread_id,
+            core_api::SteerTurnRequest {
+                command_id: request.command_id.clone(),
+                // Streaming can advance the sequence. Core checks the addressed Turn atomically.
+                expected_sequence: core_api::SequenceExpectation::Any,
+                turn_id: turn_id.clone(),
+                input: request.input.clone(),
+            },
+        );
+        match result {
+            Ok(_) => Ok(Delivery::Started(turn_id)),
+            Err(error) => {
+                // Dispatch may fail after Core persisted the command. A retry must
+                // reconcile that receipt exactly as it would for a new Turn.
+                let current = observe_queued_command(&runtime, request)?;
+                if let Some(delivery) = recorded_delivery(current.acceptance) {
+                    return Ok(delivery);
+                }
+                eprintln!("App Server queued steering failed: {error}");
+                Ok(Delivery::Rejected("steeringRejected".into()))
+            }
+        }
+    }
+}
+
+fn recorded_delivery(acceptance: CommandAcceptance) -> Option<Delivery> {
+    match acceptance {
+        CommandAcceptance::Accepted(turn) => Some(Delivery::Started(turn)),
+        CommandAcceptance::Conflict => Some(Delivery::Rejected("commandConflict".into())),
+        CommandAcceptance::Unseen => None,
     }
 }
 
@@ -573,22 +572,16 @@ fn chat_reference_source(
     }
 }
 
-fn active(status: TurnStatus) -> bool {
-    !matches!(
-        status,
-        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
-    )
-}
-fn accepted(
+fn observe_queued_command(
     runtime: &impl AgentRuntime,
     request: &queue::QueueInput,
-) -> Result<Option<ash_protocol::TurnId>, core_api::CoreError> {
+) -> Result<core_api::TurnCommandObservation, String> {
     let command = match request.steer_turn.as_ref() {
-        Some(turn_id) => core_api::AcceptedCommand::Steer {
+        Some(turn_id) => TurnCommandIntent::Steer {
             input: &request.input,
             turn_id,
         },
-        None => core_api::AcceptedCommand::Turn {
+        None => TurnCommandIntent::Start {
             task_command: request.task_command,
             input: &request.input,
             tool_mode: request.tool_mode,
@@ -596,7 +589,9 @@ fn accepted(
             automatic_model: request.model_routing.is_some(),
         },
     };
-    runtime.accepted_command(&request.thread_id, &request.command_id, command)
+    runtime
+        .observe_turn_command(&request.thread_id, &request.command_id, command)
+        .map_err(|error| error.to_string())
 }
 
 fn error(error: QueueError) -> RpcError {

@@ -23,6 +23,7 @@ use ash_protocol::TurnInstructions;
 use ash_protocol::TurnInteraction;
 use ash_protocol::TurnKind;
 use ash_protocol::TurnStatus;
+use std::collections::HashMap;
 
 /// Threads and their Agent tree derived from the same read, without retained session state.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -132,6 +133,20 @@ impl ThreadView {
 
     /// Projects the latest Turns while keeping the identity, sequence and totals of the whole Thread.
     pub fn public_thread_with_latest_turns(&self, limit: usize) -> Thread {
+        let selected = &self.turns[self.turns.len().saturating_sub(limit)..];
+        // Items from different Turns can be interleaved. Group only selected Turns,
+        // preserving both the original item order and the caller's Turn order.
+        let mut items = selected
+            .iter()
+            .map(|turn| (&turn.turn_id, Vec::new()))
+            .collect::<HashMap<_, _>>();
+        if !items.is_empty() {
+            for item in &self.items {
+                if let Some(group) = items.get_mut(item.turn_id()) {
+                    group.push(item.clone());
+                }
+            }
+        }
         Thread {
             agent_id: self.agent_id.clone(),
             origin: self.origin.clone(),
@@ -147,7 +162,7 @@ impl ThreadView {
             goal: self.goal.clone(),
             advisor: self.advisor.clone(),
             hook_runs: self.hook_runs.clone(),
-            turns: self.turns[self.turns.len().saturating_sub(limit)..]
+            turns: selected
                 .iter()
                 .map(|turn| Turn {
                     turn_id: turn.turn_id.clone(),
@@ -165,12 +180,7 @@ impl ThreadView {
                     approval_mode: turn.approval_mode,
                     usage: turn.usage.clone(),
                     context_usage: turn.context_usage.clone(),
-                    items: self
-                        .items
-                        .iter()
-                        .filter(|item| item.turn_id() == &turn.turn_id)
-                        .cloned()
-                        .collect(),
+                    items: items.remove(&turn.turn_id).unwrap_or_default(),
                     plan: turn.plan.clone(),
                     pending_interaction: turn
                         .pending_interaction

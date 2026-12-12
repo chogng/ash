@@ -649,3 +649,99 @@ fn interrupt_replay_does_not_cancel_children_of_a_later_turn() {
     assert!(!after_parent.delegations[&next_child.delegation_id].cancellation_requested);
     assert!(fixture.updates.0.lock().unwrap().is_empty());
 }
+
+#[test]
+fn command_observation_pairs_the_receipt_and_activity_at_one_sequence() {
+    let fixture = Fixture::new(Failure::None);
+    let runtime = fixture.runtime();
+    let observe = |text| {
+        let request = fixture.submit(text);
+        runtime
+            .observe_turn_command(
+                &fixture.thread_id,
+                &request.command_id,
+                TurnCommandIntent::Start {
+                    task_command: None,
+                    input: &request.input,
+                    tool_mode: request.tool_mode,
+                    approval_mode: request.approval_mode,
+                    automatic_model: false,
+                },
+            )
+            .unwrap()
+    };
+    let before = observe("hello");
+    assert_eq!(before.acceptance, CommandAcceptance::Unseen);
+    assert_eq!(before.target, TurnCommandTarget::StartReady);
+    let receipt = runtime
+        .submit_turn(&fixture.thread_id, fixture.submit("hello"))
+        .unwrap();
+    let after = observe("hello");
+    assert_eq!(after.sequence, receipt.sequence);
+    assert_eq!(
+        after.acceptance,
+        CommandAcceptance::Accepted(receipt.turn_id.clone())
+    );
+    assert_eq!(after.target, TurnCommandTarget::StartBusy);
+    assert_eq!(observe("other").acceptance, CommandAcceptance::Conflict);
+    let steer = fixture.steer(&receipt);
+    let target = runtime
+        .observe_turn_command(
+            &fixture.thread_id,
+            &steer.command_id,
+            TurnCommandIntent::Steer {
+                turn_id: &steer.turn_id,
+                input: &steer.input,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        target.target,
+        TurnCommandTarget::SteerActive {
+            turn_id: receipt.turn_id,
+            mode: ash_protocol::TaskExecution::default(),
+        }
+    );
+    assert_eq!(target.acceptance, CommandAcceptance::Unseen);
+}
+
+#[test]
+fn steering_observation_distinguishes_an_unknown_target_from_a_finished_receipt() {
+    let fixture = Fixture::new(Failure::Steer);
+    let runtime = fixture.runtime();
+    let turn = runtime
+        .submit_turn(&fixture.thread_id, fixture.submit("start"))
+        .unwrap();
+    let steer = fixture.steer(&turn);
+    let observe = |turn_id: &TurnId| {
+        runtime
+            .observe_turn_command(
+                &fixture.thread_id,
+                &steer.command_id,
+                TurnCommandIntent::Steer {
+                    turn_id,
+                    input: &steer.input,
+                },
+            )
+            .unwrap()
+    };
+    let unknown = TurnId::new("unknown").unwrap();
+    assert_eq!(observe(&unknown).target, TurnCommandTarget::SteerMissing);
+    assert!(
+        runtime
+            .steer_turn(&fixture.thread_id, fixture.steer(&turn))
+            .is_err()
+    );
+    let finished = observe(&turn.turn_id);
+    assert_eq!(
+        finished.target,
+        TurnCommandTarget::SteerFinished {
+            mode: ash_protocol::TaskExecution::default()
+        }
+    );
+    assert_eq!(
+        finished.acceptance,
+        CommandAcceptance::Accepted(turn.turn_id)
+    );
+    assert_eq!(observe(&unknown).acceptance, CommandAcceptance::Conflict);
+}

@@ -36,7 +36,7 @@ fn text_edits_and_cancel_are_revision_checked_and_preserve_frozen_input() {
             &crate::QueueEdit::Pause,
         )
         .unwrap();
-    assert!(store.candidates(0).unwrap().is_empty());
+    assert!(store.candidate_page(0, None).unwrap().messages.is_empty());
     assert!(matches!(
         store.cancel(
             &request.session_id,
@@ -171,7 +171,7 @@ fn concurrent_open_installs_an_empty_queue_once() {
             scope.spawn(|| {
                 barrier.wait();
                 let store = QueueStore::open(&path).unwrap();
-                assert!(store.candidates(0).unwrap().is_empty());
+                assert!(store.candidate_page(0, None).unwrap().messages.is_empty());
             });
         }
     });
@@ -228,7 +228,10 @@ fn old_permission_ids_migrate_once_without_changing_queue_delivery_or_revisions(
                         .unwrap(),
                     requests
                 );
-                assert_eq!(store.candidates(1).unwrap(), requests[..1]);
+                assert_eq!(
+                    store.candidate_page(1, None).unwrap().messages,
+                    requests[..1]
+                );
                 for expected in &requests {
                     assert_eq!(store.enqueue(&expected.request).unwrap(), *expected);
                 }
@@ -310,9 +313,12 @@ fn reopen_preserves_fifo_and_accepted_command_receipts() {
     ));
     drop(store);
     let store = QueueStore::open(&path).unwrap();
-    assert_eq!(store.candidates(1).unwrap(), [first.clone()]);
+    assert_eq!(
+        store.candidate_page(1, None).unwrap().messages,
+        [first.clone()]
+    );
     let claimed = store.claim(&first, 1).unwrap().unwrap();
-    assert!(store.candidates(2).unwrap().is_empty());
+    assert!(store.candidate_page(2, None).unwrap().messages.is_empty());
     store
         .finish(
             &claimed,
@@ -321,7 +327,10 @@ fn reopen_preserves_fifo_and_accepted_command_receipts() {
         )
         .unwrap();
     assert_eq!(
-        store.candidates(3).unwrap()[0].request.command_id.as_str(),
+        store.candidate_page(3, None).unwrap().messages[0]
+            .request
+            .command_id
+            .as_str(),
         "two"
     );
     assert_eq!(
@@ -348,7 +357,11 @@ fn leases_exclude_other_connections_and_stale_acknowledgments() {
         ),
         Err(QueueError::Busy)
     ));
-    let recovery = second.candidates(60_002).unwrap().remove(0);
+    let recovery = second
+        .candidate_page(60_002, None)
+        .unwrap()
+        .messages
+        .remove(0);
     let claimed_again = second.claim(&recovery, 60_002).unwrap().unwrap();
     first
         .finish(&claimed, &Delivery::Rejected("stale".into()), 60_003)
@@ -410,7 +423,7 @@ fn editing_pauses_delivery_and_reordering_is_revision_checked() {
             &crate::QueueEdit::Pause,
         )
         .unwrap();
-    assert!(store.candidates(1).unwrap().is_empty());
+    assert!(store.candidate_page(1, None).unwrap().messages.is_empty());
     assert!(matches!(
         store.edit(
             &first.request.session_id,
@@ -433,7 +446,9 @@ fn editing_pauses_delivery_and_reordering_is_revision_checked() {
         )
         .unwrap();
     assert_eq!(
-        store.candidates(1).unwrap()[0].request.command_id,
+        store.candidate_page(1, None).unwrap().messages[0]
+            .request
+            .command_id,
         second.request.command_id
     );
     let paused = store.get(&paused.request.command_id).unwrap().unwrap();
@@ -616,7 +631,9 @@ fn delivery_edits_preserve_frozen_context_and_atomically_promote_immediate_messa
     .unwrap();
     assert_eq!(steering.request.steer_turn, Some(turn));
     assert_eq!(
-        store.candidates(0).unwrap()[0].request.command_id,
+        store.candidate_page(0, None).unwrap().messages[0]
+            .request
+            .command_id,
         request.command_id
     );
     assert_eq!(steering.request.input[1], context);
@@ -652,7 +669,9 @@ fn delivery_edits_preserve_frozen_context_and_atomically_promote_immediate_messa
         ]
     );
     assert_eq!(
-        store.candidates(0).unwrap()[0].request.command_id,
+        store.candidate_page(0, None).unwrap().messages[0]
+            .request
+            .command_id,
         request.command_id
     );
     assert!(matches!(
@@ -667,4 +686,159 @@ fn delivery_edits_preserve_frozen_context_and_atomically_promote_immediate_messa
         ),
         Err(QueueError::Conflict)
     ));
+}
+
+#[test]
+fn candidate_pages_advance_past_unready_heads_and_wrap_across_equal_keys() {
+    let root = tempfile::tempdir().unwrap();
+    let store = QueueStore::open(&root.path().join("queue.db")).unwrap();
+    for i in 0..129 {
+        let mut message = input(&format!("message-{i}"));
+        message.thread_id = ThreadId::new(format!("thread-{i}")).unwrap();
+        store.enqueue(&message).unwrap();
+    }
+    // Promotions can give heads of independent threads the same priority.
+    store
+        .lock()
+        .unwrap()
+        .execute("UPDATE queued_messages SET sort_key=-1", [])
+        .unwrap();
+    let first = store.candidate_page(0, None).unwrap();
+    assert_eq!(first.messages.len(), 128);
+    let last = store.candidate_page(0, first.next).unwrap();
+    assert_eq!(last.messages.len(), 1);
+    assert_eq!(last.messages[0].request.command_id.as_str(), "message-128");
+    assert!(last.next.is_none());
+    assert_eq!(
+        store.candidate_page(0, last.next).unwrap().messages,
+        first.messages
+    );
+}
+
+#[test]
+fn runtime_delivers_a_ready_thread_behind_a_full_page_of_busy_threads() {
+    use std::sync::Arc;
+    use std::sync::mpsc;
+
+    struct BusyThreads(mpsc::Sender<CommandId>);
+    impl crate::QueueExecutor for BusyThreads {
+        fn accepts(&self, _: &QueuedMessage) -> bool {
+            true
+        }
+        fn ready(&self, message: &QueuedMessage) -> Result<bool, String> {
+            Ok(message.request.command_id.as_str() == "ready")
+        }
+        fn deliver(&self, message: &QueuedMessage) -> Result<Delivery, String> {
+            self.0.send(message.request.command_id.clone()).unwrap();
+            Ok(Delivery::Started(protocol::TurnId::new("started").unwrap()))
+        }
+        fn changed(&self, _: Option<&[QueueChange]>) {}
+        fn report_error(&self, error: &str) {
+            panic!("{error}");
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(QueueStore::open(&root.path().join("queue.db")).unwrap());
+    for i in 0..128 {
+        let mut message = input(&format!("blocked-{i}"));
+        message.thread_id = ThreadId::new(format!("busy-{i}")).unwrap();
+        store.enqueue(&message).unwrap();
+    }
+    let ready = input("ready");
+    store.enqueue(&ready).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let runtime = crate::QueueRuntime::start(store.clone(), Arc::new(BusyThreads(tx))).unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ready.command_id
+    );
+    drop(runtime);
+    assert_eq!(
+        store.get(&ready.command_id).unwrap().unwrap().status,
+        QueueStatus::Started
+    );
+}
+
+#[test]
+fn promotion_on_another_connection_invalidates_a_previously_selected_head() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("queue.db");
+    let reader = QueueStore::open(&path).unwrap();
+    let writer = QueueStore::open(&path).unwrap();
+    reader.enqueue(&input("first")).unwrap();
+    let next = reader.enqueue(&input("second")).unwrap();
+    let selected = reader.candidate_page(0, None).unwrap().messages.remove(0);
+    let promoted = writer
+        .edit(
+            &next.request.session_id,
+            &next.request.thread_id,
+            &next.request.command_id,
+            next.revision,
+            &crate::QueueEdit::Send { turn_id: None },
+        )
+        .unwrap();
+    assert!(reader.claim(&selected, 0).unwrap().is_none());
+    assert_eq!(reader.candidate_page(0, None).unwrap().messages, [promoted]);
+}
+
+#[test]
+fn failed_claim_does_not_block_another_thread_on_the_same_page() {
+    use std::sync::Arc;
+    use std::sync::mpsc;
+
+    struct Ready(mpsc::Sender<String>);
+    impl crate::QueueExecutor for Ready {
+        fn accepts(&self, _: &QueuedMessage) -> bool {
+            true
+        }
+        fn ready(&self, _: &QueuedMessage) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn deliver(&self, message: &QueuedMessage) -> Result<Delivery, String> {
+            self.0
+                .send(message.request.command_id.as_str().to_owned())
+                .unwrap();
+            Ok(Delivery::Started(protocol::TurnId::new("started").unwrap()))
+        }
+        fn changed(&self, _: Option<&[QueueChange]>) {}
+        fn report_error(&self, error: &str) {
+            self.0.send(error.to_owned()).unwrap();
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(QueueStore::open(&root.path().join("queue.db")).unwrap());
+    let blocked = input("blocked");
+    store.enqueue(&blocked).unwrap();
+    let mut ready = input("ready");
+    ready.thread_id = ThreadId::new("other-thread").unwrap();
+    store.enqueue(&ready).unwrap();
+    store
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_one_claim BEFORE UPDATE ON queued_messages
+         WHEN OLD.id='blocked' AND NEW.status='delivering'
+         BEGIN SELECT RAISE(ABORT, 'failed test claim'); END;",
+        )
+        .unwrap();
+
+    let (tx, rx) = mpsc::channel();
+    let runtime = crate::QueueRuntime::start(store.clone(), Arc::new(Ready(tx))).unwrap();
+    let timeout = Duration::from_secs(5);
+    assert!(
+        rx.recv_timeout(timeout)
+            .unwrap()
+            .contains("failed test claim")
+    );
+    assert_eq!(rx.recv_timeout(timeout).unwrap(), "ready");
+    drop(runtime);
+    assert_eq!(
+        store.get(&blocked.command_id).unwrap().unwrap().status,
+        QueueStatus::Pending
+    );
+    assert_eq!(
+        store.get(&ready.command_id).unwrap().unwrap().status,
+        QueueStatus::Started
+    );
 }
