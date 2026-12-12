@@ -1,4 +1,5 @@
 use crate::SqliteThreadStore;
+use crate::event_store_fixture::prepare_legacy_event_store;
 use agent_graph_store::AgentGraphStore;
 use ash_core::CreateThreadRequest;
 use ash_core::NoThreadWorktreeBinder;
@@ -207,7 +208,7 @@ fn migration_indexes_legacy_identity_without_rewriting_history() {
     let root = start(&threads, "legacy", None);
     drop(threads);
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = rusqlite::Connection::open(&path).unwrap();
     let raw: String = connection
         .query_row(
             "SELECT records.record_json FROM thread_events events JOIN history_records records ON records.digest = events.record_digest WHERE events.thread_id = ?1",
@@ -228,9 +229,8 @@ fn migration_indexes_legacy_identity_without_rewriting_history() {
         DROP TABLE agent_threads; DROP TABLE agents;
         CREATE TABLE legacy_thread_catalog (thread_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, requires_startup_recovery INTEGER NOT NULL, record_json TEXT NOT NULL);
         INSERT INTO legacy_thread_catalog SELECT thread_id, session_id, requires_startup_recovery, record_json FROM thread_catalog;
-        DROP TABLE thread_catalog; ALTER TABLE legacy_thread_catalog RENAME TO thread_catalog;
-        DROP TABLE turn_commits;
-        UPDATE ash_schema_migrations SET version = 5 WHERE component = 'event-store';").unwrap();
+        DROP TABLE thread_catalog; ALTER TABLE legacy_thread_catalog RENAME TO thread_catalog;").unwrap();
+    prepare_legacy_event_store(&mut connection, 5);
     let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
     let threads = ThreadController::with_store(store.clone());
     let recovered = threads.read_thread(&root.thread_id).unwrap();

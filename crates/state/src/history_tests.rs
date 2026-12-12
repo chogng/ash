@@ -1,4 +1,5 @@
 use crate::SqliteThreadStore;
+use crate::event_store_fixture::prepare_legacy_event_store;
 use ash_core::NoThreadWorktreeBinder;
 use ash_core::ThreadController;
 use ash_protocol::CommandId;
@@ -308,12 +309,12 @@ fn version_14_prefix_index_migrates_without_rewriting_history() {
     let bytes = serde_json::to_vec(&store.load(&branch.thread_id).unwrap()).unwrap();
     drop(threads);
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = rusqlite::Connection::open(&path).unwrap();
     connection.execute_batch("ALTER TABLE thread_history_prefixes RENAME TO cursor_prefixes;
         CREATE TABLE thread_history_prefixes (thread_id TEXT PRIMARY KEY REFERENCES thread_streams(thread_id), prefix_digest TEXT NOT NULL REFERENCES history_prefixes(digest));
         INSERT INTO thread_history_prefixes SELECT thread_id, prefix_digest FROM cursor_prefixes;
-        DROP TABLE cursor_prefixes;
-        UPDATE ash_schema_migrations SET version = 14 WHERE component = 'event-store';").unwrap();
+        DROP TABLE cursor_prefixes;").unwrap();
+    prepare_legacy_event_store(&mut connection, 14);
     drop(connection);
     let store = Arc::new(SqliteThreadStore::open(&path).unwrap());
     assert_eq!(

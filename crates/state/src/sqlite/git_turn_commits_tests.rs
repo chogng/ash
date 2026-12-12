@@ -1,4 +1,5 @@
 use super::SqliteTurnChangeStore;
+use crate::event_store_fixture::prepare_legacy_event_store;
 use ash_git::GitClient;
 use ash_protocol::SessionId;
 use ash_protocol::ThreadId;
@@ -509,8 +510,8 @@ async fn legacy_queued_commits_migrate_the_full_selection_message_and_transactio
     record.update_draft("frozen legacy message".into()).unwrap();
     let mut json = serde_json::to_value(&record).unwrap();
     json["commitState"] = serde_json::json!({"type":"queued"});
-    let connection = rusqlite::Connection::open(scenario.store.path()).unwrap();
-    connection.execute_batch("DROP TABLE turn_commits; UPDATE ash_schema_migrations SET version = 10 WHERE component = 'event-store';").unwrap();
+    let mut connection = rusqlite::Connection::open(scenario.store.path()).unwrap();
+    prepare_legacy_event_store(&mut connection, 10);
     connection
         .execute(
             "UPDATE turn_change_sets SET revision = ?1, record_json = ?2",

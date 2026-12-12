@@ -33,6 +33,9 @@ pub use sqlite::{
 };
 
 #[cfg(test)]
+mod event_store_fixture;
+
+#[cfg(test)]
 #[path = "sqlite_tests.rs"]
 mod tests;
 

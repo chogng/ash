@@ -1,6 +1,7 @@
 use super::SqliteThreadStore;
 use super::SqliteTurnChangeStore;
 use super::TurnChangeCommandOutcome;
+use crate::event_store_fixture::prepare_legacy_event_store;
 use ash_core::CreateThreadRequest;
 use ash_core::NoThreadWorktreeBinder;
 use ash_core::RequestTurnInteraction;
@@ -212,8 +213,9 @@ fn schema_13_upgrade_keeps_prs_and_adds_issue_references_with_freeze_triggers() 
         append_created_thread(&store, &session, &root, 1);
         store.attach_pull_request(&root, &repository, 7).unwrap();
     }
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection.execute_batch("DROP TABLE thread_issues; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_turn; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_thread; ALTER TABLE thread_pull_requests DROP COLUMN artifact_id; ALTER TABLE thread_pull_requests DROP COLUMN is_artifact; UPDATE ash_schema_migrations SET version = 13 WHERE component = 'event-store';").unwrap();
+    let mut connection = rusqlite::Connection::open(&path).unwrap();
+    connection.execute_batch("DROP TABLE thread_issues; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_turn; ALTER TABLE thread_pull_requests DROP COLUMN artifact_source_thread; ALTER TABLE thread_pull_requests DROP COLUMN artifact_id; ALTER TABLE thread_pull_requests DROP COLUMN is_artifact;").unwrap();
+    prepare_legacy_event_store(&mut connection, 13);
     drop(connection);
     let store = SqliteThreadStore::open(&path).unwrap();
     assert_eq!(
@@ -856,14 +858,8 @@ fn sqlite_session_list_migrates_existing_thread_catalog() {
     append_created_thread(&store, &session_id, &thread_id, 1);
     let expected = store.list_sessions().unwrap();
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(
-            "DROP TABLE turn_commits;
-             DROP TABLE session_catalog;
-             UPDATE ash_schema_migrations SET version = 8 WHERE component = 'event-store';",
-        )
-        .unwrap();
+    let mut connection = rusqlite::Connection::open(&path).unwrap();
+    prepare_legacy_event_store(&mut connection, 8);
     drop(connection);
 
     let reopened = SqliteThreadStore::open(&path).unwrap();
@@ -992,7 +988,7 @@ fn sqlite_session_cache_migration_retains_outer_branch_management_without_histor
         .remove("manager");
     let cached = serde_json::to_string(&cached).unwrap();
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = rusqlite::Connection::open(&path).unwrap();
     connection
         .execute(
             "UPDATE session_catalog SET record_json = ?1, record_version = 2, record_digest = ?2",
@@ -1002,7 +998,10 @@ fn sqlite_session_cache_migration_retains_outer_branch_management_without_histor
             ],
         )
         .unwrap();
-    connection.execute_batch("DELETE FROM thread_events; UPDATE ash_schema_migrations SET version = 12 WHERE component = 'event-store';").unwrap();
+    connection
+        .execute_batch("DELETE FROM thread_events;")
+        .unwrap();
+    prepare_legacy_event_store(&mut connection, 12);
     let before: (String, i64, String) = connection
         .query_row(
             "SELECT record_json, record_version, record_digest FROM thread_catalog",
@@ -1835,14 +1834,8 @@ fn benchmark_session_list_against_thread_catalog_assembly() {
             new_ns as f64 / 10_000_000.0
         );
         drop(store);
-        let connection = rusqlite::Connection::open(&path).unwrap();
-        connection
-            .execute_batch(
-                "DROP TABLE turn_commits;
-             DROP TABLE session_catalog;
-                 UPDATE ash_schema_migrations SET version = 8 WHERE component = 'event-store';",
-            )
-            .unwrap();
+        let mut connection = rusqlite::Connection::open(&path).unwrap();
+        prepare_legacy_event_store(&mut connection, 8);
         drop(connection);
         let start = Instant::now();
         let migrated = SqliteThreadStore::open(&path).unwrap();
@@ -2081,7 +2074,7 @@ fn sqlite_thread_catalog_migrates_old_rows_and_marks_invalid_rows_for_rebuild() 
     append_created_thread(&store, &session_id, &healthy, 1);
     append_created_thread(&store, &session_id, &invalid, 2);
     drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mut connection = rusqlite::Connection::open(&path).unwrap();
     connection
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
@@ -2098,11 +2091,10 @@ fn sqlite_thread_catalog_migrates_old_rows_and_marks_invalid_rows_for_rebuild() 
              DROP TABLE thread_catalog;
              ALTER TABLE old_catalog RENAME TO thread_catalog;
              UPDATE thread_catalog SET record_json = 'invalid' WHERE thread_id = 'thread-invalid';
-             DROP TABLE turn_commits;
-             UPDATE ash_schema_migrations SET version = 7 WHERE component = 'event-store';
              COMMIT;",
         )
         .unwrap();
+    prepare_legacy_event_store(&mut connection, 7);
     drop(connection);
 
     let reopened = SqliteThreadStore::open(&path).unwrap();
