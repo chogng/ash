@@ -336,3 +336,56 @@ fn non_utf8_overlay_paths_do_not_alias_a_lossy_persistent_key() {
         relative_path
     );
 }
+
+#[test]
+fn unchanged_reconciliation_and_overlay_handoff_do_not_decode_chunk_rows() {
+    let (_directory, store, index) = fixture();
+    let snapshot = index.snapshot().unwrap();
+    // A malformed chunk must be observable by full readers only.
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute("UPDATE codebase_chunks SET start_byte = 'invalid'", [])
+        .unwrap();
+    assert!(index.manifest().is_err());
+    assert_eq!(index.reconcile().unwrap(), snapshot);
+    assert!(
+        index
+            .handoff_matching_overlays()
+            .unwrap()
+            .documents
+            .is_empty()
+    );
+    index
+        .synchronize_overlay(CodebaseOverlayDocument {
+            relative_path: "keep.rs".into(),
+            editor_revision: 1,
+            language: ash_language::LanguageId::RUST,
+            content: "fn new_text() {}".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        index.handoff_matching_overlays().unwrap().documents.len(),
+        1
+    );
+}
+
+#[test]
+fn batch_revisions_match_point_reads_across_parameter_windows() {
+    let (_directory, store, _index) = fixture();
+    let store: &dyn CodebaseIndexStore = store.as_ref();
+    let mut paths: BTreeSet<_> = (0..520)
+        .map(|i| PathBuf::from(format!("file-{i}")))
+        .collect();
+    paths.insert("change.rs".into());
+    paths.insert("keep.rs".into());
+    let revisions = store.source_revisions(&paths).unwrap();
+    assert_eq!(revisions.len(), 2);
+    for path in ["change.rs", "keep.rs"].map(PathBuf::from) {
+        assert_eq!(
+            revisions[&path],
+            store.source(&path).unwrap().unwrap().revision
+        );
+    }
+}

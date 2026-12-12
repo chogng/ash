@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -19,6 +21,7 @@ use ash_codebase::CodebaseError;
 use ash_codebase::CodebaseIndexStore;
 use ash_codebase::CodebaseManifest;
 use ash_codebase::CodebaseSnapshot;
+use ash_codebase::CodebaseSourceManifest;
 use ash_codebase::DirScan;
 use ash_codebase::FileUpdate;
 use ash_codebase::IndexRootId;
@@ -30,6 +33,7 @@ use ash_codebase::StoredSource;
 
 use crate::CodebaseStoreStorage;
 use crate::source_manifest::load_manifest;
+use crate::source_manifest::load_source_manifest;
 
 const SCHEMA_VERSION: &str = "2";
 
@@ -144,10 +148,7 @@ impl SqliteCodebaseIndexStore {
 
     fn snapshot(&self, root_id: &IndexRootId) -> SourceResult<CodebaseSnapshot> {
         let connection = self.connection.lock().expect("codebase store poisoned");
-        let generation = metadata(&connection, "generation")?
-            .and_then(|value| value.parse::<u64>().ok())
-            .unwrap_or(0);
-        snapshot_from_connection(&connection, root_id, generation)
+        load_snapshot(&connection, root_id)
     }
 
     fn reconcile_sources(
@@ -193,31 +194,60 @@ impl SqliteCodebaseIndexStore {
         Ok(snapshot)
     }
 
-    fn manifest(&self, root_id: &IndexRootId) -> SourceResult<CodebaseManifest> {
-        let connection = self.connection.lock().expect("codebase store poisoned");
-        load_manifest(&connection, root_id)
+    // Keep generation, files and any chunk rows in the same SQLite read snapshot.
+    fn read_manifest<T>(
+        &self,
+        root_id: &IndexRootId,
+        read: fn(&Connection, &IndexRootId) -> SourceResult<T>,
+    ) -> SourceResult<T> {
+        let mut connection = self.connection.lock().expect("codebase store poisoned");
+        let transaction = connection.transaction()?;
+        let result = read(&transaction, root_id)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+
+    fn source_revisions(
+        &self,
+        paths: &BTreeSet<PathBuf>,
+    ) -> SourceResult<BTreeMap<PathBuf, SourceRevision>> {
+        let keys: Vec<_> = paths.iter().filter_map(|path| source_key(path)).collect();
+        let mut connection = self.connection.lock().expect("codebase store poisoned");
+        let transaction = connection.transaction()?;
+        let mut revisions = BTreeMap::new();
+        for batch in keys.chunks(512) {
+            let sql = format!(
+                "SELECT path, source_revision FROM codebase_files WHERE path IN ({})",
+                vec!["?"; batch.len()].join(",")
+            );
+            let mut statement = transaction.prepare_cached(&sql)?;
+            let mut rows = statement.query(rusqlite::params_from_iter(batch))?;
+            while let Some(row) = rows.next()? {
+                revisions.insert(
+                    PathBuf::from(row.get::<_, String>(0)?),
+                    SourceRevision::new(row.get(1)?),
+                );
+            }
+        }
+        transaction.commit()?;
+        Ok(revisions)
     }
 
     fn source(&self, relative_path: &Path) -> SourceResult<Option<StoredSource>> {
-        // Scans only admit UTF-8 paths. A lossy key could identify a different file.
-        if relative_path.to_str().is_none() {
+        let Some(path) = source_key(relative_path) else {
             return Ok(None);
-        }
+        };
         let connection = self.connection.lock().expect("codebase store poisoned");
-        // Path equality ignores redundant separators; preserve that contract for SQL keys.
-        let normalized: PathBuf = relative_path.components().collect();
-        let path = storage_path(&normalized);
         connection
-            .query_row(
+            .prepare_cached(
                 "SELECT source_revision, source_bytes FROM codebase_files WHERE path = ?1",
-                [path],
-                |row| {
-                    Ok(StoredSource {
-                        revision: SourceRevision::new(row.get(0)?),
-                        source_bytes: to_usize(row.get::<_, i64>(1)?),
-                    })
-                },
-            )
+            )?
+            .query_row([path], |row| {
+                Ok(StoredSource {
+                    revision: SourceRevision::new(row.get(0)?),
+                    source_bytes: to_usize(row.get::<_, i64>(1)?),
+                })
+            })
             .optional()
             .map_err(SourceStoreError::from)
     }
@@ -339,8 +369,24 @@ impl CodebaseIndexStore for SqliteCodebaseIndexStore {
         SqliteCodebaseIndexStore::snapshot(self, root_id).map_err(Into::into)
     }
 
+    fn source_manifest(
+        &self,
+        root_id: &IndexRootId,
+    ) -> Result<CodebaseSourceManifest, CodebaseError> {
+        self.read_manifest(root_id, load_source_manifest)
+            .map_err(Into::into)
+    }
+
     fn manifest(&self, root_id: &IndexRootId) -> Result<CodebaseManifest, CodebaseError> {
-        SqliteCodebaseIndexStore::manifest(self, root_id).map_err(Into::into)
+        self.read_manifest(root_id, load_manifest)
+            .map_err(Into::into)
+    }
+
+    fn source_revisions(
+        &self,
+        paths: &BTreeSet<PathBuf>,
+    ) -> Result<BTreeMap<PathBuf, SourceRevision>, CodebaseError> {
+        SqliteCodebaseIndexStore::source_revisions(self, paths).map_err(Into::into)
     }
 
     fn source(&self, relative_path: &Path) -> Result<Option<StoredSource>, CodebaseError> {
@@ -544,6 +590,16 @@ fn insert_file(transaction: &Transaction<'_>, file: &PreparedFile) -> rusqlite::
     Ok(())
 }
 
+pub(crate) fn load_snapshot(
+    connection: &Connection,
+    root_id: &IndexRootId,
+) -> SourceResult<CodebaseSnapshot> {
+    let generation = metadata(connection, "generation")?
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(0);
+    snapshot_from_connection(connection, root_id, generation)
+}
+
 fn snapshot_from_connection(
     connection: &Connection,
     root_id: &IndexRootId,
@@ -614,6 +670,14 @@ fn flag_value(value: bool) -> &'static str {
     if value { "1" } else { "0" }
 }
 
+// Scans only admit UTF-8 paths. Avoid lossy matches and normalize redundant separators
+// so SQL lookups have the same equality semantics as Path.
+fn source_key(relative_path: &Path) -> Option<String> {
+    relative_path.to_str()?;
+    let normalized: PathBuf = relative_path.components().collect();
+    Some(storage_path(&normalized))
+}
+
 fn storage_path(path: &Path) -> String {
     path.to_string_lossy()
         .replace(std::path::MAIN_SEPARATOR, "/")
@@ -623,7 +687,7 @@ fn to_i64(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn to_usize(value: i64) -> usize {
+pub(crate) fn to_usize(value: i64) -> usize {
     usize::try_from(value).unwrap_or(usize::MAX)
 }
 

@@ -20,6 +20,7 @@ use crate::CodebaseOverlayDocument;
 use crate::CodebaseOverlaySnapshot;
 use crate::CodebaseQuery;
 use crate::CodebaseSnapshot;
+use crate::CodebaseSourceManifest;
 use crate::IndexRootId;
 use crate::IndexedChunkReference;
 use crate::IndexedSourceReference;
@@ -105,6 +106,10 @@ impl Codebase {
         self.store.manifest(&self.root_id)
     }
 
+    pub(crate) fn source_manifest(&self) -> Result<CodebaseSourceManifest, CodebaseError> {
+        self.store.source_manifest(&self.root_id)
+    }
+
     /// Performs a deterministic full scan and atomically replaces the published projection.
     pub fn rebuild(&self) -> Result<CodebaseSnapshot, CodebaseError> {
         let scan = scan_dir(&self.root, &self.limits)?;
@@ -125,7 +130,7 @@ impl Codebase {
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<CodebaseSnapshot, CodebaseError> {
         cancellation.check().map_err(|_| CodebaseError::Cancelled)?;
-        let manifest = self.store.manifest(&self.root_id)?;
+        let manifest = self.source_manifest()?;
         if manifest.snapshot.generation == 0 {
             // The empty projection has nothing to reuse. Preserve the bulk construction path.
             let scan =
@@ -141,9 +146,6 @@ impl Codebase {
             .into_iter()
             .map(|source| (source.relative_path.clone(), source))
             .collect();
-        // Chunk identities are already revision-bound and versioned by the owning store.
-        // Keep only source metadata while scanning, rather than all old chunk references.
-        drop(manifest.chunks);
         let mut updates = Vec::new();
         let summary =
             crate::scanner::scan_sources(&self.root, &self.limits, cancellation, |file| {
@@ -362,7 +364,14 @@ impl Codebase {
 
     /// Hands matching dirty snapshots back to the persistent generation after a save is observed.
     pub fn handoff_matching_overlays(&self) -> Result<CodebaseOverlaySnapshot, CodebaseError> {
-        Ok(self.overlay.handoff(&self.manifest()?))
+        let paths = self.overlay.dirty_paths();
+        if paths.is_empty() {
+            return Ok(self.overlay.snapshot());
+        }
+        // Don't hold the editor lock across storage reads. Handoff compares the latest
+        // editor revision to each persisted revision again under the write lock.
+        let revisions = self.store.source_revisions(&paths)?;
+        Ok(self.overlay.handoff(&revisions))
     }
 
     /// Returns the current immutable content-bearing overlay projection.

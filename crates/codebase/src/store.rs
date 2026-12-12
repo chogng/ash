@@ -1,9 +1,12 @@
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
 use crate::CodebaseError;
 use crate::CodebaseManifest;
 use crate::CodebaseSnapshot;
+use crate::CodebaseSourceManifest;
 use crate::IndexRootId;
 use crate::SearchHit;
 use crate::SourceRevision;
@@ -55,7 +58,16 @@ pub trait CodebaseIndexStore: Send + Sync {
     ) -> Result<CodebaseSnapshot, CodebaseError>;
 
     fn snapshot(&self, root_id: &IndexRootId) -> Result<CodebaseSnapshot, CodebaseError>;
+    fn source_manifest(
+        &self,
+        root_id: &IndexRootId,
+    ) -> Result<CodebaseSourceManifest, CodebaseError>;
     fn manifest(&self, root_id: &IndexRootId) -> Result<CodebaseManifest, CodebaseError>;
+    /// Reads revisions for the requested editor paths from one published generation.
+    fn source_revisions(
+        &self,
+        paths: &BTreeSet<PathBuf>,
+    ) -> Result<BTreeMap<PathBuf, SourceRevision>, CodebaseError>;
     fn source(&self, relative_path: &Path) -> Result<Option<StoredSource>, CodebaseError>;
     fn has_descendants(&self, relative_path: &Path) -> Result<bool, CodebaseError>;
     /// Maps one-based grep line hits to existing revision-bound chunks.

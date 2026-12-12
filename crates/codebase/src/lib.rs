@@ -39,6 +39,7 @@ pub use types::CodebaseOverlayDocument;
 pub use types::CodebaseOverlaySnapshot;
 pub use types::CodebaseQuery;
 pub use types::CodebaseSnapshot;
+pub use types::CodebaseSourceManifest;
 pub use types::IndexRootId;
 pub use types::IndexedChunkReference;
 pub use types::IndexedSourceReference;

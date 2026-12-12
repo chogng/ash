@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::RwLock;
@@ -8,6 +9,7 @@ use crate::CodebaseError;
 use crate::CodebaseIndexStore;
 use crate::CodebaseManifest;
 use crate::CodebaseSnapshot;
+use crate::CodebaseSourceManifest;
 use crate::DirScan;
 use crate::FileUpdate;
 use crate::IndexRootId;
@@ -16,6 +18,7 @@ use crate::IndexedSourceReference;
 use crate::PreparedFile;
 use crate::SearchHit;
 use crate::SourceReconciliation;
+use crate::SourceRevision;
 use crate::StoredSource;
 
 #[derive(Default)]
@@ -98,19 +101,17 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
         Ok(snapshot(root_id, &state))
     }
 
+    fn source_manifest(
+        &self,
+        root_id: &IndexRootId,
+    ) -> Result<CodebaseSourceManifest, CodebaseError> {
+        let state = self.state.read().unwrap_or_else(|error| error.into_inner());
+        Ok(source_manifest(root_id, &state))
+    }
+
     fn manifest(&self, root_id: &IndexRootId) -> Result<CodebaseManifest, CodebaseError> {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
-        let sources = state
-            .files
-            .values()
-            .map(|file| IndexedSourceReference {
-                root_id: root_id.clone(),
-                relative_path: file.relative_path.clone(),
-                source_revision: file.source_revision.clone(),
-                language: file.language.clone(),
-                source_bytes: file.source_bytes,
-            })
-            .collect();
+        let CodebaseSourceManifest { snapshot, sources } = source_manifest(root_id, &state);
         let chunks = state
             .files
             .values()
@@ -129,10 +130,24 @@ impl CodebaseIndexStore for InMemoryCodebaseIndexStore {
             })
             .collect();
         Ok(CodebaseManifest {
-            snapshot: snapshot(root_id, &state),
+            snapshot,
             sources,
             chunks,
         })
+    }
+
+    fn source_revisions(
+        &self,
+        paths: &BTreeSet<PathBuf>,
+    ) -> Result<BTreeMap<PathBuf, SourceRevision>, CodebaseError> {
+        let state = self.state.read().unwrap_or_else(|error| error.into_inner());
+        Ok(paths
+            .iter()
+            .filter_map(|path| {
+                let file = state.files.get(path)?;
+                Some((path.clone(), file.source_revision.clone()))
+            })
+            .collect())
     }
 
     fn source(&self, relative_path: &Path) -> Result<Option<StoredSource>, CodebaseError> {
@@ -252,6 +267,24 @@ fn apply_updates(state: &mut State, updates: Vec<FileUpdate>) {
                 state.files.insert(file.relative_path.clone(), file);
             }
         }
+    }
+}
+
+fn source_manifest(root_id: &IndexRootId, state: &State) -> CodebaseSourceManifest {
+    let sources = state
+        .files
+        .values()
+        .map(|file| IndexedSourceReference {
+            root_id: root_id.clone(),
+            relative_path: file.relative_path.clone(),
+            source_revision: file.source_revision.clone(),
+            language: file.language.clone(),
+            source_bytes: file.source_bytes,
+        })
+        .collect();
+    CodebaseSourceManifest {
+        snapshot: snapshot(root_id, state),
+        sources,
     }
 }
 

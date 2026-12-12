@@ -192,6 +192,13 @@ pub struct IndexedChunkReference {
     pub language: LanguageId,
 }
 
+/// File revisions for reconciliation without materializing per-chunk metadata.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CodebaseSourceManifest {
+    pub snapshot: CodebaseSnapshot,
+    pub sources: Vec<IndexedSourceReference>,
+}
+
 /// Source and chunk identities published together in one atomic index generation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CodebaseManifest {

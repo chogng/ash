@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::sync::RwLock;
 
 use crate::Codebase;
-use crate::CodebaseManifest;
+use crate::CodebaseSourceManifest;
 use crate::IndexRootId;
 use crate::SymbolProjectionUpdate;
 use crate::symbol::projection::DiskProjection;
@@ -131,7 +131,7 @@ impl SymbolIndex {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(projection);
             return Ok(SymbolIndexRefreshOutcome::Published(snapshot));
         }
-        let manifest = self.codebase.manifest()?;
+        let manifest = self.codebase.source_manifest()?;
         if manifest.snapshot.root_id != *self.codebase.root_id() {
             return Err(SymbolIndexError::SourceRootMismatch);
         }
@@ -225,7 +225,7 @@ impl SymbolIndex {
     // exceptional case in manifest order so coverage and limit flags retain their meaning.
     fn reconcile_full(
         &self,
-        manifest: CodebaseManifest,
+        manifest: CodebaseSourceManifest,
     ) -> Result<SymbolIndexRefreshOutcome, SymbolIndexError> {
         let mut stored = self.store.load_projection(self.codebase.root_id())?;
         if stored.snapshot.source_generation == manifest.snapshot.generation {

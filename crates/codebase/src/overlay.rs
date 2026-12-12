@@ -8,7 +8,6 @@ use crate::ChunkContentHash;
 use crate::ChunkReference;
 use crate::CodebaseError;
 use crate::CodebaseLimits;
-use crate::CodebaseManifest;
 use crate::CodebaseOverlayDocument;
 use crate::CodebaseOverlaySnapshot;
 use crate::IndexRootId;
@@ -131,19 +130,17 @@ impl CodebaseOverlay {
         snapshot_from_state(&state)
     }
 
-    pub fn handoff(&self, manifest: &CodebaseManifest) -> CodebaseOverlaySnapshot {
-        let revisions = manifest
-            .sources
-            .iter()
-            .map(|source| (&source.relative_path, &source.source_revision))
-            .collect::<BTreeMap<_, _>>();
+    pub fn handoff(
+        &self,
+        revisions: &BTreeMap<PathBuf, crate::SourceRevision>,
+    ) -> CodebaseOverlaySnapshot {
         let mut state = self
             .state
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let before = state.documents.len();
         state.documents.retain(|path, document| {
-            revisions.get(path).copied() != Some(&document.source.reference.source_revision)
+            revisions.get(path) != Some(&document.source.reference.source_revision)
         });
         if state.documents.len() != before {
             state.generation = state.generation.saturating_add(1);
