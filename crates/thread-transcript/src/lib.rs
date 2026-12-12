@@ -4,6 +4,7 @@ mod accumulator;
 mod live;
 mod model;
 
+pub use accumulator::TranscriptRevision;
 pub use live::LiveThreadTranscripts;
 pub use model::ThreadTranscriptChange;
 pub use model::ThreadTranscriptEntry;

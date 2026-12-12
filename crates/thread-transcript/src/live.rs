@@ -1,8 +1,6 @@
 use crate::ThreadTranscriptSnapshot;
-use crate::ThreadTranscriptTextAppend;
-use crate::ThreadTranscriptUpdateEnvelope;
+use crate::TranscriptRevision;
 use crate::accumulator::TranscriptAccumulator;
-use crate::accumulator::TranscriptApplyResult;
 use ash_protocol::SessionId;
 use ash_protocol::Thread;
 use ash_protocol::ThreadId;
@@ -19,22 +17,13 @@ pub struct LiveThreadTranscripts {
 }
 
 impl LiveThreadTranscripts {
-    pub fn apply(
-        &self,
-        update: &ThreadUpdateEnvelope,
-    ) -> Option<(
-        ThreadTranscriptUpdateEnvelope,
-        Option<ThreadTranscriptTextAppend>,
-    )> {
+    pub fn apply(&self, update: &ThreadUpdateEnvelope) -> Option<TranscriptRevision> {
         let mut threads = self.threads.lock().ok()?;
         let key = (update.session_id.clone(), update.thread_id.clone());
         let accumulator = threads.entry(key).or_insert_with_key(|(session, thread)| {
             TranscriptAccumulator::new(session.clone(), thread.clone())
         });
-        match accumulator.apply_with_text_append(update) {
-            (TranscriptApplyResult::Applied(update), append) => Some((update, append)),
-            (TranscriptApplyResult::Ignored, _) => None,
-        }
+        accumulator.apply(update)
     }
 
     pub fn snapshot(

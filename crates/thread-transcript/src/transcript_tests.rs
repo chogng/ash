@@ -1,6 +1,5 @@
 use super::*;
 use crate::accumulator::TranscriptAccumulator;
-use crate::accumulator::TranscriptApplyResult;
 use ash_protocol::ItemDelta;
 
 #[test]
@@ -32,7 +31,7 @@ fn phase_metadata_updates_the_same_transient_message_without_replacing_text() {
             },
         ),
     );
-    let TranscriptApplyResult::Applied(update) = updated else {
+    let Some(update) = updated else {
         panic!("phase update must reach clients");
     };
     assert!(
@@ -83,7 +82,7 @@ fn skill_load_notification_matches_its_historical_position() {
             },
         ),
     );
-    let TranscriptApplyResult::Applied(live) = live else {
+    let Some(live) = live else {
         panic!("Skill loads must reach live transcript subscribers");
     };
     let snapshot = ThreadTranscriptSnapshot::from_thread(&Thread {
@@ -192,7 +191,7 @@ fn deltas_emit_complete_upserts_and_committed_item_replaces_transient() {
     assert_eq!(revision(&first), 1);
     assert_eq!(revision(&second), 2);
     assert_eq!(revision(&committed), 3);
-    let TranscriptApplyResult::Applied(committed) = committed else {
+    let Some(committed) = committed else {
         unreachable!()
     };
     assert!(matches!(
@@ -238,7 +237,7 @@ fn policy_interruption_publishes_its_reason_while_cancellation_only_clears_trans
                 },
             ),
         );
-        let TranscriptApplyResult::Applied(update) = update else {
+        let Some(update) = update else {
             panic!("terminal event must update transcript")
         };
         let mut expected = vec![ThreadTranscriptChange::Remove {
@@ -271,7 +270,7 @@ fn scope_mismatch_and_duplicate_cursor_are_ignored() {
             },
         )
     };
-    assert_eq!(accumulator.apply(&wrong), TranscriptApplyResult::Ignored);
+    assert_eq!(accumulator.apply(&wrong), None);
 
     let update = transient(
         1,
@@ -281,11 +280,8 @@ fn scope_mismatch_and_duplicate_cursor_are_ignored() {
             delta: ItemDelta::Reasoning { text: "x".into() },
         },
     );
-    assert!(matches!(
-        accumulator.apply(&update),
-        TranscriptApplyResult::Applied(_)
-    ));
-    assert_eq!(accumulator.apply(&update), TranscriptApplyResult::Ignored);
+    assert!(matches!(accumulator.apply(&update), Some(_)));
+    assert_eq!(accumulator.apply(&update), None);
 }
 
 #[test]
@@ -349,7 +345,7 @@ fn terminal_turns_reject_late_streams_without_disturbing_the_next_turn() {
                     index as u64 + 1,
                     update,
                 )),
-                TranscriptApplyResult::Ignored,
+                None,
             );
         }
         assert_eq!(
@@ -384,23 +380,54 @@ fn compact_text_reconstructs_bounded_unicode_and_resets_on_a_new_stream() {
             },
         )
     };
-    let (initial, append) = accumulator.apply_with_text_append(&delta("a", 1, "开始".into()));
-    assert!(append.is_none());
-    let mut reconstructed = entry_text(&initial).to_owned();
+    let first = accumulator.apply(&delta("a", 1, "开始".into())).unwrap();
+    assert!(first.text_append().is_none());
+    let mut reconstructed = String::from("开始");
     for (sequence, text) in [(2, "界".repeat(100_000)), (3, "尾".into())] {
-        let (full, append) = accumulator.apply_with_text_append(&delta("a", sequence, text));
-        reconstructed.push_str(&append.unwrap().text);
-        assert_eq!(reconstructed, entry_text(&full));
+        let revision = accumulator.apply(&delta("a", sequence, text)).unwrap();
+        let append = revision.text_append().unwrap();
+        reconstructed.push_str(&append.text);
+        let full = revision.full_update();
+        assert_eq!(append.revision, full.revision);
+        assert_eq!(full.stream_cursor.as_ref(), Some(&append.stream_cursor));
+        assert_eq!(reconstructed, entry_text(&Some(full.into_owned())));
     }
-    let (restart, append) = accumulator.apply_with_text_append(&delta("b", 1, "新".into()));
-    assert!(append.is_none());
-    let TranscriptApplyResult::Applied(update) = restart else {
-        panic!("expected stream reset")
-    };
+    assert!(reconstructed.ends_with("… transient output truncated …"));
+    let thread = thread_with_turn(turn_id(), ash_protocol::TurnStatus::Running);
+    let snapshot = accumulator.snapshot(&thread).unwrap();
+    assert!(matches!(&snapshot.entries[0], ThreadTranscriptEntry::Item {
+        item: ThreadItem::AgentMessage {text, ..}, ..
+    } if text == &reconstructed));
+    let restart = accumulator.apply(&delta("b", 1, "新".into())).unwrap();
+    assert!(restart.text_append().is_none());
+    let update = restart.full_update();
     assert!(matches!(
         update.changes[0],
         ThreadTranscriptChange::ClearTransient
     ));
+}
+
+#[test]
+fn pending_append_keeps_its_revision_when_the_next_delta_arrives() {
+    let mut accumulator = TranscriptAccumulator::new(session_id(), thread_id());
+    let delta = |sequence, text: &str| {
+        transient(
+            sequence,
+            ThreadUpdate::ItemDelta {
+                turn_id: turn_id(),
+                item_id: item_id("reply"),
+                delta: ItemDelta::AgentMessage {
+                    text: text.to_owned(),
+                },
+            },
+        )
+    };
+    accumulator.apply(&delta(1, "A")).unwrap();
+    let pending = accumulator.apply(&delta(2, "B")).unwrap();
+    let latest = accumulator.apply(&delta(3, "C")).unwrap();
+    assert_eq!(pending.text_append().unwrap().text, "B");
+    assert_eq!(entry_text(&Some(pending.full_update().into_owned())), "AB");
+    assert_eq!(entry_text(&Some(latest.full_update().into_owned())), "ABC");
 }
 
 #[test]
@@ -432,9 +459,7 @@ fn stream_gap_clears_transient_entries_instead_of_emitting_partial_text() {
             },
         ),
     );
-    let TranscriptApplyResult::Applied(update) = result else {
-        unreachable!()
-    };
+    let Some(update) = result else { unreachable!() };
     assert_eq!(update.changes, vec![ThreadTranscriptChange::ClearTransient]);
 
     assert_eq!(
@@ -448,7 +473,7 @@ fn stream_gap_clears_transient_entries_instead_of_emitting_partial_text() {
                 },
             },
         )),
-        TranscriptApplyResult::Ignored
+        None
     );
     assert!(matches!(
         accumulator.apply(&transient_for_stream(
@@ -462,7 +487,7 @@ fn stream_gap_clears_transient_entries_instead_of_emitting_partial_text() {
                 },
             },
         )),
-        TranscriptApplyResult::Applied(_)
+        Some(_)
     ));
 }
 
@@ -495,12 +520,8 @@ fn stdout_and_stderr_stay_independent_until_tool_result_commits() {
         ),
     );
 
-    let TranscriptApplyResult::Applied(stdout) = stdout else {
-        unreachable!()
-    };
-    let TranscriptApplyResult::Applied(stderr) = stderr else {
-        unreachable!()
-    };
+    let Some(stdout) = stdout else { unreachable!() };
+    let Some(stderr) = stderr else { unreachable!() };
     assert!(matches!(
         &stdout.changes[0],
         ThreadTranscriptChange::Upsert {
@@ -542,7 +563,7 @@ fn stdout_and_stderr_stay_independent_until_tool_result_commits() {
             },
         ),
     );
-    let TranscriptApplyResult::Applied(committed) = committed else {
+    let Some(committed) = committed else {
         unreachable!()
     };
     assert!(matches!(
@@ -880,12 +901,14 @@ fn thread_with_turn(id: TurnId, status: ash_protocol::TurnStatus) -> Thread {
 fn apply(
     accumulator: &mut TranscriptAccumulator,
     update: ThreadUpdateEnvelope,
-) -> TranscriptApplyResult {
-    accumulator.apply(&update)
+) -> Option<ThreadTranscriptUpdateEnvelope> {
+    accumulator
+        .apply(&update)
+        .map(|revision| revision.full_update().into_owned())
 }
 
-fn entry_text(result: &TranscriptApplyResult) -> &str {
-    let TranscriptApplyResult::Applied(update) = result else {
+fn entry_text(result: &Option<ThreadTranscriptUpdateEnvelope>) -> &str {
+    let Some(update) = result else {
         panic!("update applied")
     };
     let ThreadTranscriptChange::Upsert {
@@ -900,8 +923,8 @@ fn entry_text(result: &TranscriptApplyResult) -> &str {
     }
 }
 
-fn revision(result: &TranscriptApplyResult) -> u64 {
-    let TranscriptApplyResult::Applied(update) = result else {
+fn revision(result: &Option<ThreadTranscriptUpdateEnvelope>) -> u64 {
+    let Some(update) = result else {
         panic!("update applied")
     };
     update.revision
@@ -1013,7 +1036,7 @@ fn encrypted_reasoning_without_a_summary_has_no_visible_transcript_entry() {
             },
         ),
     );
-    let TranscriptApplyResult::Applied(update) = result else {
+    let Some(update) = result else {
         panic!("committed update")
     };
     assert_eq!(
@@ -1056,8 +1079,7 @@ fn hook_completion_replaces_its_running_transcript_entry_and_replays_stably() {
         reason: "blocked".into(),
     };
     run.duration_ms = 7;
-    let TranscriptApplyResult::Applied(completed) = apply(&mut accumulator, update(2, run.clone()))
-    else {
+    let Some(completed) = apply(&mut accumulator, update(2, run.clone())) else {
         panic!("completion must update transcript");
     };
     assert_eq!(
@@ -1104,7 +1126,7 @@ fn voice_transcripts_have_no_execution_owner_and_keep_their_original_snapshot_an
         end_ms: 200,
         after_item_id: None,
     };
-    let TranscriptApplyResult::Applied(update) = apply(
+    let Some(update) = apply(
         &mut accumulator,
         committed(
             1,
@@ -1125,7 +1147,7 @@ fn voice_transcripts_have_no_execution_owner_and_keep_their_original_snapshot_an
     let mut next = transcript.clone();
     next.text.push_str(" please");
     next.end_ms = 300;
-    let TranscriptApplyResult::Applied(update) = apply(
+    let Some(update) = apply(
         &mut accumulator,
         committed(
             2,
@@ -1173,7 +1195,7 @@ fn tool_arguments_accumulate_transiently_and_cannot_overwrite_the_bound_call() {
     };
     apply(&mut accumulator, transient(1, delta("{\"city\":")));
     let second = apply(&mut accumulator, transient(2, delta("\"Paris\"}")));
-    let TranscriptApplyResult::Applied(update) = second else {
+    let Some(update) = second else {
         panic!("expected argument progress");
     };
     assert!(
@@ -1207,7 +1229,7 @@ fn tool_arguments_accumulate_transiently_and_cannot_overwrite_the_bound_call() {
             },
         ),
     );
-    let TranscriptApplyResult::Applied(update) = committed else {
+    let Some(update) = committed else {
         panic!("expected bound call");
     };
     assert!(
@@ -1218,7 +1240,7 @@ fn tool_arguments_accumulate_transiently_and_cannot_overwrite_the_bound_call() {
             &mut accumulator,
             transient(3, delta("malicious late fragment"))
         ),
-        TranscriptApplyResult::Ignored
+        None
     );
 }
 
@@ -1244,7 +1266,7 @@ fn live_transcripts_forget_only_the_moved_thread_or_deleted_session() {
         );
         update.thread_id = thread.thread_id.clone();
         update.session_id = thread.session_id.clone();
-        assert!(live.apply(&update).is_some());
+        assert!(matches!(live.apply(&update), Some(_)));
         assert_eq!(live.snapshot(thread, true, &[]).entries.len(), 1);
         assert!(live.snapshot(thread, false, &[]).entries.is_empty());
     }
@@ -1256,4 +1278,34 @@ fn live_transcripts_forget_only_the_moved_thread_or_deleted_session() {
     live.remove_session(&first.session_id);
     assert!(live.snapshot(&sibling, true, &[]).entries.is_empty());
     assert_eq!(live.snapshot(&other, true, &[]).entries.len(), 1);
+}
+
+#[test]
+fn shortening_an_oversized_initial_message_requires_a_full_update() {
+    let mut accumulator = TranscriptAccumulator::new(session_id(), thread_id());
+    let initial = "界".repeat(100_000);
+    accumulator
+        .apply(&transient(
+            1,
+            ThreadUpdate::ItemStarted {
+                turn_id: turn_id(),
+                item: agent_item("reply", &initial),
+            },
+        ))
+        .unwrap();
+    let update = accumulator
+        .apply(&transient(
+            2,
+            ThreadUpdate::ItemDelta {
+                turn_id: turn_id(),
+                item_id: item_id("reply"),
+                delta: ItemDelta::AgentMessage { text: "new".into() },
+            },
+        ))
+        .unwrap();
+    assert!(update.text_append().is_none());
+    let full = Some(update.full_update().into_owned());
+    let text = entry_text(&full);
+    assert!(text.len() < initial.len());
+    assert!(text.ends_with("… transient output truncated …"));
 }

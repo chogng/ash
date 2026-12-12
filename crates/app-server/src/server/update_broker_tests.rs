@@ -150,6 +150,16 @@ fn delivered_request_and_assistant_text_emit_ui_hook_events() {
         .unwrap();
     assert_eq!(displayed.event, HookEvent::MessageDisplay);
     assert_eq!(displayed.subject.as_deref(), Some("Hello"));
+
+    broker.enable_transcript_text_appends(1);
+    let mut next = transient_thread_update(&session_id, &thread_id, 1, " world");
+    next.stream_cursor.as_mut().unwrap().sequence = 2;
+    broker.publish_thread_update(next);
+    let appended = receiver
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(appended.event, HookEvent::MessageDisplay);
+    assert_eq!(appended.subject.as_deref(), Some("Hello world"));
 }
 
 #[test]
@@ -596,6 +606,22 @@ fn thread_update_publishes_backend_assembled_transcript_entry() {
     assert_eq!(
         appends[1]["params"]["revision"],
         full[1]["params"]["revision"]
+    );
+
+    broker.unregister(1);
+    publish(3, "!");
+    let only_append = compact.drain();
+    assert_eq!(
+        only_append[1]["method"],
+        "session/thread/transcript/textAppend"
+    );
+    assert_eq!(only_append[1]["params"]["text"], "!");
+    broker.register(3, false, &queue);
+    broker.subscribe_session_thread(3, session_id.clone(), thread_id.clone(), 0);
+    publish(4, "?");
+    assert_eq!(
+        queue.drain()[1]["params"]["changes"][0]["entry"]["item"]["text"],
+        "Hello 世界!?"
     );
 }
 

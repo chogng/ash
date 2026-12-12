@@ -49,13 +49,13 @@ use ash_protocol::TurnId;
 use ash_thread_transcript::LiveThreadTranscripts;
 use ash_thread_transcript::ThreadTranscriptChange;
 use ash_thread_transcript::ThreadTranscriptEntry;
-use ash_thread_transcript::ThreadTranscriptTextAppend;
 use ash_thread_transcript::ThreadTranscriptUpdateEnvelope;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
 use core_api::HookService;
 use serde::Serialize;
 use serde_json::Value;
+use std::cell::LazyCell;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::btree_map::Entry;
@@ -221,7 +221,7 @@ impl ThreadSubscription {
         inserted
     }
 
-    fn publish(&self, session_id: &SessionId, value: Value, queue: &NotificationQueue) {
+    fn publish(&self, session_id: &SessionId, value: &Value, queue: &NotificationQueue) {
         if self.sessions.contains_key(session_id) {
             queue.push(value.clone());
         }
@@ -1221,7 +1221,7 @@ impl UpdateBroker {
                 {
                     subscription.publish(
                         &update.session_id,
-                        notification(ServerNotificationMethod::SessionThreadUpdate, update),
+                        &notification(ServerNotificationMethod::SessionThreadUpdate, update),
                         &queue,
                     );
                 }
@@ -1263,28 +1263,39 @@ impl UpdateBroker {
     }
 
     pub(super) fn publish_thread_update(&self, update: ThreadUpdateEnvelope) {
-        let transcript = self.transcripts.apply(&update);
-        match &update.update {
-            ThreadUpdate::Committed { .. } => {
-                self.publish_thread(&update.thread_id, std::slice::from_ref(&update));
-            }
-            ThreadUpdate::ItemStarted { .. }
-            | ThreadUpdate::ItemDelta { .. }
-            | ThreadUpdate::ToolOutputDelta { .. } => self.publish_thread_transient(&update),
-        }
-        if let Some((transcript, append)) = transcript {
-            self.publish_thread_transcript(&transcript, append.as_ref());
-        }
-    }
-
-    fn publish_thread_transcript(
-        &self,
-        update: &ThreadTranscriptUpdateEnvelope,
-        append: Option<&ThreadTranscriptTextAppend>,
-    ) {
-        let Ok(mut state) = self.state.lock() else {
-            return;
+        let (revision, mut state) = if matches!(update.update, ThreadUpdate::Committed { .. }) {
+            let revision = self.transcripts.apply(&update);
+            self.publish_thread(&update.thread_id, std::slice::from_ref(&update));
+            let Ok(state) = self.state.lock() else { return };
+            (revision, state)
+        } else {
+            // Serialize transient publication with subscription registration so a
+            // pending reader buffers the raw delta and its revision in that order.
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            let revision = self.transcripts.apply(&update);
+            Self::publish_thread_transient(&mut state, &update);
+            (revision, state)
         };
+        let Some(revision) = revision else { return };
+
+        // Each representation is materialized at most once across all subscribers.
+        let full = LazyCell::new(|| revision.full_update());
+        let changes = LazyCell::new(|| {
+            notification(
+                ServerNotificationMethod::SessionThreadTranscriptUpdate,
+                full.as_ref(),
+            )
+        });
+        let append = revision.text_append().map(|append| {
+            LazyCell::new(|| {
+                notification(
+                    ServerNotificationMethod::SessionThreadTranscriptTextAppend,
+                    append,
+                )
+            })
+        });
         let mut delivered = false;
         state.subscribers.retain(|_, subscriber| {
             let Some(queue) = subscriber.queue.upgrade() else {
@@ -1293,15 +1304,9 @@ impl UpdateBroker {
             let Some(subscription) = subscriber.threads.get(&update.thread_id) else {
                 return true;
             };
-            let value = match append.filter(|_| subscriber.transcript_text_appends) {
-                Some(append) => notification(
-                    ServerNotificationMethod::SessionThreadTranscriptTextAppend,
-                    append,
-                ),
-                None => notification(
-                    ServerNotificationMethod::SessionThreadTranscriptUpdate,
-                    update,
-                ),
+            let value: &Value = match &append {
+                Some(value) if subscriber.transcript_text_appends => value,
+                _ => &changes,
             };
             subscription.publish(&update.session_id, value, &queue);
             delivered |= subscription.sessions.contains_key(&update.session_id);
@@ -1309,29 +1314,39 @@ impl UpdateBroker {
         });
         drop(state);
         if delivered {
-            for change in &update.changes {
-                if let ThreadTranscriptChange::Upsert {
-                    entry:
-                        ThreadTranscriptEntry::Item {
-                            entry_id: _,
-                            turn_id,
-                            item: ash_protocol::ThreadItem::AgentMessage { text, .. },
-                            ..
-                        },
-                } = change
-                    && !text.is_empty()
-                {
-                    self.emit_ui_event(HookEventRequest {
-                        event: HookEvent::MessageDisplay,
-                        scope: HookEventScope::Turn {
-                            session_id: update.session_id.clone(),
-                            thread_id: update.thread_id.clone(),
-                            turn_id: turn_id.clone(),
-                        },
-                        subject: Some(text.clone()),
-                        tool_name: None,
-                    });
-                }
+            let hooks = self
+                .hooks
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            if hooks.is_some_and(|hooks| hooks.has_enabled_event(HookEvent::MessageDisplay)) {
+                self.emit_display_events(full.as_ref());
+            }
+        }
+    }
+
+    fn emit_display_events(&self, update: &ThreadTranscriptUpdateEnvelope) {
+        for change in &update.changes {
+            if let ThreadTranscriptChange::Upsert {
+                entry:
+                    ThreadTranscriptEntry::Item {
+                        turn_id,
+                        item: ash_protocol::ThreadItem::AgentMessage { text, .. },
+                        ..
+                    },
+            } = change
+                && !text.is_empty()
+            {
+                self.emit_ui_event(HookEventRequest {
+                    event: HookEvent::MessageDisplay,
+                    scope: HookEventScope::Turn {
+                        session_id: update.session_id.clone(),
+                        thread_id: update.thread_id.clone(),
+                        turn_id: turn_id.clone(),
+                    },
+                    subject: Some(text.clone()),
+                    tool_name: None,
+                });
             }
         }
     }
@@ -1916,22 +1931,16 @@ impl UpdateBroker {
         });
     }
 
-    fn publish_thread_transient(&self, update: &ThreadUpdateEnvelope) {
-        let Ok(mut state) = self.state.lock() else {
-            return;
-        };
+    fn publish_thread_transient(state: &mut BrokerState, update: &ThreadUpdateEnvelope) {
+        let value =
+            LazyCell::new(|| notification(ServerNotificationMethod::SessionThreadUpdate, update));
         state.subscribers.retain(|_, subscriber| {
             let Some(queue) = subscriber.queue.upgrade() else {
                 return false;
             };
-            let Some(subscription) = subscriber.threads.get(&update.thread_id) else {
-                return true;
-            };
-            subscription.publish(
-                &update.session_id,
-                notification(ServerNotificationMethod::SessionThreadUpdate, update),
-                &queue,
-            );
+            if let Some(subscription) = subscriber.threads.get(&update.thread_id) {
+                subscription.publish(&update.session_id, &value, &queue);
+            }
             true
         });
     }

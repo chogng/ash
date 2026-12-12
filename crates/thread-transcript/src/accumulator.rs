@@ -1,5 +1,6 @@
 use crate::ThreadTranscriptChange;
 use crate::ThreadTranscriptEntry;
+use crate::ThreadTranscriptTextAppend;
 use crate::ThreadTranscriptUpdateEnvelope;
 use crate::model::item_entry_id;
 use crate::model::tool_output_entry_id;
@@ -8,6 +9,7 @@ use crate::model::turn_plan_entry_id;
 use ash_protocol::ItemDelta;
 use ash_protocol::ItemId;
 use ash_protocol::SessionId;
+use ash_protocol::StreamCursor;
 use ash_protocol::StreamInstanceId;
 use ash_protocol::Thread;
 use ash_protocol::ThreadEvent;
@@ -20,10 +22,12 @@ use ash_protocol::ToolOutputStream;
 use ash_protocol::TurnId;
 use ash_protocol::TurnStatus;
 use ash_utils_string::take_bytes_at_char_boundary;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::VecDeque;
 use std::collections::btree_map::Entry;
+use std::sync::Arc;
 
 const MAX_TRANSIENT_ENTRIES: usize = 1_024;
 const MAX_TRANSIENT_TEXT_BYTES: usize = 256 * 1024;
@@ -31,17 +35,48 @@ const MAX_COMMITTED_ITEM_IDS: usize = 4_096;
 const MAX_TERMINAL_TURN_IDS: usize = 4_096;
 const TRUNCATION_MARKER: &str = "\n… transient output truncated …";
 
-/// Result of feeding one internal Thread update into a transcript accumulator.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum TranscriptApplyResult {
-    Applied(ThreadTranscriptUpdateEnvelope),
-    Ignored,
+/// One immutable revision. A pure append shares its updated entry with the
+/// accumulator until the next write, so delivery never needs to hold its lock.
+#[derive(Debug, Eq, PartialEq)]
+pub enum TranscriptRevision {
+    Changes(ThreadTranscriptUpdateEnvelope),
+    TextAppend {
+        append: ThreadTranscriptTextAppend,
+        entry: Arc<ThreadTranscriptEntry>,
+    },
 }
 
-/// Collects internal Thread deltas and emits complete transcript entry mutations.
-///
-/// Each upsert carries complete text.
-/// A client holding the previous revision can also apply a pure text append.
+impl TranscriptRevision {
+    pub fn text_append(&self) -> Option<&ThreadTranscriptTextAppend> {
+        match self {
+            Self::Changes(_) => None,
+            Self::TextAppend { append, .. } => Some(append),
+        }
+    }
+
+    /// Resets and multi-entry changes always require a complete update.
+    pub fn full_update(&self) -> Cow<'_, ThreadTranscriptUpdateEnvelope> {
+        match self {
+            Self::Changes(update) => Cow::Borrowed(update),
+            Self::TextAppend { append, entry } => Cow::Owned(ThreadTranscriptUpdateEnvelope {
+                session_id: append.session_id.clone(),
+                thread_id: append.thread_id.clone(),
+                durable_sequence: append.durable_sequence,
+                revision: append.revision,
+                stream_cursor: Some(append.stream_cursor.clone()),
+                changes: vec![ThreadTranscriptChange::Upsert {
+                    entry: entry.as_ref().clone(),
+                }],
+            }),
+        }
+    }
+}
+
+struct AppendedText {
+    entry: Arc<ThreadTranscriptEntry>,
+    text: String,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct TranscriptAccumulator {
     session_id: SessionId,
@@ -51,7 +86,7 @@ pub(super) struct TranscriptAccumulator {
     stream_instance_id: Option<StreamInstanceId>,
     stream_sequence: u64,
     stream_valid: bool,
-    transient_entries: BTreeMap<String, ThreadTranscriptEntry>,
+    transient_entries: BTreeMap<String, Arc<ThreadTranscriptEntry>>,
     transient_order: VecDeque<String>,
     committed_item_ids: BTreeSet<ItemId>,
     committed_item_order: VecDeque<ItemId>,
@@ -78,110 +113,85 @@ impl TranscriptAccumulator {
         }
     }
 
-    /// Also projects an append for clients holding the preceding revision. Full mutations
-    /// remain available for snapshots, legacy subscribers and message-display hooks.
-    pub fn apply_with_text_append(
-        &mut self,
-        update: &ThreadUpdateEnvelope,
-    ) -> (
-        TranscriptApplyResult,
-        Option<crate::ThreadTranscriptTextAppend>,
-    ) {
-        let previous_len = match &update.update {
-            ThreadUpdate::ItemDelta {
-                item_id,
-                delta: ItemDelta::AgentMessage { .. },
-                ..
-            } => match self.transient_entries.get(&item_entry_id(item_id.as_str())) {
-                Some(ThreadTranscriptEntry::Item {
-                    item: ThreadItem::AgentMessage { text, .. },
-                    ..
-                }) if text.len() <= MAX_TRANSIENT_TEXT_BYTES - TRUNCATION_MARKER.len()
-                    || text.ends_with(TRUNCATION_MARKER) =>
-                {
-                    Some(text.len())
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        let result = self.apply(update);
-        let append = previous_len.and_then(|start| {
-            let TranscriptApplyResult::Applied(envelope) = &result else {
-                return None;
-            };
-            // A new stream can clear the old item and upsert its replacement in one revision.
-            let [
-                ThreadTranscriptChange::Upsert {
-                    entry:
-                        ThreadTranscriptEntry::Item {
-                            entry_id,
-                            item: ThreadItem::AgentMessage { text, .. },
-                            ..
-                        },
-                },
-            ] = envelope.changes.as_slice()
-            else {
-                return None;
-            };
-            Some(crate::ThreadTranscriptTextAppend {
-                session_id: envelope.session_id.clone(),
-                thread_id: envelope.thread_id.clone(),
-                durable_sequence: envelope.durable_sequence,
-                revision: envelope.revision,
-                stream_cursor: envelope.stream_cursor.clone()?,
-                entry_id: entry_id.clone(),
-                text: text.get(start..)?.to_owned(),
-            })
-        });
-        (result, append)
-    }
-
-    pub fn apply(&mut self, update: &ThreadUpdateEnvelope) -> TranscriptApplyResult {
+    pub fn apply(&mut self, update: &ThreadUpdateEnvelope) -> Option<TranscriptRevision> {
         if update.session_id != self.session_id || update.thread_id != self.thread_id {
-            return TranscriptApplyResult::Ignored;
+            return None;
         }
-
         let mut changes = Vec::new();
         match &update.update {
-            ThreadUpdate::Committed { .. } => {
+            ThreadUpdate::Committed { event } => {
                 if update.durable_sequence <= self.durable_sequence {
-                    return TranscriptApplyResult::Ignored;
+                    return None;
                 }
                 self.durable_sequence = update.durable_sequence;
+                self.apply_committed(event, update.recorded_at_unix_ms, &mut changes);
             }
-            ThreadUpdate::ItemStarted { turn_id, .. }
-            | ThreadUpdate::ItemDelta { turn_id, .. }
-            | ThreadUpdate::ToolOutputDelta { turn_id, .. } => {
-                // Retired streams cannot replace the current stream cursor or clear
-                // another Turn's live text, even when their first event arrives late.
-                if self.terminal_turn_ids.contains(turn_id) {
-                    return TranscriptApplyResult::Ignored;
-                }
-                if !self.accept_stream_cursor(update, &mut changes) {
-                    return self.finish(update, changes);
+            ThreadUpdate::ItemStarted { turn_id, item } => {
+                if self
+                    .accept_transient(turn_id, update, &mut changes)
+                    .is_some()
+                {
+                    self.upsert_started(item, &mut changes);
                 }
             }
-        }
-
-        match &update.update {
-            ThreadUpdate::Committed { event } => {
-                self.apply_committed(event, update.recorded_at_unix_ms, &mut changes)
-            }
-            ThreadUpdate::ItemStarted { item, .. } => self.upsert_started(item, &mut changes),
             ThreadUpdate::ItemDelta {
                 turn_id,
                 item_id,
                 delta,
-            } => self.append_item_delta(turn_id, item_id, delta, &mut changes),
+            } => {
+                if let Some(cursor) = self.accept_transient(turn_id, update, &mut changes)
+                    && let Some(appended) =
+                        self.append_item_delta(turn_id, item_id, delta, &mut changes)
+                {
+                    return Some(TranscriptRevision::TextAppend {
+                        append: ThreadTranscriptTextAppend {
+                            session_id: update.session_id.clone(),
+                            thread_id: update.thread_id.clone(),
+                            durable_sequence: update.durable_sequence,
+                            revision: self.next_revision(),
+                            stream_cursor: cursor.clone(),
+                            entry_id: appended.entry.entry_id().to_owned(),
+                            text: appended.text,
+                        },
+                        entry: appended.entry,
+                    });
+                }
+            }
             ThreadUpdate::ToolOutputDelta {
                 turn_id,
                 tool_call_id,
                 stream,
                 text,
-            } => self.append_tool_output(turn_id, tool_call_id, *stream, text, &mut changes),
+            } => {
+                if self
+                    .accept_transient(turn_id, update, &mut changes)
+                    .is_some()
+                {
+                    self.append_tool_output(turn_id, tool_call_id, *stream, text, &mut changes);
+                }
+            }
         }
-        self.finish(update, changes)
+        if changes.is_empty() {
+            return None;
+        }
+        Some(TranscriptRevision::Changes(
+            ThreadTranscriptUpdateEnvelope {
+                session_id: update.session_id.clone(),
+                thread_id: update.thread_id.clone(),
+                durable_sequence: update.durable_sequence,
+                revision: self.next_revision(),
+                stream_cursor: update.stream_cursor.clone(),
+                changes,
+            },
+        ))
+    }
+
+    fn next_revision(&mut self) -> u64 {
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .expect("transcript revision should not exhaust u64");
+        self.revision
     }
 
     /// Builds a client snapshot from the supplied history window and its live transient entries.
@@ -231,7 +241,7 @@ impl TranscriptAccumulator {
         snapshot.entries.extend(
             self.transient_order
                 .iter()
-                .filter_map(|entry_id| self.transient_entries.get(entry_id))
+                .filter_map(|entry_id| self.transient_entries.get(entry_id).map(Arc::as_ref))
                 .filter(|entry| {
                     entry
                         .turn_id()
@@ -263,14 +273,19 @@ impl TranscriptAccumulator {
         entry_ids
     }
 
-    fn accept_stream_cursor(
+    // A gap can invalidate the current text even though the delta itself
+    // cannot be applied. The clear must still reach every subscriber.
+    fn accept_transient<'a>(
         &mut self,
-        update: &ThreadUpdateEnvelope,
+        turn_id: &TurnId,
+        update: &'a ThreadUpdateEnvelope,
         changes: &mut Vec<ThreadTranscriptChange>,
-    ) -> bool {
-        let Some(cursor) = &update.stream_cursor else {
-            return false;
-        };
+    ) -> Option<&'a StreamCursor> {
+        // A late event from a retired Turn cannot replace another Turn's cursor.
+        if self.terminal_turn_ids.contains(turn_id) {
+            return None;
+        }
+        let cursor = update.stream_cursor.as_ref()?;
         if self.stream_instance_id.as_ref() != Some(&cursor.stream_instance_id) {
             self.stream_instance_id = Some(cursor.stream_instance_id.clone());
             self.stream_sequence = cursor.sequence;
@@ -279,10 +294,10 @@ impl TranscriptAccumulator {
                 self.clear_transient();
                 changes.push(ThreadTranscriptChange::ClearTransient);
             }
-            return self.stream_valid;
+            return self.stream_valid.then_some(cursor);
         }
         if cursor.sequence <= self.stream_sequence {
-            return false;
+            return None;
         }
         let continuous = cursor.sequence == self.stream_sequence.saturating_add(1);
         self.stream_sequence = cursor.sequence;
@@ -290,9 +305,9 @@ impl TranscriptAccumulator {
             self.stream_valid = false;
             self.clear_transient();
             changes.push(ThreadTranscriptChange::ClearTransient);
-            return false;
+            return None;
         }
-        self.stream_valid
+        self.stream_valid.then_some(cursor)
     }
 
     fn apply_committed(
@@ -464,33 +479,53 @@ impl TranscriptAccumulator {
         item_id: &ItemId,
         delta: &ItemDelta,
         changes: &mut Vec<ThreadTranscriptChange>,
-    ) {
+    ) -> Option<AppendedText> {
         if self.committed_item_ids.contains(item_id) {
-            return;
+            return None;
         }
         let entry_id = item_entry_id(item_id.as_str());
-        let entry = match self.transient_entries.entry(entry_id.clone()) {
-            Entry::Occupied(entry) => entry.into_mut(),
+        let (entry, existing) = match self.transient_entries.entry(entry_id.clone()) {
+            Entry::Occupied(entry) => (entry.into_mut(), true),
             Entry::Vacant(entry) => {
                 self.transient_order.push_back(entry_id.clone());
-                entry.insert(ThreadTranscriptEntry::Item {
+                let item = ThreadTranscriptEntry::Item {
                     entry_id,
                     turn_id: turn_id.clone(),
                     item: item_from_delta(turn_id, item_id, delta),
                     transient: true,
                     timestamp: None,
-                })
+                };
+                (entry.insert(Arc::new(item)), false)
             }
         };
-        let ThreadTranscriptEntry::Item { item, .. } = entry else {
-            return;
+        let ThreadTranscriptEntry::Item { item, .. } = Arc::make_mut(entry) else {
+            return None;
         };
-        if !append_matching_delta(item, delta) {
-            return;
+        match (item, delta) {
+            (ThreadItem::AgentMessage { text, .. }, ItemDelta::AgentMessage { text: addition }) => {
+                // Truncating an oversized initial value can replace existing bytes.
+                let start = text.len();
+                let preserves_prefix = start <= MAX_TRANSIENT_TEXT_BYTES - TRUNCATION_MARKER.len()
+                    || text.ends_with(TRUNCATION_MARKER);
+                append_bounded(text, addition);
+                if existing && changes.is_empty() && preserves_prefix {
+                    let text = text[start..].to_owned();
+                    return Some(AppendedText {
+                        entry: Arc::clone(entry),
+                        text,
+                    });
+                }
+            }
+            (item, delta) => {
+                if !append_matching_delta(item, delta) {
+                    return None;
+                }
+            }
         }
-        let entry = entry.clone();
+        let entry = entry.as_ref().clone();
         self.trim_transient(changes);
         changes.push(ThreadTranscriptChange::Upsert { entry });
+        None
     }
 
     fn append_tool_output(
@@ -506,20 +541,20 @@ impl TranscriptAccumulator {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 self.transient_order.push_back(entry_id.clone());
-                entry.insert(ThreadTranscriptEntry::ToolOutput {
+                entry.insert(Arc::new(ThreadTranscriptEntry::ToolOutput {
                     entry_id,
                     turn_id: turn_id.clone(),
                     tool_call_id: tool_call_id.clone(),
                     stream,
                     text: String::new(),
-                })
+                }))
             }
         };
-        let ThreadTranscriptEntry::ToolOutput { text: output, .. } = entry else {
+        let ThreadTranscriptEntry::ToolOutput { text: output, .. } = Arc::make_mut(entry) else {
             return;
         };
         append_tool_output_tail(output, text);
-        let entry = entry.clone();
+        let entry = entry.as_ref().clone();
         self.trim_transient(changes);
         changes.push(ThreadTranscriptChange::Upsert { entry });
     }
@@ -533,7 +568,7 @@ impl TranscriptAccumulator {
         if !self.transient_entries.contains_key(&entry_id) {
             self.transient_order.push_back(entry_id.clone());
         }
-        self.transient_entries.insert(entry_id, entry);
+        self.transient_entries.insert(entry_id, Arc::new(entry));
         self.trim_transient(changes);
     }
 
@@ -560,7 +595,7 @@ impl TranscriptAccumulator {
         let removed = self
             .transient_entries
             .iter()
-            .filter_map(|(entry_id, entry)| match entry {
+            .filter_map(|(entry_id, entry)| match entry.as_ref() {
                 ThreadTranscriptEntry::ToolOutput {
                     tool_call_id: candidate,
                     ..
@@ -614,28 +649,6 @@ impl TranscriptAccumulator {
             };
             self.committed_item_ids.remove(&expired);
         }
-    }
-
-    fn finish(
-        &mut self,
-        update: &ThreadUpdateEnvelope,
-        changes: Vec<ThreadTranscriptChange>,
-    ) -> TranscriptApplyResult {
-        if changes.is_empty() {
-            return TranscriptApplyResult::Ignored;
-        }
-        self.revision = self
-            .revision
-            .checked_add(1)
-            .expect("transcript revision should not exhaust u64");
-        TranscriptApplyResult::Applied(ThreadTranscriptUpdateEnvelope {
-            session_id: update.session_id.clone(),
-            thread_id: update.thread_id.clone(),
-            durable_sequence: update.durable_sequence,
-            revision: self.revision,
-            stream_cursor: update.stream_cursor.clone(),
-            changes,
-        })
     }
 }
 
@@ -705,8 +718,7 @@ fn append_matching_delta(item: &mut ThreadItem, delta: &ItemDelta) -> bool {
         return false;
     }
     let (target, addition) = match (item, delta) {
-        (ThreadItem::AgentMessage { text, .. }, ItemDelta::AgentMessage { text: addition })
-        | (ThreadItem::Reasoning { text, .. }, ItemDelta::Reasoning { text: addition })
+        (ThreadItem::Reasoning { text, .. }, ItemDelta::Reasoning { text: addition })
         | (ThreadItem::Plan { text, .. }, ItemDelta::Plan { text: addition }) => (text, addition),
         _ => return false,
     };
