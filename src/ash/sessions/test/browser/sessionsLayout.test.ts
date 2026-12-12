@@ -2940,6 +2940,7 @@ suite('sessions browser component', () => {
 		await page.goto(`/sessions.html?catalog&search&multiHost&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sessionsWindow = page.locator('.ash-sessions-window');
+		const mac = await page.locator('.ash-workbench').getAttribute('data-os') === 'mac';
 		const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
 		const list = page.locator('.ash-sessions-list[data-mode="chat"]:visible');
 		const draft = list.locator('[data-item^="untitled:"]');
@@ -2980,6 +2981,10 @@ suite('sessions browser component', () => {
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(sessionsWindow).toHaveCSS('font-size', '14px');
+			if (mac) {
+				await expect(saved.locator('.ash-sessions-list-label')).toHaveCSS('-webkit-font-smoothing', theme.includes('high-contrast') ? 'auto' : 'antialiased');
+				await expect(input).toHaveCSS('-webkit-font-smoothing', 'auto');
+			}
 			await expect(saved.locator('.ash-sessions-list-item')).toHaveCSS('height', '32px');
 			await expect(list.locator('[data-section="projects"] > h3 > button')).toHaveCSS('height', '32px');
 			await expect(input).toHaveCSS('font-size', '14px');
@@ -3004,10 +3009,13 @@ suite('sessions browser component', () => {
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveCSS('font-size', '14px');
 		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.experimental.layoutScope');
 		const layoutScope = settings.locator('[data-settings-item-id="sessions.experimental.layoutScope"]');
-		await expect(layoutScope.locator('.ash-configuration-setting-title')).toHaveCSS('font-size', '14px');
-		await expect(layoutScope.locator('.ash-configuration-setting-title')).toHaveCSS('font-weight', '400');
-		await expect(layoutScope.locator('.ash-configuration-setting-description:not([hidden])')).toHaveCSS('font-size', '14px');
-		await expect(layoutScope.getByRole('combobox')).toHaveCSS('font-size', '14px');
+		const title = layoutScope.locator('.ash-configuration-setting-title');
+		const description = layoutScope.locator('.ash-configuration-setting-description:not([hidden])');
+		await expect(title).toHaveCSS('font-weight', '400');
+		for (const element of [title, description, layoutScope.getByRole('combobox')]) {
+			await expect(element).toHaveCSS('font-size', '14px');
+			await expect(element).toHaveCSS('letter-spacing', 'normal');
+		}
 		await page.screenshot({ path: testInfo.outputPath(`sessions-typography-settings-${locale}.png`) });
 		const ide = await context.newPage();
 		try {

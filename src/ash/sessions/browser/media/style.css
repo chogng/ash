@@ -2,7 +2,6 @@
  * Layout belongs to workbench.css; page-specific appearances stay with their owners. */
 @import "../ui/filterTabs.css";
 
-/* Font rendering is shared; visual weight is owned by the Agents Window. */
 .ash-sessions-window {
 	/* Window-owned type roles also apply to shared widgets and anchored popups. */
 	--ash-fontSize-heading1: 26px;
@@ -43,6 +42,16 @@
 
 .ash-sessions-window[data-interface-font="system"] {
 	--ash-font-family: var(--ash-system-font-family);
+}
+
+.ash-workbench[data-os="mac"]:not(.ash-high-contrast) .ash-sessions-window {
+	-webkit-font-smoothing: antialiased;
+
+	/* Keep editor text and the terminal's own font rendering setting independent. */
+	.stanza-editor,
+	.ash-terminal-instance {
+		-webkit-font-smoothing: auto;
+	}
 }
 
 .ash-sessions-window .ash-icon-default-font::before,

@@ -43,6 +43,7 @@ import { installDebugClientFixture } from '../../../src/ash/workbench/contrib/de
 import type { ServerNotification } from '../../../.build/protocol/typescript/index.js';
 
 if (new URL(location.href).searchParams.get('locale') === 'zh-CN') {
+	document.documentElement.lang = 'zh-CN';
 	setNlsMessages('zh-CN', productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!.bundles);
 }
 await import('../../../src/ash/sessions/sessions.web.main.js');
