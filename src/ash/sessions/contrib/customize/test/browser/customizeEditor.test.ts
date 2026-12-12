@@ -305,6 +305,8 @@ suite('Customize page', () => {
 			await expect(body).toHaveText(locale === 'en' ? 'Open an existing chat.\n\nReload after installation.' : '打开已有对话。\n\n安装后重新加载窗口。');
 			const info = root.locator('.extension-detail-info');
 			await expect(info).toContainText('marketplace.chatgpt-web@ash');
+			await expect(info.getByText(locale === 'en' ? 'License' : '许可证', { exact: true })).toHaveCount(0);
+			await expect(info.getByText('MIT', { exact: true })).toHaveCount(0);
 			const bounds = (await body.boundingBox())!;
 			expect((await info.boundingBox())!.x).toBeGreaterThan(bounds.x + bounds.width);
 		});

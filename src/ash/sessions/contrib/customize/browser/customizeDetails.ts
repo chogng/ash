@@ -19,7 +19,6 @@ export interface ExtensionDetailFacts {
 	readonly version?: string;
 	readonly windows?: readonly ExtensionUiTarget[];
 	readonly updated?: string;
-	readonly license?: string;
 	readonly source?: string;
 	readonly compatibility?: string;
 }

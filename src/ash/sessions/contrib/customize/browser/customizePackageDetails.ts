@@ -220,7 +220,7 @@ class PackageDetailsProviders {
 		});
 		if (!context.isCurrent()) { return; }
 		const facts: ExtensionDetailFacts = {
-			identifier: input.summary.id, version: input.summary.version, windows: details ? details.uiTargets : input.summary.uiTargets, license: details?.license,
+			identifier: input.summary.id, version: input.summary.version, windows: details ? details.uiTargets : input.summary.uiTargets,
 		};
 		const sections: ExtensionDetailSection[] = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: installation?.package.digest ?? '' }] }];
 		const description = details?.description ?? input.summary.description;
@@ -268,7 +268,13 @@ class PackageDetailsProviders {
 			const policy = catalog.extensions.find(value => value.installationId === installation.installationId);
 			if (connector && policy?.enabled !== false) {
 				context.update({ status: connector.status });
-				actions.unshift({ label: connector.label, primary: true, run: () => connector.run(() => context.isCurrent()) });
+				actions.unshift({
+					label: connector.label, primary: true, enabled: connector.available,
+					run: async () => {
+						await connector.run(() => context.isCurrent());
+						if (context.isCurrent()) { await context.refresh(); }
+					},
+				});
 			}
 			if (policy) {
 				context.update({

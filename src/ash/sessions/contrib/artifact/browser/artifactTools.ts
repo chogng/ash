@@ -4,16 +4,18 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IFileTextModelService } from '../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { DOCX_EDITOR_ID, isLocalDocx } from '../../docs/common/docs.js';
+import { IWordConnection } from '../../docs/browser/wordConnection.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { DocxWorkingCopy } from '../../docs/browser/docxWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { getArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { getArtifactSessionBinding, WORD_APPLICATION_SCHEME } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import { serializeArtifactCanvasDocument } from '../common/model/artifactCanvasDocument.js';
 import { IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
 import { isBoundDocsDraft } from './artifactStorage.js';
 import { canvasEdits } from './tools/canvasEdits.js';
-import { documentEdits } from './tools/documentEdits.js';
+import { documentEditRanges, documentEdits } from './tools/documentEdits.js';
 import { tableEdits } from './tools/tableEdits.js';
 
 const maxContentBytes = 512 * 1024;
@@ -35,6 +37,7 @@ export class ArtifactTools implements IArtifactTools {
 		@IArtifactCanvasEditorService private readonly canvases: IArtifactCanvasEditorService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 		@IWorkingCopyService private readonly copies: IWorkingCopyService,
+		@IInstantiationService private readonly services: IInstantiationService,
 	) { }
 
 	public async execute(caller: { readonly sessionId: string; readonly threadId: string; }, operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown> {
@@ -43,6 +46,31 @@ export class ArtifactTools implements IArtifactTools {
 		const { resource, kind } = binding;
 		switch (kind) {
 			case 'docs': {
+				if (resource.scheme === WORD_APPLICATION_SCHEME) {
+					return this.services.get(IWordConnection).withDocument(resource, async (request, id) => {
+						signal.throwIfAborted();
+						const snapshot = await request({ action: 'read', id });
+						if (snapshot.kind === 'tooLarge') { throw contentTooLarge(); }
+						if (snapshot.kind !== 'text') { throw artifactUnavailable(); }
+						const content = snapshot.content;
+						return applyArtifactOperation(kind, operation, {
+							content, version: id, format: 'word-app',
+							instructions: 'Live Microsoft Word body, including unsaved text. Replace one unique plain-text phrase within a paragraph or append plain paragraphs. Word controls saving and undo.',
+							commit: async edit => {
+								if (edit.type !== 'editBoundDocument') { throw mismatchedEdit(); }
+								const changes = documentEditRanges(content, edit.edits);
+								const result = await request({ action: 'edit', id, expected: content, changes });
+								if (result.kind === 'conflict') { throw revisionConflict(); }
+								if (result.kind === 'inactive') {
+									throw new Error(localize({ bundle: 'ash.docs', key: 'wordInactive' }, 'Switch back to the connected document in Word before editing.'));
+								}
+								if (result.kind !== 'applied') {
+									throw new Error(localize({ bundle: 'ash.docs', key: 'wordEditFailed' }, 'Word could not complete the edit. Check the document in Word and read it again before retrying.'));
+								}
+							},
+						}, signal);
+					});
+				}
 				if (isLocalDocx(resource)) {
 					// A persisted path alone cannot grant file access. Only a currently connected copy participates.
 					const copy = this.copies.get({ resource, typeId: DOCX_EDITOR_ID });
@@ -124,6 +152,7 @@ async function applyArtifactOperation(kind: string, operation: ArtifactToolOpera
 	if (operation.type === 'readBoundArtifact') return { kind, revision, format: target.format, instructions: target.instructions, content: target.content };
 	if (revision !== operation.revision) throw revisionConflict();
 	await target.commit(operation);
+	if (target.format === 'word-app') { return { applied: true, saved: false }; }
 	return { saved: true };
 }
 

@@ -2,7 +2,7 @@ import { IDocsService } from '../common/docsService.js';
 import { isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
-import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
+import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings, WORD_APPLICATION_SCHEME } from '../../../common/artifactSessionBinding.js';
 import { localize } from '../../../../nls.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
@@ -40,7 +40,7 @@ registerArtifactCatalogSource(accessor => {
 			}));
 			const documents = new Set<string>();
 			for (const binding of readArtifactSessionBindings(storage)) {
-				if (binding.kind !== 'docs' || generated.hasResource(binding.resource)) continue;
+				if (binding.kind !== 'docs' || binding.resource.scheme === WORD_APPLICATION_SCHEME || generated.hasResource(binding.resource)) continue;
 				const identity = binding.resource.toString();
 				documents.add(identity);
 				cards.push({

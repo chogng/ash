@@ -15,6 +15,8 @@ import { localize } from '../../../../nls.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { INativeHostService } from '../../../../workbench/common/services.js';
+import { IWordConnection } from './wordConnection.js';
 import { artifactDetailEntry } from '../../artifact/common/artifactWorkspace.js';
 import { createArkdownDocsInput, createDocxInput } from './docsEditorInput.js';
 import { isLocalDocx } from '../common/docs.js';
@@ -23,20 +25,34 @@ import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
 export const CONNECT_LOCAL_DOCX_COMMAND_ID = 'sessions.docs.connectLocal';
 
-/** The signed plugin contributes a picker action. The selected file and its lifetime belong to Docs. */
+/** A Word application connection never falls back to opening a disk copy. */
 export function docsConnectorAction(accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) {
 	if (installation.package.id !== 'marketplace.docs@ash' || installation.state !== 'installed') return undefined;
-	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === 'local-docx');
+	const connector = installation.capabilities.find(item => item.kind === 'connector' && (item.id === 'word-app' || item.id === 'local-docx'));
 	if (!connector || connector.contractVersion !== '1' || connector.authenticationProvider !== null) return undefined;
 	const context = accessor.get(IContextKeyService);
 	if (context.getValue(AgentWindowModeContext.key) === 'code') return undefined;
 	const extensions = accessor.get(IExtensionManagementService);
 	const commands = accessor.get(ICommandService);
+	const application = connector.id === 'word-app';
+	const available = !application || !!accessor.getOptional(INativeHostService)?.wordApplication;
+	const word = application && available ? accessor.get(IWordConnection) : undefined;
+	let label = localize({ bundle: 'ash.docs', key: 'connectLocal' }, 'Connect Local Word Document…');
+	let status = localize({ bundle: 'ash.docs', key: 'localConnectorStatus' }, 'Select a Word document to edit in Chat. Changes save automatically to the original file.');
+	if (application) {
+		label = localize({ bundle: 'ash.docs', key: 'wordConnect' }, 'Connect Microsoft Word…');
+		status = localize({ bundle: 'ash.docs', key: 'wordStatus' }, 'Open a document in the Microsoft Word desktop app on Windows, then connect to edit it in Chat.');
+		if (word?.name) {
+			label = localize({ bundle: 'ash.docs', key: 'wordDisconnect' }, 'Disconnect Microsoft Word');
+			status = localize({ bundle: 'ash.docs', key: 'wordConnected' }, 'Connected to “{0}” in Microsoft Word.', word.name);
+		}
+	}
 	return {
-		label: localize({ bundle: 'ash.docs', key: 'connectLocal' }, 'Connect Local Word Document…'),
-		status: localize({ bundle: 'ash.docs', key: 'localConnectorStatus' }, 'Select a Word document to edit in Chat. Changes save automatically to the original file.'),
+		label, status, available,
 		serverLabel: (id: string) => id === 'docs' ? localize({ bundle: 'ash.docs', key: 'offlineReader' }, 'Optional read-only tool (Python)') : undefined,
 		async run(isCurrent: () => boolean): Promise<void> {
+			if (!available || !isCurrent() || context.getValue(AgentWindowModeContext.key) === 'code') { return; }
+			if (word?.name) { await word.disconnect(); return; }
 			const { lease, spec } = await extensions.acquireCapability(connector.reference.id);
 			try {
 				if (!isCurrent() || context.getValue(AgentWindowModeContext.key) === 'code') return;
@@ -44,7 +60,11 @@ export function docsConnectorAction(accessor: ServicesAccessor, installation: Ex
 					|| spec.kind !== 'connector' || spec.contractVersion !== '1' || spec.authenticationProvider !== null || spec.mcp !== null) {
 					throw new Error(localize({ bundle: 'ash.docs', key: 'connectorUnavailable' }, 'The local Word connector is unavailable. Reopen the Docs plugin and try again.'));
 				}
-				await commands.executeCommand(CONNECT_LOCAL_DOCX_COMMAND_ID);
+				if (word) {
+					await word.connect(installation, connector.reference.id, () => isCurrent() && context.getValue(AgentWindowModeContext.key) !== 'code');
+				} else {
+					await commands.executeCommand(CONNECT_LOCAL_DOCX_COMMAND_ID);
+				}
 			} finally {
 				await extensions.releaseCapability(lease.id);
 			}

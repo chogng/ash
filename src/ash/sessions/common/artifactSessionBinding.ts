@@ -4,6 +4,7 @@ import { StorageScope, StorageTarget, type IStorageService } from '../../platfor
 import { isChatCreationKind, type ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
 
 export const artifactSessionBindingKeyPrefix = 'sessions.artifacts.sessionBindings.';
+export const WORD_APPLICATION_SCHEME = 'ash-word';
 
 export interface ArtifactSessionBinding {
 	readonly resource: URI;

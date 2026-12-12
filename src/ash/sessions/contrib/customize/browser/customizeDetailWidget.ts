@@ -439,7 +439,6 @@ export class CustomizeDetailWidget extends Disposable {
 			}
 		}
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailUpdateDate' }, 'Last updated'), facts?.updated);
-		row(identity, localize({ bundle: 'ash.extensions', key: 'detailLicense' }, 'License'), facts?.license);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), facts?.source);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailCompatibility' }, 'Compatibility'), facts?.compatibility);
 		const labeledSections: ExtensionDetailSection[] = [];

@@ -14,11 +14,17 @@ Docs 持有 Sessions 的文档创建、打开、默认视图选择、HTML 写作
 | [documentActions.ts](browser/documentActions.ts)               | 创建、打开和 `sessions.docs.activeDocument` 恢复状态        |
 | [docsArtifactCatalog.ts](browser/docsArtifactCatalog.ts)       | 从文档和生成文件投影 Artifacts 卡片，不复制文档状态         |
 
-## 连接本地 Word 文档
+## 连接 Microsoft Word
 
-在 Chat 的文件菜单、命令面板或已安装的 Docs 插件详情页选择「连接本地 Word 文档…」。选择的本地 `.docx` 通过 `sessions.docs.connectLocal` 绑定到 Docs 对话，作品卡片和恢复入口继续使用原文件。关闭编辑器后，单凭存储中的绑定无法读取或编辑文件。原「导入文档文件」入口仍然用于创建独立 Markdown 草稿。
+Docs 0.2.0 的 `word-app` 连接器在 Windows 桌面端的 Chat 中使用。先在 Microsoft Word 中打开文档，再在已安装的 Docs 插件中点「连接 Microsoft Word…」并确认文档名。Ash 用 Windows PowerShell 的 COM 接口连接已运行的 Word，固定到用户确认的文档对象。对话能读取未保存的正文、替换唯一的普通文本或追加段落。切到其他文档时原文档仍可读，写入前须在 Word 中切回原文档。Word 负责保存和撤销。关闭文档、卸载、断开或重启后，历史对话无法重新取得访问权限。
 
-`marketplace/docs` 从 0.1.0 提供 `local-docx` 连接器。插件详情页只为 `marketplace.docs@ash` 的已安装连接器显示入口，打开文件选择器时获取能力租约，命令结束后释放。对话在工作副本上通过 `read_bound_artifact` 和 `edit_bound_document` 读写。随包的 `docs_read` 独立查询其他文件，依赖能直接执行 Python 脚本的主机。Windows 上该工具不可用时，连接本地 Word 文档仍可正常读写。
+在独立测试环境中打开空白 Word 文档，将 `ASH_DOCS_WORD_FIXTURE` 设为它在 Word 中的名称，配合下方签名分发运行桌面测试，可检查应用连接的确认、取消及断开操作。
+
+## 打开本地 Word 文件
+
+在 Chat 的文件菜单或命令面板中选择「连接本地 Word 文档…」。选择的本地 `.docx` 通过 `sessions.docs.connectLocal` 绑定到 Docs 对话，作品卡片和恢复入口继续使用原文件。关闭编辑器后，单凭存储中的绑定无法读取或编辑文件。原「导入文档文件」入口仍然用于创建独立 Markdown 草稿。
+
+旧版 `marketplace/docs` 0.1.0 的 `local-docx` 连接器仍可打开文件选择器。对话在工作副本上通过 `read_bound_artifact` 和 `edit_bound_document` 读写。随包的 `docs_read` 独立查询其他文件，依赖能直接执行 Python 脚本的主机。Windows 上该工具不可用时，Word 应用和本地文件仍可正常连接。
 
 市场发现页读取已发布的签名目录。联调未发布的版本时，在独立扩展仓库构建并验证测试分发，将分发目录和对应公开信任根文件的绝对路径分别设为 `ASH_DOCS_DISTRIBUTION` 和 `ASH_DOCS_TRUSTED_ROOT`。在 Ash 仓库运行 `pnpm run smoketest test/smoke/areas/sessions/sessions-docs-plugin.spec.ts`，测试使用独立配置和本地 HTTPS 市场，覆盖发现、安装、连接、自动保存、撤销、重启及卸载。
 

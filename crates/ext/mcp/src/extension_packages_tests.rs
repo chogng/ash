@@ -134,7 +134,7 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
 }
 
 #[test]
-fn local_docs_connector_is_leased_separately_from_its_read_only_server() {
+fn word_application_connector_is_leased_separately_from_its_read_only_server() {
     let root = tempfile::tempdir().unwrap();
     let registry: Arc<dyn ExtensionSource> = Arc::new(Registry);
     let sources = ash_core_plugins::ExtensionSources::new([(
@@ -146,7 +146,7 @@ fn local_docs_connector_is_leased_separately_from_its_read_only_server() {
     let package = manager
         .install(InstallPackageRequest {
             package_id: "marketplace.docs@ash".into(),
-            version: Some("0.1.0".into()),
+            version: Some("0.2.0".into()),
         })
         .unwrap();
     let catalog =
@@ -423,7 +423,7 @@ impl Payload {
             capabilities.push(ExtensionPackageCapability {
                 kind,
                 id: match (id.as_str(), kind) {
-                    ("marketplace.docs", CapabilityKind::Connector) => "local-docx",
+                    ("marketplace.docs", CapabilityKind::Connector) => "word-app",
                     ("marketplace.docs", _) => "docs",
                     ("marketplace.echo", _) => "chat-session",
                     _ => "github",
@@ -437,8 +437,8 @@ impl Payload {
         if docs {
             add(
                 CapabilityKind::Connector,
-                "connectors/local-docx.json",
-                br#"{"schemaVersion":1,"id":"local-docx","displayName":"Local Word document","authentication":"none"}"#,
+                "connectors/word-app.json",
+                br#"{"schemaVersion":1,"id":"word-app","displayName":"Microsoft Word","authentication":"none"}"#,
             );
         } else if id != "marketplace.standalone" {
             let connector: &[u8] = match id.as_str() {
@@ -472,7 +472,7 @@ impl Payload {
         Self {
             package: PackageRef {
                 id,
-                version: if docs { "0.1.0" } else { "1.0.0" }.into(),
+                version: if docs { "0.2.0" } else { "1.0.0" }.into(),
                 digest: package_digest(&files),
             },
             capabilities,
