@@ -17,7 +17,20 @@ fn automatic_model_routing_survives_restart_and_queued_delivery() {
     struct RoutingModel(Mutex<Vec<String>>);
     impl OperationClient for RoutingModel {
         fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            panic!("unexpected non-streaming request: {}", request.url());
+            assert_eq!(
+                request.url(),
+                "https://api.openai.com/v1/responses/input_tokens"
+            );
+            // The long user input alone exceeds Luna's configured context. Preflight
+            // must not count as a streaming invocation or affect the replay assertions.
+            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
+            let long_input = body["input"].to_string().contains(&"example ".repeat(100));
+            let count = if long_input { 28_000 } else { 1_200 };
+            Ok(ClientResponse::new(
+                200,
+                vec![],
+                serde_json::to_vec(&serde_json::json!({"input_tokens":count})).unwrap(),
+            ))
         }
 
         fn execute_streaming(
@@ -266,10 +279,11 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
     let mut provider = ModelProviderConfig::new(ProviderId::new("ollama").unwrap());
+    provider.max_output_tokens = Some(2_048);
     provider.model_context.insert(
         ModelId::new("recovery-fixture").unwrap(),
         ModelContextConfig {
-            context_window: Some(32_000),
+            context_window: Some(128_000),
             long_context: None,
             auto_compact_token_limit: None,
         },
@@ -683,10 +697,11 @@ fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
     };
     let runtime = profile_runtime();
     let mut provider = ModelProviderConfig::new(ProviderId::new("ollama").unwrap());
+    provider.max_output_tokens = Some(2_048);
     provider.model_context.insert(
         ModelId::new("local-fixture").unwrap(),
         ModelContextConfig {
-            context_window: Some(32_000),
+            context_window: Some(128_000),
             long_context: None,
             auto_compact_token_limit: None,
         },

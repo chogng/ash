@@ -42,13 +42,16 @@ fn fixture(
     http: Arc<dyn HttpClient>,
     network: OutboundNetworkSnapshot,
     services: Vec<(String, String)>,
-) -> (tempfile::TempDir, crate::AppServer) {
+) -> (
+    tempfile::TempDir,
+    crate::AppServer,
+    Arc<ash_config::ConfigStore>,
+) {
     let root = tempfile::tempdir().unwrap();
     let registry = model_provider_info::ProviderConfigRegistry::builtin();
+    let config = Arc::new(ash_config::ConfigStore::open(root.path().join("state.sqlite")).unwrap());
     let server = server()
-        .with_config_store(Arc::new(
-            ash_config::ConfigStore::open(root.path().join("state.sqlite")).unwrap(),
-        ))
+        .with_config_store(config.clone())
         .with_provider_credentials(Arc::new(
             ash_model_provider::ProviderCredentialService::new(
                 registry.clone(),
@@ -62,7 +65,7 @@ fn fixture(
             ash_login::LoginService::new(Arc::new(TestLoginDriver::default())).unwrap(),
         ))
         .with_network_diagnostics(network, http, services);
-    (root, server)
+    (root, server, config)
 }
 
 #[test]
@@ -72,7 +75,7 @@ fn network_diagnostics_preserves_routes_status_and_separates_each_failure_withou
     ))
     .unwrap();
     let http = Arc::new(ScriptedHttp(Mutex::new(Vec::new())));
-    let (_root, server) = fixture(
+    let (_root, server, _) = fixture(
         http.clone(),
         network,
         vec![
@@ -174,7 +177,7 @@ fn network_diagnostics_runs_the_production_transport_against_a_local_service() {
     )
     .unwrap();
     let http = Arc::new(ReqwestHttpClient::with_network(network.clone()).unwrap());
-    let (_root, server) = fixture(http, network, Vec::new());
+    let (_root, server, _) = fixture(http, network, Vec::new());
     let mut connection = server.connection();
     initialize(&server, &mut connection);
     let configured = call(
@@ -216,7 +219,20 @@ fn network_diagnostics_keeps_http_evidence_when_a_ready_accounts_usage_cannot_be
     )
     .unwrap();
     let http = Arc::new(ScriptedHttp(Mutex::new(Vec::new())));
-    let (_root, server) = fixture(http.clone(), network, Vec::new());
+    let (_root, server, config) = fixture(http.clone(), network, Vec::new());
+    // The simulated account supplies login status only. Configure the connection
+    // explicitly so the diagnostics target list includes its HTTP endpoints.
+    let connection = ash_protocol::ModelConnectionId::new("chatgpt-subscription").unwrap();
+    config
+        .apply(ash_config::ConfigCommandRequest {
+            command_id: ash_protocol::CommandId::new("configure-diagnostics").unwrap(),
+            expected_revision: ash_config::ConfigRevision::INITIAL,
+            command: ash_config::UserConfigCommand::ConfigureConnection {
+                connection: connection.clone(),
+                config: model_provider_info::ModelProviderConfig::for_connection(connection),
+            },
+        })
+        .unwrap();
     let server = server.with_login_service(Arc::new(
         LoginService::new(Arc::new(TestLoginDriver {
             account: Mutex::new(Some(AccountSnapshot {
@@ -282,7 +298,7 @@ fn http_compatibility_configuration_updates_the_live_transport_and_preserves_new
         HttpClientConfig::new().with_proxy_policy(ProxyPolicy::Direct),
     )
     .unwrap();
-    let (_root, server) = fixture(
+    let (_root, server, _) = fixture(
         Arc::new(ScriptedHttp(Mutex::new(Vec::new()))),
         network.clone(),
         Vec::new(),

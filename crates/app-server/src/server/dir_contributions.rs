@@ -663,15 +663,15 @@ impl HarnessContextProvider for DirContributions {
                 .as_ref()
                 .filter(|catalog| catalog.authorization.is_active())
             {
-                None => (Arc::default(), Default::default()),
+                None => (None, Default::default()),
                 Some(catalog) if instruction_root == self.dir_root => (
-                    catalog.instructions.snapshot(),
+                    Some(catalog.instructions.snapshot()),
                     catalog.instructions.nested_instructions(&base_paths),
                 ),
                 Some(_) => {
                     let checkout = InstructionCatalog::discover(instruction_root);
                     (
-                        checkout.snapshot(),
+                        Some(checkout.snapshot()),
                         checkout.nested_instructions(&base_paths),
                     )
                 }
@@ -683,8 +683,11 @@ impl HarnessContextProvider for DirContributions {
             .cloned()
             .map(|diagnostic| (instruction_root.to_path_buf(), diagnostic))
             .collect::<Vec<_>>();
-        let mut contributions =
-            directory_contributions(&primary, &nested, &base_paths, instruction_root);
+        // An installed, empty catalog still supplies a context marker. An absent
+        // catalog has no contribution and must not render a synthetic marker.
+        let mut contributions = primary.map_or_else(Vec::new, |primary| {
+            directory_contributions(&primary, &nested, &base_paths, instruction_root)
+        });
         // Root membership is location metadata, not proof of a file, command or
         // repository capability. In particular, a read-only root need not grant Git inspection.
         let mut roots = request
