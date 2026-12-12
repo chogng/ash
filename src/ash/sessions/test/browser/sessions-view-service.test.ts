@@ -1106,6 +1106,7 @@ class FakeSessionService implements ISessionsManagementService {
 	setUntitledSessionDefaultModel(_untitledSessionId: string, _model: ModelRef | undefined): void { }
 	setUntitledSessionReasoningEffort() { }
 	setUntitledSessionAgent(_untitledSessionId: string, _agent: import('../../../workbench/services/chat/common/chatService.js').ChatAgent | undefined): void { }
+	setUntitledChatProject(): never { throw new Error('Unexpected draft project edit'); }
 	setUntitledSessionWorkspace(): void { throw new Error('Unexpected workspace edit'); }
 	async resolveUntitledSessionWorkspace(): Promise<undefined> { return undefined; }
 	cancelUntitledSessionPreparation(): void { throw new Error('Unexpected preparation cancellation'); }

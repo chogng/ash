@@ -41,10 +41,11 @@ import { ISessionsManagementService } from '../../../workbench/contrib/sessions/
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { Menus } from '../../browser/menus.js';
+import { CHAT_NAVIGATION_FOCUS_CONTEXT } from '../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { SessionsList } from '../../contrib/sessions/browser/views/sessionsList.js';
 import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
-import type { SessionsCatalogRow, SessionsCatalogSnapshot } from '../../contrib/sessions/browser/views/sessionsCatalogList.js';
+import type { SessionsCatalogAccessibility, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../contrib/sessions/browser/views/sessionsCatalogList.js';
 import type { IGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { AccessibilityVerbositySettingId } from '../../../platform/accessibility/browser/accessibleView.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
@@ -72,6 +73,11 @@ suiteTeardown(() => menuContexts.dispose());
 const listContextMenus = { showContextMenu() { } } as unknown as IContextMenuService;
 const listDialogs = { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService;
 const noAttention = { blockedSessions: constObservable([]), ignore: () => undefined };
+const chatCatalogAccessibility: SessionsCatalogAccessibility = {
+	focusContext: CHAT_NAVIGATION_FOCUS_CONTEXT,
+	verbositySetting: AccessibilityVerbositySettingId.Chat,
+	hint: () => '',
+};
 
 test('Code project actions use the saved workspace and yield to later navigation', async () => {
 	using context = new ContextKeyService();
@@ -382,7 +388,7 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 				], loading: false
 			}), loadMore() { }
 		},
-		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: chatCatalogAccessibility,
 	}, management, view, github, groups, storage, emptyProjects, listCommands, contextMenu, listCustomViews, listMenus, listNotifications, model, new SessionSectionOrderService(storage), indicator, listDialogs, listLog, projectPreferences);
 	const tree = () => model.readTree('chat')!;
 	const attention = () => tree().find(section => section.id === 'attention');
@@ -485,7 +491,7 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
-		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: chatCatalogAccessibility,
 	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
 	const button = list.domNode.querySelector<HTMLButtonElement>('[data-item="chat-preview"] .ash-sessions-list-item')!;
@@ -607,7 +613,7 @@ test('Conversation branches expand independently and keep their state through re
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	const makeList = () => new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
-		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: chatCatalogAccessibility,
 	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
 	using list = makeList();
@@ -1424,7 +1430,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 		open() { }, organization: () => undefined, getActions: () => [],
 	};
 	using contributed = makeList({
-		accessibility: { verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' },
+		accessibility: chatCatalogAccessibility,
 		catalog: {
 			snapshot: observableValue<SessionsCatalogSnapshot>('testCatalog', {
 				loading: false, sections: [{ key: 'recent', rows: [contributedRow], projects: [] }],

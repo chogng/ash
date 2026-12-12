@@ -87,6 +87,29 @@ test('Agents Window can publish and clear its application badge', { tag: ['@elec
 	}, APPLICATION_BADGE_CHANNEL);
 });
 
+test('Agent Window notification settings use the desktop preferences', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind);
+	await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
+	const navigation = sessionsSettingsNavigation(settings);
+	await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
+	const layoutStyle = settings.locator('[data-configuration-key="sessions.layoutStyle"]').getByRole('combobox');
+	const layoutStyleHeight = (await layoutStyle.boundingBox())!.height;
+	await navigation.getByRole('group', { name: 'Basics' }).getByRole('button', { name: 'Notifications', exact: true }).click();
+	await expect(settings.getByRole('heading', { name: 'Notifications', exact: true, level: 1 })).toBeVisible();
+	const inputNotifications = settings.locator('[data-configuration-key="chat.notifyWindowOnConfirmation"]').getByRole('combobox');
+	const responseNotifications = settings.locator('[data-configuration-key="chat.notifyWindowOnResponseReceived"]').getByRole('combobox');
+	await expect(inputNotifications).toHaveText('When the window is unfocused');
+	await expect(responseNotifications).toHaveText('When the window is unfocused');
+	expect((await inputNotifications.boundingBox())!.height).toBe(layoutStyleHeight);
+	await expect(settings.getByRole('switch', { name: 'Notify when a run succeeds', exact: true })).not.toBeChecked();
+	await expect(settings.getByRole('switch', { name: 'Show Sessions application badge', exact: true })).toBeChecked();
+	await inputNotifications.click();
+	await page.getByRole('option', { name: 'Always', exact: true }).click();
+	await expect.poll(async () => JSON.parse((await readUserSettings(page)).content)['chat.notifyWindowOnConfirmation']).toBe('always');
+});
+
 emptyWorkspaceTest(
 	'Code sidebar shows its merged title and retains Recents expansion',
 	{ tag: ['@electron-ui'] },

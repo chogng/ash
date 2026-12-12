@@ -769,6 +769,33 @@ suite('sessions browser component', () => {
 		await expect(sessionsSettingsNavigation(settings).getByRole('navigation').getByRole('button', { name: label, exact: true })).toHaveCount(0);
 	});
 
+	test('notification settings expose the existing automation preference in Chinese', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?locale=zh-CN');
+		await page.getByRole('button', { name: '账户', exact: true }).click();
+		await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+		const settings = page.getByRole('region', { name: '设置', exact: true });
+		const navigation = sessionsSettingsNavigation(settings);
+		const notifications = navigation.getByRole('group', { name: '基础' }).getByRole('button', { name: '通知', exact: true });
+		await notifications.click();
+		await expect(notifications.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'bell');
+		await expect(settings.getByRole('heading', { name: '通知', exact: true, level: 1 })).toBeVisible();
+		const notifyOnSuccess = settings.getByRole('switch', { name: '运行成功时通知', exact: true });
+		await expect(notifyOnSuccess).not.toBeChecked();
+		await notifyOnSuccess.press('Space');
+		await expect(notifyOnSuccess).toBeChecked();
+		await expect(settings.locator('[data-configuration-key="chat.notifyWindowOnConfirmation"]')).toHaveCount(0);
+		await expect(settings.locator('[data-configuration-key="chat.notifyWindowOnResponseReceived"]')).toHaveCount(0);
+		await expect(settings.locator('[data-configuration-key="sessions.showApplicationBadge"]')).toHaveCount(0);
+
+		await navigation.getByRole('button', { name: '通用', exact: true }).click();
+		await expect(notifyOnSuccess).toHaveCount(0);
+		await notifications.click();
+		await expect(notifyOnSuccess).toBeChecked();
+		await navigation.getByRole('searchbox', { name: '搜索设置' }).fill('@id:sessions.automations.notifyOnSuccess');
+		await expect(notifyOnSuccess).toBeChecked();
+	});
+
 	suite('Sessions settings components', () => {
 		setup(async function () {
 			const { page } = browserTests;

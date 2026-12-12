@@ -310,7 +310,8 @@ export class SessionsPreferences extends Disposable {
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project files sets the local save folder for project files.') : '')
 						+ ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
 						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API keys. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', languageModelsTitle()) + '\n\n'
-						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.'),
+						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.') + ' '
+						+ localize('sessions.settings.notificationsHelp', 'Use Notifications to control reminders for successful automation runs. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
 				);
@@ -838,6 +839,14 @@ export class SessionsPreferences extends Disposable {
 			defaults.get(TerminalSettingId.DefaultLocation),
 			defaults.get(LocalizationConfiguration.locale),
 		];
+		const notificationSettingIds = [
+			ChatConfiguration.NotifyWindowOnConfirmation,
+			ChatConfiguration.NotifyWindowOnResponseReceived,
+			'sessions.automations.notifyOnSuccess',
+			'sessions.showApplicationBadge',
+		];
+		const registeredSettings = defaults.all;
+		const notificationSettings = notificationSettingIds.flatMap(id => registeredSettings.filter(setting => setting.id === id));
 		const designSettings: readonly ISetting[] = [
 			ArtifactCanvasConfiguration.usePointerCursor,
 			AccessibilityVerbositySettingId.DesignCanvas
@@ -866,6 +875,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
+				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
 		}, {

@@ -203,6 +203,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		setUntitledSessionDefaultModel() { },
 		setUntitledSessionReasoningEffort() { },
 		setUntitledSessionAgent() { },
+		setUntitledChatProject(): never { throw new Error('Unexpected draft project edit'); },
 		setUntitledSessionWorkspace() { throw new Error('Unexpected workspace edit'); },
 		async resolveUntitledSessionWorkspace() { return undefined; },
 		cancelUntitledSessionPreparation() { throw new Error('Unexpected preparation cancellation'); },
