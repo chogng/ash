@@ -87,13 +87,13 @@ fn due_run_and_next_occurrence_survive_reopening_without_duplicate_dispatch() {
     let path = dir.path().join("state.db");
     let store = AutomationStore::open(&path).unwrap();
     store.write(&request(dir.path()), time(0)).unwrap();
-    store.poll(time(59_000), time(60_000)).unwrap();
+    assert!(store.poll(time(59_000), time(60_000)).unwrap());
     let runs = store.active_runs().unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(store.list().unwrap()[0].next_run_at, Some(time(120_000)));
     drop(store);
     let reopened = AutomationStore::open(&path).unwrap();
-    reopened.poll(time(60_000), time(60_000)).unwrap();
+    assert!(!reopened.poll(time(60_000), time(60_000)).unwrap());
     assert_eq!(reopened.active_runs().unwrap(), runs);
     assert_eq!(reopened.runs("daily", 100).unwrap().len(), 1);
 }

@@ -289,12 +289,14 @@ impl AutomationStore {
 
     /// Creates due runs and advances each plan atomically. `last_checked` belongs to the host
     /// invocation: occurrences before it are missed, while occurrences since it are due now.
-    pub fn poll(&self, last_checked: UnixMillis, now: UnixMillis) -> Result<(), AutomationError> {
+    /// Returns whether the transaction advanced any plan.
+    pub fn poll(&self, last_checked: UnixMillis, now: UnixMillis) -> Result<bool, AutomationError> {
         let mut connection = self
             .connection
             .lock()
             .map_err(|_| AutomationError::LockPoisoned)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut changed = false;
         for mut plan in plans(&transaction)? {
             let Some(due) = plan.next_run_at.filter(|due| *due <= now) else {
                 continue;
@@ -334,9 +336,10 @@ impl AutomationStore {
                 "UPDATE automation_plans SET record = ?2 WHERE id = ?1",
                 params![plan.id, serde_json::to_string(&plan)?],
             )?;
+            changed = true;
         }
         transaction.commit()?;
-        Ok(())
+        Ok(changed)
     }
 
     /// Reads one run independently of the bounded history page.

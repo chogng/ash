@@ -126,10 +126,9 @@ fn poll_due(
     if current.get().saturating_sub(idle_since.get()) > SUSPENSION_THRESHOLD_MS {
         *last_checked = current;
     }
-    let plans_before = store.list()?;
-    store.poll(*last_checked, current)?;
+    let changed = store.poll(*last_checked, current)?;
     *last_checked = current;
-    Ok(plans_before != store.list()?)
+    Ok(changed)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
