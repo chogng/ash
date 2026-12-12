@@ -1,6 +1,6 @@
 ---
 name: extension-development
-description: Design, implement or review Ash extensions and marketplace plugins. Use for plugin design, Skill, MCP or Connector selection, cross-repository packaging, core and Provider ownership, authentication, App and TUI reuse, SDK gaps, runtime boundaries and self-hosted validation. Skip routine installation and use of existing extensions.
+description: Design, implement or review Ash extensions and marketplace plugins. Use for plugin design, Skill, MCP or Connector selection, cross-repository packaging, core and Provider ownership, authentication, App and TUI reuse, SDK gaps and runtime boundaries. Skip standalone acceptance testing and routine installation or use of existing extensions.
 ---
 
 # Ash 扩展设计与开发
@@ -30,12 +30,10 @@ description: Design, implement or review Ash extensions and marketplace plugins.
 
 ## 按当前问题深入
 
-- 设计市场插件、连接器、随包工作流或跨仓发布时，按[市场包设计与验证](references/marketplace.md)核对 Ash 真正支持的组合、包结构与交付条件。
+- 设计市场插件、连接器、随包工作流或跨仓发布时，按[市场包设计与交付](references/marketplace.md)核对 Ash 真正支持的组合、包结构与交付条件。
 - 决定功能归属、拆出核心能力、改变认证、运行时或多窗口状态时，按[扩展架构与宿主边界](references/architecture.md)确定状态归属、作用域和退役行为。仅审查架构时可在这里给出结论。
-- 实现 TS/JS、Rust Provider、编辑器扩展或补充公开接口时，按[SDK 与宿主开发](references/sdk.md)选择入口、构建包并在 Ash 自身验证。
+- 实现 TS/JS、Rust Provider、编辑器扩展或补充公开接口时，按[SDK 与宿主开发](references/sdk.md)选择入口并构建包。
 
-## 验证实际交付路径
+## 验证与交付
 
-本地安装入口 `plugin/installLocal` 接受授权工作区内带 `.ash-plugin/plugin.json` 的包，见[实际安装测试](../../../crates/app-server/src/server/plugin_operations_tests.rs)。安装后分别启用和授权。修改源码后重新构建并安装，核对加载的版本和摘要，不能假定热重载。市场的 schema 2 提交目录走签名分发和市场安装链路，不能直接用本地入口验证。
-
-交付时按本次范围说明源码所在仓库、宿主增量和验证边界。区分载荷测试、市场校验、Ash 安装运行、自然语言触发和实际发布。只改技能时检查格式、链接、触发示例和命令出处。
+实现后按 [extension-tests](../extension-tests/SKILL.md) 在 Ash 验证受影响的交付路径和用户操作。只改技能时检查格式、链接、触发示例和命令出处。交付时说明源码所在仓库、宿主增量、验证范围和实际发布状态。

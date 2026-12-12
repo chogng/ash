@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ash 扩展测试"
+  short_description: "在 Ash 中验收内置、本地和市场扩展的加载、授权、实际调用与停用"
+  default_prompt: "用 $extension-tests 测试 GitHub 扩展，说明哪些功能已在 Ash 中跑通，哪些仍未验证。"
