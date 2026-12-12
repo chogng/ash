@@ -1873,6 +1873,8 @@ use crate::protocol::extension_packages::ExtensionsExecutableRuntimeDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsGetParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsIconParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsInstallParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsInstallationStateDto;
@@ -4907,6 +4909,11 @@ client_methods! {
         // Catalog queries do not read local configuration or installation state.
         serialization: None,
     },
+    ExtensionsIcon => "extensions/icon" {
+        params: ExtensionsIconParams,
+        response: Option<ExtensionsResourceContentDto>,
+        serialization: None,
+    },
     ExtensionsGet => "extensions/get" {
         params: ExtensionsGetParams,
         response: ExtensionsPackageDetailsDto,
@@ -7210,6 +7217,7 @@ typescript_bindings! {
     ExtensionsAddSourceParams,
     ExtensionsSetSourceEnabledParams,
     ExtensionsGetParams,
+    ExtensionsIconParams,
     ExtensionsPackageDetailsDto,
     ExtensionsPackageSourceDto,
     ExtensionsUiTargetDto,

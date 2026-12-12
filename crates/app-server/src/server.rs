@@ -4521,6 +4521,9 @@ impl AppServer {
             Some(ClientMethod::ExtensionsSearchPage) => self
                 .extension_packages_processor()
                 .extension_packages_search_page(&request.params),
+            Some(ClientMethod::ExtensionsIcon) => self
+                .extension_packages_processor()
+                .extension_packages_icon(&request.params),
             Some(ClientMethod::ExtensionsGet) => self
                 .extension_packages_processor()
                 .extension_packages_get(&request.params),

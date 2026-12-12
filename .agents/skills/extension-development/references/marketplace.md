@@ -28,6 +28,12 @@
 2. 已有上游或 Ash 同仓源码时，使用所属项目的打包器生成新版本。Ash 的声明式包用 `pnpm package:declarative <source> <output>`，独立编辑器程序用 `pnpm package:editor <source> <output> <target-platform>=<executable> ...`。输出指向源码目录外的新目录。核对生成的 `catalog.json` 和 `package/`，再按市场目录结构提交对应内容。带工具和 Skill 的构建示例见 [PDF Reading](../../../../extensions/pdf-viewer/ai/package.ts)，其启动器只适用于声明的平台。
 3. 检查相对路径、许可、执行位、解释器、平台与离线条件。`uiTargets` 的 `ide` 和 `agents` 表示产品窗口，操作系统支持另行验证。新增版本时分别核对版本数、唯一包数、来源和类型，检查 `tools/marketplace-tool/src/validate_tests.rs` 中受影响的断言。新版本未必新增市场卡片。
 
+## 市场图标
+
+在 schema 2 目录清单用 `"icon": "assets/icon.svg"` 指定包内相对路径。品牌图标优先使用获准使用的原版 SVG，保留路径和比例，在 `assets/NOTICE.txt` 记录来源与必要声明。使用透明背景、正方形 `viewBox` 的静态 SVG，最多 64 KiB。使用简单路径、分组、矩形、圆形及十六进制颜色，避免脚本、样式、外部引用和动画。所有包类型都可声明，独立 Skill 也可引用 `skill/assets/` 下的 SVG。缺图时省略该字段。更新图标须新发版本，无需新增能力或客户端品牌映射。
+
+核对签名图标与 ZIP 内文件一致。在 Ash 验证安装前浏览、安装后离线展示、同名异源隔离和坏图回退。发布前先部署能解析该字段的客户端。
+
 ## 发布前检查
 
 在 `chogng/extensions` 根目录执行其格式、测试、Clippy 和 `cargo run --locked -p marketplace-tool -- validate .` 检查。按 [extension-tests](../../extension-tests/SKILL.md) 验证实际载荷和 Ash 消费端。涉及文件交付时区分预览、已保存、已导出和实际交付的结果。

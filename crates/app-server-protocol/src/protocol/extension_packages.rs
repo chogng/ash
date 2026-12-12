@@ -75,6 +75,9 @@ pub struct ExtensionsPackageSummaryDto {
     pub package_type: String,
     pub display_name: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub has_icon: Option<bool>,
     /// Absent for legacy packages that have not declared their product windows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -142,6 +145,13 @@ pub struct ExtensionsSearchPageResult {
     pub packages: Vec<ExtensionsPackageSummaryDto>,
     pub total: u64,
     pub next_cursor: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionsIconParams {
+    pub package_id: String,
+    pub version: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

@@ -64,6 +64,16 @@ pub trait ExtensionSource: Send + Sync {
         ))
     }
 
+    /// A source can use the installed copy only when its digest matches this exact release.
+    fn icon(
+        &self,
+        _name: &str,
+        _version: &str,
+        _local: &dyn Fn(&str, &str) -> Option<Vec<u8>>,
+    ) -> Result<Option<Vec<u8>>, ExtensionsClientError> {
+        Ok(None)
+    }
+
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError>;
 
     fn download(
@@ -197,6 +207,17 @@ impl ExtensionSources {
             packages,
             unavailable_sources,
         })
+    }
+
+    pub(crate) fn icon(
+        &self,
+        package_id: &str,
+        version: &str,
+        local: &dyn Fn(&str, &str) -> Option<Vec<u8>>,
+    ) -> Result<Option<Vec<u8>>, ExtensionsClientError> {
+        let (id, provider) = self.route(package_id)?;
+        validate_version(Some(version))?;
+        provider.icon(id.plugin_name(), version, local)
     }
 
     pub(crate) fn get(

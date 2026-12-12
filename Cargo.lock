@@ -1462,6 +1462,7 @@ dependencies = [
  "bytes",
  "futures",
  "getrandom 0.2.17",
+ "roxmltree",
  "semver",
  "serde",
  "serde_json",

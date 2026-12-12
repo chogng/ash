@@ -116,3 +116,36 @@ fn tuf_rejects_redirects_even_when_the_http_client_allows_them() {
         server.assert_no_more_requests();
     }
 }
+
+#[test]
+fn icon_transport_fetches_only_artwork_from_the_pinned_origin() {
+    let cache = tempfile::TempDir::new().unwrap();
+    let cached_targets = Url::from_directory_path(cache.path()).unwrap();
+    std::fs::write(cache.path().join("revocations.json"), b"local").unwrap();
+    let server = http_test_support::Server::reply(
+        b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nicon".to_vec(),
+    );
+    let transport = IconTransport {
+        cached_targets: cached_targets.clone(),
+        origin: Url::parse(&format!("{}/dist/targets/", server.url())).unwrap(),
+        tls: Some(CertificateBundle::from_der(vec![http_test_support::CA_DER.to_vec()]).unwrap()),
+    };
+    let read = |name: &str| {
+        runtime().block_on(async {
+            transport
+                .fetch(cached_targets.join(name).unwrap())
+                .await
+                .unwrap()
+                .into_vec()
+                .await
+                .unwrap()
+        })
+    };
+    assert_eq!(read("revocations.json"), b"local");
+    assert_eq!(read("packages/example/review/1.0.0/icon.svg"), b"icon");
+    assert_eq!(
+        server.request().line,
+        "GET /dist/targets/packages/example/review/1.0.0/icon.svg HTTP/1.1"
+    );
+    server.assert_no_more_requests();
+}

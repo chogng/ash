@@ -16,6 +16,14 @@ suite('extensions browser component', () => {
 			await expect.poll(() => page.evaluate(() => window.ashExtensionsIntegration.requests.some(([kind, params]: any) => kind === 'search' && params.query === 'GitHub'))).toBe(true);
 			await expect(market.locator('.ash-extensions')).toHaveAttribute('aria-busy', 'false');
 			await expect(market.locator('[data-package-id="marketplace.github@ash"]')).toHaveCount(bundled ? 0 : 1);
+			if (!bundled) {
+				const image = market.locator('.extension-icon img[src^="data:image/svg+xml;base64,"]');
+				await expect(image).toBeVisible();
+				await market.evaluate(el => el.setAttribute('data-color-scheme', 'dark'));
+				await expect(image).toHaveCSS('filter', 'brightness(0) invert(1)');
+				await market.evaluate(el => el.setAttribute('data-color-scheme', 'light'));
+				await expect(image).toHaveCSS('filter', 'none');
+			}
 			if (bundled) {
 				const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.github"]');
 				await expect(row).toBeVisible();

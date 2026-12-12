@@ -26,6 +26,7 @@ export async function readMarketplace(
 			return {
 				id: getCustomizationMarketplaceResourceKey(resource),
 				name: resource.displayName,
+				loadIcon: resource.hasIcon ? () => extensions.getPackageIcon(selectionId, resource.version) : undefined,
 				description: resource.description,
 				installTarget: getInstallTarget(installed, selectionId, resource.version),
 				getInput: async () => {

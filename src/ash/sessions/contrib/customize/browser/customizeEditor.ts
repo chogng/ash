@@ -492,7 +492,7 @@ export class CustomizeEditorPane extends EditorPane {
 		this.list.setItems(items.map(item => {
 			const target = item.installTarget;
 			return {
-				id: item.id, icon: item.icon ?? this.section.icon, name: item.name,
+				id: item.id, icon: item.icon ?? this.section.icon, loadIcon: item.loadIcon, name: item.name,
 				description: item.description, metadata: item.metadata,
 				open: () => { void this.run(() => this.showItemDetails(item)); },
 				action: target && {

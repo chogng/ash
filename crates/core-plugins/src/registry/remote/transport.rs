@@ -33,7 +33,11 @@ impl std::fmt::Debug for HttpsTransport {
 
 impl HttpsTransport {
     pub(super) fn new(config: HttpClientConfig) -> Result<Self, ExtensionsClientError> {
-        let limit = ResponseBodyLimit::new(NonZeroUsize::new(MAX_ARCHIVE_BYTES as usize).unwrap())
+        Self::bounded(config, MAX_ARCHIVE_BYTES as usize)
+    }
+
+    fn bounded(config: HttpClientConfig, bytes: usize) -> Result<Self, ExtensionsClientError> {
+        let limit = ResponseBodyLimit::new(NonZeroUsize::new(bytes).unwrap())
             .map_err(|_| ExtensionsClientError::unavailable())?;
         let http =
             UreqHttpClient::with_config(config.with_response_body_limit(limit)).map_err(|_| {
@@ -72,6 +76,42 @@ impl Transport for HttpsTransport {
             403 | 404 | 410 => Err(TransportError::new(TransportErrorKind::FileNotFound, url)),
             _ => Err(TransportError::new(TransportErrorKind::Other, url)),
         }
+    }
+}
+
+/// TUF resolves hash-prefixed filenames when consistent snapshots are enabled.
+/// Read metadata and revocations from the verified cache, and only artwork from the origin.
+#[derive(Clone, Debug)]
+pub(super) struct IconTransport {
+    pub cached_targets: Url,
+    pub origin: Url,
+    pub tls: Option<ash_http_client::CertificateBundle>,
+}
+
+#[async_trait]
+impl Transport for IconTransport {
+    async fn fetch(&self, url: Url) -> Result<TransportStream, TransportError> {
+        let Some(relative) = url
+            .as_str()
+            .strip_prefix(self.cached_targets.as_str())
+            .filter(|name| name.starts_with("packages/") && name.ends_with("icon.svg"))
+        else {
+            return tough::FilesystemTransport.fetch(url).await;
+        };
+        let target = self.origin.join(relative).map_err(|error| {
+            TransportError::new_with_cause(TransportErrorKind::Other, &url, error)
+        })?;
+        if target.scheme() == "file" {
+            return tough::FilesystemTransport.fetch(target).await;
+        }
+        let mut config = HttpClientConfig::default();
+        if let Some(bundle) = &self.tls {
+            config = config.with_tls_policy(ash_http_client::TlsPolicy::CustomOnly(bundle.clone()));
+        }
+        let http = HttpsTransport::bounded(config, super::MAX_ICON_BYTES).map_err(|error| {
+            TransportError::new_with_cause(TransportErrorKind::Other, &url, error)
+        })?;
+        http.fetch(target).await
     }
 }
 

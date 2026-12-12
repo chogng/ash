@@ -142,6 +142,7 @@ pub(super) fn resource_content(value: ResourceContent) -> ExtensionsResourceCont
 
 pub(super) fn package_summary(value: PackageSummary) -> ExtensionsPackageSummaryDto {
     ExtensionsPackageSummaryDto {
+        has_icon: value.has_icon.then_some(true),
         id: value.id,
         version: value.version,
         package_type: value.package_type,

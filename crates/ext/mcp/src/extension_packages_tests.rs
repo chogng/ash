@@ -270,6 +270,7 @@ impl ExtensionSource for Registry {
         Ok(SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![PackageSummary {
+                has_icon: false,
                 id: "marketplace.github".into(),
                 version: "1.0.0".into(),
                 package_type: "plugin".into(),

@@ -280,6 +280,26 @@ suite('Customize page', () => {
 		});
 	}
 
+	test('uses verified registry artwork in plugin discovery and details', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&pluginSkills&registryArtwork');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		await customizeNavigation(page).getByRole('treeitem', { name: 'Discover', exact: true }).click();
+		const root = page.locator('.ash-customize');
+		const row = root.getByRole('button', { name: 'GitHub', exact: true });
+		const image = row.locator('img.ash-customize-resource-icon');
+		await expect(image).toHaveCSS('width', '32px');
+		await root.evaluate(el => el.setAttribute('data-color-scheme', 'dark'));
+		await expect(image).toHaveCSS('filter', 'none');
+		const src = await image.getAttribute('src');
+		expect(src).toMatch(/^data:image\/svg\+xml;base64,/u);
+		await row.click();
+		const detail = root.locator('.extension-detail-icon img');
+		await expect(detail).toBeVisible();
+		await expect(detail).toHaveAttribute('src', src!);
+	});
+
 	test('keeps bundled skills in their plugins and shares unframed rows with Discover', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1400, height: 900 });

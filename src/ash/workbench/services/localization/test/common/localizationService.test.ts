@@ -1032,6 +1032,7 @@ suite('Workbench localization', () => {
 			cachedBrowse: () => undefined,
 			browse: () => Promise.reject(new Error('unused')),
 			refreshBrowse: () => Promise.reject(new Error('unused')),
+			getPackageIcon: () => Promise.reject(new Error('unused')),
 			search: async () => [],
 			get: () => Promise.reject(new Error('unused')),
 			download: () => Promise.reject(new Error('unused')),

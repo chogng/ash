@@ -32,6 +32,15 @@ pub trait ExtensionPackageService: Send + Sync {
         request: SearchPackagesRequest,
     ) -> Result<SearchPackagesResult, ExtensionsClientError>;
 
+    /// Reads display artwork for an exact source-qualified release without acquiring a capability.
+    fn icon(
+        &self,
+        _id: &str,
+        _version: &str,
+    ) -> Result<Option<ResourceContent>, ExtensionsClientError> {
+        Ok(None)
+    }
+
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError>;
 
     fn download(

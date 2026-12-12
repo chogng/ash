@@ -36,11 +36,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     )])?;
     let manager = ExtensionPackageManager::open(state_root.join("manager"), providers)?;
     for (package_type, package_id) in [
-        ("plugin", "extensions/github"),
-        ("skill", "extensions/commit"),
-        ("language", "extensions/css"),
-        ("mcp", "extensions/playwright-mcp"),
-        ("theme", "extensions/aurora-theme"),
+        ("plugin", "marketplace/github"),
+        ("plugin", "marketplace/docs"),
+        ("plugin", "marketplace/linear"),
+        ("plugin", "marketplace/chatgpt-web"),
+        ("skill", "marketplace/plugin-starter"),
+        ("skill", "marketplace/commit"),
+        ("language", "marketplace/css"),
+        ("mcp", "marketplace/playwright-mcp"),
+        ("theme", "marketplace/aurora-theme"),
     ] {
         let source_id = format!("{}@local", package_id.replace('/', "."));
         let search = manager.search(SearchPackagesRequest {
@@ -59,10 +63,25 @@ fn main() -> Result<(), Box<dyn Error>> {
                     format!("{package_id} package was not found"),
                 )
             })?;
+        let icon = manager.icon(&package.id, &package.version)?;
+        if package.has_icon != icon.is_some()
+            || ((package_type == "plugin" || package_id == "marketplace/plugin-starter")
+                && icon.is_none())
+            || icon.as_ref().is_some_and(|image| {
+                image.media_type != "image/svg+xml" || image.data_base64.is_empty()
+            })
+        {
+            return Err(
+                io::Error::other(format!("unexpected catalog icon for {package_id}")).into(),
+            );
+        }
         let installed = manager.install(InstallPackageRequest {
             package_id: package.id.clone(),
             version: Some(package.version.clone()),
         })?;
+        if icon != manager.icon(&package.id, &package.version)? {
+            return Err(io::Error::other("installed icon differs from catalog artwork").into());
+        }
         println!(
             "installed {}@{} with {} capabilities as {}",
             installed.package.id,

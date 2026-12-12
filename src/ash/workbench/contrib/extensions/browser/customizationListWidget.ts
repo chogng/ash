@@ -12,11 +12,13 @@ import { localize } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 
+import { setRegistryIcon } from './registryIcon.js';
 import './media/customizationListWidget.css';
 
 interface CustomizationListItem {
 	readonly id: string;
 	readonly icon: Icon;
+	readonly loadIcon?: () => Promise<string | undefined>;
 	readonly name: string;
 	readonly description: string;
 	readonly metadata?: string;
@@ -29,8 +31,10 @@ interface CustomizationListItem {
 	};
 }
 
-export function appendResourceIcon(container: HTMLElement, icon: Icon): void {
-	appendIcon(icon, container).classList.add('ash-customize-resource-icon');
+export function appendResourceIcon(container: HTMLElement, icon: Icon): HTMLElement {
+	const fallback = appendIcon(icon, container);
+	fallback.classList.add('ash-customize-resource-icon');
+	return fallback;
 }
 
 interface RenderedItem {
@@ -86,7 +90,14 @@ export class CustomizationListWidget extends Disposable {
 		main.classList.add('ash-customize-row');
 		const description = [item.description, item.metadata].filter(Boolean).join(' · ');
 		if (description) { main.setAttribute('aria-description', description); }
-		appendResourceIcon(main, item.icon);
+		const fallback = appendResourceIcon(main, item.icon);
+		void item.loadIcon?.().then(src => {
+			if (!src || token.isCancellationRequested) { return; }
+			const image = h(doc, 'img', { className: 'ash-customize-resource-icon' });
+			image.alt = ''; image.draggable = false;
+			resources.add(addDisposableListener(image, 'load', () => fallback.replaceWith(image)));
+			setRegistryIcon(image, src);
+		});
 		const content = h(doc, 'span', { className: 'ash-customize-row-text' });
 		main.append(content);
 		const line = (parent: HTMLElement, className: string, value: string) => {

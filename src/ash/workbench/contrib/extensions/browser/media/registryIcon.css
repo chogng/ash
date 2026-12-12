@@ -1,0 +1,11 @@
+[data-color-scheme="dark"], [data-color-scheme="hcDark"] {
+	--ash-registry-dark-ink-filter: brightness(0) invert(1);
+}
+
+[data-color-scheme="light"], [data-color-scheme="hcLight"] {
+	--ash-registry-dark-ink-filter: none;
+}
+
+img.ash-dark-ink-icon {
+	filter: var(--ash-registry-dark-ink-filter, none);
+}

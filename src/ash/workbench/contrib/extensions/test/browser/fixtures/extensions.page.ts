@@ -243,6 +243,9 @@ function builtInProviders() {
 	return { revision: editorPolicyRevision, canChangeEnablement: !new URLSearchParams(location.search).has('readOnlyProviders'), providers: [...builtInProviderStates].map(([id, state]) => ({ id, ...state })) };
 }
 const api: IExtensionManagementApi = {
+	icon: async ({ packageId }) => packageId === 'marketplace.github@ash' ? {
+		mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>'),
+	} : null,
 	updates: async () => { throw new Error('This fixture does not exercise extension updates'); },
 	setUpdatePolicy: async () => { throw new Error('This fixture does not exercise extension updates'); },
 	checkForUpdates: async () => {
@@ -312,7 +315,7 @@ const api: IExtensionManagementApi = {
 		if (holdSearch) { holdSearch = false; await new Promise<void>((_, reject) => { rejectSearch = reject; }); }
 		if (offline) { throw new Error('Catalog unavailable'); }
 		if (params.query === 'GitHub') {
-			return { packages: [{ ...summary, id: 'marketplace.github@ash', packageType: 'plugin', displayName: 'GitHub' }], unavailableSources: [] };
+			return { packages: [{ ...summary, id: 'marketplace.github@ash', hasIcon: true, packageType: 'plugin', displayName: 'GitHub' }], unavailableSources: [] };
 		}
 		if (discoveryFixture && (params.capabilityKind === 'skill' || params.capabilityKind === 'mcp')) {
 			const entry = params.capabilityKind === 'skill' ? summary : mcpSummary;

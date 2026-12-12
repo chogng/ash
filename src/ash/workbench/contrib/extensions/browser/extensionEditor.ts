@@ -52,6 +52,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalization.js';
 import { alert, status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
+import { setRegistryIcon } from './registryIcon.js';
 import './media/extensionEditor.css';
 
 enum DetailTab { Details = 'details', Features = 'features', Skills = 'skills', Permissions = 'permissions', Instructions = 'instructions' }
@@ -287,6 +288,7 @@ export class ExtensionEditor extends EditorPane {
 		this.actionResources.clear();
 		this.header.enablement.element.hidden = true;
 		this.documentResources.clear(); this.readme.replaceChildren(); this.instructions.replaceChildren(); this.instructionsLoader = undefined; this.instructionsPending = undefined;
+		this.header.iconImage.classList.remove('ash-dark-ink-icon');
 		this.header.iconImage.removeAttribute('src'); this.header.iconImage.hidden = true; this.header.iconText.hidden = false;
 		this.header.title.textContent = input.getName();
 		this.header.iconText.replaceChildren();
@@ -297,6 +299,13 @@ export class ExtensionEditor extends EditorPane {
 			appendLabelIcon(this.header.iconText, glyph);
 			const icon = input.getIcon();
 			if (icon instanceof URI) { this.header.iconImage.src = icon.toString(); }
+			if (input.source === ExtensionsInputSource.Registry) {
+				void this.extensions.getPackageIcon(input.summary.id, input.summary.version).then(src => {
+					if (src && !signal.aborted && !this.isDisposed && version === this.loadVersion) {
+						setRegistryIcon(this.header.iconImage, src);
+					}
+				});
+			}
 		} else if (renderIcon) {
 			renderIcon(this.header.iconText);
 		} else {

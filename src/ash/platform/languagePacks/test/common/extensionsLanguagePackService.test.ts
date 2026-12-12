@@ -143,6 +143,7 @@ function createExtensions(catalogs: readonly LanguagePackCatalog[]): IExtensionM
 		cachedBrowse: () => undefined,
 		browse: () => Promise.reject(new Error('unused')),
 		refreshBrowse: () => Promise.reject(new Error('unused')),
+		getPackageIcon: () => Promise.reject(new Error('unused')),
 		search: async () => [{ id: 'example/localization-fr-0', version: '1.0.0', packageType: 'localization', displayName: 'Français', description: 'French' }],
 		get: () => Promise.reject(new Error('unused')),
 		download: () => Promise.reject(new Error('unused')),

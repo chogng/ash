@@ -72,6 +72,8 @@ pub use ash_plugin::ExtensionUiTarget;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PackageSummary {
+    #[serde(default)]
+    pub has_icon: bool,
     pub id: String,
     pub version: String,
     pub package_type: String,

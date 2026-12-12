@@ -865,8 +865,8 @@ impl ExtensionPackageManager {
             revision: runtime.durable.source_revision,
             sources: providers
                 .providers
-                .iter()
-                .map(|(id, _provider)| ExtensionSourceDescription {
+                .keys()
+                .map(|id| ExtensionSourceDescription {
                     id: id.clone(),
                     kind: crate::ExtensionRegistryKind::Ash,
                     enabled: !providers.disabled.contains(id),
@@ -969,6 +969,33 @@ impl ExtensionPackageService for ExtensionPackageManager {
         request: SearchPackagesRequest,
     ) -> Result<SearchPackagesResult, ExtensionsClientError> {
         self.source_providers()?.search(request)
+    }
+
+    fn icon(
+        &self,
+        id: &str,
+        version: &str,
+    ) -> Result<Option<crate::ResourceContent>, ExtensionsClientError> {
+        use base64::Engine;
+        let installed = self
+            .lock_runtime()?
+            .durable
+            .installations
+            .values()
+            .find(|record| record.package.id == id && record.package.version == version)
+            .map(|record| record.package.clone());
+        let bytes = self
+            .source_providers()?
+            .icon(id, version, &|digest, path| {
+                let package = installed
+                    .as_ref()
+                    .filter(|package| package.digest == digest)?;
+                self.store.read_package_file(package, path).ok()
+            })?;
+        Ok(bytes.map(|bytes| crate::ResourceContent {
+            media_type: "image/svg+xml".into(),
+            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }))
     }
 
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {

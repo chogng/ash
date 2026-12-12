@@ -451,6 +451,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		metadata: { author: 'Ash fixtures' }, contentDigest: 'a'.repeat(64), enabled: true, compatible: true,
 	})) };
 	const nativeGitHub = new URL(location.href).searchParams.get('nativeGitHub');
+	const withArtwork = new URL(location.href).searchParams.has('registryArtwork');
 	const withPluginSkills = new URL(location.href).searchParams.has('pluginSkills');
 	if (withPluginSkills) {
 		for (const [source, name] of [
@@ -472,6 +473,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			['fixture.skill@ash', 'Standalone', 'Reusable instructions for the current workspace.'],
 		] as const;
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
+			hasIcon: withArtwork && id === 'marketplace.github@ash',
 			id, version: '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
 		})));
 	}
@@ -552,6 +554,9 @@ if (new URL(location.href).searchParams.has('customize')) {
 		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
+			icon: async ({ packageId, version }) => withArtwork && packageId === 'marketplace.github@ash' && version === '1.0.0' ? {
+				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
+			} : null,
 			builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: nativeGitHub ? [
 				{ id: 'ash.github', enabled: nativeGitHub === 'enabled', running: nativeGitHub === 'enabled' },
 			] : [] }),

@@ -81,6 +81,7 @@ export class CustomizationMarketplaceWorkbenchService extends Disposable impleme
 					if (!resourceKind) { return undefined; }
 					const resource: ICustomizationMarketplaceResource = {
 						sourceId, identifier: summary.id, version: summary.version,
+						...(summary.hasIcon && { hasIcon: true }),
 						displayName: summary.displayName, description: summary.description,
 						mediaType: resourceKind === 'skill' ? CustomizationMarketplaceMediaType.Skill : CustomizationMarketplaceMediaType.McpServer,
 						capabilities, installation: { kind: 'providerCatalog', resourceKind, selectionId: summary.id },

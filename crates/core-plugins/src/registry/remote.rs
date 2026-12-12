@@ -27,6 +27,7 @@ use crate::registry::catalog::CatalogManifest;
 use crate::registry::catalog::Release;
 
 mod cache;
+mod icon;
 mod transport;
 
 use cache::cache_repository;
@@ -224,6 +225,7 @@ impl RemoteExtensionsConfig {
 
 #[derive(Clone)]
 pub(crate) struct RemotePackageTarget {
+    icon: Option<IconTarget>,
     name: TargetName,
     package: PackageRef,
     signed_length: u64,
@@ -231,7 +233,88 @@ pub(crate) struct RemotePackageTarget {
     package_size_bytes: u64,
 }
 
+#[derive(Clone)]
+struct IconTarget {
+    name: TargetName,
+    digest: [u8; 32],
+    length: u64,
+}
+
+const MAX_ICON_BYTES: usize = 64 * 1024;
+
+impl IconTarget {
+    fn matches(&self, bytes: &[u8]) -> bool {
+        use sha2::Digest;
+        bytes.len() as u64 == self.length
+            && icon::valid_icon(bytes)
+            && sha2::Sha256::digest(bytes)[..] == self.digest
+    }
+
+    fn cached(&self, path: &Path) -> Option<Vec<u8>> {
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        if !metadata.is_file() || metadata.len() != self.length {
+            return None;
+        }
+        std::fs::read(path).ok().filter(|bytes| self.matches(bytes))
+    }
+}
+
 impl RemotePackageTarget {
+    pub(super) fn has_icon(&self) -> bool {
+        self.icon.is_some()
+    }
+
+    pub(super) fn icon(
+        &self,
+        config: &RemoteExtensionsConfig,
+        local: impl FnOnce() -> Option<Vec<u8>>,
+    ) -> Result<Option<Vec<u8>>, ExtensionsClientError> {
+        use std::io::Write;
+        let Some(icon) = &self.icon else {
+            return Ok(None);
+        };
+        if let Some(bytes) = local().filter(|bytes| icon.matches(bytes)) {
+            return Ok(Some(bytes));
+        }
+        let hash = icon
+            .digest
+            .iter()
+            .fold(String::with_capacity(64), |mut hash, byte| {
+                use std::fmt::Write;
+                let _ = write!(hash, "{byte:02x}");
+                hash
+            });
+        let path = config.cache_root.join(format!("icon-{hash}.svg"));
+        if let Some(bytes) = icon.cached(&path) {
+            return Ok(Some(bytes));
+        }
+        let bytes = runtime()?.block_on(async {
+            // Re-verify the cached snapshot locally. A cold list should fetch only the
+            // missing images, without downloading every TUF role again for every row.
+            let (repository, _stage) = cache::open_icon_repository(config).await?;
+            let releases = collect_releases(&repository, &config.allowed_publishers).await?;
+            if !releases.iter().any(|release| {
+                release.target.package == self.package
+                    && release.target.icon.as_ref().is_some_and(|current| {
+                        current.digest == icon.digest && current.length == icon.length
+                    })
+            }) {
+                return Err(ExtensionsClientError::package_untrusted());
+            }
+            read_target(&repository, &icon.name, icon.length, MAX_ICON_BYTES).await
+        })?;
+        if !icon.matches(&bytes) {
+            return Err(ExtensionsClientError::package_untrusted());
+        }
+        // A read-only cache must not prevent rendering a verified image.
+        if let Ok(mut file) = tempfile::NamedTempFile::new_in(&config.cache_root)
+            && file.write_all(&bytes).is_ok()
+        {
+            let _ = file.persist(path);
+        }
+        Ok(Some(bytes))
+    }
+
     pub(crate) fn package(&self) -> &PackageRef {
         &self.package
     }
@@ -481,9 +564,28 @@ fn collect_delegated_targets(
                 version: package.version.to_string(),
                 digest: package.package_digest,
             };
+            // Only the same publisher role may supply the detached image. Missing artwork
+            // leaves the package usable and the UI keeps its default glyph.
+            let icon = catalog.manifest.icon.as_ref().and_then(|_| {
+                let name = TargetName::new(format!(
+                    "packages/{}/{}/icon.svg",
+                    package.id, package.version
+                ))
+                .ok()?;
+                let target = signed.signed.targets.get(&name)?;
+                if !(1..=MAX_ICON_BYTES as u64).contains(&target.length) {
+                    return None;
+                }
+                Some(IconTarget {
+                    name,
+                    length: target.length,
+                    digest: target.hashes.sha256.as_ref().try_into().ok()?,
+                })
+            });
             let release = Release {
                 manifest: catalog.manifest,
                 target: RemotePackageTarget {
+                    icon,
                     name: name.clone(),
                     package: package_ref,
                     signed_length: target.length,

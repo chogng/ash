@@ -517,6 +517,7 @@ impl ExtensionSource for LanguageRegistry {
         Ok(SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![PackageSummary {
+                has_icon: false,
                 ui_targets: None,
                 id: "example.demo-language".into(),
                 version: "1.0.0".into(),

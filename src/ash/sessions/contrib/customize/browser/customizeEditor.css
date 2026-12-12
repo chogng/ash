@@ -180,6 +180,12 @@
 	clip-path: inset(50%);
 }
 
+img.ash-customize-resource-icon {
+	width: var(--ash-customize-resource-icon-size);
+	height: var(--ash-customize-resource-icon-size);
+	object-fit: contain;
+}
+
 .ash-customize-resource-icon,
 .ash-customize-detail-host .extension-detail-icon .ash-icon-label-inline-icon {
 	display: flex;

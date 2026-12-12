@@ -58,6 +58,18 @@ fn app_server_exposes_only_the_manager_business_contract() {
         json!({"query": "github", "packageType": "plugin", "capabilityKind": "skill", "languageId": "typescriptreact", "limit": 20}),
     );
     assert_eq!(found["result"]["packages"][0]["id"], "extensions/github");
+    assert_eq!(found["result"]["packages"][0]["hasIcon"], true);
+    let icon = call(
+        &server,
+        &mut connection,
+        31,
+        "extensions/icon",
+        json!({"packageId":"extensions/github","version":"1.1.0"}),
+    );
+    assert_eq!(
+        icon["result"],
+        json!({"mediaType":"image/svg+xml","dataBase64":"PHN2Zy8+"})
+    );
     assert_eq!(
         found["result"]["packages"][0]["uiTargets"],
         json!(["agents"])
@@ -234,6 +246,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         Ok(ash_core_plugins::SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![ash_core_plugins::PackageSummary {
+                has_icon: true,
                 ui_targets: Some(vec![ash_core_plugins::ExtensionUiTarget::Agents]),
                 id: "extensions/github".to_owned(),
                 version: "1.1.0".to_owned(),
@@ -242,6 +255,18 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
                 description: "GitHub integration".to_owned(),
             }],
         })
+    }
+
+    fn icon(
+        &self,
+        id: &str,
+        version: &str,
+    ) -> Result<Option<ash_core_plugins::ResourceContent>, ash_core_plugins::ExtensionsClientError> {
+        assert_eq!((id, version), ("extensions/github", "1.1.0"));
+        Ok(Some(ash_core_plugins::ResourceContent {
+            media_type: "image/svg+xml".into(),
+            data_base64: "PHN2Zy8+".into(),
+        }))
     }
 
     fn get(

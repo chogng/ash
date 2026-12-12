@@ -94,6 +94,22 @@ impl ExtensionSource for ExtensionsRemoteClient {
         })
     }
 
+    fn icon(
+        &self,
+        name: &str,
+        version: &str,
+        local: &dyn Fn(&str, &str) -> Option<Vec<u8>>,
+    ) -> Result<Option<Vec<u8>>, ExtensionsClientError> {
+        let id = package_id(name)?;
+        let release = self.with_catalog(|catalog| catalog.resolve(&id, Some(version)))?;
+        let Some(path) = &release.manifest.icon else {
+            return Ok(None);
+        };
+        release.target.icon(&self.config, || {
+            local(&release.target.package().digest, path)
+        })
+    }
+
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
         let package_id = package_id(&request.package_id)?;
         self.with_catalog(|catalog| {

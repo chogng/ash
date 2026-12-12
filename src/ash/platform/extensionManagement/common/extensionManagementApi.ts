@@ -1,4 +1,4 @@
-import type { ExtensionsAcquireCapabilityParams, ExtensionsAcquiredCapabilityDto, ExtensionsArtifactHandleDto, ExtensionsDownloadParams, ExtensionsGetParams, ExtensionsInstallParams, ExtensionsInstalledPackageDto, ExtensionsListInstalledResult, ExtensionsOpenResourceParams, ExtensionsPackageDetailsDto, ExtensionsReleaseCapabilityParams, ExtensionsResourceContentDto, ExtensionsSearchParams, ExtensionsSearchResult, ExtensionsUninstallParams, ExtensionsUpdateParams } from '../../../../../.build/protocol/typescript/index.js';
+import type { ExtensionsAcquireCapabilityParams, ExtensionsAcquiredCapabilityDto, ExtensionsArtifactHandleDto, ExtensionsDownloadParams, ExtensionsGetParams, ExtensionsIconParams, ExtensionsInstallParams, ExtensionsInstalledPackageDto, ExtensionsListInstalledResult, ExtensionsOpenResourceParams, ExtensionsPackageDetailsDto, ExtensionsReleaseCapabilityParams, ExtensionsResourceContentDto, ExtensionsSearchParams, ExtensionsSearchResult, ExtensionsUninstallParams, ExtensionsUpdateParams } from '../../../../../.build/protocol/typescript/index.js';
 
 /** Transport API mirroring the generic App Server Extensions contract. */
 export interface IExtensionManagementApi {
@@ -15,6 +15,7 @@ export interface IExtensionManagementApi {
 	addSource(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsAddSourceParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSourcesResult>;
 	setSourceEnabled(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsSetSourceEnabledParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSourcesResult>;
 	search(params: ExtensionsSearchParams): Promise<ExtensionsSearchResult>;
+	icon(params: ExtensionsIconParams): Promise<ExtensionsResourceContentDto | null>;
 	get(params: ExtensionsGetParams): Promise<ExtensionsPackageDetailsDto>;
 	download(params: ExtensionsDownloadParams): Promise<ExtensionsArtifactHandleDto>;
 	install(params: ExtensionsInstallParams): Promise<ExtensionsInstalledPackageDto>;

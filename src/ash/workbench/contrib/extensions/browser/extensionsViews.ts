@@ -59,6 +59,7 @@ import { IGlobalExtensionEnablementService } from '../../../../platform/extensio
 import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { IExtensionApi, type ExtensionCatalog, type ExtensionResourceRequest } from '../../../../platform/extensions/common/extensionApi.js';
 import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalization.js';
+import { setRegistryIcon } from './registryIcon.js';
 import './media/extension.css';
 
 interface ExtensionListItem {
@@ -186,6 +187,14 @@ class ExtensionsContent extends Disposable {
 				resources.add(addDisposableListener(image, 'load', () => icon.replaceChildren(image)));
 				image.src = object.url.toString();
 			}).catch(() => { /* Keep the generic icon when a package resource is unavailable. */ });
+		} else if (item.summary.hasIcon || item.installation) {
+			void this.extensionManagement.getPackageIcon(item.summary.id, item.summary.version).then(src => {
+				if (!src || resources.isDisposed) { return; }
+				const image = h(icon.ownerDocument, 'img');
+				image.alt = ''; image.draggable = false;
+				resources.add(addDisposableListener(image, 'load', () => icon.replaceChildren(image)));
+				setRegistryIcon(image, src);
+			});
 		}
 		const body = h(mainWindow.document, 'div'); body.className = 'extension-body';
 		const labels: readonly [string, string | undefined][] = this.isPluginsPane

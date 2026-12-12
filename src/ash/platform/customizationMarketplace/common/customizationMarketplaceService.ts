@@ -24,6 +24,7 @@ export type CustomizationMarketplaceInstallation = {
 };
 
 export interface ICustomizationMarketplaceResource {
+	readonly hasIcon?: boolean;
 	readonly sourceId: string;
 	readonly identifier: string;
 	readonly displayName: string;

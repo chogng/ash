@@ -81,6 +81,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				id: `${summary.id}/${summary.version}`,
 				name: summary.displayName,
 				icon: getRegistryPluginIcon(summary.id),
+				loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
 				description: summary.description,
 				installTarget: getInstallTarget(snapshot.installed, summary.id, summary.version),
 				getInput: () => new ExtensionsInput(
@@ -133,6 +134,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				...registryPlugins.filter(installation => installation !== undefined).map(installation => ({
 					id: installation.installationId,
 					icon: getRegistryPluginIcon(installation.package.id),
+					loadIcon: () => this.extensions.getPackageIcon(installation.package.id, installation.package.version),
 					skillOwners: skillOwners(registrySkillOwner(installation)),
 					name: installation.package.id,
 					description: installation.capabilities.map(capability => capability.kind).join(' · '),

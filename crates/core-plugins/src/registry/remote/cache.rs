@@ -53,6 +53,29 @@ pub(super) async fn open_cached_repository(
         .map_err(|_| ExtensionsClientError::package_untrusted())
 }
 
+pub(super) async fn open_icon_repository(
+    config: &RemoteExtensionsConfig,
+) -> Result<(Repository, TempDir), ExtensionsClientError> {
+    let root = config.cache_root.join("repository");
+    let metadata = directory_url(&root.join("metadata"))?;
+    let targets = directory_url(&root.join("targets"))?;
+    // Icon reads may run concurrently with each other or a refresh. Never publish their datastore.
+    let stage = stage_datastore(&config.cache_root, &config.cache_root.join("tuf"))?;
+    let repository = RepositoryLoader::new(&config.trusted_root, metadata, targets.clone())
+        .transport(super::transport::IconTransport {
+            cached_targets: targets,
+            origin: config.targets_base_url.clone(),
+            tls: config.tls_root_certificates.clone(),
+        })
+        .datastore(stage.path())
+        .limits(Limits::default())
+        .expiration_enforcement(ExpirationEnforcement::Safe)
+        .load()
+        .await
+        .map_err(|_| ExtensionsClientError::package_untrusted())?;
+    Ok((repository, stage))
+}
+
 pub(super) fn prepare_cache_root(root: &Path) -> Result<(), ExtensionsClientError> {
     if root.exists() {
         let metadata = fs::symlink_metadata(root).map_err(|_| ExtensionsClientError::storage())?;

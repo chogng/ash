@@ -1,4 +1,5 @@
 import { isRecord } from '../../../../base/common/types.js';
+import { LRUCache } from '../../../../base/common/map.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { localize } from '../../../../nls.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -12,6 +13,7 @@ import type { IExtensionManagementService, ExtensionsAcquiredCapability, Extensi
 
 /** App Server adapter and owner of path-free Renderer browse snapshots. */
 export class AppServerExtensionManagementService extends Disposable implements IExtensionManagementService {
+	private readonly icons = new LRUCache<string, Promise<string | undefined>>(32);
 	private readonly browseSnapshots = new Map<string, ExtensionsBrowseSnapshot>();
 	private readonly browseRequests = new Map<string, Promise<ExtensionsBrowseSnapshot>>();
 	private readonly details = new Map<string, Promise<ExtensionsPackageDetails>>();
@@ -124,6 +126,24 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		return (await this.api.search({ query, packageType: options.packageType ?? null, limit: options.limit ?? null, capabilityKind: options.capabilityKind ?? null, languageId: options.languageId ?? null })).packages.map(packageSummary);
 	}
 
+	async getPackageIcon(packageId: string, version: string): Promise<string | undefined> {
+		const key = JSON.stringify([packageId, version]);
+		const existing = this.icons.get(key);
+		if (existing) { return existing; }
+		const request = (async () => {
+			const image = await this.api.icon({ packageId, version });
+			if (image?.mediaType !== 'image/svg+xml' || image.dataBase64.length > 87384
+				|| !/^[A-Za-z0-9+/]+={0,2}$/u.test(image.dataBase64)) {
+				return undefined;
+			}
+			return `data:image/svg+xml;base64,${image.dataBase64}`;
+		})().catch(() => undefined);
+		this.icons.set(key, request);
+		const result = await request;
+		if (!result && this.icons.get(key) === request) { this.icons.delete(key); }
+		return result;
+	}
+
 	async get(packageId: string, version?: string): Promise<ExtensionsPackageDetails> {
 		const details = await this.api.get({ packageId, version: version ?? null });
 		return {
@@ -214,6 +234,7 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		this.browseGeneration += 1;
 		this.browseSnapshots.clear();
 		this.browseRequests.clear();
+		this.icons.clear();
 	}
 }
 
@@ -230,5 +251,5 @@ function uiTargets(value: readonly ('ide' | 'agents')[]): readonly ExtensionUiTa
 }
 
 function packageSummary(value: ExtensionsPackageSummaryDto): ExtensionsPackageSummary {
-	return { id: value.id, version: value.version, packageType: value.packageType, displayName: value.displayName, description: value.description, ...(value.uiTargets ? { uiTargets: uiTargets(value.uiTargets) } : {}) };
+	return { id: value.id, version: value.version, packageType: value.packageType, displayName: value.displayName, description: value.description, ...(value.hasIcon && { hasIcon: true }), ...(value.uiTargets ? { uiTargets: uiTargets(value.uiTargets) } : {}) };
 }

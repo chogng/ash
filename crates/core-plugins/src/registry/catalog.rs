@@ -50,6 +50,8 @@ pub(crate) struct CatalogManifest {
     pub description: String,
     pub license: String,
     #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
     pub ui_targets: Option<Vec<ExtensionUiTarget>>,
     #[serde(default)]
     pub upstream: Option<CatalogUpstreamReference>,
@@ -412,6 +414,7 @@ fn index_releases(
 impl Release {
     fn summary(&self) -> PackageSummary {
         PackageSummary {
+            has_icon: self.target.has_icon(),
             id: self.manifest.id.clone(),
             version: self.manifest.version.to_string(),
             package_type: self.manifest.package_type.as_str().to_owned(),
@@ -491,6 +494,12 @@ pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), Extens
         return Err(ExtensionsClientError::package_untrusted());
     }
     if !matches!(manifest.schema_version, 1 | 2)
+        || manifest.icon.as_ref().is_some_and(|path| {
+            manifest.schema_version != 2
+                || !path.ends_with(".svg")
+                || path.contains([':', '\\', '\0'])
+                || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+        })
         || !valid_package_id(&manifest.id)
         || manifest.display_name.trim().is_empty()
         || manifest.description.trim().is_empty()

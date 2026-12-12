@@ -120,6 +120,7 @@ impl RequestLane {
                 | ClientMethod::ExtensionsSearchPage
                 | ClientMethod::ExtensionsRecommendationEnvironment
                 | ClientMethod::ExtensionsGet
+                | ClientMethod::ExtensionsIcon
                 | ClientMethod::FsCopy
                 | ClientMethod::FsPasteSystemFiles
                 | ClientMethod::GrepIndexRebuild,

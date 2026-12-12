@@ -55,6 +55,7 @@ export interface ExtensionsPackageRef {
 }
 
 export interface ExtensionsPackageSummary {
+	readonly hasIcon?: boolean;
 	readonly id: string;
 	readonly version: string;
 	readonly packageType: string;
@@ -234,6 +235,7 @@ export interface IExtensionManagementService {
 	browse(query: string, options?: ExtensionsSearchOptions): Promise<ExtensionsBrowseSnapshot>;
 	refreshBrowse(query: string, options?: ExtensionsSearchOptions): Promise<ExtensionsBrowseSnapshot>;
 	search(query: string, options?: ExtensionsSearchOptions): Promise<readonly ExtensionsPackageSummary[]>;
+	getPackageIcon(packageId: string, version: string): Promise<string | undefined>;
 	get(packageId: string, version?: string): Promise<ExtensionsPackageDetails>;
 	download(packageId: string, version?: string): Promise<{ readonly id: string; readonly package: ExtensionsPackageRef; }>;
 	install(packageId: string, version?: string): Promise<ExtensionsInstalledPackage>;

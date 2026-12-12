@@ -647,6 +647,16 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         result(&super::extension_recommendations::environment())
     }
 
+    pub(super) fn extension_packages_icon(&self, params: &Value) -> Result<Value, RpcError> {
+        let params: ash_app_server_protocol::protocol::extension_packages::ExtensionsIconParams =
+            decode(params)?;
+        let icon = self
+            .plugin_packages()?
+            .icon(&params.package_id, &params.version)
+            .map_err(extension_packages_error)?;
+        result(&icon.map(extension_packages_projection::resource_content))
+    }
+
     pub(super) fn extension_packages_get(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ExtensionsGetParams = decode(params)?;
         let details = self

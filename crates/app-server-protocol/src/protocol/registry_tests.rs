@@ -588,7 +588,7 @@ fn session_directory_move_is_session_exclusive() {
 }
 #[test]
 fn extension_packages_catalog_queries_do_not_hold_the_global_mutation_lock() {
-    for method in ["extensions/search", "extensions/get"] {
+    for method in ["extensions/search", "extensions/get", "extensions/icon"] {
         assert_eq!(
             definition(method)
                 .serialization_scope(&serde_json::json!({}))

@@ -148,6 +148,7 @@ impl ExtensionSource for Registry {
         Ok(SearchPackagesResult {
             unavailable_sources: Vec::new(),
             packages: vec![PackageSummary {
+                has_icon: false,
                 ui_targets: None,
                 id: "marketplace.demo-plugin".into(),
                 version: "1.0.0".into(),

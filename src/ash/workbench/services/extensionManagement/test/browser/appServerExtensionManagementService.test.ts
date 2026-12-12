@@ -46,6 +46,7 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 	const detailRequests: string[] = [];
 	const installed = { installationId: 'installed-1', package: packageReference, state: 'installed' as const, capabilities: [] };
 	const api = {
+		icon: async () => null,
 		updates: async () => { throw new Error('This fixture does not exercise extension updates'); },
 		setUpdatePolicy: async () => { throw new Error('This fixture does not exercise extension updates'); },
 		checkForUpdates: async () => { throw new Error('This fixture does not exercise extension updates'); },
@@ -172,4 +173,22 @@ test('tool details preserve the original schema and expose required and nullable
 		],
 	});
 	await assert.rejects(service.getToolDetails('ash.github', 'invalid'), /Invalid plugin tool input schema/);
+});
+
+test('Registry icons share exact reads, isolate sources and reject non-SVG content', async () => {
+	const requests: string[] = [];
+	const api: Pick<IExtensionManagementApi, 'icon'> = {
+		icon: async ({ packageId, version }) => {
+			requests.push(`${packageId}/${version}`);
+			if (version === '1.0.1') { throw new Error('offline'); }
+			return { mediaType: packageId.endsWith('@ash') ? 'image/svg+xml' : 'image/png', dataBase64: 'PHN2Zy8+' };
+		},
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	const read = () => service.getPackageIcon('example.docs@ash', '1.0.0');
+	assert.deepEqual(await Promise.all([read(), read()]), Array(2).fill('data:image/svg+xml;base64,PHN2Zy8+'));
+	await read();
+	assert.equal(await service.getPackageIcon('example.docs@other', '1.0.0'), undefined);
+	assert.equal(await service.getPackageIcon('example.docs@ash', '1.0.1'), undefined);
+	assert.deepEqual(requests, ['example.docs@ash/1.0.0', 'example.docs@other/1.0.0', 'example.docs@ash/1.0.1']);
 });
