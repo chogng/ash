@@ -575,6 +575,7 @@
 		"--ash-popup-trigger-background",
 		"--ash-projects-card-background",
 		"--ash-projects-description-foreground",
+		"--ash-registry-dark-ink-filter",
 		"--ash-review-font-family",
 		"--ash-review-font-size",
 		"--ash-review-line-height",

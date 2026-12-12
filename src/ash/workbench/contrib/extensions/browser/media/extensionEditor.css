@@ -374,6 +374,21 @@
 	background: var(--ash-sideBar-background);
 }
 
+.ash-workbench:where([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-extension-editor
+	.extension-connector {
+	--ash-button-hoverBackground: color-mix(
+		in srgb,
+		var(--ash-sideBar-background),
+		var(--ash-foreground) 14%
+	);
+	--ash-button-activeBackground: color-mix(
+		in srgb,
+		var(--ash-sideBar-background),
+		var(--ash-foreground) 20%
+	);
+}
+
 .ash-extension-editor .extension-connector-row,
 .ash-extension-editor .extension-connector-address {
 	display: flex;
@@ -385,6 +400,16 @@
 .ash-extension-editor .extension-connector-row {
 	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
 	cursor: pointer;
+}
+
+.ash-workbench:where([data-color-scheme="light"], [data-color-scheme="dark"])
+	.extension-connector-row
+	> .ash-button-secondary {
+	--ash-button-secondaryBackground: color-mix(
+		in srgb,
+		var(--ash-sideBar-background),
+		var(--ash-foreground) 8%
+	);
 }
 
 .ash-extension-editor.page .extension-connector-address > .ash-button {
@@ -435,6 +460,44 @@
 
 .ash-extension-editor .extension-connector dl[hidden] {
 	display: none;
+}
+
+.extension-connector-tools summary {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	width: fit-content;
+	min-height: var(--ash-spacing-size240);
+	padding-inline: var(--ash-spacing-size60);
+	margin-inline-start: calc(-1 * var(--ash-spacing-size60));
+	border-radius: var(--ash-cornerRadius-small);
+	list-style: none;
+	cursor: pointer;
+}
+
+.extension-connector-tools summary::-webkit-details-marker {
+	display: none;
+}
+
+.extension-connector-tools summary:hover {
+	background-color: var(--ash-button-hoverBackground);
+}
+
+.extension-connector-tools summary:active {
+	background-color: var(--ash-button-activeBackground);
+}
+
+.extension-connector-tools summary:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+
+.extension-connector-tools summary .ash-icon {
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.extension-connector-tools details[open] summary .ash-icon {
+	transform: rotate(90deg);
 }
 
 @container (width < 400px) {

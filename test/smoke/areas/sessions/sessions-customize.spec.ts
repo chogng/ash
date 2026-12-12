@@ -131,7 +131,7 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 test.describe('Built-in Agent plugins', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
 
-	test('GitHub starts enabled in Customize and retains explicit disablement after restart', { tag: ['@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }) => {
+	test('GitHub starts enabled in Customize and retains explicit disablement after restart', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, reloadWorkbench }) => {
 		const openPlugins = async (page: Page) => {
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			const navigation = page.getByRole('navigation', { name: '自定义', exact: true });
@@ -183,7 +183,8 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(overview).not.toContainText('处理议题和拉取请求，查看 CI 状态。');
 		const connector = overview.locator('.extension-connector');
 		await expect(connector.locator('.extension-connector-row')).not.toContainText('未连接');
-		await expect(connector.getByRole('button', { name: '连接', exact: true })).toBeEnabled();
+		const connect = connector.getByRole('button', { name: '连接', exact: true });
+		await expect(connect).toBeEnabled();
 		await expect(connector.locator('dt')).toHaveText(['连接器 URL', '工具', '登录']);
 		await expect(connector.getByRole('button', { name: '使用 API 令牌连接' })).toHaveCount(0);
 		await expect(connector).not.toContainText('api.githubcopilot.com');
@@ -203,12 +204,51 @@ test.describe('Built-in Agent plugins', () => {
 		});
 		expect(hoverSize).toEqual({ width: 24, height: 24 });
 		await expect(copy.locator('[data-ash-icon-id="copy"]')).toHaveCSS('font-size', '16px');
-		const toolCount = connector.locator('.extension-connector-tools summary');
-		await expect(toolCount).toHaveText('已注册 16 个工具');
+		const toolDetails = connector.locator('.extension-connector-tools details');
+		const toolCount = toolDetails.locator('summary');
+		const toolList = toolDetails.locator('div');
+		await expect(toolCount).toHaveText('16 个工具');
+		await expect(toolCount.locator('.ash-icon-chevron-right')).toBeVisible();
+		await expect(toolList).toBeHidden();
+		const disclosure = connector.getByRole('button', { name: 'GitHub 连接器详情' });
+		for (const scheme of ['light', 'dark'] as const) {
+			await workbench.setAppearance(application, scheme, page);
+			await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', scheme);
+			await copy.hover();
+			const restingBackground = await connect.evaluate(button => getComputedStyle(button).backgroundColor);
+			const { hoverBackground, hoverDifference, restingDifference } = await copy.evaluate((button, restingBackground) => {
+				const card = button.closest('.extension-connector')!;
+				const context = document.createElement('canvas').getContext('2d')!;
+				const hoverBackground = getComputedStyle(button).backgroundColor;
+				context.fillStyle = getComputedStyle(card).backgroundColor;
+				context.fillRect(0, 0, 3, 1);
+				context.fillStyle = restingBackground;
+				context.fillRect(1, 0, 1, 1);
+				context.fillStyle = hoverBackground;
+				context.fillRect(2, 0, 1, 1);
+				const colors = context.getImageData(0, 0, 3, 1).data;
+				const restingDifference = Math.max(...[0, 1, 2].map(channel => Math.abs(colors[channel] - colors[channel + 4])));
+				const hoverDifference = Math.max(...[0, 1, 2].map(channel => Math.abs(colors[channel] - colors[channel + 8])));
+				return { hoverBackground, hoverDifference, restingDifference };
+			}, restingBackground);
+			expect(restingDifference).toBeGreaterThanOrEqual(10);
+			expect(hoverDifference).toBeGreaterThanOrEqual(20);
+			expect(hoverDifference - restingDifference).toBeGreaterThanOrEqual(8);
+			for (const control of [connect, disclosure, toolCount]) {
+				await control.hover();
+				await expect(control).toHaveCSS('background-color', hoverBackground);
+			}
+		}
+		await copy.press('Tab');
+		await expect(toolCount).toBeFocused();
+		await expect(toolCount).toHaveCSS('outline-style', 'solid');
+		await toolCount.click();
+		await expect(toolList).toBeVisible();
+		await toolCount.press('Space');
+		await expect(toolList).toBeHidden();
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_pr_checks');
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_issue_create');
 		await expect(connector).toContainText('需要登录');
-		const disclosure = connector.getByRole('button', { name: 'GitHub 连接器详情' });
 		await connector.getByText('GitHub', { exact: true }).click();
 		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
 		await expect(connector.locator('dl')).toBeHidden();
@@ -276,7 +316,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(reads.locator('[aria-pressed="true"][aria-label="始终允许"]')).toHaveCount(12);
 		await detail.getByRole('tab', { name: '概览' }).click();
 		await expect(overview).toBeVisible();
-		await expect(toolCount).toHaveText('已注册 15 个工具');
+		await expect(toolCount).toHaveText('15 个工具');
 		await expect(connector.locator('.extension-connector-tools')).not.toContainText('github_issue_create');
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_issue_update');
 		await toggle.press('Space');

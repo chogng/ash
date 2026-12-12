@@ -302,6 +302,8 @@
     "pluginToolsDisabled": "启用插件后即可使用工具。",
     "pluginToolsUnavailable": "工具暂不可用",
     "pluginToolsLoading": "正在加载工具…",
+    "pluginToolCountOne": "{0} 个工具",
+    "pluginToolCount": "{0} 个工具",
     "pluginSignIn": "登录",
     "pluginSignInRequired": "需要登录",
     "pluginDisconnect": "取消连接",

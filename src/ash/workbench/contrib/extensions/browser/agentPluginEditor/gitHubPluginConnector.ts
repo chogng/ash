@@ -142,14 +142,18 @@ export class GitHubPluginConnector extends Disposable {
 		if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
 		container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
 		const doc = container.ownerDocument;
-		const count = h(doc, 'summary');
+		const count = h(doc, 'span');
+		const summary = h(doc, 'summary', count);
+		appendIcon(Lxicon.chevronRight, summary);
 		const list = h(doc, 'div');
-		const details = h(doc, 'details', count, list);
+		const details = h(doc, 'details', summary, list);
 		const render = () => {
 			const set = [...this.tools.toolSets.get()].find(set => set.kind === 'capability' && set.id === toolSet);
 			const names = set ? [...set.getTools()].map(tool => tool.id) : [];
 			if (!names.length) { container.textContent = unavailable; return; }
-			count.textContent = localize({ bundle: 'ash.extensions', key: 'mcpToolsCount' }, '{0} registered tools', names.length);
+			count.textContent = names.length === 1
+				? localize({ bundle: 'ash.extensions', key: 'pluginToolCountOne' }, '{0} tool', names.length)
+				: localize({ bundle: 'ash.extensions', key: 'pluginToolCount' }, '{0} tools', names.length);
 			list.textContent = names.sort().join(', ');
 			if (details.parentElement !== container) { container.replaceChildren(details); }
 		};
