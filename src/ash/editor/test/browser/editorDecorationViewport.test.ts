@@ -52,6 +52,26 @@ test('Viewport decoration queries are shared across line rendering data', () => 
 	}
 });
 
+test('overlapping scrolls share a model query and a changed decoration invalidates the window', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	try {
+		using model = new DecorationQueryModel('row\n'.repeat(300));
+		using view = new View({ container: requiredElement(dom.window.document, 'main'), model, minimap: { enabled: false }, textMeasurer: new FixedTextMeasurer() });
+		const ids = model.deltaDecorations([], Array.from({ length: 300 }, (_, i) => ({
+			range: new Range(i + 1, 1, i + 1, 3), options: { description: 'scroll', inlineClassName: 'scroll-match' },
+		})));
+		model.decorationQueries.length = 0;
+		for (let line = 40; line < 160; line++) {
+			const viewport = new Range(line, 1, line + 59, 4);
+			assert.deepEqual(view.testViewModel.getDecorationsInViewport(viewport).map(item => item.range.startLineNumber),
+				Array.from({ length: 60 }, (_, i) => line + i));
+		}
+		assert.ok(model.decorationQueries.length <= 3);
+		model.deltaDecorations(ids, []);
+		assert.deepEqual(view.testViewModel.getDecorationsInViewport(new Range(160, 1, 219, 4)), []);
+	} finally { dom.window.close(); }
+});
+
 test('Viewport text rendering keeps decoration queries bounded after an update', () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	try {

@@ -1,7 +1,7 @@
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { Range } from '../core/range.js';
 import { IEditorConfiguration } from '../config/editorConfiguration.js';
-import { ITextModel } from '../model.js';
+import { IModelDecoration, ITextModel } from '../model.js';
 import { IViewModelLines } from './viewModelLines.js';
 import { ViewModelDecoration } from './viewModelDecoration.js';
 import { IViewDecorationsCollection, IInlineModelDecorationsComputerContext, InlineModelDecorationsComputer } from './inlineDecorations.js';
@@ -18,15 +18,19 @@ export class ViewModelDecorations extends Disposable {
 
 	private _cachedModelDecorationsResolver: IViewDecorationsCollection | null;
 	private _cachedModelDecorationsResolverViewRange: Range | null;
+	private modelVersion = -1;
+	private scrollWindow: { range: Range; entries: IModelDecoration[]; } | undefined;
 
-	constructor(editorId: number, model: ITextModel, configuration: IEditorConfiguration, linesCollection: IViewModelLines, coordinatesConverter: ICoordinatesConverter) {
+	constructor(editorId: number, private readonly model: ITextModel, configuration: IEditorConfiguration, linesCollection: IViewModelLines, private readonly coordinatesConverter: ICoordinatesConverter) {
 		super();
 		this.editorId = editorId;
 		this.configuration = configuration;
 		this._linesCollection = linesCollection;
 		const context: IInlineModelDecorationsComputerContext = {
 			getModelDecorations: (viewRange: Range, onlyMinimapDecorations: boolean, onlyMarginDecorations: boolean) => {
-				const decorations = this._linesCollection.getDecorationsInRange(viewRange, this.editorId, filterValidationDecorations(this.configuration.options), filterFontDecorations(this.configuration.options), onlyMinimapDecorations, onlyMarginDecorations);
+				const read = (range: Range) => this._linesCollection.getDecorationsInRange(range, this.editorId, filterValidationDecorations(this.configuration.options), filterFontDecorations(this.configuration.options), onlyMinimapDecorations, onlyMarginDecorations);
+				const decorations = onlyMinimapDecorations || onlyMarginDecorations || viewRange.startLineNumber === viewRange.endLineNumber
+					? read(viewRange) : this.readViewport(viewRange, read);
 				return this.configuration.options.get(EditorOption.bracketPairColorization).enabled
 					? decorations
 					: decorations.filter(decoration => decoration.options.description !== 'BracketPairColorization');
@@ -47,8 +51,31 @@ export class ViewModelDecorations extends Disposable {
 	}
 
 	private _clearCachedModelDecorationsResolver(): void {
+		this.scrollWindow = undefined;
 		this._cachedModelDecorationsResolver = null;
 		this._cachedModelDecorationsResolverViewRange = null;
+	}
+
+	private readViewport(view: Range, read: (range: Range) => IModelDecoration[]): IModelDecoration[] {
+		// Only speculate during overlapping scrolls. Edits, folds and jumps pay for exactly one viewport.
+		const previous = this._cachedModelDecorationsResolverViewRange;
+		if (!previous || !Range.areIntersectingOrTouching(previous, view) || this._linesCollection.getHiddenAreas().length) {
+			this.scrollWindow = undefined;
+			return read(view);
+		}
+		const modelRange = this.coordinatesConverter.convertViewRangeToModelRange(view);
+		// Bracket colors are computed for whole logical lines, including wrapped fragments.
+		if (modelRange.startColumn !== 1 || modelRange.endColumn !== this.model.getLineMaxColumn(modelRange.endLineNumber)) return read(view);
+		if (!this.scrollWindow?.range.containsRange(modelRange)) {
+			const height = view.endLineNumber - view.startLineNumber + 1;
+			const first = Math.max(1, view.startLineNumber - height);
+			const last = Math.min(this._linesCollection.getViewLineCount(), view.endLineNumber + height);
+			const expanded = new Range(first, this._linesCollection.getViewLineMinColumn(first), last, this._linesCollection.getViewLineMaxColumn(last));
+			const range = this.coordinatesConverter.convertViewRangeToModelRange(expanded);
+			if (!range.containsRange(modelRange)) return read(view);
+			this.scrollWindow = { range, entries: read(expanded) };
+		}
+		return this.scrollWindow.entries.filter(entry => Range.areIntersectingOrTouching(entry.range, modelRange));
 	}
 
 	public reset(): void {
@@ -72,6 +99,11 @@ export class ViewModelDecorations extends Disposable {
 	}
 
 	public getDecorationsViewportData(viewRange: Range): IViewDecorationsCollection {
+		const version = this.model.getVersionId();
+		if (this.modelVersion !== version) {
+			this.modelVersion = version;
+			this.reset();
+		}
 		let cacheIsValid = (this._cachedModelDecorationsResolver !== null);
 		cacheIsValid = cacheIsValid && (viewRange.equalsRange(this._cachedModelDecorationsResolverViewRange));
 		if (!cacheIsValid) {
