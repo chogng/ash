@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { defineConfig, normalizePath, type Plugin, type UserConfig } from 'vite';
 import { AshRendererDirectory } from '../../../src/ash/code/common/application.js';
 import { codeSessionsProfile } from '../../../src/ash/code/common/codeSessionsProfile.js';
 import { desktopBuildPath } from '../paths.ts';
 import { buildMetricsPlugin } from './buildMetricsPlugin.ts';
+import { chatGPTVerificationPlugin } from './chatGPTVerificationPlugin.ts';
 import { desktopStartupTracePlugin } from './desktopStartupTracePlugin.ts';
 import { rendererOutput } from './rendererOutput.ts';
 import { rendererDependencyAliases } from './rendererDependencies.ts';
@@ -16,19 +16,12 @@ import { workbenchEntryPlugin } from './workbenchEntryPlugin.ts';
 import { webUpdatePlugin } from './webUpdatePlugin.ts';
 import { browserExtensionsPlugin } from './extensionsPlugin.ts';
 import { CSSDevelopmentService } from '../../../src/ash/platform/cssDev/node/cssDevService.ts';
-import { chatGPTWebAdapterPath, hasChatGPTWebAdapter } from '../chatAdapters.ts';
 
 export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
 	const desktopRoot = resolve(import.meta.dirname, '../../..');
 	const repositoryRoot = desktopRoot;
 	const webAppServerEnabled = process.env.ASH_WEB_APP_SERVER === '1';
 	const webOnly = mode === 'web';
-	const adapterPlugins: Plugin[] = [];
-	if (!webOnly && await hasChatGPTWebAdapter(desktopRoot)) {
-		const entry = pathToFileURL(resolve(desktopRoot, chatGPTWebAdapterPath, 'node/chatGPTVerificationPlugin.ts'));
-		const { chatGPTVerificationPlugin } = await import(entry.href);
-		adapterPlugins.push(chatGPTVerificationPlugin());
-	}
 	const agentsWindow = process.env.ASH_DEV_AGENTS_WINDOW === '1';
 	// Separate Web origins allow parallel IDE/Agents debugging; Desktop keeps its renderer port.
 	const developmentPort = (webAppServerEnabled ? 5174 : 5173) + (webOnly && agentsWindow ? 2 : 0);
@@ -117,7 +110,7 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
 		plugins: [
 			{ name: 'ash-arkdown', async buildStart() { const { prepareArkdown } = await import('../../arkdown.ts'); await prepareArkdown(); } },
 			...(webOnly ? [webUpdatePlugin()] : []),
-			...adapterPlugins,
+			!webOnly && await chatGPTVerificationPlugin(desktopRoot),
 			buildMetricsPlugin(),
 			{
 				name: 'ash-type-license',

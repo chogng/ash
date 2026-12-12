@@ -3,6 +3,19 @@ import test from 'node:test';
 import { resolve } from 'node:path';
 import { access } from 'node:fs/promises';
 import { loadConfigFromFile } from 'vite';
+import { hasChatGPTWebAdapter } from '../chatAdapters.ts';
+
+test('Only Desktop with the optional ChatGPT adapter registers its browser asset', async () => {
+	const path = resolve(import.meta.dirname, 'vite.config.ts');
+	const installed = await hasChatGPTWebAdapter(resolve(import.meta.dirname, '../../..'));
+	for (const command of ['serve', 'build'] as const) {
+		for (const mode of ['web', command === 'serve' ? 'development' : 'production']) {
+			const { config } = (await loadConfigFromFile({ command, mode }, path))!;
+			const plugins = config.plugins!.filter(plugin => plugin && 'name' in plugin && plugin.name === 'ash-chatgpt-verification');
+			assert.equal(plugins.length, installed && mode !== 'web' ? 1 : 0, `${command} ${mode}`);
+		}
+	}
+});
 
 test('Desktop and Web development warmup reads existing source files', async () => {
 	const path = resolve(import.meta.dirname, 'vite.config.ts');
