@@ -168,6 +168,7 @@ impl ExtensionHostSupervisor {
             state.invocation_leases.insert(request_id, lease);
             (process, incarnation, request_id, request, registration)
         };
+        let pause = super::DebugPause::start(&process);
         let pending = match process.dispatch(request) {
             Ok(pending) => pending,
             Err(error) => {
@@ -183,6 +184,7 @@ impl ExtensionHostSupervisor {
             incarnation,
             request_id: pending.request_id(),
             deadline,
+            pause,
             pending: Mutex::new(Some(pending)),
             cancelled: AtomicBool::new(false),
             completed: AtomicBool::new(false),
@@ -214,12 +216,24 @@ pub struct ExtensionInvocationHandle {
     incarnation: u64,
     request_id: u64,
     deadline: Instant,
+    pause: super::DebugPause,
     pending: Mutex<Option<PendingHostRequest>>,
     cancelled: AtomicBool,
     completed: AtomicBool,
 }
 
 impl ExtensionInvocationHandle {
+    /// The client may wait this much longer for completion. Only the supervisor
+    /// charges actual stopped time, and cancellation never consumes this budget.
+    pub fn debug_pause_budget(&self) -> Option<Duration> {
+        self.pause.0.map(|_| super::DebugPause::LIMIT)
+    }
+
+    fn remaining(&self) -> Duration {
+        (self.deadline + self.pause.elapsed(&self.process))
+            .saturating_duration_since(Instant::now())
+    }
+
     fn registration_is_current(&self) -> bool {
         self.supervisor.inner.state.lock().is_ok_and(|state| {
             state.incarnation == self.incarnation
@@ -289,10 +303,13 @@ impl ExtensionInvocationHandle {
             .take()
             .ok_or(ExtensionHostError::HostExited)?;
         let response = loop {
-            if !self.registration_is_current() {
+            if self.pause.0.is_some() && !self.supervisor.inner.activation.authority().authorizes()
+            {
+                let _ = self.cancel(CancelReason::AuthorityRevoked);
+            } else if !self.registration_is_current() {
                 let _ = self.cancel(CancelReason::Caller);
             }
-            let remaining = self.deadline.saturating_duration_since(Instant::now());
+            let remaining = self.remaining();
             if remaining.is_zero() || self.cancelled.load(Ordering::Acquire) {
                 let reason = if self.cancelled.load(Ordering::Acquire) {
                     CancelReason::Caller
@@ -349,7 +366,7 @@ impl ExtensionInvocationHandle {
                             handler(
                                 operation,
                                 &self.client_cancellation.token(),
-                                self.deadline.saturating_duration_since(Instant::now()),
+                                self.remaining(),
                             )
                         },
                     ) {

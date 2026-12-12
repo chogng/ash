@@ -529,6 +529,8 @@ fn tool_catalog_follows_each_window_on_a_shared_host() {
     };
     let browser = json!({"version":4,"observe":true,"input":true});
     let mut ide = connect(json!({"window":"ide","browser":browser}));
+    let mut author = connect(json!({"window":"ide","browser":browser,
+        "appTools":{"version":1,"agents":false,"desktop":true}}));
     let mut agents = connect(json!({"window":"agentWindow","browser":browser,
         "appTools":{"version":1,"agents":true,"desktop":true}}));
     let mut web = connect(json!({"window":"agentWindow",
@@ -562,6 +564,18 @@ fn tool_catalog_follows_each_window_on_a_shared_host() {
     let shared = read(&mut ide, 2);
     let desktop = read(&mut agents, 2);
     let browser_window = read(&mut web, 2);
+    let authoring = read(&mut author, 2);
+    for name in [
+        "ash_extension_create",
+        "ash_extension_check",
+        "ash_extension_run",
+    ] {
+        assert!(authoring.contains(name));
+        assert!(
+            !shared.contains(name) && !desktop.contains(name) && !browser_window.contains(name)
+        );
+    }
+    assert!(!authoring.contains("check_app_update") && !authoring.contains("tasks_run"));
     assert!(shared.contains("list_threads") && shared.contains("browser_open"));
     for name in [
         "get_comparison_models",

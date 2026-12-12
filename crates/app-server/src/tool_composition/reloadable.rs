@@ -113,13 +113,24 @@ impl ReloadableTools {
     }
 
     /// Freezes the eligible names from one registry generation for discovery and execution.
-    pub(crate) fn restrict_mcp_servers(
+    pub(crate) fn restrict_turn_tools(
         &self,
         profile: &mut ash_protocol::ToolProfileSnapshot,
         disabled: &BTreeSet<String>,
+        host: Option<&ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
     ) {
         let generation = self.current_generation();
-        let denied = disabled_mcp_tools(&generation.catalog, disabled);
+        let mut denied = disabled_mcp_tools(&generation.catalog, disabled);
+        // The catalog shown in the picker and the model's frozen scope must agree.
+        // Only filter product tools here. Plugins own their own names and policies.
+        denied.extend(generation.catalog.iter().filter_map(|tool| {
+            (tool.source == ash_app_server_protocol::protocol::agent::ToolSourceDto::Host
+                && !app_tools::supports_window(&tool.name, host))
+            .then_some(tool.name.as_str())
+        }));
+        if denied.is_empty() && disabled.is_empty() {
+            return;
+        }
         profile.allowed_tools = Some(
             generation
                 .tools

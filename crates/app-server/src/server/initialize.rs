@@ -36,6 +36,10 @@ impl AppServer {
                 capability.version != 1
                     || !connection.allows_team_capabilities()
                     || capability.desktop && !connection.allows_product_host_capabilities()
+                    || !capability.agents
+                        && (!capability.desktop
+                            || params.capabilities.window
+                                != Some(ash_protocol::WorkbenchWindow::Ide))
             })
         {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));

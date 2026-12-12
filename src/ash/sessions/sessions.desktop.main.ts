@@ -1,4 +1,7 @@
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
+import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js';
+import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
+import { ISessionsWorkspaceContextService } from './services/workspace/browser/workspaceContextService.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
 import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import './contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
@@ -58,6 +61,12 @@ export function registerDesktopChatWorkspace(): readonly string[] {
 	return registerChatWorkspace(Object.values(adapters)[0]);
 }
 
+// The selected conversation has its own workspace and directory IDs. Keep
+// development bound to the host folder that was opened by the launching IDE.
+registerDevelopmentProject(accessor => {
+	const workspace = accessor.get(ISessionsWorkspaceContextService);
+	return () => workspace.getHostWorkspace();
+});
 registerChatDeveloperActions();
 registerOpenAgentsWindowCommand();
 registerAction2(OpenAshWindowAction);

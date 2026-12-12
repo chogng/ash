@@ -28,6 +28,11 @@ export interface PluginInstallation {
 	readonly digest: string;
 }
 
+export interface DevelopmentPluginSource {
+	readonly folder: IWorkspaceFolder;
+	readonly previous?: PluginInstallation;
+}
+
 export interface PluginCatalogView {
 	readonly revision: number;
 	readonly activationGeneration: number;
@@ -38,7 +43,7 @@ export interface IPluginManagementService {
 	readonly onDidChange: Event<number>;
 	list(): Promise<PluginCatalogView>;
 	/** Path is relative to the selected authorized directory; installation does not activate it. */
-	installLocal(path: string, revision: number): Promise<PluginInstallation>;
+	installLocal(path: string, revision: number, development?: DevelopmentPluginSource): Promise<PluginInstallation>;
 	/** App-owned source materialization; the package authority still owns installation and grants. */
 	installFromGit(
 		folder: IWorkspaceFolder,

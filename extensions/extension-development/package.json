@@ -1,0 +1,73 @@
+{
+  "name": "extension-development",
+  "publisher": "ash",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "ashUiTargets": [
+    "ide"
+  ],
+  "ashAgentPlugin": {
+    "skills": [
+      "ash-extension-development"
+    ],
+    "tools": {
+      "ash_extension_create": {
+        "label": "%create%",
+        "description": "%createTool%"
+      },
+      "ash_extension_check": {
+        "label": "%validate%",
+        "description": "%checkTool%"
+      },
+      "ash_extension_run": {
+        "label": "%run%",
+        "description": "%runTool%"
+      }
+    }
+  },
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "engines": {
+    "ash": "*"
+  },
+  "browser": "./extension.ts",
+  "l10n": "l10n",
+  "activationEvents": [
+    "onCommand:ash.extensionDevelopment.create",
+    "onCommand:ash.extensionDevelopment.run",
+    "onCommand:ash.extensionDevelopment.validate"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "ash.extensionDevelopment.create",
+        "title": "%create%"
+      },
+      {
+        "command": "ash.extensionDevelopment.run",
+        "title": "%run%"
+      },
+      {
+        "command": "ash.extensionDevelopment.validate",
+        "title": "%validate%"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "ash.extensionDevelopment.create",
+          "when": "isNative && !isSessionsWindow"
+        },
+        {
+          "command": "ash.extensionDevelopment.run",
+          "when": "isNative && !isSessionsWindow"
+        },
+        {
+          "command": "ash.extensionDevelopment.validate",
+          "when": "isNative && !isSessionsWindow"
+        }
+      ]
+    }
+  }
+}

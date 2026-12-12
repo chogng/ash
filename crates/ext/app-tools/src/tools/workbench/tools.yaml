@@ -1,5 +1,23 @@
 tool_set: app.workbench
 tools:
+  ash_extension_create:
+    input_schema: extension_project
+    description: >-
+      Create a new Ash extension in a named child of an open trusted local Ash IDE folder.
+      Pass its absolute parent directory. Returns the new project path without switching windows or overwriting files.
+      Prefer rust for Agent tools, hybrid for Rust with editor UI, rust-ide for IDE chat only,
+      typescript or ide for editor commands, agents or skill for instructions, both for command plus skill.
+  ash_extension_check:
+    input_schema: extension_directory
+    description: >-
+      Inspect the saved manifest, contribution paths, Rust build inputs and supported targets of an Ash extension.
+      Pass the absolute project directory in the current trusted local Ash IDE workspace. Does not build or execute code.
+  ash_extension_run:
+    input_schema: extension_launch
+    description: >-
+      Request an isolated Ash development window for an extension open as a trusted local IDE workspace root.
+      Pass its absolute project directory and a supported target from ash_extension_check. Rust launches run
+      the project's build task with local user privileges. A launch request does not prove loading or permission approval.
   open_in_ash:
     input_schema: open_target
     description: >-

@@ -44,6 +44,7 @@ struct BackgroundClientQueue {
 }
 
 pub(super) struct StdioExtensionHostProcess {
+    debug_clock: Option<Mutex<super::node::DebugClock>>,
     child: Mutex<Option<ash_sandboxing::ProcessHandle>>,
     writer: Mutex<Option<mpsc::SyncSender<Vec<u8>>>>,
     pending: Arc<Mutex<BTreeMap<u64, PendingEntry>>>,
@@ -90,7 +91,7 @@ impl StdioExtensionHostProcess {
             };
             let child = ash_sandboxing::spawn_locked_process(&command, sources)
                 .map_err(|_| ExtensionHostError::IsolationUnavailable)?;
-            return Self::from_child(child, limits, None);
+            return Self::from_child(child, limits, None, None);
         }
         let binding = launch
             .is_node_host()
@@ -100,6 +101,18 @@ impl StdioExtensionHostProcess {
         if let Some(binding) = &binding {
             arguments.extend(binding.arguments()?);
         }
+        let debug_binding = if let Some(pipe) = launch
+            .development_pipe
+            .as_ref()
+            .filter(|_| binding.is_some())
+        {
+            let debug = NodeControlBinding::new()?;
+            arguments.extend(["--development-pipe".into(), pipe.clone()]);
+            arguments.extend(debug.arguments()?);
+            Some(debug)
+        } else {
+            None
+        };
         let command =
             ash_sandboxing::SandboxCommand::new(executable, arguments, launch.working_directory());
         let environment = launch
@@ -116,13 +129,14 @@ impl StdioExtensionHostProcess {
         let child = ash_sandboxing::PreparedCommand::unrestricted(&command)
             .spawn(&environment)
             .map_err(|_| ExtensionHostError::SpawnFailed)?;
-        Self::from_child(child, limits, binding)
+        Self::from_child(child, limits, binding, debug_binding)
     }
 
     fn from_child(
         mut child: ash_sandboxing::ProcessHandle,
         limits: &ExtensionHostLimits,
         binding: Option<NodeControlBinding>,
+        debug_binding: Option<NodeControlBinding>,
     ) -> Result<Self, ExtensionHostError> {
         let stdin = child.take_stdin().ok_or(ExtensionHostError::SpawnFailed)?;
         let stdout = child.take_stdout().ok_or(ExtensionHostError::SpawnFailed)?;
@@ -137,6 +151,12 @@ impl StdioExtensionHostProcess {
             .map(|binding| binding.accept(&mut child, limits.startup_timeout))
             .transpose()?;
         let node = control.is_some();
+        let debug_clock = debug_binding
+            .map(|binding| {
+                let stream = binding.accept(&mut child, limits.startup_timeout)?;
+                super::node::DebugClock::new(stream).map(Mutex::new)
+            })
+            .transpose()?;
         let (stdin, stdout, diagnostic_stdout_thread): (
             Box<dyn Write + Send>,
             Box<dyn Read + Send>,
@@ -171,6 +191,7 @@ impl StdioExtensionHostProcess {
             limits.maximum_stderr_bytes,
         );
         Ok(Self {
+            debug_clock,
             child: Mutex::new(Some(child)),
             writer: Mutex::new(Some(writer)),
             pending,
@@ -212,6 +233,14 @@ impl StdioExtensionHostProcess {
 }
 
 impl ExtensionHostProcess for StdioExtensionHostProcess {
+    fn debug_pause_time(&self) -> Option<std::time::Duration> {
+        self.debug_clock
+            .as_ref()?
+            .lock()
+            .ok()
+            .map(|mut clock| clock.elapsed())
+    }
+
     fn set_registration_handler(&self, handler: Arc<super::ExtensionRegistrationHandler>) {
         *self
             .registration_handler

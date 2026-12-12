@@ -291,7 +291,13 @@ class PackageTests(unittest.TestCase):
                     ).read_bytes(),
                     b"PDFium fixture license",
                 )
-                for name in ("node.mjs", "ash.mjs", "host.mjs", "scm.js"):
+                for name in (
+                    "node.mjs",
+                    "development.mjs",
+                    "ash.mjs",
+                    "host.mjs",
+                    "scm.js",
+                ):
                     self.assertTrue(
                         (output / "ash-resources/extension-host" / name).is_file()
                     )
@@ -398,6 +404,7 @@ class PackageTests(unittest.TestCase):
         "diff",
         "docker",
         "dotenv",
+        "extension-development",
         "git",
         "git-base",
         "github",
@@ -946,7 +953,13 @@ class PackageTests(unittest.TestCase):
                     (output / "ash-resources/protocol/metadata.json").read_text()
                 ),
             )
-            for script in ("node.mjs", "ash.mjs", "host.mjs", "scm.js"):
+            for script in (
+                "node.mjs",
+                "development.mjs",
+                "ash.mjs",
+                "host.mjs",
+                "scm.js",
+            ):
                 resource = f"ash-resources/extension-host/{script}"
                 self.assertIn(resource, metadata["files"])
                 self.assertTrue((output / resource).is_file())

@@ -27,6 +27,27 @@ pub struct AppToolsCapability {
     pub desktop: bool,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum AshExtensionTemplate {
+    Rust,
+    RustIde,
+    Hybrid,
+    Ide,
+    Typescript,
+    Agents,
+    Both,
+    Skill,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AshExtensionTarget {
+    Agents,
+    Ide,
+    Both,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppHostRequestParams {
@@ -60,6 +81,18 @@ pub struct ModelComparisonSelection {
     deny_unknown_fields
 )]
 pub enum AppHostOperation {
+    AshExtensionCreate {
+        directory: String,
+        name: String,
+        template: AshExtensionTemplate,
+    },
+    AshExtensionCheck {
+        directory: String,
+    },
+    AshExtensionRun {
+        directory: String,
+        target: AshExtensionTarget,
+    },
     ReadBoundArtifact {},
     EditBoundDocument {
         revision: String,

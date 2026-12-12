@@ -7294,6 +7294,8 @@ typescript_bindings! {
     crate::protocol::app_tools::AppToolsCapability,
     crate::protocol::app_tools::AppHostRequestParams,
     crate::protocol::app_tools::AppHostOperation,
+    crate::protocol::app_tools::AshExtensionTarget,
+    crate::protocol::app_tools::AshExtensionTemplate,
     crate::protocol::app_tools::ArtifactCanvasEdit,
     crate::protocol::app_tools::ArtifactCanvasBounds,
     crate::protocol::app_tools::ArtifactCanvasFields,

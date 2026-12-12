@@ -21,7 +21,7 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageDetails } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageDetails } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
@@ -608,8 +608,13 @@ export class ExtensionEditor extends EditorPane {
 			if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
 			const extension = catalog.extensions.find(value => value.sourceKind === 'builtIn' && value.id === input.summary.id);
 			if (!extension) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
-			const manifest = JSON.parse(extension.manifestJson);
-			const plugin = this.isPackagePage ? getBuiltInAgentPlugin(manifest, this.header.icon.ownerDocument) : undefined;
+			const rawManifest = JSON.parse(extension.manifestJson);
+			const manifest = JSON.parse(this.isPackagePage || rawManifest.ashAgentPlugin
+				? await this.localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation)
+				: extension.manifestJson);
+			if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
+			const contributions = getBuiltInAgentPlugin(manifest, this.header.icon.ownerDocument, this.isPackagePage ? ExtensionUiTarget.Agents : ExtensionUiTarget.IDE);
+			const plugin = this.isPackagePage ? contributions : undefined;
 			if (plugin) {
 				this.header.iconImage.removeAttribute('src');
 				this.header.iconImage.hidden = true;
@@ -644,7 +649,18 @@ export class ExtensionEditor extends EditorPane {
 				return;
 			}
 			const enabled = !this.enablement.getDisabledExtensions().some(value => value.id === extension.id.toLowerCase());
-			this.capabilities.textContent = Object.keys(manifest.contributes ?? {}).join('\n');
+			const features = Object.keys(manifest.contributes ?? {});
+			if (!this.isPackagePage && enabled && contributions?.tools.size && this.languageModelTools.isAvailable) {
+				await this.languageModelTools.refresh();
+				if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
+				for (const tool of this.languageModelTools.getAllToolsIncludingDisabled()) {
+					const info = contributions.tools.get(tool.id);
+					if (info && tool.source === 'host' && tool.exposure !== 'hidden') {
+						features.push(`${info.label} · ${tool.id}\n${info.description}`);
+					}
+				}
+			}
+			this.capabilities.textContent = features.join('\n');
 			if (manifest.contributes?.localizations?.length) {
 				this.header.status.textContent = localize({ bundle: 'ash.extensions', key: 'languagePackEnablement' }, 'Language packs are managed through the display language setting and cannot be disabled.');
 			}

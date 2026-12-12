@@ -452,7 +452,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
             }
         };
         let invoke = |path: &str| {
-            let id = runtime
+            let (id, _) = runtime
                 .start_invocation(11, request(path), Ok(files.clone()))
                 .unwrap();
             wait(&id)
@@ -461,7 +461,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
         if package_read {
             let mut example = request("data.txt");
             example.registration_id = "ash.example.inspect".into();
-            let example_id = runtime
+            let (example_id, _) = runtime
                 .start_invocation(11, example, Ok(files.clone()))
                 .unwrap();
             assert_eq!(wait(&example_id), "Rust-owned workspace text");
@@ -475,7 +475,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
                 invoke(workspace.path().join("data.txt").to_str().unwrap())["code"],
                 "invalidRequest"
             );
-            let absent = runtime
+            let (absent, _) = runtime
                 .start_invocation(11, request("data.txt"), Err(test_files_unavailable()))
                 .unwrap();
             assert_eq!(
@@ -484,7 +484,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
                 "installation cannot manufacture a filesystem service"
             );
 
-            let pending = runtime
+            let (pending, _) = runtime
                 .start_invocation(11, request(":wait"), Ok(files.clone()))
                 .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -603,7 +603,7 @@ fn invoke_registration(
             .as_millis() as u64
             + 10_000,
     };
-    let id = runtime
+    let (id, _) = runtime
         .start_invocation(owner, request, Err(test_files_unavailable()))
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -1396,6 +1396,7 @@ exports.activate = context => {
                 Err(test_files_unavailable()),
             )
             .unwrap()
+            .0
     };
     let abandoned = start_profile();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -1501,7 +1502,7 @@ exports.activate = context => {
     }
     control("delay");
     let active = runtime.snapshot_for(11).extensions[0].clone();
-    let pending_id = runtime.start_invocation(11, ExtensionHostInvocationRequest {
+    let (pending_id, _) = runtime.start_invocation(11, ExtensionHostInvocationRequest {
         extension_id: extension_id.clone(), registration_id: links.clone(), registration_generation: None,
         activation_generation: active.activation_generation, incarnation: active.incarnation.unwrap(),
         operation: "provideTerminalLinks".into(), payload: json!({"line": "LINK", "terminal": {"id": "one", "name": "Shell", "processId": 1}}),

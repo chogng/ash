@@ -22,6 +22,8 @@ import type { IOpenConfiguration, IWindowsMainService } from './windows.js';
 import { WINDOW_OPEN_FILES_CHANNEL, WINDOW_OPEN_FILES_RESPONSE_CHANNEL, validateWindowFilesResponse, type IWindowFilesRequest, type WindowFilesResponse } from '../../window/common/window.js';
 import type { ICodeWindow, IWindowBounds, IWindowState } from '../../window/electron-main/window.js';
 import { findWindowOnWorkspaceOrFolder } from './windowsFinder.js';
+import type { DevelopmentEvent, DevelopmentLaunch, DevelopmentRequest } from '../../debug/common/extensionHostDebug.js';
+import { ExtensionDevelopmentWindow } from './extensionDevelopmentWindow.js';
 
 export interface IWorkbenchWindow<TWindow> extends IFocusableWindow, ICodeWindowHandle<TWindow> {
 	readonly id: number;
@@ -283,6 +285,7 @@ export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> exten
 	private readonly managedWindows = this._register(new DisposableMap<string, ManagedWindowHost<TWindow>>());
 	private readonly fileRequests = this._register(new DisposableMap<number, WindowFileRequest>());
 	private readonly workspaceOpenings = new Map<string, Promise<TWindow | undefined>>();
+	private readonly developmentWindows = new Set<ExtensionDevelopmentWindow>();
 	private readonly recoveredWorkspaces = new Set<string>();
 	private lastClosedWindowState: IWindowState | undefined;
 	private nextFileRequest = 0;
@@ -294,6 +297,7 @@ export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> exten
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
 		super();
+		this._register(toDisposable(() => { void this.closeExtensionDevelopmentWindows(); }));
 		this._register(auxiliaryWindowsMainService.onDidChangeWindowState(({ parentId, event }) => {
 			const parent = [...this.getWindows(), ...this.managedWindowValues()].find(window => window.id === parentId);
 			if (!parent || parent.isDestroyed()) return;
@@ -313,6 +317,34 @@ export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> exten
 		const host = this.workbenchWindows.get(id)
 			?? [...this.managedWindows].map(([, window]) => window.codeWindow).find(window => window?.win.id === id);
 		return host && !host.win.isDestroyed() ? host : undefined;
+	}
+
+	public async openExtensionDevelopmentHostWindow(owner: number, project: DevelopmentLaunch, report: (event: DevelopmentEvent) => void): Promise<void> {
+		this.assertNotDisposed();
+		const windows = [...this.developmentWindows];
+		if (windows.some(window => window.owner === owner && window.hasSession(project.id))) throw new Error('Duplicate development session');
+		const existing = windows.find(window => window.matches(owner, project));
+		if (existing) return existing.open(project.id, report);
+
+		const window = new ExtensionDevelopmentWindow(owner, project);
+		this.developmentWindows.add(window);
+		void window.whenClosed.then(() => this.developmentWindows.delete(window));
+		await window.open(project.id, report);
+	}
+
+	public async requestExtensionHostDebug(owner: number, request: DevelopmentRequest): Promise<unknown> {
+		const window = [...this.developmentWindows].find(candidate => candidate.owner === owner && candidate.hasSession(request.id));
+		if (!window) throw new Error('Development session closed');
+		return window.debug.request(request);
+	}
+
+	public async closeExtensionDevelopmentHostWindow(owner: number, sessionId?: string): Promise<void> {
+		const windows = [...this.developmentWindows].filter(window => window.owner === owner && (sessionId === undefined || window.hasSession(sessionId)));
+		await Promise.all(windows.map(window => window.close(sessionId)));
+	}
+
+	public async closeExtensionDevelopmentWindows(): Promise<void> {
+		await Promise.all([...this.developmentWindows].map(window => window.close()));
 	}
 
 	public getWindowCount(): number {

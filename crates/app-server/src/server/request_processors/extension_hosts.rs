@@ -275,7 +275,7 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: ExtensionHostInvokeStartParams = decode(params)?;
-        let invocation_id = self
+        let (invocation_id, pause_budget) = self
             .extension_host_runtime(connection)?
             .start_invocation(
                 connection.connection_id,
@@ -299,7 +299,10 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
                 }),
             )
             .map_err(runtime_rpc_error)?;
-        result(&ExtensionHostInvokeStartResult { invocation_id })
+        result(&ExtensionHostInvokeStartResult {
+            invocation_id,
+            debug_pause_budget_millis: pause_budget.map(|budget| budget.as_millis() as u32),
+        })
     }
 
     pub(super) fn extension_host_invoke_read(

@@ -1,4 +1,9 @@
 import './services/imageResize/electron-browser/imageResizeService.js';
+import './contrib/debug/electron-browser/extensionHostDebugService.js';
+import './contrib/debug/electron-browser/extensionHostDebug.contribution.js';
+import './contrib/extensions/electron-browser/extensionDevelopment.contribution.js';
+import { registerDevelopmentProject } from './contrib/extensions/electron-browser/developmentProject.contribution.js';
+import { IWorkspaceContextService } from '../platform/workspace/common/workspace.js';
 import './contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import './services/imageEditor/electron-browser/nativeImageEditorService.js';
 import './contrib/relauncher/browser/relauncher.contribution.js';
@@ -47,6 +52,10 @@ import './contrib/update/electron-browser/update.contribution.js';
 import { ITunnelService } from '../platform/tunnel/common/tunnel.js';
 import { TunnelService } from './services/tunnel/electron-browser/tunnelService.js';
 
+registerDevelopmentProject(accessor => {
+	const workspace = accessor.get(IWorkspaceContextService);
+	return () => workspace.getWorkspace();
+});
 registerSingleton(IHostService, NativeHostService, InstantiationType.Delayed);
 registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationType.Delayed);
 registerSingleton(IIntegrityService, IntegrityService, InstantiationType.Delayed);

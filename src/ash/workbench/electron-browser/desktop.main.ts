@@ -34,6 +34,7 @@ import { IndexedDbWorkingCopyBackupService } from '../services/workingCopy/brows
 import { AppServerProtocolClient } from '../../platform/agentHost/browser/appServerProtocolClient.js';
 import { AppServerTextDocumentHost } from '../services/textfile/browser/appServerTextDocumentHost.js';
 import { AppServerIdeHost } from '../services/editor/browser/appServerIdeHost.js';
+import { AppServerExtensionDevelopmentHost } from '../services/extensions/electron-browser/appServerExtensionDevelopmentHost.js';
 import { IEnvironmentVariableService } from '../contrib/terminal/common/environmentVariable.js';
 import { IChatEditingService } from '../contrib/chat/common/editing/chatEditingService.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
@@ -131,7 +132,7 @@ export class DesktopMain extends Disposable {
 				(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; },
 				...this.rendererCapabilities,
 				(_client, _appServer, localClient) => registerLocalTranscriptionService(transcriptionServices, localClient),
-			], { window: 'ide', browser: true, textDocuments: true, agentHosts: true, transportHandshake: true }, workspaceTrust, mainProcessService, async (localApi, factories, authority, attempt) => {
+			], { window: 'ide', browser: true, appTools: true, textDocuments: true, agentHosts: true, transportHandshake: true }, workspaceTrust, mainProcessService, async (localApi, factories, authority, attempt) => {
 				if (!resolverScope.value) {
 					const scope = new DisposableStore();
 					resolverScope.value = scope;
@@ -255,6 +256,9 @@ export class DesktopMain extends Disposable {
 						const hosts = new DisposableStore();
 						hosts.add(services.createInstance(AppServerTextDocumentHost, documentClient!, { applyEdits: editing.applyEdits.bind(editing), finishTurn: editing.finishTurn.bind(editing) }));
 						const ide = hosts.add(services.createInstance(AppServerIdeHost, documentClient!));
+						if (documentClient === localBrowserClient) {
+							hosts.add(services.createInstance(AppServerExtensionDevelopmentHost, documentClient!));
+						}
 						hosts.add(services.get(IEnvironmentVariableService).registerCollectionProvider('ash.ide', () => ide.readTerminalEnvironment()));
 						return hosts;
 					} : undefined,

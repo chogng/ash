@@ -523,9 +523,10 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
             );
             let mut restricted =
                 core_api::AgentRuntime::tool_profile(&server.agent_runtime()).unwrap();
-            server.local_tool_runtime().unwrap().restrict_mcp_servers(
+            server.local_tool_runtime().unwrap().restrict_turn_tools(
                 &mut restricted,
                 &std::collections::BTreeSet::from(["user:mcp:catalog".into()]),
+                None,
             );
             assert!(restricted.allows_tool(&ToolName::new("exec").unwrap()));
             for tool in capabilities["result"]["tools"].as_array().unwrap() {

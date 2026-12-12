@@ -126,10 +126,32 @@ impl<'a> PluginRequestProcessor<'a> {
                         .dir()
                         .resolve_existing(path)
                         .map_err(|_| invalid_params())?;
-                    let package = LocalPluginPackage::load(root).map_err(plugin_error)?;
-                    self.plugin_authority()?
-                        .install_local(command_id, params.expected_revision, &package)
-                        .map_err(plugin_error)
+                    let authority = self.plugin_authority()?;
+                    let package = LocalPluginPackage::load(&root).map_err(plugin_error)?;
+                    if let Some(previous) = params.replace_development_digest {
+                        // Ordinary installations cannot opt into replacing immutable versions.
+                        // The launch directory is supplied only by the isolated desktop process.
+                        let directory = std::env::var_os("ASH_EXTENSION_DEVELOPMENT_ROOT")
+                            .and_then(|path| std::fs::canonicalize(path).ok())
+                            .ok_or_else(invalid_params)?;
+                        if directory != root.canonicalize().map_err(|_| invalid_params())? {
+                            return Err(invalid_params());
+                        }
+                        let digest =
+                            PluginPackageDigest::new(previous).map_err(|_| invalid_params())?;
+                        authority
+                            .replace_development(
+                                command_id,
+                                params.expected_revision,
+                                &package,
+                                digest,
+                            )
+                            .map_err(plugin_error)
+                    } else {
+                        authority
+                            .install_local(command_id, params.expected_revision, &package)
+                            .map_err(plugin_error)
+                    }
                 },
             )
             .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))??;

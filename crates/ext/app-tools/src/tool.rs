@@ -10,6 +10,8 @@ use ash_action_policy::SandboxCompatibility;
 use ash_app_server_protocol::protocol::app_tools::ArtifactCanvasEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactTableEdit;
+use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
+use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
 use ash_async_utils::CancellationToken;
 use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
@@ -97,6 +99,18 @@ pub struct TaskCommand {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AppToolOperation {
+    AshExtensionCreate {
+        directory: String,
+        name: String,
+        template: AshExtensionTemplate,
+    },
+    AshExtensionCheck {
+        directory: String,
+    },
+    AshExtensionRun {
+        directory: String,
+        target: AshExtensionTarget,
+    },
     ReadBoundArtifact {},
     EditBoundDocument {
         revision: String,
@@ -297,6 +311,28 @@ impl AppToolService {
                 CoreError::Policy(format!("invalid {} arguments: {error}", call.name))
             })?;
         match &operation {
+            AppToolOperation::AshExtensionCreate {
+                directory, name, ..
+            } => {
+                validate_extension_directory(directory)?;
+                if name.len() > 48
+                    || !name.starts_with(|c: char| c.is_ascii_lowercase())
+                    || !name.split('-').all(|part| {
+                        !part.is_empty()
+                            && part
+                                .bytes()
+                                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                    })
+                {
+                    return Err(CoreError::Policy(
+                        "invalid Ash extension project name".into(),
+                    ));
+                }
+            }
+            AppToolOperation::AshExtensionCheck { directory }
+            | AppToolOperation::AshExtensionRun { directory, .. } => {
+                validate_extension_directory(directory)?
+            }
             AppToolOperation::ReadBoundArtifact {} => {}
             AppToolOperation::EditBoundDocument { revision, edits } => {
                 artifacts::validate(revision, edits)?
@@ -522,6 +558,18 @@ impl ToolService for AppToolService {
             serde_json::to_vec(&json!({ "tool": call.name, "arguments": call.arguments }))
                 .map_err(|error| CoreError::Policy(error.to_string()))?;
         let summary = match operation {
+            AppToolOperation::AshExtensionCreate {
+                directory,
+                name,
+                template,
+            } => {
+                format!("Create Ash extension {name} ({template:?}) in {directory}")
+            }
+            AppToolOperation::AshExtensionRun { directory, target } => {
+                format!(
+                    "Start Ash extension ({target:?}) in {directory}. Rust projects execute the workspace build task as the current user."
+                )
+            }
             AppToolOperation::CreateModelComparison {
                 prompt,
                 workspace_mode,
@@ -649,7 +697,7 @@ impl ToolService for AppToolService {
             turn_id: identity.turn_id().clone(),
             call_id: call.id.clone(),
         };
-        if matches!(call.name.as_str(), "tasks_run" | "create_model_comparison")
+        if requires_review(call.name.as_str())
             && matches!(
                 authorization,
                 ToolAuthorization::Sandboxed(_)
@@ -657,10 +705,12 @@ impl ToolService for AppToolService {
                     | ToolAuthorization::ExecPolicyGranted(_)
             )
         {
-            let message = if call.name.as_str() == "tasks_run" {
-                "workspace tasks require reviewed execution authority"
-            } else {
-                "model comparisons require reviewed execution authority"
+            let message = match call.name.as_str() {
+                "tasks_run" => "workspace tasks require reviewed execution authority",
+                "create_model_comparison" => {
+                    "model comparisons require reviewed execution authority"
+                }
+                _ => "extension development requires reviewed execution authority",
             };
             return Err(CoreError::Policy(message.into()));
         }
@@ -715,7 +765,7 @@ impl ActionPolicyService for AppToolPolicy {
                 "application action does not match its registered authority".into(),
             ));
         }
-        if matches!(name, "tasks_run" | "create_model_comparison") {
+        if requires_review(name) {
             return Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
                 request.action().digest().clone(),
                 capabilities(name),
@@ -728,6 +778,22 @@ impl ActionPolicyService for AppToolPolicy {
     }
 }
 
+fn validate_extension_directory(directory: &str) -> Result<(), CoreError> {
+    if !std::path::Path::new(directory).is_absolute() || directory.chars().any(char::is_control) {
+        return Err(CoreError::Policy(
+            "expected an absolute project directory".into(),
+        ));
+    }
+    bounded(directory, 4096)
+}
+
+fn requires_review(name: &str) -> bool {
+    matches!(
+        name,
+        "tasks_run" | "create_model_comparison" | "ash_extension_create" | "ash_extension_run"
+    )
+}
+
 fn capabilities(name: &str) -> CapabilitySet {
     // These tools consume frozen Turn input and return Turn output. They need
     // no filesystem, configuration, or external mutation authority.
@@ -738,10 +804,11 @@ fn capabilities(name: &str) -> CapabilitySet {
         return CapabilitySet::new([]);
     }
     CapabilitySet::new([Capability::new(
-        if name == "tasks_run" {
-            CapabilityKind::ProcessSpawn
-        } else {
-            CapabilityKind::SystemConfiguration
+        match name {
+            "tasks_run" | "ash_extension_run" => CapabilityKind::ProcessSpawn,
+            "ash_extension_create" => CapabilityKind::FileWrite,
+            "ash_extension_check" => CapabilityKind::FileRead,
+            _ => CapabilityKind::SystemConfiguration,
         },
         format!("ash-app:{name}"),
     )])

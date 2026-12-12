@@ -10,6 +10,15 @@ New SDK capabilities follow the [capability opening principles](../../docs/edito
 
 ## Extension development
 
+In a trusted local folder in Ash Desktop, run **Extensions: Create Ash Extension**
+and choose **TypeScript IDE extension**. The generated project includes a copy
+of the SDK declarations and uses Node's built-in type stripping. Set a breakpoint
+on `console.log(message)` in `extension/main.ts` with F9, press F5 and review the
+permissions in the development window. Run `local.<project-name>.hello` there.
+Inspect the **Local** scope in the original IDE, step with F10 and resume with F5.
+For compiled projects, keep the original source and the entry's adjacent
+`.js.map` in the package. See the [desktop guide](../../docs/editor-extensions.md#当前开发入口).
+
 Choose the package's execution host and verify its admitted capabilities before
 implementing a feature. Public types describe the author contract; they do not
 grant execution or imply that every host implements every operation. Ordinary

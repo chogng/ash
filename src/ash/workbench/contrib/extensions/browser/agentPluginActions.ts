@@ -12,15 +12,18 @@ export function describePluginPermission(permission: PluginPermission): string {
 	}
 }
 
-export async function reviewLocalExtensionPermissions(plugin: PluginPackageView, plugins: IPluginManagementService, dialogs: IDialogService): Promise<void> {
+export async function reviewLocalExtensionPermissions(plugin: PluginPackageView, plugins: IPluginManagementService, dialogs: IDialogService, options?: { readonly development: boolean; }): Promise<void> {
 	const catalog = await plugins.list();
 	const selected = catalog.packages.find(value => value.id === plugin.id && value.digest === plugin.digest);
 	if (!selected) { return; }
 	await dialogs.prompt({
-		title: selected.displayName, message: `${selected.id} · ${selected.version}`,
+		custom: options?.development,
+		title: options?.development ? localize('extensionDevelopment.permissionTitle', 'Extension development · {0}', selected.displayName) : selected.displayName,
+		message: `${selected.id} · ${selected.version}`,
 		detail: [localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', selected.permissions.length ? selected.permissions.map(describePluginPermission).join('; ') : localize({ bundle: 'ash.extensions', key: 'noPermissions' }, 'None')),
-		localize({ bundle: 'ash.extensions', key: 'localExtensionDocumentNotice' }, 'Ash extensions use the product Node host with user-level filesystem, network and child-process access and inherited developer environment variables. Editor callbacks can receive unsaved text. Grant permissions only to packages you trust.'),
-		localize({ bundle: 'ash.extensions', key: 'localExtensionDigest' }, 'Package digest: {0}', selected.digest)].join('\n\n'),
+		selected.permissions.some(permission => permission.type === 'process') && localize({ bundle: 'ash.extensions', key: 'localExtensionProcessNotice' }, 'This package can run a local program with your user account’s access to files, the network and other processes. Only grant access to code you trust.'),
+		selected.hasEditorExtensions && localize({ bundle: 'ash.extensions', key: 'localExtensionDocumentNotice' }, 'Ash extensions use the product Node host with user-level filesystem, network and child-process access and inherited developer environment variables. Editor callbacks can receive unsaved text. Grant permissions only to packages you trust.'),
+		localize({ bundle: 'ash.extensions', key: 'localExtensionDigest' }, 'Package digest: {0}', selected.digest)].filter(Boolean).join('\n\n'),
 		buttons: [{ label: selected.granted ? localize({ bundle: 'ash.extensions', key: 'revokeLocalExtension' }, 'Revoke permissions') : localize({ bundle: 'ash.extensions', key: 'grantLocalExtension' }, 'Grant permissions'), run: () => selected.granted ? plugins.revokeGrant(selected, catalog.revision) : plugins.grant(selected, catalog.revision) }],
 	});
 }

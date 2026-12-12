@@ -76,6 +76,30 @@ struct RetainedOutputEvent {
 struct HealthProbe {
     request: PendingHostRequest,
     started: Instant,
+    pause: DebugPause,
+}
+
+/// Independent baselines keep a previous breakpoint from extending a later request.
+#[derive(Clone, Copy)]
+struct DebugPause(Option<Duration>);
+
+impl DebugPause {
+    const LIMIT: Duration = Duration::from_secs(15 * 60);
+
+    fn start(process: &Arc<dyn ExtensionHostProcess>) -> Self {
+        Self(process.debug_pause_time())
+    }
+
+    fn elapsed(self, process: &Arc<dyn ExtensionHostProcess>) -> Duration {
+        self.0
+            .and_then(|initial| {
+                process
+                    .debug_pause_time()
+                    .map(|now| now.saturating_sub(initial))
+            })
+            .unwrap_or_default()
+            .min(Self::LIMIT)
+    }
 }
 
 struct SupervisorState {
@@ -268,7 +292,12 @@ impl ExtensionHostSupervisor {
                             })
                             .is_err();
                         }
-                        Ok(None) if probe.started.elapsed() < self.inner.limits.request_timeout => {
+                        Ok(None)
+                            if process.as_ref().is_some_and(|host| {
+                                probe.started.elapsed()
+                                    < self.inner.limits.request_timeout + probe.pause.elapsed(host)
+                            }) =>
+                        {
                             state.health_probe = Some(probe);
                         }
                         Ok(None) | Err(_) => failed = true,
@@ -282,6 +311,7 @@ impl ExtensionHostSupervisor {
                             state.health_probe = Some(HealthProbe {
                                 request,
                                 started: Instant::now(),
+                                pause: DebugPause::start(&process),
                             })
                         }
                         // Cancellation and shutdown retain priority over a health probe.
@@ -692,10 +722,27 @@ impl ExtensionHostSupervisor {
             .map_err(|_| ExtensionHostError::HostExited)?
             .initialization
             .clone();
+        let pause = DebugPause::start(process);
         let activate = self.request(process, incarnation, HostRequestKind::Activate(params))?;
-        let response = activate
-            .recv_timeout(self.inner.limits.startup_timeout)?
-            .ok_or(ExtensionHostError::StartupTimedOut)?;
+        let started = Instant::now();
+        let response = loop {
+            let remaining = (self.inner.limits.startup_timeout + pause.elapsed(process))
+                .saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return Err(ExtensionHostError::StartupTimedOut);
+            }
+            let poll = if pause.0.is_some() {
+                if !self.inner.activation.authority().authorizes() {
+                    return Err(ExtensionHostError::AuthorityDenied);
+                }
+                remaining.min(Duration::from_millis(50))
+            } else {
+                remaining
+            };
+            if let Some(response) = activate.recv_timeout(poll)? {
+                break response;
+            }
+        };
         let activated = require_success(Some(response), |success| {
             matches!(success, HostSuccess::Activated(_))
         })?;

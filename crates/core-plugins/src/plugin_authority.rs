@@ -61,14 +61,34 @@ impl PluginAuthorityCommandId {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum PluginAuthorityCommand {
-    Install { package: InstalledPluginRef },
-    Enable { package: InstalledPluginRef },
-    Disable { package: InstalledPluginRef },
-    Grant { package: InstalledPluginRef },
-    RevokeGrant { package: InstalledPluginRef },
-    RevokePackage { package: InstalledPluginRef },
-    RestorePackage { package: InstalledPluginRef },
-    Uninstall { package: InstalledPluginRef },
+    Install {
+        package: InstalledPluginRef,
+    },
+    ReplaceDevelopment {
+        previous: PluginPackageDigest,
+        package: InstalledPluginRef,
+    },
+    Enable {
+        package: InstalledPluginRef,
+    },
+    Disable {
+        package: InstalledPluginRef,
+    },
+    Grant {
+        package: InstalledPluginRef,
+    },
+    RevokeGrant {
+        package: InstalledPluginRef,
+    },
+    RevokePackage {
+        package: InstalledPluginRef,
+    },
+    RestorePackage {
+        package: InstalledPluginRef,
+    },
+    Uninstall {
+        package: InstalledPluginRef,
+    },
 }
 
 /// Compare-and-swap request applied to the durable Plugin authority.
@@ -421,7 +441,19 @@ impl PluginActivationAuthority {
         expected_revision: u64,
         package: &LocalPluginPackage,
     ) -> Result<PluginInstallResult, PluginError> {
-        self.install_validated(command_id, expected_revision, package)
+        self.install_validated(command_id, expected_revision, package, None)
+    }
+
+    /// Swap only the development snapshot selected by the caller. The new bytes
+    /// are admitted before the previous activation or its grants are retired.
+    pub fn replace_development(
+        &self,
+        command_id: PluginAuthorityCommandId,
+        expected_revision: u64,
+        package: &LocalPluginPackage,
+        previous: PluginPackageDigest,
+    ) -> Result<PluginInstallResult, PluginError> {
+        self.install_validated(command_id, expected_revision, package, Some(previous))
     }
 
     fn install_validated(
@@ -429,6 +461,7 @@ impl PluginActivationAuthority {
         command_id: PluginAuthorityCommandId,
         expected_revision: u64,
         package: &LocalPluginPackage,
+        previous: Option<PluginPackageDigest>,
     ) -> Result<PluginInstallResult, PluginError> {
         let package_lifecycle =
             self.inner.package_lifecycle.lock().map_err(|_| {
@@ -438,8 +471,14 @@ impl PluginActivationAuthority {
         let command = self.apply(PluginAuthorityCommandRequest {
             command_id,
             expected_revision,
-            command: PluginAuthorityCommand::Install {
-                package: installed.clone(),
+            command: match &previous {
+                Some(digest) => PluginAuthorityCommand::ReplaceDevelopment {
+                    previous: digest.clone(),
+                    package: installed.clone(),
+                },
+                None => PluginAuthorityCommand::Install {
+                    package: installed.clone(),
+                },
             },
         });
         drop(package_lifecycle);
@@ -450,6 +489,12 @@ impl PluginActivationAuthority {
                 return Err(error);
             }
         };
+        // Removal reacquires package_lifecycle and rechecks all references.
+        if let Some(previous) = previous
+            && previous != installed.digest
+        {
+            let _ = self.remove_unreferenced_object(&previous);
+        }
         Ok(PluginInstallResult {
             package: installed,
             command,
@@ -800,9 +845,42 @@ fn apply_command(
     command: &PluginAuthorityCommand,
 ) -> Result<(), PluginError> {
     match command {
-        PluginAuthorityCommand::Install { package } => {
+        PluginAuthorityCommand::Install { package }
+        | PluginAuthorityCommand::ReplaceDevelopment { package, .. } => {
             validate_author_api_admission(store, package)?;
             let key = InstalledKey::from_package(package);
+            if let PluginAuthorityCommand::ReplaceDevelopment { previous, .. } = command {
+                let prior = installed
+                    .values()
+                    .find(|item| item.id == package.id && &item.digest == previous)
+                    .ok_or_else(|| {
+                        authority_error(
+                            PluginErrorKind::PackageConflict,
+                            "Development source no longer matches its previous installation",
+                        )
+                    })?;
+                let prior_key = InstalledKey::from_package(prior);
+                if revoked.get(&prior_key) == Some(prior) {
+                    return Err(authority_error(
+                        PluginErrorKind::PackageRevoked,
+                        "A revoked development package cannot be replaced",
+                    ));
+                }
+                if prior == package {
+                    return Ok(());
+                }
+                if prior_key != key && installed.contains_key(&key) {
+                    return Err(authority_error(
+                        PluginErrorKind::PackageConflict,
+                        "The requested development version is already installed separately",
+                    ));
+                }
+                if enabled.get(&prior.id) == Some(prior) {
+                    enabled.remove(&prior.id);
+                }
+                granted.remove(&prior_key);
+                installed.remove(&prior_key);
+            }
             if revoked.get(&key) == Some(package) {
                 return Err(authority_error(
                     PluginErrorKind::PackageRevoked,

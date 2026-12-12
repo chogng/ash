@@ -124,6 +124,38 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         .map_err(|error| CoreError::Execution(error.to_string()))?;
         let scope = ash_automation::AutomationScope::CodeOnly;
         let host_operation = match operation {
+            AppToolOperation::AshExtensionCreate {
+                directory,
+                name,
+                template,
+            } => AppHostOperation::AshExtensionCreate {
+                directory: self.validate_extension_directory(
+                    &directory,
+                    context,
+                    ash_file_access::Permission::WriteFiles,
+                )?,
+                name,
+                template,
+            },
+            AppToolOperation::AshExtensionCheck { directory } => {
+                AppHostOperation::AshExtensionCheck {
+                    directory: self.validate_extension_directory(
+                        &directory,
+                        context,
+                        ash_file_access::Permission::ReadFiles,
+                    )?,
+                }
+            }
+            AppToolOperation::AshExtensionRun { directory, target } => {
+                AppHostOperation::AshExtensionRun {
+                    directory: self.validate_extension_directory(
+                        &directory,
+                        context,
+                        ash_file_access::Permission::ExecuteCommands,
+                    )?,
+                    target,
+                }
+            }
             AppToolOperation::ReadAttemptComparison {} => {
                 return comparison_evidence(&caller, context);
             }
@@ -522,12 +554,11 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         self.execute_app_host(host_operation, context, cancellation)
     }
 
-    fn validate_task_directory(
+    fn open_local_directory(
         &self,
         directory: &str,
         context: &AppToolContext,
-        access: TaskDirectoryAccess,
-    ) -> Result<String, CoreError> {
+    ) -> Result<ash_file_access::Dir, CoreError> {
         if matches!(
             self.context
                 .session_view(&context.session_id)
@@ -539,14 +570,66 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             )
         ) {
             return Err(CoreError::Policy(
-                "IDE task execution is only available for local execution targets".into(),
+                "IDE workspace access is only available for local execution targets".into(),
             ));
         }
         if !std::path::Path::new(directory).is_absolute() {
-            return Err(CoreError::Policy("task directory must be absolute".into()));
+            return Err(CoreError::Policy(
+                "workspace directory must be absolute".into(),
+            ));
         }
-        let dir = ash_file_access::Dir::open_local(directory)
-            .map_err(|error| CoreError::Execution(error.to_string()))?;
+        ash_file_access::Dir::open_local(directory)
+            .map_err(|error| CoreError::Execution(error.to_string()))
+    }
+
+    fn validate_extension_directory(
+        &self,
+        directory: &str,
+        context: &AppToolContext,
+        permission: ash_file_access::Permission,
+    ) -> Result<String, CoreError> {
+        let dir = self.open_local_directory(directory, context)?;
+        let path = dir.canonical_path();
+        let access = if permission == ash_file_access::Permission::WriteFiles {
+            ash_file_access::PathOperation::Write
+        } else {
+            ash_file_access::PathOperation::Read
+        };
+        // A normal IDE folder is an environment grant. Managed checkouts and
+        // explicitly added session roots are separate sources of authority.
+        let authorized =
+            |permission, operation| -> Result<bool, CoreError> {
+                Ok(self
+                    .workspace_authorizations(&context.session_id, &context.thread_id, permission)?
+                    .iter()
+                    .any(|authorization| {
+                        authorization.ensure_active().is_ok()
+                            && authorization.dir().strip_canonical_prefix(path).is_ok_and(
+                                |relative| authorization.path_policy().allows(relative, operation),
+                            )
+                    }))
+            };
+        if authorized(permission, access)?
+            && (permission == ash_file_access::Permission::ReadFiles
+                || authorized(
+                    ash_file_access::Permission::ReadFiles,
+                    ash_file_access::PathOperation::Read,
+                )?)
+        {
+            return Ok(path.to_string_lossy().into_owned());
+        }
+        Err(CoreError::Policy(
+            "extension project is outside the caller's granted capabilities".into(),
+        ))
+    }
+
+    fn validate_task_directory(
+        &self,
+        directory: &str,
+        context: &AppToolContext,
+        access: TaskDirectoryAccess,
+    ) -> Result<String, CoreError> {
+        let dir = self.open_local_directory(directory, context)?;
         let path = dir.canonical_path();
         let runtime = self
             .environment_runtime
@@ -581,41 +664,51 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         session: &ash_protocol::SessionId,
         thread: &ash_protocol::ThreadId,
     ) -> Result<Vec<ash_file_access::Authorization>, CoreError> {
+        self.workspace_authorizations(session, thread, ash_file_access::Permission::ReadFiles)
+    }
+
+    fn workspace_authorizations(
+        &self,
+        session: &ash_protocol::SessionId,
+        thread: &ash_protocol::ThreadId,
+        permission: ash_file_access::Permission,
+    ) -> Result<Vec<ash_file_access::Authorization>, CoreError> {
         let runtime = self
             .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut authorizations: Vec<ash_file_access::Authorization> = match runtime
             .dir_grants
-            .thread_scope(thread, ash_file_access::Permission::ReadFiles)
+            .thread_scope(thread, permission)
             .map_err(|error| CoreError::Policy(error.to_string()))?
         {
             Some(scope) => scope.authorizations().cloned().collect(),
             None => runtime
                 .selected_grant
                 .as_ref()
-                .and_then(|grant| grant.authorize(ash_file_access::Permission::ReadFiles).ok())
+                .and_then(|grant| grant.authorize(permission).ok())
                 .into_iter()
                 .collect(),
         };
         if let Some(default) = runtime
             .selected_grant
             .as_ref()
-            .and_then(|grant| grant.authorize(ash_file_access::Permission::ReadFiles).ok())
+            .and_then(|grant| grant.authorize(permission).ok())
             && !authorizations
                 .iter()
                 .any(|authorization| authorization.dir() == default.dir())
         {
             authorizations.push(default);
         }
-        authorizations.extend(runtime.dirs.values().filter_map(|dir| {
-            dir.grant
-                .authorize(ash_file_access::Permission::ReadFiles)
-                .ok()
-        }));
+        authorizations.extend(
+            runtime
+                .dirs
+                .values()
+                .filter_map(|dir| dir.grant.authorize(permission).ok()),
+        );
         if let Some(snapshot) = runtime
             .dir_grants
-            .snapshot_for(session, ash_file_access::Permission::ReadFiles)
+            .snapshot_for(session, permission)
             .map_err(|error| CoreError::Policy(error.to_string()))?
         {
             authorizations.extend(snapshot.authorizations().iter().cloned());
@@ -740,9 +833,14 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     "the initiating window does not support application tools".into(),
                 )
             })?;
-        if !capability.agents
-            || matches!(operation, AppHostOperation::CheckUpdate {}) && !capability.desktop
-        {
+        let supported = match operation {
+            AppHostOperation::AshExtensionCreate { .. }
+            | AppHostOperation::AshExtensionCheck { .. }
+            | AppHostOperation::AshExtensionRun { .. } => capability.desktop && !capability.agents,
+            AppHostOperation::CheckUpdate {} => capability.agents && capability.desktop,
+            _ => capability.agents,
+        };
+        if !supported {
             return Err(CoreError::Execution(
                 "application capability is unavailable in the initiating window".into(),
             ));

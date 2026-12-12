@@ -21,6 +21,58 @@ fn call(name: &str, arguments: Value) -> ToolCall {
 }
 
 #[test]
+fn extension_tools_constrain_the_project_and_require_review_before_side_effects() {
+    let directory = std::env::current_dir().unwrap();
+    let tools = AppToolService::new(Arc::new(Host));
+    let check = json!({"directory":directory});
+    let run = json!({"directory":directory,"target":"agents"});
+    let create = json!({"directory":directory,"template":"rust","name":"word-count"});
+    for (tool, args, approval) in [
+        ("ash_extension_check", check, false),
+        ("ash_extension_create", create, true),
+        ("ash_extension_run", run, true),
+    ] {
+        let request = tools.prepare(&call(tool, args.clone())).unwrap();
+        let decision = AppToolPolicy
+            .decide(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .unwrap();
+        assert_eq!(matches!(decision, ExecutionDecision::AskUser(_)), approval);
+        let mut injected = args;
+        injected["command"] = json!("unexpected");
+        assert!(tools.prepare(&call(tool, injected)).is_err());
+    }
+    for name in ["../project", "a/b", "-a", "a--b", "a-", "a.b", "Ab"] {
+        assert!(
+            tools
+                .prepare(&call(
+                    "ash_extension_create",
+                    json!({"directory":directory,"name":name,"template":"rust"})
+                ))
+                .is_err()
+        );
+    }
+    assert!(
+        tools
+            .prepare(&call(
+                "ash_extension_check",
+                json!({"directory":"relative"})
+            ))
+            .is_err()
+    );
+    assert!(
+        tools
+            .prepare(&call(
+                "ash_extension_run",
+                json!({"directory":directory,"target":"shell"})
+            ))
+            .is_err()
+    );
+}
+
+#[test]
 fn list_threads_bounds_the_page_and_rejects_partial_cursors() {
     for args in [
         json!({"limit":0}),

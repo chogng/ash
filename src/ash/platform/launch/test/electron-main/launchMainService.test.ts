@@ -10,6 +10,12 @@ import { InstantiationService } from '../../../instantiation/common/instantiatio
 import { IWindowsMainService, type IOpenConfiguration } from '../../../windows/electron-main/windows.js';
 import { LaunchMainService, parseWindowLaunch } from '../../electron-main/launchMainService.js';
 
+const unusedDevelopmentWindows = {
+	async openExtensionDevelopmentHostWindow() { throw new Error('Unexpected development launch'); },
+	async closeExtensionDevelopmentHostWindow() { throw new Error('Unexpected development close'); },
+	async requestExtensionHostDebug() { throw new Error('Unexpected extension debug request'); },
+};
+
 test('launch parsing separates files, project options, window policy and literal filenames', () => {
 	assert.deepEqual(parseLaunchArguments(['--folder', 'project', '--reuse-window', '--goto', 'one.ts:2:7', 'two.ts', '--', '-literal']), {
 		paths: ['one.ts:2:7', 'two.ts', '-literal'], urls: [], workspace: { kind: WorkspaceOpenTargetKind.Folder, path: 'project' }, newWindow: false, reuseWindow: true, goto: true, wait: false, waitMarkerFilePath: undefined,
@@ -37,6 +43,7 @@ test('launch creation requires the window service and resolves folders and file 
 		let opened: IOpenConfiguration | undefined;
 		using services = new InstantiationService();
 		services.registerInstance(IWindowsMainService, {
+			...unusedDevelopmentWindows,
 			open: async configuration => {
 				opened = configuration;
 				return { whenClosed: Promise.resolve(), whenFilesClosed: Promise.resolve() };
@@ -57,7 +64,7 @@ test('waiting launches release their marker after file completion, failure or ap
 	try {
 		let finish!: () => void;
 		using services = new InstantiationService();
-		services.registerInstance(IWindowsMainService, { open: async () => ({ whenClosed: new Promise<void>(() => { }), whenFilesClosed: new Promise<void>(resolve => { finish = resolve; }) }) });
+		services.registerInstance(IWindowsMainService, { ...unusedDevelopmentWindows, open: async () => ({ whenClosed: new Promise<void>(() => { }), whenFilesClosed: new Promise<void>(resolve => { finish = resolve; }) }) });
 		using launch = services.createInstance(LaunchMainService);
 		const marker = join(root, 'marker');
 		await writeFile(marker, '');
@@ -72,7 +79,7 @@ test('waiting launches release their marker after file completion, failure or ap
 		launch.dispose();
 		await assert.rejects(access(marker), { code: 'ENOENT' });
 		using failingServices = new InstantiationService();
-		failingServices.registerInstance(IWindowsMainService, { open: async () => { throw new Error('Open failed'); } });
+		failingServices.registerInstance(IWindowsMainService, { ...unusedDevelopmentWindows, open: async () => { throw new Error('Open failed'); } });
 		using failing = failingServices.createInstance(LaunchMainService);
 		await writeFile(marker, '');
 		await assert.rejects(failing.start(request), /Open failed/);

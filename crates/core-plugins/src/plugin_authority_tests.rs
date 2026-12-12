@@ -118,6 +118,102 @@ fn authority_persists_install_enable_disable_and_exact_replay() {
 }
 
 #[test]
+fn development_reload_swaps_only_the_expected_digest_and_never_inherits_its_grant() {
+    let profile = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let original = package(source.path(), "acme/review", "1.0.0");
+    let authority = PluginActivationAuthority::open(profile.path()).unwrap();
+    let installed = authority
+        .install_local(
+            PluginAuthorityCommandId::new("install").unwrap(),
+            0,
+            &original,
+        )
+        .unwrap()
+        .package;
+    for (id, command) in [
+        (
+            "enable",
+            PluginAuthorityCommand::Enable {
+                package: installed.clone(),
+            },
+        ),
+        (
+            "grant",
+            PluginAuthorityCommand::Grant {
+                package: installed.clone(),
+            },
+        ),
+    ] {
+        authority.apply(request(&authority, id, command)).unwrap();
+    }
+    let replace = |id: &str, revision, source: &LocalPluginPackage| {
+        authority.replace_development(
+            PluginAuthorityCommandId::new(id).unwrap(),
+            revision,
+            source,
+            installed.digest.clone(),
+        )
+    };
+    let unchanged = replace("unchanged", 3, &original).unwrap();
+    assert_eq!(unchanged.command.activation_generation, 2);
+    assert_eq!(
+        authority.snapshot().granted(),
+        std::slice::from_ref(&installed)
+    );
+
+    fs::write(source.path().join("mcp/test.json"), "{ }").unwrap();
+    let changed = LocalPluginPackage::load(source.path()).unwrap();
+    assert!(replace("stale", 3, &changed).is_err());
+    assert_eq!(authority.snapshot().activation().packages().len(), 1);
+    let swapped = replace("replace", 4, &changed).unwrap();
+    assert_ne!(swapped.package.digest, installed.digest);
+    assert_eq!(swapped.command.revision, 5);
+    assert_eq!(swapped.command.activation_generation, 3);
+    assert_eq!(
+        replace("replace", 4, &changed).unwrap().command.disposition,
+        PluginAuthorityDisposition::Replayed
+    );
+    assert!(replace("wrong-digest", 5, &changed).is_err());
+    let snapshot = authority.snapshot();
+    assert_eq!(snapshot.installed(), &[swapped.package]);
+    assert!(snapshot.granted().is_empty());
+    assert!(snapshot.enabled().is_empty());
+    assert!(snapshot.activation().packages().is_empty());
+}
+
+#[test]
+fn development_reload_cannot_adopt_another_installed_version() {
+    let profile = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let authority = PluginActivationAuthority::open(profile.path()).unwrap();
+    let install = |id: &str, version: &str| {
+        let local = package(source.path(), "acme/review", version);
+        authority
+            .install_local(
+                PluginAuthorityCommandId::new(id).unwrap(),
+                authority.snapshot().revision(),
+                &local,
+            )
+            .unwrap()
+            .package
+    };
+    let original = install("first", "1.0.0");
+    let other = install("second", "2.0.0");
+    let next = LocalPluginPackage::load(source.path()).unwrap();
+    let error = authority
+        .replace_development(
+            PluginAuthorityCommandId::new("replace").unwrap(),
+            2,
+            &next,
+            original.digest.clone(),
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), PluginErrorKind::PackageConflict);
+    assert_eq!(authority.snapshot().installed(), &[original, other]);
+}
+
+#[test]
 fn formal_version_content_is_immutable_and_requires_a_version_bump() {
     let profile = tempdir().unwrap();
     let source = tempdir().unwrap();

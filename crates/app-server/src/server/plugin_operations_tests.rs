@@ -186,6 +186,19 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
     let replay = call(&server, &mut connection, 3, "plugin/installLocal", params);
     assert_eq!(replay["result"]["command"]["disposition"], "replayed");
     assert_eq!(replay["result"]["digest"], installed["result"]["digest"]);
+    let replacement = call(
+        &server,
+        &mut connection,
+        30,
+        "plugin/installLocal",
+        serde_json::json!({
+            "commandId":"replace-regular-install",
+            "expectedRevision":1,
+            "path":"extension",
+            "replaceDevelopmentDigest":installed["result"]["digest"],
+        }),
+    );
+    assert_eq!(replacement["error"]["code"], -32602);
     let list = call(
         &server,
         &mut connection,

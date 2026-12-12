@@ -114,6 +114,7 @@ import { ElectronOpenerService } from '../../platform/opener/electron-main/elect
 import { NativeKeyboardLayoutMainService, keyboardLayoutChannel } from '../../platform/keyboardLayout/electron-main/nativeKeyboardLayoutMainService.js';
 import { UserKeyboardLayoutMainService, userKeyboardLayoutChannel } from '../../platform/keyboardLayout/electron-main/userKeyboardLayoutMainService.js';
 import { NativeMenubarMainService, nativeMenubarIpcRoutes } from '../../platform/menubar/electron-main/menubarMainService.js';
+import { ElectronExtensionHostDebugBroadcastChannel } from '../../platform/debug/electron-main/extensionHostDebugIpc.js';
 import { clearElectronApplicationMenu, createElectronMenubarHost, Menubar } from '../../platform/menubar/electron-main/menubar.js';
 import { powerMonitorChannel, colorSchemeChannel, windowSplashIpcRoutes, nativeHostIpcRoutes, type INativeHostMainService } from '../../platform/native/electron-main/nativeHostIpc.js';
 import { applicationBadgeIpcRoute } from '../../platform/native/electron-main/applicationBadge.js';
@@ -422,6 +423,7 @@ export class AshApplication extends Disposable {
 	}));
 	private readonly logService = this._register(this.loggerService.createLogger('main'));
 	private readonly maintenance = this._register(new MutableDisposable<IDisposable>());
+	private extensionHostDebug!: ElectronExtensionHostDebugBroadcastChannel;
 	private closePersistentServicesPromise: Promise<void> | undefined;
 	private localAppServerRestart: Promise<void> | undefined;
 	private readonly appServerProcessDiagnostics = this._register(new AppServerProcessDiagnostics());
@@ -775,6 +777,7 @@ export class AshApplication extends Disposable {
 		this.workspaces = workspaces;
 		this.remoteConnections = this.createRemoteConnections(workspaces);
 		launchServices.registerInstance(IWindowsMainService, this.windowsMainService);
+		this.extensionHostDebug = launchServices.createInstance(ElectronExtensionHostDebugBroadcastChannel);
 		launchServices.registerInstance(ILogService, this.logService);
 		this.launchMainService = this._register(launchServices.createInstance(LaunchMainService));
 		if (process.platform === 'darwin') {
@@ -1986,6 +1989,7 @@ export class AshApplication extends Disposable {
 		windowDisposables.add(toDisposable(() => this.dialogs.cancelWindow(window)));
 		const ipcRoutes = [
 			...this.mainProcessIpcRoutes(window, () => getWorkspaceRemoteAuthority(workspaceContext.getWorkspace()) ? undefined : supervisor),
+			...this.extensionHostDebug.routes(window, windowDisposables, () => workspaceContext.getResolvedWorkspace().folders.map(folder => folder.uri)),
 			...terminalRecovery.routes,
 			...this.remoteAgentHostRoutes(window, rendererEntry.url, windowDisposables),
 			...workspaceHost.routes(),
@@ -2547,6 +2551,7 @@ export class AshApplication extends Disposable {
 					const themeScope = () => `sessions:${session.workspaceContext.getWorkspace().id}`;
 					const ipcRoutes = [
 						...this.mainProcessIpcRoutes(window, () => getWorkspaceRemoteAuthority(session.workspaceContext.getWorkspace()) ? undefined : sessionsRelay),
+						...this.extensionHostDebug.projectRoutes('agents', window, windowDisposables),
 						applicationBadgeIpcRoute(setApplicationBadge),
 						...this.terminalLifetimeRoutes(windowDisposables),
 						...this.remoteAgentHostRoutes(window, sessionsEntry.url, windowDisposables),
@@ -2974,6 +2979,7 @@ export class AshApplication extends Disposable {
 		const services = this.persistentServices;
 		this.closePersistentServicesPromise = Promise.allSettled([
 			close('maintenance', () => this.maintenance.clear()),
+			close('extensionDevelopment', () => this.windowsMainService.closeExtensionDevelopmentWindows()),
 			close('remoteTunnel', () => this.remoteTunnel.value?.stopTunnel()),
 			close('invitations', () => this.invitationPersistence.catch(() => { }))
 				.then(() => close('storage', () => this.storageMainService?.close())),

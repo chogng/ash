@@ -115,6 +115,28 @@ test('completion during a pending read wakes a fenced invocation without polling
 	assert.equal(cancels, 0);
 });
 
+test('a development host can suspend the completion timer without changing the invocation deadline', async () => {
+	using completed = new Emitter<string>();
+	let now = 100;
+	const invoke = (budget?: number) => invokeExtensionHost({
+		onDidComplete: completed.event,
+		onDidDisconnect: Event.None,
+		start: async request => {
+			assert.equal(request.deadlineUnixMillis, 1000);
+			completed.fire('paused');
+			now = 35_000;
+			return { invocationId: 'paused', ...(budget === undefined ? {} : { debugPauseBudgetMillis: budget }) };
+		},
+		read: async () => ({ state: 'succeeded', payload: 'resumed' }),
+		cancel: async () => ({ disposition: 'alreadyTerminal' }),
+	}, invocation(), new AbortController().signal, { now: () => now });
+	assert.equal(await invoke(900_000), 'resumed');
+	now = 100;
+	await assert.rejects(invoke(), /deadline elapsed/);
+	now = 100;
+	await assert.rejects(invoke(900_001), /Debugger pause budget/);
+});
+
 test('cancels a pending connection-owned invocation when the caller aborts', async () => {
 	const controller = new AbortController();
 	const cancelled: string[] = [];

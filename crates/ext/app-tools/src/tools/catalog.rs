@@ -5,6 +5,8 @@ use ash_app_server_protocol::protocol::app_tools::AppToolsCapability;
 use ash_app_server_protocol::protocol::app_tools::ArtifactCanvasEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactTableEdit;
+use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
+use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
 use ash_protocol::ToolCategory;
 use ash_protocol::ToolDefinition;
 use ash_protocol::ToolName;
@@ -29,6 +31,9 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
     };
     let agents = host.is_some_and(|host| host.agents);
     match tool {
+        AppTool::AshExtensionCreate | AppTool::AshExtensionCheck | AppTool::AshExtensionRun => {
+            host.is_some_and(|host| host.desktop && !host.agents)
+        }
         AppTool::CheckAppUpdate => agents && host.is_some_and(|host| host.desktop),
         AppTool::ReadAttemptComparison
         | AppTool::CompleteAttemptComparison
@@ -163,6 +168,15 @@ fn tool_parameters(tool: AppTool) -> Value {
         "description":"Plan ID using ASCII letters, digits, hyphens, underscores or colons."
     });
     let properties = match tool {
+        AppTool::AshExtensionCreate => json!({
+            "directory":string,
+            "name":{"type":"string","maxLength":48,"pattern":"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+            "template":inline_schema::<AshExtensionTemplate>()
+        }),
+        AppTool::AshExtensionCheck => json!({"directory":string}),
+        AppTool::AshExtensionRun => json!({
+            "directory":string, "target":inline_schema::<AshExtensionTarget>()
+        }),
         AppTool::ReadAttemptComparison
         | AppTool::AutomationList
         | AppTool::ListProjects

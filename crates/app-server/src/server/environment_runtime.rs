@@ -1307,12 +1307,13 @@ impl EnvironmentToolRuntime {
         self.reloadable.capability_catalog(disabled_mcp)
     }
 
-    pub(crate) fn restrict_mcp_servers(
+    pub(crate) fn restrict_turn_tools(
         &self,
         profile: &mut ash_protocol::ToolProfileSnapshot,
         disabled: &std::collections::BTreeSet<String>,
+        host: Option<&ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
     ) {
-        self.reloadable.restrict_mcp_servers(profile, disabled);
+        self.reloadable.restrict_turn_tools(profile, disabled, host);
     }
 
     pub(crate) fn definitions(&self) -> Vec<ash_protocol::ToolDefinition> {

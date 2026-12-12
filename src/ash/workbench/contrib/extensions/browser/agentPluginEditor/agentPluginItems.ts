@@ -14,7 +14,14 @@ export interface BuiltInPluginConnector {
 	readonly toolSet: string;
 }
 
-interface BuiltInAgentPlugin {
+interface PluginToolLabel {
+	readonly label: string;
+	readonly description: string;
+}
+
+export interface BuiltInAgentPlugin {
+	readonly skills: readonly string[];
+	readonly tools: ReadonlyMap<string, PluginToolLabel>;
 	readonly icon: Icon;
 	readonly updatedAt?: string;
 	readonly overview?: string;
@@ -22,13 +29,25 @@ interface BuiltInAgentPlugin {
 }
 
 /** Built-in providers opt into Customize separately from window support. Enablement stays with the host. */
-export function getBuiltInAgentPlugin(manifest: unknown, document: Document): BuiltInAgentPlugin | undefined {
+export function getBuiltInAgentPlugin(manifest: unknown, document: Document, target = ExtensionUiTarget.Agents): BuiltInAgentPlugin | undefined {
 	if (!isRecord(manifest) || !isRecord(manifest.ashAgentPlugin)
-		|| !Array.isArray(manifest.ashUiTargets) || !manifest.ashUiTargets.includes(ExtensionUiTarget.Agents)) {
+		|| !Array.isArray(manifest.ashUiTargets) || !manifest.ashUiTargets.includes(target)) {
 		return undefined;
 	}
-	const { icon, updatedAt, overview, connector } = manifest.ashAgentPlugin;
+	const { icon, updatedAt, overview, connector, skills } = manifest.ashAgentPlugin;
+	const tools = new Map<string, PluginToolLabel>();
+	if (isRecord(manifest.ashAgentPlugin.tools)) {
+		for (const [name, value] of Object.entries(manifest.ashAgentPlugin.tools)) {
+			if (isRecord(value) && typeof value.label === 'string' && typeof value.description === 'string'
+				&& !value.label.startsWith('%') && !value.description.startsWith('%')) {
+				tools.set(name, { label: value.label, description: value.description });
+			}
+		}
+	}
 	return {
+		skills: Array.isArray(skills) ? [...new Set(skills.filter((name): name is string =>
+			typeof name === 'string' && name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name)))] : [],
+		tools,
 		icon: (typeof icon === 'string' ? getRegisteredIcon(icon, document) : undefined) ?? Lxicon.extensions,
 		updatedAt: pluginUpdateDate(updatedAt),
 		overview: typeof overview === 'string' && !overview.startsWith('%') ? overview.trim() || undefined : undefined,

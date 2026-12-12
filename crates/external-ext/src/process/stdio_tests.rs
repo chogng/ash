@@ -46,6 +46,7 @@ fn transport() -> (StdioExtensionHostProcess, BufReader<TcpStream>) {
     );
     (
         StdioExtensionHostProcess {
+            debug_clock: None,
             registration_handler,
             child: Mutex::new(None),
             writer: Mutex::new(Some(writer)),

@@ -518,7 +518,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         // Project a single generation into the requesting window. This is a
         // discovery view only; individual turns still enforce their own scope.
         if let Some(window) = window {
-            let desktop = window.application.as_ref().is_some_and(|host| host.desktop);
+            let desktop = window
+                .application
+                .as_ref()
+                .is_some_and(|host| host.agents && host.desktop);
             let computer_use = tool_sets.iter().find(|set| set.id == "core.computer-use");
             tools.retain(|tool| {
                 if tool.source != ToolSourceDto::Host {

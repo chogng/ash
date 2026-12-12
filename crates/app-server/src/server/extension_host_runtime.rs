@@ -720,7 +720,7 @@ impl ExtensionHostRuntime {
         owner: u64,
         request: ExtensionHostInvocationRequest,
         files: Result<Arc<dyn ash_file_system::FileSystem>, ash_external_ext::HostFailure>,
-    ) -> Result<String, ExtensionHostRuntimeError> {
+    ) -> Result<(String, Option<Duration>), ExtensionHostRuntimeError> {
         self.inner.start_invocation(owner, request, files)
     }
 
@@ -1211,7 +1211,7 @@ impl RuntimeInner {
         owner: u64,
         mut request: ExtensionHostInvocationRequest,
         files: Result<Arc<dyn ash_file_system::FileSystem>, ash_external_ext::HostFailure>,
-    ) -> Result<String, ExtensionHostRuntimeError> {
+    ) -> Result<(String, Option<Duration>), ExtensionHostRuntimeError> {
         let _gate = self
             .reconcile_gate
             .lock()
@@ -1340,6 +1340,7 @@ impl RuntimeInner {
             .map_err(|_| ExtensionHostRuntimeError::Internal)?
             .install(&id, Arc::clone(&handle), result_cleanup)?;
         let weak = Arc::downgrade(self);
+        let pause_budget = handle.debug_pause_budget();
         let invocation_id = id.clone();
         let client_host = Arc::clone(&self.client_host);
         let extension_id = request.extension_id;
@@ -1401,7 +1402,7 @@ impl RuntimeInner {
             self.refresh_generation_locked(&mut state)?
         };
         self.publish(generation);
-        Ok(id)
+        Ok((id, pause_budget))
     }
 
     fn complete_invocation(

@@ -3191,13 +3191,16 @@ impl AppServer {
         precondition: Option<&thread_store::ThreadEventPrecondition>,
     ) -> Result<ash_core::StartTurnResult, CoreError> {
         let record = self.threads.thread_catalog_record(thread)?;
-        if let (Some(store), Some(profile)) = (&self.history_store, &mut request.tool_profile) {
-            let disabled = store.disabled_mcp_servers(&record.session_id)?;
-            if !disabled.is_empty()
-                && let Some(ports) = self.local_tool_runtime()
-            {
-                ports.restrict_mcp_servers(profile, &disabled);
-            }
+        if let (Some(ports), Some(profile)) = (self.local_tool_runtime(), &mut request.tool_profile)
+        {
+            let disabled = self
+                .history_store
+                .as_ref()
+                .map(|store| store.disabled_mcp_servers(&record.session_id))
+                .transpose()?
+                .unwrap_or_default();
+            let host = connection.and_then(|id| self.client_host.app_tools_capability(id));
+            ports.restrict_turn_tools(profile, &disabled, host.as_ref());
         }
         let route = session_execution_router::SessionExecutionRouter::new(&self.threads)
             .resolve(&record.session_id)?;

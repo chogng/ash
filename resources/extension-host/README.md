@@ -14,6 +14,10 @@ V8 executable's source directory:
 - `scm.js` provides the Ash SCM bridge.
 - `node.mjs` binds the Node/Electron runtime to Host RPC and resolves `@ash/sdk`
   for explicitly admitted `api: ash` extensions. Other author modules are rejected.
+- `development.mjs` runs in a worker only for the exact development package
+  selected by the desktop launch. It connects a local Inspector session to the
+  main thread, exchanges debugger messages over the launcher's private pipe and
+  reports pause transitions to the supervisor on a separate authenticated stream.
 
 The package assembler copies these runtime resources, renaming `ash.js` to `ash.mjs`.
 Node, browser and optional V8 launchers bind the same public API to each admitted

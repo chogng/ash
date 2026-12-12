@@ -11,6 +11,8 @@ Rust SDK 是[统一后端扩展接口](../../docs/editor-extensions.md#统一后
 
 ## 独立开发
 
+为智能体窗口增加独立工具时，可直接从 Ash IDE 的“扩展: 创建 Ash 扩展”选择“Rust 智能体工具（推荐）”。[Rust 工具开发流程](../../docs/editor-extensions.md#用-rust-开发智能体工具)使用标准输入输出上的 MCP 和独立 Cargo 工作区。需要自定义编辑器命令时，可选“Rust + TypeScript 工具与界面”。下文的 Host RPC SDK 适用于已准入的能力提供程序。
+
 [独立扩展开发](../docs/development.md) 提供 SDK 导出、仓库外 Academy 项目、构建检查、本地加载／重载诊断及中立提交包流程。公开 `editor_client` 模块承载文档客户端 v1 的请求和经过校验的声明，Academy 已直接消费；源码 workspace 仍集中维护，导出时将依赖与 package 元数据物化为独立 Cargo manifests。导出 SDK 不携带生产 Host 实现或签名密钥。
 
 ## 当前源码及验证状态

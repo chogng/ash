@@ -90,8 +90,9 @@ export async function invokeExtensionHost(transport: ExtensionHostInvokeTranspor
 	const completed = new DeferredPromise<void>();
 	const subscriptions = new DisposableStore();
 	let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+	let waitUntil = normalized.deadlineUnixMillis;
 	const scheduleDeadline = () => {
-		const remaining = normalized.deadlineUnixMillis - now();
+		const remaining = waitUntil - now();
 		if (remaining <= 0) deadline.abort();
 		else deadlineTimer = setTimeout(scheduleDeadline, Math.min(remaining, 0x7fffffff));
 	};
@@ -113,8 +114,15 @@ export async function invokeExtensionHost(transport: ExtensionHostInvokeTranspor
 		scheduleDeadline();
 		throwIfCancelled(pendingSignal, 'Extension Host invocation cancelled');
 		const started = transport.start(normalized).then(value => {
-			const result = exactRecord(value, 'Extension Host invocation start result', ['invocationId']);
+			const result = exactRecord(value, 'Extension Host invocation start result', ['invocationId'], ['debugPauseBudgetMillis']);
 			const id = boundedText(result.invocationId, 'Extension Host invocation ID', 256);
+			// Only an attached supervisor can extend the completion wait. It still
+			// enforces the original execution deadline, excluding actual pauses.
+			if (!abandoned && result.debugPauseBudgetMillis !== undefined) {
+				waitUntil += boundedPositiveSafeInteger(result.debugPauseBudgetMillis, 'Debugger pause budget', 900_000);
+				clearTimeout(deadlineTimer);
+				scheduleDeadline();
+			}
 			invocationId = id;
 			// Start can allocate a session after its caller has already left. The late
 			// continuation still owns that identity and must retire it exactly once.
@@ -125,7 +133,7 @@ export async function invokeExtensionHost(transport: ExtensionHostInvokeTranspor
 		if (!completionBeforeStart) await raceCancellationError(completed.p, pendingSignal);
 		while (true) {
 			throwIfCancelled(pendingSignal, 'Extension Host invocation cancelled');
-			if (now() >= normalized.deadlineUnixMillis) throw new ExtensionHostInvocationError('deadlineExceeded', 'Extension Host invocation deadline elapsed');
+			if (now() >= waitUntil) throw new ExtensionHostInvocationError('deadlineExceeded', 'Extension Host invocation deadline elapsed');
 			const notified = completed.isSettled;
 			const result = normalizeReadResult(await raceCancellationError(transport.read(invocationId), pendingSignal));
 			if (result.state === 'pending') {

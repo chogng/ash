@@ -29,6 +29,7 @@ class PrepareTests(unittest.TestCase):
                 "build/download/artifacts.py",
                 "build/prepare.py",
                 "resources/extension-host/node.mjs",
+                "resources/extension-host/development.mjs",
                 "resources/extension-host/ash.js",
                 "resources/extension-host/scm.js",
                 "resources/extension-host/host.mjs",

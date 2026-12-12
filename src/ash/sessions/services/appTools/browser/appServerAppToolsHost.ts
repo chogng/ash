@@ -30,6 +30,10 @@ export class AppServerAppToolsHost extends Disposable {
 
 	private async execute({ operation, ...caller }: AppHostRequestParams, signal: AbortSignal): Promise<unknown> {
 		switch (operation.type) {
+			case 'ashExtensionCreate':
+			case 'ashExtensionCheck':
+			case 'ashExtensionRun':
+				throw new Error('Extension development requires a local IDE');
 			case 'readBoundArtifact':
 			case 'editBoundDocument':
 			case 'editBoundTable':

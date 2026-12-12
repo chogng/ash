@@ -3,7 +3,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { IPluginManagementApi } from '../../../../platform/extensionManagement/common/pluginManagementApi.js';
-import type { IPluginManagementService, PluginCatalogView, PluginInstallation, PluginPackageView } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
+import type { DevelopmentPluginSource, IPluginManagementService, PluginCatalogView, PluginInstallation, PluginPackageView } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { ILocalGitService } from '../../../../platform/git/common/localGitService.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -35,8 +35,12 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 		return { ...catalog, packages: catalog.packages.map(({ uiTargets, ...plugin }) => ({ ...plugin, ...(uiTargets ? { uiTargets: uiTargets.map(target => target === 'ide' ? ExtensionUiTarget.IDE : ExtensionUiTarget.Agents) } : {}) })) };
 	}
 
-	async installLocal(path: string, expectedRevision: number): Promise<PluginInstallation> {
-		const result = await this.api.installLocal({ commandId: `desktop-plugin-install-${crypto.randomUUID()}`, expectedRevision, path, dirId: null });
+	async installLocal(path: string, expectedRevision: number, development?: DevelopmentPluginSource): Promise<PluginInstallation> {
+		const result = await this.api.installLocal({
+			commandId: `desktop-plugin-install-${crypto.randomUUID()}`, expectedRevision, path,
+			dirId: development?.folder.id ?? null,
+			...(development?.previous && { replaceDevelopmentDigest: development.previous.digest }),
+		});
 		return { id: result.id, version: result.version, digest: result.digest };
 	}
 

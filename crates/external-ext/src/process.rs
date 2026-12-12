@@ -38,6 +38,7 @@ pub struct ExtensionLaunchCommand {
     environment: BTreeMap<OsString, OsString>,
     runtime: LaunchRuntime,
     extension_environment: Option<BTreeMap<String, Option<String>>>,
+    development_pipe: Option<OsString>,
 }
 
 impl std::fmt::Debug for ExtensionLaunchCommand {
@@ -71,6 +72,7 @@ impl ExtensionLaunchCommand {
             environment,
             extension_environment: None,
             runtime: LaunchRuntime::Executable(executable.clone()),
+            development_pipe: None,
         };
         if !executable.is_absolute() || !command.working_directory.is_absolute() {
             return Err(ExtensionHostError::InvalidProtocol(
@@ -114,7 +116,14 @@ impl ExtensionLaunchCommand {
             environment: BTreeMap::new(),
             extension_environment: None,
             runtime: LaunchRuntime::NodeHost,
+            development_pipe: None,
         })
+    }
+
+    /// The product supplies this endpoint only for the admitted development snapshot.
+    pub fn with_development_pipe(mut self, pipe: OsString) -> Self {
+        self.development_pipe = Some(pipe);
+        self
     }
 
     /// These values reach extension code during handshake, never the OS loader or host process.
@@ -235,6 +244,11 @@ pub trait ExtensionHostLauncher: Send + Sync {
 /// Control requests can be dispatched while an earlier invocation is pending. An accepted callback
 /// reply transfers ownership to the bounded transport until delivery or incarnation retirement.
 pub trait ExtensionHostProcess: Send + Sync {
+    /// Cumulative debugger stop time for this incarnation, including a current stop.
+    fn debug_pause_time(&self) -> Option<Duration> {
+        None
+    }
+
     /// Installs the supervisor's registration owner before the initial handshake.
     fn set_registration_handler(&self, _handler: Arc<ExtensionRegistrationHandler>) {}
     /// Completes a client request previously received through an invocation waiter.

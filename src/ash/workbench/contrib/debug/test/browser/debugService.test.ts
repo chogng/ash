@@ -67,7 +67,7 @@ import { ITerminalProcessService } from '../../../../../platform/terminal/common
 import { ConfigurationResolverService } from '../../../../services/configurationResolver/browser/configurationResolverService.js';
 import { IConfigurationResolverService } from '../../../../services/configurationResolver/common/configurationResolver.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
-import { type IFileSystemProvider, type IFileWriteOptions, FileSystemProviderCapabilities } from '../../../../../platform/files/common/files.js';
+import { type IFileChangeEvent, type IFileSystemProvider, type IFileWriteOptions, FileSystemProviderCapabilities } from '../../../../../platform/files/common/files.js';
 import { createTestFileService, createTestTextFileService } from '../../../../test/common/testEditorServices.js';
 import { ITextFileService } from '../../../../services/textfile/common/textfiles.js';
 import type { ITextFileSaveEvent } from '../../../../services/textfile/common/textFileService.js';
@@ -103,6 +103,31 @@ const launchJson = `{
   ],
   "compounds": [{ "name": "Both", "configurations": ["One", {"name":"Two", "folder":"project"}], "preLaunchTask": "prepare", "stopAll": true }]
 }`;
+
+test('a burst of workspace invalidations from a build reads the launch configuration once', async () => {
+	using resources = new DisposableStore();
+	using changes = new Emitter<IFileChangeEvent>();
+	using tasks = new FakeTaskService();
+	using processes = new FakeDebugAdapterProcessService();
+	using adapters = new AdapterManager();
+	const root = URI.file('/project');
+	let reads = 0;
+	const files = new class extends FakeFileService {
+		override readonly onDidChangeFiles = changes.event;
+		override async readFile(resource: URI): Promise<IFileBytes> {
+			if (resource.path.endsWith('/.vscode/launch.json')) reads++;
+			return super.readFile(resource);
+		}
+	}(root);
+	using service = createDebugService(resources, files, workspaceService(root), processes, {} as ITerminalService, new TestStorageService(), tasks, adapters);
+	const refreshed = new Promise<void>(resolve => {
+		resources.add(service.getConfigurationManager().onDidChangeConfigurations(() => resolve()));
+	});
+	for (let index = 0; index < 32; index++) changes.fire({ resources: undefined });
+	await refreshed;
+	assert.equal(reads, 1);
+	assert.equal(service.configurations.length, 2);
+});
 
 test('DebugService exposes the active session state for the pause shortcut and clears it after stopping', async () => {
 	using resources = new DisposableStore();

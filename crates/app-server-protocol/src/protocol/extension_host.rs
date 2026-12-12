@@ -538,6 +538,10 @@ pub struct ExtensionHostInvokeStartParams {
 pub struct ExtensionHostInvokeStartResult {
     #[schemars(length(min = 1, max = 256))]
     pub invocation_id: String,
+    /// Additional client wait bound for this debugger-owned process only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub debug_pause_budget_millis: Option<u32>,
 }
 
 /// Reads one invocation state. A terminal read releases the connection-owned session.

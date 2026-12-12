@@ -1,0 +1,10 @@
+{
+  "displayName": "Ash 扩展开发",
+  "description": "通过 IDE 命令或聊天创建、检查和运行本地扩展。使用 $ash-extension-development 获取开发指导。",
+  "create": "扩展: 创建 Ash 扩展",
+  "createTool": "在新子文件夹中创建项目，保留当前对话。",
+  "checkTool": "检查已保存的入口文件并列出支持的窗口，不运行代码。",
+  "runTool": "请求启动独立开发窗口。Rust 项目会先执行构建任务。",
+  "run": "扩展: 运行 Ash 扩展",
+  "validate": "扩展: 检查 Ash 扩展清单"
+}

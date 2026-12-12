@@ -111,6 +111,7 @@ impl ExtensionHostLauncher for TestLauncher {
 #[derive(Default)]
 struct TestProcess {
     starting_speech: usize,
+    debug_pause: Mutex<Option<Duration>>,
     exited: AtomicBool,
     hang_invocations: AtomicBool,
     hang_pings: AtomicBool,
@@ -124,6 +125,10 @@ struct TestProcess {
 }
 
 impl ExtensionHostProcess for TestProcess {
+    fn debug_pause_time(&self) -> Option<Duration> {
+        *self.debug_pause.lock().unwrap()
+    }
+
     fn set_registration_handler(&self, handler: Arc<crate::ExtensionRegistrationHandler>) {
         *self.registration_handler.lock().unwrap() = Some(handler);
     }
@@ -452,6 +457,33 @@ fn snapshot_retains_ordered_process_fenced_output_events() {
     assert_eq!(first.output_events.len(), 1);
     assert_eq!(first.output_events[0].sequence, 1);
     assert_eq!(second.output_events, first.output_events);
+}
+
+#[test]
+fn a_debugger_pause_never_extends_revoked_authority_or_a_later_call() {
+    let launcher = Arc::new(TestLauncher::default());
+    let authority = Arc::new(TestAuthority::authorized());
+    let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
+    supervisor.start().unwrap();
+    let process = Arc::clone(&launcher.processes.lock().unwrap()[0]);
+    *process.debug_pause.lock().unwrap() = Some(Duration::from_secs(40));
+    let host: Arc<dyn ExtensionHostProcess> = process.clone();
+    let first = super::DebugPause::start(&host);
+    *process.debug_pause.lock().unwrap() = Some(Duration::from_secs(75));
+    assert_eq!(first.elapsed(&host), Duration::from_secs(35));
+    let second = super::DebugPause::start(&host);
+    assert_eq!(second.elapsed(&host), Duration::ZERO);
+    *process.debug_pause.lock().unwrap() = Some(Duration::from_secs(3600));
+    assert_eq!(second.elapsed(&host), super::DebugPause::LIMIT);
+
+    process.hang_invocations.store(true, Ordering::Release);
+    let handle = supervisor.begin_invoke(invocation()).unwrap();
+    assert_eq!(handle.debug_pause_budget(), Some(super::DebugPause::LIMIT));
+    authority.authorized.store(false, Ordering::Release);
+    assert!(handle.wait().is_err());
+    assert_eq!(process.cancels.load(Ordering::Acquire), 1);
+    assert!(process.has_exited());
+    assert_eq!(launcher.spawns.load(Ordering::Acquire), 1);
 }
 
 #[test]

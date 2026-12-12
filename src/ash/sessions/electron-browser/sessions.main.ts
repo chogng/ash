@@ -385,6 +385,7 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 					'workbench.contrib.nativeWindow',
 					OpenAgentsWindowSystemWideKeybindingTip.ID,
 					'workbench.contrib.screenshotTool',
+					'workbench.contrib.developmentProject',
 					'workbench.contrib.chatScreenshot',
 					'workbench.contrib.agentsWindowInvitation',
 					'chat.edits.editorOverlay',

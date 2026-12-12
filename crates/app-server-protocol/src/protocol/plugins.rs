@@ -49,6 +49,11 @@ pub struct PluginInstallLocalParams {
     pub expected_revision: u64,
     pub path: String,
     pub dir_id: Option<String>,
+    /// Only a development window can replace the exact snapshot of its launch directory.
+    /// A changed digest always starts disabled and without a grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub replace_development_digest: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

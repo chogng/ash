@@ -111,7 +111,8 @@ export class WorkbenchAgentHostService extends Disposable {
 			agentInteractions: { version: 1 as const, requiresThreadSubscription: true, kinds: ['approval', 'permissions', 'userInput', 'toolResultReview'] as ('approval' | 'permissions' | 'userInput' | 'toolResultReview')[] },
 			...(capabilities.browser ? { browser: { version: 4 as const, observe: true, input: true } } : {}),
 			...(capabilities.textDocuments ? { textDocuments: { version: 2 as const } } : {}),
-			...(desktopTools && capabilities.appTools ? { appTools: { version: 1 as const, agents: true, desktop: true } } : {}),
+			...(desktopTools && capabilities.appTools && (capabilities.window === 'agentWindow' || this.options.connection.kind === 'local')
+				? { appTools: { version: 1 as const, agents: capabilities.window === 'agentWindow', desktop: true } } : {}),
 		};
 	}
 

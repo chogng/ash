@@ -162,7 +162,14 @@ export class DebugService extends Disposable implements IDebugService {
 		}));
 		this._register(workspace.onDidChangeWorkspace(() => this.breakpointsToSendOnResourceSaved.clear()));
 		this._register(this.debugStorage.onDidChangeState(state => this.restoreState(state)));
-		this._register(files.onDidChangeFiles(event => { if (event.resources === undefined || event.resources.some(resource => /\/\.vscode\/launch\.json$/i.test(resource.path))) void this.refresh().catch(error => this.reportError(error)); }));
+		// Large builds can invalidate an entire watch repeatedly. Read the
+		// launch configuration once after the burst, keeping explicit F5 immediate.
+		const refreshLaunch = this._register(new RunOnceScheduler(() => {
+			void this.refresh().catch(error => this.reportError(error));
+		}, 150));
+		this._register(files.onDidChangeFiles(event => {
+			if (event.resources === undefined || event.resources.some(resource => /\/\.vscode\/launch\.json$/i.test(resource.path))) refreshLaunch.schedule();
+		}));
 		let previousFactories = adapters.factories;
 		this._register(adapters.onDidChange(factories => {
 			// Catalog replacement may retire an unrelated extension while another

@@ -22,7 +22,10 @@ let bridge;
 let extension;
 let stopping;
 const args = process.argv.slice(2);
-if (args.length !== 12 || args[0] !== '--extension-id' || args[2] !== '--package'
+const development = args.length === 18 && args[12] === '--development-pipe'
+	&& args[14] === '--protocol-address' && args[16] === '--protocol-token'
+	&& /^127\.0\.0\.1:[1-9]\d{0,4}$/.test(args[15]) && /^[a-f0-9]{64}$/.test(args[17]);
+if ((!development && args.length !== 12) || args[0] !== '--extension-id' || args[2] !== '--package'
 	|| args[4] !== '--entry' || args[6] !== '--api' || args[7] !== 'ash'
 	|| args[8] !== '--protocol-address' || args[10] !== '--protocol-token') {
 	throw new Error('Invalid Node extension host binding');
@@ -50,6 +53,22 @@ const manifestBytes = readFileSync(resolve(root, 'package.json'));
 if (manifestBytes.length > 4 * 1024 * 1024) throw new Error('Extension manifest quota exceeded');
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
 if (typeof manifest.publisher !== 'string' || typeof manifest.name !== 'string') throw new Error('Invalid extension manifest');
+
+const reportDevelopmentError = development ? console.error.bind(console) : undefined;
+if (development) {
+	// A worker can use the local Inspector session while the extension's JS thread
+	// is stopped. No inspector port is opened and extension code is not loaded yet.
+	const { Worker } = await import('node:worker_threads');
+	const debuggerWorker = new Worker(new URL('./development.mjs', import.meta.url), {
+		workerData: { root, entry, pipe: args[13], port: Number(args[15].split(':')[1]), token: args[17] },
+	});
+	await new Promise((ready, reject) => {
+		debuggerWorker.once('message', ready);
+		debuggerWorker.once('error', reject);
+		debuggerWorker.once('exit', () => reject(new Error('Extension debugger closed before initialization')));
+	});
+	debuggerWorker.unref();
+}
 
 function loadLocalization(language) {
 	if (language === 'en' || typeof manifest.l10n !== 'string' || !manifest.l10n) return undefined;
@@ -110,7 +129,9 @@ function applyEnvironment(environment) {
 // Malformed control frames still terminate the process in the transport reader below.
 function reportExtensionError(error) {
 	if (error?.code === 'cancelled') return;
-	process.stderr.write(String(error?.stack ?? error) + '\n');
+	const detail = String(error?.stack ?? error);
+	if (reportDevelopmentError) reportDevelopmentError(detail);
+	else process.stderr.write(detail + '\n');
 }
 process.on('unhandledRejection', reportExtensionError);
 process.on('uncaughtException', reportExtensionError);
@@ -306,9 +327,10 @@ async function dispatch(frame) {
 		await send({ ...ctx, status: 'success', body: success });
 		if (frame.method === 'shutdown') process.exit(0);
 	} catch (error) {
-		// Details stay on captured stderr; only a bounded failure crosses the public protocol.
+		// The private development console can display the stack. Only a bounded
+		// failure crosses the public protocol.
 		const cancellation = error?.code === 'cancelled' || error?.code === 'deadlineExceeded';
-		if (!cancellation) process.stderr.write(String(error?.stack ?? error) + '\n');
+		if (!cancellation) reportExtensionError(error);
 		await send({ ...ctx, status: 'failure', body: { code: frame.method === 'activate' ? 'activationFailed' : cancellation ? error.code : 'internal', message: 'Extension host operation failed' } });
 	}
 }

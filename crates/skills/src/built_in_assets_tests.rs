@@ -26,6 +26,7 @@ fn repository_built_in_skills_form_a_valid_catalog() {
             .map(|entry| entry.id().name.as_str())
             .collect::<Vec<_>>(),
         [
+            "ash-extension-development",
             "code-review",
             "create-instructions",
             "github-workflow",

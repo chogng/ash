@@ -41,8 +41,18 @@ pub(super) fn prepare_extension(
     } else {
         Arc::clone(&deployment.authority)
     };
+    let mut command = deployment.command.clone();
+    if deployment.scope == EditorExtensionScope::Workspace
+        && command.is_node_host()
+        && let Some(pipe) = std::env::var_os("ASH_EXTENSION_DEBUG_PIPE")
+        && let Some(root) = std::env::var_os("ASH_EXTENSION_DEVELOPMENT_ROOT")
+        && let Ok(source) = ash_plugin::LocalPluginPackage::load(root)
+        && source.package_digest().as_str() == deployment.package_digest
+    {
+        command = command.with_development_pipe(pipe);
+    }
     Ok(PreparedExtension {
-        command: deployment.command.clone(),
+        command,
         activation: ExtensionActivationSpec::new(
             deployment.params.clone(),
             activation_generation,

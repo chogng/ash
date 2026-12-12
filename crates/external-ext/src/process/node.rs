@@ -8,6 +8,51 @@ use std::time::Instant;
 
 use crate::ExtensionHostError;
 
+/// The inspector worker stays responsive while V8 stops the extension thread.
+/// Only this incarnation's second, authenticated stream can suspend its clock.
+pub(super) struct DebugClock {
+    stream: TcpStream,
+    stopped: Option<Instant>,
+    total: Duration,
+}
+
+impl DebugClock {
+    pub(super) fn new(stream: TcpStream) -> Result<Self, ExtensionHostError> {
+        stream.set_nonblocking(true)?;
+        Ok(Self {
+            stream,
+            stopped: None,
+            total: Duration::ZERO,
+        })
+    }
+
+    pub(super) fn elapsed(&mut self) -> Duration {
+        let mut buffer = [0; 128];
+        let n = match self.stream.read(&mut buffer) {
+            Ok(n) if n > 0 => n,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => 0,
+            _ => {
+                self.resume();
+                return self.total;
+            }
+        };
+        for byte in &buffer[..n] {
+            if *byte == 1 {
+                self.stopped.get_or_insert_with(Instant::now);
+            } else {
+                self.resume();
+            }
+        }
+        self.total + self.stopped.map_or(Duration::ZERO, |start| start.elapsed())
+    }
+
+    fn resume(&mut self) {
+        if let Some(start) = self.stopped.take() {
+            self.total += start.elapsed();
+        }
+    }
+}
+
 /// A fresh binding is allocated before spawning the child; it is never a product credential.
 /// The listener lives only until this incarnation connects. Loopback works for both Node kinds
 /// and does not expose the control stream through stdin/stdout inherited by debug adapters.

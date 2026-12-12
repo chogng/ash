@@ -1,0 +1,10 @@
+{
+  "displayName": "Ash Extension Development",
+  "description": "Create, check and run local Ash extensions from the IDE or chat. Use $ash-extension-development for a guided workflow.",
+  "create": "Extensions: Create Ash Extension",
+  "createTool": "Create a project in a new subfolder and keep the current chat open.",
+  "checkTool": "Inspect saved entry files and list the supported windows without running code.",
+  "runTool": "Request an isolated development window. Rust projects run their build task first.",
+  "run": "Extensions: Run Ash Extension",
+  "validate": "Extensions: Check Ash Extension Manifest"
+}

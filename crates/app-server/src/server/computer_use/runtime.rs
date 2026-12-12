@@ -227,7 +227,7 @@ impl ComputerUseTools {
         if !self
             .clients
             .app_tools_capability(owner)
-            .is_some_and(|capability| capability.desktop)
+            .is_some_and(|capability| capability.agents && capability.desktop)
         {
             return Err(CoreError::Policy(
                 "Computer Use is unavailable in the originating client".into(),

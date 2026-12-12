@@ -30,9 +30,56 @@
 
 ### 当前开发入口
 
+桌面版 IDE 内置 `ash.extension-development`。在受信任的本地文件夹中按 F1，运行“扩展: 创建 Ash 扩展”（`ash.extensionDevelopment.create`），选择模板并输入项目名。Ash 在新窗口打开项目，`extension/` 存放可安装的本地包，`.vscode/launch.json` 存放启动配置。
+
+1. 运行“扩展: 检查 Ash 扩展清单”（`ash.extensionDevelopment.validate`）检查清单和入口文件。完整的包校验由 App Server 在加载时执行。
+2. 按 F5 启动所选配置，或运行“扩展: 运行 Ash 扩展”（`ash.extensionDevelopment.run`）选择目标窗口。首次进入开发窗口时确认文件夹信任，再按提示检查包的权限和摘要。通用项目可以在同一份临时配置中同时打开 IDE 和智能体窗口。
+3. 在原 IDE 中保存包内文件，查看调试控制台中的版本、摘要和错误。内容发生变化后，可执行扩展或请求权限的包需要重新确认授权。使用编译型语言时，先生成清单中的入口文件，可在启动配置中使用 `preLaunchTask`。如果新包校验失败，开发窗口继续使用上次加载的版本。
+4. 调试示例命令时，打开 `extension/main.ts` 或 `extension/extension.js`，在 `console.log(message)` 所在行按 F9。到开发窗口按 F1，运行 `local.<项目名>.hello`。原 IDE 的“运行和调试”视图显示调用栈和局部变量。使用 F10 逐过程、F11 逐语句、Shift+F11 跳出、F5 继续，或 Shift+F5 停止。控制台显示插件的日志和异常。
+
+### 在 IDE 聊天中开发扩展
+
+在桌面 IDE 打开受信任的本地文件夹，输入 `$ash-extension-development` 并选择技能。例如“创建一个名为 word-count 的 Rust 智能体工具，检查清单并运行测试”。也可以在“扩展”中搜索 `ash.extension-development`，查看“功能”和“技能”。
+
+| 工具                   | 行为                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `ash_extension_create` | 确认后在当前工作区根目录下创建新的项目子目录，返回目录和包 ID。保留当前对话，便于继续修改和检查。                     |
+| `ash_extension_check`  | 检查工作区内项目的已保存清单、入口和构建文件，返回包 ID、版本、贡献类型、目标窗口和构建任务。此步骤不编译或执行代码。 |
+| `ash_extension_run`    | 项目作为工作区根目录打开时，确认后向 IDE 请求启动 `agents`、`ide` 或 `both`。Rust 项目会执行工作区构建任务。          |
+
+工具使用当前 IDE 的文件夹和会话授权。执行前请核对项目、任务和构建脚本。收到 `launchRequested` 后，在调试控制台核对加载结果。在开发窗口单独授予插件所需权限。审批被拒绝时不要重试同一操作。
+
+### 用 Rust 开发智能体工具
+
+在智能体窗口中增加本地计算或后台工具时，首选“Rust 智能体工具（推荐）”。只需在 IDE 聊天中使用时选“IDE 聊天用 Rust 工具”。要加编辑器命令和界面，选“Rust + TypeScript 工具与界面”。仅组织已有能力可用技能，连接现有 HTTPS 服务可用 MCP 服务器模板。这两种声明式项目都无需安装 Rust。
+
+新项目自带[独立 Cargo 工作区](../examples/extensions/rust-tool/)、锁文件和构建任务。开发机需要支持 Rust 2024 edition 的工具链，首次构建需要下载依赖或已有本地缓存。F5 在受信任的项目中执行 Cargo 任务，构建脚本和依赖以当前用户权限运行。只在检查过源码和任务的项目中启动调试。
+
+1. 在 `src/main.rs` 修改 `count_words`。按 F5 或运行“扩展: 运行 Ash 扩展”。`preLaunchTask` 执行 `cargo run -p xtask`，成功后才将程序替换到 `extension/bin/`。首次运行和程序内容改变时，需要在开发窗口授权执行该程序。
+2. 在原 IDE 调试控制台核对 MCP 连接状态和工具名。在已配置模型的开发窗口中试用“请调用 count_words 统计 Hello from Ash 的词数”，预期返回 3。示例按空白分词，不读取文件。纯 Rust 工具通过标准输入输出接入本地 MCP，支持现有的工具目录、调用审批和停用机制，无需修改 Ash 源码。
+3. 修改 Rust 后运行默认构建任务，开发窗口会检测新程序并更新包。只保存 `.rs` 文件不会编译。可以运行 `cargo test` 测试本地逻辑。项目的 `target/`、源文件和锁文件都在插件目录之外。当前平台的可执行文件和 `extension/mcp/tools.json`、清单中的进程权限必须匹配。跨平台交付须为目标系统构建相应程序并核对文件后缀。
+4. 在 `text.split_whitespace()` 行按 F9，选择“调试 Rust 工具示例 (LLDB)”启动。此配置通过 CodeLLDB 单独调试相同的 Rust 函数，使用 `--sample` 输入，无需连接模型。可运行“LLDB：安装或重试调试器”或设置 `debug.lldb.codeLldbPath` 指向已安装的 CodeLLDB。此配置不会附加到正在运行的 MCP 进程。
+5. 混合项目可选“同时启动两个窗口”。在开发 IDE 中运行 `local.<项目名>.countWords`，TypeScript 命令读取获准访问的已保存文件，并通过标准输入把内容传给同一个 Rust 程序。未打开文件时使用示例文本。此命令不需要模型。
+
+### JavaScript 和 TypeScript 调试
+
+纯 JavaScript 和 TypeScript 模板在项目根目录提供 `jsconfig.json` 或 `tsconfig.json`，通过 `types/ash-sdk.d.ts` 引用创建项目时随 Ash 提供的 SDK 声明。无需安装依赖或编译即可运行模板。TypeScript 模板用 `extension.js` 导出 `main.ts` 中的入口，只使用 Node 可擦除的类型语法。需要编译的项目可将清单入口和 `package.json` 的 `main` 指向生成的 JS 文件。让编译器把同名 `.js.map` 放在入口旁边，并把源文件保留在插件包内。
+
+源码调试覆盖桌面版受管 Node 宿主内的 JavaScript 和 TypeScript。纯技能、MCP 远程服务、Rust 和 V8 不在此调试通道内。断点按行设置，不执行调试控制台输入的任意表达式。每次激活或调用可额外暂停最多 15 分钟。运行时间仍受原有超时约束，取消、撤权和关闭窗口仍会终止调用。
+
+### 开发窗口和包的生命周期
+
+同一 IDE 窗口对同一工作区、包路径和目标再次启动调试时，会复用开发窗口。每个会话有独立的控制台输出。停止最后一个会话或关闭发起调试的 IDE 窗口后，Ash 关闭开发实例并清理临时配置。
+
+内置扩展负责创建和检查项目。工作台的 `contrib/debug` 注册调试适配器，`platform/debug` 传递会话事件，`WindowsMainService` 管理开发实例。`platform/extensions` 检查包路径和目标窗口，`workbench/services/extensions` 监听保存并请求加载。App Server 校验新包，核对原包摘要和安装记录版本后一次替换。相同摘要保留原有授权。
+
+已有项目可直接打开含 `.ash-plugin/plugin.json` 的本地包目录并运行上述命令。自定义 F5 配置使用 `"type": "ashExtension"`、`"request": "launch"`、相对于工作区文件夹的 `"extensionPath": "."` 和 `"target": "agents"`、`"ide"` 或 `"both"`。开发窗口支持本地 schema 1 包，市场 schema 2 包仍使用签名分发流程。
+
+开发配置与日常配置的安装记录、授权和登录状态分开。项目文件仍在原工作目录，可执行扩展的 Node 进程具有当前用户权限。只运行可信任的代码。MCP 模板使用公开的 HTTPS 地址，凭据不应写入项目文件。
+
 TS 作者入口是 [`@ash/sdk`](../sdk/typescript/README.md)，通过 `import * as ash from '@ash/sdk'` 使用自带类型的公共接口；普通扩展不需要 Rust 工具链。Node、可选 Rust/V8 与可信 Worker 已使用同一作者 API，现有领域能力与限制见[Ash TypeScript API 的实际范围](#06-ash-typescript-api-的实际范围)。命令调用内的 `ash.files.readTextFile` 经已有 Host RPC 的 `ReadWorkspaceFile` 进入 Rust 文件 owner，当前只在具备包级和目录读授权的本地 Plugin 部署开放，不返回未保存编辑器内容。扩展私有 Secrets 已经由受授权的 Node/V8 宿主接入已有 SecretStore；统一认证和完整文件 API 尚未开放。纯 TS 项目见 [`inspect`](../examples/extensions/inspect/README.md)；实际验证和未覆盖范围见[实现证据与验证](#10-实现证据与验证)。
 
-Rust 作者继续使用 `sdk/rust` 的 Host RPC v1 接口。文档客户端的 `editor.client.v1` 请求、声明与边界校验已进入 `editor_client` 模块，Academy 是真实消费者。客户端通过有限的 `ash:editor/<module>.js` 命名空间导入宿主机制；编译器根据实际宿主导入生成可调用绑定清单，声明文件只提供类型。未知模块、私有值、命名空间及通配重新导出不能绕过构建边界。该入口只覆盖已准入的编辑器客户端；它不是普通 TS 扩展的 `@ash/sdk`，也不把 Workbench 私有服务暴露给扩展。
+已准入的 Rust Provider 使用 `sdk/rust` 的 Host RPC v1 接口。文档客户端的 `editor.client.v1` 请求、声明与边界校验已进入 `editor_client` 模块，Academy 是真实消费者。客户端通过有限的 `ash:editor/<module>.js` 命名空间导入宿主机制；编译器根据实际宿主导入生成可调用绑定清单，声明文件只提供类型。未知模块、私有值、命名空间及通配重新导出不能绕过构建边界。该入口只覆盖已准入的编辑器客户端；它不是普通 TS 扩展的 `@ash/sdk`，也不把 Workbench 私有服务暴露给扩展。
 
 客户端可通过包内字符串字面量 `import('./module.js')` 延迟初始化转换器等重型模块。编译器将其内联为同一资源文件中的惰性初始化器，不增加运行时模块依赖。计算路径、包外动态导入、宿主命名空间动态导入和跳过打包的注释均被拒绝。
 
@@ -968,7 +1015,7 @@ filesystem/network access 也不属于 v1 provider bridge；授权 Node 包自�
 
 新增能力遵循 [SDK 能力开放原则](#sdk-能力开放原则)，先定位具体扩展的实际阻碍，再将所需最小能力及验证范围转入根 [`TODO.md`](../TODO.md)。未开放的 API、语言绑定差异和上游接口清单不构成默认实施队列。当前支持范围由第 0.6、3、4、7 节维护；实施优先级由用户影响、权限或生命周期风险和依赖决定。
 
-普通 TS 作者的 Academy 接线仍需完善；F5／Source Map 和 `.ashx` 工具按根 TODO 保持暂停。已完成的 Rust SDK 导出、开发宿主和客户端构建不能证明这些作者体验已经可用。PDF 的查看、批注与 AI 阅读需求归 [PDF Viewer 方案](../extensions/pdf-viewer/docs/pdf-content.md)，仓库外开发链仅在实际维护受阻时复核。
+普通 TS 作者的 Academy 接线仍需完善。桌面版 F5 支持[本地开发窗口和 Node 源码调试](#当前开发入口)。`.ashx` 工具仍按根 TODO 暂停。PDF 的查看、批注与 AI 阅读需求归 [PDF Viewer 方案](../extensions/pdf-viewer/docs/pdf-content.md)，仓库外开发链仅在实际维护受阻时复核。
 
 ### 仓库外开发链的边界与证据
 
@@ -1022,7 +1069,7 @@ node --test resources/extension-host/node.test.mjs
 node --test build/builtin/typescriptSdk.test.ts
 ```
 
-已有 macOS arm64 验证覆盖上述配置写入、V8 文本编辑、单 key 状态与 Secrets，以及真实 Code／Agents 双窗口的恢复与撤权。Desktop 存储场景在隔离 profile 显式使用私有文件模式；默认加密重开由真实 Node 后端测试配合内存 keyring 覆盖。这些证据不覆盖 Windows／Linux、Remote／TUI、真实系统 keyring 或完整第三方安装与隔离，也不代表 F5／`.ashx` 已完成。新增结果应说明实际平台、入口与未覆盖范围，不在本文累积批次流水。
+已有 macOS arm64 验证覆盖上述配置写入、V8 文本编辑、单 key 状态与 Secrets，以及真实 Code／Agents 双窗口的恢复与撤权。Desktop 存储场景在隔离 profile 显式使用私有文件模式，默认加密重开由真实 Node 后端测试配合内存 keyring 覆盖。[开发窗口桌面测试](../test/smoke/areas/windows/extension-development.spec.ts) 单独覆盖创建本地包、启动开发窗口、保存后重载、JS/TS 断点、入口 Source Map、长暂停后单步、局部变量和临时配置清理。这些证据不覆盖 Windows／Linux、Remote／TUI、真实系统 keyring 或完整第三方分发流程。新增结果应说明实际平台、入口与未覆盖范围，不在本文累积批次流水。
 
 ## Git 内置能力与构建
 
