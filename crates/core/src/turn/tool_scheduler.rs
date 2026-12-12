@@ -183,23 +183,36 @@ impl ToolScheduler {
             cancellation
                 .check()
                 .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-            let snapshot = self.threads.read_thread(thread_id)?;
-            if let Some(streak) = project_tool_failures(&snapshot.items, turn_id)?.active()
-                && streak.count >= TOOL_REPETITION_FAILURE_THRESHOLD
-            {
-                return Err(CoreError::ToolRepetition(format!(
-                    "{} with arguments digest {} failed {} consecutive times",
-                    streak.tool_name, streak.arguments_digest, streak.count
-                )));
-            }
-            let Some(pending) = next_pending_call(&snapshot.items, turn_id, target_tool_call_id)?
-            else {
+            // Only an invocation needs an owned execution snapshot. The final
+            // poll of a batch can release the slot with just the session ID.
+            let selection = self
+                .timing
+                .path()
+                .map(|path| path.measure(ash_utils_critical_path::Work::ToolSelection));
+            let (session_id, work) = self.threads.with_thread_snapshot(thread_id, |snapshot| {
+                if let Some(streak) = project_tool_failures(&snapshot.items, turn_id)?.active()
+                    && streak.count >= TOOL_REPETITION_FAILURE_THRESHOLD
+                {
+                    return Err(CoreError::ToolRepetition(format!(
+                        "{} with arguments digest {} failed {} consecutive times",
+                        streak.tool_name, streak.arguments_digest, streak.count
+                    )));
+                }
+                let session_id = snapshot.session_id.clone();
+                let pending = next_pending_call(&snapshot, turn_id, target_tool_call_id)?;
+                Ok((
+                    session_id,
+                    pending.map(|call| (snapshot.into_owned(), call)),
+                ))
+            })?;
+            drop(selection);
+            let Some((snapshot, pending)) = work else {
                 if resolved_any && target_tool_call_id.is_none() {
                     let _ = self.hooks.event(
                         &HookEventRequest {
                             event: ash_protocol::HookEvent::PostToolBatch,
                             scope: HookEventScope::Turn {
-                                session_id: snapshot.session_id,
+                                session_id,
                                 thread_id: thread_id.clone(),
                                 turn_id: turn_id.clone(),
                             },
@@ -521,7 +534,7 @@ impl ToolScheduler {
                 self.timing.path(),
             )?;
             if approval_mode == ash_protocol::ApprovalMode::Auto
-                && self.threads.read_thread(thread_id)?.sequence != snapshot.sequence
+                && self.threads.thread_sequence(thread_id)? != snapshot.sequence
             {
                 refreshes += 1;
                 if refreshes == 3 {
@@ -798,11 +811,12 @@ impl ToolScheduler {
         thread_id: &ThreadId,
         turn_id: &TurnId,
     ) -> Result<(), CoreError> {
-        let snapshot = self.threads.read_thread(thread_id)?;
-        match rejection_circuit_breaker(&snapshot.items, turn_id) {
-            Some(reason) => Err(CoreError::PolicyCircuitBreaker(reason)),
-            None => Ok(()),
-        }
+        self.threads.with_thread_snapshot(thread_id, |snapshot| {
+            match rejection_circuit_breaker(&snapshot.items, turn_id) {
+                Some(reason) => Err(CoreError::PolicyCircuitBreaker(reason)),
+                None => Ok(()),
+            }
+        })
     }
 
     fn execute(
@@ -812,29 +826,45 @@ impl ToolScheduler {
         reviewed: &ash_action_policy::ActionReviewRequest,
         authorization: ToolAuthorization,
     ) -> Result<ToolSchedulingProgress, CoreError> {
-        // A permission grant never changes the work mode. Investigation processes retain the
-        // read-only sandbox even when a deterministic rule or approval would allow more access.
-        let authorization = match (reviewed.action().kind(), reviewed.sandbox()) {
-            (
-                ash_protocol::ActionKind::LocalProcess(_),
-                ash_action_policy::SandboxCompatibility::Supported(policy),
-            ) => {
-                let snapshot = self.threads.read_thread(context.thread_id())?;
-                let turn = snapshot
-                    .turns
-                    .iter()
-                    .find(|turn| &turn.turn_id == context.turn_id())
-                    .ok_or_else(|| {
-                        CoreError::Journal("tool execution has no owning Turn".into())
-                    })?;
-                if turn.execution_approach().is_analysis() {
-                    ToolAuthorization::Sandboxed(*policy)
-                } else {
-                    authorization
+        let definitions = self.tools.definitions();
+        let authorization = self
+            .threads
+            .with_thread_snapshot(context.thread_id(), |snapshot| {
+                // A permission grant never changes the work mode. Investigation processes retain the
+                // read-only sandbox even when a deterministic rule or approval would allow more access.
+                let authorization = match (reviewed.action().kind(), reviewed.sandbox()) {
+                    (
+                        ash_protocol::ActionKind::LocalProcess(_),
+                        ash_action_policy::SandboxCompatibility::Supported(policy),
+                    ) => {
+                        let turn = snapshot
+                            .turns
+                            .iter()
+                            .find(|turn| &turn.turn_id == context.turn_id())
+                            .ok_or_else(|| {
+                                CoreError::Journal("tool execution has no owning Turn".into())
+                            })?;
+                        if turn.execution_approach().is_analysis() {
+                            ToolAuthorization::Sandboxed(*policy)
+                        } else {
+                            authorization
+                        }
+                    }
+                    _ => authorization,
+                };
+                if !ToolExecutionFacts::allows_in_turn(
+                    &snapshot,
+                    context.turn_id(),
+                    definitions.into_iter().map(|definition| definition.name),
+                    &call.name,
+                )? {
+                    return Err(CoreError::Policy(format!(
+                        "Tool '{}' is outside the current capability scope",
+                        call.name
+                    )));
                 }
-            }
-            _ => authorization,
-        };
+                Ok(authorization)
+            })?;
         let tool_name = call.name.to_string();
         let tool_call_id = call.id.clone();
         let orchestrator = ToolExecutionOrchestrator::new(
@@ -845,21 +875,6 @@ impl ToolScheduler {
             Arc::clone(&self.updates),
             Arc::clone(&self.execution_observer),
         );
-        let snapshot = self.threads.read_thread(context.thread_id())?;
-        let facts = ToolExecutionFacts::for_turn(
-            &snapshot,
-            context.turn_id(),
-            self.tools
-                .definitions()
-                .into_iter()
-                .map(|definition| definition.name),
-        )?;
-        if !facts.allows_tool(&call.name) {
-            return Err(CoreError::Policy(format!(
-                "Tool '{}' is outside the current capability scope",
-                call.name
-            )));
-        }
         let control_broker = self
             .code_mode
             .as_ref()
@@ -944,23 +959,25 @@ impl ToolScheduler {
     ) -> Result<(), CoreError> {
         let outcome = self
             .threads
-            .read_thread(context.thread_id())?
-            .items
-            .iter()
-            .rev()
-            .find_map(|item| match item {
-                ash_protocol::ThreadItem::ToolResult {
-                    tool_call_id: result_id,
-                    is_error,
-                    ..
-                } if result_id == tool_call_id => Some(if *is_error {
-                    ToolExecutionOutcome::Failed
-                } else {
-                    ToolExecutionOutcome::Succeeded
-                }),
-                _ => None,
-            })
-            .unwrap_or(ToolExecutionOutcome::Failed);
+            .with_thread_snapshot(context.thread_id(), |snapshot| {
+                Ok(snapshot
+                    .items
+                    .iter()
+                    .rev()
+                    .find_map(|item| match item {
+                        ash_protocol::ThreadItem::ToolResult {
+                            tool_call_id: result_id,
+                            is_error,
+                            ..
+                        } if result_id == tool_call_id => Some(if *is_error {
+                            ToolExecutionOutcome::Failed
+                        } else {
+                            ToolExecutionOutcome::Succeeded
+                        }),
+                        _ => None,
+                    })
+                    .unwrap_or(ToolExecutionOutcome::Failed))
+            })?;
         self.hooks.after_tool(
             &AfterToolHookRequest {
                 session_id: context.session_id().clone(),
@@ -1064,36 +1081,24 @@ fn call_binding<'a>(
 }
 
 fn next_pending_call(
-    items: &[ThreadItem],
+    snapshot: &ThreadSnapshot,
     turn_id: &TurnId,
     target_tool_call_id: Option<&ToolCallId>,
 ) -> Result<Option<PendingToolCall>, CoreError> {
-    for item in items {
-        let ThreadItem::ToolCall {
-            item_id,
-            turn_id: item_turn_id,
-            tool_call_id,
-            name,
-            arguments_json,
-            binding,
-        } = item
-        else {
-            continue;
-        };
-        if item_turn_id != turn_id
-            || target_tool_call_id.is_some_and(|target| target != tool_call_id)
-            || items.iter().any(|candidate| {
-                matches!(
-                    candidate,
-                    ThreadItem::ToolResult {
-                        tool_call_id: result_call_id,
-                        ..
-                    } if result_call_id == tool_call_id
-                )
-            })
-        {
-            continue;
-        }
+    let mut pending = snapshot.pending_tool_calls(turn_id);
+    let item = match target_tool_call_id {
+        Some(target) => pending.find(|item| matches!(item, ThreadItem::ToolCall { tool_call_id, .. } if tool_call_id == target)),
+        None => pending.last(),
+    };
+    if let Some(ThreadItem::ToolCall {
+        item_id,
+        tool_call_id,
+        name,
+        arguments_json,
+        binding,
+        ..
+    }) = item
+    {
         let arguments = serde_json::from_str(arguments_json).map_err(|error| {
             CoreError::Journal(format!(
                 "durable Tool Call {} has invalid arguments: {error}",

@@ -12,9 +12,6 @@ use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
 use ash_core::ToolOutputSink;
 use ash_core::ToolService;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::ModelProviderError;
 use ash_protocol::ActionDigest;
 use ash_protocol::ActionKind;
 use ash_protocol::ActionPolicyRevision;
@@ -27,6 +24,9 @@ use ash_protocol::ToolCall;
 use ash_protocol::ToolDefinition as ProtocolToolDefinition;
 use ash_protocol::ToolExecutionOutput;
 use ash_protocol::ToolName;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::SemanticModelError;
 use ash_tools::TOOL_SEARCH_TOOL_NAME;
 use ash_tools::ToolBinding;
 use ash_tools::ToolExposure;
@@ -321,7 +321,7 @@ impl ToolSearchRuntime {
                 embedding
                     .search(&query, disabled, cancellation)
                     .map_err(|error| match error {
-                        ModelProviderError::Cancelled(reason) => CoreError::Cancelled(reason),
+                        SemanticModelError::Cancelled(reason) => CoreError::Cancelled(reason),
                         error => CoreError::Execution(format!(
                             "hybrid embedding tool search is unavailable: {error}"
                         )),

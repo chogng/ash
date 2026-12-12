@@ -295,6 +295,13 @@ struct SearchInner {
     work_tx: Sender<WorkSignal>,
 }
 
+impl SearchInner {
+    fn is_current(&self, revision: u64) -> bool {
+        !self.shutdown.load(Ordering::Relaxed)
+            && self.next_query_revision.load(Ordering::Relaxed) == revision
+    }
+}
+
 enum WorkSignal {
     QueryChanged { query_revision: u64, query: String },
     NucleoChanged,
@@ -391,6 +398,10 @@ fn matcher_worker(
                 query_revision: next_revision,
                 query: next_query,
             }) => {
+                // Concurrent callers can enqueue updates in a different order from revision allocation.
+                if !inner.is_current(next_revision) {
+                    continue;
+                }
                 let append = next_query.starts_with(&query);
                 nucleo.pattern.reparse(
                     0,
@@ -417,14 +428,14 @@ fn matcher_worker(
         if inner.shutdown.load(Ordering::Relaxed) {
             break;
         }
-        if !ticking {
+        if !ticking || !inner.is_current(query_revision) {
             continue;
         }
 
         let status = nucleo.tick(MATCH_TICK.as_millis() as u64);
         let search_complete = scan_complete && !status.running;
         if status.changed || force_snapshot || (search_complete && !completion_reported) {
-            let snapshot = build_snapshot(
+            let Some(snapshot) = build_snapshot(
                 &inner,
                 &nucleo,
                 &mut indices_matcher,
@@ -432,8 +443,10 @@ fn matcher_worker(
                 &query,
                 scan_complete,
                 search_complete,
-            );
-            if snapshot_tx.send(snapshot).is_err() {
+            ) else {
+                continue;
+            };
+            if inner.is_current(query_revision) && snapshot_tx.send(snapshot).is_err() {
                 break;
             }
         }
@@ -451,14 +464,19 @@ fn build_snapshot(
     query: &str,
     scan_complete: bool,
     search_complete: bool,
-) -> PathSearchSnapshot {
+) -> Option<PathSearchSnapshot> {
     let snapshot = nucleo.snapshot();
     let pattern = snapshot.pattern().column_pattern(0);
+    // A tick can time out while Nucleo is still scoring the replacement
+    // pattern. The last completed snapshot then belongs to the old query.
+    if pattern.atoms != nucleo.pattern.column_pattern(0).atoms {
+        return None;
+    }
     let mut best = ranking::TopMatches::new(inner.result_limit);
     let mut directories = ranking::TopMatches::new(inner.result_limit);
     for matched in snapshot.matches() {
-        if inner.shutdown.load(Ordering::Relaxed) {
-            break;
+        if !inner.is_current(query_revision) {
+            return None;
         }
         if let Some(item) = snapshot.get_item(matched.idx) {
             let list = if item.data.is_directory {
@@ -474,22 +492,25 @@ fn build_snapshot(
             .into_sorted()
             .into_iter()
             .map(|(score, path)| {
+                if !inner.is_current(query_revision) {
+                    return None;
+                }
                 let text = Utf32String::from(path.to_str().expect("walker admits UTF-8 paths"));
                 let mut indices = Vec::new();
                 let _ = pattern.indices(text.slice(..), indices_matcher, &mut indices);
                 indices.sort_unstable();
                 indices.dedup();
-                PathMatch {
+                Some(PathMatch {
                     score,
                     path,
                     indices,
-                }
+                })
             })
-            .collect()
+            .collect::<Option<Vec<_>>>()
     };
-    let matches = materialize(best);
-    let directory_matches = materialize(directories);
-    PathSearchSnapshot {
+    let matches = materialize(best)?;
+    let directory_matches = materialize(directories)?;
+    Some(PathSearchSnapshot {
         query_revision,
         query: query.to_owned(),
         matches,
@@ -498,7 +519,7 @@ fn build_snapshot(
         scanned_file_count: inner.scanned_file_count.load(Ordering::Relaxed),
         scan_complete,
         search_complete,
-    }
+    })
 }
 
 #[cfg(test)]

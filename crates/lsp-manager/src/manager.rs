@@ -1902,12 +1902,11 @@ impl Supervisor {
             return;
         };
         let encoding = &client.initialization().position_encoding;
+        let mut coordinates = crate::DocumentCoordinates::new(document.document.text());
         let diagnostics = params
             .diagnostics
             .into_iter()
-            .filter_map(|diagnostic| {
-                project_diagnostic(document.document.text(), diagnostic, encoding)
-            })
+            .filter_map(|diagnostic| project_diagnostic(&mut coordinates, diagnostic, encoding))
             .collect();
         self.emit_notification(LspManagerNotification::Diagnostics(
             LanguageDiagnostics::new(path.clone(), document.document.revision(), diagnostics),

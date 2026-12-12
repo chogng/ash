@@ -94,7 +94,7 @@ fn evicted_directory_releases_its_agent_tool_graph() {
         .collect::<Vec<_>>();
     let registry = ProfileAppServerRegistry::open(
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let first = registry
@@ -178,7 +178,7 @@ fn open_rejects_invalid_product_services_before_managed_endpoint_startup() {
         Some(product_services),
     );
 
-    let Err(error) = ProfileAppServerRegistry::open(host, ash_app_server_diff::compute) else {
+    let Err(error) = ProfileAppServerRegistry::open(host, crate::TEST_ADAPTERS) else {
         panic!("invalid product services were accepted");
     };
 
@@ -193,7 +193,7 @@ fn opening_one_directory_leaves_other_directories_and_profile_checks_available()
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -253,7 +253,7 @@ fn concurrent_directory_openers_share_one_runtime() {
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -389,7 +389,7 @@ fn gateway_resolves_managed_files_across_conversations_without_granting_other_pa
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -483,7 +483,7 @@ fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -550,7 +550,7 @@ fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -617,7 +617,7 @@ fn gateway_directory_startup_failure_completes_requests_and_preserves_the_connec
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -655,7 +655,7 @@ fn cancelling_one_directory_waiter_preserves_initialization_for_another_waiter()
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -701,7 +701,7 @@ fn shared_directory_waiters_do_not_occupy_workers_needed_by_other_directories() 
     let other = tempfile::tempdir().unwrap();
     let registry = ProfileAppServerRegistry::open(
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let shared = blocked_directory(&registry, blocked.path());
@@ -761,7 +761,7 @@ async fn cancelling_directory_wait_removes_registration_without_further_traffic(
     let root = tempfile::tempdir().unwrap();
     let registry = ProfileAppServerRegistry::open(
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let directory = blocked_directory(&registry, root.path());
@@ -790,7 +790,7 @@ async fn dropping_directory_wait_removes_registration_and_preserves_other_waiter
     let root = tempfile::tempdir().unwrap();
     let registry = ProfileAppServerRegistry::open(
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let directory = blocked_directory(&registry, root.path());
@@ -822,7 +822,7 @@ async fn failed_directory_initialization_completes_waiters_and_allows_a_new_atte
     let root = tempfile::tempdir().unwrap();
     let registry = ProfileAppServerRegistry::open(
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let directory = blocked_directory(&registry, root.path());
@@ -873,7 +873,7 @@ fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
     std::fs::write(&active_file, "disk").unwrap();
     let registry = ProfileAppServerRegistry::open(
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let editor_server = registry

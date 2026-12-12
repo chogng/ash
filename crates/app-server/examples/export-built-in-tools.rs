@@ -17,7 +17,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = AppServerOptions::new(fixture.path().join("profile"))
         .with_codex_home(fixture.path().join("codex"))
         .with_dir_root(workspace);
-    let server = open_app_server(options, |_| unreachable!("export does not request diffs"))?;
+    let server = open_app_server(
+        options,
+        ash_app_server_runtime::HostAdapters {
+            diff: |_| unreachable!("export does not request diffs"),
+            install_item_tools: sleep::install,
+        },
+    )?;
     let definitions = server.tool_catalog_for_export();
     if markdown {
         println!(

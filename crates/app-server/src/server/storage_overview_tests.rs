@@ -96,7 +96,7 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
                 .without_built_in_skills()
                 .with_profile_runtime(Arc::clone(&profile_runtime))
                 .with_dir_root(directory),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
     };
@@ -250,7 +250,7 @@ fn worktree_root_change_cannot_overtake_checkout_creation() {
         crate::AppServerOptions::new(profile.path())
             .without_built_in_skills()
             .with_dir_root(directory.path()),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let connection = server.product_host_connection();

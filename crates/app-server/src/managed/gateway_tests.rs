@@ -13,9 +13,8 @@ fn gateway_deletes_local_session_after_its_workspace_disappears() {
     let workspace = tempfile::tempdir().unwrap();
     let options =
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None);
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let directory_server = registry
         .server_for(ConnectionOptions::new(
             profile.path(),
@@ -119,8 +118,7 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
         .unwrap()
         .canonical_path()
         .to_path_buf();
-    let registry =
-        ProfileAppServerRegistry::open(options(None), ash_app_server_diff::compute).unwrap();
+    let registry = ProfileAppServerRegistry::open(options(None), crate::TEST_ADAPTERS).unwrap();
     let old_server = registry
         .server_for(options(Some(old.path().to_path_buf())))
         .unwrap();
@@ -295,8 +293,7 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     drop(new_server);
     drop(registry);
 
-    let restarted =
-        ProfileAppServerRegistry::open(options(None), ash_app_server_diff::compute).unwrap();
+    let restarted = ProfileAppServerRegistry::open(options(None), crate::TEST_ADAPTERS).unwrap();
     assert_eq!(
         selected_execution_target(&restarted, &remotes, &read).unwrap(),
         target
@@ -480,7 +477,13 @@ fn session_git_repository_handles_route_requests_and_notifications() {
     let notice = serde_json::json!({"jsonrpc":"2.0","method":"git/statusChanged","params":{
         "status":{"repositoryId":repository_id}
     }});
-    let notice: Value = serde_json::from_str(&tag_host_request(notice.to_string(), 7)).unwrap();
+    let remote = tag_host_request(notice.to_string(), 7);
+    let local = tag_local_notification(
+        crate::server::notification_queue::NotificationPayload::Direct(notice),
+        7,
+    );
+    assert_eq!(local, remote);
+    let notice: Value = serde_json::from_str(&local).unwrap();
     assert_eq!(notice["params"]["status"]["repositoryId"], *tagged);
     let cancel = serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/transport/cancel","params":{
         "operationId":"fixture","repositoryId":tagged
@@ -502,8 +505,7 @@ fn message_history_keeps_local_profile_authority_with_remote_thread_origins() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap();
+    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap();
     let _server = registry.server_for(options).unwrap();
     let remote: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::from([(
         "remote-thread".into(),
@@ -536,8 +538,7 @@ fn session_directory_file_requests_route_to_the_session_execution_authority() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap();
+    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap();
     let _server = registry.server_for(options).unwrap();
     let remote: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::from([(
         "remote-session".into(),
@@ -650,8 +651,7 @@ fn resource_openers_follow_the_session_execution_authority() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap();
+    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap();
     let server = registry.server_for(options).unwrap();
     let target = SessionExecutionTarget::Local {
         root: directory.path().to_path_buf(),
@@ -761,9 +761,8 @@ fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_ag
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.server_for(options).unwrap();
     assert!(registry.remote_profiles().unwrap().is_empty());
     assert!(
@@ -919,7 +918,7 @@ fn gateway_with_ssh(
                 ash_app_server_daemon::GrantSource::HostConfiguration,
                 None,
             ),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -1149,7 +1148,7 @@ fn agents_gateway_serves_the_catalog_while_another_request_is_running() {
                 ash_app_server_daemon::GrantSource::HostConfiguration,
                 None,
             ),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap(),
     );
@@ -1304,7 +1303,7 @@ fn container_file_search_and_cancellation_use_the_session_route() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = ProfileAppServerRegistry::open(options, ash_app_server_diff::compute).unwrap();
+    let registry = ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS).unwrap();
     let key = RemoteKey::Provider {
         provider_id: "ash.dev-containers".into(),
         workspace: profile.path().to_owned(),
@@ -1410,6 +1409,11 @@ fn host_request_route_restores_the_issuing_server_id() {
         "params": {}
     });
     let tagged = tag_host_request(request.to_string(), 5);
+    let local = tag_local_notification(
+        crate::server::notification_queue::NotificationPayload::Direct(request),
+        5,
+    );
+    assert_eq!(local, tagged);
     let tagged: Value = serde_json::from_str(&tagged).unwrap();
     let response = serde_json::json!({"jsonrpc":"2.0","id":tagged["id"],"result":{}});
     let (route, original) = untag_host_response(&response).unwrap();
@@ -1552,9 +1556,8 @@ fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentMode) {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.server_for(options).unwrap();
     let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
     client
@@ -2059,9 +2062,8 @@ fn gateway_delivers_one_config_change_with_multiple_directory_routes() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.server_for(options).unwrap();
     let (mut client, host) = UnixStream::pair().unwrap();
     client
@@ -2184,9 +2186,8 @@ fn directory_resources_remain_on_their_creating_gateway_connection() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.server_for(options).unwrap();
     let start = || {
         let registry = Arc::clone(&registry);
@@ -2559,9 +2560,8 @@ fn voice_media_stays_in_profile_while_the_gateway_resolves_the_original_director
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.server_for(options).unwrap();
     let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
     let served = thread::spawn(move || {
@@ -2701,8 +2701,7 @@ fn voice_gateway_real_room_records_directory_speech_and_stops_profile_media() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options, ash_app_server_diff::compute).unwrap());
+    let registry = Arc::new(ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS).unwrap());
     let server = Arc::new(
         crate::tests::server()
             .with_config_store(store)
@@ -2810,9 +2809,8 @@ fn ide_attachment_follows_one_gateway_connection_across_directory_routes() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.server_for(options).unwrap();
     let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
     let served = thread::spawn(move || {
@@ -2958,7 +2956,7 @@ fn browser_tcp_routes_every_chunk_to_its_selected_runtime() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = ProfileAppServerRegistry::open(options, ash_app_server_diff::compute).unwrap();
+    let registry = ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS).unwrap();
     let sessions: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::new()));
     for target in [
         SessionExecutionTarget::Ssh {
@@ -2992,9 +2990,8 @@ fn wire_log_records_the_renderer_boundary_across_directory_routes_and_connection
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.server_for(options).unwrap();
     let start = || {
         let registry = Arc::clone(&registry);

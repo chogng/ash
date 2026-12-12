@@ -10,7 +10,7 @@ use ash_codebase::CodebaseLimits;
 use ash_codebase::SourceRevision;
 use ash_file_access::Dir;
 use ash_language::LanguageId;
-use ash_model_provider::EmbeddingVector;
+use ash_semantic_model::EmbeddingVector;
 
 use super::ANN_MIN_CHUNKS;
 use super::ANN_REVISION;

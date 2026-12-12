@@ -101,7 +101,7 @@ fn websocket_connections_initialize_and_close_independently() {
     let server = Arc::new(
         open_server(
             &options,
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
             build_info::BuildInfo::new(None, None),
         )
         .unwrap(),

@@ -409,11 +409,12 @@ impl LanguageDiagnosticPublisher {
         else {
             return;
         };
+        let mut coordinates = ash_lsp_manager::DocumentCoordinates::new(&snapshot.text);
         let diagnostics = diagnostics
             .diagnostics()
             .iter()
             .cloned()
-            .filter_map(|diagnostic| diagnostic_to_dto(&snapshot.text, diagnostic))
+            .filter_map(|diagnostic| diagnostic_to_dto(&mut coordinates, diagnostic))
             .collect();
         self.updates.publish_language_diagnostics(
             self.connection_id,

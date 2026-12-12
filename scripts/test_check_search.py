@@ -10,6 +10,7 @@ class SearchConsumerTests(unittest.TestCase):
         self,
     ):
         packages = [
+            {"id": "contract", "name": "ash-grep-contract", "dependencies": []},
             {"id": "grep", "name": "ash-grep", "dependencies": []},
             {"id": "paths", "name": "ash-file-search", "dependencies": []},
             {
@@ -23,7 +24,7 @@ class SearchConsumerTests(unittest.TestCase):
                 "id": "new",
                 "name": "new-consumer",
                 "dependencies": [
-                    {"name": "ash-grep", "kind": "dev"},
+                    {"name": "ash-grep-contract", "kind": "dev"},
                 ],
             },
             {"id": "unrelated", "name": "unrelated", "dependencies": []},
@@ -39,7 +40,13 @@ class SearchConsumerTests(unittest.TestCase):
         }
         self.assertEqual(
             search_packages(metadata),
-            ["ash-file-search", "ash-files", "ash-grep", "new-consumer"],
+            [
+                "ash-file-search",
+                "ash-files",
+                "ash-grep",
+                "ash-grep-contract",
+                "new-consumer",
+            ],
         )
 
     def test_rejects_missing_search_owners(self):

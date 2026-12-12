@@ -81,6 +81,7 @@ use ash_app_server_protocol::protocol::language::LanguageSynchronizeParams;
 use ash_app_server_protocol::protocol::language::LanguageTextDocumentEditDto;
 use ash_app_server_protocol::protocol::language::LanguageTextEditDto;
 use ash_async_utils::CancellationToken;
+use ash_lsp_manager::DocumentCoordinates;
 use ash_lsp_manager::LanguageCodeAction;
 use ash_lsp_manager::LanguageCommand;
 use ash_lsp_manager::LanguageCompletionInsertTextFormat;
@@ -129,12 +130,12 @@ enum FormattingRequest {
 }
 
 pub(super) fn diagnostic_to_dto(
-    text: &str,
+    coordinates: &mut DocumentCoordinates<'_>,
     diagnostic: LanguageDiagnostic,
 ) -> Option<ash_app_server_protocol::protocol::language::LanguageCodeActionDiagnosticDto> {
     Some(
         ash_app_server_protocol::protocol::language::LanguageCodeActionDiagnosticDto {
-            range: byte_range_to_utf16(text, diagnostic.range.byte_range())?,
+            range: indexed_range_to_utf16(coordinates, diagnostic.range.byte_range())?,
             severity: diagnostic_severity_to_dto(diagnostic.severity),
             message: diagnostic.message,
             code: diagnostic.code.map(Value::String),
@@ -495,12 +496,13 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             }
             _ => return Err(language_error(AppServerErrorName::LanguageRequestFailed)),
         };
+        let mut coordinates = DocumentCoordinates::new(&params.document.text);
         result(&LanguageDocumentDiagnosticsResult {
             revision: params.document.revision,
             kind,
             diagnostics: diagnostics
                 .into_iter()
-                .filter_map(|diagnostic| diagnostic_to_dto(&params.document.text, diagnostic))
+                .filter_map(|diagnostic| diagnostic_to_dto(&mut coordinates, diagnostic))
                 .collect(),
         })
     }
@@ -928,11 +930,12 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             LspManagerRequestResult::RequestFailed { .. } => Vec::new(),
             _ => return Err(language_error(AppServerErrorName::LanguageRequestFailed)),
         };
+        let mut coordinates = DocumentCoordinates::new(&document.text);
         let edits = edits
             .into_iter()
             .map(|edit| {
                 Ok(LanguageTextEditDto {
-                    range: byte_range_to_utf16(&document.text, edit.range.byte_range())
+                    range: indexed_range_to_utf16(&mut coordinates, edit.range.byte_range())
                         .ok_or_else(|| language_error(AppServerErrorName::LanguageRequestFailed))?,
                     new_text: edit.new_text,
                 })
@@ -1152,11 +1155,12 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             LspManagerRequestResult::RequestFailed { .. } => (None, Vec::new()),
             _ => return Err(language_error(AppServerErrorName::LanguageRequestFailed)),
         };
+        let mut coordinates = DocumentCoordinates::new(&params.document.text);
         let tokens = tokens
             .into_iter()
             .map(|token| {
                 Ok(LanguageSemanticTokenDto {
-                    range: byte_range_to_utf16(&params.document.text, token.range.byte_range())
+                    range: indexed_range_to_utf16(&mut coordinates, token.range.byte_range())
                         .ok_or_else(|| language_error(AppServerErrorName::LanguageRequestFailed))?,
                     token_type: token.token_type,
                     modifiers: token.modifiers,
@@ -2062,6 +2066,23 @@ fn absolute_byte_offset(text: &str, position: LanguageDocumentPosition) -> Optio
         offset += line.len() + 1;
     }
     None
+}
+
+fn indexed_range_to_utf16(
+    coordinates: &mut DocumentCoordinates<'_>,
+    range: std::ops::Range<usize>,
+) -> Option<LanguageRangeDto> {
+    let mut point = |offset| {
+        let position = coordinates.utf16_position(offset)?;
+        Some(LanguagePositionDto {
+            line_index: position.row,
+            column_index: position.character,
+        })
+    };
+    Some(LanguageRangeDto {
+        start: point(range.start)?,
+        end: point(range.end)?,
+    })
 }
 
 pub(super) fn byte_range_to_utf16(

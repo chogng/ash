@@ -12,7 +12,7 @@ fn invalid_profile_config_is_rejected_before_daemon_socket_is_bound() {
     let error = super::run(
         profile.path().to_path_buf(),
         None,
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
         build_info::BuildInfo::new(None, None),
     )
     .unwrap_err();

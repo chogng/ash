@@ -23,7 +23,6 @@ use ash_state::DirIndexKind;
 use ash_state::DirIndexLease;
 use ash_state::StateRuntime;
 use std::collections::BTreeMap;
-use std::path::Component;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Condvar;
@@ -156,7 +155,7 @@ impl DirectoryIndex {
             IndexPhase::Ready(index) => {
                 let mut index = Arc::try_unwrap(index)
                     .unwrap_or_else(|_| panic!("drained directory retained a search reference"));
-                let result = index.search.close(cancellation).map_err(Error::from);
+                let result = index.search.close(cancellation).map_err(index_error);
                 // Keep the storage lease and registration if detachment needs a retry.
                 let retained = result.is_err().then(|| Arc::new(index));
                 (result, retained)
@@ -231,7 +230,9 @@ impl Service {
         storage: Option<Arc<StateRuntime>>,
     ) -> Result<Self, Error> {
         let executable = match backend {
-            Backend::Tgrep => Some(tgrep::Executable::resolve(&InstallContext::current())?),
+            Backend::Tgrep => {
+                Some(tgrep::Executable::resolve(&InstallContext::current()).map_err(index_error)?)
+            }
             Backend::Ripgrep => None,
         };
         Ok(Self {
@@ -257,7 +258,9 @@ impl Service {
             return Ok(());
         }
         let executable = match backend {
-            Backend::Tgrep => Some(tgrep::Executable::resolve(&InstallContext::current())?),
+            Backend::Tgrep => {
+                Some(tgrep::Executable::resolve(&InstallContext::current()).map_err(index_error)?)
+            }
             Backend::Ripgrep => None,
         };
         let indexes = {
@@ -328,7 +331,8 @@ impl Service {
         let found = index
             .index
             .search
-            .file_fuzzy(query, max_results, cancellation)?;
+            .file_fuzzy(query, max_results, cancellation)
+            .map_err(index_error)?;
         Ok(Some(FuzzyFileMatches {
             matches: found
                 .matches
@@ -404,7 +408,13 @@ impl Service {
         cancelled(cancellation)?;
         let (backend, index) = self.registered_index(root)?;
         match index {
-            Some(index) => Ok(status(index.index.search.status(cancellation)?)),
+            Some(index) => Ok(status(
+                index
+                    .index
+                    .search
+                    .status(cancellation)
+                    .map_err(index_error)?,
+            )),
             None => Ok(IndexStatus {
                 enabled: backend == Backend::Tgrep,
                 ..IndexStatus::default()
@@ -430,7 +440,13 @@ impl Service {
                 Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(25)),
             }
         };
-        Ok(status(index.index.search.rebuild(cancellation)?))
+        Ok(status(
+            index
+                .index
+                .search
+                .rebuild(cancellation)
+                .map_err(index_error)?,
+        ))
     }
 
     /// Attaches the directory so the indexed backend can prepare its content in the background.
@@ -448,8 +464,11 @@ impl Service {
         let Some(storage) = &self.storage else {
             return Ok(ash_state::ClearOutcome::AlreadyAbsent);
         };
-        let executable = tgrep::Executable::resolve(&InstallContext::current())?;
-        let identity = executable.directory_identity(root.canonical_path(), cancellation)?;
+        let executable =
+            tgrep::Executable::resolve(&InstallContext::current()).map_err(index_error)?;
+        let identity = executable
+            .directory_identity(root.canonical_path(), cancellation)
+            .map_err(index_error)?;
         let directory = Dir::open_local(identity).map_err(|e| Error::Failed(e.to_string()))?;
         storage
             .clear_index(&directory.id(), DirIndexKind::Grep)
@@ -527,7 +546,9 @@ impl Service {
         cancellation: &CancellationToken,
         usage: &DirectoryUse,
     ) -> Result<Arc<Index>, Error> {
-        let identity = executable.directory_identity(root.canonical_path(), cancellation)?;
+        let identity = executable
+            .directory_identity(root.canonical_path(), cancellation)
+            .map_err(index_error)?;
         let mut repositories = self.repositories.lock().unwrap_or_else(|e| e.into_inner());
         repositories.retain(|_, storage| storage.strong_count() != 0);
         let storage = if let Some(storage) = repositories.get(&identity).and_then(Weak::upgrade) {
@@ -569,7 +590,8 @@ impl Service {
                 _storage: Arc::clone(&storage),
                 _directory: usage.retain(),
             },
-        )?;
+        )
+        .map_err(index_error)?;
         Ok(Arc::new(Index { search, storage }))
     }
 }
@@ -779,10 +801,17 @@ impl Service {
                     current: false,
                 };
                 let result = match admission {
-                    IndexAdmission::Wait => index.index.search.search(&request, cancellation)?,
+                    IndexAdmission::Wait => index
+                        .index
+                        .search
+                        .search(&request, cancellation)
+                        .map_err(index_error)?,
                     IndexAdmission::ScanWhilePreparing => {
-                        let Some(result) =
-                            index.index.search.search_if_ready(&request, cancellation)?
+                        let Some(result) = index
+                            .index
+                            .search
+                            .search_if_ready(&request, cancellation)
+                            .map_err(index_error)?
                         else {
                             return scan();
                         };
@@ -827,6 +856,14 @@ impl Service {
         }
     }
 }
+fn index_error(error: tgrep::Error) -> Error {
+    match error {
+        tgrep::Error::Cancelled(reason) => Error::Cancelled(reason),
+        tgrep::Error::Management(error) => Error::Failed(error.to_string()),
+        tgrep::Error::Failed(message) | tgrep::Error::NotReady(message) => Error::Failed(message),
+    }
+}
+
 fn status(s: tgrep::Status) -> IndexStatus {
     IndexStatus {
         enabled: true,
@@ -838,32 +875,7 @@ fn status(s: tgrep::Status) -> IndexStatus {
     }
 }
 pub(crate) fn validate(query: &Query) -> Result<regex::Regex, Error> {
-    if query.query.is_empty()
-        || query.query.len() > 16384
-        || query.query.contains('\0')
-        || query.max_results == 0
-        || query.max_results > 5000
-        || query.include_patterns.len() > 64
-        || query.exclude_patterns.len() > 64
-        || !query
-            .scope
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
-    {
-        return Err(Error::InvalidInput("invalid grep query or scope".into()));
-    }
-    for pattern in query.include_patterns.iter().chain(&query.exclude_patterns) {
-        let p = pattern.replace('\\', "/");
-        if p.is_empty()
-            || p.len() > 1024
-            || p.contains('\0')
-            || p.starts_with(['!', '/'])
-            || p.split('/').any(|c| c == "..")
-            || p.get(1..3).is_some_and(|p| p.starts_with(":/"))
-        {
-            return Err(Error::InvalidInput("invalid grep glob".into()));
-        }
-    }
+    query.validate()?;
     let pattern = match query.pattern {
         Pattern::Literal => regex::escape(&query.query.replace("\r\n", "\n").replace('\r', "\n"))
             .replace('\n', r"\r?\n"),

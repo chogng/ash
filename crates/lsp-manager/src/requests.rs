@@ -1617,12 +1617,15 @@ pub(crate) fn project_document_diagnostics(
 ) -> Result<LanguagePulledDiagnostics, String> {
     let report = match response {
         DocumentDiagnosticReportResult::Report(DocumentDiagnosticReport::Full(report)) => {
+            let mut coordinates = crate::DocumentCoordinates::new(text);
             LanguagePulledDiagnosticReport::Full(
                 report
                     .full_document_diagnostic_report
                     .items
                     .into_iter()
-                    .filter_map(|diagnostic| project_diagnostic(text, diagnostic, encoding))
+                    .filter_map(|diagnostic| {
+                        project_diagnostic(&mut coordinates, diagnostic, encoding)
+                    })
                     .collect(),
             )
         }

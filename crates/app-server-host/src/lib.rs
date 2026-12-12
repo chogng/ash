@@ -10,11 +10,16 @@ use ash_app_server_diff::compute;
 #[cfg(all(feature = "rust-live", debug_assertions))]
 use live_diff::compute;
 
-/// Opens the product's shared runtime with its stateless diff adapter.
+const ADAPTERS: HostAdapters = HostAdapters {
+    diff: compute,
+    install_item_tools: sleep::install,
+};
+
+/// Opens the product's shared runtime with its concrete adapters.
 pub fn open_app_server(options: AppServerOptions) -> Result<AppServer, OpenAppServerError> {
     ash_app_server_runtime::open_app_server(
         options.with_build_info(build_identity::current()),
-        compute,
+        ADAPTERS,
     )
 }
 
@@ -26,7 +31,7 @@ pub fn open_app_server_with_cloud_providers(
     ash_app_server_runtime::open_app_server_with_cloud_providers(
         options.with_build_info(build_identity::current()),
         providers,
-        compute,
+        ADAPTERS,
     )
 }
 
@@ -38,11 +43,11 @@ pub fn open_app_server_with_codebase_providers(
     ash_app_server_runtime::open_app_server_with_codebase_providers(
         options.with_build_info(build_identity::current()),
         providers,
-        compute,
+        ADAPTERS,
     )
 }
 
 /// Runs this product's listening entrypoint with its concrete adapters.
 pub fn run(arguments: impl IntoIterator<Item = String>) -> Result<(), String> {
-    ash_app_server_runtime::run(arguments, compute, build_identity::current())
+    ash_app_server_runtime::run(arguments, ADAPTERS, build_identity::current())
 }

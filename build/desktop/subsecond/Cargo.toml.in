@@ -13,5 +13,6 @@ ash-package-store = { workspace = true }
 build-identity = { workspace = true }
 process-hardening = { workspace = true }
 serde_json = { workspace = true }
+sleep = { workspace = true }
 dioxus-devtools = "=0.7.10"
 subsecond = "=0.7.10"

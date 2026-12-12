@@ -15,6 +15,7 @@ pub enum Work {
     Compaction,
     AutoReview,
     UserWait,
+    ToolSelection,
     Tools,
 }
 
@@ -25,6 +26,7 @@ pub struct PathDurations {
     pub compaction: Duration,
     pub auto_review: Duration,
     pub user_wait: Duration,
+    pub tool_selection: Duration,
     pub tools: Duration,
     pub overhead: Duration,
     pub sampling_requests: u64,
@@ -37,7 +39,12 @@ impl PathDurations {
     }
 
     pub fn elapsed(&self) -> Duration {
-        self.inference() + self.auto_review + self.user_wait + self.tools + self.overhead
+        self.inference()
+            + self.auto_review
+            + self.user_wait
+            + self.tool_selection
+            + self.tools
+            + self.overhead
     }
 }
 
@@ -53,6 +60,7 @@ struct Active {
     compaction: usize,
     reviews: usize,
     waits: usize,
+    tool_selection: usize,
     tools: usize,
 }
 
@@ -63,6 +71,7 @@ impl Active {
             Work::Compaction => &mut self.compaction,
             Work::AutoReview => &mut self.reviews,
             Work::UserWait => &mut self.waits,
+            Work::ToolSelection => &mut self.tool_selection,
             Work::Tools => &mut self.tools,
         }
     }
@@ -78,6 +87,8 @@ impl Active {
             &mut totals.compaction
         } else if self.sampling > 0 {
             &mut totals.sampling
+        } else if self.tool_selection > 0 {
+            &mut totals.tool_selection
         } else if self.tools > 0 {
             &mut totals.tools
         } else {

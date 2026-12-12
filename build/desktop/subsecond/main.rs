@@ -49,6 +49,10 @@ mod ash_app_server {
                 _ => {}
             });
         }
-        ash_app_server_runtime::run(arguments, compute, build_identity::current())
+        let adapters = ash_app_server_runtime::HostAdapters {
+            diff: compute,
+            install_item_tools: sleep::install,
+        };
+        ash_app_server_runtime::run(arguments, adapters, build_identity::current())
     }
 }

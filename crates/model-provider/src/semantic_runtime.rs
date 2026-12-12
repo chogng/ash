@@ -1,3 +1,4 @@
+use ash_semantic_model::SemanticModelError;
 use std::sync::Arc;
 
 use ash_api::SemanticApiEndpoint;
@@ -6,20 +7,20 @@ use ash_client::ResolvedApiTarget;
 use model_provider_info::ProviderAdapter;
 use model_provider_info::ProviderConfigRegistry;
 
-use crate::EmbeddingInvoker;
-use crate::EmbeddingRequest;
-use crate::EmbeddingResponse;
 use crate::EmbeddingRuntimeIdentity;
 use crate::EmbeddingRuntimeRequest;
-use crate::EmbeddingVector;
 use crate::ModelProviderError;
 use crate::ProviderCredentialService;
-use crate::RerankInvoker;
-use crate::RerankRequest;
-use crate::RerankResponse;
 use crate::RerankRuntimeRequest;
 use crate::SemanticModelProvider;
 use crate::SemanticRuntimeLocation;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::EmbeddingResponse;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::RerankInvoker;
+use ash_semantic_model::RerankRequest;
+use ash_semantic_model::RerankResponse;
 
 pub(crate) struct SemanticRuntimeResolver {
     pub(crate) configs: ProviderConfigRegistry,
@@ -192,8 +193,24 @@ struct ProviderEmbeddingInvoker {
     model: String,
 }
 
+fn semantic_error(error: ash_api::ApiError) -> SemanticModelError {
+    let error = ModelProviderError::from(error);
+    match error {
+        ModelProviderError::InvalidRequest(message) => SemanticModelError::InvalidRequest(message),
+        ModelProviderError::InvalidResponse(message) => {
+            SemanticModelError::InvalidResponse(message)
+        }
+        ModelProviderError::Cancelled(reason) => SemanticModelError::Cancelled(reason),
+        error if error.is_transient() => SemanticModelError::Transient {
+            message: error.to_string(),
+            retry_at: error.retry_after_deadline(),
+        },
+        error => SemanticModelError::Unavailable(error.to_string()),
+    }
+}
+
 impl EmbeddingInvoker for ProviderEmbeddingInvoker {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         self.embed_with_cancellation(request, &ash_async_utils::CancellationSource::new().token())
     }
 
@@ -201,7 +218,7 @@ impl EmbeddingInvoker for ProviderEmbeddingInvoker {
         &self,
         request: &EmbeddingRequest,
         cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<EmbeddingResponse, ModelProviderError> {
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         self.runtime
             .endpoint
             .embed_with_client_and_cancellation(
@@ -210,7 +227,8 @@ impl EmbeddingInvoker for ProviderEmbeddingInvoker {
                 request.inputs(),
                 self.runtime.client.as_ref(),
                 cancellation,
-            )?
+            )
+            .map_err(semantic_error)?
             .into_iter()
             .map(EmbeddingVector::new)
             .collect::<Result<Vec<_>, _>>()
@@ -224,7 +242,7 @@ struct ProviderRerankInvoker {
 }
 
 impl RerankInvoker for ProviderRerankInvoker {
-    fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, ModelProviderError> {
+    fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, SemanticModelError> {
         self.rerank_with_cancellation(request, &ash_async_utils::CancellationSource::new().token())
     }
 
@@ -232,7 +250,7 @@ impl RerankInvoker for ProviderRerankInvoker {
         &self,
         request: &RerankRequest,
         cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<RerankResponse, ModelProviderError> {
+    ) -> Result<RerankResponse, SemanticModelError> {
         self.runtime
             .endpoint
             .rerank_with_client_and_cancellation(
@@ -243,7 +261,11 @@ impl RerankInvoker for ProviderRerankInvoker {
                 self.runtime.client.as_ref(),
                 cancellation,
             )
-            .map_err(Into::into)
+            .map_err(semantic_error)
             .and_then(RerankResponse::new)
     }
 }
+
+#[cfg(test)]
+#[path = "semantic_error_tests.rs"]
+mod tests;

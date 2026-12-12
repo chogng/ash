@@ -50,7 +50,7 @@ fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_che
             .without_built_in_skills()
             .with_session_state_mode(SessionStateMode::Ephemeral)
             .with_dir_root(source.path()),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let mut connection = server.connection();
@@ -175,7 +175,7 @@ fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
             .without_built_in_skills()
             .with_session_state_mode(SessionStateMode::Ephemeral)
             .with_dir_root(directory.path()),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let runtime = server.git_turn_changes.as_ref().unwrap();
@@ -225,7 +225,7 @@ fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
             .without_built_in_skills()
             .with_session_state_mode(SessionStateMode::Ephemeral)
             .with_dir_root(repository.path()),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let mut connection = server.connection();
@@ -476,7 +476,7 @@ fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktrees() {
             .without_built_in_skills()
             .with_session_state_mode(SessionStateMode::Ephemeral)
             .with_dir_root(root),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let mut connection = server.connection();
@@ -589,7 +589,7 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         AppServerOptions::new(profile.path())
             .without_built_in_skills()
             .with_dir_root(repo.path()),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     // Use the host's one index service, including the registration created by warmup.

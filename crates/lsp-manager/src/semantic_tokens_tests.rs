@@ -14,6 +14,71 @@ use ash_lsp::lsp_types::WorkDoneProgressOptions;
 use super::*;
 
 #[test]
+fn batch_coordinates_match_independent_lookups_in_both_directions() {
+    let text = "中🙂abc\r\n\nπé🦀\n";
+    for encoding in [PositionEncodingKind::UTF8, PositionEncodingKind::UTF16] {
+        let mut coordinates = DocumentCoordinates::new(text);
+        for line in [0, 2, 1, 4, 3, 2, 0] {
+            for character in (0..14).chain((0..14).rev()) {
+                let p = Position::new(line, character);
+                let expected = crate::projection::byte_range_for_lsp_range(text, p, p, &encoding);
+                assert_eq!(coordinates.byte_range(p, p, &encoding), expected);
+            }
+        }
+        for offset in (0..=text.len() + 1).chain((0..=text.len()).rev()) {
+            let expected = text
+                .get(..offset)
+                .map(|prefix| crate::LanguageLocationPosition {
+                    row: prefix.bytes().filter(|b| *b == b'\n').count() as u32,
+                    character: prefix.rsplit('\n').next().unwrap().encode_utf16().count() as u32,
+                });
+            assert_eq!(coordinates.utf16_position(offset), expected);
+        }
+    }
+}
+
+#[test]
+fn ordered_tokens_on_one_long_line_keep_byte_and_utf16_boundaries() {
+    let text = "x\r\n".to_owned() + &"🙂a".repeat(10_000);
+    for (encoding, stride) in [
+        (PositionEncodingKind::UTF8, 5),
+        (PositionEncodingKind::UTF16, 3),
+    ] {
+        let data = (0..10_000)
+            .map(|i| SemanticToken {
+                delta_line: u32::from(i == 0),
+                delta_start: if i == 0 { 0 } else { stride },
+                length: stride - 1,
+                token_type: 1,
+                token_modifiers_bitset: 0,
+            })
+            .collect();
+        let result = project_semantic_tokens(
+            LanguageRequestId::new(1),
+            PathBuf::from("a.rs"),
+            LanguageDocumentRevision::INITIAL,
+            &text,
+            &encoding,
+            &options(),
+            Some(SemanticTokensResult::Tokens(SemanticTokens {
+                result_id: None,
+                data,
+            })),
+        )
+        .unwrap();
+        let mut coordinates = DocumentCoordinates::new(&text);
+        for (i, token) in result.tokens.iter().enumerate() {
+            let range = token.range.byte_range();
+            assert_eq!(range, 3 + i * 5..7 + i * 5);
+            assert_eq!(
+                coordinates.utf16_position(range.end).unwrap().character,
+                i as u32 * 3 + 2
+            );
+        }
+    }
+}
+
+#[test]
 fn projects_relative_utf16_tokens_through_the_negotiated_legend() {
     let result = project_semantic_tokens(
         LanguageRequestId::new(7),

@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use ash_async_utils::CancellationToken;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::ModelProviderError;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::SemanticModelError;
 use ash_tools::ToolName;
 use ash_tools::ToolRegistrySnapshot;
 use ash_tools::ToolSearchQuery;
@@ -41,13 +41,13 @@ impl ToolSearchEmbeddingRuntime {
         query: &ToolSearchQuery,
         excluded: &[ToolName],
         cancellation: &CancellationToken,
-    ) -> Result<ToolSearchResult, ModelProviderError> {
+    ) -> Result<ToolSearchResult, SemanticModelError> {
         let query_request = EmbeddingRequest::new(vec![query.text().to_owned()])?;
         let query_response = self
             .invoker
             .embed_with_cancellation(&query_request, cancellation)?;
         let [query_vector] = query_response.vectors() else {
-            return Err(ModelProviderError::InvalidResponse(
+            return Err(SemanticModelError::InvalidResponse(
                 "embedding model must return one query vector".into(),
             ));
         };
@@ -100,7 +100,7 @@ impl ToolSearchEmbeddingRuntime {
         documents: &[&ash_tools::ToolSearchDocument],
         query_vector: &[f32],
         cancellation: &CancellationToken,
-    ) -> Result<Vec<EmbeddedTool>, ModelProviderError> {
+    ) -> Result<Vec<EmbeddedTool>, SemanticModelError> {
         let mut embedded = Vec::with_capacity(documents.len());
         for chunk in documents.chunks(MAX_EMBEDDING_BATCH_ITEMS) {
             let request = EmbeddingRequest::new(
@@ -114,7 +114,7 @@ impl ToolSearchEmbeddingRuntime {
                 .embed_with_cancellation(&request, cancellation)?;
             check_cancellation(cancellation)?;
             if response.vectors().len() != chunk.len() {
-                return Err(ModelProviderError::InvalidResponse(format!(
+                return Err(SemanticModelError::InvalidResponse(format!(
                     "embedding model returned {} document vectors for {} tools",
                     response.vectors().len(),
                     chunk.len()
@@ -132,15 +132,15 @@ impl ToolSearchEmbeddingRuntime {
     }
 }
 
-fn check_cancellation(cancellation: &CancellationToken) -> Result<(), ModelProviderError> {
+fn check_cancellation(cancellation: &CancellationToken) -> Result<(), SemanticModelError> {
     cancellation
         .check()
-        .map_err(|signal| ModelProviderError::Cancelled(signal.reason().to_string()))
+        .map_err(|signal| SemanticModelError::Cancelled(signal.reason().to_string()))
 }
 
-fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32, ModelProviderError> {
+fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32, SemanticModelError> {
     if left.len() != right.len() {
-        return Err(ModelProviderError::InvalidResponse(format!(
+        return Err(SemanticModelError::InvalidResponse(format!(
             "embedding dimensions differ: query={}, document={}",
             left.len(),
             right.len()
@@ -155,7 +155,7 @@ fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32, ModelProviderEr
     let right_norm = right.iter().map(|value| value * value).sum::<f32>().sqrt();
     let denominator = left_norm * right_norm;
     if !denominator.is_finite() || denominator == 0.0 {
-        return Err(ModelProviderError::InvalidResponse(
+        return Err(SemanticModelError::InvalidResponse(
             "embedding vectors must have finite, non-zero magnitude".into(),
         ));
     }

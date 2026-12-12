@@ -43,7 +43,7 @@ const STOP_GRACE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) fn run(
     profile_root: PathBuf,
     product_services: Option<PathBuf>,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
     build_info: build_info::BuildInfo,
 ) -> Result<(), String> {
     // Keep progress enforcement alive while profile owners and connection workers
@@ -72,7 +72,7 @@ pub(crate) fn run(
                 GrantSource::HostConfiguration,
                 product_services,
             ),
-            diff_handler,
+            adapters,
             Some(std::env::current_exe().map_err(|error| error.to_string())?),
             build_info,
         )?)),

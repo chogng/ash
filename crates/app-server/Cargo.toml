@@ -11,6 +11,7 @@ name = "ash_app_server_runtime"
 path = "src/lib.rs"
 
 [dependencies]
+ash-semantic-model = { workspace = true }
 ash-computer-use-protocol.workspace = true
 ash-pdf = { workspace = true, features = ["runtime"] }
 process-hardening = { workspace = true }
@@ -41,7 +42,6 @@ exec-server = { workspace = true, features = ["local-sandbox"] }
 exec-server-protocol = { workspace = true }
 ash-instruction-import = { workspace = true }
 iana-time-zone = { workspace = true }
-sleep = { workspace = true }
 git-attribution = { workspace = true }
 image-generation = { workspace = true }
 history-notes = { workspace = true }
@@ -165,6 +165,7 @@ ash-web-search-extension = { workspace = true }
 worktree = { workspace = true }
 
 [dev-dependencies]
+sleep = { workspace = true }
 serde-saphyr = { workspace = true, features = ["serialize"] }
 pulldown-cmark = { workspace = true }
 arg0 = { workspace = true }

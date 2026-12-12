@@ -37,9 +37,8 @@ fn workspace_control_fixture() -> (
         GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(
-        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
-    );
+    let registry =
+        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
     let server = registry.open_web_workspace(&options).unwrap();
     let id = server.browser_workspace_id(&root).unwrap();
     let session = Mutex::new(WebWorkspaceSession {

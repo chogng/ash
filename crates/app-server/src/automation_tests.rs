@@ -535,7 +535,7 @@ fn automation_uses_its_directory_after_another_profile_environment_opens() {
                     Arc::new(super::EchoModel),
                 )))
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
     };
@@ -753,7 +753,7 @@ fn open_follow_up_server(
                 super::EchoModel,
             ))))
             .without_built_in_skills(),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap()
     .with_github_accounts(Arc::new(FollowUpAccounts::default()))
@@ -1803,7 +1803,7 @@ fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplicates_th
                     Arc::new(super::EchoModel),
                 )))
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
         .with_github_accounts(Arc::new(FollowUpAccounts::default()))

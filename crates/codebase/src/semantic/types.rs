@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use crate::ChunkReference;
 use ash_language::LanguageId;
-use ash_model_provider::EmbeddingVector;
-use ash_model_provider::{EmbeddingInvoker, RerankInvoker};
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::RerankInvoker;
 use sha2::{Digest, Sha256};
 
 use crate::CodebaseSemanticError;

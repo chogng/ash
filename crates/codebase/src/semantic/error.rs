@@ -38,7 +38,7 @@ pub enum CodebaseSemanticError {
     #[error("local codebase access failed: {0}")]
     LocalIndex(#[from] crate::CodebaseError),
     #[error("semantic model invocation failed: {0}")]
-    Model(#[from] ash_model_provider::ModelProviderError),
+    Model(#[from] ash_semantic_model::SemanticModelError),
     #[error("semantic vector store failed: {0}")]
     VectorStore(#[from] CodebaseVectorStoreError),
 }

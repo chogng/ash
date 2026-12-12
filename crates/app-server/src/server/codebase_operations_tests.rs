@@ -9,17 +9,18 @@ use ash_core::InMemoryThreadStore;
 use ash_core::ThreadController;
 use ash_file_access::GrantSource;
 use ash_model_provider::EchoModel;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::EmbeddingResponse;
 use ash_model_provider::EmbeddingRuntimeIdentity;
 use ash_model_provider::EmbeddingRuntimeRequest;
-use ash_model_provider::EmbeddingVector;
 use ash_model_provider::ModelProviderError;
-use ash_model_provider::RerankInvoker;
 use ash_model_provider::RerankRuntimeRequest;
 use ash_model_provider::SemanticModelProvider;
 use ash_model_provider::SemanticRuntimeLocation;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::EmbeddingResponse;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::RerankInvoker;
+use ash_semantic_model::SemanticModelError;
 use ash_state::DirIndexKind;
 use std::sync::Arc;
 use std::sync::Condvar;
@@ -37,13 +38,13 @@ struct StatusTestEmbedding {
 }
 
 impl EmbeddingInvoker for StatusTestEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         let _ = self.started.send(());
         let (released, changed) = &*self.gate;
         let guard = released.lock().unwrap();
         drop(changed.wait_while(guard, |released| !*released).unwrap());
         self.outcome
-            .map_err(|message| ModelProviderError::InvalidResponse(message.into()))?;
+            .map_err(|message| SemanticModelError::InvalidResponse(message.into()))?;
         SemanticTestEmbedding.embed(request)
     }
 }
@@ -62,7 +63,7 @@ impl Drop for ReleaseStatusEmbedding {
 struct SemanticTestEmbedding;
 
 impl EmbeddingInvoker for SemanticTestEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()

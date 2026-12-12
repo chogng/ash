@@ -150,7 +150,7 @@ fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
             .without_built_in_skills()
             .with_dir_root(source.path())
             .with_agent_model_service(Arc::new(WriteModel(AtomicUsize::new(0)))),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap()
     .with_model_catalog(crate::model_catalog::unavailable_model_catalog());
@@ -318,9 +318,8 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
                 .without_built_in_skills()
                 .with_dir_root(source.path())
         };
-        let server = crate::test_shell::install(
-            open_app_server(options(), ash_app_server_diff::compute).unwrap(),
-        );
+        let server =
+            crate::test_shell::install(open_app_server(options(), crate::TEST_ADAPTERS).unwrap());
         let mut connection = server.connection();
         initialize(&server, &mut connection);
         call(
@@ -505,9 +504,8 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
         assert!(changes["changeSets"].as_array().unwrap().is_empty());
         server.close_connection(connection);
         drop(server);
-        let server = crate::test_shell::install(
-            open_app_server(options(), ash_app_server_diff::compute).unwrap(),
-        );
+        let server =
+            crate::test_shell::install(open_app_server(options(), crate::TEST_ADAPTERS).unwrap());
         let mut connection = server.connection();
         initialize(&server, &mut connection);
         assert_eq!(
@@ -656,7 +654,7 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
             assert!(directory.starts_with(dunce::canonicalize(profile.path()).unwrap()));
             std::fs::remove_dir_all(directory.parent().unwrap()).unwrap();
             let server = crate::test_shell::install(
-                open_app_server(options(), ash_app_server_diff::compute).unwrap(),
+                open_app_server(options(), crate::TEST_ADAPTERS).unwrap(),
             );
             let mut connection = server.connection();
             initialize(&server, &mut connection);
@@ -833,9 +831,8 @@ fn published_turn_checkout_resumes(restart: bool) {
             .without_built_in_skills()
             .with_dir_root(source.path())
     };
-    let server = crate::test_shell::install(
-        open_app_server(options(), ash_app_server_diff::compute).unwrap(),
-    );
+    let server =
+        crate::test_shell::install(open_app_server(options(), crate::TEST_ADAPTERS).unwrap());
     let mut connection = server.connection();
     initialize(&server, &mut connection);
     let created = call(
@@ -982,7 +979,7 @@ exec "$real_git" "$@"
         drop(connection);
         drop(server);
         // Product startup discovers and completes the journal.
-        open_app_server(options(), ash_app_server_diff::compute).unwrap()
+        open_app_server(options(), crate::TEST_ADAPTERS).unwrap()
     } else {
         let response = call(
             &server,

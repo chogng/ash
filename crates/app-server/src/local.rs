@@ -1401,21 +1401,21 @@ fn open_profile_secrets(
 /// Opens the App Server used by embedded clients and server process hosts.
 pub fn open_app_server(
     options: AppServerOptions,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
 ) -> Result<AppServer, OpenAppServerError> {
-    open_app_server_with_codebase_providers(options, CodebaseProviders::default(), diff_handler)
+    open_app_server_with_codebase_providers(options, CodebaseProviders::default(), adapters)
 }
 
 /// Opens an App Server with explicit cloud codebase provider adapters.
 pub fn open_app_server_with_cloud_providers(
     options: AppServerOptions,
     cloud_codebase_providers: CloudCodebaseProviderRegistry,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
 ) -> Result<AppServer, OpenAppServerError> {
     open_app_server_with_codebase_providers(
         options,
         CodebaseProviders::new().with_cloud(cloud_codebase_providers),
-        diff_handler,
+        adapters,
     )
 }
 
@@ -1430,7 +1430,7 @@ fn require_history_owner(store: &ash_state::SqliteThreadStore) -> Result<(), Ope
 pub fn open_app_server_with_codebase_providers(
     mut options: AppServerOptions,
     providers: CodebaseProviders,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
 ) -> Result<AppServer, OpenAppServerError> {
     use ash_app_server_daemon::startup_trace::StartupTrace;
 
@@ -2177,7 +2177,7 @@ pub fn open_app_server_with_codebase_providers(
         agent_model,
         updates,
         network_policy.clone(),
-        diff_handler,
+        adapters.diff,
     )
     .with_ide_registry(
         profile_runtime
@@ -2341,6 +2341,7 @@ pub fn open_app_server_with_codebase_providers(
     }
     server = server
         .with_agent_capabilities(
+            adapters.install_item_tools,
             stores.notes.clone(),
             message_board,
             options.image_generation_backend.take(),

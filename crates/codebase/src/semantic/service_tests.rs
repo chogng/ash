@@ -7,14 +7,14 @@ use std::sync::atomic::Ordering;
 use crate::Codebase;
 use crate::CodebaseLimits;
 use ash_file_access::Dir;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::EmbeddingResponse;
-use ash_model_provider::EmbeddingVector;
-use ash_model_provider::ModelProviderError;
-use ash_model_provider::RerankInvoker;
-use ash_model_provider::RerankRequest;
-use ash_model_provider::RerankResponse;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::EmbeddingResponse;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::RerankInvoker;
+use ash_semantic_model::RerankRequest;
+use ash_semantic_model::RerankResponse;
+use ash_semantic_model::SemanticModelError;
 use tempfile::TempDir;
 
 use super::*;
@@ -22,7 +22,7 @@ use super::*;
 struct KeywordEmbedding;
 
 impl EmbeddingInvoker for KeywordEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -42,7 +42,7 @@ impl EmbeddingInvoker for KeywordEmbedding {
 struct PreferAlphaRerank;
 
 impl RerankInvoker for PreferAlphaRerank {
-    fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, ModelProviderError> {
+    fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, SemanticModelError> {
         RerankResponse::new(
             request
                 .documents()
@@ -56,7 +56,7 @@ impl RerankInvoker for PreferAlphaRerank {
 struct WrongCardinalityEmbedding;
 
 impl EmbeddingInvoker for WrongCardinalityEmbedding {
-    fn embed(&self, _request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, _request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(vec![EmbeddingVector::new(vec![1.0, 0.0])?])
     }
 }
@@ -82,18 +82,19 @@ impl CodebaseSemanticMetricsSink for RecordingMetrics {
 }
 
 impl EmbeddingInvoker for TransientOnceEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
-            return Err(ModelProviderError::Api(ash_api::ApiError::Transport(
-                "temporary".into(),
-            )));
+            return Err(SemanticModelError::Transient {
+                message: "temporary".into(),
+                retry_at: None,
+            });
         }
         KeywordEmbedding.embed(request)
     }
 }
 
 impl EmbeddingInvoker for CancellingBatchEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         let call = self.calls.fetch_add(1, Ordering::Relaxed);
         if call == 0
             && let Some(cancellation) = self.cancellation.lock().unwrap().as_ref()

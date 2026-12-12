@@ -34,61 +34,63 @@ pub(crate) fn project_tool_failures(
     items: &[ThreadItem],
     turn_id: &TurnId,
 ) -> Result<ToolFailureProjection, CoreError> {
-    let mut identities = BTreeMap::new();
+    // Only failures after the most recent success can contribute. A
+    // successful last result needs no JSON parsing or argument hashing.
+    let mut failures = Vec::new();
+    for item in items.iter().rev() {
+        if let ThreadItem::ToolResult {
+            turn_id: owner,
+            tool_call_id,
+            is_error,
+            ..
+        } = item
+            && owner == turn_id
+        {
+            if !is_error {
+                break;
+            }
+            failures.push(tool_call_id);
+        }
+    }
+    let mut projection = ToolFailureProjection::default();
+    if failures.is_empty() {
+        return Ok(projection);
+    }
+
+    // Match by ID, but count in result order even when calls finish out of order.
+    let mut calls = BTreeMap::new();
     for item in items {
         if let ThreadItem::ToolCall {
-            turn_id: item_turn_id,
+            turn_id: owner,
             tool_call_id,
             name,
             arguments_json,
             ..
         } = item
-            && item_turn_id == turn_id
+            && owner == turn_id
         {
-            identities.insert(
-                tool_call_id.clone(),
-                ToolFailureIdentity {
-                    tool_name: name.clone(),
-                    arguments_digest: canonical_arguments_digest(arguments_json, tool_call_id)?,
-                },
-            );
+            calls.insert(tool_call_id, (name, arguments_json));
         }
     }
-
-    let mut projection = ToolFailureProjection::default();
-    for item in items {
-        let ThreadItem::ToolResult {
-            turn_id: item_turn_id,
-            tool_call_id,
-            is_error,
-            ..
-        } = item
-        else {
-            continue;
-        };
-        if item_turn_id != turn_id {
-            continue;
-        }
-        if !is_error {
-            projection.active = None;
-            continue;
-        }
-        let identity = identities.get(tool_call_id).ok_or_else(|| {
+    for id in failures {
+        let &(name, arguments) = calls.get(id).ok_or_else(|| {
             CoreError::Journal(format!(
-                "Tool Result references an unavailable Tool Call: {tool_call_id}"
+                "Tool Result references an unavailable Tool Call: {id}"
             ))
         })?;
-        let count = projection
-            .active
-            .as_ref()
-            .filter(|active| active.matches(identity))
-            .map(|active| active.count.saturating_add(1))
-            .unwrap_or(1);
-        projection.active = Some(ToolFailureStreak {
-            tool_name: identity.tool_name.clone(),
-            arguments_digest: identity.arguments_digest.clone(),
-            count,
-        });
+        let digest = canonical_arguments_digest(arguments, id)?;
+        if let Some(active) = &mut projection.active {
+            if active.tool_name != *name || active.arguments_digest != digest {
+                break;
+            }
+            active.count = active.count.saturating_add(1);
+        } else {
+            projection.active = Some(ToolFailureStreak {
+                tool_name: name.clone(),
+                arguments_digest: digest,
+                count: 1,
+            });
+        }
     }
     Ok(projection)
 }
@@ -287,6 +289,21 @@ mod tests {
                 .count,
             1
         );
+    }
+
+    #[test]
+    fn failure_streak_uses_completion_order_and_ignores_pending_calls() {
+        let turn = TurnId::new("turn").unwrap();
+        let mut items = Vec::new();
+        append_result(&mut items, &turn, "first", "search", "{}", true);
+        append_result(&mut items, &turn, "second", "other", "{}", false);
+        append_result(&mut items, &turn, "third", "search", "{}", true);
+        append_result(&mut items, &turn, "pending", "other", "{}", true);
+        items.pop();
+        let first_result = items.remove(1);
+        items.push(first_result);
+        let projection = project_tool_failures(&items, &turn).unwrap();
+        assert_eq!(projection.active().unwrap().count, 2);
     }
 
     fn append_result(

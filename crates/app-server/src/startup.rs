@@ -21,7 +21,7 @@ const DIR_GRANT_SOURCE: &str = "ASH_DIR_GRANT_SOURCE";
 /// Starts the App Server using explicit process arguments and environment configuration.
 pub fn run(
     arguments: impl IntoIterator<Item = String>,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
     build_info: build_info::BuildInfo,
 ) -> Result<(), String> {
     let arguments = arguments.into_iter().collect::<Vec<_>>();
@@ -100,7 +100,7 @@ pub fn run(
         return crate::managed::run(
             ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?,
             discovered_product_services_path(),
-            diff_handler,
+            adapters,
             build_info,
         );
     }
@@ -128,21 +128,21 @@ pub fn run(
     };
     let options = StartupOptions::from_environment(product_services)?;
     match command {
-        Command::RemoteStdio => serve_remote_stdio(&options, diff_handler, build_info),
+        Command::RemoteStdio => serve_remote_stdio(&options, adapters, build_info),
         Command::Stdio => {
-            let server = open_server(&options, diff_handler, build_info)?.into_shared();
+            let server = open_server(&options, adapters, build_info)?.into_shared();
             let _queue = server.start_queue()?;
             server.serve_stdio().map_err(|error| error.to_string())
         }
         Command::WebSocket(websocket) => {
-            serve_websocket(open_server(&options, diff_handler, build_info)?, websocket)
+            serve_websocket(open_server(&options, adapters, build_info)?, websocket)
         }
     }
 }
 
 fn serve_remote_stdio(
     host: &StartupOptions,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
     build_info: build_info::BuildInfo,
 ) -> Result<(), String> {
     // Preserve the connector's process-scoped diagnostic mode: no shared profile lifecycle,
@@ -161,7 +161,7 @@ fn serve_remote_stdio(
                 .map_err(|error| error.to_string())?,
         );
     }
-    open_app_server(options, diff_handler)
+    open_app_server(options, adapters)
         .map_err(|error| error.to_string())?
         .serve_remote_jsonl(BufReader::new(std::io::stdin()), std::io::stdout())
         .map_err(|error| error.to_string())
@@ -418,7 +418,7 @@ pub(super) enum GrantSource {
 
 pub(super) fn open_server(
     host: &StartupOptions,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
     build_info: build_info::BuildInfo,
 ) -> Result<AppServer, String> {
     let mut options = AppServerOptions::new(host.profile_root())
@@ -452,7 +452,7 @@ pub(super) fn open_server(
             crate::execution_environments::load_environments(Path::new(&path))?,
         );
     }
-    open_app_server(options, diff_handler).map_err(|error| error.to_string())
+    open_app_server(options, adapters).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

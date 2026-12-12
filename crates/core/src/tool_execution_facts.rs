@@ -90,6 +90,29 @@ impl ToolExecutionFacts {
         turn_id: &ash_protocol::TurnId,
         available_tools: impl IntoIterator<Item = ash_protocol::ToolName>,
     ) -> Result<Self, CoreError> {
+        let mut facts = Self::turn_capabilities(snapshot, turn_id, available_tools)?;
+        // Instruction readers return the rule body, not the entire editable source file.
+        facts.read_paths = successful_read_paths(snapshot.items.iter().filter(|item| !matches!(
+                item, ash_protocol::ThreadItem::ToolCall { name, .. } if name.as_str() == "read_instruction"
+            )));
+        Ok(facts)
+    }
+
+    /// A pre-dispatch scope check does not require reconstructing prior file reads.
+    pub(crate) fn allows_in_turn(
+        snapshot: &crate::ThreadSnapshot,
+        turn_id: &ash_protocol::TurnId,
+        available_tools: impl IntoIterator<Item = ash_protocol::ToolName>,
+        name: &ash_protocol::ToolName,
+    ) -> Result<bool, CoreError> {
+        Ok(Self::turn_capabilities(snapshot, turn_id, available_tools)?.allows_tool(name))
+    }
+
+    fn turn_capabilities(
+        snapshot: &crate::ThreadSnapshot,
+        turn_id: &ash_protocol::TurnId,
+        available_tools: impl IntoIterator<Item = ash_protocol::ToolName>,
+    ) -> Result<Self, CoreError> {
         let turn = snapshot
             .turns
             .iter()
@@ -144,14 +167,13 @@ impl ToolExecutionFacts {
                 policy_revision: turn.policy_revision.clone(),
                 tool_profile: turn.tool_profile.clone(),
             }),
-            // Instruction readers return the rule body, not the entire editable source file.
-            read_paths: successful_read_paths(snapshot.items.iter().filter(|item| !matches!(
-                item, ash_protocol::ThreadItem::ToolCall { name, .. } if name.as_str() == "read_instruction"
-            ))),
+            read_paths: BTreeSet::new(),
             available_tools,
             delegation_tools,
             delegation_tool_sets: Vec::new(),
-            scope_ceiling: snapshot.agent_configuration().map(|seed| seed.capability_scope.tools.iter().cloned().collect()),
+            scope_ceiling: snapshot
+                .agent_configuration()
+                .map(|seed| seed.capability_scope.tools.iter().cloned().collect()),
             activated_skills: turn.activated_skills.clone(),
         };
         Ok(facts)

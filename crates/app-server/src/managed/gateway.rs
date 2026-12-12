@@ -332,9 +332,9 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
         let profile_outbound = outbound.clone();
         scope.spawn(move || {
             while profile_notifications.wait() {
-                for notification in profile_notifications.drain() {
+                for notification in profile_notifications.drain_payloads() {
                     if profile_outbound
-                        .send(tag_host_request(notification, 0).into())
+                        .send(tag_local_notification(notification, 0).into())
                         .is_err()
                     {
                         return;
@@ -1155,7 +1155,8 @@ fn read_remote_messages(
             }
         }
         let output = if message.get("method").is_some() {
-            tag_host_request(message.to_string(), route_id)
+            tag_host_value(&mut message, route_id);
+            message.to_string()
         } else {
             tag_route_response(message.to_string(), route_id)
         };
@@ -1379,20 +1380,43 @@ fn complete_catalog(
     }
 }
 
+// Local notifications are still structured here. Only host calls and Git
+// handles need connection-specific rewriting. Thread broadcasts keep their
+// shared encoding through to the writer.
+fn tag_local_notification(
+    mut notification: crate::server::notification_queue::NotificationPayload,
+    route_id: usize,
+) -> String {
+    if let crate::server::notification_queue::NotificationPayload::Direct(message) =
+        &mut notification
+    {
+        tag_host_value(message, route_id);
+    }
+    notification.into_json()
+}
+
 // Browser host request IDs are scoped to an App Server connection. The renderer sees one
 // connection, so the gateway includes the target identity and restores the original ID on reply.
 fn tag_host_request(raw: String, route_id: usize) -> String {
     let Ok(mut message) = serde_json::from_str::<Value>(&raw) else {
         return raw;
     };
+    if tag_host_value(&mut message, route_id) {
+        message.to_string()
+    } else {
+        raw
+    }
+}
+
+fn tag_host_value(message: &mut Value, route_id: usize) -> bool {
     if route_id != 0
         && matches!(
             message["method"].as_str(),
             Some("git/statusChanged" | "git/ignoreChanged")
         )
-        && tag_session_git_handles(&mut message, route_id)
+        && tag_session_git_handles(message, route_id)
     {
-        return message.to_string();
+        return true;
     }
     if message.get("method").is_some() {
         if let Some(id) = message.get("id").and_then(Value::as_str) {
@@ -1416,10 +1440,10 @@ fn tag_host_request(raw: String, route_id: usize) -> String {
             {
                 *access = Value::String(kind.encode(route_id, value));
             }
-            return message.to_string();
+            return true;
         }
     }
-    raw
+    false
 }
 
 fn untag_host_response(message: &Value) -> io::Result<(usize, Value)> {

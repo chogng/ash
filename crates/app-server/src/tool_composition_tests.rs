@@ -20,11 +20,6 @@ use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
 use ash_core::ToolOutputSink;
 use ash_core::ToolService;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::EmbeddingResponse;
-use ash_model_provider::EmbeddingVector;
-use ash_model_provider::ModelProviderError;
 use ash_protocol::ActionDigest;
 use ash_protocol::ActionKind;
 use ash_protocol::ActionPolicyRevision;
@@ -39,6 +34,11 @@ use ash_protocol::ToolDefinition;
 use ash_protocol::ToolExecutionOutput;
 use ash_protocol::ToolName;
 use ash_protocol::ToolOutputStream;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::EmbeddingResponse;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::SemanticModelError;
 use ash_tools::ToolExposure;
 use core_api::ActionPolicyService;
 use core_api::CoreError;
@@ -493,12 +493,12 @@ struct TestEmbedding {
 }
 
 impl EmbeddingInvoker for TestEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         if matches!(self.behavior, TestEmbeddingBehavior::Fail)
             || matches!(self.behavior, TestEmbeddingBehavior::FailAfterProbe) && call > 0
         {
-            return Err(ModelProviderError::Unavailable(
+            return Err(SemanticModelError::Unavailable(
                 "test embedding unavailable".into(),
             ));
         }
@@ -679,7 +679,7 @@ fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
         fn embed(
             &self,
             request: &EmbeddingRequest,
-        ) -> Result<EmbeddingResponse, ModelProviderError> {
+        ) -> Result<EmbeddingResponse, SemanticModelError> {
             EmbeddingResponse::new(vec![
                 EmbeddingVector::new(vec![1.0])?;
                 request.inputs().len()
@@ -690,13 +690,13 @@ fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
             &self,
             request: &EmbeddingRequest,
             cancellation: &CancellationToken,
-        ) -> Result<EmbeddingResponse, ModelProviderError> {
+        ) -> Result<EmbeddingResponse, SemanticModelError> {
             if (request.inputs().len() > 1) == self.cancel_documents {
                 self.source.cancel();
             }
             cancellation
                 .check()
-                .map_err(|signal| ModelProviderError::Cancelled(signal.reason().to_string()))?;
+                .map_err(|signal| SemanticModelError::Cancelled(signal.reason().to_string()))?;
             self.embed(request)
         }
     }

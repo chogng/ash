@@ -10,7 +10,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SEARCH_APIS = {"ash-grep", "ash-file-search"}
+SEARCH_APIS = {"ash-grep", "ash-grep-contract", "ash-file-search"}
 
 
 def search_packages(metadata: dict) -> list[str]:

@@ -1941,7 +1941,7 @@ impl crate::SemanticModelProvider for ModelProviderRuntime {
     fn embedding_runtime(
         &self,
         request: crate::EmbeddingRuntimeRequest,
-    ) -> Result<Arc<dyn crate::EmbeddingInvoker>, ModelProviderError> {
+    ) -> Result<Arc<dyn ash_semantic_model::EmbeddingInvoker>, ModelProviderError> {
         crate::semantic_runtime::SemanticRuntimeResolver {
             configs: self.configs.clone(),
             client: Arc::clone(&self.client),
@@ -1953,7 +1953,7 @@ impl crate::SemanticModelProvider for ModelProviderRuntime {
     fn rerank_runtime(
         &self,
         request: crate::RerankRuntimeRequest,
-    ) -> Result<Arc<dyn crate::RerankInvoker>, ModelProviderError> {
+    ) -> Result<Arc<dyn ash_semantic_model::RerankInvoker>, ModelProviderError> {
         crate::semantic_runtime::SemanticRuntimeResolver {
             configs: self.configs.clone(),
             client: Arc::clone(&self.client),

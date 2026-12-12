@@ -761,12 +761,17 @@ impl ConnectionNotifications {
 
     /// Drains all currently queued notifications as JSON-RPC messages.
     pub fn drain(&self) -> Vec<String> {
-        self.drain_values()
+        self.drain_payloads()
             .into_iter()
-            .map(serialize_response)
+            .map(notification_queue::NotificationPayload::into_json)
             .collect()
     }
 
+    pub(crate) fn drain_payloads(&self) -> Vec<notification_queue::NotificationPayload> {
+        self.listener.drain_payloads()
+    }
+
+    #[cfg(test)]
     pub(crate) fn drain_values(&self) -> Vec<Value> {
         self.listener.drain()
     }
@@ -2643,6 +2648,7 @@ impl AppServer {
 
     pub(crate) fn with_agent_capabilities(
         mut self,
+        install_item_tools: crate::InstallItemTools,
         notes: Arc<history_notes::NotesStore>,
         message_board: agent_message_board_host::MessageBoard,
         image_backend: Option<Arc<dyn image_generation::ImageGenerationBackend>>,
@@ -2656,7 +2662,7 @@ impl AppServer {
         }
         let items = Arc::new(ash_extension_api::ExtensionItemStore::new(builder.state()));
         builder.item_contributor("results", items.clone());
-        sleep::install(&mut builder, items.clone());
+        install_item_tools(&mut builder, items.clone());
         history_notes::install(&mut builder, &self.threads, notes.clone());
         message_board.install(&mut builder, &self.threads);
         if let Some(service) = &self.task_delivery {
@@ -3345,9 +3351,9 @@ impl AppServer {
     pub fn drain_notifications(&self, connection: &mut ConnectionState) -> Vec<String> {
         connection
             .outbound_notifications
-            .drain()
+            .drain_payloads()
             .into_iter()
-            .map(serialize_response)
+            .map(notification_queue::NotificationPayload::into_json)
             .collect()
     }
 

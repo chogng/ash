@@ -16,7 +16,7 @@ fn chatgpt_login_entries_are_independent_in_local_app_server() {
             .with_model_operation_client(Arc::new(NoRequests))
             .without_built_in_skills()
             .with_session_state_mode(SessionStateMode::Ephemeral),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let mut connection = server.connection();
@@ -122,7 +122,7 @@ fn independent_web_cold_profile_uses_one_owner_before_native_authorization() {
                     .with_codex_home(root.join("codex"))
                     .with_model_operation_client(client.clone())
                     .without_built_in_skills(),
-                ash_app_server_diff::compute,
+                crate::TEST_ADAPTERS,
             )
             .unwrap()
         };

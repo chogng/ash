@@ -1,3 +1,4 @@
+use ash_grep_contract as grep;
 use thiserror::Error;
 
 /// Failure to validate or execute the required local side of code retrieval.

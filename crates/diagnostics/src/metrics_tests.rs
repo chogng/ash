@@ -21,7 +21,8 @@ fn turn_milestones_preserve_wall_time_and_report_disjoint_components() {
             compaction: Duration::from_millis(10),
             tools: Duration::from_millis(18),
             auto_review: Duration::from_millis(4),
-            overhead: Duration::from_millis(3),
+            tool_selection: Duration::from_millis(2),
+            overhead: Duration::from_millis(1),
             sampling_requests: 2,
             sampling_retries: 1,
             ..tool
@@ -56,9 +57,10 @@ fn turn_milestones_preserve_wall_time_and_report_disjoint_components() {
             );
         }
     }
-    assert_eq!(totals.len(), 18);
+    assert_eq!(totals.len(), 21);
     assert_eq!(totals[&("first_assistant_text", "user_wait")], 0);
     assert_eq!(totals[&("first_direct_tool_start", "user_wait")], 63);
+    assert_eq!(totals[&("terminal", "tool_selection")], 2);
     assert_eq!(totals[&("terminal", "tools")], 18);
     assert_eq!(totals[&("terminal", "auto_review")], 4);
     for (name, expected) in [

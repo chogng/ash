@@ -108,7 +108,7 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
                 .without_built_in_skills()
                 .with_dir_root(source.path())
                 .with_agent_model_service(model),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap();
         // The injected model executes locally; model discovery and authentication are

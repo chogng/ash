@@ -410,7 +410,7 @@ impl AgentRuntime for Runtime<'_> {
         thread_id: &ThreadId,
         request: CompactThreadRequest,
     ) -> Result<TurnReceipt, CoreError> {
-        let before = self.threads.read_thread(thread_id)?.sequence;
+        let before = self.threads.thread_sequence(thread_id)?;
         let start = self.threads.start_context_compaction(
             thread_id,
             crate::StartContextCompactionRequest {
@@ -570,7 +570,7 @@ impl AgentRuntime for Runtime<'_> {
         thread_id: &ThreadId,
         request: SteerTurnRequest,
     ) -> Result<TurnReceipt, CoreError> {
-        let before = self.threads.read_thread(thread_id)?.sequence;
+        let before = self.threads.thread_sequence(thread_id)?;
         let turn_id = request.turn_id.clone();
         let command_id = request.command_id.clone();
         let input = request.input.clone();
@@ -648,7 +648,7 @@ impl AgentRuntime for Runtime<'_> {
         thread_id: &ThreadId,
         request: ResolveTurnInteractionRequest,
     ) -> Result<u64, CoreError> {
-        let before = self.threads.read_thread(thread_id)?.sequence;
+        let before = self.threads.thread_sequence(thread_id)?;
         let turn_id = request.turn_id.clone();
         let result = self.threads.resolve_turn_interaction(thread_id, request)?;
         self.publish(thread_id, before)?;
@@ -704,7 +704,7 @@ impl AgentRuntime for Runtime<'_> {
         title: String,
         source: ash_protocol::ThreadTitleSource,
     ) -> Result<u64, CoreError> {
-        let before = self.threads.read_thread(thread_id)?.sequence;
+        let before = self.threads.thread_sequence(thread_id)?;
         let sequence = self
             .threads
             .rename_thread(thread_id, command_id, title, source)?;
@@ -719,7 +719,7 @@ impl AgentRuntime for Runtime<'_> {
         expected_sequence: SequenceExpectation,
         selection: ash_protocol::AdvisorSelection,
     ) -> Result<u64, CoreError> {
-        let before = self.threads.read_thread(thread_id)?.sequence;
+        let before = self.threads.thread_sequence(thread_id)?;
         let sequence =
             self.threads
                 .configure_advisor(thread_id, command_id, expected_sequence, selection)?;
@@ -748,7 +748,7 @@ impl AgentRuntime for Runtime<'_> {
         Ok(result)
     }
     fn clear_goal(&self, thread_id: &ThreadId) -> Result<bool, CoreError> {
-        let before = self.threads.read_thread(thread_id)?.sequence;
+        let before = self.threads.thread_sequence(thread_id)?;
         let cleared = self.threads.clear_goal(thread_id)?;
         self.publish(thread_id, before)?;
         Ok(cleared)

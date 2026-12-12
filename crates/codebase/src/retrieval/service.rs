@@ -1,3 +1,4 @@
+use ash_grep_contract as grep;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;

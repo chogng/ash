@@ -43,6 +43,7 @@ pub use metrics::LanguageRequestMetric;
 pub use metrics::LanguageRequestMetricOutcome;
 pub use metrics::LspRequestMetricsSink;
 pub use metrics::LspRequestMetricsSink as LanguageServiceMetricsSink;
+pub use projection::DocumentCoordinates;
 pub use requests::{
     LanguageCodeAction, LanguageCodeActions, LanguageCommandResult, LanguageCompletionDetails,
     LanguageCompletionInsertTextFormat, LanguageCompletionItem, LanguageCompletionItemKind,

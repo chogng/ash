@@ -68,7 +68,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 .with_profile_runtime(Arc::clone(&runtime))
                 .with_dir_root(dir)
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap();
         let mut connection = server.connection();

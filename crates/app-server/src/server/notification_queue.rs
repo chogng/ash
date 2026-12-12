@@ -82,9 +82,62 @@ impl Default for NotificationQueueState {
     }
 }
 
+/// Only thread broadcasts share encoding. Each destination still reserves its
+/// own queue budget and observes its own subscription and deferral order.
+#[derive(Debug)]
+pub(crate) struct ThreadNotification {
+    value: Value,
+    raw: String,
+}
+
+impl ThreadNotification {
+    pub(super) fn new(value: Value) -> Arc<Self> {
+        Arc::new(Self {
+            raw: serde_json::to_string(&value).expect("thread notification must serialize"),
+            value,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum NotificationPayload {
+    Direct(Value),
+    Thread(Arc<ThreadNotification>),
+}
+
+impl NotificationPayload {
+    pub(crate) fn into_json(self) -> String {
+        match self {
+            Self::Direct(value) => super::serialize_response(value),
+            Self::Thread(shared) => match Arc::try_unwrap(shared) {
+                Ok(notification) => notification.raw,
+                Err(shared) => shared.raw.clone(),
+            },
+        }
+    }
+
+    #[cfg(test)]
+    fn into_value(self) -> Value {
+        match self {
+            Self::Direct(value) => value,
+            Self::Thread(shared) => shared.value.clone(),
+        }
+    }
+}
+
+impl Deref for NotificationPayload {
+    type Target = Value;
+    fn deref(&self) -> &Value {
+        match self {
+            Self::Direct(value) => value,
+            Self::Thread(shared) => &shared.value,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct QueuedNotification {
-    value: Value,
+    value: NotificationPayload,
     _bytes: MessageBytes,
 }
 
@@ -119,11 +172,11 @@ impl NotificationQueueState {
         self.values
             .retain(|queued| !is_transient_notification(queued));
         for reset in resets {
-            self.push_value(reset);
+            self.push_value(NotificationPayload::Direct(reset));
         }
     }
 
-    fn push_value(&mut self, value: Value) {
+    fn push_value(&mut self, value: NotificationPayload) {
         if self.closed {
             return;
         }
@@ -134,7 +187,10 @@ impl NotificationQueueState {
             session.pending.push_value(value);
             return;
         }
-        let size = serialized_value_bytes(&value);
+        let size = match &value {
+            NotificationPayload::Direct(value) => serialized_value_bytes(value),
+            NotificationPayload::Thread(shared) => shared.raw.len(),
+        };
         let mut bytes = self.budget.try_reserve(size);
         if self.values.len() >= MAX_NOTIFICATION_QUEUE_LEN || bytes.is_none() {
             // Apply the existing transcript reset contract at both limits. Durable events and
@@ -296,10 +352,18 @@ impl NotificationQueue {
     /// Keep operation progress visible while its request is running, before background
     /// completion events. Queue budgets, initialization and Session ordering still apply.
     pub(super) fn push_progress(&self, value: Value) {
-        self.extend_immediate([value]);
+        self.extend_immediate([NotificationPayload::Direct(value)]);
     }
 
     pub(crate) fn extend(&self, values: impl IntoIterator<Item = Value>) {
+        self.enqueue(values.into_iter().map(NotificationPayload::Direct));
+    }
+
+    pub(super) fn push_thread(&self, value: &Arc<ThreadNotification>) {
+        self.enqueue([NotificationPayload::Thread(Arc::clone(value))]);
+    }
+
+    fn enqueue(&self, values: impl IntoIterator<Item = NotificationPayload>) {
         let immediate = DEFERRED.with(|pending| {
             let mut pending = pending.borrow_mut();
             let deferred = pending
@@ -322,7 +386,7 @@ impl NotificationQueue {
         self.extend_immediate(immediate);
     }
 
-    fn extend_immediate(&self, values: impl IntoIterator<Item = Value>) {
+    fn extend_immediate(&self, values: impl IntoIterator<Item = NotificationPayload>) {
         if let Ok(mut state) = self.inner.state.lock() {
             let was_empty = state.values.is_empty();
             for value in values {
@@ -361,7 +425,15 @@ impl NotificationQueue {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn drain(&self) -> Vec<Value> {
+        self.drain_payloads()
+            .into_iter()
+            .map(NotificationPayload::into_value)
+            .collect()
+    }
+
+    pub(crate) fn drain_payloads(&self) -> Vec<NotificationPayload> {
         self.inner
             .state
             .lock()
@@ -408,8 +480,16 @@ impl NotificationListener {
         state.initialized && !state.values.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn drain(&self) -> Vec<Value> {
-        self.queue.drain()
+        self.drain_payloads()
+            .into_iter()
+            .map(NotificationPayload::into_value)
+            .collect()
+    }
+
+    pub(crate) fn drain_payloads(&self) -> Vec<NotificationPayload> {
+        self.queue.drain_payloads()
     }
 
     pub(crate) fn close(&self) {

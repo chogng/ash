@@ -11,6 +11,7 @@ name = "ash_model_provider"
 path = "src/lib.rs"
 
 [dependencies]
+ash-semantic-model = { workspace = true }
 ash-utils-image = { workspace = true }
 response-debug-context = { workspace = true }
 serde = { workspace = true }

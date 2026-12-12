@@ -87,7 +87,7 @@ impl Drop for DirectoryAdmission {
 }
 
 pub(crate) struct ProfileAppServerRegistry {
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
     host: ConnectionOptions,
     profile_runtime: Arc<LocalProfileRuntime>,
     servers: Arc<Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>>,
@@ -112,19 +112,14 @@ impl ProfileAppServerRegistry {
     #[cfg(test)]
     pub(crate) fn open(
         host: ConnectionOptions,
-        diff_handler: crate::DiffRequestHandler,
+        adapters: crate::HostAdapters,
     ) -> Result<Self, String> {
-        Self::open_with_terminal_host(
-            host,
-            diff_handler,
-            None,
-            build_info::BuildInfo::new(None, None),
-        )
+        Self::open_with_terminal_host(host, adapters, None, build_info::BuildInfo::new(None, None))
     }
 
     pub(super) fn open_with_terminal_host(
         host: ConnectionOptions,
-        diff_handler: crate::DiffRequestHandler,
+        adapters: crate::HostAdapters,
         terminal_host: Option<PathBuf>,
         build_info: build_info::BuildInfo,
     ) -> Result<Self, String> {
@@ -145,10 +140,10 @@ impl ProfileAppServerRegistry {
             host.clone(),
             Arc::clone(&profile_runtime),
             Arc::clone(&servers),
-            diff_handler,
+            adapters,
         )?;
         Ok(Self {
-            diff_handler,
+            adapters,
             host,
             profile_runtime,
             servers,
@@ -162,7 +157,7 @@ impl ProfileAppServerRegistry {
             &self.profile_runtime,
             &self.servers,
             prelude,
-            self.diff_handler,
+            self.adapters,
         )
     }
 
@@ -174,7 +169,7 @@ impl ProfileAppServerRegistry {
         open_server_with_profile_runtime(
             options,
             Arc::clone(&self.profile_runtime),
-            self.diff_handler,
+            self.adapters,
             DirectoryRuntimeScope::WebSession,
         )
         .map(AppServer::into_shared)
@@ -189,7 +184,7 @@ impl ProfileAppServerRegistry {
         open_server_with_profile_runtime(
             options,
             Arc::clone(&self.profile_runtime),
-            self.diff_handler,
+            self.adapters,
             DirectoryRuntimeScope::ApprovedWeb {
                 grant,
                 authority_revision,
@@ -496,7 +491,7 @@ impl DirectoryStartup {
         host: ConnectionOptions,
         profile: Arc<LocalProfileRuntime>,
         servers: Arc<Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>>,
-        diff_handler: crate::DiffRequestHandler,
+        adapters: crate::HostAdapters,
     ) -> Result<Self, String> {
         let (input, incoming) = mpsc::sync_channel::<DirectoryRequest>(32);
         let incoming = Arc::new(Mutex::new(incoming));
@@ -523,7 +518,7 @@ impl DirectoryStartup {
                             {
                                 continue;
                             }
-                            open_queued_directory(&host, &profile, &servers, request, diff_handler);
+                            open_queued_directory(&host, &profile, &servers, request, adapters);
                         }
                     })
                     .map_err(|error| error.to_string())?,
@@ -675,7 +670,7 @@ fn server_for(
     profile_runtime: &Arc<LocalProfileRuntime>,
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
     prelude: ConnectionOptions,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
 ) -> Result<Arc<AppServer>, String> {
     let _directory = ash_app_server_daemon::startup_trace::StartupTrace::span("directory-open");
     let (runtime, options) = resolve_directory(host, servers, prelude).map_err(io_error)?;
@@ -703,7 +698,7 @@ fn server_for(
         open_server_with_profile_runtime(
             &options,
             Arc::clone(profile_runtime),
-            diff_handler,
+            adapters,
             DirectoryRuntimeScope::ProductHost,
         )
         .map(AppServer::into_shared),
@@ -715,7 +710,7 @@ fn open_queued_directory(
     profile_runtime: &Arc<LocalProfileRuntime>,
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
     request: DirectoryRequest,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
 ) {
     let (runtime, options) = match resolve_directory(host, servers, request.options) {
         Ok(resolved) => resolved,
@@ -767,7 +762,7 @@ fn open_queued_directory(
             open_server_with_profile_runtime(
                 &options,
                 Arc::clone(profile_runtime),
-                diff_handler,
+                adapters,
                 DirectoryRuntimeScope::ProductHost,
             )
             .map(AppServer::into_shared),
@@ -883,7 +878,7 @@ enum DirectoryRuntimeScope {
 fn open_server_with_profile_runtime(
     host: &ConnectionOptions,
     profile_runtime: Arc<LocalProfileRuntime>,
-    diff_handler: crate::DiffRequestHandler,
+    adapters: crate::HostAdapters,
     scope: DirectoryRuntimeScope,
 ) -> Result<AppServer, String> {
     let mut options = AppServerOptions::new(host.profile_root())
@@ -917,7 +912,7 @@ fn open_server_with_profile_runtime(
                 .map_err(|error| error.to_string())?,
         );
     }
-    open_app_server(options, diff_handler).map_err(|error| error.to_string())
+    open_app_server(options, adapters).map_err(|error| error.to_string())
 }
 
 fn product_services_identity(

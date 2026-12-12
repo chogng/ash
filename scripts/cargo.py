@@ -436,6 +436,10 @@ def main(arguments: list[str] | None = None) -> int:
             environment["ASH_APP_SERVER_PATH"] = prepare_test_executable(
                 args.cargo, cargo_arguments, environment, "ash-app-server"
             )
+        if cargo_arguments[0] == "test" and "ash-app-server-runtime" in packages:
+            # In-process Git RPC tests run on libtest threads instead of the
+            # server's 8 MiB request workers.
+            environment.setdefault("RUST_MIN_STACK", "8388608")
         if args.process_tests:
             # Windows Cargo owns a Job that forbids CREATE_BREAKAWAY_FROM_JOB. A process
             # lifecycle test must exercise the daemon's independent lifetime unchanged.

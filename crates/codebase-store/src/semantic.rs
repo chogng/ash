@@ -10,7 +10,7 @@ use ash_codebase::ChunkSpan;
 use ash_codebase::IndexRootId;
 use ash_codebase::MaterializedChunk;
 use ash_codebase::SourceRevision;
-use ash_model_provider::EmbeddingVector;
+use ash_semantic_model::EmbeddingVector;
 use ash_state::{SqliteDurability, open_in_memory_database, open_sqlite_database};
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;

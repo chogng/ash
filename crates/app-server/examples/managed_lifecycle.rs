@@ -15,7 +15,10 @@ fn main() -> Result<(), String> {
     let _owned_process = if managed { owned::spawn()? } else { None };
     ash_app_server_runtime::run(
         arguments,
-        ash_app_server_diff::compute,
+        ash_app_server_runtime::HostAdapters {
+            diff: ash_app_server_diff::compute,
+            install_item_tools: sleep::install,
+        },
         build_info::BuildInfo::new(None, None),
     )?;
     if managed {

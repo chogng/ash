@@ -70,7 +70,7 @@ fn mcp_session_enablement_isolated_and_restored_from_profile() {
             AppServerOptions::new(profile.path())
                 .with_codex_home(profile.path().join("codex"))
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
     };

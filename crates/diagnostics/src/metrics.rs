@@ -300,6 +300,7 @@ impl Metrics {
             ("compaction", path.compaction),
             ("auto_review", path.auto_review),
             ("user_wait", path.user_wait),
+            ("tool_selection", path.tool_selection),
             ("tools", path.tools),
             ("overhead", path.overhead),
         ] {

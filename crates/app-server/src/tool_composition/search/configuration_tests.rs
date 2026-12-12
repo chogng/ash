@@ -1,21 +1,22 @@
 use super::*;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::EmbeddingResponse;
 use ash_model_provider::EmbeddingRuntimeIdentity;
-use ash_model_provider::EmbeddingVector;
 use ash_model_provider::ModelProviderError;
-use ash_model_provider::RerankInvoker;
 use ash_model_provider::RerankRuntimeRequest;
 use ash_model_provider::SemanticRuntimeLocation;
 use ash_protocol::ModelId;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::EmbeddingResponse;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::RerankInvoker;
+use ash_semantic_model::SemanticModelError;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 struct ReadyEmbedding;
 
 impl EmbeddingInvoker for ReadyEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()

@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 
 use crate::MaterializedChunk;
-use ash_model_provider::EmbeddingVector;
+use ash_semantic_model::EmbeddingVector;
 
 use crate::CodebaseVectorStoreError;
 use crate::EmbeddedCodeChunk;

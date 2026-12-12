@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use std::sync::Mutex;
 
 use crate::MaterializedChunk;
-use ash_model_provider::EmbeddingVector;
+use ash_semantic_model::EmbeddingVector;
 
 use crate::CodebaseVectorStore;
 use crate::CodebaseVectorStoreError;

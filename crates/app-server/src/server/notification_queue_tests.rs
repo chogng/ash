@@ -209,3 +209,33 @@ fn durable_byte_overflow_closes_and_keeps_the_already_accepted_event() {
     assert_eq!(queue.drain(), [value]);
     assert!(!queue.listener().wait());
 }
+
+#[test]
+fn thread_broadcasts_share_encoding_but_not_queue_leases() {
+    let value = serde_json::json!({
+        "method": "session/thread/transcript/textAppend",
+        "params": { "sessionId": "s", "threadId": "t", "revision": 7, "text": "中🙂\n\"" }
+    });
+    let message = ThreadNotification::new(value.clone());
+    let size = serialized_value_bytes(&value);
+    let first = queue_with_bytes(size);
+    let second = queue_with_bytes(size);
+    let budget = first.inner.state.lock().unwrap().budget.clone();
+    let deferred = first.defer_causal_notifications(Some("s"));
+    first.push_thread(&message);
+    second.push_thread(&message);
+    assert_eq!(Arc::strong_count(&message), 3);
+    assert!(first.drain_payloads().is_empty());
+    assert_eq!(
+        second.drain_payloads().pop().unwrap().into_json(),
+        value.to_string()
+    );
+    assert!(budget.try_reserve(size).is_none());
+    drop(deferred);
+    drop(message);
+    assert_eq!(
+        first.drain_payloads().pop().unwrap().into_json(),
+        value.to_string()
+    );
+    assert!(budget.try_reserve(size).is_some());
+}

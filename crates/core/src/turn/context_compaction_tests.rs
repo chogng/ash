@@ -311,6 +311,12 @@ fn both_policies_cross_multiple_windows_in_one_turn_and_restore_without_repeatin
                 .count(),
             8
         );
+        // Turn completion does not wait for the diagnostic writer. The reader's
+        // short best-effort flush can legitimately return a partial page.
+        assert_eq!(
+            recorder.flush(std::time::Duration::from_secs(5)),
+            ash_rollout_trace::FlushOutcome::Complete
+        );
         let requests = model.requests.lock().unwrap();
         let observed = ash_rollout_trace::TraceReader::new(threads.clone(), recorder)
             .read_trace_diagnostics(&state.session_id, 0, 500)

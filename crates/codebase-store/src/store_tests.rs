@@ -6,7 +6,7 @@ use ash_codebase::{
     SymbolIndexQuery, SymbolIndexRefreshOutcome,
 };
 use ash_file_access::Dir;
-use ash_model_provider::EmbeddingVector;
+use ash_semantic_model::EmbeddingVector;
 use ash_state::StateRuntime;
 use tempfile::TempDir;
 

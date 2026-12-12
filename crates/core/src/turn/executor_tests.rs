@@ -4711,11 +4711,27 @@ fn long_thread_model_step_benchmark() {
         let request_narrow = || {
             std::hint::black_box(request(read_step()));
         };
-        let stages: [(&str, [&dyn Fn(); 2]); 2] = [
-            ("read_step", [&read_full, &read_narrow]),
-            ("assemble_request", [&request_full, &request_narrow]),
+        let sequence = threads.read_thread(&thread_id).unwrap().sequence;
+        let sequence_full = || {
+            assert_eq!(threads.read_thread(&thread_id).unwrap().sequence, sequence);
+        };
+        let sequence_only = || {
+            assert_eq!(threads.thread_sequence(&thread_id).unwrap(), sequence);
+        };
+        let stages: [(&str, &str, [&dyn Fn(); 2]); 3] = [
+            (
+                "read_sequence",
+                "sequence_only",
+                [&sequence_full, &sequence_only],
+            ),
+            ("read_step", "model_step", [&read_full, &read_narrow]),
+            (
+                "assemble_request",
+                "model_step",
+                [&request_full, &request_narrow],
+            ),
         ];
-        for (stage, variants) in stages {
+        for (stage, narrow_variant, variants) in stages {
             for _ in 0..10 {
                 for run in variants {
                     run();
@@ -4732,7 +4748,7 @@ fn long_thread_model_step_benchmark() {
                     allocations[index].push(count.bytes_total);
                 }
             }
-            for (index, variant) in ["full_snapshot", "model_step"].into_iter().enumerate() {
+            for (index, variant) in ["full_snapshot", narrow_variant].into_iter().enumerate() {
                 timings[index].sort_unstable();
                 allocations[index].sort_unstable();
                 println!(

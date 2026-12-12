@@ -87,6 +87,24 @@ pub type DiffRequestHandler =
         &serde_json::Value,
     ) -> Result<serde_json::Value, ash_app_server_protocol::protocol::error::AppServerError>;
 
+/// Product-specific callbacks. Runtime state and registration order belong to the server.
+#[derive(Clone, Copy)]
+pub struct HostAdapters {
+    pub diff: DiffRequestHandler,
+    pub install_item_tools: InstallItemTools,
+}
+
+pub type InstallItemTools = fn(
+    &mut ash_extension_api::ExtensionRegistryBuilder,
+    std::sync::Arc<ash_extension_api::ExtensionItemStore>,
+);
+
+#[cfg(test)]
+const TEST_ADAPTERS: HostAdapters = HostAdapters {
+    diff: ash_app_server_diff::compute,
+    install_item_tools: sleep::install,
+};
+
 mod session_environment;
 
 #[deny(dead_code)]

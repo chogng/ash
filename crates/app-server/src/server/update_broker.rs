@@ -1,6 +1,7 @@
 use super::thread_recap::RecapTurnChange;
 use crate::server::notification_queue::NotificationQueue;
 use crate::server::notification_queue::NotificationQueueHandle;
+use crate::server::notification_queue::ThreadNotification;
 use ash_app_server_protocol::protocol::account::AccountLoginCompleted;
 use ash_app_server_protocol::protocol::account::AccountUpdated;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogChanged;
@@ -221,15 +222,20 @@ impl ThreadSubscription {
         inserted
     }
 
-    fn publish(&self, session_id: &SessionId, value: &Value, queue: &NotificationQueue) {
+    fn publish(
+        &self,
+        session_id: &SessionId,
+        value: &Arc<ThreadNotification>,
+        queue: &NotificationQueue,
+    ) {
         if self.sessions.contains_key(session_id) {
-            queue.push(value.clone());
+            queue.push_thread(value);
         }
         for pending in self.pending.values() {
             if &pending.session_id == session_id
                 && let SubscriptionDelivery::Buffered(buffer) = &pending.delivery
             {
-                buffer.push(value.clone());
+                buffer.push_thread(value);
             }
         }
     }
@@ -1210,20 +1216,28 @@ impl UpdateBroker {
                 _ => {}
             }
         }
+        let notifications: Vec<_> = updates
+            .iter()
+            .map(|update| {
+                LazyCell::new(move || {
+                    ThreadNotification::new(notification(
+                        ServerNotificationMethod::SessionThreadUpdate,
+                        update,
+                    ))
+                })
+            })
+            .collect();
         state.subscribers.retain(|_, subscriber| {
             let Some(queue) = subscriber.queue.upgrade() else {
                 return false;
             };
             if let Some(subscription) = subscriber.threads.get_mut(thread_id) {
-                for update in updates
+                for (update, value) in updates
                     .iter()
-                    .filter(|update| update.durable_sequence > subscription.sequence)
+                    .zip(&notifications)
+                    .filter(|(update, _)| update.durable_sequence > subscription.sequence)
                 {
-                    subscription.publish(
-                        &update.session_id,
-                        &notification(ServerNotificationMethod::SessionThreadUpdate, update),
-                        &queue,
-                    );
+                    subscription.publish(&update.session_id, value, &queue);
                 }
                 if !subscription.sessions.is_empty()
                     && let Some(last) = updates.last()
@@ -1283,17 +1297,17 @@ impl UpdateBroker {
         // Each representation is materialized at most once across all subscribers.
         let full = LazyCell::new(|| revision.full_update());
         let changes = LazyCell::new(|| {
-            notification(
+            ThreadNotification::new(notification(
                 ServerNotificationMethod::SessionThreadTranscriptUpdate,
                 full.as_ref(),
-            )
+            ))
         });
         let append = revision.text_append().map(|append| {
             LazyCell::new(|| {
-                notification(
+                ThreadNotification::new(notification(
                     ServerNotificationMethod::SessionThreadTranscriptTextAppend,
                     append,
-                )
+                ))
             })
         });
         let mut delivered = false;
@@ -1304,7 +1318,7 @@ impl UpdateBroker {
             let Some(subscription) = subscriber.threads.get(&update.thread_id) else {
                 return true;
             };
-            let value: &Value = match &append {
+            let value: &Arc<ThreadNotification> = match &append {
                 Some(value) if subscriber.transcript_text_appends => value,
                 _ => &changes,
             };
@@ -1932,8 +1946,12 @@ impl UpdateBroker {
     }
 
     fn publish_thread_transient(state: &mut BrokerState, update: &ThreadUpdateEnvelope) {
-        let value =
-            LazyCell::new(|| notification(ServerNotificationMethod::SessionThreadUpdate, update));
+        let value = LazyCell::new(|| {
+            ThreadNotification::new(notification(
+                ServerNotificationMethod::SessionThreadUpdate,
+                update,
+            ))
+        });
         state.subscribers.retain(|_, subscriber| {
             let Some(queue) = subscriber.queue.upgrade() else {
                 return false;

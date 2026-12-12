@@ -252,6 +252,8 @@ members = [
     "crates/file-access",
     "crates/worktree",
     "crates/grep",
+    "crates/grep-contract",
+    "crates/semantic-model",
     "crates/arg0",
     "crates/test-binary-support",
     "crates/user-verification",
@@ -642,6 +644,8 @@ ash-rmcp-client = { path = "crates/rmcp-client" }
 ash-sandboxing = { path = "crates/sandboxing" }
 ash-screen-capture = { path = "crates/screen-capture" }
 ash-computer-use-protocol = { path = "crates/computer-use-protocol" }
+ash-grep-contract = { path = "crates/grep-contract" }
+ash-semantic-model = { path = "crates/semantic-model" }
 grep = { package = "ash-grep", path = "crates/grep" }
 arg0 = { package = "ash-arg0", path = "crates/arg0" }
 ash-secrets = { path = "crates/secrets" }

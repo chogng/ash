@@ -18,11 +18,11 @@ use crate::SymbolIndex;
 use crate::SymbolIndexLimits;
 use ash_file_access::Dir;
 use ash_language::LanguageId;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::EmbeddingResponse;
-use ash_model_provider::EmbeddingVector;
-use ash_model_provider::ModelProviderError;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::EmbeddingResponse;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::SemanticModelError;
 use tempfile::TempDir;
 
 use crate::CodebaseRetrievalBudget;
@@ -41,7 +41,7 @@ struct QueryEnhancement {
 struct SemanticEmbedding;
 
 impl EmbeddingInvoker for SemanticEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()

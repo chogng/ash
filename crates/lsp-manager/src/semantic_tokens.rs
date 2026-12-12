@@ -8,10 +8,10 @@ use ash_lsp::lsp_types::SemanticTokensRegistrationOptions;
 use ash_lsp::lsp_types::SemanticTokensResult;
 use ash_lsp::lsp_types::SemanticTokensServerCapabilities;
 
+use crate::DocumentCoordinates;
 use crate::LanguageDocumentRevision;
 use crate::LanguageRequestId;
 use crate::LanguageTextRange;
-use crate::projection::byte_range_for_lsp_range;
 
 const MAX_SEMANTIC_TOKENS: usize = 200_000;
 const MAX_RESULT_ID_BYTES: usize = 1024;
@@ -91,18 +91,19 @@ pub(crate) fn project_semantic_tokens(
     let mut start = 0u32;
     let mut previous_end = 0usize;
     let mut projected = Vec::with_capacity(data.len());
+    let mut coordinates = DocumentCoordinates::new(text);
     for token in data {
         let (token_line, token_start) = relative_position(line, start, token)?;
         let end = token_start
             .checked_add(token.length)
             .ok_or_else(|| "semantic token range overflowed".to_owned())?;
-        let range = byte_range_for_lsp_range(
-            text,
-            Position::new(token_line, token_start),
-            Position::new(token_line, end),
-            encoding,
-        )
-        .ok_or_else(|| "semantic token range is outside the document snapshot".to_owned())?;
+        let range = coordinates
+            .byte_range(
+                Position::new(token_line, token_start),
+                Position::new(token_line, end),
+                encoding,
+            )
+            .ok_or_else(|| "semantic token range is outside the document snapshot".to_owned())?;
         if range.start < previous_end || range.is_empty() {
             return Err("semantic tokens must be sorted, non-overlapping, and non-empty".into());
         }

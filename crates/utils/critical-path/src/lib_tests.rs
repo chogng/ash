@@ -18,6 +18,8 @@ fn in_flight_snapshots_partition_time_without_mutating_the_path() {
     branch.begin(Work::Compaction, at(15));
     branch.end(Work::Compaction, at(17));
     branch.begin(Work::Tools, at(17));
+    branch.begin(Work::ToolSelection, at(18));
+    branch.end(Work::ToolSelection, at(20));
     branch.begin(Work::AutoReview, at(20));
     branch.begin(Work::UserWait, at(22));
     branch.end(Work::AutoReview, at(23));
@@ -34,7 +36,8 @@ fn in_flight_snapshots_partition_time_without_mutating_the_path() {
             compaction: ms(2),
             auto_review: ms(2),
             user_wait: ms(5),
-            tools: ms(6),
+            tool_selection: ms(2),
+            tools: ms(4),
             overhead: ms(6),
             sampling_requests: 2,
             sampling_retries: 1,

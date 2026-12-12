@@ -113,6 +113,13 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
     }
     terminal = set(read_source_layout()["terminalCrates"])
     server_packages = {"ash-app-server", "ash-app-server-runtime"}
+    host_adapters = {"ash-build-identity", "ash-app-server-diff", "ash-sleep"}
+    retrieval_packages = {
+        "ash-codebase",
+        "ash-codebase-store",
+        "ash-grep-contract",
+        "ash-semantic-model",
+    }
     errors = []
     for start, parts in paths.items():
         queue = deque([(start, [start])])
@@ -143,7 +150,11 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
                     )
                     or (
                         start == "ash-app-server-runtime"
-                        and dependency == "ash-build-identity"
+                        and dependency in host_adapters
+                    )
+                    or (
+                        start in retrieval_packages
+                        and dependency in {"ash-grep", "ash-model-provider"}
                     )
                     or (
                         start in {"ash-core-api", "ash-hooks"}

@@ -99,7 +99,7 @@ maxOutputTokens = 1024
                 .with_codex_home(profile.path().join("codex"))
                 .with_model_operation_client(client.clone())
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
     };
@@ -306,7 +306,7 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
             .with_codex_home(profile.path().join("codex"))
             .with_dir_root(directory.path())
             .without_built_in_skills(),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let mut created_threads = Vec::new();
@@ -426,7 +426,7 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
                 .with_dir_root(directory.path())
                 .with_model_operation_client(client.clone())
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .expect("one failed recovery must not block App Server startup")
     };
@@ -517,7 +517,7 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
                 .with_profile_runtime(runtime.clone())
                 .with_dir_root(directory)
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap();
         assert!(server.threads().list_loaded_threads().unwrap().is_empty());
@@ -543,7 +543,7 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
             .with_profile_runtime(runtime.clone())
             .with_dir_root(first_dir.path())
             .without_built_in_skills(),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     let loaded = server.threads().list_loaded_threads().unwrap();
@@ -569,7 +569,7 @@ fn initial_directory_opens_before_recovered_tool_continuations_resume() {
                 options.with_dir_root(directory.path())
             }
         };
-        let server = open_app_server(options(), ash_app_server_diff::compute).unwrap();
+        let server = open_app_server(options(), crate::TEST_ADAPTERS).unwrap();
         let thread = server
             .start_thread(StartThreadRequest {
                 kind: ash_protocol::SessionKind::Code,
@@ -637,7 +637,7 @@ fn initial_directory_opens_before_recovered_tool_continuations_resume() {
         );
         drop(server);
 
-        let recovered = open_app_server(options(), ash_app_server_diff::compute)
+        let recovered = open_app_server(options(), crate::TEST_ADAPTERS)
             .expect("recovered work must not block startup");
         let mut connection = recovered.connection();
         let initialized = local_call(
@@ -739,7 +739,7 @@ fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
                 .with_dir_root(directory.path())
                 .with_model_operation_client(client.clone())
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
     };

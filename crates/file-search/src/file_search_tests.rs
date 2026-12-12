@@ -95,6 +95,65 @@ fn query_updates_reuse_the_handle_and_publish_the_latest_query() {
 }
 
 #[test]
+fn pending_pattern_cannot_relabel_the_previous_snapshot() {
+    let directory = TestWorkspace::new();
+    let (handle, _snapshots) = crate::Service
+        .start(directory.path.clone(), PathSearchOptions::default())
+        .unwrap();
+    let revision = handle.update_query("beta");
+    let mut nucleo = Nucleo::new(Config::DEFAULT.match_paths(), Arc::new(|| {}), Some(1), 1);
+    nucleo
+        .pattern
+        .reparse(0, "beta", CaseMatching::Ignore, Normalization::Smart, false);
+    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
+    assert!(
+        build_snapshot(
+            &handle.inner,
+            &nucleo,
+            &mut matcher,
+            revision,
+            "beta",
+            true,
+            false
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn rapid_updates_and_late_signals_preserve_the_latest_revision() {
+    let directory = TestWorkspace::new();
+    directory.write("src/alpha.rs");
+    directory.write("src/beta.rs");
+    let (handle, snapshots) = crate::Service
+        .start(directory.path.clone(), PathSearchOptions::default())
+        .unwrap();
+
+    for _ in 0..64 {
+        handle.update_query("alpha");
+        handle.update_query("beta");
+    }
+    let latest = handle.update_query("alpha");
+    let completed = wait_for_snapshot(&snapshots, "alpha", |snapshot| {
+        snapshot.query_revision == latest && snapshot.search_complete
+    });
+    assert_eq!(completed.matches.len(), 1);
+    assert_eq!(completed.matches[0].path, Path::new("src/alpha.rs"));
+
+    // Simulate a concurrent sender delayed between allocating its revision and sending it.
+    let work = &handle.inner.work_tx;
+    work.send(crate::WorkSignal::QueryChanged {
+        query_revision: latest - 1,
+        query: "beta".into(),
+    })
+    .unwrap();
+    work.send(crate::WorkSignal::WalkComplete).unwrap();
+    let next = snapshots.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(next.query_revision, latest);
+    assert_eq!(next.query, "alpha");
+}
+
+#[test]
 fn walker_respects_gitignore_and_skips_generated_directories() {
     let directory = TestWorkspace::new();
     fs::create_dir(directory.path.join(".git")).unwrap();

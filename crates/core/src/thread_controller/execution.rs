@@ -420,11 +420,7 @@ impl ThreadController {
                 decision.reason = ash_protocol::TurnLoopReason::NewInput;
             }
             let completed_item = if decision.action == ash_protocol::TurnLoopAction::Complete {
-                if turn.pending_interaction.is_some() || snapshot.items.iter().any(|item| {
-                    matches!(item, ThreadItem::ToolCall { turn_id: owner, tool_call_id, .. }
-                        if owner == turn_id && !snapshot.items.iter().any(|result|
-                            matches!(result, ThreadItem::ToolResult { tool_call_id: resolved, .. } if resolved == tool_call_id)))
-                }) {
+                if turn.pending_interaction.is_some() || snapshot.has_resumable_tool_continuation(turn_id) {
                     return Err(CoreError::Execution("Turn still has a pending interaction".into()));
                 }
                 Some(items.iter().rev().find(|item| matches!(item, ThreadItem::AgentMessage { text, .. } if !text.trim().is_empty()))

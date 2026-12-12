@@ -19,6 +19,7 @@ rust-live = ["dep:ash-dev-build", "dep:serde_json", "dep:ash-app-server-protocol
 build-identity = { workspace = true }
 ash-app-server-runtime = { workspace = true }
 ash-app-server-diff = { workspace = true }
+sleep = { workspace = true }
 ash-cloud-codebase = { workspace = true }
 arg0 = { workspace = true }
 process-hardening = { workspace = true }

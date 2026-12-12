@@ -145,31 +145,30 @@ class DependencyTests(unittest.TestCase):
             "forbidden dependency path: ash-app-server -> bridge -> ash-tui", errors
         )
 
-    def test_git_build_identity_stays_in_the_product_host(self):
-        identity = self.package("ash-build-identity", "crates/build-identity")
-        adapter = self.package(
-            "adapter",
-            "crates/adapter",
-            deps=[{"name": "ash-build-identity", "kind": None}],
-        )
-        for name in ("ash-app-server-runtime", "ash-app-server"):
-            with self.subTest(consumer=name):
-                consumer = self.package(
-                    name,
-                    f"crates/{name}",
-                    deps=[{"name": "adapter", "kind": None}],
-                )
-                errors = dependencies.boundary_errors(
-                    self.root, self.metadata(consumer, adapter, identity)
-                )
-                self.assertEqual(
-                    errors,
-                    [
-                        f"forbidden dependency path: {name} -> adapter -> ash-build-identity"
-                    ]
-                    if name == "ash-app-server-runtime"
-                    else [],
-                )
+    def test_product_implementations_stay_in_the_host(self):
+        for target in ("ash-build-identity", "ash-app-server-diff", "ash-sleep"):
+            implementation = self.package(target, f"crates/{target}")
+            adapter = self.package(
+                "adapter",
+                "crates/adapter",
+                deps=[{"name": target, "kind": None}],
+            )
+            for name in ("ash-app-server-runtime", "ash-app-server"):
+                with self.subTest(consumer=name, implementation=target):
+                    consumer = self.package(
+                        name,
+                        f"crates/{name}",
+                        deps=[{"name": "adapter", "kind": None}],
+                    )
+                    errors = dependencies.boundary_errors(
+                        self.root, self.metadata(consumer, adapter, implementation)
+                    )
+                    self.assertEqual(
+                        errors,
+                        [f"forbidden dependency path: {name} -> adapter -> {target}"]
+                        if name == "ash-app-server-runtime"
+                        else [],
+                    )
 
     def test_dev_edges_do_not_become_product_edges(self):
         app = self.package(
@@ -221,6 +220,31 @@ class DependencyTests(unittest.TestCase):
                         "adapter",
                         "crates/adapter",
                         deps=[{"name": target, "kind": "build"}],
+                    )
+                    runtime = self.package(target, f"crates/{target}")
+                    self.assertIn(
+                        f"forbidden dependency path: {name} -> adapter -> {target}",
+                        dependencies.boundary_errors(
+                            self.root, self.metadata(consumer, adapter, runtime)
+                        ),
+                    )
+
+    def test_retrieval_contracts_cannot_pull_in_search_or_provider_runtimes(self):
+        for name in (
+            "ash-codebase",
+            "ash-codebase-store",
+            "ash-grep-contract",
+            "ash-semantic-model",
+        ):
+            for target in ("ash-grep", "ash-model-provider"):
+                with self.subTest(consumer=name, target=target):
+                    consumer = self.package(
+                        name, f"crates/{name}", deps=[{"name": "adapter", "kind": None}]
+                    )
+                    adapter = self.package(
+                        "adapter",
+                        "crates/adapter",
+                        deps=[{"name": target, "kind": None}],
                     )
                     runtime = self.package(target, f"crates/{target}")
                     self.assertIn(

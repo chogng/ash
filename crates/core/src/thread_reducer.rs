@@ -255,29 +255,31 @@ impl ThreadSnapshot {
 
     /// Returns whether a Turn owns an exact durable Tool Call that has no terminal result.
     pub fn has_resumable_tool_continuation(&self, turn_id: &TurnId) -> bool {
-        self.items.iter().any(|item| {
-            let ThreadItem::ToolCall {
-                turn_id: item_turn_id,
+        self.pending_tool_calls(turn_id).next().is_some()
+    }
+
+    /// Results always follow their unique call in the journal. Scanning backwards
+    /// lets a status read stop at the newest outstanding call.
+    pub(crate) fn pending_tool_calls<'a>(
+        &'a self,
+        turn_id: &'a TurnId,
+    ) -> impl Iterator<Item = &'a ThreadItem> {
+        let mut completed = BTreeSet::new();
+        self.items.iter().rev().filter(move |item| match item {
+            ThreadItem::ToolResult {
+                turn_id: owner,
                 tool_call_id,
                 ..
-            } = item
-            else {
-                return false;
-            };
-            if item_turn_id != turn_id
-                || self.items.iter().any(|candidate| {
-                    matches!(
-                        candidate,
-                        ThreadItem::ToolResult {
-                            tool_call_id: result_call_id,
-                            ..
-                        } if result_call_id == tool_call_id
-                    )
-                })
-            {
-                return false;
+            } if owner == turn_id => {
+                completed.insert(tool_call_id);
+                false
             }
-            true
+            ThreadItem::ToolCall {
+                turn_id: owner,
+                tool_call_id,
+                ..
+            } if owner == turn_id => !completed.remove(tool_call_id),
+            _ => false,
         })
     }
 

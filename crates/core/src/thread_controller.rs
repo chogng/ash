@@ -3060,6 +3060,10 @@ impl ThreadController {
         Ok(result)
     }
 
+    pub(crate) fn thread_sequence(&self, thread_id: &ThreadId) -> Result<u64, CoreError> {
+        self.with_thread_snapshot(thread_id, |snapshot| Ok(snapshot.sequence))
+    }
+
     pub fn read_thread(&self, thread_id: &ThreadId) -> Result<ThreadSnapshot, CoreError> {
         self.with_thread_snapshot(thread_id, |snapshot| Ok(snapshot.into_owned()))
     }
@@ -4813,30 +4817,12 @@ fn working_operation(
     snapshot: &ThreadSnapshot,
     turn: &crate::TurnSnapshot,
 ) -> Option<SessionManagerActivity> {
-    let unresolved_tool = snapshot.items.iter().rev().find_map(|item| {
-        let ThreadItem::ToolCall {
-            turn_id,
-            tool_call_id,
-            name,
-            ..
-        } = item
-        else {
-            return None;
-        };
-        if turn_id != &turn.turn_id
-            || snapshot.items.iter().any(|candidate| {
-                matches!(
-                    candidate,
-                    ThreadItem::ToolResult {
-                        tool_call_id: result_id,
-                        ..
-                    } if result_id == tool_call_id
-                )
-            })
-        {
-            return None;
+    let unresolved_tool = snapshot.pending_tool_calls(&turn.turn_id).find_map(|item| {
+        if let ThreadItem::ToolCall { name, .. } = item {
+            Some(format!("Running {name}"))
+        } else {
+            None
         }
-        Some(format!("Running {name}"))
     });
     let text = unresolved_tool.or_else(|| {
         turn.plan.as_ref().and_then(|plan| {

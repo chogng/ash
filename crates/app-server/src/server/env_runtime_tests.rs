@@ -33,16 +33,16 @@ use ash_core::TurnExecutionBackend;
 use ash_file_access::GrantSource;
 use ash_home::AshHome;
 use ash_model_provider::EchoModel;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::EmbeddingResponse;
-use ash_model_provider::EmbeddingVector;
-use ash_model_provider::ModelProviderError;
 use ash_protocol::CommandId;
 use ash_protocol::ModelId;
 use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
 use ash_protocol::UserInput;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::EmbeddingResponse;
+use ash_semantic_model::EmbeddingVector;
+use ash_semantic_model::SemanticModelError;
 use ash_shell_command::RipgrepExecutable;
 use ash_utils_absolute_path::AbsolutePathBuf;
 use core_api::ActionPolicyService;
@@ -243,7 +243,7 @@ fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
         crate::AppServerOptions::new(profile.path())
             .without_built_in_skills()
             .with_dir_root(directory.path()),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     assert!(server.dir_services.is_some());
@@ -346,7 +346,7 @@ fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
             .without_built_in_skills()
             .with_agent_model_service(model.clone())
             .with_dir_root(directory.path()),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap();
     assert!(server.dir_services.is_some());
@@ -451,7 +451,7 @@ fn init_does_not_import_external_instructions_into_agent_input() {
 }
 
 impl EmbeddingInvoker for PermissionBoundSemanticEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, ModelProviderError> {
+    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -2192,7 +2192,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             crate::AppServerOptions::new(profile.path())
                 .without_built_in_skills()
                 .with_dir_root(directory.path()),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap();
         let store = server.config.as_ref().unwrap();

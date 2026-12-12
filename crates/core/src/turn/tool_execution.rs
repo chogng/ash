@@ -573,9 +573,15 @@ impl ToolExecutionOrchestrator {
         reviewed: &ActionReviewRequest,
         authorization: &ToolAuthorization,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        let snapshot = self.threads.read_thread(context.thread_id)?;
         let catalog = self.tools.agent_tool_catalog();
-        let facts = ToolExecutionFacts::for_turn(&snapshot, context.turn_id, catalog.tools)?
+        let (facts, before_sequence) =
+            self.threads
+                .with_thread_snapshot(context.thread_id, |snapshot| {
+                    let facts =
+                        ToolExecutionFacts::for_turn(&snapshot, context.turn_id, catalog.tools)?;
+                    Ok((facts, snapshot.sequence))
+                })?;
+        let facts = facts
             .with_reviewed_action(reviewed)
             .with_delegation_tool_sets(catalog.sets);
         if !facts.allows_tool(&call.name) {
@@ -586,17 +592,16 @@ impl ToolExecutionOrchestrator {
         }
         let mut stream = ToolUpdateStream {
             updates: self.updates.as_ref(),
-            session_id: snapshot.session_id,
+            session_id: context.session_id.clone(),
             thread_id: context.thread_id.clone(),
             turn_id: context.turn_id.clone(),
             tool_call_id: call.id.clone(),
-            durable_sequence: snapshot.sequence,
+            durable_sequence: before_sequence,
             stream_instance_id: self.threads.next_stream_instance_id(),
             next_sequence: 0,
         };
         let interactions =
             Arc::new(self.tool_interactions(context, call, reviewed.tool_call_scope()));
-        let before_sequence = snapshot.sequence;
         if let ToolTiming::Direct(milestones) = context.timing
             && let Some(binding) = context.binding
             && let Some(matched) = milestones.match_direct_tool_start(&call.id, &call.name, binding)
@@ -1014,7 +1019,9 @@ impl ToolInteractionService for CoreToolInteractions {
                     .into(),
             ));
         }
-        let snapshot = self.threads.read_thread(&self.thread_id)?;
+        let session_id = self
+            .threads
+            .with_thread_snapshot(&self.thread_id, |snapshot| Ok(snapshot.session_id.clone()))?;
         // Network requests are separate actions of this same running tool call.
         let scoped = self
             .tool_call_scope
@@ -1022,7 +1029,7 @@ impl ToolInteractionService for CoreToolInteractions {
             .map(|scope| request.clone().with_tool_call_scope(scope.clone()));
         let request = scoped.as_ref().unwrap_or(request);
         let context = core_api::ActionPolicyContext {
-            session: &snapshot.session_id,
+            session: &session_id,
             thread: &self.thread_id,
             turn: &self.turn_id,
         };
@@ -1149,7 +1156,7 @@ impl CoreToolInteractions {
             request_id: request_id.clone(),
         };
         let waiter = self.threads.live_interactions.register(key)?;
-        let before_sequence = self.threads.read_thread(&self.thread_id)?.sequence;
+        let before_sequence = self.threads.thread_sequence(&self.thread_id)?;
         self.threads.request_turn_interaction_on_path(
             &self.thread_id,
             &self.turn_id,

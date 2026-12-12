@@ -10,10 +10,10 @@ use crate::Codebase;
 use crate::MaterializedChunk;
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
-use ash_model_provider::EmbeddingInvoker;
-use ash_model_provider::EmbeddingRequest;
-use ash_model_provider::RerankInvoker;
-use ash_model_provider::RerankRequest;
+use ash_semantic_model::EmbeddingInvoker;
+use ash_semantic_model::EmbeddingRequest;
+use ash_semantic_model::RerankInvoker;
+use ash_semantic_model::RerankRequest;
 
 use crate::CodebaseSemanticError;
 use crate::CodebaseSemanticMetric;
@@ -415,20 +415,22 @@ fn invoke_with_retry<T>(
     cancellation: &CancellationToken,
     maximum_retries: usize,
     retry_count: &mut usize,
-    mut invoke: impl FnMut() -> Result<T, ash_model_provider::ModelProviderError>,
+    mut invoke: impl FnMut() -> Result<T, ash_semantic_model::SemanticModelError>,
 ) -> Result<T, CodebaseSemanticError> {
     let mut attempt = 0usize;
     loop {
         check_cancelled(cancellation)?;
         match invoke() {
             Ok(value) => return Ok(value),
-            Err(ash_model_provider::ModelProviderError::Cancelled(_)) => {
+            Err(ash_semantic_model::SemanticModelError::Cancelled(_)) => {
                 return Err(CodebaseSemanticError::Cancelled);
             }
-            Err(error) if error.is_transient() && attempt < maximum_retries => {
+            Err(ash_semantic_model::SemanticModelError::Transient { retry_at, .. })
+                if attempt < maximum_retries =>
+            {
                 attempt += 1;
                 *retry_count = retry_count.saturating_add(1);
-                let deadline = error.retry_after_deadline().unwrap_or_else(|| {
+                let deadline = retry_at.unwrap_or_else(|| {
                     Instant::now() + Duration::from_millis(50u64.saturating_mul(1 << (attempt - 1)))
                 });
                 let deadline = deadline.min(Instant::now() + Duration::from_secs(60));

@@ -491,7 +491,7 @@ fn directory_test_server_with_model(
             .with_dir_root(directory)
             .without_built_in_skills()
             .with_agent_model_service(model),
-        ash_app_server_diff::compute,
+        crate::TEST_ADAPTERS,
     )
     .unwrap()
 }
@@ -4535,7 +4535,12 @@ fn completed_turn_replays_without_invoking_the_model_twice() {
             .into_iter()
             .filter(|s| s["tags"]["checkpoint"] == checkpoint)
             .collect::<Vec<_>>();
-        assert_eq!(components.len(), 6);
+        assert_eq!(components.len(), 7);
+        assert!(
+            components
+                .iter()
+                .any(|s| s["tags"]["component"] == "tool_selection")
+        );
         assert!(components.iter().all(|s| s["count"] == 1));
         assert!(
             components

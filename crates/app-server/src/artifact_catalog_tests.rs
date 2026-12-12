@@ -106,7 +106,7 @@ fn artifact_catalog_rpc_invalidates_initialized_product_hosts_across_directory_s
                 .with_agent_model_service(Arc::new(crate::local::ProviderModelService::new(
                     Arc::new(super::EchoModel),
                 ))),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
     };

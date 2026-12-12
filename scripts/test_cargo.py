@@ -110,6 +110,10 @@ class CodeModeHostTests(unittest.TestCase):
             run.call_args.kwargs["env"]["ASH_RG_PATH"], str(Path("/runtime/rg"))
         )
         self.ripgrep.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["env"]["RUST_MIN_STACK"], "8388608")
+        with patch.dict("scripts.cargo.os.environ", {"RUST_MIN_STACK": "16777216"}):
+            self.assertEqual(main(["test", "-p", "ash-app-server-runtime", "--lib"]), 0)
+            self.assertEqual(run.call_args.kwargs["env"]["RUST_MIN_STACK"], "16777216")
 
     @patch("scripts.cargo.cargo_command_packages", return_value=set())
     @patch("scripts.cargo.subprocess.run")
