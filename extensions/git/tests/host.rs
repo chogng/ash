@@ -425,6 +425,41 @@ fn product_git_activates_with_only_its_required_process_environment() {
 }
 
 #[test]
+fn git_command_titles_use_the_activating_windows_language_pack_with_bundled_fallback() {
+    let directory = tempfile::tempdir().unwrap();
+    let (supervisor, _) = product_supervisor(directory.path());
+    let started = supervisor
+        .start_with_initialization(Some(external_ext_protocol::ExtensionHostInitialization {
+            language: Some("zh-CN".into()),
+            localization: Some(external_ext_protocol::ExtensionLocalization {
+                uri: "data:application/json,{}".into(),
+                package: BTreeMap::from([("git.menu.createBranch".into(), "新版创建分支…".into())]),
+                bundle: BTreeMap::new(),
+            }),
+            workspace_folders: vec![],
+            workspace_name: None,
+            workspace_file: None,
+            configuration_values: json!({}),
+            configuration_data: json!({}),
+        }))
+        .unwrap();
+    let title = |id: &str| {
+        started
+            .registrations
+            .iter()
+            .find_map(|registration| match &registration.kind {
+                host::RegistrationKind::Command { command, title, .. } if command == id => {
+                    Some(title.as_str())
+                }
+                _ => None,
+            })
+    };
+    assert_eq!(title("git.branch"), Some("新版创建分支…"));
+    assert_eq!(title("git.commit"), Some("提交"));
+    supervisor.shutdown().unwrap();
+}
+
+#[test]
 fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() {
     for language in ["en", "zh-CN"] {
         let directory = tempfile::tempdir().unwrap();

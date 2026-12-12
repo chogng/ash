@@ -61,10 +61,10 @@ test.describe('signed language pack installation', () => {
 		await expect.poll(() => registry.installations()).toEqual([]);
 		await expect(registry.installedCatalog(installedRelease.version)).rejects.toThrow(/ENOENT/u);
 		await workbench.quickaccess.runCommand('ash.extensions.open');
-		let view = workbench.page.locator('.ash-extensions');
-		await view.getByRole('searchbox').fill('language-pack-zh-cn');
-		await view.getByRole('searchbox').press('Enter');
-		const row = view.locator(`[data-package-id="${registry.packageId}"]`);
+		const search = workbench.page.locator('.ash-extensions-view-container').getByRole('searchbox');
+		await search.fill('language-pack-zh-cn');
+		await search.press('Enter');
+		const row = workbench.page.locator(`[data-view-id="ash.extensions.view"] [data-package-id="${registry.packageId}"]`);
 		await expect(row).toContainText(installedRelease.version);
 		expect(registry.requests).toEqual(expect.arrayContaining([
 			expect.objectContaining({ path: '/metadata/timestamp.json', release: 1, status: 200 }),
@@ -91,14 +91,15 @@ test.describe('signed language pack installation', () => {
 		await expectBranchTitle(workbench, '安装版创建分支…');
 
 		await registry.publishUpdate();
-		// Restart refreshes the registry's signed catalog, while the installed version stays intact.
+		// Reload keeps the installed translation until the user reviews and installs the update.
 		({ application, workbench } = await reloadWorkbench());
 		await expect(workbench.page.getByRole('button', { name: '安装版搜索命令', exact: true })).toBeVisible();
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
-		view = workbench.page.locator('.ash-extensions');
-		await view.locator(`[data-installation-id="${firstInstallation}"]`).click();
-		let editor = workbench.page.locator('.ash-extension-editor');
-		const updateReview = await workbench.dialogs.confirm(application, '更新', '更新', () => editor.getByRole('button', { name: '更新', exact: true }).click());
+		const installed = () => workbench.page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions');
+		await installed().locator(`[data-installation-id="${firstInstallation}"]`).click();
+		const editor = () => workbench.page.locator('.ash-extension-editor:visible').filter({ hasText: registry.packageId });
+		await expect(editor().locator('.extension-metadata')).toContainText(installedRelease.version);
+		const updateReview = await workbench.dialogs.confirm(application, '更新', '更新', () => editor().getByRole('button', { name: '更新', exact: true }).click());
 		expect(updateReview.message).toContain(updatedRelease.version);
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: updatedRelease.version, digest: updatedRelease.digest }, state: 'installed' }]);
 		expect(registry.requests).toContainEqual({ path: `/targets/packages/ash/language-pack-zh-cn/${updatedRelease.version}.zip`, release: 2, status: 200, bytes: updatedRelease.archive.length });
@@ -114,12 +115,11 @@ test.describe('signed language pack installation', () => {
 		await expectBranchTitle(workbench, '更新版创建分支…');
 
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
-		view = workbench.page.locator('.ash-extensions');
-		await expect(view.locator(`[data-installation-id="${firstInstallation}"]`)).toHaveCount(0);
-		await expect(view.locator(`[data-installation-id="${secondInstallation}"]`)).toContainText(updatedRelease.version);
-		await view.locator(`[data-installation-id="${secondInstallation}"]`).click();
-		editor = workbench.page.locator('.ash-extension-editor');
-		const uninstallReview = await workbench.dialogs.confirm(application, '卸载扩展', '卸载', () => editor.getByRole('button', { name: '卸载', exact: true }).click());
+		await expect(installed()).toHaveAttribute('aria-busy', 'false');
+		await expect(installed().locator(`[data-installation-id="${firstInstallation}"]`)).toHaveCount(0);
+		await installed().locator(`[data-installation-id="${secondInstallation}"]`).click();
+		await expect(editor().locator('.extension-metadata')).toContainText(updatedRelease.version);
+		const uninstallReview = await workbench.dialogs.confirm(application, '卸载扩展', '卸载', () => editor().getByRole('button', { name: '卸载', exact: true }).click());
 		expect(uninstallReview.message).toContain(updatedRelease.version);
 		await expect.poll(() => registry.installations()).toEqual([]);
 		await expect.poll(() => startupProvider(workbench)).toBeUndefined();
@@ -129,7 +129,8 @@ test.describe('signed language pack installation', () => {
 		await expectBranchTitle(workbench, bundled.extensionTranslations['ash.git'].package['git.menu.createBranch']);
 		await expect(workbench.page.getByRole('region', { name: '主侧栏', exact: true })).toBeAttached();
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
-		await expect(workbench.page.locator('.ash-extensions').locator(`[data-package-id="${registry.packageId}"]`)).toHaveCount(0);
+		await expect(installed()).toHaveAttribute('aria-busy', 'false');
+		await expect(installed().locator(`[data-package-id="${registry.packageId}"]`)).toHaveCount(0);
 		expect(await readFile(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn/manifest.json'), 'utf8')).toBe(packagedManifest);
 		expect([...new Set(registry.requests.filter(request => request.path.endsWith('.zip') && request.status === 200).map(request => request.path))].sort()).toEqual([
 			`/targets/packages/ash/language-pack-zh-cn/${installedRelease.version}.zip`,
@@ -266,7 +267,7 @@ test('display language stays unchanged until restart and initializes Chinese com
 	if (target.kind === 'electron') await expect(scmWelcome.getByRole('button', { name: '克隆仓库', exact: true })).toBeVisible();
 	if (target.appServerMode === 'required') {
 		await workbench.quickaccess.runCommand('ash.call.open');
-		const call = page.locator('.ash-call').getByRole('combobox', { name: 'Call', exact: true });
+		const call = page.locator('.ash-call').getByRole('combobox', { name: '通话', exact: true });
 		await call.focus();
 		await call.press('Alt+F1');
 		const help = page.getByRole('dialog', { name: '无障碍帮助', exact: true });
@@ -379,7 +380,10 @@ test('display language picker opens Extensions with language packs selected', as
 	await picker.getByRole('combobox').fill('Install more languages from Extensions');
 	await picker.getByRole('combobox').press('Enter');
 	await expect(picker).toHaveCount(0);
-	await expect(page.locator('.ash-extensions').getByRole('button', { name: 'Language packs', exact: true })).toBeVisible();
+	const extensions = page.locator('.ash-extensions-view-container');
+	await expect(extensions.getByRole('searchbox')).toHaveValue('');
+	await expect(extensions.locator('[data-view-id="ash.extensions.view"] .ash-extensions')).toBeVisible();
+	await expect(extensions.locator('[data-view-id="ash.extensions.plugins"]')).toBeHidden();
 });
 
 

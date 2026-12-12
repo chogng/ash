@@ -20,7 +20,6 @@ use external_ext_sdk::Command;
 use external_ext_sdk::Extension;
 use external_ext_sdk::ExtensionContext;
 use external_ext_sdk::ExtensionError;
-use external_ext_sdk::client::BackgroundClient;
 use model::Repository;
 use model::State;
 use model::Status;
@@ -54,15 +53,7 @@ impl Extension for GitExtension {
             .ok_or_else(|| invalid("Missing default Git branch prefix"))?
             .to_owned();
         let output = context.window.create_output_channel("git", "Git")?;
-        let api = Api::new(
-            context.client.clone(),
-            BackgroundClient::new(context.services.clone()),
-            context.services.clone(),
-            context
-                .initialization()
-                .and_then(|facts| facts.language.as_deref()),
-            output,
-        );
+        let api = Api::new(context, output);
         let publication = scm::Publisher::start(api.background.clone())?;
         let runtime = Arc::new(GitRuntime {
             api,

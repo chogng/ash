@@ -4,6 +4,7 @@ use crate::model::Repository;
 use crate::model::Status;
 use crate::paths::RepoPath;
 use external_ext_sdk::CancellationToken;
+use external_ext_sdk::ExtensionContext;
 use external_ext_sdk::ExtensionError;
 use external_ext_sdk::HostErrorCode;
 use external_ext_sdk::client::BackgroundClient;
@@ -11,6 +12,7 @@ use external_ext_sdk::client::Client;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
+use std::collections::BTreeMap;
 
 #[derive(Clone)]
 pub struct Api {
@@ -18,42 +20,48 @@ pub struct Api {
     pub background: BackgroundClient,
     pub services: external_ext_sdk::services::Services,
     pub interaction: std::sync::OnceLock<std::sync::Weak<crate::GitRuntime>>,
-    english: Value,
-    translated: Value,
+    messages: BTreeMap<String, String>,
     output: external_ext_sdk::window::OutputChannel,
 }
 impl Api {
     pub fn new(
-        client: Client,
-        background: BackgroundClient,
-        services: external_ext_sdk::services::Services,
-        language: Option<&str>,
+        context: &ExtensionContext,
         output: external_ext_sdk::window::OutputChannel,
     ) -> Self {
-        Self {
-            client,
-            background,
-            services,
-            interaction: Default::default(),
-            output,
-            english: serde_json::from_str(include_str!("../package.nls.json"))
-                .expect("valid bundled messages"),
-            translated: if language
+        let mut messages: BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../package.nls.json"))
+                .expect("valid bundled messages");
+        if let Some(initialization) = context.initialization() {
+            if initialization
+                .language
+                .as_deref()
                 .is_some_and(|value| value.to_ascii_lowercase().starts_with("zh"))
             {
-                serde_json::from_str(include_str!("../package.nls.zh-CN.json"))
-                    .expect("valid bundled Chinese messages")
-            } else {
-                Value::Null
-            },
+                let chinese: BTreeMap<String, String> =
+                    serde_json::from_str(include_str!("../package.nls.zh-CN.json"))
+                        .expect("valid bundled Chinese messages");
+                messages.extend(chinese);
+            }
+            // Pin the activating window's translations, keeping bundled fallbacks for partial packs.
+            if let Some(localization) = &initialization.localization {
+                messages.extend(localization.package.clone());
+            }
+        }
+        Self {
+            client: context.client.clone(),
+            background: BackgroundClient::new(context.services.clone()),
+            services: context.services.clone(),
+            interaction: Default::default(),
+            output,
+            messages,
         }
     }
     pub fn text(&self, key: &str, arguments: &[&str]) -> String {
-        let mut message = self.translated[key]
-            .as_str()
-            .or_else(|| self.english[key].as_str())
-            .unwrap_or(key)
-            .to_owned();
+        let mut message = self
+            .messages
+            .get(key)
+            .cloned()
+            .unwrap_or_else(|| key.to_owned());
         for (index, argument) in arguments.iter().enumerate() {
             message = message.replace(&format!("{{{index}}}"), argument);
         }

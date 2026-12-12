@@ -9,13 +9,14 @@ import { Disposable, DisposableStore } from '../../../../../base/common/lifecycl
 import { resetNlsResolver } from '../../../../../nls.js';
 import { commandActionLabel } from '../../../../../platform/action/common/action.js';
 import { registerAction2 } from '../../../../../platform/actions/common/actions.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILanguagePackService, type ILanguagePackItem } from '../../../../../platform/languagePacks/common/languagePacks.js';
 import type { LanguagePackCatalog } from '../../../../../platform/languagePacks/common/languagePackContract.js';
 import {
 	IExtensionManagementService,
+	OPEN_EXTENSIONS_COMMAND_ID,
 	type ExtensionsInstalledPackage,
 	type ExtensionsSearchOptions,
 } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -49,6 +50,16 @@ test('display language commands select an installed catalog and clear the prefer
 	} finally {
 		resetNlsResolver();
 	}
+});
+
+test('browsing more display languages opens the marketplace filtered to localization capabilities', async () => {
+	using environment = new LanguageActionEnvironment();
+	const requests: unknown[] = [];
+	using registration = CommandsRegistry.register(OPEN_EXTENSIONS_COMMAND_ID, (_accessor, options) => { requests.push(options); });
+	await environment.commands.executeCommand(ConfigureDisplayLanguageAction.ID);
+	const picker = environment.quickInput.picker!;
+	picker.chooseItem(picker.items.find(item => item.label === 'Install more languages from Extensions')!);
+	assert.deepEqual(requests, [{ capabilityKind: 'localization' }]);
 });
 
 test('display language command installs a Extensions catalog before selecting it', async () => {
