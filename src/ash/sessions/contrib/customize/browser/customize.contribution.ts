@@ -24,9 +24,9 @@ import { customizeSectionRegistry } from './customizeSectionRegistry.js';
 import { skillsSection } from './customizeSkillsSection.js';
 import { CustomizeView } from './views/customizeView.js';
 
+customizeSectionRegistry.register(pluginsSection);
 customizeSectionRegistry.register(skillsSection);
 customizeSectionRegistry.register(connectorsSection);
-customizeSectionRegistry.register(pluginsSection);
 
 SessionsViewRegistry.registerViewContainer({
 	id: CUSTOMIZE_NAVIGATION_CONTAINER, title: localize('customize.title', 'Customize'), location: ViewContainerLocation.Sidebar, order: 8,

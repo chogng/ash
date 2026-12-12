@@ -36,7 +36,15 @@ async function openConnections(page: Page, agents: boolean): Promise<Locator> {
 		await commands.runCommand('sessions.open.customize');
 		const customize = page.locator('.ash-customize');
 		await showConnectionCatalog(page, true);
-		await page.locator('.ash-customize-navigation').getByRole('treeitem', { name: 'Connections', exact: true }).or(customize.getByRole('tab', { name: 'Connectors', exact: true })).click();
+		const connections = page.locator('.ash-customize-navigation').getByRole('treeitem', { name: 'Connections', exact: true });
+		const yours = customize.getByRole('button', { name: 'Yours', exact: true });
+		await expect(connections.or(yours)).toBeVisible();
+		if (await connections.isVisible()) {
+			await connections.click();
+		} else {
+			await yours.click();
+			await customize.getByRole('tab', { name: 'Connectors', exact: true }).click();
+		}
 		return customize;
 	}
 	await commands.runCommand('ash.extensions.showInstalled');

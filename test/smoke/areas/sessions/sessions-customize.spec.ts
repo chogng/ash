@@ -143,8 +143,11 @@ test.describe('Signed discovery catalog', () => {
 		const open = async () => {
 			const page = await workbench.openAgentsWindow(target.kind);
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			await page.getByRole('navigation', { name: 'Customize', exact: true }).getByRole('treeitem', { name: 'Discover', exact: true }).click();
+			const discover = page.getByRole('navigation', { name: 'Customize', exact: true }).getByRole('treeitem', { name: 'Discover', exact: true });
+			await expect(discover).toHaveAttribute('aria-selected', 'true');
 			const root = page.locator('.ash-customize');
+			await expect(root.getByRole('tab')).toHaveText(['Plugins', 'Skills', 'Connectors']);
+			await expect(root.getByRole('tabpanel', { name: 'Plugins', exact: true })).toBeVisible();
 			// This registry contains only a language pack. An empty category is a successful read.
 			for (const name of ['Skills', 'Connectors', 'Plugins']) {
 				await root.getByRole('tab', { name, exact: true }).click();

@@ -14,7 +14,10 @@ suite('Region loading in the Sessions workbench', () => {
 			await page.goto(`/sessions.html?customize&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			await expect(page.locator('.ash-customize-grid').getByRole('article')).toHaveCount(3);
+			const navigation = page.locator('.ash-customize-navigation');
+			const discover = navigation.getByRole('treeitem', { name: chinese ? '发现' : 'Discover', exact: true });
+			await expect(discover).toHaveAttribute('aria-selected', 'true');
+			await expect(page.locator('.ash-customize-grid').getByRole('article')).toHaveCount(4);
 			const hold = () => page.evaluateHandle(() => {
 				const connectors = globalThis.ashWebWorkbenchHost!.api.connectors;
 				const original = connectors.list;
@@ -30,11 +33,10 @@ suite('Region loading in the Sessions workbench', () => {
 			const gate = await hold();
 			const root = page.locator('.ash-customize');
 			try {
-				const navigation = page.locator('.ash-customize-navigation');
 				await navigation.getByRole('treeitem', { name: chinese ? '连接' : 'Connections', exact: true }).click();
 				await expect(root.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'true');
 				await expect(root.getByRole('status')).toHaveText(chinese ? '正在加载资源…' : 'Loading resources…');
-				await expect(navigation.getByRole('treeitem', { name: chinese ? '发现' : 'Discover', exact: true })).toBeEnabled();
+				await expect(discover).toBeEnabled();
 				await expect(page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item')).toBeEnabled();
 				await gate.evaluate(value => value.release());
 				await expect(root.locator('.ash-customize-row-name')).toHaveText(['Team library']);

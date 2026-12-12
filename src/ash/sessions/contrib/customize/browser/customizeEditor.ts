@@ -85,7 +85,7 @@ export class CustomizeEditorPane extends EditorPane {
 	private readonly sections = customizeSectionRegistry.all;
 	private readonly sidebarSections = [...this.sections].sort((a, b) => a.sidebarOrder - b.sidebarOrder);
 	private readonly sectionInstances = this._register(new DisposableMap<string, CustomizeSection>());
-	private readonly location = observableValue<CatalogLocation>(this, { section: this.sections[0]!, collection: 'yours' });
+	private readonly location = observableValue<CatalogLocation>(this, { section: this.sections[0]!, collection: 'discover' });
 	private get section(): CustomizeSectionContribution { return this.location.get().section; }
 	private get collection(): Collection { return this.location.get().collection; }
 	private get installedCategory(): string | undefined {
