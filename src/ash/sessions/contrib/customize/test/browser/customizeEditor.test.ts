@@ -84,6 +84,8 @@ suite('Customize page', () => {
 		await expect(entry.locator('[data-ash-icon-id="folder"]')).toBeVisible();
 		await entry.click();
 		await expect(root.locator('.extension-detail-icon [data-ash-icon-id="folder"]')).toBeVisible();
+		await expect(root.getByRole('heading', { name: 'Writing template', exact: true })).toBeVisible();
+		await expect(root.getByRole('tabpanel')).toHaveText('Template instructions');
 		await root.getByRole('button', { name: 'Back to Templates' }).click();
 		await expect(root.getByRole('region', { name: 'Your templates' })).toBeVisible();
 		const add = root.getByRole('button', { name: 'Add', exact: true });
@@ -102,6 +104,23 @@ suite('Customize page', () => {
 		await nav.getByRole('treeitem', { name: 'Skills', exact: true }).click();
 		await nav.getByRole('treeitem', { name: 'Templates', exact: true }).click();
 		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Template copy', 'Writing template']);
+	});
+
+	test('a package can contribute a feature without changing the catalog or the detail widget', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&customizeSection&pluginSkills');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('button', { name: 'ChatGPT Web', exact: true }).click();
+		await expect(root.locator('.extension-detail-status')).toHaveText('Sample feature unavailable');
+		await expect(root.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
+		await root.getByRole('tab', { name: 'Samples', exact: true }).click();
+		await expect(root.getByRole('tabpanel', { name: 'Samples' })).toHaveText('Example from a contributed feature');
+		await root.getByRole('button', { name: 'Back to Plugins' }).click();
+		await customizeNavigation(page).getByRole('treeitem', { name: 'Writing template', exact: true }).click();
+		await expect(root.getByRole('tabpanel')).toHaveText('Template instructions');
+		await expect(root.getByRole('tab', { name: 'Samples' })).toHaveCount(0);
 	});
 
 	test('opens installed resources in the main area and restores the retained Chat sidebar', async () => {

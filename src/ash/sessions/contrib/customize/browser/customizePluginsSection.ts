@@ -7,13 +7,31 @@ import { IPluginManagementService } from '../../../../platform/extensionManageme
 import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
-import { getBuiltInAgentPlugin, getRegistryPluginIcon, githubPluginIds } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
+import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
 import { builtInSkillOwner, localSkillOwner, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
-import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
+import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/builtInPluginRegistry.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { getInstallTarget, type CustomizeItem } from './customizeItems.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
+
+// Editor packages explicitly offered in the Agent Window use the same refreshed index as plugins.
+interface EditorPlugin {
+	readonly id: string;
+	readonly source: string;
+	matches(packageId: string): boolean;
+}
+
+const editorPlugins: EditorPlugin[] = [];
+
+export function registerEditorPlugin(plugin: EditorPlugin): void {
+	if (editorPlugins.some(item => item.id === plugin.id)) { throw new Error(`Duplicate editor plugin: ${plugin.id}`); }
+	editorPlugins.push(plugin);
+}
+
+function isEditorPlugin(id: string): boolean {
+	return editorPlugins.some(plugin => plugin.matches(id));
+}
 
 export const pluginsSection: CustomizeSectionContribution = {
 	id: 'plugins',
@@ -68,14 +86,16 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			forceRefresh ? this.extensions.refreshBrowse(query, options) : this.extensions.browse(query, options),
 			this.readBuiltInPlugins().catch(() => []),
 		]);
-		// Academy is an editor package. Resolve it against the same refreshed index.
-		const academy = snapshot.unavailableSources.includes('ash') ? undefined : await this.extensions.get(ACADEMY_PACKAGE_ID).catch(() => undefined);
-		const packages = snapshot.packages.filter(summary => !isAcademyExtension(summary.id));
+		const extras = await Promise.all(editorPlugins
+			.filter(plugin => !snapshot.unavailableSources.includes(plugin.source))
+			.map(plugin => this.extensions.get(plugin.id).catch(() => undefined)));
+		const packages = snapshot.packages.filter(summary => !isEditorPlugin(summary.id));
 		const normalizedQuery = query.toLowerCase();
-		if (academy && [academy.package.id, academy.displayName, academy.description].some(value => value.toLowerCase().includes(normalizedQuery))) {
+		for (const extra of extras) {
+			if (!extra || ![extra.package.id, extra.displayName, extra.description].some(value => value.toLowerCase().includes(normalizedQuery))) { continue; }
 			packages.push({
-				id: academy.package.id, version: academy.package.version, packageType: academy.packageType,
-				displayName: academy.displayName, description: academy.description, uiTargets: academy.uiTargets,
+				id: extra.package.id, version: extra.package.version, packageType: extra.packageType,
+				displayName: extra.displayName, description: extra.description, uiTargets: extra.uiTargets,
 			});
 		}
 		return {
@@ -115,7 +135,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			// A standalone skill and a plugin bundling a skill use the same capability kind.
 			const hasEditor = installation.capabilities.some(capability => capability.kind === 'editorExtension');
 			const fromAsh = id.endsWith('@ash');
-			if (isAcademyExtension(id) || (!fromAsh && !hasEditor && !installation.capabilities.some(capability => capability.kind === 'skill'))) {
+			if (isEditorPlugin(id) || (!fromAsh && !hasEditor && !installation.capabilities.some(capability => capability.kind === 'skill'))) {
 				return { installation, name: id };
 			}
 			const details = installation.summary ?? await this.extensions.get(id, version)
@@ -213,7 +233,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				id: `builtIn/${extension.id}`,
 				icon: plugin.icon,
 				// Only the full official identity is superseded by the bundled integration.
-				registryId: extension.id === githubPluginIds.builtIn ? githubPluginIds.registry : undefined,
+				registryId: builtInPluginRegistry.get(extension.id)?.registryId,
 				skillOwners: skillOwners(builtInSkillOwner(plugin)),
 				name: summary.displayName,
 				description: summary.description,

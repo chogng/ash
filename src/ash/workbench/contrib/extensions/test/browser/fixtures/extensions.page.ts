@@ -1,3 +1,4 @@
+import '../../../../github/browser/githubPlugin.contribution.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { createTestLanguageModelToolsService } from '../../../../chat/test/common/tools/testLanguageModelToolsService.js';
 import { BrowserClipboardService } from '../../../../../../platform/clipboard/browser/clipboardService.js';
@@ -28,7 +29,9 @@ import { GlobalExtensionEnablementService } from '../../../../../../platform/ext
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { ExtensionEditor } from '../../../browser/extensionEditor.js';
 import { EditorPanes } from '../../../../../browser/editor.js';
-import { ExtensionsInput, ExtensionsCapabilityInput } from '../../../common/extensionsInput.js';
+import { ExtensionsInput } from '../../../common/extensionsInput.js';
+import { EditorInput } from '../../../../../common/editor/editorInput.js';
+import { extensionDetailRegistry } from '../../../browser/extensionDetails.js';
 import { IExtensionApi, type ExtensionResourceRequest } from '../../../../../../platform/extensions/common/extensionApi.js';
 import { createBuiltinExtensionFixture } from '../../../../../../../../test/fixtures/browser/builtinExtensionsFixture.js';
 import { ExtensionResourceLoaderService } from '../../../../../../platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
@@ -502,6 +505,19 @@ const themeService = disposables.add(new TestThemeService(themeName === 'light' 
 services.registerInstance(IThemeService, themeService);
 disposables.add(bindTestColorTheme(themeService, document.body));
 services.registerInstance(IGlobalExtensionEnablementService, disposables.add(services.createInstance(GlobalExtensionEnablementService)));
+class GuideInput extends EditorInput {
+	readonly typeId = 'test.guide';
+	readonly resource = URI.from({ scheme: 'test-guide', path: '/guide' });
+	readonly onDidChangeLabel = undefined;
+	public getName(): string { return 'Sample guide'; }
+}
+
+extensionDetailRegistry.register(GuideInput, input => ({
+	onDidChange: Event.None,
+	preview: () => ({ title: input.getName() }),
+	resolve: async context => context.update({ overview: 'Guide instructions', status: '' }),
+}));
+
 let pane: ExtensionEditor | undefined;
 let editorAbort = new AbortController();
 disposables.add(toDisposable(() => { editorAbort.abort(); pane?.dispose(); }));
@@ -516,7 +532,7 @@ services.registerInstance(IEditorService, {
 	saveAll: async () => ({ success: true, editors: [] }),
 	focusActiveEditor: () => pane?.focus(),
 	openEditor: async (input, options) => {
-		if (!(input instanceof ExtensionsInput) && !(input instanceof ExtensionsCapabilityInput)) { requests.push(['document', input], ['documentOptions', options]); return; }
+		if (!extensionDetailRegistry.supports(input)) { requests.push(['document', input], ['documentOptions', options]); return; }
 		disposables.add(input); editorAbort.abort(); editorAbort = new AbortController();
 		const descriptor = EditorPanes.getEditorPane(input);
 		if (!descriptor || descriptor.id !== 'ash.extensions.editor') { throw new Error('Details must resolve to the registered Extensions editor'); }
@@ -794,6 +810,7 @@ window.ashExtensionsIntegration = {
 		pluginRevision++;
 	},
 	open: options => extensionsContainer.open(options),
+	openGuide: () => services.get(IEditorService).openEditor(new GuideInput()),
 	openEditorExtension: () => services.get(IEditorService).openEditor(new ExtensionsInput(extensionSummary)),
 	holdReadme: () => { holdReadme = true; },
 	readmeStarted: () => !!heldReadme,
@@ -828,7 +845,7 @@ window.ashExtensionsIntegration = {
 declare global {
 	interface Window {
 
-		ashExtensionsIntegration: { holdSkillEnablement(): void; skillEnablementStarted(): boolean; completeSkillEnablement(): void; managementReads(): { installed: number; skills: number; connectors: number; }; installationSnapshot(): ExtensionsInstalledPackage[]; notifyConnectorsChanged(): void; setConnectors(entries: readonly ConnectorView[]): void; failConnectorList(fail: boolean): void; addConnector(binding?: { declarationId: string; serverId: string | null; }): void; enableMcpOAuth(): void; completeMcpLogin(): void; mcpLoginWaiting(): boolean; holdDiscoverySearch(): void; discoverySearchStarted(): boolean; setDiscoveryEnabled(value: boolean): void; changeMcpRevision(): void; setMcpConnectFailure(): void; deferMcpConnection(): void; configureMcp(server: McpServerConfiguration): void; setMcpServers(servers: readonly McpServerStatus[]): void; failMcpStatus(): void; failMcpTools(): void; setMcpSupported(supported: boolean): void; refreshMcp(): Promise<void>; holdMcpStatus(): void; mcpStatusStarted(): boolean; completeMcpStatus(): void; prepareSettings(): void; readSetting(key: string): unknown; openEditorExtension(): Promise<void>; holdReadme(): void; readmeStarted(): boolean; completeReadme(): void; recommendResource(resource: string): void; setRecommendations(content: string): Promise<void>; leaveWorkspace(): void; holdInstructions(): void; instructionsStarted(): boolean; instructionsAborted(): boolean; completeInstructions(): void; setSession(id: string): void; addMcpPackage(): void; addSkillOnlyPlugin(): void; requests: unknown[]; startCommand(id: string): void; waitCommand(): Promise<void>; changePluginRevision(): void; removeEditorEntrypoint(): void; localPackages(): PluginPackageDto[]; replaceLocalPluginDigest(): void; open(options: ExtensionsOpenOptions): Promise<void>; setOffline(): void; changeRevision(): void; startHeldSearch(): void; startHeldCommand(): Promise<void>; executeCommand(id: string): Promise<void>; failHeldSearch(): Promise<void>; addOtherPackage(): void; addSecondVersion(): void; dispose(): void; };
+		ashExtensionsIntegration: { holdSkillEnablement(): void; skillEnablementStarted(): boolean; completeSkillEnablement(): void; managementReads(): { installed: number; skills: number; connectors: number; }; installationSnapshot(): ExtensionsInstalledPackage[]; notifyConnectorsChanged(): void; setConnectors(entries: readonly ConnectorView[]): void; failConnectorList(fail: boolean): void; addConnector(binding?: { declarationId: string; serverId: string | null; }): void; enableMcpOAuth(): void; completeMcpLogin(): void; mcpLoginWaiting(): boolean; holdDiscoverySearch(): void; discoverySearchStarted(): boolean; setDiscoveryEnabled(value: boolean): void; changeMcpRevision(): void; setMcpConnectFailure(): void; deferMcpConnection(): void; configureMcp(server: McpServerConfiguration): void; setMcpServers(servers: readonly McpServerStatus[]): void; failMcpStatus(): void; failMcpTools(): void; setMcpSupported(supported: boolean): void; refreshMcp(): Promise<void>; holdMcpStatus(): void; mcpStatusStarted(): boolean; completeMcpStatus(): void; prepareSettings(): void; readSetting(key: string): unknown; openGuide(): Promise<void>; openEditorExtension(): Promise<void>; holdReadme(): void; readmeStarted(): boolean; completeReadme(): void; recommendResource(resource: string): void; setRecommendations(content: string): Promise<void>; leaveWorkspace(): void; holdInstructions(): void; instructionsStarted(): boolean; instructionsAborted(): boolean; completeInstructions(): void; setSession(id: string): void; addMcpPackage(): void; addSkillOnlyPlugin(): void; requests: unknown[]; startCommand(id: string): void; waitCommand(): Promise<void>; changePluginRevision(): void; removeEditorEntrypoint(): void; localPackages(): PluginPackageDto[]; replaceLocalPluginDigest(): void; open(options: ExtensionsOpenOptions): Promise<void>; setOffline(): void; changeRevision(): void; startHeldSearch(): void; startHeldCommand(): Promise<void>; executeCommand(id: string): Promise<void>; failHeldSearch(): Promise<void>; addOtherPackage(): void; addSecondVersion(): void; dispose(): void; };
 	}
 }
 

@@ -7,16 +7,10 @@ import { ExtensionUiTarget } from '../../../../../platform/extensionManagement/c
 import type { PluginPackageView } from '../../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { AgentPluginEditorInput } from '../../common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
-
-export const githubPluginIds = {
-	builtIn: 'ash.github',
-	registry: 'marketplace.github@ash',
-	connector: 'builtin:ash.github:connector:github',
-	mcpServer: 'builtin:ash.github:mcp:github',
-} as const;
+import { builtInPluginRegistry } from './builtInPluginRegistry.js';
 
 export interface BuiltInPluginConnector {
-	readonly accountProvider?: 'github';
+	readonly accountProvider?: string;
 	readonly url?: string;
 	readonly toolSet?: string;
 	readonly mcp?: { readonly connectorId: string; readonly url: string; };
@@ -39,11 +33,7 @@ export interface BuiltInAgentPlugin {
 
 // Only older manifests without artwork use the exact official package ID as a fallback.
 export function getRegistryPluginIcon(id: string): Icon {
-	switch (id) {
-		case githubPluginIds.registry: return Lxicon.github;
-		case 'marketplace.linear@ash': return Lxicon.linear;
-		default: return Lxicon.extensions;
-	}
+	return builtInPluginRegistry.forRegistryId(id)?.icon ?? (id === 'marketplace.linear@ash' ? Lxicon.linear : Lxicon.extensions);
 }
 
 /** Built-in providers opt into Customize separately from window support. Enablement stays with the host. */
@@ -90,8 +80,9 @@ export function isPublicConnectorUrl(value: unknown): value is string {
 
 // Account providers are product adapters. Other built-ins use their host-selected catalog connection.
 function pluginConnector(value: unknown): BuiltInPluginConnector | undefined {
-	if (!isRecord(value) || (value.accountProvider !== undefined && value.accountProvider !== 'github')) { return undefined; }
+	if (!isRecord(value)) { return undefined; }
 	const { accountProvider, url, toolSet, mcp } = value;
+	if (accountProvider !== undefined && (typeof accountProvider !== 'string' || ![...builtInPluginRegistry.all].some(item => item.account?.id === accountProvider))) { return undefined; }
 	if ((url !== undefined || accountProvider) && !isPublicConnectorUrl(url)) { return undefined; }
 	if ((toolSet !== undefined || accountProvider) && (typeof toolSet !== 'string' || !/^core\.[a-z0-9.-]+$/u.test(toolSet))) { return undefined; }
 	const result: BuiltInPluginConnector = {

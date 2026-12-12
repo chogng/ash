@@ -26,9 +26,17 @@ import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../..
 import { EditorPanes } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { EditorInputSerializers } from '../../../services/editor/common/editorInputSerializer.js';
-import { ExtensionsInput, ExtensionsCapabilityInput, extensionsInputSerializer, extensionsCapabilityInputSerializer } from '../common/extensionsInput.js';
+import { extensionsInputSerializer, extensionsCapabilityInputSerializer } from '../common/extensionsInput.js';
 import { agentPluginEditorInputSerializer } from '../common/agentPluginEditorInput.js';
 import { ExtensionEditor } from './extensionEditor.js';
+import { extensionDetailRegistry } from './extensionDetails.js';
+import { registerExtensionPackageDetails } from './extensionPackageDetails.js';
+import { registerExtensionCapabilityDetails } from './extensionCapabilityDetails.js';
+import { registerPluginFeatures } from './agentPluginEditor/pluginFeatures.js';
+
+registerPluginFeatures();
+registerExtensionPackageDetails();
+registerExtensionCapabilityDetails();
 
 registerSettingsSection({
 	id: 'extensions.management', categoryId: 'extensions', model: new SyncDescriptor(ExtensionsSettingsModel),
@@ -106,7 +114,7 @@ registerWorkbenchContribution('workbench.contrib.extensions', WorkbenchPhase.Blo
 	registrations.add(EditorInputSerializers.register(agentPluginEditorInputSerializer));
 	registrations.add(EditorPanes.registerEditorPane({
 		id: 'ash.extensions.editor', name: localize({ bundle: 'ash.extensions', key: 'extensionList' }, 'Extensions'),
-		canOpen: input => input instanceof ExtensionsInput || input instanceof ExtensionsCapabilityInput ? EditorPaneMatch.Default : EditorPaneMatch.None,
+		canOpen: input => extensionDetailRegistry.supports(input) ? EditorPaneMatch.Default : EditorPaneMatch.None,
 		create: options => {
 			if (!options.instantiationService) throw new Error('Extensions editor requires the Instantiation Service');
 			return options.instantiationService.createInstance(ExtensionEditor);

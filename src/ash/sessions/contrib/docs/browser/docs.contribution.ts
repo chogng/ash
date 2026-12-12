@@ -1,7 +1,7 @@
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IDocsService } from '../common/docsService.js';
 import { DocsService } from './docsService.js';
-import { IDocumentConnection, DocumentConnection } from './documentConnection.js';
+import { DOCUMENT_PROVIDER_CAPABILITY, documentConnectorAction, IDocumentConnection, DocumentConnection } from './documentConnection.js';
 import { DocsCommentsFocused } from './docsCommentsWidget.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -38,12 +38,15 @@ import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.j
 import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat/common/model/chatMarkdownRichContent.js';
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
 import { DOCX_EDITOR_ID, DocxContentFocused, isLocalDocx, DOCS_DEFAULT_MODE_SETTING, DOCS_ARKDOWN_EDITOR_ID, type DocsEditorMode } from '../common/docs.js';
+import { registerLocalPluginConnection } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnections.js';
 import { CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
 import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifact, importDocumentArtifact, openWritingDraft } from './docsImportExport.js';
 import { createArkdownDocsInput, createDocxInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
+
+registerLocalPluginConnection(DOCUMENT_PROVIDER_CAPABILITY, documentConnectorAction);
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);
 registerSingleton(IDocumentConnection, DocumentConnection, InstantiationType.Delayed);

@@ -1,3 +1,4 @@
+import '../../../github/browser/githubPlugin.contribution.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';

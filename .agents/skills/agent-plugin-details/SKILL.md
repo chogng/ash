@@ -5,7 +5,11 @@ description: 在 Ash 自定义页面接入或修改插件详情模板，按插�
 
 # 接入插件详情页
 
-从用户在「自定义 → 插件」中选择的包出发。沿 `customizePluginsSection.ts`、`customizePackageDetails.ts` 和 `CustomizeDetailWidget` 检查实际数据流。详情提供者通过 `customize.contribution.ts` 注册，提交结构化摘要、字段、动作和可选内容。公共页头、字段顺序、页签和响应式布局由基座负责，未提供的可选内容不显示空页签。
+从「自定义 → 插件」沿 `customizePluginsSection.ts` 追到 Workbench 的 `extensionPackageDetails.ts` 和 `ExtensionDetailWidget`。IDE 的 `ExtensionEditor` 和 Agent Window 的 `CustomizeWidget` 共用详情组件和提供者。宿主提供导航、会话范围、帮助和样式。公共组件负责页头、字段顺序、页签、焦点、异步结果和释放。
+
+- 新包优先声明已有能力。新增包内功能时参考 `agentPluginEditor/pluginFeatures.ts`，在功能的贡献入口通过 `extensionFeaturesRegistry.register` 注册。根据当前包和窗口决定是否提供页签、概览控件或信息区块。没有内容时返回 `undefined`。异步读取使用当前详情的生命周期，控件随详情释放。
+- 独立资源可以通过 `extensionDetailRegistry.register` 绑定自己的输入类和详情提供者。新增目录分类和独立详情的例子见 `customizeSection.contribution.ts` 测试夹具。
+- 需要产品账号的内置插件参考 `githubPlugin.contribution.ts`，通过 `builtInPluginRegistry` 绑定内置 ID、账号提供方和对应市场包。窗口专属的本地连接参考 `docs.contribution.ts`，通过 `registerLocalPluginConnection` 注册连接器能力 ID。提供者校验安装记录和关联的 MCP 能力。标准市场连接器由连接目录装配。
 
 ## 选择插件来源
 

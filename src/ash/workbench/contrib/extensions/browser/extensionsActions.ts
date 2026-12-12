@@ -1,4 +1,4 @@
-import { githubPluginIds } from './agentPluginEditor/agentPluginItems.js';
+import { builtInPluginRegistry } from './agentPluginEditor/builtInPluginRegistry.js';
 import { setAgentPluginEnablement } from './agentPluginActions.js';
 import { registerAgentPluginCommands } from './agentPluginCommands.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -33,8 +33,11 @@ export function getMarketplaceConnectorId(packageId: string, capabilityId: strin
 
 /** A rejected package can still have an installed declaration or a stale server status. */
 export function getHiddenMcpServerIds(installations: readonly ExtensionsInstalledPackage[], catalog: ConnectorCatalogView | undefined): ReadonlySet<string> {
-	// Account-backed GitHub runs under the built-in plugin even without an HTTP connector record.
-	const hidden = new Set<string>([githubPluginIds.mcpServer]);
+	// Account-backed servers are managed from the plugin even without an HTTP connector record.
+	const hidden = new Set<string>();
+	for (const plugin of builtInPluginRegistry.all) {
+		if (plugin.account?.mcpServerId) { hidden.add(plugin.account.mcpServerId); }
+	}
 	for (const connector of catalog?.connectors ?? []) {
 		if (connector.mcpDeclarationId) { hidden.add(connector.mcpDeclarationId); }
 		if (connector.mcpServerId) { hidden.add(connector.mcpServerId); }
@@ -60,8 +63,9 @@ export function describeConnectorPackageIssue(issue: ConnectorPackageIssue): str
 /** The sidebar and detail header share the same concise, localized Skill description. */
 export function getSkillSummary(skill: SkillDescriptor): string {
 	if (skill.id.source === 'builtin:skill-source:ash-release') {
-		if (skill.id.name === 'github-workflow') {
-			return localize({ bundle: 'ash.extensions', key: 'skillGithubWorkflowSummary' }, 'Review GitHub issues, pull requests and CI checks, and make requested changes.');
+		for (const plugin of builtInPluginRegistry.all) {
+			const summary = plugin.skillSummaries?.get(skill.id.name);
+			if (summary) { return summary; }
 		}
 		if (skill.id.name === 'create-instructions') {
 			return localize({ bundle: 'ash.extensions', key: 'skillCreateInstructionsSummary' }, 'Create and update Ash project instructions.');

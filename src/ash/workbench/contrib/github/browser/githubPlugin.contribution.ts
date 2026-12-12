@@ -1,14 +1,17 @@
-import { Disposable } from '../../../../../base/common/lifecycle.js';
-import { localize } from '../../../../../nls.js';
-import { IAccountService } from '../../../../../platform/accounts/common/accountService.js';
-import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IGitHubService, type GitHubAccount } from '../../../../../platform/github/common/githubService.js';
-import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IGitHubConnectionService } from '../../../../services/accounts/common/gitHubConnectionService.js';
-import type { PluginAccount } from './pluginConnectors.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { builtInPluginRegistry } from '../../extensions/browser/agentPluginEditor/builtInPluginRegistry.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { localize } from '../../../../nls.js';
+import { IAccountService } from '../../../../platform/accounts/common/accountService.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IGitHubService, type GitHubAccount } from '../../../../platform/github/common/githubService.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IGitHubConnectionService } from '../../../services/accounts/common/gitHubConnectionService.js';
+import { getConnectorActionLabel } from '../../chat/browser/aiCustomization/connectorPresentation.js';
+import type { PluginAccount } from '../../extensions/browser/agentPluginEditor/pluginConnectors.js';
 
 /** Only the product-account route can sign the current profile out of GitHub. */
-export class GitHubPluginAccount extends Disposable {
+class GitHubPluginAccount extends Disposable {
 	private accountRequest = 0;
 	private action: 'connect' | 'cancel' | 'retry' | GitHubAccount = 'connect';
 
@@ -37,13 +40,13 @@ export class GitHubPluginAccount extends Disposable {
 		if (this.isDisposed || request !== this.accountRequest) { return; }
 		const account = accounts?.find(account => account.host === 'github.com');
 		if (!accounts || account?.status === 'unavailable') {
-			this.setAction('retry', localize({ bundle: 'ash.extensions', key: 'pluginRetry' }, 'Retry'));
+			this.setAction('retry', getConnectorActionLabel('retry'));
 		} else if (account?.status === 'ready') {
 			this.setAction(account, localize({ bundle: 'ash.extensions', key: 'pluginDisconnect' }, 'Disconnect'));
 		} else if (account?.status === 'reauthenticationRequired') {
-			this.setAction('connect', localize({ bundle: 'ash.extensions', key: 'pluginReconnect' }, 'Reconnect'));
+			this.setAction('connect', getConnectorActionLabel('reconnect'));
 		} else {
-			this.setAction('connect', localize({ bundle: 'ash.extensions', key: 'mcpConnect' }, 'Connect'));
+			this.setAction('connect', getConnectorActionLabel('connect'));
 		}
 	}
 
@@ -82,3 +85,17 @@ export class GitHubPluginAccount extends Disposable {
 		if (!this.isDisposed) { await this.refreshAccount(); }
 	}
 }
+
+builtInPluginRegistry.register({
+	id: 'ash.github',
+	registryId: 'marketplace.github@ash',
+	icon: Lxicon.github,
+	skillSummaries: new Map([['github-workflow', localize({ bundle: 'ash.extensions', key: 'skillGithubWorkflowSummary' }, 'Review GitHub issues, pull requests and CI checks, and make requested changes.')]]),
+	account: {
+		id: 'github',
+		connectorId: 'builtin:ash.github:connector:github',
+		mcpServerId: 'builtin:ash.github:mcp:github',
+		mcpHint: localize({ bundle: 'ash.extensions', key: 'pluginRemoteMcpUrl' }, 'Public GitHub MCP address for other clients. Ash runs GitHub MCP locally.'),
+		bind: (service, update) => service.createInstance(GitHubPluginAccount, update).watch(),
+	},
+});

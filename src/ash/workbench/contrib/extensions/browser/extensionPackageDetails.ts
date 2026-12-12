@@ -1,4 +1,4 @@
-import { documentConnectorAction } from '../../docs/browser/documentConnection.js';
+import { extensionFeaturesRegistry } from './extensionFeatures.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { Event } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
@@ -9,36 +9,28 @@ import { localize } from '../../../../nls.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IGlobalExtensionEnablementService } from '../../../../platform/extensionManagement/common/extensionManagement.js';
-import { ExtensionUiTarget, IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { toExtensionResourceURI } from '../../../../platform/extensionResourceLoader/common/extensionResourceLoader.js';
 import { IExtensionApi, type ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IMcpServerManagementService } from '../../../../platform/mcp/common/mcpServerManagementService.js';
-import { IMcpServerStatusService } from '../../../../platform/mcp/common/mcpServerStatusService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
-import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
-import { getExtensionAttribution } from '../../../../workbench/contrib/extensions/common/extensionAttribution.js';
-import { ExtensionsInput, ExtensionsInputSource, type ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { changeExtensionPackage, describeExtensionCapabilities } from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
-import { describePluginPermission, reviewLocalExtensionPermissions, uninstallAgentPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginActions.js';
-import { findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
-import { type PluginConnector, PluginConnectors } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnectors.js';
-import { builtInPluginConnector, marketplacePluginConnectors } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnectorSources.js';
-import { builtInSkillOwner, localSkillOwner, PluginSkills, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
-import { PluginToolPermissions } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginToolPermissions.js';
+import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalization.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
+import { getExtensionAttribution } from '../common/extensionAttribution.js';
+import { ExtensionsInput, ExtensionsInputSource } from '../common/extensionsInput.js';
+import { changeExtensionPackage } from './extensionPackageActions.js';
+import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
+import { findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
 import {
-	customizeDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailDocument,
+	extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailDocument,
 	type ExtensionDetailEnablement, type ExtensionDetailFacts, type ExtensionDetailIcon, type ExtensionDetailProvider,
-	type ExtensionDetailResource, type ExtensionDetailSection, type ExtensionDetails, type ExtensionDetailTab, type ExtensionDetailWidget,
-} from './customizeDetails.js';
-import {
-	changeExtensionEnablement, describeConnectorPackageIssue,
-	describeMcpServerState, getMarketplaceMcpServerId, reviewExtensionExecution,
-} from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
+	type ExtensionDetailResource, type ExtensionDetailSection, type ExtensionDetails,
+} from './extensionDetails.js';
+import { changeExtensionEnablement, reviewExtensionExecution } from './extensionsActions.js';
 
 interface LocalizedPackage {
 	readonly descriptor: ExtensionDescriptor;
@@ -56,7 +48,6 @@ class PackageDetailsProviders {
 		@INotificationService private readonly notifications: INotificationService,
 		@IGlobalExtensionEnablementService private readonly enablement: IGlobalExtensionEnablementService,
 		@IPluginManagementService private readonly plugins: IPluginManagementService,
-		@IMcpServerStatusService private readonly mcpStatus: IMcpServerStatusService,
 		@IMcpServerManagementService private readonly mcpManagement: IMcpServerManagementService,
 		@IConnectorService private readonly connectors: IConnectorService,
 		@IEditorService private readonly editors: IEditorService,
@@ -101,8 +92,10 @@ class PackageDetailsProviders {
 		const { summary } = this.input;
 		const icon = this.input.getIcon();
 		return {
-			title: summary.displayName, description: summary.description,
-			facts: { identifier: summary.id, version: summary.version, windows: summary.uiTargets },
+			title: summary.displayName, description: summary.description, metadata: [summary.id, summary.version].join(' · '),
+			facts: {
+				identifier: summary.id, version: summary.version, windows: summary.uiTargets,
+			},
 			icon: { glyph: Lxicon.extensions, uri: icon instanceof URI ? icon : undefined },
 		};
 	}
@@ -114,10 +107,13 @@ class PackageDetailsProviders {
 		if (!extension) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
 		const manifest = JSON.parse(await this.localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
 		if (!context.isCurrent()) { return; }
-		const plugin = getBuiltInAgentPlugin(manifest, context.document, ExtensionUiTarget.Agents);
+		const plugin = getBuiltInAgentPlugin(manifest, context.document, context.target);
 		const name = getExtensionAttribution(manifest);
 		const facts: ExtensionDetailFacts = {
-			identifier: extension.id, version: extension.version, windows: manifest.ashUiTargets, updated: plugin?.updatedAt,
+			identifier: extension.id, version: extension.version,
+			label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'),
+			windows: manifest.ashUiTargets, updated: plugin?.updatedAt,
+			source: context.target === ExtensionUiTarget.IDE ? localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') : undefined,
 			developer: name ? { name, verified: !!plugin && name === 'Ash' && extension.id.startsWith('ash.') } : undefined,
 		};
 		context.update({
@@ -125,9 +121,6 @@ class PackageDetailsProviders {
 			...(plugin ? { icon: { glyph: plugin.icon } } : {}),
 		});
 		void this.loadPackageDocument(context, facts, { descriptor: extension, generation: catalog.generation, manifest });
-		const featuresLabel = localize({ bundle: 'ash.extensions', key: 'detailFeatures' }, 'Features');
-		const skills = this.skillsTab(builtInSkillOwner(plugin), context);
-		const tabs: ExtensionDetailTab[] = [];
 		if ((manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers) {
 			const catalog = await this.extensions.listBuiltInProviders();
 			if (!context.isCurrent()) { return; }
@@ -137,36 +130,25 @@ class PackageDetailsProviders {
 				return;
 			}
 			const capabilities: string[] = manifest.ashRuntime?.capabilities ?? manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id) ?? [];
-			if (capabilities.length) { tabs.push({ id: 'features', label: featuresLabel, content: { kind: 'text', text: capabilities.join('\n') } }); }
-			let overviewWidget: ExtensionDetailWidget | undefined;
-			if (plugin?.connector) {
-				const item = await builtInPluginConnector(plugin.connector, provider, this.input.summary.displayName, plugin.icon, this.connectors, this.instantiation);
-				if (!context.isCurrent()) { return; }
-				if (item) { overviewWidget = this.connectorWidget([item]); }
-			}
-			if (plugin && provider.tools?.length) {
-				tabs.push({
-					id: 'permissions', label: localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions'), wide: true,
-					content: { kind: 'widget', mount: container => this.instantiation.createInstance(PluginToolPermissions, container, provider.id, catalog, plugin) },
-				});
-			}
-			if (skills) { tabs.push(skills); }
 			context.update({
-				tabs, overviewWidget,
 				status: catalog.canChangeEnablement ? '' : localize({ bundle: 'ash.extensions', key: 'providerEnablementReadOnly' }, 'This connection cannot enable or disable backend providers. Use an authorized desktop or remote host to manage this provider.'),
 				enablement: this.switchEnablement(provider.enabled, catalog.canChangeEnablement === true),
 			});
+			await extensionFeaturesRegistry.resolve({
+				source: ExtensionsInputSource.BuiltIn, plugin, enabled: provider.enabled, backend: { provider, catalog }, capabilities,
+			}, this.input, context, this.instantiation);
 			return;
 		}
 		const enabled = !this.enablement.getDisabledExtensions().some(value => value.id === extension.id.toLowerCase());
 		const features = Object.keys(manifest.contributes ?? {});
 		const languagePack = !!manifest.contributes?.localizations?.length;
-		if (features.length) { tabs.push({ id: 'features', label: featuresLabel, content: { kind: 'text', text: features.join('\n') } }); }
-		if (skills) { tabs.push(skills); }
 		context.update({
-			tabs, enablement: this.switchEnablement(enabled, !languagePack),
+			enablement: this.switchEnablement(enabled, !languagePack),
 			status: languagePack ? localize({ bundle: 'ash.extensions', key: 'languagePackEnablement' }, 'Language packs are managed through the display language setting and cannot be disabled.') : '',
 		});
+		await extensionFeaturesRegistry.resolve({
+			source: ExtensionsInputSource.BuiltIn, plugin, enabled, capabilities: features,
+		}, this.input, context, this.instantiation);
 	}
 
 	private async resolveLocal(context: ExtensionDetailContext): Promise<void> {
@@ -174,23 +156,16 @@ class PackageDetailsProviders {
 		if (!context.isCurrent()) { return; }
 		const plugin = findInstalledPlugin(packages, this.input);
 		if (!plugin) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
-		const permissions = localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions');
-		const skills = this.skillsTab(localSkillOwner(plugin), context);
+		const sections = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: plugin.digest }] }];
 		context.update({
 			title: plugin.displayName,
-			description: this.input.summary.description || localize({ bundle: 'ash.extensions', key: 'localPlugin' }, 'Local plugin'),
+			description: plugin.description ?? this.input.summary.description,
 			facts: {
 				identifier: plugin.id, version: plugin.version, windows: plugin.uiTargets,
+				label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'),
+				source: context.target === ExtensionUiTarget.IDE ? localize({ bundle: 'ash.extensions', key: 'localPlugin' }, 'Local plugin') : undefined,
 			},
-			sections: [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: plugin.digest }] }],
-			tabs: [{
-				id: 'permissions', label: permissions, content: {
-					kind: 'text', heading: permissions, text: [
-						localize({ bundle: 'ash.extensions', key: 'localExtensionDigest' }, 'Package digest: {0}', plugin.digest),
-						...plugin.permissions.map(describePluginPermission),
-					].join('\n\n')
-				},
-			}, ...(skills ? [skills] : [])],
+			sections,
 			enablement: {
 				...this.switchEnablement(plugin.enabled, plugin.enabled || !plugin.revoked),
 				change: async checked => {
@@ -208,6 +183,7 @@ class PackageDetailsProviders {
 			}],
 			status: '',
 		});
+		await extensionFeaturesRegistry.resolve({ source: ExtensionsInputSource.Local, plugin }, this.input, context, this.instantiation, sections);
 	}
 
 	private async resolveRegistry(context: ExtensionDetailContext): Promise<void> {
@@ -221,19 +197,18 @@ class PackageDetailsProviders {
 			return undefined;
 		});
 		if (!context.isCurrent()) { return; }
+		const source = details?.source === 'official' ? localize({ bundle: 'ash.extensions', key: 'official' }, 'Official package')
+			: localize({ bundle: 'ash.extensions', key: 'thirdParty' }, 'Third-party package');
 		const facts: ExtensionDetailFacts = {
+			label: localize({ bundle: 'ash.extensions', key: 'detailInstallation' }, 'Installation'),
+			license: details?.license,
+			source: context.target === ExtensionUiTarget.Agents ? undefined :
+				details ? source : localize({ bundle: 'ash.extensions', key: 'detailRegistry' }, 'Extensions registry'),
 			identifier: input.summary.id, version: input.summary.version, windows: details ? details.uiTargets : input.summary.uiTargets,
 		};
 		const sections: ExtensionDetailSection[] = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: installation?.package.digest ?? '' }] }];
 		const description = details?.description ?? input.summary.description;
 		const packageType = details?.packageType ?? input.summary.packageType;
-		const skills = this.skillsTab(packageType === 'skill' ? undefined : registrySkillOwner(installation), context);
-		const features = details ? describeExtensionCapabilities(details) : installation?.capabilities.map(capability => `${capability.kind}: ${capability.id}`).join('\n') ?? '';
-		const tabs: ExtensionDetailTab[] = [];
-		if (features) {
-			tabs.push({ id: 'features', label: localize({ bundle: 'ash.extensions', key: 'detailFeatures' }, 'Features'), content: { kind: 'text', text: features } });
-		}
-		if (skills) { tabs.push(skills); }
 		const hasInstalled = installed.some(entry => entry.package.id === input.summary.id);
 		const actions: ExtensionDetailAction[] = [];
 		const mutate = async (operation: 'install' | 'update' | 'uninstall') => {
@@ -246,8 +221,6 @@ class PackageDetailsProviders {
 				}
 			}
 		};
-		const local = installation && await this.instantiation.invokeFunction(documentConnectorAction, installation);
-		if (!context.isCurrent()) { return; }
 		if (installation) {
 			actions.push(
 				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: true },
@@ -261,27 +234,16 @@ class PackageDetailsProviders {
 			: hasInstalled ? localize({ bundle: 'ash.extensions', key: 'installed' }, 'Installed · activation is separate') : '';
 		context.update({
 			title: details?.displayName ?? input.summary.displayName, description, overview: details?.overview,
-			facts, sections, tabs, status, actions: [...actions],
+			metadata: [input.summary.id, input.summary.version, details?.license].filter(Boolean).join(' · '),
+			facts, sections, status, actions: [...actions],
 		});
 		if (packageType === 'editorExtension' || packageType === 'editor') { void this.loadPackageDocument(context, facts); }
-		const cards: PluginConnector[] = [];
-		const packageConnections = installation?.state === 'installed' ? this.readPackageConnections(installation, local) : undefined;
+		let enabled = true;
 		if (installation?.state === 'installed') {
 			const catalog = await this.extensions.listEditorExtensions();
 			if (!context.isCurrent()) { return; }
 			const policy = catalog.extensions.find(value => value.installationId === installation.installationId);
-			if (local && policy?.enabled !== false) {
-				cards.push({
-					name: local.name, icon: Lxicon.connectors, enabled: local.available,
-					account: {
-						kind: 'local', status: local.status, label: local.label,
-						run: async () => {
-							await local.run(() => context.isCurrent());
-							if (context.isCurrent()) { await context.refresh(); }
-						},
-					},
-				});
-			}
+			enabled = policy?.enabled !== false;
 			if (policy) {
 				context.update({
 					status: '', enablement: {
@@ -305,13 +267,9 @@ class PackageDetailsProviders {
 			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'showInstalled' }, 'Show installed versions'), run: () => context.openInstalledVersions(input.summary.id) });
 			context.update({ actions });
 		}
-		const connections = await packageConnections;
-		if (!context.isCurrent()) { return; }
-		if (connections) {
-			cards.push(...connections.cards);
-			if (connections.section) { sections.push(connections.section); }
-		}
-		context.update({ sections: [...sections], overviewWidget: cards.length ? this.connectorWidget(cards) : undefined });
+		await extensionFeaturesRegistry.resolve({
+			source: ExtensionsInputSource.Registry, installation, details, enabled,
+		}, input, context, this.instantiation, sections);
 	}
 
 	private setEnabled(input: ExtensionsInput, enabled: boolean): Promise<void> {
@@ -320,21 +278,6 @@ class PackageDetailsProviders {
 
 	private switchEnablement(checked: boolean, enabled = true): ExtensionDetailEnablement {
 		return { label: localize({ bundle: 'ash.extensions', key: 'enableExtension' }, 'Enable extension'), checked, enabled, change: checked => this.setEnabled(this.input, checked) };
-	}
-
-	private skillsTab(owner: PluginSkillOwner | undefined, context: ExtensionDetailContext): ExtensionDetailTab | undefined {
-		if (!owner) { return undefined; }
-		return {
-			id: 'skills', label: localize({ bundle: 'ash.extensions', key: 'filterSkills' }, 'Skills'), wide: true,
-			content: {
-				kind: 'widget', initiallyHidden: true,
-				mount: (container, visible) => {
-					const skills = this.instantiation.createInstance(PluginSkills, container, owner, context.sessionId, (input: ExtensionsCapabilityInput) => context.open(input), visible);
-					void skills.refresh();
-					return toDisposable(() => skills.dispose());
-				},
-			},
-		};
 	}
 
 	private async loadPackageDocument(context: ExtensionDetailContext, facts: ExtensionDetailFacts, loaded?: LocalizedPackage): Promise<void> {
@@ -360,7 +303,7 @@ class PackageDetailsProviders {
 			...(title ? { title } : {}),
 			...(description ? { description } : {}),
 			facts: attribution && !facts.developer ? { ...facts, developer: { name: attribution } } : facts,
-			categories,
+			categories, attribution,
 		});
 		const resourceFor = (path: string) => toExtensionResourceURI({ generation, extensionId: descriptor.id, path });
 		const readDocument = async (paths: readonly string[]): Promise<ExtensionDetailDocument | undefined> => {
@@ -392,62 +335,32 @@ class PackageDetailsProviders {
 				const uri = URI.parse(object.url.toString());
 				input.setIcon(uri);
 				context.own(toDisposable(() => input.setIcon(undefined)));
-				const decorated: ExtensionDetailIcon = { glyph: Lxicon.extensions, uri };
+				const decorated: ExtensionDetailIcon = {
+					glyph: Lxicon.extensions, uri,
+					onError: () => {
+						if (!context.isCurrent() || input.isDisposed) { return; }
+						input.setIcon(undefined);
+						context.update({ icon: this.preview().icon });
+					},
+				};
 				context.update({ icon: decorated });
 			} catch { /* Keep the same fallback as the package list and tab. */ }
 		};
 		void assetIcon();
-		const notice = await readDocument(['NOTICE.md']);
-		if (!context.isCurrent()) { return; }
-		if (notice && 'resource' in notice.source) {
-			const resource = notice.source.resource;
+		const addDocument = async (name: string, paths: readonly string[]) => {
+			const document = await readDocument(paths);
+			if (!context.isCurrent() || !document || !('resource' in document.source)) { return; }
+			const resource = document.source.resource;
 			resources.push({
-				label: 'NOTICE.md', open: () => this.editors.openEditor({
-					resource, initialText: notice.markdown, languageId: 'markdown', label: `${input.summary.displayName}/NOTICE.md`, readOnly: true, showBreadcrumbs: false,
+				label: name, open: () => this.editors.openEditor({
+					resource, initialText: document.markdown, languageId: 'markdown', label: `${input.summary.displayName}/${name}`, readOnly: true, showBreadcrumbs: false,
 				}, { pinned: true })
 			});
-		}
-		context.update({ resources });
-	}
-
-
-	private connectorWidget(cards: readonly PluginConnector[]): ExtensionDetailWidget {
-		return { mount: container => this.instantiation.createInstance(PluginConnectors).mount(container, cards) };
-	}
-
-	private async readPackageConnections(
-		installation: ExtensionsInstalledPackage, local: Awaited<ReturnType<typeof documentConnectorAction>>,
-	): Promise<{ cards: PluginConnector[]; section?: ExtensionDetailSection; } | undefined> {
-		const capabilities = installation.capabilities.filter(capability => capability.kind === 'mcp');
-		if (!capabilities.length && !installation.capabilities.some(item => item.kind === 'connector')) { return undefined; }
-		const [accounts, runtime] = await Promise.allSettled([
-			this.connectors.list(),
-			capabilities.length && this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
-		]);
-		const label = localize({ bundle: 'ash.extensions', key: 'packageConnections' }, 'Plugin connections');
-		const catalog = accounts.status === 'fulfilled' ? accounts.value : undefined;
-		const issue = catalog?.packageIssues.get(installation.package.id);
-		if (issue) {
-			const rows = [{ label: localize({ bundle: 'ash.extensions', key: 'mcpDiagnostic' }, 'Diagnostic'), value: describeConnectorPackageIssue(issue) }];
-			return { cards: [], section: { label, rows } };
-		}
-		const cards = catalog ? await marketplacePluginConnectors(installation, catalog, this.extensions) : [];
-		const linked = new Set(cards.map(card => card.account?.kind === 'catalog' ? card.account.connector.mcpDeclarationId : undefined));
-		const servers = runtime.status === 'fulfilled' ? runtime.value?.servers ?? [] : [];
-		const missingStatus = runtime.status === 'fulfilled' && runtime.value
-			? localize({ bundle: 'ash.extensions', key: 'mcpStatusNotReported' }, 'No runtime status reported')
-			: localize({ bundle: 'ash.extensions', key: 'mcpStatusUnavailable' }, 'MCP server status is unavailable.');
-		const rows: { label: string; value: string; }[] = [];
-		for (const capability of capabilities) {
-			const id = getMarketplaceMcpServerId(installation.package.id, capability.id);
-			if (local?.serverId === id || linked.has(id)) { continue; }
-			const server = servers.find(entry => entry.id === id);
-			rows.push({
-				label: server?.displayName || capability.id,
-				value: server ? describeMcpServerState(server.state) : missingStatus,
-			});
-		}
-		return { cards, section: rows.length ? { label, rows } : undefined };
+			context.update({ resources: [...resources], ...(name === 'README.md' ? { readme: document } : {}) });
+		};
+		context.update({ resources: [...resources] });
+		if (context.target === ExtensionUiTarget.IDE) { void addDocument('README.md', ['README.md', 'readme.md']); }
+		await addDocument('NOTICE.md', ['NOTICE.md']);
 	}
 
 }
@@ -456,8 +369,13 @@ function manifestString(value: unknown): string | undefined {
 	return typeof value === 'string' && !value.startsWith('%') ? value : undefined;
 }
 
-export function registerCustomizePackageDetails(): void {
-	customizeDetailRegistry.registerPackage(ExtensionsInputSource.BuiltIn, (input, service) => service.createInstance(PackageDetailsProviders, input).builtIn());
-	customizeDetailRegistry.registerPackage(ExtensionsInputSource.Local, (input, service) => service.createInstance(PackageDetailsProviders, input).local());
-	customizeDetailRegistry.registerPackage(ExtensionsInputSource.Registry, (input, service) => service.createInstance(PackageDetailsProviders, input).registry());
+export function registerExtensionPackageDetails(): void {
+	extensionDetailRegistry.register(ExtensionsInput, (input, service) => {
+		const providers = service.createInstance(PackageDetailsProviders, input);
+		switch (input.source) {
+			case ExtensionsInputSource.BuiltIn: return providers.builtIn();
+			case ExtensionsInputSource.Local: return providers.local();
+			case ExtensionsInputSource.Registry: return providers.registry();
+		}
+	});
 }

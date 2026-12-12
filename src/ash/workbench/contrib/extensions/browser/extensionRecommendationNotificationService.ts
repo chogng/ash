@@ -13,7 +13,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
 import { IWorkspaceExtensionsConfigService } from '../../../services/extensionRecommendations/common/workspaceExtensionsConfig.js';
 import { IExtensionIgnoredRecommendationsService, extensionRecommendationKey as identity } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
-import { changeExtensionPackage } from './extensionEditor.js';
+import { changeExtensionPackage } from './extensionPackageActions.js';
 
 const ignoredKey = 'extensionsAssistant/importantRecommendationsIgnore';
 const ignoredWorkspaceKey = 'extensionsAssistant/workspaceRecommendationsIgnore';

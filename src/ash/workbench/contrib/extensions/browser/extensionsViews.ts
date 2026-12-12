@@ -1,6 +1,7 @@
 import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
 import { isAcademyExtension } from '../common/academyExtension.js';
-import { githubPluginIds, localAgentPluginItem } from './agentPluginEditor/agentPluginItems.js';
+import { builtInPluginRegistry } from './agentPluginEditor/builtInPluginRegistry.js';
+import { localAgentPluginItem } from './agentPluginEditor/agentPluginItems.js';
 import {
 	defaultButtonStyles,
 	defaultCountBadgeStyles,
@@ -54,7 +55,7 @@ import { ExtensionUiTarget } from '../../../../platform/extensionManagement/comm
 import { appendLabelIcon } from '../../../../base/browser/ui/iconlabel/iconLabels.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { changeExtensionPackage } from './extensionEditor.js';
+import { changeExtensionPackage } from './extensionPackageActions.js';
 import { IGlobalExtensionEnablementService } from '../../../../platform/extensionManagement/common/extensionManagement.js';
 import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { IExtensionApi, type ExtensionCatalog, type ExtensionResourceRequest } from '../../../../platform/extensions/common/extensionApi.js';
@@ -294,9 +295,12 @@ class ExtensionsContent extends Disposable {
 			if (this.options.mode === 'builtIn') {
 				items = builtInItems;
 			} else if (isInstalled) {
-				const hasGitHub = builtInItems.some(item => item.summary.id === githubPluginIds.builtIn && item.enabled !== undefined);
+				const replaced = new Set(builtInItems.flatMap(item => {
+					const id = item.enabled !== undefined && builtInPluginRegistry.get(item.summary.id)?.registryId;
+					return id ? [id] : [];
+				}));
 				items = await Promise.all(installed.filter(entry =>
-					!(hasGitHub && entry.package.id === githubPluginIds.registry)
+					!replaced.has(entry.package.id)
 					&& (!this.options.capabilityKind || entry.capabilities.some(capability => capability.kind === this.options.capabilityKind))
 				).map(async installation => {
 					const policy = policies.extensions.find(value => value.installationId === installation.installationId);
@@ -314,11 +318,11 @@ class ExtensionsContent extends Disposable {
 				const options = { limit: 200, packageType: this.isPluginsPane ? 'plugin' : undefined, capabilityKind: this.options.capabilityKind, languageId: this.options.languageId };
 				const snapshot = await (force ? this.extensionManagement.refreshBrowse(query, options) : this.extensionManagement.browse(query, options));
 				// Search already shows bundled providers in the installed plugins pane.
-				const providers = snapshot.packages.some(summary => summary.id === githubPluginIds.registry)
+				const providers = snapshot.packages.some(summary => builtInPluginRegistry.forRegistryId(summary.id))
 					? await this.extensionManagement.listBuiltInProviders().catch(() => undefined) : undefined;
-				const hasGitHub = providers?.providers.some(provider => provider.id === githubPluginIds.builtIn);
+				const replaced = new Set(providers?.providers.map(provider => builtInPluginRegistry.get(provider.id)?.registryId));
 				items = snapshot.packages.filter(summary => !isAcademyExtension(summary.id)
-					&& !(hasGitHub && summary.id === githubPluginIds.registry)).map(summary => {
+					&& !replaced.has(summary.id)).map(summary => {
 						const installation = installed.find(value => value.package.id === summary.id && value.package.version === summary.version);
 						const policy = policies.extensions.find(value => value.installationId === installation?.installationId);
 						return { summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };

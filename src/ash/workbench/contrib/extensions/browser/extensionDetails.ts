@@ -7,13 +7,14 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { ExtensionsCapabilityInput, ExtensionsInput, type ExtensionsCapabilityTarget, type ExtensionsInputSource } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import type { ParsedPromptFile } from '../../../../workbench/contrib/chat/common/promptSyntax/promptFileParser.js';
-
-export type ExtensionDetailInput = ExtensionsInput | ExtensionsCapabilityInput;
+import type { IResourceEditorInput } from '../../../common/editor.js';
+import type { EditorInput } from '../../../common/editor/editorInput.js';
+import type { ParsedPromptFile } from '../../chat/common/promptSyntax/promptFileParser.js';
 
 /** Common facts have one label, placement and display order across all detail providers. */
 export interface ExtensionDetailFacts {
+	readonly label?: string;
+	readonly license?: string;
 	readonly developer?: { readonly name: string; readonly verified?: boolean; };
 	readonly identifier?: string;
 	readonly version?: string;
@@ -48,8 +49,8 @@ export interface ExtensionDetailDocument {
 	readonly source: { readonly resource: URI; readonly api: IExtensionApi; } | { readonly prompt: ParsedPromptFile; };
 }
 
-export interface ExtensionDetailWidget {
-	mount(container: HTMLElement, setVisible: (visible: boolean) => void): IDisposable & { refresh?(): Promise<boolean>; };
+export interface ExtensionOverviewWidget {
+	mount(container: HTMLElement): IDisposable;
 }
 
 export interface ExtensionDetailTab {
@@ -59,12 +60,17 @@ export interface ExtensionDetailTab {
 	readonly content:
 	| { readonly kind: 'text'; readonly text: string; readonly heading?: string; }
 	| { readonly kind: 'markdown'; readonly load: (token: CancellationToken) => Promise<ExtensionDetailDocument>; }
-	| ({ readonly kind: 'widget'; readonly initiallyHidden?: boolean; } & ExtensionDetailWidget);
+	| {
+		readonly kind: 'widget';
+		readonly initiallyHidden?: boolean;
+		mount(container: HTMLElement, setVisible: (visible: boolean) => void): IDisposable & { refresh?(): Promise<boolean>; };
+	};
 }
 
 export interface ExtensionDetailIcon {
 	readonly glyph?: Icon;
 	readonly uri?: URI;
+	readonly onError?: () => void;
 	readonly loadRegistryIcon?: () => Promise<string | undefined>;
 }
 
@@ -80,7 +86,11 @@ export interface ExtensionDetails {
 	readonly description?: string;
 	/** Task examples and usage notes in the Overview tab. */
 	readonly overview?: string;
-	readonly overviewWidget?: ExtensionDetailWidget;
+	readonly readme?: ExtensionDetailDocument;
+	readonly overviewWidgets?: readonly ExtensionOverviewWidget[];
+	/** Secondary identity displayed by the standalone editor. */
+	readonly metadata?: string;
+	readonly attribution?: string;
 	readonly facts?: ExtensionDetailFacts;
 	readonly sections?: readonly ExtensionDetailSection[];
 	readonly categories?: readonly string[];
@@ -94,13 +104,14 @@ export interface ExtensionDetails {
 export interface ExtensionDetailContext {
 	readonly signal: AbortSignal;
 	readonly document: Document;
+	readonly target: ExtensionUiTarget;
 	readonly sessionId: string | undefined;
 	update(details: Partial<ExtensionDetails>): void;
 	isCurrent(): boolean;
 	own(resource: IDisposable): void;
-	refresh(input?: ExtensionDetailInput): Promise<void>;
+	refresh(input?: EditorInput): Promise<void>;
 	refreshAfter(operation?: () => Promise<unknown>): Promise<void>;
-	open(input: ExtensionDetailInput): Promise<void>;
+	open(input: EditorInput): Promise<void>;
 	openInstalledVersions(query: string): Promise<void>;
 	showStatus(message: string): void;
 	dismiss(message: string): void;
@@ -112,36 +123,31 @@ export interface ExtensionDetailProvider {
 	resolve(context: ExtensionDetailContext): Promise<void>;
 }
 
-type Factory = (input: ExtensionDetailInput, service: IInstantiationService) => ExtensionDetailProvider;
+type InputConstructor<T extends EditorInput> = abstract new (...args: never[]) => T;
 
-class CustomizeDetailRegistry {
-	private readonly providers = new Map<ExtensionsInputSource | ExtensionsCapabilityTarget['kind'], Factory>();
+/** Both hosts resolve the same inputs. An embedded resource can register its own input without a persisted editor type. */
+class ExtensionDetailRegistry {
+	private readonly providers = new Map<InputConstructor<EditorInput>, (input: EditorInput, service: IInstantiationService) => ExtensionDetailProvider | undefined>();
 
-	public registerPackage(source: ExtensionsInputSource, create: (input: ExtensionsInput, service: IInstantiationService) => ExtensionDetailProvider): void {
-		this.register(source, (input, service) => {
-			if (!(input instanceof ExtensionsInput)) { throw new TypeError('Expected a package detail input'); }
-			return create(input, service);
-		});
+	public register<T extends EditorInput>(type: InputConstructor<T>, create: (input: T, service: IInstantiationService) => ExtensionDetailProvider): void {
+		if (this.providers.has(type)) { throw new Error(`Duplicate extension details provider for ${type.name}`); }
+		this.providers.set(type, (input, service) => input instanceof type ? create(input, service) : undefined);
 	}
 
-	public registerCapability<K extends ExtensionsCapabilityTarget['kind']>(kind: K, create: (target: Extract<ExtensionsCapabilityTarget, { kind: K; }>, service: IInstantiationService) => ExtensionDetailProvider): void {
-		this.register(kind, (input, service) => {
-			if (!(input instanceof ExtensionsCapabilityInput) || input.target.kind !== kind) { throw new TypeError('Expected a matching capability detail input'); }
-			return create(input.target as Extract<ExtensionsCapabilityTarget, { kind: K; }>, service);
-		});
+	public supports(input: IResourceEditorInput): input is EditorInput {
+		for (const type of this.providers.keys()) {
+			if (input instanceof type) { return true; }
+		}
+		return false;
 	}
 
-	public create(input: ExtensionDetailInput, service: IInstantiationService): ExtensionDetailProvider {
-		const kind = input instanceof ExtensionsInput ? input.source : input.target.kind;
-		const create = this.providers.get(kind);
-		if (!create) { throw new Error(`Missing extension details provider for ${kind}`); }
-		return create(input, service);
-	}
-
-	private register(kind: ExtensionsInputSource | ExtensionsCapabilityTarget['kind'], create: Factory): void {
-		if (this.providers.has(kind)) { throw new Error(`Duplicate extension details provider for ${kind}`); }
-		this.providers.set(kind, create);
+	public create(input: EditorInput, service: IInstantiationService): ExtensionDetailProvider {
+		for (const create of this.providers.values()) {
+			const provider = create(input, service);
+			if (provider) { return provider; }
+		}
+		throw new Error(`Missing extension details provider for ${input.typeId}`);
 	}
 }
 
-export const customizeDetailRegistry = new CustomizeDetailRegistry();
+export const extensionDetailRegistry = new ExtensionDetailRegistry();

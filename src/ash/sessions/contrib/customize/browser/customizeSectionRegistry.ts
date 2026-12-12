@@ -1,9 +1,10 @@
+import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { ICustomizationMarketplaceCursor } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { CustomizeItem, CustomizeDetailInput } from './customizeItems.js';
+import type { CustomizeItem } from './customizeItems.js';
 
 export interface CustomizeCatalog {
 	readonly items: readonly CustomizeItem[];
@@ -35,7 +36,7 @@ export interface CustomizeSectionHost {
 	isVisible(): boolean;
 	refresh(): void;
 	showInstalled(): void;
-	openInput(input: CustomizeDetailInput): Promise<void>;
+	openInput(input: EditorInput): Promise<void>;
 }
 
 /** One instance per editor, shared by the sidebar and both collections. */

@@ -4,15 +4,15 @@ import { observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IMcpServerManagementService, McpOAuthClientRequiredError } from '../../../../platform/mcp/common/mcpServerManagementService.js';
 import { IMcpServerStatusService } from '../../../../platform/mcp/common/mcpServerStatusService.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { ILanguageModelToolsService } from '../../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
-import { ExtensionsCapabilityInput, ExtensionsInput, type ExtensionsCapabilityTarget } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { customizeDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailEnablement, type ExtensionDetailProvider, type ExtensionDetailSection, type ExtensionDetails } from './customizeDetails.js';
-import { configureMcpServer, describeConnectorState, describeMcpServerState, getSkillSummary, promptConnectorApiToken } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { IPromptsService } from '../../chat/common/promptSyntax/service/promptsService.js';
+import { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
+import { ExtensionsCapabilityInput, ExtensionsInput, type ExtensionsCapabilityTarget } from '../common/extensionsInput.js';
+import { extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailEnablement, type ExtensionDetailProvider, type ExtensionDetailSection, type ExtensionDetails } from './extensionDetails.js';
+import { configureMcpServer, describeConnectorState, describeMcpServerState, getSkillSummary, promptConnectorApiToken } from './extensionsActions.js';
 
 type SkillTarget = Extract<ExtensionsCapabilityTarget, { kind: 'skill'; }>;
 type ConnectorTarget = Extract<ExtensionsCapabilityTarget, { kind: 'connector'; }>;
@@ -46,7 +46,13 @@ class SkillDetailsProvider implements ExtensionDetailProvider {
 		const diagnostics = localize({ bundle: 'ash.extensions', key: 'detailDiagnostics' }, 'Diagnostics');
 		context.update({
 			description: getSkillSummary(skill), overview: skill.description,
+			metadata: [
+				author ? localize({ bundle: 'ash.extensions', key: 'detailDeveloper' }, 'Developer: {0}', author) : '',
+				skill.metadata?.version ? localize({ bundle: 'ash.extensions', key: 'detailVersionValue' }, 'Version: {0}', skill.metadata.version) : '',
+				skill.metadata?.['updated-at'] ? localize({ bundle: 'ash.extensions', key: 'detailUpdated' }, 'Updated: {0}', skill.metadata['updated-at']) : '',
+			].filter(Boolean).join(' · '),
 			facts: {
+				label: localize({ bundle: 'ash.extensions', key: 'skillDetails' }, 'Skill details'),
 				identifier: skill.id.name, developer: author ? { name: author } : undefined, version: skill.metadata?.version,
 				updated: skill.metadata?.['updated-at'], source: skill.id.source === 'builtin:skill-source:ash-release'
 					? localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in') : skill.id.source,
@@ -162,10 +168,11 @@ class ConnectorDetailsProvider implements ExtensionDetailProvider {
 		if (mcpServerId) {
 			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'connectionMcpDetails' }, 'Open MCP server details'), run: () => context.open(new ExtensionsCapabilityInput({ kind: 'mcp', serverId: mcpServerId })) });
 		}
+		const overview = serverId ? localize({ bundle: 'ash.extensions', key: 'connectionAccountDescription' }, 'This connection uses a service account. Account authorization and the associated MCP server have separate statuses.') : undefined;
 		context.update({
-			title: connector.displayName,
-			description: connector.description,
-			overview: serverId ? localize({ bundle: 'ash.extensions', key: 'connectionAccountDescription' }, 'This connection uses a service account. Account authorization and the associated MCP server have separate statuses.') : undefined,
+			title: connector.displayName, metadata: connector.id,
+			description: context.target === ExtensionUiTarget.IDE ? [connector.description, overview].filter(Boolean).join('\n\n') : connector.description,
+			overview,
 			sections,
 			status: state,
 			tabs: [{ id: 'connection', label: featuresLabel, content: { kind: 'text', heading: featuresLabel, text: content.filter(Boolean).join('\n\n') } }],
@@ -305,9 +312,11 @@ class McpDetailsProvider implements ExtensionDetailProvider {
 		}
 		actions.push({ label: localize({ bundle: 'ash.extensions', key: 'refresh' }, 'Refresh'), run: () => context.refreshAfter() });
 		const title = configuredServer?.displayName || server?.displayName || capability?.id || target.serverId;
+		const description = localize({ bundle: 'ash.extensions', key: 'detailMcpDescription' }, 'Tools provided by {0}.', title);
+		const overview = localize({ bundle: 'ash.extensions', key: 'connectionServerDescription' }, 'This connection uses an MCP server. Its status and tools are shown here; an account is optional.');
 		context.update({
-			title, description: localize({ bundle: 'ash.extensions', key: 'detailMcpDescription' }, 'Tools provided by {0}.', title),
-			overview: localize({ bundle: 'ash.extensions', key: 'connectionServerDescription' }, 'This connection uses an MCP server. Its status and tools are shown here; an account is optional.'),
+			title, metadata: installation ? [installation.package.id, installation.package.version].join(' · ') : target.serverId,
+			description: context.target === ExtensionUiTarget.IDE ? [description, overview].join('\n\n') : description, overview,
 			facts: { identifier: target.serverId, version: installation?.package.version },
 			sections: [{ label: localize({ bundle: 'ash.extensions', key: 'detailServer' }, 'Server'), rows }],
 			status: [statusLabel, diagnostic,
@@ -329,8 +338,12 @@ class McpDetailsProvider implements ExtensionDetailProvider {
 	}
 }
 
-export function registerCustomizeCapabilityDetails(): void {
-	customizeDetailRegistry.registerCapability('skill', (target, service) => service.createInstance(SkillDetailsProvider, target));
-	customizeDetailRegistry.registerCapability('connector', (target, service) => service.createInstance(ConnectorDetailsProvider, target));
-	customizeDetailRegistry.registerCapability('mcp', (target, service) => service.createInstance(McpDetailsProvider, target));
+export function registerExtensionCapabilityDetails(): void {
+	extensionDetailRegistry.register(ExtensionsCapabilityInput, ({ target }, service) => {
+		switch (target.kind) {
+			case 'skill': return service.createInstance(SkillDetailsProvider, target);
+			case 'connector': return service.createInstance(ConnectorDetailsProvider, target);
+			case 'mcp': return service.createInstance(McpDetailsProvider, target);
+		}
+	});
 }

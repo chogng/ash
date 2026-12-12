@@ -1,3 +1,4 @@
+import './githubPlugin.contribution.js';
 import { IExtensionHostService } from '../../../services/extensionHost/common/extensionHostService.js';
 import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
 import { FileKind, IFileService } from '../../../../platform/files/common/files.js';

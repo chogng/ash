@@ -1,3 +1,4 @@
+import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
@@ -25,17 +26,18 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { changeExtensionPackage } from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
+import { changeExtensionPackage } from '../../../../workbench/contrib/extensions/browser/extensionPackageActions.js';
 import { CustomizationListWidget } from '../../../../workbench/contrib/extensions/browser/customizationListWidget.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import type { CustomizeItem, CustomizeDetailInput, CustomizeInstallTarget } from './customizeItems.js';
-import { CustomizeDetailWidget } from './customizeDetailWidget.js';
+import type { CustomizeItem, CustomizeInstallTarget } from './customizeItems.js';
+import { ExtensionDetailWidget } from '../../../../workbench/contrib/extensions/browser/extensionDetailWidget.js';
+import './customizeDetailWidget.css';
 import { CustomizeItemsModel } from './customizeItemsModel.js';
 import {
 	customizeSectionRegistry,
@@ -58,7 +60,7 @@ export class CustomizeWidget extends Disposable {
 	private details!: HTMLElement;
 	private detailHost!: HTMLElement;
 	private back!: Button;
-	private detailWidget: CustomizeDetailWidget | undefined;
+	private detailWidget: ExtensionDetailWidget | undefined;
 	private catalogScrollTop = 0;
 	private returnFocus:
 		{ readonly element: HTMLElement; readonly resourceId?: string; } | (() => boolean) | undefined;
@@ -517,7 +519,7 @@ export class CustomizeWidget extends Disposable {
 		this.message.classList.toggle('status-only', !visible);
 	}
 
-	private async openInput(input: CustomizeDetailInput, icon?: Icon): Promise<void> {
+	private async openInput(input: EditorInput, icon?: Icon): Promise<void> {
 		if (!this.shown || this.isDisposed) {
 			input.dispose();
 			return;
@@ -527,10 +529,15 @@ export class CustomizeWidget extends Disposable {
 		}
 		this.detailResources.clear();
 		const request = new AbortController();
-		const widget = this.instantiationService.createInstance(CustomizeDetailWidget, this.detailHost, {
+		const widget = this.instantiationService.createInstance(ExtensionDetailWidget, this.detailHost, {
+			target: ExtensionUiTarget.Agents,
+			tabLabel: localize('customize.detailTabs', 'Resource details'),
+			loading: localize('customize.loading', 'Loading resources…'),
+			help: localize('customize.resourceDetailHelp', 'Use Tab to reach the tabs and Left or Right Arrow to move between them. Press Space on the switch to change the selected resource. Additional information moves below the content in a narrow window. Use the Back button above the details to return to the resource list and restore your focus.'),
+			getHint: () => this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize),
 			sessionId: this.sessions.getActiveConversation()?.sessionId,
 			fallbackIcon: icon,
-			open: (next: CustomizeDetailInput) => this.openInput(next),
+			open: (next: EditorInput) => this.openInput(next),
 			openInstalledVersions: (query: string) => this.openCatalog(this.installedVersionsSectionId, 'yours', query),
 		});
 		this.detailResources.add(toDisposable(() => request.abort()));

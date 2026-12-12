@@ -20,7 +20,7 @@ import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../c
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
-const capability = 'document-provider';
+export const DOCUMENT_PROVIDER_CAPABILITY = 'document-provider';
 export const IDocumentConnection = createServiceIdentifier<DocumentConnection>('documentConnection');
 
 interface Provider {
@@ -218,14 +218,14 @@ export class DocumentConnection extends Disposable {
 
 export async function documentConnectorAction(accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) {
 	if (installation.state !== 'installed') return undefined;
-	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === capability);
-	const mcp = installation.capabilities.find(item => item.kind === 'mcp' && item.id === capability);
+	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === DOCUMENT_PROVIDER_CAPABILITY);
+	const mcp = installation.capabilities.find(item => item.kind === 'mcp' && item.id === DOCUMENT_PROVIDER_CAPABILITY);
 	if (!connector || !mcp || connector.contractVersion !== '1' || mcp.contractVersion !== '1' || connector.authenticationProvider !== null) return undefined;
 	const context = accessor.get(IContextKeyService);
 	const inChat = () => context.getValue(AgentWindowModeContext.key) === 'chat';
 	if (!inChat() || !accessor.getOptional(INativeHostService)) return undefined;
 	const connection = accessor.get(IDocumentConnection);
-	const provider = { installation, connector: connector.reference.id, mcp: mcp.reference.id, serverId: getMarketplaceMcpServerId(installation.package.id, capability) };
+	const provider = { installation, connector: connector.reference.id, mcp: mcp.reference.id, serverId: getMarketplaceMcpServerId(installation.package.id, DOCUMENT_PROVIDER_CAPABILITY) };
 	const info = await connection.describe(provider).catch(() => undefined);
 	const application = info?.name ?? installation.summary?.displayName ?? installation.package.id;
 	const name = connection.name(provider);

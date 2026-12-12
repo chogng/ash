@@ -1,12 +1,14 @@
+import '../../../github/browser/githubPlugin.contribution.js';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
+import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import type { ExtensionsInstalledPackage, IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, type ExtensionsInstalledPackage, type IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IAccountService, type AccountState } from '../../../../../platform/accounts/common/accountService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { type ConnectorView, IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
@@ -18,7 +20,11 @@ import { IGitHubConnectionService } from '../../../../services/accounts/common/g
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
 import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createTestLanguageModelToolsService } from '../../../chat/test/common/tools/testLanguageModelToolsService.js';
+import type { IMcpServerStatusService } from '../../../../../platform/mcp/common/mcpServerStatusService.js';
+import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
+import { PluginConnections, registerLocalPluginConnection } from '../../browser/agentPluginEditor/pluginConnections.js';
 import { getHiddenMcpServerIds } from '../../browser/extensionsActions.js';
+import { builtInPluginRegistry } from '../../browser/agentPluginEditor/builtInPluginRegistry.js';
 import { getBuiltInAgentPlugin } from '../../browser/agentPluginEditor/agentPluginItems.js';
 import { PluginConnectors } from '../../browser/agentPluginEditor/pluginConnectors.js';
 import { builtInPluginConnector, marketplacePluginConnectors } from '../../browser/agentPluginEditor/pluginConnectorSources.js';
@@ -264,6 +270,42 @@ function extensionReader(released: string[], url: string, installationId = insta
 	} as Partial<IExtensionManagementService> as IExtensionManagementService;
 }
 
+test('a local connector claims only its bound MCP server and ignores stale provider results', async () => {
+	using services = new InstantiationService();
+	const entry: ExtensionsInstalledPackage = {
+		...installation,
+		capabilities: [
+			{ kind: 'connector', id: 'test-local', reference: { id: 'local' }, contractVersion: '1', permissions: [], authenticationProvider: null },
+			{ kind: 'mcp', id: 'local', reference: { id: 'local-server' }, contractVersion: '1', permissions: [], authenticationProvider: null },
+			{ kind: 'mcp', id: 'other', reference: { id: 'other-server' }, contractVersion: '1', permissions: [], authenticationProvider: null },
+		],
+	};
+	registerLocalPluginConnection('test-local', async (_accessor, current) => {
+		assert.equal(current, entry);
+		return {
+			name: 'Local', label: 'Connect', status: 'Available', available: true, run: async () => { },
+			serverId: 'marketplace:marketplace.linear@ash:mcp:local',
+		};
+	});
+	let reads = 0;
+	const connections = new PluginConnections(services, extensionReader([], ''), {
+		list: async () => { reads++; return { generation: 1, packageIssues: new Map(), connectors: [] }; },
+	} as Partial<IConnectorService> as IConnectorService, { isAvailable: false } as IMcpServerStatusService);
+	using input = new ExtensionsInput({ ...entry.package, packageType: 'plugin', displayName: 'Plugin', description: '' }, entry.installationId);
+	const controller = new AbortController();
+	const resolve = () => connections.resolve({ source: ExtensionsInputSource.Registry, installation: entry, enabled: true }, input, {
+		target: ExtensionUiTarget.Agents, sessionId: undefined, signal: controller.signal, isCurrent: () => !controller.signal.aborted,
+		open: async () => { }, refresh: async () => { },
+	});
+	const feature = await resolve();
+	assert.ok(feature?.overview);
+	assert.deepEqual(feature.section?.rows.map(row => row.label), ['other']);
+	const stale = resolve();
+	controller.abort();
+	assert.equal(await stale, undefined);
+	assert.equal(reads, 1);
+});
+
 test('marketplace cards share a heading and declaration, with independent account actions and exact MCP tool groups', async () => {
 	const { window } = new JSDOM();
 	using cleanup = { [Symbol.dispose]: () => window.close() };
@@ -341,6 +383,40 @@ test('marketplace addresses omit private or unrelated data and always release th
 	assert.deepEqual(await marketplacePluginConnectors({ ...installation, state: 'pendingRemoval' }, catalog, reader), []);
 	assert.deepEqual(await marketplacePluginConnectors(installation, { ...catalog, packageIssues: new Map([[installation.package.id, 'missingService']]) }, reader), []);
 	assert.equal(released.length, 6);
+});
+
+test('an account contribution is usable only by its registered built-in and registry identity', async () => {
+	using services = new InstantiationService();
+	const { window } = new JSDOM();
+	using cleanup = { [Symbol.dispose]: () => window.close() };
+	let released = false;
+	const id = 'ash.library';
+	builtInPluginRegistry.register({
+		id, registryId: 'marketplace.library@ash', icon: Lxicon.folder,
+		account: {
+			id: 'library', mcpServerId: 'builtin:ash.library:mcp:team',
+			bind: (_service, update) => {
+				update({ label: 'Library', status: 'Ready' });
+				return toDisposable(() => { released = true; });
+			},
+		},
+	});
+	const declaration = getBuiltInAgentPlugin({
+		ashUiTargets: ['agents'],
+		ashAgentPlugin: { connector: { accountProvider: 'library', toolSet: 'core.library', url: 'https://library.example.test' } },
+	}, window.document)?.connector;
+	assert.ok(declaration);
+	const provider = { id, enabled: true, running: true };
+	const catalog = { list: async () => assert.fail('a product account never reads the connector catalog') } as Partial<IConnectorService> as IConnectorService;
+	const card = await builtInPluginConnector(declaration, provider, 'Library', Lxicon.folder, catalog, services);
+	assert.ok(card?.account?.kind === 'provider');
+	const subscription = card.account.bind(account => assert.equal(account.status, 'Ready'));
+	subscription.dispose();
+	assert.equal(released, true);
+	assert.equal(await builtInPluginConnector(declaration, { ...provider, id: 'ash.github' }, 'Other', Lxicon.folder, catalog, services), undefined);
+	assert.equal(builtInPluginRegistry.forRegistryId('marketplace.library@ash')?.id, id);
+	assert.equal(builtInPluginRegistry.forRegistryId('marketplace.library@other'), undefined);
+	assert.ok(getHiddenMcpServerIds([], undefined).has('builtin:ash.library:mcp:team'));
 });
 
 test('a catalog-backed built-in uses its own provider binding without a product account', async () => {

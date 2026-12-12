@@ -19,17 +19,14 @@ import { SessionsViewRegistry } from '../../../common/views.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CustomizeEditorPane } from './customizeEditor.js';
 import { CUSTOMIZE_NAVIGATION_CONTAINER, CUSTOMIZE_NAVIGATION_VIEW } from './customizeWidget.js';
-import { registerCustomizeCapabilityDetails } from './customizeCapabilityDetails.js';
-import { registerCustomizePackageDetails } from './customizePackageDetails.js';
 import { connectorsSection } from './customizeConnectorsSection.js';
-import { pluginsSection } from './customizePluginsSection.js';
+import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
+import { pluginsSection, registerEditorPlugin } from './customizePluginsSection.js';
 import { customizeSectionRegistry } from './customizeSectionRegistry.js';
 import { skillsSection } from './customizeSkillsSection.js';
 import { CustomizeView } from './views/customizeView.js';
 
-registerCustomizePackageDetails();
-registerCustomizeCapabilityDetails();
-
+registerEditorPlugin({ id: ACADEMY_PACKAGE_ID, source: 'ash', matches: isAcademyExtension });
 customizeSectionRegistry.register(pluginsSection);
 customizeSectionRegistry.register(skillsSection);
 customizeSectionRegistry.register(connectorsSection);

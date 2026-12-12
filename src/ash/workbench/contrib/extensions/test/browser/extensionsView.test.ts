@@ -5,6 +5,17 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('extensions browser component', () => {
 	const browserTests = useBrowserTests();
+
+	test('a contributed input opens in the registered Extensions editor without a package', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html');
+		await page.evaluate(() => window.ashExtensionsIntegration.openGuide());
+		const editor = page.locator('.ash-extension-editor');
+		await expect(editor.getByRole('heading', { name: 'Sample guide' })).toBeVisible();
+		await expect(editor.getByRole('tabpanel')).toContainText('Guide instructions');
+		await expect(editor.getByRole('switch')).toHaveCount(0);
+	});
+
 	test('GitHub search shows only the bundled plugin when its provider is present', async function () {
 		const { page } = browserTests;
 		for (const bundled of [false, true]) {
@@ -923,10 +934,13 @@ suite('extensions browser component', () => {
 			await page.locator('[data-view-id="ash.extensions.skills"]').getByRole('option').click();
 			const toggle = editor.getByRole('switch', { name: 'Enable skill', exact: true });
 			await expect(toggle).toBeChecked();
-			for (const width of [360, 850]) {
+			for (const width of [240, 360, 850]) {
 				await page.locator('#details').evaluate((element, width) => { element.style.width = `${width}px`; }, width);
 				if (width < 720) { await expect(editor).toHaveClass(/compact/u); } else { await expect(editor).not.toHaveClass(/compact/u); }
+				await expect.poll(() => editor.evaluate(element => element.classList.contains('narrow'))).toBe(width < 360);
 				const identity = await editor.locator('.extension-detail-identity').boundingBox();
+				const title = editor.locator('.extension-detail-identity h1');
+				expect(await title.evaluate(element => element.clientHeight / Number.parseFloat(getComputedStyle(element).lineHeight))).toBeLessThan(1.1);
 				const row = await editor.locator('.extension-detail-identity-row').boundingBox();
 				const track = editor.locator('.ash-switch-track');
 				const bounds = await track.boundingBox();
@@ -946,9 +960,10 @@ suite('extensions browser component', () => {
 			await expect(editor.locator('.extension-detail-attribution')).toHaveText('The Rust Programming Language');
 			await expect(editor.locator('.extension-detail-description')).toHaveText('Rust language configuration, syntax highlighting and language server support.');
 			await expect(editor.getByRole('switch')).toBeChecked();
-			for (const width of [360, 850]) {
+			for (const width of [240, 360, 850]) {
 				await page.locator('#details').evaluate((element, width) => { element.style.width = `${width}px`; }, width);
 				if (width < 720) { await expect(editor).toHaveClass(/compact/u); } else { await expect(editor).not.toHaveClass(/compact/u); }
+				await expect.poll(() => editor.evaluate(element => element.classList.contains('narrow'))).toBe(width < 360);
 				const identity = await editor.locator('.extension-detail-identity').boundingBox();
 				const track = await editor.locator('.ash-switch-track').boundingBox();
 				const header = await editor.locator('.extension-detail-header').boundingBox();
@@ -1317,7 +1332,10 @@ suite('extensions browser component', () => {
 		await page.goto('/extensions.html');
 		await installFixture(page);
 		await page.evaluate(() => { window.ashExtensionsIntegration.addOtherPackage(); return window.ashExtensionsIntegration.open({ mode: 'installed' }); });
-		await page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions').getByRole('option').filter({ hasText: 'example/web' }).click();
+		const installed = page.locator('[data-view-id="ash.extensions.plugins"] [data-installation-id="version-one"]');
+		await expect(installed).toHaveAttribute('data-package-id', 'example/web');
+		await expect(installed.locator('.extension-name')).toHaveText('Web tools');
+		await installed.click();
 		const editor = page.locator('.ash-extension-editor');
 		await editor.getByRole('button', { name: 'Update', exact: true }).click();
 		const review = page.getByRole('dialog', { name: 'Update', exact: true });

@@ -421,10 +421,10 @@ test('Skills command opens Extensions with keyboard help and no Settings managem
 	await expect(search).toBeFocused();
 });
 
-test('Skill enablement updates Chat completion and survives a window reload', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
-	let page = workbench.page;
+test('Skill enablement updates Chat completion and survives a window reload', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
+	const page = workbench.page;
 	await workbench.quickaccess.runCommand('workbench.action.chat.configure.skills');
-	let skills = page.locator('.ash-extension-editor');
+	const skills = page.locator('.ash-extension-editor:visible');
 	const list = page.locator('[data-view-id="ash.extensions.skills"]').getByRole('listbox');
 	await list.getByRole('option').filter({ hasText: 'skill-creator' }).click();
 	await skills.getByRole('switch').press('Space');
@@ -433,26 +433,22 @@ test('Skill enablement updates Chat completion and survives a window reload', { 
 	if (!await page.locator('.ash-chat-view-pane').isVisible()) {
 		await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 	}
-	let editor = page.locator('.ash-chat-input-editor');
+	const editor = page.locator('.ash-chat-view-pane .ash-chat:visible .ash-chat-input-editor');
 	await editor.locator('.stanza-editor-input').focus();
 	await page.keyboard.insertText('$');
 	await page.keyboard.press('Control+Space');
 	await expect(editor.getByRole('option', { name: /^\$create-instructions /u })).toBeVisible();
 	await expect(editor.getByRole('option', { name: /^\$skill-creator /u })).toHaveCount(0);
-	await page.reload();
-	await expect(page.getByRole('tab', { name: 'Welcome', exact: true })).toBeVisible();
+	await workbench.reloadWindow();
 	await workbench.quickaccess.runCommand('workbench.action.chat.configure.skills');
-	skills = page.locator('.ash-extension-editor');
-	const restored = page.locator('[data-view-id="ash.extensions.skills"]').getByRole('listbox');
-	await expect(restored.getByRole('option').filter({ hasText: 'skill-creator' })).toContainText('Disabled');
-	await restored.getByRole('option').filter({ hasText: 'skill-creator' }).click();
+	await expect(list.getByRole('option').filter({ hasText: 'skill-creator' })).toContainText('Disabled');
+	await list.getByRole('option').filter({ hasText: 'skill-creator' }).click();
 	await skills.getByRole('switch').press('Space');
 	await expect(skills.getByRole('switch')).toBeChecked();
 	await expect(skills.getByRole('switch')).toBeEnabled();
 	if (!await page.locator('.ash-chat-view-pane').isVisible()) {
 		await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 	}
-	editor = page.locator('.ash-chat-input-editor');
 	await editor.locator('.stanza-editor-input').focus();
 	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.press('Backspace');

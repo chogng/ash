@@ -1,9 +1,7 @@
 import type { Icon } from '../../../../base/common/icon.js';
 import type { ExtensionsInstalledPackage, ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
-import type { ExtensionsCapabilityInput, ExtensionsInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-
-export type CustomizeDetailInput = ExtensionsInput | ExtensionsCapabilityInput;
+import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 
 export type CustomizeInstallTarget = Pick<ExtensionsPackageSummary, 'id' | 'version'>;
 
@@ -17,7 +15,7 @@ export interface CustomizeItem {
 	readonly metadata?: string;
 	readonly installTarget?: CustomizeInstallTarget;
 	/** Resolve only when opened. The editor owns and disposes the resulting input. */
-	getInput(): CustomizeDetailInput | Promise<CustomizeDetailInput>;
+	getInput(): EditorInput | Promise<EditorInput>;
 }
 
 // Other installed versions and pending removals are managed through package details.

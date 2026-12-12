@@ -1,11 +1,10 @@
 import type { Icon } from '../../../../../base/common/icon.js';
-import { localize } from '../../../../../nls.js';
 import type { ConnectorCatalogView, ConnectorView, IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
 import type { ExtensionsBuiltInProvider, ExtensionsCapabilityDescriptor, ExtensionsInstalledPackage, IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { getMarketplaceConnectorId, getMarketplaceMcpServerId } from '../extensionsActions.js';
-import { type BuiltInPluginConnector, getRegistryPluginIcon, githubPluginIds, isPublicConnectorUrl } from './agentPluginItems.js';
-import { GitHubPluginAccount } from './gitHubPluginAccount.js';
+import { type BuiltInPluginConnector, getRegistryPluginIcon, isPublicConnectorUrl } from './agentPluginItems.js';
+import { builtInPluginRegistry } from './builtInPluginRegistry.js';
 import type { PluginConnector } from './pluginConnectors.js';
 
 export async function builtInPluginConnector(
@@ -16,12 +15,13 @@ export async function builtInPluginConnector(
 	const tools = declaration.toolSet ? { kind: 'capability' as const, id: declaration.toolSet } : undefined;
 	const mcp = declaration.mcp;
 	if (connectorId === undefined) {
-		if (id !== githubPluginIds.builtIn || declaration.accountProvider !== 'github') { return undefined; }
+		const account = builtInPluginRegistry.get(id)?.account;
+		if (!account || account.id !== declaration.accountProvider) { return undefined; }
 		return {
 			name, icon, enabled, tools, url: declaration.url,
-			mcpUrl: mcp?.connectorId === githubPluginIds.connector ? mcp.url : undefined,
-			mcpHint: localize({ bundle: 'ash.extensions', key: 'pluginRemoteMcpUrl' }, 'Public GitHub MCP address for other clients. Ash runs GitHub MCP locally.'),
-			account: { kind: 'provider', bind: update => instantiation.createInstance(GitHubPluginAccount, update).watch() },
+			mcpUrl: mcp && mcp.connectorId === account.connectorId ? mcp.url : undefined,
+			mcpHint: account.mcpHint,
+			account: { kind: 'provider', bind: update => account.bind(instantiation, update) },
 		};
 	}
 	if (!mcp || connectorId !== mcp.connectorId || !connectorId.startsWith(`builtin:${id}:connector:`)) {

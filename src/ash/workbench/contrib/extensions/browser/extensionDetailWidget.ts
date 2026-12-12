@@ -15,33 +15,38 @@ import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import {
-	AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService,
+	AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { EditorInput } from '../../../common/editor/editorInput.js';
 import { extensionUiTargetsLabel } from '../../../../platform/extensionManagement/common/extensionNls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IMarkdownRendererService } from '../../../../platform/markdown/browser/markdownRenderer.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { defaultButtonStyles, defaultToggleStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { appendResourceIcon } from '../../../../workbench/contrib/extensions/browser/customizationListWidget.js';
-import { setRegistryIcon } from '../../../../workbench/contrib/extensions/browser/registryIcon.js';
+import { appendResourceIcon } from './customizationListWidget.js';
+import { setRegistryIcon } from './registryIcon.js';
 import {
-	customizeDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailDocument,
-	type ExtensionDetailEnablement, type ExtensionDetailFacts, type ExtensionDetailIcon, type ExtensionDetailInput,
+	extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailDocument,
+	type ExtensionDetailEnablement, type ExtensionDetailFacts, type ExtensionDetailIcon,
 	type ExtensionDetailResource, type ExtensionDetails, type ExtensionDetailSection, type ExtensionDetailTab,
-} from './customizeDetails.js';
-import './customizeDetailWidget.css';
+} from './extensionDetails.js';
 
 const overviewTab = 'overview';
 
-interface CustomizeDetailNavigation {
-	readonly sessionId: string | undefined;
+interface ExtensionDetailNavigation {
+	readonly target: ExtensionUiTarget;
+	readonly tabLabel: string;
+	readonly loading: string;
+	readonly help: string;
+	getHint(): string | undefined;
+	readonly sessionId?: string;
 	readonly fallbackIcon?: Icon;
-	open(input: ExtensionDetailInput): Promise<void>;
-	openInstalledVersions(query: string): void;
+	open(input: EditorInput): Promise<void>;
+	openInstalledVersions(query: string): void | Promise<void>;
 }
 
 interface RenderedTab {
@@ -52,13 +57,19 @@ interface RenderedTab {
 	documentRequested?: boolean;
 }
 
-/** Renders the Customize detail contract. Providers own resource state and operations. */
-export class CustomizeDetailWidget extends Disposable {
+/** Renders the same detail contract in the editor and embedded catalog. Providers own resource state and operations. */
+export class ExtensionDetailWidget extends Disposable {
 	private readonly document: Document;
 	private readonly root: HTMLElement;
 	private readonly scrollable: ScrollableElement;
 	private readonly title: HTMLElement;
 	private readonly description: HTMLElement;
+	private readonly attribution?: HTMLElement;
+	private readonly metadata?: HTMLElement;
+	private readonly overviewHeading?: HTMLElement;
+	private readonly readme?: HTMLElement;
+	private get standalone(): boolean { return this.navigation.target === ExtensionUiTarget.IDE; }
+	public get element(): HTMLElement { return this.scrollable.element; }
 	private readonly icon: HTMLElement;
 	private readonly iconGlyph: HTMLElement;
 	private readonly iconImage: HTMLImageElement;
@@ -79,11 +90,11 @@ export class CustomizeDetailWidget extends Disposable {
 	private readonly actionResources = this._register(new DisposableStore());
 	private readonly tabResources = this._register(new DisposableStore());
 	private readonly linkResources = this._register(new DisposableStore());
-	private readonly overviewWidget = this._register(new MutableDisposable());
-	private readonly replacementInput = this._register(new MutableDisposable<ExtensionDetailInput>());
+	private readonly overviewWidgets = this._register(new DisposableStore());
+	private readonly replacementInput = this._register(new MutableDisposable<EditorInput>());
 	private details: ExtensionDetails | undefined;
 	private selectedTab = overviewTab;
-	private input: ExtensionDetailInput | undefined;
+	private input: EditorInput | undefined;
 	private navigationSignal: AbortSignal | undefined;
 	private generation = 0;
 	private working = false;
@@ -92,19 +103,18 @@ export class CustomizeDetailWidget extends Disposable {
 
 	constructor(
 		container: HTMLElement,
-		private readonly navigation: CustomizeDetailNavigation,
+		private readonly navigation: ExtensionDetailNavigation,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IMarkdownRendererService private readonly markdownRenderer: IMarkdownRendererService,
 		@IOpenerService private readonly opener: IOpenerService,
-		@IAccessibleViewService private readonly accessible: IAccessibleViewService,
 		@IContextKeyService contexts: IContextKeyService,
 	) {
 		super();
 		const document = this.document = container.ownerDocument;
 		this.scrollable = this._register(new ScrollableElement(container, { direction: 'vertical', tabIndex: -1 }));
-		this.scrollable.element.classList.add('ash-customize-resource-scrollable');
+		this.scrollable.element.classList.add(this.standalone ? 'ash-extension-editor-scrollable' : 'ash-customize-resource-scrollable');
 		this._register(toDisposable(() => this.scrollable.element.remove()));
-		this.root = h(document, 'section', { className: 'ash-customize-resource-details' });
+		this.root = h(document, 'section', { className: this.standalone ? 'ash-extension-editor' : 'ash-customize-resource-details' });
 		this.scrollable.setContent(this.root);
 
 		const header = h(document, 'header', { className: 'extension-detail-header' });
@@ -114,32 +124,53 @@ export class CustomizeDetailWidget extends Disposable {
 		this.iconImage.hidden = true;
 		this.icon.append(this.iconGlyph, this.iconImage);
 		this._register(addDisposableListener(this.iconImage, 'load', () => { this.iconImage.hidden = false; this.iconGlyph.hidden = true; }));
-		this._register(addDisposableListener(this.iconImage, 'error', () => { this.iconImage.hidden = true; this.iconGlyph.hidden = false; }));
+		this._register(addDisposableListener(this.iconImage, 'error', () => {
+			this.iconImage.hidden = true;
+			this.iconGlyph.hidden = false;
+			this.details?.icon?.onError?.();
+		}));
 		const heading = h(document, 'div', { className: 'extension-detail-heading' });
 		const identityRow = h(document, 'div', { className: 'extension-detail-identity-row' });
 		const identity = h(document, 'div', { className: 'extension-detail-identity' });
 		this.title = h(document, 'h1', { attributes: { tabindex: '-1' } });
 		this.description = h(document, 'p', { className: 'extension-summary' });
-		identity.append(this.title, this.description);
 		this.actions = h(document, 'div', { className: 'extension-actions' });
-		identityRow.append(identity, this.actions);
+		heading.append(identityRow);
+		identityRow.append(identity);
+		identity.append(this.title);
+		if (this.standalone) {
+			this.attribution = h(document, 'p', { className: 'extension-detail-attribution' });
+			this.metadata = h(document, 'p', { className: 'extension-metadata' });
+			identity.append(this.attribution, this.metadata);
+			heading.append(h(document, 'div', { className: 'extension-detail-description' }, this.description), this.actions);
+		} else {
+			identity.append(this.description);
+			identityRow.append(this.actions);
+		}
 		this.switchControl = this._register(new Switch(identityRow, defaultToggleStyles));
 		this.switchControl.element.classList.add('extension-detail-enablement');
 		this.switchControl.element.hidden = true;
 		this.status = h(document, 'p', { className: 'extension-detail-status', attributes: { role: 'status' } });
-		heading.append(identityRow, this.status);
+		heading.append(this.status);
 		header.append(this.icon, heading);
 		const tabHost = h(document, 'div', { className: 'extension-detail-tabs' });
 		this.tabs = this._register(new TabList(tabHost, {
-			ariaLabel: localize('customize.detailTabs', 'Resource details'),
-			presentation: 'underline', onActivate: tab => this.selectTab(tab),
+			ariaLabel: navigation.tabLabel,
+			presentation: this.standalone ? 'flush' : 'underline', onActivate: tab => this.selectTab(tab),
 		}));
 		const body = h(document, 'div', { className: 'extension-detail-body' });
 		this.content = h(document, 'div', { className: 'extension-detail-content' });
 		this.overview = this.createPanel(overviewTab);
 		this.overviewText = h(document, 'p');
 		this.overviewSlot = h(document, 'div');
-		this.overview.append(this.overviewText, this.overviewSlot);
+		if (this.standalone) {
+			this.overviewHeading = h(document, 'h2', localize({ bundle: 'ash.extensions', key: 'detailAbout' }, 'About'));
+			this.readme = h(document, 'div', { className: 'extension-detail-document' });
+			this.overview.append(this.overviewHeading, this.overviewText, this.readme);
+		} else {
+			this.overview.append(this.overviewText);
+		}
+		this.overview.append(this.overviewSlot);
 		this.content.append(this.overview);
 		this.info = h(document, 'aside', {
 			className: 'extension-detail-info', attributes: {
@@ -151,12 +182,32 @@ export class CustomizeDetailWidget extends Disposable {
 		this.info.append(this.facts, this.links);
 		body.append(this.content, this.info);
 		this.root.append(header, tabHost, body);
-		this._register(observeElementSize(container, size => {
-			this.root.classList.toggle('compact', size.width < 720);
-			this.scrollable.layout();
-		}));
-		this._register(contexts.createScoped(this.root)).createKey('sessionsCustomizeDetailFocused', true);
-		this.registerAccessibility();
+		this._register(observeElementSize(container, size => this.layout(size.width)));
+		const key = this.standalone ? 'extensionsDetailsFocused' : 'sessionsCustomizeDetailFocused';
+		this._register(contexts.createScoped(this.root)).createKey(key, true);
+		this.registerAccessibility(key);
+	}
+
+	public layout(width: number): void {
+		this.root.classList.toggle('compact', width < 720);
+		this.root.classList.toggle('narrow', width < 360);
+		this.scrollable.layout();
+	}
+
+	public clearInput(): void {
+		this.generation++;
+		this.input = undefined;
+		this.navigationSignal = undefined;
+		this.refreshWhenVisible = undefined;
+		this.inputResources.clear();
+		this.replacementInput.clear();
+		this.actionResources.clear();
+		this.tabResources.clear();
+		this.linkResources.clear();
+		this.overviewWidgets.clear();
+		this.details = undefined;
+		this.switchControl.element.hidden = true;
+		this.setWorking(false);
 	}
 
 	public setVisible(visible: boolean): void {
@@ -169,11 +220,12 @@ export class CustomizeDetailWidget extends Disposable {
 		}
 	}
 
-	public async setInput(input: ExtensionDetailInput, signal: AbortSignal): Promise<void> {
+	public async setInput(input: EditorInput, signal: AbortSignal): Promise<void> {
+		this.replacementInput.clear();
 		await this.load(input, signal);
 	}
 
-	private async load(input: ExtensionDetailInput, signal: AbortSignal): Promise<void> {
+	private async load(input: EditorInput, signal: AbortSignal): Promise<void> {
 		if (signal.aborted || this.isDisposed) { return; }
 		if (!this.input?.matches(input)) {
 			this.selectedTab = overviewTab;
@@ -189,14 +241,14 @@ export class CustomizeDetailWidget extends Disposable {
 		this.inputResources.add(toDisposable(() => load.abort()));
 		const loadSignal = AbortSignal.any([signal, load.signal]);
 		const isCurrent = () => !this.isDisposed && !loadSignal.aborted && this.generation === generation;
-		const provider = customizeDetailRegistry.create(input, this.instantiation);
+		const provider = extensionDetailRegistry.create(input, this.instantiation);
 		const preview = provider.preview();
 		this.update({
-			status: localize('customize.loading', 'Loading resources…'), ...preview,
-			sections: [], categories: [], resources: [], tabs: [], actions: [], overviewWidget: undefined, enablement: undefined
+			status: this.navigation.loading, ...preview,
+			sections: [], categories: [], resources: [], tabs: [], actions: [], overviewWidgets: [], enablement: undefined
 		}, loadSignal);
 		const context: ExtensionDetailContext = {
-			document: this.document, sessionId: this.navigation.sessionId, signal: loadSignal,
+			document: this.document, target: this.navigation.target, sessionId: this.navigation.sessionId, signal: loadSignal,
 			isCurrent,
 			update: details => { if (isCurrent()) { this.update(details, loadSignal); } },
 			own: resource => { if (isCurrent()) { this.inputResources.add(resource); } else { resource.dispose(); } },
@@ -211,7 +263,7 @@ export class CustomizeDetailWidget extends Disposable {
 				next.dispose();
 				return Promise.resolve();
 			},
-			openInstalledVersions: async query => { if (isCurrent()) { this.navigation.openInstalledVersions(query); } },
+			openInstalledVersions: async query => { if (isCurrent()) { await this.navigation.openInstalledVersions(query); } },
 			showStatus: message => {
 				if (!isCurrent()) { return; }
 				this.status.textContent = message;
@@ -221,7 +273,7 @@ export class CustomizeDetailWidget extends Disposable {
 				if (!isCurrent()) { return; }
 				this.generation++;
 				this.inputResources.clear();
-				this.update({ actions: [], enablement: undefined, status: message }, loadSignal);
+				this.update({ tabs: [], overviewWidgets: [], actions: [], enablement: undefined, status: message }, loadSignal);
 			},
 		};
 		const refresh = () => {
@@ -261,21 +313,34 @@ export class CustomizeDetailWidget extends Disposable {
 		const previous = this.details;
 		const next = this.details = { title: '', ...previous, ...patch };
 		if (!previous || next.title !== previous.title) { this.title.textContent = next.title; }
-		if (!previous || next.description !== previous.description || next.overview !== previous.overview) {
+		if (this.attribution && this.metadata) {
+			this.attribution.textContent = next.attribution ?? '';
+			this.attribution.hidden = !next.attribution;
+			this.metadata.textContent = next.metadata ?? '';
+		}
+		if (!previous || next.description !== previous.description || next.overview !== previous.overview || next.readme !== previous.readme) {
 			this.description.textContent = next.description ?? '';
 			const overview = next.overview?.trim();
-			this.overviewText.textContent = overview && overview !== next.description?.trim() ? overview : '';
-			this.overviewText.hidden = !this.overviewText.textContent;
+			const summary = this.standalone ? overview || next.description : overview;
+			this.overviewText.textContent = !this.standalone && summary === next.description?.trim() ? '' : summary ?? '';
+			this.overviewText.hidden = !!next.readme || !this.overviewText.textContent;
+			if (this.overviewHeading) { this.overviewHeading.hidden = this.overviewText.hidden; }
+			if (this.readme) {
+				this.readme.replaceChildren();
+				if (next.readme) { this.renderDocument(this.readme, next.readme, this.inputResources); }
+			}
 		}
 		if (!previous || next.icon !== previous.icon) { this.renderIcon(next.icon, signal); }
 		if (!previous || next.facts !== previous.facts || next.sections !== previous.sections || next.categories !== previous.categories) {
 			this.renderInfo(next.facts, next.sections ?? [], next.categories ?? []);
 		}
 		if (!previous || next.resources !== previous.resources) { this.renderLinks(next.resources ?? []); }
-		if (!previous || next.overviewWidget !== previous.overviewWidget) {
-			this.overviewWidget.clear();
+		if (!previous || next.overviewWidgets !== previous.overviewWidgets) {
+			this.overviewWidgets.clear();
 			this.overviewSlot.replaceChildren();
-			if (next.overviewWidget) { this.overviewWidget.value = next.overviewWidget.mount(this.overviewSlot, () => { }); }
+			for (const widget of next.overviewWidgets ?? []) {
+				this.overviewWidgets.add(widget.mount(this.overviewSlot));
+			}
 		}
 		if (!previous || next.tabs !== previous.tabs) { this.setTabs(next.tabs ?? []); }
 		this.updateOverviewLayout();
@@ -339,7 +404,11 @@ export class CustomizeDetailWidget extends Disposable {
 	}
 
 	private renderTabs(): void {
-		const tabs = [{ id: overviewTab, label: localize({ bundle: 'ash.extensions', key: 'detailOverview' }, 'Overview') }];
+		const tabs = [{
+			id: overviewTab, label: this.standalone
+				? localize({ bundle: 'ash.extensions', key: 'detailDetails' }, 'Details')
+				: localize({ bundle: 'ash.extensions', key: 'detailOverview' }, 'Overview')
+		}];
 		for (const { definition, visible } of this.renderedTabs.values()) {
 			if (visible) { tabs.push({ id: definition.id, label: definition.label }); }
 		}
@@ -347,7 +416,7 @@ export class CustomizeDetailWidget extends Disposable {
 		const selectedPanel = this.renderedTabs.get(selected);
 		this.updateBodyLayout(selectedPanel);
 		this.tabs.setTabs(tabs.map(tab => ({
-			...tab, value: tab.id, tabId: `${this.tabPrefix}-${tab.id}-tab`, panelId: `${this.tabPrefix}-${tab.id}-panel`,
+			...tab, value: tab.id, ariaDescription: this.standalone ? this.navigation.getHint() : undefined, tabId: `${this.tabPrefix}-${tab.id}-tab`, panelId: `${this.tabPrefix}-${tab.id}-panel`,
 		})), selected);
 		this.overview.hidden = selected !== overviewTab;
 		this.updateOverviewLayout();
@@ -357,7 +426,7 @@ export class CustomizeDetailWidget extends Disposable {
 	}
 
 	private updateOverviewLayout(): void {
-		const hasContent = !this.overviewText.hidden || !!this.overviewWidget.value;
+		const hasContent = !this.overviewText.hidden || !!this.overviewSlot.childElementCount || !!this.details?.readme;
 		this.root.classList.toggle('facts-only', !this.overview.hidden && !hasContent);
 		this.overview.tabIndex = hasContent ? 0 : -1;
 	}
@@ -385,10 +454,10 @@ export class CustomizeDetailWidget extends Disposable {
 		});
 	}
 
-	private renderDocument(container: HTMLElement, document: ExtensionDetailDocument): void {
+	private renderDocument(container: HTMLElement, document: ExtensionDetailDocument, resources = this.tabResources): void {
 		const { source } = document;
 		const generation = this.generation;
-		const rendered = this.tabResources.add(this.markdownRenderer.render({ value: document.markdown, isTrusted: false, supportHtml: true }, {
+		const rendered = resources.add(this.markdownRenderer.render({ value: document.markdown, isTrusted: false, supportHtml: true }, {
 			ownerDocument: this.document,
 			asyncRenderCallback: () => this.scrollable.layout(),
 			sanitizerConfig: { allowedLinkSchemes: { augment: ['ash-extension-resource', ...('prompt' in source ? ['private'] : [])] }, remoteImageIsAllowed: () => false },
@@ -414,7 +483,7 @@ export class CustomizeDetailWidget extends Disposable {
 			description.append(value);
 			list.append(h(document, 'dt', label), description);
 		};
-		if (facts?.developer) {
+		if (facts?.developer && !this.standalone) {
 			const { name, verified } = facts.developer;
 			const developer = h(document, 'span', { className: 'extension-info-developer' });
 			developer.append(h(document, 'span', name));
@@ -428,7 +497,9 @@ export class CustomizeDetailWidget extends Disposable {
 		}
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), facts?.identifier);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailVersion' }, 'Version'), facts?.version);
-		if (facts?.windows?.length) {
+		if (this.standalone && facts && 'windows' in facts) {
+			row(identity, localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), extensionUiTargetsLabel(facts.windows));
+		} else if (facts?.windows?.length) {
 			const labels = [];
 			if (facts.windows.includes(ExtensionUiTarget.IDE)) { labels.push(localize({ bundle: 'ash.extensions', key: 'uiTargetsIdeTag' }, 'IDE')); }
 			if (facts.windows.includes(ExtensionUiTarget.Agents)) { labels.push(extensionUiTargetsLabel([ExtensionUiTarget.Agents])); }
@@ -438,6 +509,7 @@ export class CustomizeDetailWidget extends Disposable {
 				row(identity, localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), tags);
 			}
 		}
+		if (this.standalone) { row(identity, localize({ bundle: 'ash.extensions', key: 'detailLicense' }, 'License'), facts?.license); }
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailUpdateDate' }, 'Last updated'), facts?.updated);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), facts?.source);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailCompatibility' }, 'Compatibility'), facts?.compatibility);
@@ -453,14 +525,14 @@ export class CustomizeDetailWidget extends Disposable {
 			section.append(list);
 			this.facts.append(section);
 		};
-		addSection(identity);
+		addSection(identity, this.standalone ? facts?.label : undefined);
 		for (const section of labeledSections) {
 			const list = h(document, 'dl');
 			for (const field of section.rows) { row(list, field.label, field.value); }
 			addSection(list, section.label);
 		}
 		if (categories.length) {
-			const list = h(document, 'div', { className: 'extension-info-tags' });
+			const list = h(document, 'div', { className: this.standalone ? 'extension-info-categories' : 'extension-info-tags' });
 			list.append(...categories.map(category => h(document, 'span', category)));
 			addSection(list, localize({ bundle: 'ash.extensions', key: 'detailCategories' }, 'Categories'));
 		}
@@ -471,6 +543,9 @@ export class CustomizeDetailWidget extends Disposable {
 		this.linkResources.clear();
 		this.links.replaceChildren();
 		this.links.hidden = !resources.length;
+		if (this.standalone && resources.length) {
+			this.links.append(h(this.document, 'h2', localize({ bundle: 'ash.extensions', key: 'detailResources' }, 'Resources')));
+		}
 		this.updateBodyLayout();
 		const generation = this.generation;
 		for (const resource of resources) {
@@ -516,15 +591,14 @@ export class CustomizeDetailWidget extends Disposable {
 		const input = this.input;
 		this.actionResources.add(toggle.onDidChange(checked => {
 			if (this.working) { toggle.checked = enablement.checked; return; }
-			void this.runAction(async () => {
-				const generation = this.generation;
-				try {
-					await this.refreshAfter(() => generation === this.generation, () => change(checked), () => { toggle.checked = enablement.checked; }, false);
-				} finally {
-					const focused = this.document.activeElement;
-					if (!this.isDisposed && this.input === input && !toggle.element.hidden && (focused === this.document.body || this.root.contains(focused))) {
-						toggle.focus();
-					}
+			const generation = this.generation;
+			void this.runAction(() => this.refreshAfter(
+				() => generation === this.generation, () => change(checked), () => { toggle.checked = enablement.checked; }, false,
+			)).then(() => {
+				// The switch is disabled while the action runs. Restore focus only after it is enabled again.
+				const focused = this.document.activeElement;
+				if (!this.isDisposed && this.input === input && !toggle.element.hidden && (focused === this.document.body || this.root.contains(focused))) {
+					toggle.focus();
 				}
 			});
 		}));
@@ -579,26 +653,28 @@ export class CustomizeDetailWidget extends Disposable {
 		this.root.setAttribute('aria-busy', String(working));
 	}
 
-	private focus(): void {
+	public focus(): void {
 		const toggle = this.switchControl;
 		const target = !toggle.element.hidden && toggle.enabled ? toggle.input : this.actions.querySelector<HTMLButtonElement>('button:not([disabled])') ?? this.title;
-		const hint = this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize);
-		if (hint) { target.setAttribute('aria-description', hint); }
+		const hint = this.navigation.getHint();
+		if (hint) { target.setAttribute('aria-description', hint); } else { target.removeAttribute('aria-description'); }
 		target.focus();
 	}
 
-	private registerAccessibility(): void {
+	private registerAccessibility(key: string): void {
+		const providerId = this.standalone ? AccessibleViewProviderId.Extensions : AccessibleViewProviderId.Customize;
+		const setting = this.standalone ? AccessibilityVerbositySettingId.Extensions : AccessibilityVerbositySettingId.Customize;
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
-				type, priority: 120, name: `sessionsCustomizeDetail.${this.tabPrefix}.${type}`,
-				when: ContextKeyExpr.has('sessionsCustomizeDetailFocused'),
+				type, priority: this.standalone ? 100 : 120, name: `${key}.${this.tabPrefix}.${type}`,
+				when: ContextKeyExpr.has(key),
 				getProvider: () => {
 					const focused = this.document.activeElement;
 					if (!(focused instanceof HTMLElement) || !this.root.contains(focused)) { return undefined; }
-					return new AccessibleContentProvider(AccessibleViewProviderId.Customize, { type }, () => type === AccessibleViewType.View
+					return new AccessibleContentProvider(providerId, { type }, () => type === AccessibleViewType.View
 						? this.root.innerText
-						: localize('customize.resourceDetailHelp', 'Use Tab to reach the tabs and Left or Right Arrow to move between them. Press Space on the switch to change the selected resource. Additional information moves below the content in a narrow window. Use the Back button above the details to return to the resource list and restore your focus.'),
-						() => focused.focus(), AccessibilityVerbositySettingId.Customize);
+						: this.navigation.help,
+						() => focused.focus(), setting);
 				},
 			}));
 		}

@@ -251,7 +251,38 @@
 	height: 72px;
 }
 
+.ash-extension-editor.wide-panel .extension-detail-body,
 .ash-extension-editor.compact .extension-detail-body {
 	grid-template-columns: minmax(0, 1fr);
 	gap: 32px;
+}
+
+.ash-extension-editor.narrow {
+	padding: var(--ash-spacing-size120);
+}
+
+.ash-extension-editor.narrow .extension-detail-header {
+	grid-template-columns: 32px minmax(0, 1fr);
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-extension-editor.narrow .extension-detail-icon {
+	width: 32px;
+	height: 32px;
+}
+
+.ash-extension-editor.narrow .extension-detail-icon img {
+	padding: var(--ash-spacing-size40);
+}
+
+.ash-extension-editor.narrow .extension-detail-identity-row {
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-extension-editor.narrow .extension-detail-identity > h1 {
+	font-size: var(--ash-fontSize-heading2);
+}
+
+.ash-extension-editor.narrow .extension-detail-tabs {
+	--ash-tabList-itemContentInset: var(--ash-spacing-size40);
 }
