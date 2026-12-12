@@ -207,6 +207,23 @@ textarea {
 	background: var(--ash-workbench-background);
 }
 
+.ash-workbench[data-font-aliasing="antialiased"] {
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+.ash-workbench[data-font-aliasing="none"] {
+	-webkit-font-smoothing: none;
+}
+
+/* Evaluate density in each window so moving between displays needs no configuration change. */
+@media (min-resolution: 2dppx) {
+	.ash-workbench[data-font-aliasing="auto"] {
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+}
+
 .ash-workbench-layout {
 	position: relative;
 	width: 100%;

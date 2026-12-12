@@ -98,6 +98,7 @@ import type { SettingWidgetOptions } from '../../../../workbench/contrib/prefere
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
+import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
 import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
@@ -823,7 +824,7 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [
 				defaults.get(SessionsConfiguration.interfaceFontFamily),
-				...isMacintosh ? [defaults.get(SessionsConfiguration.macOSFontSmoothing)] : [],
+				...isMacintosh ? [defaults.get(WorkbenchConfiguration.fontAliasing), defaults.get(TerminalSettingId.FontRendering)] : [],
 				{
 					...defaults.get(ChatConfiguration.FontFamily),
 					title: localize('sessions.settings.messageFontFamily', 'Message body font'),

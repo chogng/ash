@@ -22,7 +22,7 @@ import { IHostService } from '../../host/browser/host.js';
 import type { CodeWindow } from '../../../../base/browser/window.js';
 
 const WORKBENCH_ROOT_CLASSES = ['ash-reduce-motion', 'ash-enable-motion', 'ash-reduce-transparency', 'ash-underline-links', 'hc-black', 'hc-light', 'ash-high-contrast'] as const;
-const WORKBENCH_ROOT_ATTRIBUTES = ['data-os', 'data-runtime', 'data-workbench-state', 'data-color-theme', 'data-color-scheme'] as const;
+const WORKBENCH_ROOT_ATTRIBUTES = ['data-os', 'data-runtime', 'data-workbench-state', 'data-color-theme', 'data-color-scheme', 'data-font-aliasing'] as const;
 
 export interface AuxiliaryWindowBounds {
 	readonly width: number;

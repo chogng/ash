@@ -33,6 +33,29 @@ const {
 const {
 	WorkbenchWindow,
 } = await import('../../../workbench/browser/window.js');
+const { InMemoryConfigurationService } = await import('../../../platform/configuration/common/inMemoryConfigurationService.js');
+const { IConfigurationService } = await import('../../../platform/configuration/common/configuration.js');
+const { InstantiationService } = await import('../../../platform/instantiation/common/instantiationService.js');
+const { isMacintosh } = await import('../../../base/common/platform.js');
+
+test('WorkbenchWindow binds the validated font aliasing mode until disposal on macOS', async () => {
+	using services = new InstantiationService();
+	using configuration = new InMemoryConfigurationService();
+	const root = mainEnvironment.window.document.createElement('main');
+	const options = { root, workbenchState: WorkbenchState.EMPTY };
+	assert.throws(() => services.createInstance(WorkbenchWindow, options), /configurationService/i);
+	services.registerInstance(IConfigurationService, configuration);
+	assert.equal(configuration.getValue('workbench.fontAliasing'), 'antialiased');
+	await configuration.updateValue('workbench.fontAliasing', 'auto');
+	using host = services.createInstance(WorkbenchWindow, options);
+	assert.equal(root.dataset.fontAliasing, isMacintosh ? 'auto' : undefined);
+	await configuration.updateValue('workbench.fontAliasing', 'none');
+	await assert.rejects(configuration.updateValue('workbench.fontAliasing', true));
+	assert.equal(root.dataset.fontAliasing, isMacintosh ? 'none' : undefined);
+	host.dispose();
+	await configuration.updateValue('workbench.fontAliasing', 'default');
+	assert.equal(root.dataset.fontAliasing, undefined);
+});
 
 test(
 	'WorkbenchWindow owns root identity and secondary document integration',
@@ -53,10 +76,11 @@ test(
 			secondaryEnvironment.window.document.querySelector('main');
 		assert.ok(root);
 
+		using configuration = new InMemoryConfigurationService();
 		const workbenchWindow = new WorkbenchWindow({
 			root,
 			workbenchState: WorkbenchState.FOLDER,
-		});
+		}, configuration);
 
 		assert.equal(root.classList.contains('ash-workbench'), true);
 		assert.equal(root.hasAttribute('data-workbench-mode'), false);
@@ -106,10 +130,11 @@ test('WorkbenchWindow forwards secondary runtime errors to the central error han
 	);
 	const root = secondaryEnvironment.window.document.querySelector('main');
 	assert.ok(root);
+	using configuration = new InMemoryConfigurationService();
 	const workbenchWindow = new WorkbenchWindow({
 		root,
 		workbenchState: WorkbenchState.FOLDER,
-	});
+	}, configuration);
 	const previousHandler = errorHandler.getUnexpectedErrorHandler();
 	const reported: unknown[] = [];
 	setUnexpectedErrorHandler(error => reported.push(error));

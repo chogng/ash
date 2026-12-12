@@ -160,6 +160,10 @@ const { HoverConfiguration } = await import('../../../../../platform/hover/commo
 const { SashConfiguration } = await import('../../../sash/common/sash.js');
 const { DictationConfiguration } = await import('../../../chat/common/constants.js');
 const { WorkbenchConfiguration } = await import('../../../../common/configuration.js');
+const { isMacintosh } = await import('../../../../../base/common/platform.js');
+const workbenchStyleSettings = isMacintosh
+	? [WorkbenchConfiguration.layoutStyle, WorkbenchConfiguration.fontAliasing]
+	: [WorkbenchConfiguration.layoutStyle];
 const { SessionsConfiguration } = await import('../../../../../sessions/common/configuration.js');
 const { WorkbenchThemesRegistry } = await import('../../../../common/theme.js');
 const { EditorSelectionConfiguration } = await import('../../../../common/editorSelectionConfiguration.js');
@@ -2006,7 +2010,6 @@ test('editor line height displays pixels and preserves automatic settings until 
 	}));
 	root.append(widget.domNode);
 	const input = widget.domNode.querySelector<HTMLInputElement>('input')!;
-	const { isMacintosh } = await import('../../../../../base/common/platform.js');
 	assert.ok(input.valueAsNumber >= 8);
 	assert.equal(configuration.inspect('editor.lineHeight').userLocalValue, undefined);
 	assert.equal(widget.domNode.classList.contains('is-configured'), false);
@@ -2219,13 +2222,14 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(findSettingCategory(layout, 'chat.canvases.enabled'), 'agent-defaults');
 	assert.equal(defaults.get('chat.editing.autoAcceptDelay').valueType, 'number');
 	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.colorTheme), 'appearance');
+	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.fontAliasing), isMacintosh ? 'appearance' : undefined);
 	assert.equal(findSettingCategory(layout, 'workbench.tips.enabled'), 'appearance');
 	assert.equal(defaults.get('workbench.tips.enabled').valueType, 'boolean');
 	assert.equal(configurationRegistry.getConfiguration('workbench.tips.enabled')?.defaultValue, true);
 	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.layoutStyle), 'appearance');
 	const styleCard = layout.find(category => category.id === 'appearance')?.groups.find(group => group.id === 'style');
 	assert.equal(styleCard?.title, 'Workbench Style');
-	assert.deepEqual(styleCard?.settings.map(setting => setting.id), [WorkbenchConfiguration.layoutStyle]);
+	assert.deepEqual(styleCard?.settings.map(setting => setting.id), workbenchStyleSettings);
 	assert.equal(findSettingCategory(layout, 'chat.viewSessions.orientation'), 'layout');
 	assert.equal(findSettingCategory(layout, StartupEditorConfigurationKey), 'startup');
 	assert.equal(findSettingCategory(layout, 'window.startupWindow'), 'startup');
@@ -2305,6 +2309,7 @@ test('settingsLayout is the single projection from registered settings to catego
 			'terminal.integrated.cursorWidth',
 			'terminal.integrated.defaultLocation',
 			'terminal.integrated.fontFamily',
+			...isMacintosh ? ['terminal.integrated.fontRendering'] : [],
 			'terminal.integrated.fontSize',
 			'terminal.integrated.letterSpacing',
 			'terminal.integrated.lineHeight',
@@ -3652,7 +3657,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector('[data-settings-item-id^="accessibility.signal"]'), null);
 	await preferences.openSettings({ section: 'terminal' });
 	assert.equal(root.querySelector('[data-settings-category-id="terminal"]')?.textContent, 'Terminal');
-	assert.equal(root.querySelectorAll('[data-settings-item-id^="terminal.integrated."]').length, 12);
+	assert.equal(root.querySelectorAll('[data-settings-item-id^="terminal.integrated."]').length, isMacintosh ? 13 : 12);
 	assert.equal(root.querySelector<HTMLButtonElement>('[data-settings-item-id="terminal.integrated.defaultLocation"] [role="combobox"]')?.disabled, false);
 	await preferences.openSettings({ section: 'search' });
 	assert.equal(root.querySelector('[data-settings-item-id="grep.backend"]'), null);
@@ -4316,7 +4321,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector<HTMLElement>('[data-settings-container]')?.dataset.activeSettingsCategory, 'appearance');
 	const styleCard = root.querySelector<HTMLElement>('[data-settings-tree-group-id="appearance.group.style"]')!;
 	assert.equal(styleCard.querySelector('.ash-settings-tree-group-title')?.textContent, 'Workbench Style');
-	assert.deepEqual([...styleCard.querySelectorAll<HTMLElement>('[data-settings-item-id]')].map(row => row.dataset.settingsItemId), [WorkbenchConfiguration.layoutStyle]);
+	assert.deepEqual([...styleCard.querySelectorAll<HTMLElement>('[data-settings-item-id]')].map(row => row.dataset.settingsItemId), workbenchStyleSettings);
 	assert.equal(ownerDocument.activeElement, styleCard.querySelector('[role="combobox"]'), 'setting navigation focuses the destination control');
 	assert.equal(configuration.getValue(WorkbenchConfiguration.layoutStyle), styleBeforeNavigation, 'navigation leaves the style choice to the user');
 	await commands.executeCommand('workbench.action.configureEditor');

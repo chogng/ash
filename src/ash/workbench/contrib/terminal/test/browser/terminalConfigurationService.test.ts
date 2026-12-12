@@ -335,6 +335,18 @@ suite('Terminal configuration and interactive profiles', () => {
 		assert.equal(terminalConfig.config.fontFamily, 'monospace');
 	});
 
+	test('terminal font rendering inherits by default and accepts only a grayscale override', async () => {
+		using owner = new DisposableStore();
+		const { services, configuration } = createServices(owner);
+		const terminalConfig = owner.add(services.createInstance(TerminalConfigurationService));
+		assert.equal(terminalConfig.config.fontRendering, 'inherit');
+		await configuration.updateValue('terminal.integrated.fontRendering', 'grayscale');
+		await assert.rejects(configuration.updateValue('terminal.integrated.fontRendering', 'auto'));
+		assert.equal(terminalConfig.config.fontRendering, 'grayscale');
+		await configuration.updateValue('terminal.integrated.fontRendering', undefined);
+		assert.equal(terminalConfig.config.fontRendering, 'inherit');
+	});
+
 	test('validates configuration values before changing the active snapshot', async () => {
 		using owner = new DisposableStore();
 		const { services, configuration } = createServices(owner);

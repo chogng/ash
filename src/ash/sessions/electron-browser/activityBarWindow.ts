@@ -40,7 +40,7 @@ export class ActivityBarWindow extends Disposable implements IExternalActivityBa
 			document.title = localize('sessions.activityBar.windowTitle', 'Activity Bar');
 			chrome.append(root);
 			document.body.append(chrome);
-			const attributes = ['class', 'data-os', 'data-runtime', 'data-color-theme', 'data-color-scheme'];
+			const attributes = ['class', 'data-os', 'data-runtime', 'data-color-theme', 'data-color-scheme', 'data-font-aliasing'];
 			const sync = (): void => {
 				for (const attribute of attributes) {
 					const value = sourceChrome.getAttribute(attribute);
@@ -49,12 +49,11 @@ export class ActivityBarWindow extends Disposable implements IExternalActivityBa
 				}
 				chrome.classList.add('ash-sessions-external-activity-bar');
 				root.dataset.interfaceFont = source.dataset.interfaceFont;
-				root.toggleAttribute('data-font-smoothing', source.hasAttribute('data-font-smoothing'));
 				document.documentElement.lang = source.ownerDocument.documentElement.lang;
 			};
 			sync();
 			this._register(observeMutations(sourceChrome, sync, { attributes: true, attributeFilter: attributes }));
-			this._register(observeMutations(source, sync, { attributes: true, attributeFilter: ['data-interface-font', 'data-font-smoothing'] }));
+			this._register(observeMutations(source, sync, { attributes: true, attributeFilter: ['data-interface-font'] }));
 			const styles = this._register(cloneDocumentStyles(source.ownerDocument, document));
 			const resize = this._register(new MutableDisposable());
 			let currentHost: HTMLElement | undefined;

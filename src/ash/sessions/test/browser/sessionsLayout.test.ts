@@ -2965,19 +2965,28 @@ suite('sessions browser component', () => {
 			await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 		}
 		const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
-		const smoothing = settings.locator('[data-settings-item-id="sessions.macOSFontSmoothing"]');
+		const smoothing = settings.locator('[data-settings-item-id="workbench.fontAliasing"]');
+		const terminalSmoothing = settings.locator('[data-settings-item-id="terminal.integrated.fontRendering"]');
 		if (mac) {
-			const toggle = smoothing.getByRole('switch', { name: chinese ? 'macOS 字体平滑' : 'macOS font smoothing', exact: true });
-			await expect(toggle).toBeChecked();
-			await expect(sessionsWindow).toHaveCSS('-webkit-font-smoothing', 'antialiased');
-			await smoothing.locator('.ash-switch-track').click();
-			await expect(sessionsWindow).toHaveCSS('-webkit-font-smoothing', 'auto');
-			await search.fill('@modified @id:sessions.macOSFontSmoothing');
-			await expect(toggle).not.toBeChecked();
-			await toggle.press('Space');
-			await expect(sessionsWindow).toHaveCSS('-webkit-font-smoothing', 'antialiased');
+			const mode = smoothing.getByRole('combobox', { name: chinese ? 'macOS 字体平滑' : 'macOS font smoothing', exact: true });
+			const grayscale = chinese ? '灰度抗锯齿' : 'Grayscale';
+			await expect(mode).toHaveText(grayscale);
+			await expect(terminalSmoothing.getByRole('combobox')).toHaveText(chinese ? '跟随工作台' : 'Follow workbench');
+			const highDensity = await page.evaluate(() => window.devicePixelRatio >= 2);
+			for (const [label, expected] of [
+				[chinese ? '系统默认' : 'System default', 'auto'],
+				[chinese ? '关闭' : 'Off', 'none'],
+				[chinese ? '自动' : 'Automatic', highDensity ? 'antialiased' : 'auto'],
+				[grayscale, 'antialiased'],
+			]) {
+				await mode.click();
+				await page.getByRole('option', { name: label, exact: true }).click();
+				await expect(mode).toHaveText(label);
+				await expect(sessionsWindow).toHaveCSS('-webkit-font-smoothing', expected);
+			}
 		} else {
 			await expect(smoothing).toHaveCount(0);
+			await expect(terminalSmoothing).toHaveCount(0);
 		}
 		await search.fill('@id:chat.input.fontSize');
 		const fontSize = settings.locator('[data-settings-item-id="chat.input.fontSize"]').getByRole('spinbutton');
@@ -2996,8 +3005,8 @@ suite('sessions browser component', () => {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(sessionsWindow).toHaveCSS('font-size', '14px');
 			if (mac) {
-				await expect(saved.locator('.ash-sessions-list-label')).toHaveCSS('-webkit-font-smoothing', theme.includes('high-contrast') ? 'auto' : 'antialiased');
-				await expect(input).toHaveCSS('-webkit-font-smoothing', 'auto');
+				await expect(saved.locator('.ash-sessions-list-label')).toHaveCSS('-webkit-font-smoothing', 'antialiased');
+				await expect(input).toHaveCSS('-webkit-font-smoothing', 'antialiased');
 			}
 			await expect(saved.locator('.ash-sessions-list-item')).toHaveCSS('height', '32px');
 			await expect(list.locator('[data-section="projects"] > h3 > button')).toHaveCSS('height', '32px');

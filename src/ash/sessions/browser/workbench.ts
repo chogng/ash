@@ -739,7 +739,7 @@ export abstract class Workbench extends Disposable {
 			fileIconTheme: FileIconThemeData.createBuiltin(),
 		});
 		services.registerInstance(IAuxiliaryWindowService, this._register(options.createAuxiliaryWindowService ? options.createAuxiliaryWindowService(ownerWindow, options.container, services) : services.createInstance(BrowserAuxiliaryWindowService, ownerWindow, options.container)));
-		const workbenchWindow = this._register(new WorkbenchWindow({
+		const workbenchWindow = this._register(services.createInstance(WorkbenchWindow, {
 			root: options.container,
 			workbenchState: WorkbenchState.EMPTY,
 		}));
@@ -1004,11 +1004,10 @@ export abstract class Workbench extends Disposable {
 		}, true));
 		const applyInterfaceFont = () => {
 			domNode.dataset.interfaceFont = this.configurationService.getValue<string>(SessionsConfiguration.interfaceFontFamily);
-			domNode.toggleAttribute('data-font-smoothing', this.configurationService.getValue<boolean>(SessionsConfiguration.macOSFontSmoothing));
 		};
 		applyInterfaceFont();
 		this._register(this.configurationService.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(SessionsConfiguration.interfaceFontFamily) || event.affectsConfiguration(SessionsConfiguration.macOSFontSmoothing)) applyInterfaceFont();
+			if (event.affectsConfiguration(SessionsConfiguration.interfaceFontFamily)) applyInterfaceFont();
 		}));
 		this._register(bindSashFeedbackPresentation(domNode, 'handle'));
 		domNode.setAttribute('aria-busy', 'true');

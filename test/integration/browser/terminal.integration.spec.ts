@@ -1153,19 +1153,28 @@ test('terminal reuse keeps command decorations separate when the new PTY restart
 	await page.evaluate(() => window.ashTerminalStreamIntegration.close());
 });
 
-test('terminal font rendering updates the existing screen without replacing its content', async ({ page }) => {
-	await page.goto('/terminal.html');
-	await page.waitForFunction(() => Boolean(window.ashTerminalIntegration));
-	await page.evaluate(async () => { window.ashTerminalIntegration.start(); await window.ashTerminalIntegration.ready(); window.ashTerminalIntegration.write('font policy retained'); });
-	await expect(page.locator('.xterm-rows')).toContainText('font policy retained');
-	const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
-	await page.evaluate(() => window.ashTerminalIntegration.configure('terminal.integrated.fontRendering', 'grayscale'));
-	await expect(page.locator('.xterm')).toHaveClass(mac ? /ash-terminal-font-grayscale/ : /^(?!.*ash-terminal-font-grayscale)/);
-	if (mac) await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', 'antialiased');
-	await page.evaluate(() => window.ashTerminalIntegration.configure('terminal.integrated.fontRendering', 'auto'));
-	await expect(page.locator('.xterm')).not.toHaveClass(/ash-terminal-font-grayscale/);
-	await expect(page.locator('.xterm-rows')).toContainText('font policy retained');
-	await page.evaluate(() => window.ashTerminalIntegration.dispose());
+for (const deviceScaleFactor of [1, 2]) test.describe(`terminal at ${deviceScaleFactor}x`, () => {
+	test.use({ deviceScaleFactor });
+
+	test('terminal font rendering updates the existing screen without replacing its content', async ({ page }) => {
+		await page.goto('/terminal.html');
+		await page.waitForFunction(() => Boolean(window.ashTerminalIntegration));
+		await page.evaluate(async () => { window.ashTerminalIntegration.start(); await window.ashTerminalIntegration.ready(); window.ashTerminalIntegration.write('font policy retained'); });
+		await expect(page.locator('.xterm-rows')).toContainText('font policy retained');
+		const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
+		if (mac) {
+			await page.locator('#terminal').evaluate(el => el.style.setProperty('-webkit-font-smoothing', 'none'));
+			await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', 'none');
+		}
+		await page.evaluate(() => window.ashTerminalIntegration.configure('terminal.integrated.fontRendering', 'grayscale'));
+		await expect(page.locator('.xterm')).toHaveClass(mac ? /ash-terminal-font-grayscale/ : /^(?!.*ash-terminal-font-grayscale)/);
+		if (mac) await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', deviceScaleFactor >= 2 ? 'antialiased' : 'none');
+		await page.evaluate(() => window.ashTerminalIntegration.configure('terminal.integrated.fontRendering', 'inherit'));
+		await expect(page.locator('.xterm')).not.toHaveClass(/ash-terminal-font-grayscale/);
+		if (mac) await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', 'none');
+		await expect(page.locator('.xterm-rows')).toContainText('font policy retained');
+		await page.evaluate(() => window.ashTerminalIntegration.dispose());
+	});
 });
 
 test('terminal Split creates independent processes, preserves output and moves focus between panes', async ({ page }) => {

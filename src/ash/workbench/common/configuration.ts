@@ -8,6 +8,8 @@ import { isMacintosh, isWeb } from '../../base/common/platform.js';
 import { DEFAULT_MENU_STYLE, DEFAULT_TITLE_BAR_STYLE, MenuSettings, TitleBarSetting, parseMenuStyle, parseTitleBarStyle, type MenuStyleConfiguration, type TitleBarStyleConfiguration } from '../../platform/window/common/window.js';
 
 export type WorkbenchLayoutStyle = 'modern' | 'flat';
+const fontAliasingModes = ['default', 'antialiased', 'none', 'auto'] as const;
+type FontAliasing = typeof fontAliasingModes[number];
 export type ModernUIEditorTabStyle = 'connected' | 'pill';
 export const enum ActivityBarPosition {
 	DEFAULT = 'default',
@@ -203,6 +205,31 @@ export const WorkbenchConfiguration = Object.freeze({
 				return [
 					{ value: 'modern', label: localize('workbench.layoutStyle.modern', 'Modern') },
 					{ value: 'flat', label: localize('workbench.layoutStyle.flat', 'Flat') },
+				] as const;
+			},
+		},
+	}),
+	fontAliasing: configurationRegistry.registerConfiguration<FontAliasing>({
+		key: 'workbench.fontAliasing',
+		defaultValue: 'antialiased',
+		scope: ConfigurationScope.WINDOW,
+		schema: { type: 'string', enum: [...fontAliasingModes] },
+		parse(value: unknown): FontAliasing {
+			const mode = fontAliasingModes.find(mode => mode === value);
+			if (mode) return mode;
+			throw new TypeError(localize('workbench.fontAliasing.invalid', 'Choose a font smoothing mode.'));
+		},
+		setting: {
+			included: isMacintosh,
+			valueType: 'select',
+			get title() { return localize('workbench.fontAliasing.title', 'macOS font smoothing'); },
+			get description() { return localize('workbench.fontAliasing.description', 'Applies to the interface and editor. Automatic uses grayscale antialiasing on high-density displays and the system default on other displays.'); },
+			get options() {
+				return [
+					{ value: 'default', label: localize('workbench.fontAliasing.default', 'System default') },
+					{ value: 'antialiased', label: localize('workbench.fontAliasing.antialiased', 'Grayscale') },
+					{ value: 'none', label: localize('workbench.fontAliasing.none', 'Off') },
+					{ value: 'auto', label: localize('workbench.fontAliasing.auto', 'Automatic') },
 				] as const;
 			},
 		},

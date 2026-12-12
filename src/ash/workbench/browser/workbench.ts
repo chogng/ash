@@ -946,7 +946,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IInstructionService, api.instructions);
 		services.registerInstance(IToolSearchService, new AppServerToolSearchService(api.toolSearch));
 		const workbenchState = workspaceContext.getWorkbenchState();
-		const workbenchWindow = this._register(new WorkbenchWindow({
+		const workbenchWindow = this._register(services.createInstance(WorkbenchWindow, {
 			root: workbenchRoot,
 			workbenchState,
 		}));

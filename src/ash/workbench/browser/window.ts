@@ -7,7 +7,9 @@ import {
 } from '../../base/browser/window.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
-import { environment } from '../../base/common/platform.js';
+import { environment, isMacintosh } from '../../base/common/platform.js';
+import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
+import { WorkbenchConfiguration } from '../common/configuration.js';
 import { type WorkbenchState, workbenchStateToString } from '../../platform/workspace/common/workspace.js';
 import { type IWorkbenchHostService, type WorkbenchTextDownload } from '../services/host/common/workbenchHostService.js';
 import { addDisposableListener, h } from '../../base/browser/dom.js';
@@ -70,7 +72,10 @@ export class WorkbenchWindow
 	readonly ownerDocument: Document;
 	readonly targetWindow: Window | null;
 
-	constructor(options: WorkbenchWindowOptions) {
+	constructor(
+		options: WorkbenchWindowOptions,
+		@IConfigurationService configuration: IConfigurationService,
+	) {
 		super();
 		this.root = options.root;
 		this.ownerDocument = options.root.ownerDocument;
@@ -79,11 +84,21 @@ export class WorkbenchWindow
 		options.root.classList.add('ash-workbench');
 		options.root.setAttribute('data-runtime', environment.runtime);
 		options.root.setAttribute('data-os', environment.os);
+		if (isMacintosh) {
+			const updateFontAliasing = () => {
+				this.root.dataset.fontAliasing = configuration.getValue<string>(WorkbenchConfiguration.fontAliasing);
+			};
+			updateFontAliasing();
+			this._register(configuration.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration(WorkbenchConfiguration.fontAliasing)) updateFontAliasing();
+			}));
+		}
 		this.setWorkbenchState(options.workbenchState);
 		this._register(toDisposable(() => {
 			options.root.classList.remove('ash-workbench');
 			options.root.removeAttribute('data-runtime');
 			options.root.removeAttribute('data-os');
+			options.root.removeAttribute('data-font-aliasing');
 			options.root.removeAttribute('data-workbench-state');
 			options.root.replaceChildren();
 		}));

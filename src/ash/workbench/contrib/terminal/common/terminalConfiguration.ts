@@ -41,9 +41,23 @@ properties[`${TERMINAL_CONFIG_SECTION}.fontFamily`] = {
 	get description() { return localize('terminal.config.fontFamilyDescription', 'Terminal font family. An empty value uses the editor font.'); },
 	ashSetting: { valueType: 'text', placeholder: '', get title() { return localize('terminal.config.fontFamily', 'Terminal font family'); }, get description() { return localize('terminal.config.fontFamilyDescription', 'Terminal font family. An empty value uses the editor font.'); } },
 };
-properties[`${TERMINAL_CONFIG_SECTION}.fontRendering`] = {
-	type: 'string', default: 'auto', enum: ['auto', 'grayscale'],
-	get description() { return localize('terminal.config.fontRendering', 'Terminal font smoothing on macOS. Grayscale uses antialiased text.'); },
+const fontRenderingDescription = () => localize('terminal.config.fontRendering', 'On high-density displays, follow the workbench font smoothing setting or use grayscale antialiasing for the terminal.');
+properties[TerminalSettingId.FontRendering] = {
+	type: 'string', default: 'inherit', enum: ['inherit', 'grayscale'],
+	tags: ['experimental', 'advanced'],
+	get description() { return fontRenderingDescription(); },
+	ashSetting: {
+		included: environment.os === 'mac',
+		valueType: 'select',
+		get title() { return localize('terminal.config.fontRendering.title', 'Terminal font smoothing'); },
+		get description() { return fontRenderingDescription(); },
+		get options() {
+			return [
+				{ value: 'inherit', label: localize('terminal.config.fontRendering.inherit', 'Follow workbench') },
+				{ value: 'grayscale', label: localize('terminal.config.fontRendering.grayscale', 'Grayscale') },
+			] as const;
+		},
+	},
 };
 properties[`${TERMINAL_CONFIG_SECTION}.cursorBlinking`] = {
 	type: 'boolean', default: false,
