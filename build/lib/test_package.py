@@ -623,6 +623,10 @@ class PackageTests(unittest.TestCase):
                     (output / "ash-resources" / "licenses" / "uds" / name).read_bytes(),
                 )
             self.assertEqual(
+                (REPOSITORY_ROOT / "crates/plugin-host/NOTICE").read_bytes(),
+                (output / "ash-resources/licenses/plugin-host/NOTICE").read_bytes(),
+            )
+            self.assertEqual(
                 b"node",
                 (output / "ash-resources" / "node" / "bin" / "node").read_bytes(),
             )

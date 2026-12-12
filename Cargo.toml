@@ -199,6 +199,7 @@ members = [
     "crates/action-policy",
     "crates/task-command-templates",
     "crates/plugin",
+    "crates/plugin-host",
     "crates/prompts",
     "crates/protocol",
     "crates/projects",
@@ -499,6 +500,7 @@ tokio = { version = "1.54.1", features = ["net", "rt", "time"] }
 v8 = "=152.2.0"
 tokio-rustls = { version = "0.26.4", default-features = false, features = ["logging", "tls12"] }
 tokio-tungstenite = { version = "0.28.0", default-features = false, features = ["handshake"] }
+tokio-util = "0.7.19"
 thiserror = "2"
 tempfile = "3"
 tar = "0.4"
@@ -629,6 +631,7 @@ ash-model-tokenizer = { path = "crates/model-tokenizer" }
 ash-ollama = { path = "crates/ollama" }
 ash-action-policy = { path = "crates/action-policy" }
 ash-plugin = { path = "crates/plugin" }
+ash-plugin-host = { path = "crates/plugin-host" }
 ash-prompts = { path = "crates/prompts" }
 ash-task-command-templates = { path = "crates/task-command-templates" }
 ash-protocol = { path = "crates/protocol" }

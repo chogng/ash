@@ -1,0 +1,32 @@
+load("//:defs.bzl", "ash_rust_crate")
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+ash_rust_crate(
+    name = "plugin-host",
+    crate_name = "ash_plugin_host",
+)
+
+rust_binary(
+    name = "ash-plugin-test-helper",
+    testonly = True,
+    crate_name = "ash_plugin_test_helper",
+    crate_root = "tests/fixtures/plugin_process.rs",
+    srcs = ["tests/fixtures/plugin_process.rs"],
+    deps = all_crate_deps() + [":plugin-host"],
+    edition = "2024",
+)
+
+rust_test(
+    name = "process-tests",
+    crate_name = "process_tests",
+    crate_root = "tests/process.rs",
+    srcs = ["tests/process.rs"],
+    data = [":ash-plugin-test-helper"],
+    deps = all_crate_deps(normal = True, normal_dev = True) + [":plugin-host"],
+    rustc_env = {
+        "CARGO_BIN_EXE_ash-plugin-test-helper": "$(rlocationpath :ash-plugin-test-helper)",
+    },
+    edition = "2024",
+    size = "small",
+)

@@ -17,21 +17,31 @@ ash_v8_host(
         srcs = ["tests/" + name + ".rs"],
         crate_root = "tests/" + name + ".rs",
         data = [":ash-code-mode-host"],
-        deps = [
-            "//crates/code-mode:code-mode",
-            "//crates/code-mode-protocol:code-mode-protocol",
-            "//crates/utils/cargo-bin:cargo-bin",
-            "@crates//:serde_json",
-        ],
-        aliases = {
-            "//crates/code-mode:code-mode": "ash_code_mode",
-            "//crates/code-mode-protocol:code-mode-protocol": "ash_code_mode_protocol",
-        },
+        deps = ["//crates/utils/cargo-bin:cargo-bin"] + deps,
         rustc_env = {
             "CARGO_BIN_EXE_ash-code-mode-host": "$(rlocationpath :ash-code-mode-host)",
         },
         edition = "2024",
         size = "small",
     )
-    for name in ["session", "client"]
+    for name, deps in {
+        "client": [
+            "//crates/code-mode:code-mode",
+            "//crates/code-mode-protocol:code-mode-protocol",
+            "@crates//:serde_json",
+        ],
+        "session": [
+            "//crates/code-mode-protocol:code-mode-protocol",
+            "@crates//:serde_json",
+        ],
+        "ui_plugin_wire": [
+            "//crates/plugin-host:plugin-host",
+            "@crates//:anyhow",
+            "@crates//:futures",
+            "@crates//:serde_json",
+            "@crates//:tokio",
+            "@crates//:tokio-util",
+        ],
+        "ui_sandbox": ["//crates/utils/process:process"],
+    }.items()
 ]

@@ -1,0 +1,34 @@
+[package]
+name = "ash-plugin-host"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "ash-plugin-test-helper"
+path = "tests/fixtures/plugin_process.rs"
+test = false
+bench = false
+doc = false
+
+[dependencies]
+ash-utils-process = { workspace = true, features = ["process-tree"] }
+futures.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "process"] }
+tokio-util = { workspace = true, features = ["codec", "compat", "rt"] }
+
+[dev-dependencies]
+cargo-bin.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["process"] }
+
+[lints]
+workspace = true

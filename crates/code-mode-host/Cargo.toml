@@ -10,14 +10,21 @@ name = "ash-code-mode-host"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
 serde_json = { workspace = true }
 ash-code-mode-protocol = { workspace = true }
 ash-code-mode-runtime = { workspace = true }
 ash-package-store = { workspace = true }
+ash-plugin-host.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+anyhow.workspace = true
 ash-code-mode = { workspace = true }
+ash-utils-process.workspace = true
 cargo-bin = { workspace = true }
+futures.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+tokio-util = { workspace = true, features = ["rt"] }

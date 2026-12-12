@@ -58,6 +58,10 @@
       "destination": "ash-resources/licenses/uds/NOTICE"
     },
     {
+      "source": "crates/plugin-host/NOTICE",
+      "destination": "ash-resources/licenses/plugin-host/NOTICE"
+    },
+    {
       "source": "third_party/tgrep/LICENSE",
       "destination": "ash-resources/licenses/tgrep/LICENSE"
     },

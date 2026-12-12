@@ -11,6 +11,10 @@ name = "ash_code_mode_runtime"
 path = "src/lib.rs"
 
 [dependencies]
+ash-plugin-host.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tokio-util = { workspace = true, features = ["codec", "compat"] }
 v8-runtime.workspace = true
 serde.workspace = true
 serde_json = { workspace = true }
@@ -19,6 +23,5 @@ ash-code-mode-protocol = { workspace = true }
 ash-protocol = { workspace = true }
 
 [lints.rust]
-# This crate is the narrow V8 FFI boundary. The heap-limit callback and linked-sandbox probe are
-# the only direct unsafe operations; JavaScript/tool execution remains behind safe Rust APIs.
+# V8 callbacks and switching active plugin isolates require the runtime's FFI boundary.
 unsafe_code = "allow"

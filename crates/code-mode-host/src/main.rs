@@ -137,8 +137,19 @@ struct Allocation {
 type Allocations = Arc<Mutex<BTreeMap<CellId, Allocation>>>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let arguments = clap::Command::new("ash-code-mode-host")
+        .arg(
+            clap::Arg::new("plugin")
+                .long(ash_plugin_host::HELPER_ARGUMENT.trim_start_matches('-'))
+                .hide(true)
+                .action(clap::ArgAction::SetTrue),
+        )
+        .get_matches();
     let _package_lease =
         ash_package_store::acquire_package_lease_for_executable(std::env::current_exe()?)?;
+    if arguments.get_flag("plugin") {
+        return Ok(ash_code_mode_runtime::run_ui_sandbox()?);
+    }
     let stdout = Arc::new(Mutex::new(BufWriter::new(io::stdout())));
     let invoker = Arc::new(StdioToolInvoker {
         writer: Arc::clone(&stdout),

@@ -1,0 +1,7 @@
+OpenAI Codex
+Copyright 2025 OpenAI
+
+Ash adapts codex-rs/plugin-host, codex-rs/code-mode-runtime/src/ui and the
+corresponding code-mode-host tests from revision cc02805fc5 under Apache-2.0.
+Ash uses its own process management, V8 initialization and helper identity.
+The Apache License is included in ../uds/LICENSE-APACHE.

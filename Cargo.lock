@@ -1195,12 +1195,19 @@ dependencies = [
 name = "ash-code-mode-host"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "ash-code-mode",
  "ash-code-mode-protocol",
  "ash-code-mode-runtime",
  "ash-package-store",
+ "ash-plugin-host",
  "ash-utils-cargo-bin",
+ "ash-utils-process",
+ "clap",
+ "futures",
  "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -1221,10 +1228,14 @@ name = "ash-code-mode-runtime"
 version = "0.1.0"
 dependencies = [
  "ash-code-mode-protocol",
+ "ash-plugin-host",
  "ash-protocol",
  "ash-v8-runtime",
+ "futures",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
  "v8",
 ]
 
@@ -2968,6 +2979,21 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "ash-plugin-host"
+version = "0.1.0"
+dependencies = [
+ "ash-utils-cargo-bin",
+ "ash-utils-process",
+ "futures",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -13877,7 +13903,9 @@ checksum = "494815d09bf52b5548659851081238f0ca39ff638363907596da739561c62c52"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",
