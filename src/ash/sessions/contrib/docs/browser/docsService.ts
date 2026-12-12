@@ -8,9 +8,12 @@ import { artifactSourceKey, type ArtifactResource, type ArtifactRegistration, ty
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
+import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { DOCX_CONTENT_TYPE } from '../common/docs.js';
+import { createDocsPackage } from './docsWriter.js';
 import { IDocsService } from '../common/docsService.js';
 
-/** Imports Markdown once. The catalog retains metadata; working copies own later edits. */
+/** Publishes each reply as DOCX once. The catalog retains metadata; working copies own later edits. */
 export class DocsService extends Disposable implements IDocsService {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -24,6 +27,7 @@ export class DocsService extends Disposable implements IDocsService {
 	constructor(
 		@IArtifactCatalogService private readonly catalog: IArtifactCatalogService,
 		@IFileService private readonly fileService: IFileService,
+		@IEditorPart private readonly editors: IEditorPart,
 		@IUserDataProfileService profiles: IUserDataProfileService,
 		@ILogService private readonly log: ILogService,
 	) {
@@ -40,7 +44,7 @@ export class DocsService extends Disposable implements IDocsService {
 
 	isProfileDocumentPath(resource: URI): boolean {
 		return resource.scheme === this.home.scheme && resource.authority === this.home.authority
-			&& resource.path.startsWith(this.home.path + '/') && /^[a-f0-9]{64}\.md$/u.test(resource.path.slice(this.home.path.length + 1));
+			&& resource.path.startsWith(this.home.path + '/') && /^[a-f0-9]{64}\.docx$/u.test(resource.path.slice(this.home.path.length + 1));
 	}
 
 	async recoverImports(): Promise<void> {
@@ -76,10 +80,10 @@ export class DocsService extends Disposable implements IDocsService {
 	private async publish(source: ArtifactSource, markdown: string, title?: string): Promise<ArtifactResource> {
 		if (!markdown.trim()) throw new Error('Cannot import an empty Markdown document');
 		const id = await sourceId(source);
-		const resource = URI.joinPath(this.home, `${id}.md`);
+		const resource = URI.joinPath(this.home, `${id}.docx`);
 		const heading = /^#{1,6}\s+(.+?)\s*#*$/mu.exec(markdown)?.[1];
 		const label = (title?.replace(/\p{Cc}/gu, ' ').trim() || heading?.replace(/\p{Cc}/gu, ' ').trim() || localize({ bundle: 'ash.artifacts', key: 'document' }, 'Document')).slice(0, 200);
-		const registration: ArtifactRegistration = { id, resource, title: label, contentType: 'text/markdown', source };
+		const registration: ArtifactRegistration = { id, resource, title: label, contentType: DOCX_CONTENT_TYPE, source };
 		// The receipt owns the staged bytes until the create-only file write succeeds.
 		// Every interruption can replay this receipt without replacing later user edits.
 		await this.fileService.createDirectory(this.pendingHome);
@@ -90,9 +94,13 @@ export class DocsService extends Disposable implements IDocsService {
 		return file;
 	}
 
-	private async createOnce(resource: URI, content: string): Promise<void> {
+	private async createOnce(resource: URI, content: string | Uint8Array): Promise<void> {
 		try {
-			await this.fileService.writeFile({ resource, content }, { create: true, overwrite: false });
+			if (typeof content === 'string') {
+				await this.fileService.writeFile({ resource, content }, { create: true, overwrite: false });
+			} else {
+				await this.fileService.writeFileBytes(resource, content, { create: true, overwrite: false });
+			}
 		} catch (error) {
 			if (toFileSystemProviderErrorCode(error instanceof Error ? error : undefined) !== FileSystemProviderErrorCode.FileExists) throw error;
 		}
@@ -136,19 +144,19 @@ export class DocsService extends Disposable implements IDocsService {
 		}
 	}
 
-	private async commitReceipt(file: ArtifactRegistration, markdown: string | undefined): Promise<ArtifactResource> {
-		if (markdown !== undefined) await this.createOnce(file.resource, markdown);
+	private async commitReceipt(file: ArtifactRegistration, markdown: string): Promise<ArtifactResource> {
+		await this.createOnce(file.resource, createDocsPackage(markdown, this.editors.domNode.ownerDocument));
 		const stat = await this.fileService.stat(file.resource);
 		if (stat.kind !== FileKind.File) throw new Error('Docs import is not a file');
 		return this.catalog.register(file);
 	}
 
-	private async readReceipt(receipt: URI, id: string): Promise<{ file: ArtifactRegistration; markdown: string | undefined; }> {
+	private async readReceipt(receipt: URI, id: string): Promise<{ file: ArtifactRegistration; markdown: string; }> {
 		const value: unknown = JSON.parse((await this.fileService.readFile(receipt)).content);
-		if (!isRecord(value) || value.id !== id || value.contentType !== 'text/markdown'
+		if (!isRecord(value) || value.id !== id || value.contentType !== DOCX_CONTENT_TYPE
 			|| typeof value.title !== 'string' || !value.title.trim() || value.title.length > 200
-			|| value.resource !== URI.joinPath(this.home, `${id}.md`).toString() || !isSource(value.source)
-			|| value.markdown !== undefined && (typeof value.markdown !== 'string' || !value.markdown.trim())
+			|| value.resource !== URI.joinPath(this.home, `${id}.docx`).toString() || !isSource(value.source)
+			|| (typeof value.markdown !== 'string' || !value.markdown.trim())
 			|| await sourceId(value.source) !== id) throw new Error('Invalid Docs import receipt');
 		return { file: { id, title: value.title, contentType: value.contentType, resource: URI.parse(value.resource), source: value.source }, markdown: value.markdown };
 	}

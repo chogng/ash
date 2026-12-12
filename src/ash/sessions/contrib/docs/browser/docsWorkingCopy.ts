@@ -1,0 +1,258 @@
+import { Emitter } from '../../../../base/common/event.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { extUri } from '../../../../base/common/resources.js';
+import { isRecord } from '../../../../base/common/types.js';
+import type { URI } from '../../../../base/common/uri.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import { localize } from '../../../../nls.js';
+import type { IFileService } from '../../../../platform/files/common/files.js';
+import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
+import type { ArtifactDocumentEdit } from '../../../services/appTools/common/artifactTools.js';
+import { DOCX_CONTENT_TYPE, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
+import { TextModel } from '../../../../editor/common/model/textModel.js';
+import { documentEditRanges } from '../../artifact/browser/tools/documentEdits.js';
+import { exportDocsDocument, projectDocsPackage } from './docsImportExport.js';
+import { readDraftSource } from './docsWriter.js';
+import { changedText, DocsDocument } from './docsDocument.js';
+
+const limit = 64 * 1024 * 1024;
+
+function fileChanged(): Error {
+	return new Error(localize({ bundle: 'ash.docs', key: 'docxChanged' }, 'The file changed outside Ash. Reload it or save a separate copy.'));
+}
+
+interface WordInput {
+	readonly source: string;
+	readonly protectedDocument: boolean;
+	/** Connected files retain the original package, including parts Arkdown cannot represent. */
+	readonly original?: Uint8Array;
+}
+
+async function decode(bytes: Uint8Array, managed: boolean, owner: Document, signal: AbortSignal): Promise<WordInput> {
+	const document = await DocsDocument.open(bytes, owner, signal);
+	signal.throwIfAborted();
+	if (managed) {
+		const draft = readDraftSource(document.pkg);
+		if (draft !== undefined) return { source: draft, protectedDocument: document.protectedDocument };
+		try {
+			const source = await projectDocsPackage(document.pkg, owner, signal);
+			return { source, protectedDocument: document.protectedDocument };
+		} catch {
+			signal.throwIfAborted();
+			// A validated Word package with fields or revisions still supports paragraph patches.
+		}
+	}
+	return { source: document.text, protectedDocument: document.protectedDocument, original: bytes };
+}
+
+/** Arkdown owns all edits and undo. OOXML is decoded on open and encoded at the persistence boundary. */
+export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
+	readonly typeId = DOCS_EDITOR_ID;
+	readonly backupKind = 'structuredDocument';
+	readonly backupContentType = DOCX_CONTENT_TYPE;
+	private readonly dirty = this._register(new Emitter<void>());
+	private readonly external = this._register(new Emitter<void>());
+	private readonly content = this._register(new Emitter<void>());
+	readonly onDidChangeDirty = this.dirty.event;
+	readonly onDidChangeExternalChange = this.external.event;
+	readonly onDidChangeContent = this.content.event;
+
+	readonly model: TextModel;
+	private baseline: number;
+	private wasDirty = false;
+	private changed = false;
+	private generation = generateUuid();
+	private pendingSave: Promise<void> | undefined;
+	private checkId = 0;
+	private readonly lifetime = new AbortController();
+
+	private constructor(
+		readonly resource: URI,
+		private readonly files: IFileService,
+		private readonly owner: Document,
+		private revision: string,
+		private input: WordInput,
+		private readonly managed: boolean,
+		private readonly fileReadonly: boolean,
+	) {
+		super();
+		this.model = this._register(new TextModel(input.source));
+		this.baseline = this.model.getAlternativeVersionId();
+		this._register(this.model.onDidChangeContent(() => {
+			this.updateDirty();
+			this.content.fire();
+		}));
+		this._register(files.watch(resource));
+		this._register(files.onDidChangeFiles(event => {
+			if (event.contains(resource)) void this.checkDisk();
+		}));
+	}
+
+	static async open(resource: URI, files: IFileService, owner: Document, signal: AbortSignal, managed = !isLocalDocx(resource)): Promise<DocsWorkingCopy> {
+		if (!isDocsResource(resource)) throw new TypeError(localize('document.output.unsupportedInput', 'The selected file format is not supported by this document provider.'));
+		const [stat, data] = await Promise.all([files.stat(resource), files.readFileBytes(resource, { size: limit })]);
+		signal.throwIfAborted();
+		const input = await decode(data.bytes, managed, owner, signal);
+		signal.throwIfAborted();
+		return new DocsWorkingCopy(resource, files, owner, data.revision, input, managed, stat.readonly);
+	}
+
+	get isDirty(): boolean { return this.model.getAlternativeVersionId() !== this.baseline; }
+	get hasExternalChange(): boolean { return this.changed; }
+	get isReadonly(): boolean { return this.fileReadonly || this.input.protectedDocument; }
+	get editVersion(): string { return this.generation + '/' + this.model.getVersionId(); }
+
+	private updateDirty(): void {
+		if (this.wasDirty === this.isDirty) return;
+		this.wasDirty = this.isDirty;
+		this.dirty.fire();
+	}
+
+	private setExternal(value: boolean): void {
+		if (this.changed === value) return;
+		this.changed = value;
+		this.external.fire();
+	}
+
+	private reset(input: WordInput, revision: string): void {
+		this.input = input;
+		this.generation = generateUuid();
+		this.revision = revision;
+		this.setExternal(false);
+		this.model.reset(input.source);
+		this.baseline = this.model.getAlternativeVersionId();
+		this.updateDirty();
+	}
+
+	/** A slow read must never replace input typed while the changed package was being parsed. */
+	private async checkDisk(): Promise<void> {
+		const id = ++this.checkId;
+		try {
+			await this.pendingSave?.catch(() => undefined);
+			const data = await this.files.readFileBytes(this.resource, { size: limit });
+			if (this.isDisposed || id !== this.checkId) return;
+			if (data.revision === this.revision) return this.setExternal(false);
+			if (this.isDirty) return this.setExternal(true);
+			const model = await decode(data.bytes, this.managed, this.owner, this.lifetime.signal);
+			if (this.isDisposed || id !== this.checkId) return;
+			if (this.isDirty) return this.setExternal(true);
+			this.reset(model, data.revision);
+		} catch {
+			if (!this.isDisposed && id === this.checkId) this.setExternal(true);
+		}
+	}
+
+	async editFromChat(version: string, edits: readonly ArtifactDocumentEdit[], signal: AbortSignal): Promise<void> {
+		signal.throwIfAborted();
+		if (this.isDisposed || this.changed || this.isReadonly || version !== this.editVersion) throw fileChanged();
+		const source = this.model.getValue();
+		const ranges = documentEditRanges(source, edits);
+		if (this.input.original) {
+			// Reject unsupported anchors before a chat batch enters the shared undo history.
+			const document = await DocsDocument.open(await this.serialize(signal), this.owner, signal);
+			signal.throwIfAborted();
+			if (this.isDisposed || this.changed || version !== this.editVersion) throw fileChanged();
+			document.apply(edits);
+		}
+		this.model.applyOperations(ranges.map(({ start, end, text }) => ({
+			range: this.model.getRangeAt(start, end - start),
+			text: start === end && source && text && !source.endsWith('\n') && !text.startsWith('\n') ? '\n' + text : text,
+		})));
+		await this.save(signal);
+	}
+
+	backup(): string {
+		return JSON.stringify({ revision: this.revision, source: this.model.getValue() });
+	}
+
+	restoreBackup(content: string): void {
+		const backup: unknown = JSON.parse(content);
+		if (!isRecord(backup) || typeof backup.revision !== 'string' || typeof backup.source !== 'string' || backup.source.length > limit
+			|| this.isDisposed || this.isDirty || this.isReadonly) throw fileChanged();
+		this.setExternal(backup.revision !== this.revision);
+		this.model.reset(backup.source);
+		this.baseline = -1;
+		this.updateDirty();
+	}
+
+	/** Apply text changes to a disposable package, never to a second editable model. */
+	async serialize(signal: AbortSignal, workingFile = false): Promise<Uint8Array> {
+		const source = this.model.getValue();
+		const { original, source: initial } = this.input;
+		if (!original) return exportDocsDocument(source, 'docx', this.owner, signal, workingFile);
+		if (source === initial) return original;
+		const document = await DocsDocument.open(original, this.owner, signal);
+		const before = document.paragraphs;
+		const after = source.split('\n');
+		// A line break inside a paragraph must not overwrite the following Word paragraph.
+		if (after.length > before.length && !source.startsWith(initial + '\n')) {
+			const change = changedText(initial, source);
+			const prefix = initial.slice(0, change.start);
+			const index = prefix.split('\n').length - 1;
+			const start = prefix.length - 1 - prefix.lastIndexOf('\n');
+			if (index < before.length && change.end - change.start + start <= before[index].text.length) {
+				document.replace(index, start, start + change.end - change.start, change.text);
+				return document.serialize();
+			}
+		}
+		if (after.length < before.length) throw new Error(localize({ bundle: 'ash.docs', key: 'docxProtected' }, 'Choose plain text within one editable paragraph. Fields, drawings and revisions are preserved.'));
+		for (let index = 0; index < before.length; index++) {
+			if (before[index].text === after[index]) continue;
+			const { start, end, text } = changedText(before[index].text, after[index]);
+			document.replace(index, start, end, text);
+		}
+		if (after.length > before.length) document.apply([{ type: 'append', text: after.slice(before.length).join('\n') }]);
+		return document.serialize();
+	}
+
+	async save(signal: AbortSignal): Promise<void> {
+		while (this.pendingSave) await this.pendingSave;
+		signal.throwIfAborted();
+		if (!this.isDirty) return;
+		if (this.isDisposed || this.changed || this.isReadonly) throw fileChanged();
+		const version = this.model.getAlternativeVersionId();
+		const revision = this.revision;
+		const write = this.serialize(signal, true).then(bytes => {
+			signal.throwIfAborted();
+			if (this.isDisposed || this.changed || revision !== this.revision) throw fileChanged();
+			if (bytes.length > limit) throw new RangeError(localize('document.output.tooLarge', 'Document output exceeds 64 MiB.'));
+			return this.files.writeFileBytes(this.resource, bytes, {
+				create: false, overwrite: true, expectedRevision: revision,
+			}, signal);
+		}).then(result => {
+			if (this.isDisposed) return;
+			this.checkId++;
+			this.revision = result.revision;
+			this.baseline = version;
+			this.setExternal(false);
+			this.updateDirty();
+		});
+		this.pendingSave = write;
+		try { await write; }
+		catch (error) { void this.checkDisk(); throw error; }
+		finally { this.pendingSave = undefined; }
+	}
+
+	async saveAs(resource: URI, signal: AbortSignal): Promise<void> {
+		if (!isLocalDocx(resource) || extUri.isEqual(this.resource, resource)) {
+			throw new Error(localize({ bundle: 'ash.docs', key: 'docxCopy' }, 'Choose a new .docx file for the copy.'));
+		}
+		await this.files.writeFileBytes(resource, await this.serialize(signal), { create: true, overwrite: false }, signal);
+	}
+
+	async revert(signal: AbortSignal): Promise<void> {
+		await this.pendingSave;
+		const version = this.editVersion;
+		const data = await this.files.readFileBytes(this.resource, { size: limit });
+		const model = await decode(data.bytes, this.managed, this.owner, signal);
+		signal.throwIfAborted();
+		if (this.isDisposed || version !== this.editVersion) throw fileChanged();
+		this.checkId++;
+		this.reset(model, data.revision);
+	}
+
+	override dispose(): void {
+		this.lifetime.abort();
+		super.dispose();
+	}
+}

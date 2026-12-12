@@ -31,7 +31,7 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 		const show = page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: false });
 		if (await show.isVisible()) await show.click();
 		await expect(editor).toBeVisible();
-		await expect(page.getByRole('tab', { name: /studio-launch\.md/u })).toHaveCount(0);
+		await expect(page.getByRole('tab', { name: /studio-launch\.docx/u })).toHaveCount(0);
 		await expect(docs).toHaveCount(0);
 	};
 	await code.click();
@@ -44,8 +44,18 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	const card = page.locator('.ash-artifacts-card.docs');
 	await expect(card).toHaveCount(1);
 	await card.click();
-	await expect(docs.getByRole('heading', { name: 'Studio launch brief', exact: true })).toBeVisible();
-	await expect(docs.getByRole('button', { name: 'Ask Ash', exact: true })).toBeVisible();
+	await expect(docs.getByText('Studio launch brief', { exact: true })).toBeVisible();
+	await expect(docs).toContainText('guide the public release.');
+	await expect(docs.locator('table')).toBeVisible();
+	await expect(docs).toContainText('Review the visual direction');
+	const body = docs.locator('.stanza-arkdown-prose');
+	await expect(body).toHaveAttribute('data-arkdown-engine', 'wasm');
+	await expect(docs.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Preview Word layout', exact: true }).click();
+	await expect(docs.locator('.ash-docx-page').first()).toBeVisible();
+	await expect(docs.locator('.ash-docx-page [contenteditable]')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(body).toBeVisible();
 	await code.click();
 	await verifyCode();
 });
@@ -249,11 +259,11 @@ test('Artifact details share the conversation and dock their views in the editor
 	await expect(conversation).toBeVisible();
 	await page.setViewportSize({ width: 900, height: 900 });
 	await expect(editor).toBeVisible();
-	await expect(header.getByRole('button', { name: 'Close artifact' })).toBeInViewport();
+	await expect(header.getByRole('button', { name: 'Close editor' })).toBeInViewport();
 	await page.setViewportSize({ width: 600, height: 700 });
 	await expect(dock).toBeVisible();
 	await expect(navigation).toBeHidden();
-	await expect(header.getByRole('button', { name: 'Close artifact' })).toBeInViewport();
+	await expect(header.getByRole('button', { name: 'Close editor' })).toBeInViewport();
 	await page.setViewportSize({ width: 1600, height: 900 });
 	await expect(dock).toBeVisible();
 	await expect(navigation).toBeVisible();
@@ -270,7 +280,7 @@ test('Artifact details share the conversation and dock their views in the editor
 		const artifactRow = (await header.boundingBox())!;
 		expect(artifactRow.y).toBe(windowRow.y);
 		expect(artifactRow.height).toBe(windowRow.height);
-		await expect(header.getByRole('button', { name: 'Close artifact' })).toBeVisible();
+		await expect(header.getByRole('button', { name: 'Close editor' })).toBeVisible();
 		if (kind !== 'docs' && kind !== 'sheet' && kind !== 'data') {
 			const toggle = header.getByRole('button', { name: /^(Show|Hide) Secondary Side Bar$/u });
 			if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
@@ -279,16 +289,8 @@ test('Artifact details share the conversation and dock their views in the editor
 			await expect(properties).toBeHidden();
 			if (kind === 'docs') {
 				const docs = editor.locator('.ash-docs-workspace:visible');
-				await expect(docs.locator('.stanza-document-heading').first()).toBeVisible();
-				await expect(docs.locator('.stanza-document-paragraph').first()).toContainText('guide the public release.');
-				await expect(docs.locator('table')).toBeVisible();
-				const checks = docs.getByRole('checkbox');
-				await expect(checks).toHaveCount(3);
-				await expect(checks.first()).toBeChecked();
-				await expect(checks.first()).toBeEnabled();
-				await header.getByRole('button', { name: 'Document tools', exact: true }).click();
-				await expect(dock.getByRole('navigation', { name: 'Document outline' })).toBeVisible();
-				await header.getByRole('button', { name: 'Document tools', exact: true }).click();
+				await expect(docs.locator('.stanza-arkdown-prose').first()).toBeVisible();
+				await expect(header.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
 			}
 		}
 	}
@@ -296,16 +298,13 @@ test('Artifact details share the conversation and dock their views in the editor
 		await commands.runCommand(`sessions.artifacts.open.${mode}`);
 		await expect(editor.locator(`[data-artifact-mode="${mode}"]:visible`)).toBeVisible();
 		await expect(header.getByRole('heading')).toBeVisible();
-		await expect(header.getByRole('button', { name: 'Close artifact' })).toBeVisible();
+		await expect(header.getByRole('button', { name: 'Close editor' })).toBeVisible();
 	}
-	await commands.runCommand('sessions.docs.chooseEditor');
-	await commands.select('Markdown');
-	await commands.runCommand('sessions.docs.chooseEditor');
-	await commands.select('New blank document');
-	await expect(editor.locator('.stanza-editor:visible')).toBeVisible();
+	await commands.runCommand('workbench.action.document.new');
+	await expect(editor.locator('.stanza-arkdown-prose:visible')).toBeVisible();
 	await expect(conversation).toBeVisible();
 	await expect(properties).toBeHidden();
-	const close = header.getByRole('button', { name: 'Close artifact' });
+	const close = header.getByRole('button', { name: 'Close editor' });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 	await expect(header).toHaveCSS('border-bottom-style', 'solid');
 	await close.press('Enter');

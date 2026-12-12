@@ -1,9 +1,13 @@
+import { JSDOM } from 'jsdom';
+import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
+import { DOCX_CONTENT_TYPE } from '../../common/docs.js';
+import { DocsDocument } from '../../browser/docsDocument.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Event } from '../../../../../base/common/event.js';
 import { Schemas } from '../../../../../base/common/network.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
@@ -22,12 +26,13 @@ import { IDocsService } from '../../common/docsService.js';
 
 const source: ArtifactSource = { providerId: 'ash', accountId: null, sessionId: 'session', threadId: 'thread', itemId: 'reply', partId: 'markdown' };
 
-for (const missing of [IArtifactCatalogService, IFileService, IUserDataProfileService, ILogService]) {
+for (const missing of [IEditorPart, IArtifactCatalogService, IFileService, IUserDataProfileService, ILogService]) {
 	test(`Docs construction requires ${missing.toString()}`, () => {
 		using fixture = new Fixture();
 		using scope = new InstantiationService();
 		const catalog = fixture.createCatalog();
 		if (missing !== IArtifactCatalogService) scope.registerInstance(IArtifactCatalogService, catalog);
+		if (missing !== IEditorPart) scope.registerInstance(IEditorPart, fixture.services.get(IEditorPart));
 		if (missing !== IFileService) scope.registerInstance(IFileService, fixture.files);
 		if (missing !== IUserDataProfileService) scope.registerInstance(IUserDataProfileService, fixture.services.get(IUserDataProfileService));
 		if (missing !== ILogService) scope.registerInstance(ILogService, fixture.services.get(ILogService));
@@ -36,6 +41,11 @@ for (const missing of [IArtifactCatalogService, IFileService, IUserDataProfileSe
 }
 
 class Fixture extends Disposable {
+	readonly browser = new JSDOM('<!doctype html><body></body>');
+	async text(resource: URI): Promise<string> {
+		const { bytes } = await this.files.readFileBytes(resource);
+		return (await DocsDocument.open(bytes, this.browser.window.document, new AbortController().signal)).text;
+	}
 	readonly files = this._register(new FileService());
 	readonly entries = new Map<string, ArtifactResource>();
 	readonly scopes: string[] = [];
@@ -58,6 +68,8 @@ class Fixture extends Disposable {
 
 	constructor() {
 		super();
+		this._register(toDisposable(() => this.browser.window.close()));
+		this.services.registerInstance(IEditorPart, { domNode: this.browser.window.document.body } as IEditorPart);
 		const provider = this._register(new InMemoryFileSystemProvider());
 		this._register(this.files.registerProvider(Schemas.vscodeUserData, provider));
 		this.services.registerInstance(IAgentConnection, { artifactCatalog: this.catalog } as IAgentConnection);
@@ -132,23 +144,26 @@ test('artifact catalog metadata reads and registrations never materialize docume
 	await assert.rejects(fixture.files.stat(URI.from({ scheme: Schemas.vscodeUserData, path: '/user/documents/pending' })));
 });
 
-test('generated Markdown is a real file and replay after restart preserves user edits', async () => {
+test('generated DOCX is a real file and replay after restart preserves user edits', async () => {
 	using fixture = new Fixture();
 	const service = fixture.create();
 	await service.docs.recoverImports();
 	const published = await service.docs.importMarkdown(source, '# Launch plan\n\nOriginal text');
 	assert.equal(published.title, 'Launch plan');
-	assert.equal(published.contentType, 'text/markdown');
-	const saved = await fixture.files.readFile(published.resource);
-	assert.equal(saved.content, '# Launch plan\n\nOriginal text');
-	await fixture.files.writeFile({ resource: published.resource, content: '# Edited plan', expectedRevision: saved.revision });
+	assert.equal(published.contentType, DOCX_CONTENT_TYPE);
+	assert.ok(published.resource.path.endsWith('.docx'));
+	const saved = await fixture.files.readFileBytes(published.resource);
+	const model = await DocsDocument.open(saved.bytes, fixture.browser.window.document, new AbortController().signal);
+	assert.equal(model.text, 'Launch plan\nOriginal text');
+	model.replace(0, 0, 11, 'Edited plan');
+	await fixture.files.writeFileBytes(published.resource, model.serialize(), { create: false, overwrite: true, expectedRevision: saved.revision });
 	service.dispose();
 	const restarted = fixture.create();
 	await restarted.docs.recoverImports();
 	const replayed = await restarted.docs.importMarkdown(source, '# Original output repeated');
 	assert.equal(replayed.id, published.id);
 	assert.equal(replayed.resource.toString(), published.resource.toString());
-	assert.equal((await fixture.files.readFile(replayed.resource)).content, '# Edited plan');
+	assert.equal(await fixture.text(replayed.resource), 'Edited plan\nOriginal text');
 	assert.equal(fixture.registrations, 1);
 	assert.equal(new Set(fixture.scopes).size, 1);
 });
@@ -160,9 +175,9 @@ test('failed registration is retried from durable receipts without Chat replay',
 	fixture.offline = true;
 	await assert.rejects(service.docs.importMarkdown(source, '# Saved before disconnect'), /Connection closed/u);
 	const home = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/documents' });
-	const document = (await fixture.files.readDirectory(home)).find(entry => entry.name.endsWith('.md'))!;
+	const document = (await fixture.files.readDirectory(home)).find(entry => entry.name.endsWith('.docx'))!;
 	assert.ok(document);
-	assert.equal((await fixture.files.readFile(document.resource)).content, '# Saved before disconnect');
+	assert.equal(await fixture.text(document.resource), 'Saved before disconnect');
 	service.dispose();
 	fixture.offline = false;
 	const restarted = fixture.create();
@@ -184,7 +199,7 @@ test('concurrent imports share one publication and different account outputs sta
 	const [file, other] = await Promise.all([first, service.docs.importMarkdown({ ...source, accountId: 'other-account' }, '# Other')]);
 	assert.notEqual(file.id, other.id);
 	assert.notEqual(file.resource.toString(), other.resource.toString());
-	assert.equal((await fixture.files.readFile(file.resource)).content, '# First');
+	assert.equal(await fixture.text(file.resource), 'First');
 	assert.equal(service.catalog.files.length, 2);
 	account.set('new-account', undefined);
 	assert.deepEqual(service.catalog.files.map(entry => entry.id), [file.id]);
@@ -222,29 +237,32 @@ test('publication before catalogue reload never overwrites a previously imported
 	const first = fixture.create();
 	await first.docs.recoverImports();
 	const file = await first.docs.importMarkdown(source, '# Initial');
-	await fixture.files.writeFile({ resource: file.resource, content: '# User changes' });
+	const { bytes } = await fixture.files.readFileBytes(file.resource);
+	const model = await DocsDocument.open(bytes, fixture.browser.window.document, new AbortController().signal);
+	model.replace(0, 0, 7, 'User changes');
+	await fixture.files.writeFileBytes(file.resource, model.serialize(), { create: false, overwrite: true });
 	const second = fixture.create();
 	await second.docs.importMarkdown(source, '# Historical original');
-	assert.equal((await fixture.files.readFile(file.resource)).content, '# User changes');
+	assert.equal(await fixture.text(file.resource), 'User changes');
 	assert.equal(fixture.entries.size, 1);
 });
 
 
-test('a crash after staging but before writing Markdown recovers without reopening Chat', async () => {
+test('a crash after staging but before writing DOCX recovers without reopening Chat', async () => {
 	using fixture = new Fixture();
 	const service = fixture.create();
 	await service.docs.recoverImports();
-	const write = fixture.files.writeFile.bind(fixture.files);
-	fixture.files.writeFile = async (request, ...args) => {
-		if (request.resource.path.endsWith('.md')) throw new Error('Interrupted before the document write');
+	const write = fixture.files.writeFileBytes.bind(fixture.files);
+	fixture.files.writeFileBytes = async (request, ...args) => {
+		if (request.path.endsWith('.docx')) throw new Error('Interrupted before the document write');
 		return write(request, ...args);
 	};
 	await assert.rejects(service.docs.importMarkdown(source, '# Recover staged body'), /Interrupted/);
 	assert.equal(service.catalog.files.length, 0);
 	service.dispose();
-	fixture.files.writeFile = write;
+	fixture.files.writeFileBytes = write;
 	const reopened = fixture.create();
 	await reopened.docs.recoverImports();
 	assert.equal(reopened.catalog.files.length, 1);
-	assert.equal((await fixture.files.readFile(reopened.catalog.files[0].resource)).content, '# Recover staged body');
+	assert.equal(await fixture.text(reopened.catalog.files[0].resource), 'Recover staged body');
 });

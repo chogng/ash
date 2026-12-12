@@ -2,7 +2,6 @@ import { createServer } from 'node:http';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
-import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
@@ -42,7 +41,7 @@ async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>,
 
 test('A Docs card opens a blank document and both turns update the bound document', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }) => {
 	test.setTimeout(120_000);
-	const original = '# Bound document\n\nOriginal content';
+	const original = 'Bound document\n\nOriginal content';
 	const edited = original + '\n\nUser edit';
 	const updated = edited + '\n\nFollow-up content';
 	const model = { provider: 'custom-artifacts-fixture', model: 'gpt-6-luna' };
@@ -108,15 +107,13 @@ test('A Docs card opens a blank document and both turns update the bound documen
 			await agentsWorkbench.waitForReady();
 		}
 		const page = await agentsWorkbench.openAgentsWindow(target.kind);
-		const quick = new QuickAccess(page);
-		await quick.runCommand('sessions.docs.chooseEditor');
-		await quick.select('Markdown source');
 		const showArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 		await showArtifacts();
 		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Docs', exact: true }).press('Enter');
 		const chat = () => page.locator('[data-part="sessions"] :is(.chat-composer, .native-chat-composer):visible');
-		const document = () => new Editor(page.locator('.ash-docs-workspace[data-docs-format="markdown"]:visible'));
-		await document().waitForEditorContents(text => text === '');
+		const paragraphs = page.locator('.ash-docs-workspace[data-docs-format="docx"]:visible .stanza-arkdown-prose');
+		const verifyDocument = (text: string) => expect(paragraphs).toHaveText(text.replace(/\n/g, ''));
+		await verifyDocument('');
 		await new Editor(chat()).waitForEditorFocus();
 		await chooseFixtureModel(page, chat(), model.model);
 		const send = async (message: string) => {
@@ -126,12 +123,14 @@ test('A Docs card opens a blank document and both turns update the bound documen
 			await page.keyboard.press('Enter');
 		};
 		await send('Write a short document about preserving edits.');
-		await document().waitForEditorContents(text => text === original);
+		await verifyDocument(original);
 		expect(observations[0]).toContain('"content":""');
-		await document().waitForEditorFocus();
-		await page.keyboard.press('ControlOrMeta+End');
-		await page.keyboard.insertText('\n\nUser edit');
-		await document().waitForEditorContents(text => text === edited);
+		await paragraphs.last().click();
+		await page.keyboard.press('End');
+		await page.keyboard.press('Enter');
+		await page.keyboard.press('Enter');
+		await page.keyboard.insertText('User edit');
+		await verifyDocument(edited);
 		await showArtifacts();
 		const card = page.locator('[data-artifact-id]').filter({ hasText: 'Untitled Docs' });
 		await expect(card).toHaveCount(1);
@@ -140,11 +139,11 @@ test('A Docs card opens a blank document and both turns update the bound documen
 		await expect(page.locator('.ash-artifact-table-editor:visible')).toBeVisible();
 		await showArtifacts();
 		await card.press('Enter');
-		await document().waitForEditorContents(text => text === edited);
+		await verifyDocument(edited);
 		await expect(page.locator('[data-part="sessions"]').getByText('Write a short document about preserving edits.', { exact: true }).first()).toBeVisible();
 		await new Editor(chat()).waitForEditorFocus();
 		await send('Append a follow-up and preserve my edit.');
-		await document().waitForEditorContents(text => text === updated);
+		await verifyDocument(updated);
 		expect(observations.at(-1)).toContain('User edit');
 		expect(toolScopes.length).toBeGreaterThan(1);
 		for (const scope of toolScopes) expect(scope).toEqual(['edit_bound_document', 'read_bound_artifact']);

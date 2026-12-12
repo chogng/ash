@@ -46,7 +46,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 		'workbench.action.chat.openPermissionPicker',
 		'workbench.action.chat.sendPendingImmediately',
 	];
-	const chatCommands = ['sessions.artifacts.open.design', 'sessions.toggleArchivedProjects', 'workbench.action.document.new', 'sessions.docs.chooseEditor'];
+	const chatCommands = ['sessions.artifacts.open.design', 'sessions.toggleArchivedProjects', 'workbench.action.document.new'];
 	const serverCommands = ['workbench.action.terminal.new', 'workbench.action.terminal.newInNewWindow'];
 	const removedAgentPicker = 'workbench.action.chat.openAgentPicker';
 	for (const id of [...codeCommands, ...serverCommands]) await checkCommand(id, 0);
@@ -711,7 +711,7 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 	await conversation.waitForTypeInEditor('Keep this conversation alongside Artifacts');
 	const retained = await sessions.elementHandle();
 	const cases = [
-		['workbench.action.document.new', '.ash-docs-workspace-body', 'Document tools'],
+		['workbench.action.document.new', '.stanza-arkdown-prose', 'Reload from disk'],
 		['sessions.artifacts.open.slides', '.ash-sessions-design-stage', 'Show Secondary Side Bar'],
 		['sessions.artifacts.open.design', '.ash-sessions-design-stage', 'Show Secondary Side Bar'],
 		['sessions.artifacts.open.whiteboard', '.ash-sessions-design-stage', 'Show Secondary Side Bar'],
@@ -735,10 +735,15 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		expect(headerBounds.y + headerBounds.height).toBeLessThanOrEqual((await body.boundingBox())!.y);
 		await expect(editor.getByRole('button', { name: /^(Close artifact|Document tools|Show Secondary Side Bar)$/u })).toHaveCount(0);
 		const toggle = header.getByRole('button', { name: toolsLabel, exact: true });
+		if (command === 'workbench.action.document.new') {
+			await expect(toggle).toBeVisible();
+			await expect(body.locator('p[contenteditable]').first()).toBeEditable();
+			continue;
+		}
 		await toggle.click();
 		await expect(details).toBeVisible();
 		expect(await details.evaluate(element => element.closest('[data-part="editor"]') !== null)).toBe(true);
-		const hideLabel = toolsLabel === 'Document tools' ? toolsLabel : 'Hide Secondary Side Bar';
+		const hideLabel = 'Hide Secondary Side Bar';
 		await header.getByRole('button', { name: hideLabel, exact: true }).click();
 		await expect(details).toBeHidden();
 	}
@@ -944,17 +949,14 @@ test('Artifacts home shows its own type navigation and offers seven creation typ
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(1);
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const quick = new QuickAccess(page);
-	await quick.runCommand('sessions.docs.chooseEditor');
-	await quick.select('Markdown source');
-	await quick.runCommand('sessions.docs.chooseEditor');
-	await quick.select('New blank document');
-	const document = new Editor(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)'));
-	await document.waitForEditorFocus();
-	await document.waitForTypeInEditor('Retained artifact document');
+	await quick.runCommand('workbench.action.document.new');
+	const paragraph = page.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
+	await paragraph.click();
+	await page.keyboard.insertText('Retained artifact document');
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await expect(home.locator('.ash-artifacts-card:not([data-artifact-example])')).toHaveCount(2);
 	await home.locator('.ash-artifacts-card.docs:not([data-artifact-example])').click();
-	await document.waitForEditorContents(text => text === 'Retained artifact document');
+	await expect(paragraph).toHaveText('Retained artifact document');
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.setViewportSize({ width: 620, height: 860 });
 	await expect.poll(() => home.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

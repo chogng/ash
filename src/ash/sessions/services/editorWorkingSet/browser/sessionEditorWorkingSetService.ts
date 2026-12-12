@@ -20,7 +20,7 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/common/files.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { DOCS_ARKDOWN_EDITOR_ID } from '../../../contrib/docs/common/docs.js';
+import { DOCS_EDITOR_ID } from '../../../contrib/docs/common/docs.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../contrib/browserView/common/sessionBrowserConfiguration.js';
 import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
@@ -433,8 +433,9 @@ function removeLegacyPageEditors(workingSet: EditorWorkingSet): EditorWorkingSet
 			if (withoutDesign.length !== group.editors.length && (!active || !withoutDesign.includes(active))) {
 				active = withoutDesign.at(-1);
 			}
-			const editors = withoutDesign.filter(({ input, paneId }) => paneId !== DOCS_ARKDOWN_EDITOR_ID
-				&& !(input.typeId === resourceEditorInputType && isRecord(input.value) && input.value.editorId === DOCS_ARKDOWN_EDITOR_ID));
+			const isDocs = (id: unknown): boolean => id === DOCS_EDITOR_ID;
+			const editors = withoutDesign.filter(({ input, paneId }) => !isDocs(paneId)
+				&& !(input.typeId === resourceEditorInputType && isRecord(input.value) && isDocs(input.value.editorId)));
 			if (editors.length === group.editors.length) return group;
 			const index = active ? editors.indexOf(active) : -1;
 			return { ...group, editors, activeEditorIndex: editors.length ? Math.max(0, index) : -1 };

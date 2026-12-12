@@ -2,7 +2,7 @@ import type { ResolvedChatContext } from '../../workbench/services/chat/common/c
 import type { ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
 
 const creationInstructions: Record<ChatCreationKind, string> = {
-	docs: 'Create the document requested by the user. Your final reply must be the complete, standalone Markdown document, without an outer code fence. Do not reply with only a file path, a summary of what you created, or a completion notice. Ash saves the final reply body as a .md file after the turn completes.',
+	docs: 'Create the document requested by the user. Your final reply must be the complete, standalone Markdown document, without an outer code fence. Do not reply with only a file path, a summary of what you created, or a completion notice. Ash converts the final reply into an editable Word document (.docx) when the turn completes.',
 	slides: 'Create the presentation requested by the user. Develop a clear narrative and provide slide-by-slide content, with speaker notes or visual direction where useful. Use a format you can actually produce; do not claim that an Ash-native slide file or editor is available.',
 	design: 'Create the design requested by the user. Provide a concrete visual concept, layout, typography, colors and implementation details or assets appropriate to the request. Use formats you can actually produce; do not claim that an Ash-native design file or editor is available.',
 	sheet: 'Create the spreadsheet requested by the user. Structure the rows and columns, include the needed formulas, and explain assumptions or inputs. Use formats you can actually produce; do not claim that an Ash-native spreadsheet file or editor is available.',

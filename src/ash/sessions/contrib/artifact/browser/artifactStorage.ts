@@ -19,7 +19,7 @@ export function isBoundDocsDraft(profileLocation: URI, resource: URI): boolean {
 	if (!isUuid(documentId)) return false;
 	const workspaceKey = basename(dirname(dirname(directory)));
 	return !!workspaceKey && extUri.isEqual(resource,
-		URI.joinPath(getArtifactDraftRoot(profileLocation), workspaceKey, 'docs', documentId, 'document.md'));
+		URI.joinPath(getArtifactDraftRoot(profileLocation), workspaceKey, 'docs', documentId, 'document.docx'));
 }
 
 /** Migrate state keys on read; all current writers use the Artifacts namespace. */

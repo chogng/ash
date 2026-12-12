@@ -28,8 +28,9 @@ test.describe('Artifacts conversation ownership', () => {
 		await workbench.quickaccess.runCommand('workbench.action.chat.open');
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
 		const clientIdPath = join(profile, 'artifact-catalog', 'client-id');
-		const proof = join(testWorkspace.directory, 'artifact-proof.md');
-		await writeFile(proof, 'Synthetic session artifact\n');
+		const proof = join(testWorkspace.directory, 'artifact-proof.docx');
+		const { docx } = await import('../../../../src/ash/sessions/contrib/docs/test/browser/docsFixture.js');
+		await writeFile(proof, docx());
 		const title = '会话产物验证';
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, ide);
 		try {
@@ -49,7 +50,7 @@ test.describe('Artifacts conversation ownership', () => {
 					id: createHash('sha256').update(proof).digest('hex'),
 					resource: URI.file(proof).toString(),
 					title: '验证文件',
-					contentType: 'text/markdown',
+					contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 					source: {
 						providerId: 'local-agent-host', accountId: null, sessionId: session.sessionId,
 						threadId: session.threads[0]!.threadId, itemId: 'fixture-output', partId: 'markdown',
@@ -142,7 +143,6 @@ test.describe('Artifacts conversation ownership', () => {
 		const codeModel = 'fixture-code';
 		const modes = [
 			{ name: 'Docs', command: 'workbench.action.document.new', body: '.ash-docs-workspace:visible', model: 'fixture-docs' },
-			{ name: 'Markdown', command: 'sessions.docs.chooseEditor', body: '[data-docs-format="markdown"]:visible', model: 'fixture-markdown' },
 			{ name: 'Sheets', command: undefined, body: '.ash-artifact-table-workspace.editable.sheet:visible', model: 'fixture-sheet' },
 			{ name: 'Design', command: 'sessions.artifacts.open.design', body: '[data-artifact-mode="design"]:visible', model: 'fixture-design' },
 		] as const;
@@ -252,11 +252,6 @@ test.describe('Artifacts conversation ownership', () => {
 				await test.step(`Keep Chat state from ${artifact.name}`, async () => {
 					if (artifact.command) {
 						await commands.runCommand(artifact.command);
-						if (artifact.name === 'Markdown') {
-							await commands.select('Markdown');
-							await commands.runCommand(artifact.command);
-							await commands.select('新建空白文档');
-						}
 					} else {
 						await modeButton('聊天 / Agents').click();
 						await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
@@ -275,7 +270,7 @@ test.describe('Artifacts conversation ownership', () => {
 					await addFile(chat, file);
 					chatTokens.push(text);
 					chatFiles.push(file);
-					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭作品区域', exact: true }).press('Enter');
+					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true }).press('Enter');
 					await expect(body).toBeHidden();
 					expect(await chatEditor.input.evaluate((element, before) => element === before, original)).toBe(true);
 					await expect(modelButton(chat)).toHaveText(artifact.model);

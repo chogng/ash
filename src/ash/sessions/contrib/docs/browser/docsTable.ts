@@ -1,5 +1,5 @@
-import { attr, child, children } from './docxDocument.js';
-import { color, type DocxStyles, enabled, twips } from './docxStyles.js';
+import { attr, child, children } from './docsDocument.js';
+import { color, type DocsStyles, enabled, twips } from './docsStyles.js';
 
 const edges = ['top', 'bottom', 'left', 'right'] as const;
 
@@ -34,7 +34,7 @@ function formatEdge(cell: HTMLTableCellElement, edge: string, border: Element | 
 	if (inset) cell.style.setProperty('padding-' + edge, Math.max(0, twips(attr(inset, 'w'))) + 'px');
 }
 
-export function renderTable(doc: Document, node: Element, styles: DocxStyles, blocks: (node: Element) => HTMLElement[]): HTMLTableElement {
+export function renderTable(doc: Document, node: Element, styles: DocsStyles, blocks: (node: Element) => HTMLElement[]): HTMLTableElement {
 	const table = doc.createElement('table');
 	const properties = child(node, 'tblPr');
 	const chain = styles.chain(attr(child(properties, 'tblStyle'))).reverse();

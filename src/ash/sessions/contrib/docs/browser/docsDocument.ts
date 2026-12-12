@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 import { readArkdownImage } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownImages.js';
 import type { ArtifactDocumentEdit } from '../../../services/appTools/common/artifactTools.js';
 import { documentEditRanges } from '../../artifact/browser/tools/documentEdits.js';
-import { type DocxPackage, office, readDocxPackage, unsupportedDocxImport, word } from './docxPackage.js';
+import { type DocxPackage, office, readDocxPackage, unsupportedDocxImport, word } from './docsPackage.js';
 
 export function children(node: Element | undefined, name: string): Element[] {
 	return node ? Array.from(node.children).filter(item => item.namespaceURI === word && item.localName === name) : [];
@@ -126,26 +126,16 @@ interface Change {
 	readonly following?: readonly Element[];
 }
 
-interface Transaction {
-	readonly changes: readonly Change[];
-	readonly previous: number;
-	readonly next: number;
-}
-
-/** Keep the package and the live XML tree. Page DOM and agent text are disposable projections. */
-export class DocxDocument {
+/** A temporary Word package for conversion, layout and preservation of connected files. */
+export class DocsDocument {
 	private readonly images = new WeakMap<Document, Map<string, string>>();
 	private readonly fields = new WeakSet<Element>();
 	private readonly projection = new WeakMap<Element, WordParagraph>();
-	private readonly undoStack: Transaction[] = [];
-	private readonly redoStack: Transaction[] = [];
-	private sequence = 0;
-	private state = 0;
 	private readonly serializer: XMLSerializer;
 	private constructor(readonly pkg: DocxPackage, owner: Document, readonly protectedDocument: boolean) {
 		this.serializer = new owner.defaultView!.XMLSerializer();
 		// A field, e.g. a TOC, can contain whole paragraphs with no markers of their own.
-		// Field markers cannot be edited, so these paragraph identities survive undo and redo.
+		// Field markers cannot be edited, including the text of their projected result.
 		let depth = 0;
 		for (const node of pkg.body.getElementsByTagNameNS(word, 'p')) {
 			if (depth) this.fields.add(node);
@@ -160,7 +150,7 @@ export class DocxDocument {
 		}
 	}
 
-	static async open(bytes: Uint8Array, owner: Document, signal: AbortSignal): Promise<DocxDocument> {
+	static async open(bytes: Uint8Array, owner: Document, signal: AbortSignal): Promise<DocsDocument> {
 		const pkg = await readDocxPackage(bytes, owner, signal);
 		const types = pkg.parse('[Content_Types].xml');
 		const main = Array.from(types.documentElement.children).find(e => e.getAttribute('PartName') === '/' + pkg.main);
@@ -188,7 +178,7 @@ export class DocxDocument {
 				}
 			}
 		}
-		const model = new DocxDocument(pkg, owner, locked);
+		const model = new DocsDocument(pkg, owner, locked);
 		const sources = new Map<string, string>();
 		// Relationship ids are scoped to their owning part. Headers often reuse body image ids.
 		for (const [path, relations] of stories) {
@@ -214,10 +204,6 @@ export class DocxDocument {
 	imageSource(part: Document, id: string): string | undefined {
 		return this.images.get(part)?.get(id);
 	}
-
-	get version(): number { return this.state; }
-	get canUndo(): boolean { return this.undoStack.length > 0; }
-	get canRedo(): boolean { return this.redoStack.length > 0; }
 
 	get paragraphs(): WordParagraph[] {
 		return Array.from(this.pkg.body.getElementsByTagNameNS(word, 'p'), node => {
@@ -280,7 +266,14 @@ export class DocxDocument {
 			validateText(text);
 			if (start === source.length && end === start) {
 				if (!text) continue;
-				for (const line of text.replace(/^\n/, '').split('\n')) {
+				const lines = text.replace(/^\n/, '').split('\n');
+				if (source === '' && paragraphs.length === 1 && paragraphs[0].editable) {
+					const first = paragraphs[0].node;
+					const after = first.cloneNode(true) as Element;
+					appendText(after, lines.shift()!);
+					changes.set(first, after);
+				}
+				for (const line of lines) {
 					const after = createWordElement(this.pkg.body, 'p');
 					appendText(after, line);
 					additions.push({ before: undefined, after });
@@ -303,36 +296,11 @@ export class DocxDocument {
 
 	private commit(changes: Change[]): void {
 		if (this.protectedDocument) throw unsupportedEdit();
-		if (!changes.length) return;
-		this.redoStack.length = 0;
-		this.applyTransaction({ changes, previous: this.state, next: ++this.sequence }, true);
-		if (this.undoStack.length > 100) this.undoStack.shift();
-	}
-
-	private applyTransaction(transaction: Transaction, forward: boolean): void {
-		for (const { before, after, following } of transaction.changes) {
-			if (forward) {
-				if (before) before.replaceWith(after);
-				else this.pkg.body.insertBefore(after, child(this.pkg.body, 'sectPr') ?? null);
-				if (following) after.after(...following);
-			} else {
-				for (const node of following ?? []) node.remove();
-				if (before) after.replaceWith(before);
-				else after.remove();
-			}
+		for (const { before, after, following } of changes) {
+			if (before) before.replaceWith(after);
+			else this.pkg.body.insertBefore(after, child(this.pkg.body, 'sectPr') ?? null);
+			if (following) after.after(...following);
 		}
-		this.state = forward ? transaction.next : transaction.previous;
-		(forward ? this.undoStack : this.redoStack).push(transaction);
-	}
-
-	undo(): void {
-		const transaction = this.undoStack.pop();
-		if (transaction) this.applyTransaction(transaction, false);
-	}
-
-	redo(): void {
-		const transaction = this.redoStack.pop();
-		if (transaction) this.applyTransaction(transaction, true);
 	}
 
 	serialize(): Uint8Array {

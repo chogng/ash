@@ -1,7 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
-import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
 test('Docs comment focus keeps the outer window layout fixed', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
@@ -72,7 +71,7 @@ test('Docs opens the selection comment composer in Simplified Chinese', { tag: [
 });
 
 for (const locale of ['en', 'zh-CN'] as const) {
-	test(`Artifacts Docs opens the built-in editor and keeps Markdown drafts (${locale})`, { tag: locale === 'en' ? ['@electron-ui', '@browser-ui', '@electron-app-server'] : ['@electron-ui'] }, async ({ target, workbench, application, testWorkspace, restartWorkbench }, testInfo) => {
+	test(`Artifacts Docs opens the built-in editor and keeps DOCX drafts (${locale})`, { tag: locale === 'en' ? ['@electron-ui', '@browser-ui', '@electron-app-server'] : ['@electron-ui'] }, async ({ target, workbench, application, testWorkspace, restartWorkbench }, testInfo) => {
 		if (locale === 'zh-CN') {
 			await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 			const input = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
@@ -91,7 +90,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await quick.close();
 		const navigation = page.locator('.ash-sessions-activity-content');
 		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
-		await expect(navigation.locator('[data-action-id="sessions.open.artifacts"] .ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts');
+		await expect(navigation.locator('[data-action-id="sessions.open.artifacts"] .ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts-filled');
 		await quick.runCommand('workbench.action.document.new');
 		const docs = page.locator('.ash-code-page-group .ash-docs-workspace:visible');
 		const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
@@ -103,12 +102,16 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(sessions).toHaveCSS('border-radius', '8px');
 		await expect(editor).toHaveCSS('border-radius', '8px');
 		const editorBounds = (await editor.boundingBox())!;
-		await expect(header.getByRole('heading')).toHaveText(locale === 'en' ? 'Untitled.md' : '未命名.md');
+		await expect(header.getByRole('heading')).toHaveText(locale === 'en' ? 'Untitled.docx' : '未命名.docx');
 		await expect.poll(async () => (await header.boundingBox())!.x).toBeCloseTo(editorBounds.x, 0);
 		await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
-		await expect(docs.locator(':scope > .ash-docs-workspace-main > .ash-docs-workspace-body')).toBeVisible();
+		await expect(docs).toHaveAttribute('data-docs-format', 'docx');
+		await expect(docs.locator('.stanza-arkdown-prose')).toHaveAttribute('data-arkdown-engine', 'wasm');
 		await page.screenshot({ path: testInfo.outputPath(`docs-editor-${locale}.png`) });
-		await expect(docs.getByRole('textbox', { name: locale === 'en' ? 'Document body' : '文档正文', exact: true })).toHaveAttribute('data-arkdown-engine', 'wasm');
+		const paragraph = docs.locator('.stanza-arkdown-prose').first();
+		await paragraph.click();
+		await page.keyboard.insertText('Retained Docs draft');
+		await expect(paragraph).toHaveText('Retained Docs draft');
 		const viewport = page.viewportSize();
 		if (target.kind === 'browser' && viewport) {
 			await page.setViewportSize({ width: 900, height: viewport.height });
@@ -116,37 +119,14 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			expect(await header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await page.setViewportSize(viewport);
 		}
-		await toolbar.getByRole('button', { name: locale === 'en' ? 'Close artifact' : '关闭作品区域' }).press('Enter');
+		await header.getByRole('button', { name: locale === 'en' ? 'Close editor' : '关闭编辑区域', exact: true }).press('Enter');
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).press('Enter');
 		await expect(page.locator('.ash-artifacts-home')).toBeVisible();
 		await expect(sessions).toBeHidden();
 		await expect(editor).toBeVisible();
-		const chooseEditor = () => quick.runCommand('sessions.docs.chooseEditor');
-		await chooseEditor();
-		await expect(quick.items).toHaveCount(3);
-		await expect(quick.items.first().locator('.ash-quick-pick-row-content')).toHaveClass(/picked/);
-		await quick.select(locale === 'en' ? 'Markdown source' : 'Markdown 源码');
-		await chooseEditor();
-		await expect(quick.items.filter({ hasText: 'Markdown' }).last().locator('.ash-quick-pick-row-content')).toHaveClass(/picked/);
-		await quick.select(locale === 'en' ? 'New blank document' : '新建空白文档');
-		const markdownPane = page.locator('.ash-code-page-group [data-docs-format="markdown"]:visible');
-		await expect(toolbar).toBeVisible();
-		await expect(markdownPane.locator('.minimap, .line-numbers')).toHaveCount(0);
-		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
-		const markdown = new Editor(markdownPane);
-		await markdown.waitForEditorFocus();
-		await markdown.waitForTypeInEditor('# Retained Docs draft');
-		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
-		await chooseEditor();
-		await quick.select(locale === 'en' ? 'Document' : '文档');
-		await chooseEditor();
-		await expect(quick.items.first().locator('.ash-quick-pick-row-content')).toHaveClass(/picked/);
-		await quick.input.press('Escape');
-		await expect(page.locator('[data-artifact-resource]')).toHaveCount(0);
-		const draft = locale === 'en' ? 'Untitled document' : '未命名文档';
-		await page.locator('.ash-artifacts-card.docs .ash-button-content').getByText(draft, { exact: true }).click();
-		await markdown.waitForEditorContents(text => text === '# Retained Docs draft');
+		await page.locator('.ash-artifacts-card.docs:not([data-artifact-example])').filter({ hasText: locale === 'en' ? 'Untitled' : '未命名' }).first().click();
+		await expect(paragraph).toHaveText('Retained Docs draft');
 		if (locale === 'en' && target.appServerMode === 'required' && 'windows' in application) {
 			const workspace = await realpath(testWorkspace.directory);
 			const copy = join(workspace, 'exported-docs.md');
@@ -156,23 +136,17 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			const draftTitle = await header.getByRole('heading').textContent();
 			await toolbar.getByRole('button', { name: 'Export', exact: true }).press('Enter');
 			await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
-			await expect.poll(() => readFile(copy, 'utf8').catch(() => '')).toBe('# Retained Docs draft');
+			await expect.poll(() => readFile(copy, 'utf8').catch(() => '')).toContain('Retained Docs draft');
 			await expect(header.getByRole('heading')).toHaveText(draftTitle!);
-			const output = join(workspace, 'retained-docs.md');
+			const output = join(workspace, 'retained-docs.docx');
 			await application.evaluate(({ dialog }, filePath) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, output);
-			await toolbar.getByRole('button', { name: 'Save document', exact: true }).press('Enter');
-			await expect.poll(() => readFile(output, 'utf8').catch(() => '')).toBe('# Retained Docs draft');
-			await expect(header.getByRole('heading', { name: 'retained-docs.md', exact: true })).toBeVisible();
+			await toolbar.getByRole('button', { name: 'Save a copy…', exact: true }).press('Enter');
+			await expect.poll(() => readFile(output).then(data => data.subarray(0, 2).toString()).catch(() => '')).toBe('PK');
+			await expect(header.getByRole('heading')).toHaveText(draftTitle!);
 		}
-		await page.screenshot({ path: testInfo.outputPath(`docs-markdown-${locale}.png`) });
-		await chooseEditor();
-		await quick.select(locale === 'en' ? 'New blank document' : '新建空白文档');
-		const rich = page.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
-		await expect(rich).toBeEditable();
-		await rich.fill('Built-in Docs draft');
-		await expect(rich).toHaveText('Built-in Docs draft');
+		await page.screenshot({ path: testInfo.outputPath('docs-reopened-' + locale + '.png') });
 		if (locale === 'zh-CN') {
 			await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 			const cards = page.locator('.ash-new-artifact');
@@ -195,7 +169,7 @@ test('Docs exports DOCX, PDF and Markdown files from its title menu', { tag: ['@
 	const page = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(page).runCommand('workbench.action.document.new');
 	const docs = page.locator('.ash-docs-workspace:visible');
-	const body = docs.getByRole('textbox', { name: 'Document body', exact: true });
+	const body = docs.locator('.stanza-arkdown-prose').first();
 	await body.click();
 	await page.keyboard.insertText('Export sample 中文');
 	const toolbar = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page').getByRole('toolbar', { name: 'Docs actions', exact: true });

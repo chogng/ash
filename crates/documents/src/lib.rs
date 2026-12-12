@@ -1,6 +1,10 @@
-//! Native Markdown document creation. The catalog owns references; files own content.
+//! Native DOCX document creation. The catalog owns references; files own content.
 
 mod completed_document;
+mod word;
+
+const DOCX_CONTENT_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 use ash_artifact_catalog::ArtifactCatalogError;
 use ash_artifact_catalog::ArtifactRegistration;
@@ -66,15 +70,18 @@ impl Documents {
     ) -> Result<bool, ArtifactCatalogError> {
         std::fs::create_dir_all(&self.directory).map_err(storage_error)?;
         self.open_directory().map_err(storage_error)?;
-        let name = format!("{id}.md");
+        let name = format!("{id}.docx");
         // Preserve both pre-registration crash recovery and edits made after publication.
-        ash_utils_path::ensure_file_atomically(&self.directory.join(&name), markdown.as_bytes())
-            .map_err(storage_error)?;
+        ash_utils_path::ensure_file_atomically(
+            &self.directory.join(&name),
+            &word::encode(markdown).map_err(storage_error)?,
+        )
+        .map_err(storage_error)?;
         let outcome = self.catalog.register_native(&ArtifactRegistration {
             id: id.into(),
             resource: format!("ash-userdata:/user/documents/{name}"),
             title: title.into(),
-            content_type: "text/markdown".into(),
+            content_type: DOCX_CONTENT_TYPE.into(),
             source,
         })?;
         Ok(matches!(outcome, ArtifactRegistrationOutcome::Created(_)))
@@ -82,18 +89,18 @@ impl Documents {
 
     pub fn file_path(&self, id: &str) -> Option<PathBuf> {
         let file = self.catalog.native_resource(id).ok()??.file;
-        (file.content_type == "text/markdown"
+        (file.content_type == DOCX_CONTENT_TYPE
             && file.source.provider_id == "local-agent-host"
             && file.source.part_id == "markdown"
-            && file.resource == format!("ash-userdata:/user/documents/{id}.md"))
-        .then(|| self.directory.join(format!("{id}.md")))
+            && file.resource == format!("ash-userdata:/user/documents/{id}.docx"))
+        .then(|| self.directory.join(format!("{id}.docx")))
     }
 
     pub fn resource_id<'a>(&self, path: &'a Path) -> Option<&'a str> {
         if path.parent()? != self.directory {
             return None;
         }
-        let id = path.file_name()?.to_str()?.strip_suffix(".md")?;
+        let id = path.file_name()?.to_str()?.strip_suffix(".docx")?;
         self.file_path(id)?;
         Some(id)
     }

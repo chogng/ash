@@ -1680,8 +1680,11 @@ dependencies = [
  "ash-file-system",
  "ash-protocol",
  "ash-utils-path",
+ "dunce",
+ "pulldown-cmark 0.13.6",
  "serde_json",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

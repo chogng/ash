@@ -24,6 +24,7 @@ import { CODE_EDITOR_ID, EditorWorkingCopy } from '../../../../browser/parts/edi
 import type { IResourceEditorInput, ISaveOptions } from '../../../../common/editor.js';
 import { IFilesConfigurationService } from '../../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { ITextModelResourceService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
+import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopy.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { TextFileSaveErrorHandler } from '../../../files/browser/editors/textFileSaveErrorHandler.js';
 import type { ArkdownEditorMode } from '../../common/arkdownEditor.js';
@@ -38,7 +39,7 @@ export class ArkdownEditorPane extends EditorPane {
 	private root!: HTMLElement;
 	private readonly inputLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private widget: ArkdownEditor | undefined;
-	private copy: EditorWorkingCopy | undefined;
+	private copy: (IWorkingCopy & { readonly isReadonly?: boolean; }) | undefined;
 	private input: IResourceEditorInput | undefined;
 	private readOnly = false;
 	private model: TextModel | undefined;
@@ -86,22 +87,36 @@ export class ArkdownEditorPane extends EditorPane {
 		super.create(this.root);
 	}
 
-	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
-		const runtime = await loadArkdown();
-		signal.throwIfAborted();
-		const reference = await this.models.acquire({
-			resource: input.resource,
-			languageId: 'markdown',
-			contentType: input.contentType,
-			initialText: input.initialText,
-			readOnly: input.readOnly,
-			encoding: input.encoding,
-		}, signal, { waitForSyntax: false, activateLanguageFeatures: false });
+	/** A format adapter can supply its own model and persistence. The pane owns it from this call on. */
+	override async setInput(input: IResourceEditorInput, signal: AbortSignal, provided?: IWorkingCopy & { readonly model: TextModel; readonly isReadonly: boolean; }): Promise<void> {
 		const lifetime = new DisposableStore();
+		if (provided) lifetime.add(provided);
 		try {
-			const copy = lifetime.add(new EditorWorkingCopy(reference, input, this.workingCopies, this.options.onSave));
+			const runtime = await loadArkdown();
+			signal.throwIfAborted();
+			let model: TextModel;
+			let copy: IWorkingCopy;
+			if (provided) {
+				copy = provided;
+				model = provided.model;
+				lifetime.add(this.workingCopies.register(provided));
+				lifetime.add(provided.onDidChangeContent(() => {
+					if (this.copy === provided && this.readOnly !== provided.isReadonly) this.updateReadOnly();
+				}));
+			} else {
+				const reference = await this.models.acquire({
+					resource: input.resource,
+					languageId: 'markdown',
+					contentType: input.contentType,
+					initialText: input.initialText,
+					readOnly: input.readOnly,
+					encoding: input.encoding,
+				}, signal, { waitForSyntax: false, activateLanguageFeatures: false });
+				model = reference.model;
+				copy = lifetime.add(new EditorWorkingCopy(reference, input, this.workingCopies, this.options.onSave));
+			}
 			const fileResources = this.options.fileEditor ? new ArkdownFileResources(input.resource, this.files, this.workspace) : undefined;
-			const widget = lifetime.add(this.instantiation.createInstance(ArkdownEditor, this.root, reference.model, runtime, 'rich',
+			const widget = lifetime.add(this.instantiation.createInstance(ArkdownEditor, this.root, model, runtime, 'rich',
 				(error: unknown) => this.notifications.error(error instanceof Error ? error : String(error)),
 				(url: string) => { void this.opener.open(URI.parse(url), { openExternal: !fileResources }).catch(error => this.notifications.error(String(error))); },
 				fileResources));
@@ -109,17 +124,17 @@ export class ArkdownEditorPane extends EditorPane {
 			this.collaborationAbort?.abort(); this.collaborationAbort = undefined; this.connecting = false;
 			this.inputLifetime.value = lifetime;
 			this.collaborationPresentation.clear(); this.observedSession = undefined;
-			this.model = reference.model;
+			this.model = model;
 			this.widget = widget;
 			this.copy = copy;
 			this.input = input;
 			lifetime.add(widget.onDidChangeMode(() => this.updateTitleArea()));
 			lifetime.add(widget.onDidChangeSelection(() => this.updateTitleArea()));
 			this.updateReadOnly();
-		} catch (error) { lifetime.dispose(); reference.dispose(); throw error; }
+		} catch (error) { lifetime.dispose(); throw error; }
 	}
 
-	get workingCopy(): EditorWorkingCopy | undefined { return this.copy; }
+	get workingCopy(): IWorkingCopy | undefined { return this.copy; }
 
 	private collaborationStatus(state: BufferCollabState): string {
 		switch (state) {
@@ -231,7 +246,7 @@ export class ArkdownEditorPane extends EditorPane {
 			if (session) this.collaborationPresentation.value = session.onDidChangeRemoteChanges(() => this.widget?.setRemoteChanges(session.recentChanges));
 		}
 		this.widget?.setRemoteChanges(session?.recentChanges ?? []);
-		this.readOnly = this.connecting || this.collaborationSession?.state === BufferCollabState.Connecting || this.input.readOnly === true || !!this.filesConfiguration.isReadonly(this.input.resource) || (!!this.collaborationSession?.roomId && !this.collaborationSession.canEdit);
+		this.readOnly = this.connecting || this.collaborationSession?.state === BufferCollabState.Connecting || this.input.readOnly === true || this.copy?.isReadonly === true || !!this.filesConfiguration.isReadonly(this.input.resource) || (!!this.collaborationSession?.roomId && !this.collaborationSession.canEdit);
 		this.widget?.setReadOnly(this.readOnly);
 		this.updateTitleArea();
 	}

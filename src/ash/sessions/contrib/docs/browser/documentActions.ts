@@ -13,14 +13,16 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { artifactDetailEntry } from '../../artifact/common/artifactWorkspace.js';
-import { createArkdownDocsInput, createDocxInput } from './docsEditorInput.js';
-import { isLocalDocx } from '../common/docs.js';
+import { createDocsInput } from './docsEditorInput.js';
+import { createDocsPackage } from './docsWriter.js';
+import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { isDocsResource } from '../common/docs.js';
 import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 
 export const CONNECT_LOCAL_DOCX_COMMAND_ID = 'sessions.docs.connectLocal';
 
-export async function createDocsDocument(accessor: ServicesAccessor, title = localize('document.untitled', 'Untitled')): Promise<void> {
-	await createDocsOpener(accessor)(newDocsResource(title));
+export async function createDocsDocument(accessor: ServicesAccessor): Promise<void> {
+	await createDocsOpener(accessor)(newDocsResource(localize('document.untitled', 'Untitled')));
 }
 
 const activeDocsKey = 'sessions.docs.activeDocument';
@@ -29,23 +31,24 @@ export function restoredDocsResource(storage: IStorageService): URI | undefined 
 	const saved = storage.get(activeDocsKey, StorageScope.WORKSPACE);
 	if (!saved) return undefined;
 	const resource = URI.parse(saved);
-	if (isLocalDocx(resource)) return resource;
+	if (isDocsResource(resource)) return resource;
 	if (![Schemas.file, Schemas.untitled, Schemas.vscodeUserData].includes(resource.scheme) || !/\.md$/iu.test(resource.path)) return undefined;
 	return resource;
 }
 
 export function newDocsResource(name: string): URI {
-	return URI.from({ scheme: 'untitled', path: `/${generateUuid()}/${name}.md` });
+	return URI.from({ scheme: 'untitled', path: `/${generateUuid()}/${name}.docx` });
 }
 
-export async function createDocsDraftFile(accessor: ServicesAccessor, filename: string, content = ''): Promise<URI> {
+export async function createDocsDraftFile(accessor: ServicesAccessor, filename: string, content: string | Uint8Array = ''): Promise<URI> {
 	const files = accessor.get(IFileService);
 	const profiles = accessor.get(IUserDataProfileService);
 	const workspace = accessor.get(IWorkspaceContextService);
 	const home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location, workspace.getWorkspace().id), 'docs', generateUuid());
+	const bytes = typeof content === 'string' ? createDocsPackage(content, accessor.get(IEditorPart).domNode.ownerDocument) : content;
 	await files.createDirectory(home);
 	const resource = URI.joinPath(home, filename);
-	await files.writeFile({ resource, content }, { create: true, overwrite: false });
+	await files.writeFileBytes(resource, bytes, { create: true, overwrite: false });
 	return resource;
 }
 
@@ -54,21 +57,23 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 	const agentWindow = accessor.get(IAgentWindowService);
 	const instantiation = accessor.get(IInstantiationService);
 	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	return async (resource: URI, options: { source?: 'restore'; label?: string; initialText?: string; } = {}) => {
-		const connected = isLocalDocx(resource);
-		if (!connected && !/\.md$/iu.test(resource.path)) throw new Error(localize({ bundle: 'ash.docs', key: 'unsupportedImport' }, 'This document contains content that Docs cannot import.'));
-		const draftSource = resource.scheme === Schemas.untitled ? resource : undefined;
+	return async (resource: URI, options: { source?: 'restore'; label?: string; initialText?: string; bytes?: Uint8Array; } = {}) => {
+		const draft = resource.scheme === Schemas.untitled && /\.docx$/iu.test(resource.path);
+		if (!draft && !isDocsResource(resource) && !/\.md$/iu.test(resource.path)) {
+			throw new Error(localize({ bundle: 'ash.docs', key: 'unsupportedImport' }, 'This document contains content that Docs cannot import.'));
+		}
+		const draftSource = draft ? resource : undefined;
 		// Chat drafts have an internal file identity before editing; export chooses a separate destination.
-		if (resource.scheme === Schemas.untitled) {
+		if (draftSource) {
 			const backups = instantiation.invokeFunction(accessor => accessor.get(IWorkingCopyBackupService));
 			const backup = await backups.resolve(resource);
-			const content = options.initialText ?? backup?.content ?? '';
+			const content = options.bytes ?? options.initialText ?? backup?.content ?? '';
 			const target = await instantiation.invokeFunction(createDocsDraftFile, basename(resource), content);
 			options = { ...options, label: options.label ?? basename(resource), initialText: undefined };
 			resource = target;
 		}
 		const source = { resource, label: options.label, initialText: options.initialText };
-		const input = connected ? createDocxInput(source) : createArkdownDocsInput(source);
+		const input = createDocsInput(source);
 		const sessionEntry = instantiation.invokeFunction(boundArtifactSessionEntry, resource);
 		const entry = {
 			...artifactDetailEntry, ...sessionEntry, id: 'docs',

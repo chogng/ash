@@ -18,16 +18,16 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { DocumentEditorPane } from '../../../../workbench/contrib/documentEditor/browser/documentEditorPane.js';
 import { saveResourceAs } from '../../../../workbench/browser/download.js';
 import type { DocsEditorPane } from './docsEditorPane.js';
-import { createDocsOpener, newDocsResource } from './documentActions.js';
+import { createDocsDraftFile, createDocsOpener, newDocsResource } from './documentActions.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { isNative } from '../../../../base/common/platform.js';
 import type { IEditorPane } from '../../../../workbench/common/editor.js';
-import { DOCS_ARKDOWN_EDITOR_ID } from '../common/docs.js';
+import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE } from '../common/docs.js';
 
-import { drawing, office, readDocxPackage, unsupportedDocxImport, word } from './docxPackage.js';
-import { createZip } from '../../../../base/common/zip.js';
+import { type DocxPackage, drawing, office, readDocxPackage, unsupportedDocxImport, word } from './docsPackage.js';
+import { DocsDocument } from './docsDocument.js';
+import { exportDocsDocx } from './docsWriter.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
-import { decodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { createImagePdf } from '../../../../base/common/pdf.js';
 import { readDocsCommentEvent } from '../../../../workbench/contrib/markdown/common/arkdownComments.js';
 import { defaultDocsTypography, DocsFontFamily, readDocsTypography, type DocsTypography } from '../../../../workbench/contrib/markdown/common/arkdownTypography.js';
@@ -98,7 +98,13 @@ export async function convertActiveTextToDocument(accessor: ServicesAccessor, fo
 	// Module loading and image reads may outlive navigation or further typing.
 	const sourceText = model.getValue();
 	const markdown = await importDocsText(sourceText, format, input.resource, async resource => (await files.readFileBytes(resource)).bytes);
-	await open(newDocsResource(basename(input.resource).replace(/\.[^.]+$/, '')), { initialText: markdown });
+	const resource = newDocsResource(basename(input.resource).replace(/\.[^.]+$/, ''));
+	if (markdown.includes('![')) {
+		const bytes = await exportDocsDocument(markdown, 'docx', editors.domNode.ownerDocument, new AbortController().signal);
+		await open(resource, { bytes });
+	} else {
+		await open(resource, { initialText: markdown });
+	}
 }
 
 export async function exportActiveDocument(accessor: ServicesAccessor, format: DocumentTextFormat): Promise<void> {
@@ -107,10 +113,11 @@ export async function exportActiveDocument(accessor: ServicesAccessor, format: D
 	if (!isDocumentPane(pane)) throw new Error(localize('document.conversion.documentRequired', 'Open a document before exporting its content.'));
 	const copy = pane.workingCopy;
 	if (!copy) return;
-	const text = pane.exportText(format);
+	const untitledEditors = accessor.get(IUntitledTextEditorService);
+	const text = await pane.exportText(format);
+	if (editors.activePane !== pane || pane.workingCopy !== copy) { return; }
 	const extension = format === 'markdown' ? '.md' : '.txt';
 	const name = basename(copy.resource).replace(/\.[^.]+$/, '') + extension;
-	const untitledEditors = accessor.get(IUntitledTextEditorService);
 	const untitled = await untitledEditors.resolve({
 		untitledResource: URI.from({ scheme: 'untitled', path: `/${generateUuid()}/${name}` }),
 		initialValue: text, languageId: format === 'markdown' ? 'markdown' : 'plaintext',
@@ -130,12 +137,13 @@ export async function exportDocumentArtifact(accessor: ServicesAccessor, formatI
 	const pane = editors.activePane;
 	if (!isDocumentPane(pane) || !pane.workingCopy) throw new Error(localize('document.conversion.documentRequired', 'Open a document before exporting its content.'));
 	const copy = pane.workingCopy, resource = copy.resource;
-	const source = pane.id === DOCS_ARKDOWN_EDITOR_ID ? pane.exportText('markdown') : '';
 	const formats = pane.getArtifactFormats();
 	const id = formatId ?? await chooseArtifactFormat(accessor, formats);
 	const format = formats.find(format => format.id === id); if (!format) return;
 	if (editors.activePane !== pane || pane.workingCopy !== copy) return;
-	if (pane.id === DOCS_ARKDOWN_EDITOR_ID) {
+	if (!(pane instanceof DocumentEditorPane)) {
+		const source = await pane.exportSource(format.id);
+		if (editors.activePane !== pane || pane.workingCopy !== copy) return;
 		await instantiation.invokeFunction(exportDocsFile, source, resource, format.id, editors.domNode.ownerDocument,
 			() => editors.activePane === pane && pane.workingCopy === copy);
 		return;
@@ -156,17 +164,31 @@ export async function exportDocumentArtifact(accessor: ServicesAccessor, formatI
 export async function importDocumentArtifact(accessor: ServicesAccessor): Promise<void> {
 	const open = createDocsOpener(accessor);
 	const files = accessor.get(IFileService), dialogs = accessor.get(IFileDialogService), editors = accessor.get(IEditorPart);
+	const instantiation = accessor.get(IInstantiationService);
 	const resource = (await dialogs.showOpenDialog({
 		canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
-		filters: [{ name: localize('document.output.docx', 'Word document (DOCX)'), extensions: ['docx'] }]
+		filters: getDocsExportFormats().filter(format => format.canImport).map(format => ({ name: format.label, extensions: [format.extension] }))
 	}))?.[0];
 	if (!resource) return;
-	if (!resource.path.toLowerCase().endsWith('.docx')) throw new Error(localize('document.output.unsupportedInput', 'The selected file format is not supported by this document provider.'));
+	if (!/\.(docx|md)$/iu.test(resource.path)) throw new Error(localize('document.output.unsupportedInput', 'The selected file format is not supported by this document provider.'));
 	if ((await files.stat(resource)).sizeBytes > 64 * 1024 * 1024) throw new RangeError(localize('document.output.tooLarge', 'Document output exceeds 64 MiB.'));
-	const bytes = (await files.readFileBytes(resource)).bytes;
+	const bytes = (await files.readFileBytes(resource, { size: 64 * 1024 * 1024 })).bytes;
 	if (!(bytes instanceof Uint8Array) || bytes.length > 64 * 1024 * 1024) throw new RangeError(localize('document.output.tooLarge', 'Document output exceeds 64 MiB.'));
-	const markdown = await importDocsDocx(bytes, editors.domNode.ownerDocument, new AbortController().signal);
-	await open(newDocsResource(basename(resource).replace(/\.[^.]+$/, '')), { initialText: markdown });
+	// Only an explicit Markdown import keeps its original file format.
+	if (/\.md$/iu.test(resource.path)) {
+		new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+		const draft = await instantiation.invokeFunction(createDocsDraftFile, basename(resource), bytes);
+		return open(draft, { label: basename(resource) });
+	}
+	const signal = new AbortController().signal;
+	const owner = editors.domNode.ownerDocument;
+	const { pkg } = await DocsDocument.open(bytes, owner, signal);
+	const target = newDocsResource(basename(resource).replace(/\.[^.]+$/, ''));
+	// Never use private editing data supplied by an imported file as the chat's source.
+	if (pkg.files.has('customXml/arkdown.xml')) {
+		return open(target, { initialText: await projectDocsPackage(pkg, owner, signal) });
+	}
+	await open(target, { bytes });
 }
 
 async function chooseArtifactFormat(accessor: ServicesAccessor, formats: ReturnType<DocumentEditorPane['getArtifactFormats']>): Promise<string | undefined> {
@@ -191,7 +213,7 @@ export function getDocsExportFormats() {
 	return [
 		{
 			id: 'docx', label: localize({ bundle: 'ash.docs', key: 'exportDocx' }, 'Word document (.docx)'),
-			extension: 'docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', canImport: true, icon: Lxicon.docxBlue,
+			extension: 'docx', mimeType: DOCX_CONTENT_TYPE, canImport: true, icon: Lxicon.docxBlue,
 		},
 		{
 			id: 'pdf', label: localize({ bundle: 'ash.docs', key: 'exportPdf' }, 'PDF document (.pdf)'),
@@ -205,25 +227,32 @@ export function getDocsExportFormats() {
 }
 
 /** Source is captured by the caller before loading codecs or waiting for resources. */
-export async function exportDocsDocument(source: string, format: string, owner: Document, signal: AbortSignal): Promise<Uint8Array> {
+export async function exportDocsDocument(source: string, format: string, owner: Document, signal: AbortSignal, workingFile = false): Promise<Uint8Array> {
 	signal.throwIfAborted();
 	if (format === 'markdown') return new TextEncoder().encode(source);
 	if (format !== 'docx' && format !== 'pdf') throw new Error(localize('document.output.unavailable', 'This document provider does not support the selected output.'));
 	const typography = readDocsTypography(source)?.value ?? defaultDocsTypography;
-	const content = await createDocsExportContent(source, typography, owner, signal);
+	const content = await createDocsExportContent(source, typography, owner, signal, workingFile);
 	if (format === 'docx') {
-		return exportDocsDocx(content, typography, signal);
+		return exportDocsDocx(content, typography, signal, workingFile ? source : undefined);
 	}
 	return exportDocsPdf(content, signal);
 }
 
 /** Both title actions and command exports use this destination and source-protection policy. */
-export async function exportDocsFile(accessor: ServicesAccessor, source: string, resource: URI, formatId: string, owner: Document, isCurrent: () => boolean): Promise<void> {
+export async function exportDocsFile(accessor: ServicesAccessor, source: string | Uint8Array, resource: URI, formatId: string, owner: Document, isCurrent: () => boolean): Promise<void> {
 	const instantiation = accessor.get(IInstantiationService);
 	const dialogs = accessor.get(IFileDialogService);
 	const format = getDocsExportFormats().find(format => format.id === formatId);
 	if (!format) throw new Error(localize('document.output.unavailable', 'This document provider does not support the selected output.'));
-	const bytes = await exportDocsDocument(source, format.id, owner, new AbortController().signal);
+	const signal = new AbortController().signal;
+	let bytes: Uint8Array;
+	if (typeof source !== 'string' && format.id === 'docx') {
+		bytes = source;
+	} else {
+		const markdown = typeof source === 'string' ? source : await importDocsDocx(source, owner, signal);
+		bytes = await exportDocsDocument(markdown, format.id, owner, signal);
+	}
 	if (!isCurrent()) return;
 	if (bytes.length > 64 * 1024 * 1024) throw new RangeError(localize('document.output.tooLarge', 'Document output exceeds 64 MiB.'));
 	const name = basename(resource).replace(/\.[^/.]+$/, '') + '.' + format.extension;
@@ -241,12 +270,15 @@ export async function exportDocsFile(accessor: ServicesAccessor, source: string,
 }
 
 function isDocumentPane(pane: IEditorPane | undefined): pane is DocumentEditorPane | DocsEditorPane {
-	return pane instanceof DocumentEditorPane || pane?.id === DOCS_ARKDOWN_EDITOR_ID;
+	return pane instanceof DocumentEditorPane || pane?.id === DOCS_EDITOR_ID;
 }
 
 /** Read interoperable OOXML only. Extension snapshots never select a model or editor. */
 export async function importDocsDocx(bytes: Uint8Array, owner: Document, signal: AbortSignal): Promise<string> {
-	const { files, body, rels, parse } = await readDocxPackage(bytes, owner, signal);
+	return projectDocsPackage(await readDocxPackage(bytes, owner, signal), owner, signal);
+}
+
+export async function projectDocsPackage({ files, body, rels, parse }: DocxPackage, owner: Document, signal: AbortSignal): Promise<string> {
 	const images = new Map<string, string>();
 	for (const blip of body.getElementsByTagNameNS(drawing, 'blip')) {
 		const id = blip.getAttributeNS(office, 'embed') ?? '';
@@ -359,111 +391,8 @@ export async function importDocsDocx(bytes: Uint8Array, owner: Document, signal:
 	return convertHtmlToMarkdown(output.innerHTML, owner);
 }
 
-const escapeDocxXml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[value]!);
-const encodeDocxXml = (text: string) => new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + text);
-
-/** Standard OOXML paragraphs, runs, numbering, tables and drawings; no private snapshot. */
-function exportDocsDocx(content: HTMLElement, typography: DocsTypography, signal: AbortSignal): Uint8Array {
-	const files = new Map<string, Uint8Array>();
-	const fonts = (family: DocsFontFamily): string => family === DocsFontFamily.Serif
-		? '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="SimSun"/>'
-		: '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Microsoft YaHei"/>';
-	const relationships: string[] = [], numbering: string[] = [], imageTypes = new Set<string>();
-	let nextRelation = 1, nextList = 1, nextImage = 1;
-	const relation = (type: string, target: string, external = false) => {
-		const id = `rId${nextRelation++}`;
-		relationships.push(`<Relationship Id="${id}" Type="${office}/${type}" Target="${escapeDocxXml(target)}"${external ? ' TargetMode="External"' : ''}/>`);
-		return id;
-	};
-	const run = (text: string, properties = '') => `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ''}${text.split(/\n/).map(line => `<w:t xml:space="preserve">${escapeDocxXml(line)}</w:t>`).join('<w:br/>')}</w:r>`;
-	const inline = (node: Node, properties = ''): string => {
-		signal.throwIfAborted();
-		if (node.nodeType === 3) return run(node.textContent ?? '', properties);
-		if (node.nodeType !== 1) return '';
-		const element = node as HTMLElement, tag = element.tagName;
-		if (tag === 'BR') return '<w:r><w:br/></w:r>';
-		if (tag === 'IMG') {
-			const image = element as HTMLImageElement;
-			const match = /^data:image\/(png|jpeg|gif|webp);base64,(.+)$/.exec(image.src)!;
-			const id = nextImage++, extension = match[1], name = `media/image${id}.${extension}`;
-			files.set('word/' + name, decodeBase64(match[2]).buffer); imageTypes.add(extension);
-			const rel = relation('image', name);
-			const width = Math.round(Number(image.dataset.exportWidth) * 9525), height = Math.round(Number(image.dataset.exportHeight) * 9525);
-			return `<w:r><w:drawing><wp:inline><wp:extent cx="${width}" cy="${height}"/><wp:docPr id="${id}" name="image${id}" descr="${escapeDocxXml(image.alt)}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
-		}
-		const property = tag === 'STRONG' || tag === 'B' ? '<w:b/>' : tag === 'EM' || tag === 'I' ? '<w:i/>' : tag === 'S' ? '<w:strike/>' : tag === 'U' ? '<w:u w:val="single"/>' : tag === 'MARK' ? '<w:highlight w:val="yellow"/>' : tag === 'SUP' || tag === 'SUB' ? `<w:vertAlign w:val="${tag === 'SUP' ? 'superscript' : 'subscript'}"/>` : tag === 'CODE' ? '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>' : '';
-		const color = element.style.color.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
-		const colorProperty = color ? `<w:color w:val="${color.slice(1).map(value => Number(value).toString(16).padStart(2, '0')).join('')}"/>` : '';
-		const children = [...element.childNodes].map(child => inline(child, properties + property + colorProperty)).join('');
-		if (tag !== 'A' || !element.getAttribute('href')) return children;
-		const href = element.getAttribute('href')!;
-		return href.startsWith('#') ? children : `<w:hyperlink r:id="${relation('hyperlink', href, true)}">${children}</w:hyperlink>`;
-	};
-	type List = { id: number; depth: number; };
-	const paragraph = (children: string, properties = '', list?: List) => `<w:p><w:pPr>${properties}${list ? `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${list.id}"/></w:numPr>` : ''}</w:pPr>${children}</w:p>`;
-	const blocks = (container: HTMLElement, list?: List, depth = 0): string => {
-		const output: string[] = [];
-		let pending = '', first = true;
-		const flush = () => { if (pending) { output.push(paragraph(pending, '', first ? list : undefined)); pending = ''; first = false; } };
-		for (const child of container.childNodes) {
-			signal.throwIfAborted();
-			if (child.nodeType !== 1) { pending += inline(child); continue; }
-			const element = child as HTMLElement, tag = element.tagName;
-			if (!/^(P|H[1-6]|PRE|BLOCKQUOTE|UL|OL|TABLE|HR|DL|DT|DD)$/.test(tag)) { pending += inline(element); continue; }
-			flush();
-			if (tag === 'UL' || tag === 'OL') {
-				const id = nextList++, ordered = tag === 'OL', start = element.getAttribute('start') ?? '1';
-				numbering.push(`<w:abstractNum w:abstractNumId="${id}"><w:lvl w:ilvl="0"><w:start w:val="${escapeDocxXml(start)}"/><w:numFmt w:val="${ordered ? 'decimal' : 'bullet'}"/><w:lvlText w:val="${ordered ? '%1.' : '•'}"/><w:pPr><w:ind w:left="${(depth + 1) * 360}" w:hanging="240"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/></w:num>`);
-				for (const item of element.children) output.push(blocks(item as HTMLElement, { id, depth }, depth + 1));
-			} else if (tag === 'TABLE') {
-				const rows = [...(element as HTMLTableElement).rows];
-				const spans = new Map<number, { remaining: number; columns: number; }>();
-				const columns = Math.max(1, ...rows.map(row => [...row.cells].reduce((sum, cell) => sum + cell.colSpan, 0)));
-				const grid = '<w:tblGrid>' + Array.from({ length: columns }, () => '<w:gridCol w:w="2000"/>').join('') + '</w:tblGrid>';
-				const tableRows = rows.map(row => {
-					const cells: string[] = []; let column = 0;
-					const continued = () => {
-						while (spans.has(column)) {
-							const span = spans.get(column)!;
-							cells.push(`<w:tc><w:tcPr><w:gridSpan w:val="${span.columns}"/><w:vMerge/></w:tcPr><w:p/></w:tc>`);
-							if (--span.remaining === 0) spans.delete(column);
-							column += span.columns;
-						}
-					};
-					for (const cell of row.cells) {
-						continued();
-						const merge = cell.rowSpan > 1 ? '<w:vMerge w:val="restart"/>' : '';
-						cells.push(`<w:tc><w:tcPr><w:gridSpan w:val="${cell.colSpan}"/>${merge}</w:tcPr>${blocks(cell)}<w:p/></w:tc>`);
-						if (cell.rowSpan > 1) spans.set(column, { remaining: cell.rowSpan - 1, columns: cell.colSpan });
-						column += cell.colSpan;
-					}
-					continued();
-					return `<w:tr>${cells.join('')}</w:tr>`;
-				});
-				output.push(`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(side => `<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join('')}</w:tblBorders></w:tblPr>${grid}${tableRows.join('')}</w:tbl>`);
-			} else if (tag === 'BLOCKQUOTE' || tag === 'DL' || tag === 'DD') output.push(blocks(element, undefined, depth));
-			else {
-				const heading = /^H[1-6]$/.test(tag) ? `<w:pStyle w:val="Heading${tag[1]}"/>` : '';
-				const rule = tag === 'HR' ? '<w:pBdr><w:bottom w:val="single" w:sz="4"/></w:pBdr>' : '';
-				const contents = tag === 'PRE' ? run(element.textContent ?? '', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>') : [...element.childNodes].map(child => inline(child)).join('');
-				output.push(paragraph(contents, heading + rule, first ? list : undefined)); first = false;
-			}
-		}
-		flush(); return output.join('');
-	};
-	const body = blocks(content) || '<w:p/>';
-	relation('styles', 'styles.xml');
-	if (numbering.length) { relation('numbering', 'numbering.xml'); files.set('word/numbering.xml', encodeDocxXml(`<w:numbering xmlns:w="${word}">${numbering.join('')}</w:numbering>`)); }
-	files.set('word/document.xml', encodeDocxXml(`<w:document xmlns:w="${word}" xmlns:r="${office}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="960" w:bottom="960" w:left="960" w:right="960"/></w:sectPr></w:body></w:document>`));
-	files.set('word/styles.xml', encodeDocxXml(`<w:styles xmlns:w="${word}"><w:docDefaults><w:rPrDefault><w:rPr>${fonts(typography.text)}<w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>${Array.from({ length: 6 }, (_, index) => `<w:style w:type="paragraph" w:styleId="Heading${index + 1}"><w:name w:val="heading ${index + 1}"/><w:pPr><w:keepNext/><w:outlineLvl w:val="${index}"/></w:pPr><w:rPr>${fonts(typography.headings)}<w:b/><w:sz w:val="${40 - index * 3}"/></w:rPr></w:style>`).join('')}</w:styles>`));
-	files.set('_rels/.rels', encodeDocxXml(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="main" Type="${office}/officeDocument" Target="word/document.xml"/></Relationships>`));
-	files.set('word/_rels/document.xml.rels', encodeDocxXml(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationships.join('')}</Relationships>`));
-	files.set('[Content_Types].xml', encodeDocxXml(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...imageTypes].map(type => `<Default Extension="${type}" ContentType="image/${type}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${numbering.length ? '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' : ''}</Types>`));
-	return createZip([...files].map(([path, bytes]) => ({ path, contents: VSBuffer.wrap(new Uint8Array(bytes)) }))).buffer;
-}
-
 /** A detached, presentation-only snapshot shared by the two binary codecs. */
-async function createDocsExportContent(source: string, typography: DocsTypography, owner: Document, signal: AbortSignal): Promise<HTMLElement> {
+async function createDocsExportContent(source: string, typography: DocsTypography, owner: Document, signal: AbortSignal, workingFile: boolean): Promise<HTMLElement> {
 	const { loadArkdown } = await import('../../../../workbench/contrib/markdown/browser/arkdown/arkdownRuntime.js');
 	const runtime = await loadArkdown();
 	signal.throwIfAborted();
@@ -514,6 +443,7 @@ async function createDocsExportContent(source: string, typography: DocsTypograph
 		}
 		if (node.kind === 'image') {
 			if (!node.destination || !isArkdownImageSource(node.destination)) throw new Error(localize({ bundle: 'ash.docs', key: 'exportImageFailed' }, 'An image could not be included in the exported document.'));
+			if (workingFile && !node.destination.startsWith('data:')) { parent.append(text(node)); return; }
 			const layout = readArkdownImageLayout(node.title);
 			const image = owner.createElement('img');
 			image.src = node.destination; image.alt = text(node);

@@ -1,5 +1,4 @@
 import { expect, test } from '../../../automation/test.js';
-import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
 test('Connected Code edits text and Artifacts owns document authoring', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, workbench }) => {
@@ -17,14 +16,11 @@ test('Connected Code edits text and Artifacts owns document authoring', { tag: [
 	await quick.open('>workbench.action.document.new');
 	await expect(quick.element.locator('.ash-quick-pick-row-description').getByText('workbench.action.document.new', { exact: true })).toHaveCount(1);
 	await quick.close();
-	await quick.runCommand('sessions.docs.chooseEditor');
-	await quick.select('Markdown');
-	await quick.runCommand('sessions.docs.chooseEditor');
-	await quick.select('New blank document');
-	const document = new Editor(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)'));
-	await document.waitForEditorFocus();
-	await document.waitForTypeInEditor('# Artifacts draft');
+	await quick.runCommand('workbench.action.document.new');
+	const paragraph = page.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
+	await paragraph.click();
+	await page.keyboard.insertText('Artifacts draft');
 	await artifacts.click();
 	await page.locator('.ash-artifacts-card.docs:not([data-artifact-example])').click();
-	await document.waitForEditorContents(contents => contents === '# Artifacts draft');
+	await expect(paragraph).toHaveText('Artifacts draft');
 });

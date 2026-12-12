@@ -5,7 +5,7 @@
 | 场景                     | 入口与职责                                                                                                                                                           |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat 消息正文            | [`ChatMarkdownContentPart`](../chat/browser/widget/chatContentParts/chatMarkdownContentPart.ts) 使用流式 Markdown 渲染，持有增量片段、DOM 复用与修正回退。           |
-| Chat Docs                | [Sessions Docs](../../../sessions/contrib/docs/ARKDOWN.md) 打开文档时加载共享 Arkdown，持有文档工具栏、评论入口和文档工作区。                                        |
+| Chat Docs                | [Sessions Docs](../../../sessions/contrib/docs/ARKDOWN.md) 复用 Arkdown，默认以 DOCX 保存，持有文档工具栏、评论入口和文档工作区。                                    |
 | IDE 和 Agent Window Code | 源码默认使用 CodeEditor，可视化编辑按需加载 [`Arkdown`](browser/arkdown)。[Markdown 扩展](../../../../../extensions/markdown-language-features) 持有预览与语言能力。 |
 
 | 文件                                                      | 职责                                   |

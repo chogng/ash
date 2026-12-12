@@ -1,12 +1,11 @@
 import { extUri } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { IFileTextModelService } from '../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
-import { DOCX_EDITOR_ID, isLocalDocx } from '../../docs/common/docs.js';
+import { DOCS_EDITOR_ID, isLocalDocx } from '../../docs/common/docs.js';
 import { IDocumentConnection } from '../../docs/browser/documentConnection.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { DocxWorkingCopy } from '../../docs/browser/docxWorkingCopy.js';
+import { DocsWorkingCopy } from '../../docs/browser/docsWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { getArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
@@ -15,7 +14,7 @@ import { serializeArtifactCanvasDocument } from '../common/model/artifactCanvasD
 import { IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
 import { isBoundDocsDraft } from './artifactStorage.js';
 import { canvasEdits } from './tools/canvasEdits.js';
-import { documentEditRanges, documentEdits } from './tools/documentEdits.js';
+import { documentEditRanges } from './tools/documentEdits.js';
 import { tableEdits } from './tools/tableEdits.js';
 
 const maxContentBytes = 512 * 1024;
@@ -32,7 +31,6 @@ interface ArtifactContent {
 export class ArtifactTools implements IArtifactTools {
 	constructor(
 		@IStorageService private readonly storage: IStorageService,
-		@IFileTextModelService private readonly text: IFileTextModelService,
 		@IArtifactTableService private readonly tables: IArtifactTableService,
 		@IArtifactCanvasEditorService private readonly canvases: IArtifactCanvasEditorService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
@@ -56,35 +54,19 @@ export class ArtifactTools implements IArtifactTools {
 						},
 					}, signal));
 				}
-				if (isLocalDocx(resource)) {
-					// A persisted path alone cannot grant file access. Only a currently connected copy participates.
-					const copy = this.copies.get({ resource, typeId: DOCX_EDITOR_ID });
-					if (!(copy instanceof DocxWorkingCopy) || copy.hasExternalChange) throw artifactUnavailable();
-					const version = copy.editVersion;
-					return applyArtifactOperation(kind, operation, {
-						content: copy.document.text, version, format: 'docx',
-						instructions: 'Paragraphs are separated by newlines. Replace a unique exact plain-text passage inside one paragraph or append new plain-text paragraphs. Do not use Markdown. Fields, drawings and revisions are protected.',
-						commit: async edit => {
-							if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
-							await copy.editFromChat(version, edit.edits, signal);
-						},
-					}, signal);
+				if (!isLocalDocx(resource) && !isBoundDocsDraft(this.profiles.currentProfile.location, resource)) {
+					throw artifactUnavailable();
 				}
-				if (!isBoundDocsDraft(this.profiles.currentProfile.location, resource)) throw artifactUnavailable();
-				using reference = await this.text.acquire({ resource, languageId: 'markdown', contentType: 'text/markdown' }, signal, { activateLanguageFeatures: false, waitForSyntax: false });
-				const model = reference.model;
-				const version = model.getVersionId();
-				const content = model.getValue();
-				return await applyArtifactOperation(kind, operation, {
-					content, format: 'markdown', instructions: 'Append Markdown or replace an exact passage from this snapshot. Include any needed line breaks in the edit text.',
+				// A persisted path alone cannot grant file access. Only a currently connected copy participates.
+				const copy = this.copies.get({ resource, typeId: DOCS_EDITOR_ID });
+				if (!(copy instanceof DocsWorkingCopy) || copy.hasExternalChange) throw artifactUnavailable();
+				const version = copy.editVersion;
+				return applyArtifactOperation(kind, operation, {
+					content: copy.model.getValue(), version, format: 'docx',
+					instructions: 'Paragraphs are separated by newlines. Replace a unique exact plain-text passage inside one paragraph or append new plain-text paragraphs. Do not use Markdown. Fields, drawings and revisions are protected.',
 					commit: async edit => {
 						if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
-						if (reference.hasExternalChange || model.getVersionId() !== version) throw revisionConflict();
-						const edits = documentEdits(model, content, edit.edits);
-						model.pushStackElement();
-						model.pushEditOperations(null, edits, null);
-						model.pushStackElement();
-						await reference.save(signal);
+						await copy.editFromChat(version, edit.edits, signal);
 					},
 				}, signal);
 			}

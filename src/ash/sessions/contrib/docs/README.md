@@ -1,18 +1,21 @@
 # Docs
 
-Docs 持有 Sessions 的文档创建、打开、默认视图选择、HTML 写作块导入、格式导入导出、恢复状态与作品目录适配。正文使用 Workbench 的 [Arkdown](ARKDOWN.md) 编辑器。
+Chat 和 Code 共用 [Arkdown](ARKDOWN.md)。Chat 的 Docs 提供文档工具栏、评论和聊天协作，默认保存为 Word 文档（DOCX）。Code 编辑工作区的 Markdown 文件，支持源码和可视化编辑。Code 的普通 Markdown 文件不进入 Chat 作品目录。
 
-| 文件                                                           | 职责                                                        |
-| -------------------------------------------------------------- | ----------------------------------------------------------- |
-| [docs.contribution.ts](browser/docs.contribution.ts)           | 编辑器、配置、命令及生成文档打开入口                        |
-| [docsEditorPane.ts](browser/docsEditorPane.ts)                 | Docs 标题栏、作品操作和默认模式，借用 Arkdown 文档宿主      |
-| [docsToolbar.ts](browser/docsToolbar.ts)                       | 向 Artifact 工具栏贡献字体、插入、更多、讨论和 Ask Ash 操作 |
-| [docsDropdown.ts](common/docsDropdown.ts)                      | 文档下拉选择块的 Markdown 编码与持久化边界校验              |
-| [docsImportExport.ts](browser/docsImportExport.ts)             | 导入导出、DOCX/PDF 转换、格式选择和文件保存                 |
-| [docsEditorInput.ts](browser/docsEditorInput.ts)               | Arkdown 输入身份与另存为                                    |
-| [docsBackupContribution.ts](browser/docsBackupContribution.ts) | Docs 备份追踪、关闭排空与未保存草稿恢复                     |
-| [documentActions.ts](browser/documentActions.ts)               | 创建、打开和 `sessions.docs.activeDocument` 恢复状态        |
-| [docsArtifactCatalog.ts](browser/docsArtifactCatalog.ts)       | 从文档和生成文件投影 Artifacts 卡片，不复制文档状态         |
+| 文件                                                           | 职责                                                              |
+| -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [docs.contribution.ts](browser/docs.contribution.ts)           | 编辑器、命令及生成文档打开入口                                    |
+| [docsEditorPane.ts](browser/docsEditorPane.ts)                 | Chat 的 Arkdown 界面、标题栏、评论、导出和只读版式预览            |
+| [docsWorkingCopy.ts](browser/docsWorkingCopy.ts)               | 在 Arkdown 文本模型与 DOCX 文件之间转换，处理外部变更、保存和备份 |
+| [docsWriter.ts](browser/docsWriter.ts)                         | 将聊天内容写入标准 Word 文档包                                    |
+| [docsLayout.ts](browser/docsLayout.ts)                         | 根据 Word 文件生成只读分页预览                                    |
+| [docsToolbar.ts](browser/docsToolbar.ts)                       | 向 Artifact 工具栏贡献字体、插入、更多、讨论和 Ask Ash 操作       |
+| [docsDropdown.ts](common/docsDropdown.ts)                      | 文档下拉选择块的 Markdown 编码与持久化边界校验                    |
+| [docsImportExport.ts](browser/docsImportExport.ts)             | 导入导出、DOCX/PDF 转换、格式选择和文件保存                       |
+| [docsEditorInput.ts](browser/docsEditorInput.ts)               | Chat 的编辑器身份与文件格式                                       |
+| [docsBackupContribution.ts](browser/docsBackupContribution.ts) | Docs 备份追踪、关闭排空与未保存草稿恢复                           |
+| [documentActions.ts](browser/documentActions.ts)               | 创建、打开和 `sessions.docs.activeDocument` 恢复状态              |
+| [docsArtifactCatalog.ts](browser/docsArtifactCatalog.ts)       | 从文档和生成文件投影 Artifacts 卡片，不复制文档状态               |
 
 ## 连接外部文档应用
 
@@ -24,25 +27,29 @@ Docs 持有 Sessions 的文档创建、打开、默认视图选择、HTML 写作
 
 ## 打开本地 Word 文件
 
-在 Chat 的文件菜单或命令面板中选择「连接本地 Word 文档…」。选择的本地 `.docx` 通过 `sessions.docs.connectLocal` 绑定到 Docs 对话，作品卡片和恢复入口继续使用原文件。关闭编辑器后，单凭存储中的绑定无法读取或编辑文件。原「导入文档文件」入口仍然用于创建独立 Markdown 草稿。
+在 Chat 的文件菜单或命令面板中选择「连接本地 Word 文档…」。选择的本地 `.docx` 通过 `sessions.docs.connectLocal` 绑定到 Docs 对话，作品卡片和恢复入口继续使用原文件。关闭编辑器后，单凭存储中的绑定无法读取或编辑文件。「导入文档文件」校验 DOCX 并按原始字节创建独立副本，保留样式、图片和页眉等部件。
 
 本地文件编辑独立于插件安装。对话通过 `read_bound_artifact` 和 `edit_bound_document` 访问工作副本。旧版插件的 `local-docx` 和 `word-app` 专用按钮已移除。插件中的离线只读工具 `docs_read` 单独依赖 Python，应用连接和内置文件编辑器均不依赖它。
 
 市场发现页读取已发布的签名目录。联调未发布的版本时，在独立扩展仓库构建并验证测试分发，将分发目录和对应公开信任根文件的绝对路径分别设为 `ASH_DOCS_DISTRIBUTION` 和 `ASH_DOCS_TRUSTED_ROOT`。在 Ash 仓库运行 `pnpm run smoketest test/smoke/areas/sessions/sessions-docs-plugin.spec.ts`，测试使用独立配置和本地 HTTPS 市场，覆盖发现、安装、连接、自动保存、撤销、重启及卸载。
 
-- `DocxWorkingCopy` 持有磁盘版本、备份和编辑历史。手动保存、自动保存与对话工具都通过工作副本按版本写入。文件被外部改写时，未编辑的文档重新加载，有未保存修改时保留当前内容并提示另存副本或重新加载。
-- `DocxDocument` 持有 OOXML 树，保存时替换包内正文部件，其他部件按原字节写入。手动编辑和 `edit_bound_document` 共用撤销历史。对话按唯一文本定位单段内的更改，也能在文档末尾增加段落。含修订、域、图片等复杂结构的段落仅供查看。
-- `DocxLayout` 和 `DocxStyles` 按节应用纸张尺寸、页边距、文档网格、样式和本机字体。支持等宽栏、指定栏宽、分栏符、分隔线和连续分节。正文和表格按实际行框换栏或换页，分页不修改底层 XML。
-- `docxMath.ts` 将 Office 数学公式转换成原生 MathML，支持分式、根式、上下标、求和、积分、矩阵及定界符。`DocxDrawings` 解析嵌入图片、常用自选图形和文本框，按页、页边距、栏或段落定位。保留图形的兼容分支，预览只绘制一次。
-- `DocxFootnotes` 按引用顺序编号，在引用所在页面预留脚注区。表格换页后重新检查脚注归属。`docxTable.ts` 处理单元格底纹、边框、内边距、行列合并、跨页表头和长行拆分。重复表头只用于预览。
+- Arkdown 的 `TextModel` 持有编辑内容和撤销历史。手动保存、自动保存与聊天工具都使用同一工作副本。文件被外部改写时，未编辑的文档重新加载，有未保存修改时保留当前内容并提示另存副本或重新加载。
+- 直接连接本地文件时，Arkdown 编辑正文文本。保存时在原始 Word 文档包中更新段落，保留其他部件。域、图片和修订等复杂结构受保护。预览根据当前版本排版，只供查看。
+- `DocsLayout` 和 `DocsStyles` 按节应用纸张尺寸、页边距、文档网格、样式和本机字体。支持等宽栏、指定栏宽、分栏符、分隔线和连续分节。正文和表格按实际行框换栏或换页，分页不修改底层 XML。
+- `docsMath.ts` 将 Office 数学公式转换成原生 MathML，支持分式、根式、上下标、求和、积分、矩阵及定界符。`DocsDrawings` 解析嵌入图片、常用自选图形和文本框，按页、页边距、栏或段落定位。保留图形的兼容分支，预览只绘制一次。
+- `DocsFootnotes` 按引用顺序编号，在引用所在页面预留脚注区。表格换页后重新检查脚注归属。`docsTable.ts` 处理单元格底纹、边框、内边距、行列合并、跨页表头和长行拆分。重复表头只用于预览。
 - 预览最多 512 页。缺失字体、组合图形、精细轮廓环绕、特殊数学符号、脚注跨页续排和嵌套表格仍可能有显示差异。原文件中的签名、宏和嵌入对象不支持连接。
-- 工作副本注册到 `IArtifactAutoSaveService`。输入、撤销和重做在停顿 300 毫秒后自动保存，关闭前等待写入完成。AI 修改成功时立即保存整个工作副本，包括已有的手动修改。一批 AI 修改可一次撤销。Ctrl/Cmd+S 立即保存，Ctrl/Cmd+Shift+S 保存独立副本。
+- 工作副本注册到 `IArtifactAutoSaveService`。输入、撤销和重做在停顿 300 毫秒后自动保存，关闭前等待写入完成。AI 修改成功时立即保存整个工作副本，包括已有的手动修改。一批 AI 修改可一次撤销。Ctrl/Cmd+S 立即保存。
 
-## Markdown 文档
+## 文档创建与恢复
 
-Docs 命令使用 `sessions.docs.*`，恢复入口为 `sessions.restore.docs`。恢复时读取并迁移旧的 Artifacts 文档指针。作品标题栏和作品页布局属于 Artifacts 的共享呈现能力，Docs 通过公共契约消费。生成 Markdown 的通用链接根据当前模式打开，Chat 进入 Docs，Code 使用文件编辑器。显式 Docs 命令通过作品入口进入 Chat。
+聊天新建文档和生成的作品都以 DOCX 为默认格式。打开时解码到 Arkdown，保存时生成标准 Word 正文。个人配置目录里的工作文件还保留 Arkdown 源码，用于恢复评论锚点、下拉选择块和格式。导出的 Word 文件只包含 Word 内容。
 
-`DocsEditorMode` 表达 Arkdown 的正文与 Markdown 源码视图。默认视图由 `DOCS_DEFAULT_MODE_SETTING` 持有，持久化键为 `sessions.docs.editor`，命令 ID 为 `sessions.docs.chooseEditor`。设置使用现有 Application 范围与用户配置文件，`automatic` 读取为 `rich`。新建入口共用 `createDocsDocument`，新建、文本转换、HTML 写作块与通用 DOCX 导入均创建内部持久化 `.md` 草稿，使用 Artifacts 自动保存策略；导出创建独立副本。DOCX 读取标准 OOXML 正文，不使用扩展私有快照。
+本地聊天的完成消息由 `crates/documents` 发布。前端接收的写作块由 `DocsService` 发布。Markdown 可以作为生成时的输入，作品目录登记的是 DOCX 资源。按来源重试只创建缺失的文件，保留已保存的修改。重新打开生成的文件前，先核对当前账号的作品目录。
+
+## Chat 的 Arkdown 编辑体验
+
+新建文档与导入文件共用 Arkdown 编辑器。显式导入现有 Markdown 文件时，Docs 保留独立的 Markdown 副本。
 
 Arkdown 的 Markdown 入口接续文档导出命令：Markdown 导出保留源码，纯文本导出读取正文投影；文件导出提供 `.docx`、`.pdf` 和 `.md`，标题栏菜单与命令共用格式目录和保存策略。DOCX 使用标准 OOXML，保留可编辑的正文、标题、列表、链接、图片和表格。PDF 使用白底 A4 分页图像，文字不可选择或搜索；Markdown 保留源码。二进制导出解析独立的 Markdown 快照，不依赖当前编辑器视图或虚拟化范围，也不修改工作副本。超过解析复杂度限制时保留原文并切换到可编辑源码，可缩减内容后返回正文视图。
 
@@ -50,11 +57,11 @@ Arkdown 的 Markdown 入口接续文档导出命令：Markdown 导出保留源�
 
 下拉选择块使用 `ash-dropdown` 围栏代码块保存 JSON 名称、选项与选值。正文仅把通过边界校验的块投影为选择控件；无效内容保留为代码，标签按纯文本呈现。修改选值通过同一个 `TextModel` 提交，参与保存、撤销和协作。通用 Markdown 查看器将其显示为代码块；源码视图可直接修改选项。
 
-`DocsEditorPane` 借用 Workbench 的 [`ArkdownEditorPane`](../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.ts)，支持排版正文与 Markdown 源码。IDE 和 Agent Window Code 的「打开 Markdown 编辑器」使用同一组件。Markdown 原文由 `TextModel` 持有，`EditorWorkingCopy` 接入保存、dirty、外部变更与备份，Rust 提供增量解析、结构编辑与协作操作日志。
+Chat 的 `DocsEditorPane` 复用 Workbench 的 [`ArkdownEditorPane`](../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.ts)。Code 使用相同编辑组件和普通文本工作副本。
 
-Docs 打开和恢复文档时只取得共享文本模型。首次从 Code 打开同一模型时，源码编辑器请求 Markdown 语言功能并触发扩展激活。
+Docs 打开和恢复 Markdown 副本时使用共享文本模型。首次从 Code 打开同一模型时，源码编辑器请求 Markdown 语言功能并触发扩展激活。
 
-Arkdown 编辑器仅接收 Markdown，不注册旧 `.ash-doc` 编辑器或迁移入口。HTML 通过基础层转换器生成 Markdown；Markdown 导入按 Arkdown 源码区间内嵌本地图片，复用编辑器的图片校验和写入规则，其余源码保持原样；DOCX 由 Docs 读取标准 OOXML，转换正文、标题、列表、链接、图片和普通表格。不支持的正文结构拒绝导入，源文件保留。
+Arkdown 只处理 Markdown。导入时检查 UTF-8 编码并复制源文件，后续编辑独立于原文件。
 
 Docs 与源码视图共用 Markdown 工作副本备份，使用 Profile 范围的 `sessions-docs` 存储范围，Desktop 经 `ash-sessions` 备份客户端写入现有 State SQLite，Browser 使用现有 IndexedDB 实现。备份跟踪与保存排空复用 Workbench，恢复的孤立草稿进入 Artifacts。
 
@@ -142,6 +149,6 @@ Docs 的实现方向是维护自己的产品层，复用开源依赖，逐步建
 - 保存、工作副本、dirty、外部变更和恢复继续由 Workbench 持有。富文档保留结构化模型，Markdown 保留文本模型；不在每次编辑时通过 Markdown 导入导出往返同步，以免丢失格式或文档信息。同一个编辑会话的写入必须经过其模型或事务 owner，不能让 WASM 与原生副本分别覆盖状态。
 - `ash-collab` 的结构化文档房间使用有序事务、版本和重放契约。Markdown 房间使用独立的 `arkdown-markdown-v1` profile 和 Yrs 更新，房间生命周期与权限由通用协作服务持有。
 
-Rust 核心命名为 [Arkdown](../../../../../crates/arkdown/README.md)，位于 `crates/arkdown`，Cargo 包名为 `ash-arkdown`。初版包含源码保留解析、UTF-8/UTF-16 区间、字素导航、带版本的文本事务、撤销重做、HTML 预览，以及原生与 WASM 绑定的一致性验证。Docs 的新建和聊天写作入口已连接 Arkdown WASM，支持正文直接编辑、加粗、斜体、源码切换、中文组合输入和共享撤销重做。常规构建准备及 Vite 负责从 Rust 源码生成浏览器绑定。当前使用区块窗口增量解析，协作房间已接入。专业结构化文档保存与协作继续由各自 owner 持有。
+Rust 核心命名为 [Arkdown](../../../../../crates/arkdown/README.md)，位于 `crates/arkdown`，Cargo 包名为 `ash-arkdown`。初版包含源码保留解析、UTF-8/UTF-16 区间、字素导航、带版本的文本事务、撤销重做、HTML 预览，以及原生与 WASM 绑定的一致性验证。Markdown 编辑入口使用 Arkdown WASM，支持正文直接编辑、加粗、斜体、源码切换、中文组合输入和共享撤销重做。常规构建准备及 Vite 负责从 Rust 源码生成浏览器绑定。当前使用区块窗口增量解析，协作房间已接入。专业结构化文档保存与协作继续由各自 owner 持有。
 
 若后续选择 VS Code 的混合 Markdown 体验，应让其使用现有 Markdown 文本工作副本，将编辑应用为文本变更，并复用保存、撤销、外部变更及只读语义。不能把渲染后的 HTML 当作 Markdown 文件的数据源，也不能仅凭两者都支持可视编辑就替换富文档引擎。

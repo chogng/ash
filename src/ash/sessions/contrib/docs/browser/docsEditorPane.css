@@ -108,6 +108,10 @@
 	box-shadow: none;
 }
 
+.ash-docs-workspace > [hidden] {
+	display: none;
+}
+
 .ash-docs-workspace-main {
 	container-type: inline-size;
 	container-name: docs-workspace;

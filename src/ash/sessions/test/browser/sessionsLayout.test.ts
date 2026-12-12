@@ -8,7 +8,6 @@ import { URI } from '../../../base/common/uri.js';
 import { StorageTarget } from '../../../platform/storage/common/storage.js';
 import { suite, test, setup, teardown } from 'mocha';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
-import { DOCS_DEFAULT_MODE_SETTING } from '../../contrib/docs/common/docs.js';
 
 suite('sessions browser component', () => {
 	const browserTests = useBrowserTests();
@@ -237,10 +236,7 @@ suite('sessions browser component', () => {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(async setting => {
-			await window.ashSessionsIntegration.setTheme('ash-light');
-			await window.ashSessionsIntegration.updateConfiguration(setting, 'markdown');
-		}, DOCS_DEFAULT_MODE_SETTING);
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		const home = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true });
 		await home.click();
 		const creator = page.locator('.ash-artifacts');

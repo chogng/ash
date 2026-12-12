@@ -1,3 +1,4 @@
+import { createDocsPackage } from '../../browser/docsWriter.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
@@ -6,11 +7,11 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 import { unzipFiles } from '../../../../../base/browser/zip.js';
 import { decodeBase64 } from '../../../../../base/common/buffer.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { docx } from './docxFixture.js';
+import { docx } from './docsFixture.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
-import { DocxDocument } from '../../browser/docxDocument.js';
-import { DocxWorkingCopy } from '../../browser/docxWorkingCopy.js';
+import { DocsDocument } from '../../browser/docsDocument.js';
+import { DocsWorkingCopy } from '../../browser/docsWorkingCopy.js';
 import { isLocalDocx } from '../../common/docs.js';
 
 const resource = URI.file('/reports/example.DOCX');
@@ -19,9 +20,9 @@ const owner = new JSDOM().window.document;
 const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
 const formatted = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Friday</w:t></w:r><w:r><w:t> report</w:t></w:r></w:p>';
 
-test('DOCX updates run text, preserves opaque parts, and undoes an entire AI batch', async () => {
+test('DOCX patches run text and preserves opaque parts', async () => {
 	const bytes = docx(formatted + paragraph('中文🙂'));
-	const model = await DocxDocument.open(bytes, owner, signal);
+	const model = await DocsDocument.open(bytes, owner, signal);
 	model.apply([{ type: 'replace', old: 'Friday', text: 'Monday' }, { type: 'replace', old: '中文🙂', text: '中文编辑' }, { type: 'append', text: 'One\nTwo' }]);
 	assert.equal(model.text, 'Monday report\n中文编辑\nOne\nTwo');
 	const parts = await unzipFiles(model.serialize(), signal);
@@ -31,30 +32,26 @@ test('DOCX updates run text, preserves opaque parts, and undoes an entire AI bat
 	const xml = new TextDecoder().decode(parts.get('word/document.xml'));
 	assert.match(xml, /<w:b\s*\/><\/w:rPr><w:t>Monday<\/w:t>/u);
 	assert.ok(xml.indexOf('Two') < xml.indexOf('<w:sectPr'));
-	model.undo();
-	assert.equal(model.text, 'Friday report\n中文🙂');
-	model.redo();
-	assert.equal((await DocxDocument.open(model.serialize(), owner, signal)).text, model.text);
+	assert.equal((await DocsDocument.open(model.serialize(), owner, signal)).text, model.text);
 });
 
 test('DOCX refuses unsafe packages and never partly applies ambiguous, protected or overlapping edits', async () => {
 	assert.equal(isLocalDocx(resource), true);
 	assert.equal(isLocalDocx(URI.parse('https://example.com/a.docx')), false);
-	await assert.rejects(DocxDocument.open(docx('', { 'word/vbaProject.bin': 'x' }), owner, signal));
-	await assert.rejects(DocxDocument.open(docx('', { '_xmlsignatures/sig1.xml': 'signed' }), owner, signal));
-	await assert.rejects(DocxDocument.open(docx('', { 'word/document.xml': '<!DOCTYPE doc><doc/>' }), owner, signal));
-	const model = await DocxDocument.open(docx(paragraph('Same') + paragraph('Same') + '<w:p><w:hyperlink><w:r><w:t>Link</w:t></w:r></w:hyperlink></w:p>' + formatted), owner, signal);
+	await assert.rejects(DocsDocument.open(docx('', { 'word/vbaProject.bin': 'x' }), owner, signal));
+	await assert.rejects(DocsDocument.open(docx('', { '_xmlsignatures/sig1.xml': 'signed' }), owner, signal));
+	await assert.rejects(DocsDocument.open(docx('', { 'word/document.xml': '<!DOCTYPE doc><doc/>' }), owner, signal));
+	const model = await DocsDocument.open(docx(paragraph('Same') + paragraph('Same') + '<w:p><w:hyperlink><w:r><w:t>Link</w:t></w:r></w:hyperlink></w:p>' + formatted), owner, signal);
 	const before = model.text;
 	for (const old of ['Link', 'Same', 'missing', 'Same\nLink', 'day report']) {
 		assert.throws(() => model.apply([{ type: 'replace', old, text: 'New' }, { type: 'replace', old: 'Friday', text: 'Monday' }]));
 		assert.equal(model.text, before);
-		assert.equal(model.canUndo, false);
 	}
 });
 
 test('a field spanning paragraphs protects even its plain-text results and leaves later text editable', async () => {
 	const marker = (type: string) => `<w:p><w:r><w:fldChar w:fldCharType="${type}"/></w:r></w:p>`;
-	const model = await DocxDocument.open(docx(marker('begin') + marker('separate') + paragraph('Contents') + marker('end') + paragraph('Body')), owner, signal);
+	const model = await DocsDocument.open(docx(marker('begin') + marker('separate') + paragraph('Contents') + marker('end') + paragraph('Body')), owner, signal);
 	assert.throws(() => model.apply([{ type: 'replace', old: 'Contents', text: 'Heading' }]));
 	assert.throws(() => model.replace(2, 0, 8, 'Heading'));
 	model.apply([{ type: 'replace', old: 'Body', text: 'New body' }]);
@@ -67,15 +64,15 @@ test('a connected DOCX shares manual and chat revisions, rejects stale writes an
 	using registration = files.registerProvider('file', provider);
 	await files.createDirectory(URI.file('/reports'));
 	await files.writeFileBytes(resource, docx());
-	using copy = await DocxWorkingCopy.open(resource, files, owner, signal);
+	using copy = await DocsWorkingCopy.open(resource, files, owner, signal);
 	const stale = copy.editVersion;
-	copy.update(model => model.replace(0, 0, 6, 'Monday'));
+	copy.model.applyOperations([{ range: copy.model.getRangeAt(0, 6), text: 'Monday' }]);
 	await assert.rejects(copy.editFromChat(stale, [{ type: 'append', text: 'Stale' }], signal));
-	assert.equal(copy.document.text, 'Monday report');
+	assert.equal(copy.model.getValue(), 'Monday report');
 	await copy.editFromChat(copy.editVersion, [{ type: 'append', text: 'Summary' }], signal);
 	assert.equal(copy.isDirty, false);
-	assert.equal((await DocxDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Monday report\nSummary');
-	copy.update(model => model.undo());
+	assert.equal((await DocsDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Monday report\nSummary');
+	copy.model.undo();
 	const backup = copy.backup();
 	const changed = new Promise<void>(resolve => {
 		const listener = copy.onDidChangeExternalChange(() => { listener.dispose(); resolve(); });
@@ -84,14 +81,14 @@ test('a connected DOCX shares manual and chat revisions, rejects stale writes an
 	await changed;
 	assert.equal(copy.hasExternalChange, true);
 	await assert.rejects(copy.save(signal));
-	assert.equal(copy.document.text, 'Monday report');
+	assert.equal(copy.model.getValue(), 'Monday report');
 	const other = URI.file('/reports/copy.docx');
 	await copy.saveAs(other, signal);
 	await assert.rejects(copy.saveAs(other, signal));
 	await copy.revert(signal);
-	assert.equal(copy.document.text, 'External');
+	assert.equal(copy.model.getValue(), 'External');
 	await copy.restoreBackup(backup);
-	assert.equal(copy.document.text, 'Monday report');
+	assert.equal(copy.model.getValue(), 'Monday report');
 	assert.ok(copy.hasExternalChange && copy.isDirty);
 	await assert.rejects(copy.save(signal));
 });
@@ -109,29 +106,29 @@ test('a clean connection follows external changes and input during a save stays 
 	using registration = files.registerProvider('file', provider);
 	await files.createDirectory(URI.file('/reports'));
 	await files.writeFileBytes(resource, docx());
-	using copy = await DocxWorkingCopy.open(resource, files, owner, signal);
+	using copy = await DocsWorkingCopy.open(resource, files, owner, signal);
 	const loaded = new Promise<void>(resolve => {
 		const listener = copy.onDidChangeContent(() => { listener.dispose(); resolve(); });
 	});
 	await files.writeFileBytes(resource, docx(paragraph('Outside')), { create: false, overwrite: true });
 	await loaded;
-	assert.equal(copy.document.text, 'Outside');
+	assert.equal(copy.model.getValue(), 'Outside');
 	assert.equal(copy.isDirty, false);
-	copy.update(model => model.replace(0, 0, 7, 'First'));
+	copy.model.applyOperations([{ range: copy.model.getRangeAt(0, 7), text: 'First' }]);
 	const writing = copy.save(signal);
-	copy.update(model => model.replace(0, 0, 5, 'Second'));
+	copy.model.applyOperations([{ range: copy.model.getRangeAt(0, 5), text: 'Second' }]);
 	resume();
 	await writing;
-	assert.equal(copy.document.text, 'Second');
+	assert.equal(copy.model.getValue(), 'Second');
 	assert.equal(copy.isDirty, true);
-	assert.equal((await DocxDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'First');
+	assert.equal((await DocsDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'First');
 	await copy.save(signal);
 	assert.equal(copy.isDirty, false);
-	assert.equal((await DocxDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Second');
+	assert.equal((await DocsDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Second');
 });
 
 test('a broad unique anchor preserves unchanged run formatting and emoji pairs', async () => {
-	const model = await DocxDocument.open(docx(formatted + paragraph('🙂')), owner, signal);
+	const model = await DocsDocument.open(docx(formatted + paragraph('🙂')), owner, signal);
 	model.apply([{ type: 'replace', old: 'Friday report', text: 'Friday summary' }, { type: 'replace', old: '🙂', text: '😀' }]);
 	assert.equal(model.text, 'Friday summary\n😀');
 	const xml = new TextDecoder().decode((await unzipFiles(model.serialize(), signal)).get('word/document.xml'));
@@ -140,6 +137,21 @@ test('a broad unique anchor preserves unchanged run formatting and emoji pairs',
 
 suite('Connected DOCX page layout', () => {
 	const browser = useBrowserTests();
+	test('Chat round trips the Arkdown model through DOCX and exports standard Word content', async () => {
+		const page = browser.page;
+		await page.goto('/arkdown.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const result = await page.evaluate(data => window.arkdownFixture.roundTripDraft(data), Array.from(createDocsPackage('', owner)));
+		assert.equal(result.empty, '');
+		assert.equal(result.undone, '');
+		assert.equal(result.dirty, false);
+		assert.equal(result.reopened, '# 标题\n\n**正文**');
+		const exported = new Uint8Array(result.exported);
+		const parts = await unzipFiles(exported, signal);
+		assert.equal(parts.has('customXml/arkdown.xml'), false);
+		assert.match(new TextDecoder().decode(parts.get('word/document.xml')), /<w:b\s*\/>/u);
+		assert.equal((await DocsDocument.open(exported, owner, signal)).text, '标题\n正文');
+	});
 	const open = async (bytes: Uint8Array) => {
 		const page = browser.page;
 		await page.goto('/arkdown.html');
@@ -177,10 +189,8 @@ suite('Connected DOCX page layout', () => {
 		const bounds = (await box.boundingBox())!;
 		const paper = (await pages.boundingBox())!;
 		assert.ok(Math.abs(bounds.x + bounds.width - (paper.x + paper.width - 48)) < 1);
-		await expect(pages.locator('[contenteditable]')).toHaveCount(1);
-		await pages.locator('[contenteditable]').click();
-		await browser.page.keyboard.press('End');
-		await browser.page.keyboard.insertText('!');
+		await expect(pages.locator('[contenteditable]')).toHaveCount(0);
+		await browser.page.evaluate(() => window.arkdownFixture.insertDocx('Editable', '!'));
 		const bytes = await browser.page.evaluate(() => window.arkdownFixture.saveDocx());
 		const xml = new TextDecoder().decode((await unzipFiles(new Uint8Array(bytes), signal)).get('word/document.xml'));
 		assert.ok(xml.includes('<m:f>') && xml.includes('<wp:anchor') && xml.includes('Editable!'));
@@ -214,9 +224,7 @@ suite('Connected DOCX page layout', () => {
 		assert.ok(await pages.count() > 1);
 		const fragments = pages.locator('.ash-docx-column p');
 		assert.equal((await fragments.allTextContents()).join(''), source);
-		await fragments.last().click();
-		await browser.page.keyboard.press('Control+End');
-		await browser.page.keyboard.insertText('末');
+		await browser.page.evaluate(value => window.arkdownFixture.insertDocx(value, '末'), source);
 		assert.equal(await browser.page.evaluate(() => window.arkdownFixture.docxText), source + '末');
 	});
 
@@ -294,13 +302,9 @@ suite('Connected DOCX page layout', () => {
 		await expect(pages.last().locator('.ash-docx-body > p')).toHaveCSS('line-height', '20px');
 		await expect(pages.last().locator('td')).toHaveText('Cell');
 		await expect(pages.first().locator('.ash-docx-body span').first()).toHaveCSS('font-weight', '700');
-		await pages.first().locator('p[contenteditable]').click();
-		await page.keyboard.press('End');
-		await page.keyboard.insertText(' 中文');
-		await page.keyboard.press('Enter');
-		await page.keyboard.type('Next');
+		await page.evaluate(() => window.arkdownFixture.insertDocx('Friday report', ' 中文\nNext'));
 		const saved = await page.evaluate(() => window.arkdownFixture.saveDocx());
-		const reopened = await DocxDocument.open(new Uint8Array(saved), owner, signal);
+		const reopened = await DocsDocument.open(new Uint8Array(saved), owner, signal);
 		assert.equal(reopened.text, 'Friday report 中文\nNext\n第二页\nCell');
 	});
 
@@ -313,9 +317,7 @@ suite('Connected DOCX page layout', () => {
 		const fragments = page.locator('.ash-docx-body p');
 		assert.ok(await fragments.count() > 1);
 		assert.equal((await fragments.allTextContents()).join(''), text);
-		await fragments.last().click();
-		await page.keyboard.press('Control+End');
-		await page.keyboard.insertText('尾');
+		await page.evaluate(value => window.arkdownFixture.insertDocx(value, '尾'), text);
 		assert.equal(await page.evaluate(() => window.arkdownFixture.docxText), text + '尾');
 	});
 });

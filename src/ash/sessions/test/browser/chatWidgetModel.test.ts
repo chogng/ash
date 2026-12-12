@@ -425,7 +425,7 @@ test('Chat creation contexts use stable names and actionable directions for all 
 	assert.equal(isChatCreationKind(undefined), false);
 	assert.match(getChatCreationContext('docs').content, /complete, standalone Markdown document/);
 	assert.match(getChatCreationContext('docs').content, /without an outer code fence/);
-	assert.match(getChatCreationContext('docs').content, /Ash saves the final reply body as a \.md file/);
+	assert.match(getChatCreationContext('docs').content, /editable Word document \(\.docx\)/);
 });
 
 test('Code sends a restored draft as written when it contains a legacy Chat creation type', async () => {

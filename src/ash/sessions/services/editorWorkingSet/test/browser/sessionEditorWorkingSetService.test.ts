@@ -1,5 +1,5 @@
 import { SessionEditorWorkingSetService } from '../../browser/sessionEditorWorkingSetService.js';
-import { DOCS_ARKDOWN_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
+import { DOCS_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../../contrib/browserView/common/sessionBrowserConfiguration.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -121,9 +121,10 @@ suite('SessionEditorWorkingSetService', () => {
 		const saved = workingSet('session:b', 'retained.ts');
 		const file = saved.groups[0]!.editors[0]!;
 		const page = (resource: string): typeof file => ({ input: { typeId: 'workbench.editorInput.resource', value: { resource } }, preview: false });
-		const docsResource = { ...page('file:///old-docs.md'), input: { ...file.input, value: { resource: 'file:///old-docs.md', editorId: DOCS_ARKDOWN_EDITOR_ID } } };
-		const docsPane = { ...page('file:///other-docs.md'), paneId: DOCS_ARKDOWN_EDITOR_ID };
-		const mixed = { ...saved, groups: [{ ...saved.groups[0]!, editors: [page('ash-design:/canvas'), docsResource, file, docsPane], activeEditorIndex: 2 }] };
+		const docsResource = { ...page('file:///old-docs.md'), input: { ...file.input, value: { resource: 'file:///old-docs.md', editorId: DOCS_EDITOR_ID } } };
+		const docsPane = { ...page('file:///other-docs.md'), paneId: DOCS_EDITOR_ID };
+		const wordPane = { ...page('file:///draft.docx'), paneId: DOCS_EDITOR_ID };
+		const mixed = { ...saved, groups: [{ ...saved.groups[0]!, editors: [page('ash-design:/canvas'), docsResource, file, docsPane, wordPane], activeEditorIndex: 2 }] };
 		using fixture = await createFixture([{ sessionResource: 'session:b', editorWorkingSet: mixed }]);
 		await fixture.open('b');
 		assert.deepEqual(fixture.editor.current, saved);

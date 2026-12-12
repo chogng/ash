@@ -1,11 +1,11 @@
 import { localize } from '../../../../nls.js';
-import { attr, child, children, type DocxDocument, type WordParagraph } from './docxDocument.js';
-import { office, word } from './docxPackage.js';
-import { DocxDrawings } from './docxDrawing.js';
-import { DocxFootnotes } from './docxFootnotes.js';
-import { equation, math } from './docxMath.js';
-import { renderTable, splitTable } from './docxTable.js';
-import { DocxStyles, enabled, relatedPart, twips } from './docxStyles.js';
+import { attr, child, children, type DocsDocument, type WordParagraph } from './docsDocument.js';
+import { office, word } from './docsPackage.js';
+import { DocsDrawings } from './docsDrawing.js';
+import { DocsFootnotes } from './docsFootnotes.js';
+import { equation, math } from './docsMath.js';
+import { renderTable, splitTable } from './docsTable.js';
+import { DocsStyles, enabled, relatedPart, twips } from './docsStyles.js';
 
 const compatibility = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
@@ -125,11 +125,11 @@ function splitParagraph(block: HTMLElement, bottom: number): HTMLElement | undef
 }
 
 /** Page geometry is in CSS pixels at 96 dpi. Only trusted DOM nodes are painted, never package HTML. */
-export class DocxLayout {
+export class DocsLayout {
 	private readonly owner: Document;
-	private readonly styles: DocxStyles;
-	private readonly drawings: DocxDrawings;
-	private readonly footnotes: DocxFootnotes;
+	private readonly styles: DocsStyles;
+	private readonly drawings: DocsDrawings;
+	private readonly footnotes: DocsFootnotes;
 	private readonly indices = new Map<Element, number>();
 	private readonly paragraphs: WordParagraph[];
 	private readonly stories = new Map<string, Element>();
@@ -138,11 +138,11 @@ export class DocxLayout {
 	private approximate = false;
 	private linePitch = 0;
 
-	constructor(private readonly host: HTMLElement, private readonly model: DocxDocument, private readonly readonly: boolean) {
+	constructor(private readonly host: HTMLElement, private readonly model: DocsDocument) {
 		this.owner = host.ownerDocument;
-		this.styles = new DocxStyles(model.pkg);
-		this.drawings = new DocxDrawings(model, this.styles);
-		this.footnotes = new DocxFootnotes(model.pkg, node => this.blocks(node));
+		this.styles = new DocsStyles(model.pkg);
+		this.drawings = new DocsDrawings(model, this.styles);
+		this.footnotes = new DocsFootnotes(model.pkg, node => this.blocks(node));
 		this.evenAndOdd = enabled(child(relatedPart(model.pkg, 'settings'), 'evenAndOddHeaders'));
 		this.paragraphs = model.paragraphs;
 		this.paragraphs.forEach((p, index) => this.indices.set(p.node, index));
@@ -333,11 +333,6 @@ export class DocxLayout {
 		if (index !== undefined && this.paragraphs[index].editable) {
 			paragraph.dataset.index = String(index);
 			paragraph.dataset.splittable = '';
-			if (!this.readonly) {
-				paragraph.contentEditable = 'plaintext-only';
-				paragraph.setAttribute('role', 'textbox');
-				paragraph.setAttribute('aria-label', localize({ bundle: 'ash.docs', key: 'docxParagraph' }, 'Paragraph {0}', index + 1));
-			}
 		} else if (index !== undefined) this.approximate = true;
 		const parts: HTMLElement[] = [paragraph];
 		let field = '';

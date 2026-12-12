@@ -1,3 +1,4 @@
+import { DOCX_CONTENT_TYPE } from '../../contrib/docs/common/docs.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { DocumentCommands } from '../../contrib/artifact/common/commands/documentCommands.js';
@@ -1407,7 +1408,7 @@ test('Artifacts opens the originating conversation from a published artifact car
 	using scoped = services.createChild();
 	using changed = new Emitter<void>();
 	const file: ArtifactResource = {
-		id: 'a'.repeat(64), title: 'Launch notes', resource: URI.file('/generated/launch-notes.md'), contentType: 'text/markdown', createdAt: 1,
+		id: 'a'.repeat(64), title: 'Launch notes', resource: URI.file('/generated/launch-notes.docx'), contentType: DOCX_CONTENT_TYPE, createdAt: 1,
 		source: { providerId: 'local-agent-host', accountId: null, sessionId: 'session', threadId: 'thread', itemId: 'reply', partId: 'markdown' },
 	};
 	let catalog: readonly ArtifactResource[] = [];
@@ -1448,7 +1449,7 @@ test('Artifacts opens the originating conversation from a published artifact car
 test('Artifacts reports generated file open failures and retains the published card', async () => {
 	using scoped = services.createChild();
 	const file: ArtifactResource = {
-		id: 'b'.repeat(64), title: 'Saved document', resource: URI.file('/generated/saved-document.md'), contentType: 'text/markdown', createdAt: 1,
+		id: 'b'.repeat(64), title: 'Saved document', resource: URI.file('/generated/saved-document.docx'), contentType: DOCX_CONTENT_TYPE, createdAt: 1,
 		source: { providerId: 'local-agent-host', accountId: null, sessionId: 'session', threadId: 'thread', itemId: 'reply', partId: 'markdown' },
 	};
 	scoped.registerInstance(IArtifactCatalogService, { ...createTestArtifactCatalogService(), files: [file], refresh: async () => { throw new Error('Catalog unavailable'); } });
@@ -2563,12 +2564,13 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	const workspace = fixture.child.get(IWorkspaceContextService).getWorkspace().id;
 	const home = getArtifactDraftHome(profile, workspace);
 	await fixture.files.createDirectory(home);
-	const existing = home.joinPathSegment('studio-launch.md');
-	const content = '# Edited launch brief\n\nExisting Docs edits\n';
-	await fixture.files.writeFile({ resource: existing, content });
+	const existing = home.joinPathSegment('studio-launch.docx');
+	const { createDocsPackage } = await import('../../contrib/docs/browser/docsWriter.js');
+	const content = createDocsPackage('# Edited launch brief\n\nExisting Docs edits\n', browser.window.document);
+	await fixture.files.writeFileBytes(existing, content);
 	const docs = await prepareArtifactFixtures(fixture.files, profile, workspace);
 	assert.equal(docs.toString(), existing.toString());
-	assert.equal((await fixture.files.readFile(docs)).content, content);
+	assert.deepEqual((await fixture.files.readFileBytes(docs)).bytes, content);
 	using view = new ArtifactFixture(fixture.child);
 	await view.editors.loadArtifactDocuments();
 	assert.deepEqual([...view.editors.artifactDocuments.get().values()].map(document => document.artifactKind).sort(), ['design', 'motion', 'slides', 'whiteboard']);
@@ -3077,13 +3079,12 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	using fixture = new AutoSaveFixture();
 	const { IArtifactAutoSaveService } = await import('../../services/artifactAutoSave/common/artifactAutoSaveService.js');
 	const { ArtifactAutoSaveService } = await import('../../services/artifactAutoSave/browser/artifactAutoSaveService.js');
-	const { DocxDocument } = await import('../../contrib/docs/browser/docxDocument.js');
+	const { DocsDocument } = await import('../../contrib/docs/browser/docsDocument.js');
 	fixture.child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	using autoSave = fixture.child.createInstance(ArtifactAutoSaveService);
 	fixture.child.registerInstance(IArtifactAutoSaveService, autoSave);
-	const { docx } = await import('../../contrib/docs/test/browser/docxFixture.js');
-	const { DocxEditorPane } = await import('../../contrib/docs/browser/docxEditorPane.js');
-	const { createDocxInput } = await import('../../contrib/docs/browser/docsEditorInput.js');
+	const { docx } = await import('../../contrib/docs/test/browser/docsFixture.js');
+	const { DocsWorkingCopy } = await import('../../contrib/docs/browser/docsWorkingCopy.js');
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
 	const { IArtifactTableService } = await import('../../contrib/artifact/common/artifactTableService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
@@ -3105,34 +3106,33 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	const signal = new AbortController().signal;
 	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; content: string; format: string; };
 	await assert.rejects(read());
-	using pane = fixture.child.createInstance(DocxEditorPane);
-	pane.create(browser.window.document.body);
-	await pane.setInput(createDocxInput({ resource }), signal);
+	using copy = await DocsWorkingCopy.open(resource, fixture.files, browser.window.document, signal);
+	const copies = fixture.child.get(IWorkingCopyService);
+	using registration = copies.register(copy);
+	using managed = autoSave.register(copy);
 	const first = await read();
 	assert.equal(first.format, 'docx');
 	assert.equal(first.content, 'Friday report');
 	await tools.execute(caller, { type: 'editBoundDocument', revision: first.revision, edits: [{ type: 'replace', old: 'Friday', text: 'Monday' }] }, signal);
-	assert.equal(pane.workingCopy?.document.text, 'Monday report');
-	assert.equal(pane.workingCopy?.isDirty, false);
-	assert.equal(pane.getContainer()?.querySelector('.ash-docx-body')?.textContent, 'Monday report');
+	assert.equal(copy.model.getValue(), 'Monday report');
+	assert.equal(copy.isDirty, false);
 	await assert.rejects(tools.execute(caller, { type: 'editBoundDocument', revision: first.revision, edits: [{ type: 'append', text: 'Stale' }] }, signal));
-	const copy = pane.workingCopy!;
-	const copies = fixture.child.get(IWorkingCopyService);
-	const diskText = async () => (await DocxDocument.open((await fixture.files.readFileBytes(resource)).bytes, browser.window.document, signal)).text;
+	const diskText = async () => (await DocsDocument.open((await fixture.files.readFileBytes(resource)).bytes, browser.window.document, signal)).text;
 	assert.ok(copies.isAutoSaveManaged(copy));
-	copy.update(model => model.undo());
+	copy.model.undo();
 	assert.ok(copy.isDirty);
 	await new Promise<void>(resolve => AshEvent.once(copy.onDidChangeDirty)(resolve));
 	assert.equal(await diskText(), 'Friday report');
-	copy.update(model => model.redo());
+	copy.model.redo();
 	await autoSave.flush(resource);
 	assert.equal(await diskText(), 'Monday report');
-	copy.update(model => model.replace(0, 0, 6, 'Sunday'));
+	copy.model.applyOperations([{ range: copy.model.getRangeAt(0, 6), text: 'Sunday' }]);
 	await autoSave.flush(resource);
 	assert.equal(await diskText(), 'Sunday report');
 	assert.equal(fixture.confirmations, 0);
 	assert.equal(fixture.saveDialogs, 0);
-	pane.clearInput();
+	managed.dispose();
+	registration.dispose();
 	assert.equal(copies.isAutoSaveManaged(copy), false);
 	await assert.rejects(read());
 });

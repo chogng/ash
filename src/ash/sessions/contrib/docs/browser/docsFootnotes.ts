@@ -1,6 +1,6 @@
-import { attr, child, children } from './docxDocument.js';
-import { type DocxPackage, word } from './docxPackage.js';
-import { relatedPart } from './docxStyles.js';
+import { attr, child, children } from './docsDocument.js';
+import { type DocxPackage, word } from './docsPackage.js';
+import { relatedPart } from './docsStyles.js';
 
 function label(value: number, format: string | undefined): string {
 	if (format === 'lowerLetter' || format === 'upperLetter') {
@@ -18,7 +18,7 @@ function label(value: number, format: string | undefined): string {
 }
 
 /** Reference ids address the package part. Visible numbers follow reference order, regardless of id. */
-export class DocxFootnotes {
+export class DocsFootnotes {
 	private readonly notes = new Map<string, Element>();
 	private readonly labels = new Map<string, string>();
 	private readonly rendered = new Map<string, HTMLElement>();

@@ -1,3 +1,5 @@
+import { DocsDocument } from '../../browser/docsDocument.js';
+import { docx } from './docsFixture.js';
 import { IDocsService } from '../../common/docsService.js';
 import { IDocumentConnection, DocumentConnection, documentConnectorAction } from '../../browser/documentConnection.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -26,20 +28,18 @@ import { IFileDialogService } from '../../../../../platform/dialogs/common/dialo
 import { IFileTextModelService } from '../../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import type { ITextResourceEditorInput } from '../../../../../platform/editor/common/editor.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../workbench/common/contributions.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
-import { IViewsService } from '../../../../../workbench/services/views/common/viewsService.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { EditorPanes } from '../../../../../workbench/browser/editor.js';
-import { DOCX_EDITOR_ID, DOCS_ARKDOWN_EDITOR_ID, DOCS_DEFAULT_MODE_SETTING } from '../../common/docs.js';
+import { DOCX_CONTENT_TYPE, DOCS_EDITOR_ID } from '../../common/docs.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { readArtifactSessionBindings } from '../../../../common/artifactSessionBinding.js';
+import { OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../../common/sessionCommands.js';
+import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../../common/artifactSessionBinding.js';
 import { createDocsOpener, newDocsResource, restoredDocsResource } from '../../browser/documentActions.js';
-import { createArkdownDocsInput } from '../../browser/docsEditorInput.js';
+import { createDocsInput } from '../../browser/docsEditorInput.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } from '../../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
@@ -59,19 +59,25 @@ for (const [key, value] of Object.entries({ window: browser.window, document: br
 await import('../../browser/docs.contribution.js');
 
 
-function draftPersistence(services: InstantiationService, previous: Partial<IFileService> = {}, backups?: IWorkingCopyBackupService): Map<string, string> {
-	const contents = new Map<string, string>();
+function draftPersistence(services: InstantiationService, previous: Partial<IFileService> = {}, backups?: IWorkingCopyBackupService): Map<string, Uint8Array> {
+	const contents = new Map<string, Uint8Array>();
+	if (!services.has(IEditorPart)) {
+		services.registerInstance(IEditorPart, { domNode: browser.window.document.body } as IEditorPart);
+	}
 	services.registerInstance(IUserDataProfileService, { currentProfile: { location: URI.file('/profile') } } as IUserDataProfileService);
 	services.registerInstance(IWorkspaceContextService, { getWorkspace: () => ({ id: 'docs-test' }) } as IWorkspaceContextService);
 	services.registerInstance(IWorkingCopyBackupService, backups ?? { resolve: async () => undefined, delete: async () => { } } as unknown as IWorkingCopyBackupService);
-	services.registerInstance(IFileService, { ...previous, createDirectory: async () => { }, writeFile: async ({ resource, content }: { resource: URI; content: string; }) => { contents.set(resource.toString(), content); return { revision: '1' }; } } as unknown as IFileService);
+	services.registerInstance(IFileService, { ...previous, createDirectory: async () => { }, writeFileBytes: async (resource: URI, content: Uint8Array) => { contents.set(resource.toString(), content); return { revision: '1' }; } } as unknown as IFileService);
 	return contents;
 }
 
-test('Docs resource creation always uses Markdown', () => {
-	assert.ok(newDocsResource('Document').path.endsWith('.md'));
-	assert.equal(DOCS_DEFAULT_MODE_SETTING, 'sessions.docs.editor');
-	assert.equal(DOCS_ARKDOWN_EDITOR_ID, 'sessions.editor.docs.markdown');
+async function documentText(bytes: Uint8Array): Promise<string> {
+	return (await DocsDocument.open(bytes, browser.window.document, new AbortController().signal)).text;
+}
+
+test('Docs resource creation uses DOCX', () => {
+	assert.ok(newDocsResource('Document').path.endsWith('.docx'));
+	assert.equal(DOCS_EDITOR_ID, 'sessions.editor.docs');
 });
 
 for (const failOpen of [false, true]) test(`Docs recovers an untitled backup and retires it only after opening succeeds: ${!failOpen}`, async () => {
@@ -84,7 +90,7 @@ for (const failOpen of [false, true]) test(`Docs recovers an untitled backup and
 	await backups.store({ resource: original, kind: 'text', content: 'Recovered content', updatedAt: 1 });
 	services.registerInstance(IAgentWindowService, {
 		openEntry: async (entry: IAgentWindowEntry) => {
-			assert.equal(persisted.get(entry.editorInput!.resource.toString()), 'Recovered content');
+			assert.equal(await documentText(persisted.get(entry.editorInput!.resource.toString())!), 'Recovered content');
 			assert.ok(await backups.resolve(original));
 			if (failOpen) throw new Error('Open failed');
 		}
@@ -108,22 +114,24 @@ test('Docs refuses old files before opening or retiring their backups', async ()
 	assert.equal((await backups.resolve(resource))?.content, 'old recovery');
 });
 
-test('Docs catalog retains Markdown inputs with uppercase extensions and explicit content types', () => {
+test('Docs catalog retains Word documents and leaves Markdown in Code', () => {
 	const generated = { hasResource: () => false } as unknown as IArtifactCatalogService;
-	assert.equal(isRetainedDocsInput({ resource: URI.file('/notes/UPPER.MD') }, generated, createTestDocsService()), true);
-	assert.equal(isRetainedDocsInput({ resource: URI.parse('untitled:/draft'), contentType: 'text/markdown' }, generated, createTestDocsService()), true);
+	assert.equal(isRetainedDocsInput({ resource: URI.file('/notes/UPPER.DOCX') }, generated, createTestDocsService()), true);
+	assert.equal(isRetainedDocsInput({ resource: URI.file('/notes/UPPER.MD') }, generated, createTestDocsService()), false);
+	assert.equal(isRetainedDocsInput({ resource: URI.parse('untitled:/draft'), contentType: 'text/markdown' }, generated, createTestDocsService()), false);
 	assert.equal(isRetainedDocsInput({ resource: URI.file('/notes/plain.txt') }, generated, createTestDocsService()), false);
 });
 
 test('retired Docs identities are not registered or retained as Docs', () => {
-	for (const id of ['sessions.editor.docs', 'ash.editor.document']) {
+	assert.equal(EditorPanes.getEditorPanes().filter(pane => pane.id === DOCS_EDITOR_ID).length, 1);
+	for (const id of ['sessions.editor.docs.markdown', 'sessions.editor.docs.docx', 'ash.editor.document']) {
 		assert.ok(!EditorPanes.getEditorPanes().some(pane => pane.id === id));
 	}
 	assert.equal(isRetainedDocsInput({ resource: URI.file('/legacy.ash-doc'), contentType: 'application/vnd.ash.document+json' }, { hasResource: () => false } as unknown as IArtifactCatalogService, createTestDocsService()), false);
 });
 
 for (const [createInput, editorId, contentType] of [
-	[createArkdownDocsInput, DOCS_ARKDOWN_EDITOR_ID, 'text/markdown'],
+	[createDocsInput, DOCS_EDITOR_ID, 'text/markdown'],
 ] as const) test(`Docs input adapter owns ${editorId} identity and rename`, () => {
 	const source = { resource: URI.parse('untitled:/initial'), editorId: 'test.source', rename: (resource: URI) => ({ resource }) };
 	const input = createInput(source);
@@ -137,14 +145,14 @@ for (const [createInput, editorId, contentType] of [
 
 for (const initialMode of ['chat', 'code'] as const) {
 	for (const finalMode of ['chat', 'code'] as const) {
-		test(`generated Markdown uses ${finalMode} presentation after refreshing from ${initialMode}`, async () => {
+		test(`generated DOCX uses ${finalMode} presentation after refreshing from ${initialMode}`, async () => {
 			using lifetime = new DisposableStore();
 			const services = lifetime.add(new InstantiationService());
 			const contextKeys = lifetime.add(new ContextKeyService());
 			const mode = AgentWindowModeContext.bindTo(contextKeys);
 			mode.set(initialMode);
 			const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: `${initialMode}-${finalMode}`, flushInterval: 0 }));
-			const resource = URI.parse('file:///generated/report.md');
+			const resource = URI.parse('ash-userdata:/user/documents/report.docx');
 			const refreshed = new DeferredPromise<void>();
 			const opened: ITextResourceEditorInput[] = [];
 			const entries: IAgentWindowEntry[] = [];
@@ -161,7 +169,7 @@ for (const initialMode of ['chat', 'code'] as const) {
 			} as unknown as IAgentWindowService);
 			services.registerInstance(IArtifactCatalogService, {
 				refresh: () => refreshed.p,
-				files: [{ resource, title: 'Report', contentType: 'text/markdown' }],
+				files: [{ resource, title: 'Report', contentType: DOCX_CONTENT_TYPE }],
 			} as unknown as IArtifactCatalogService);
 			const opener = lifetime.add(services.createInstance(OpenerService));
 			services.registerInstance(IOpenerService, opener);
@@ -179,7 +187,7 @@ for (const initialMode of ['chat', 'code'] as const) {
 				assert.equal(opened.length, 0);
 				assert.equal(entries.length, 1);
 				assert.equal(entries[0].agentWindowMode, 'chat');
-				assert.equal(entries[0].editorInput?.editorId, DOCS_ARKDOWN_EDITOR_ID);
+				assert.equal(entries[0].editorInput?.editorId, DOCS_EDITOR_ID);
 				assert.equal(entries[0].editorInput?.resource.toString(), resource.toString());
 			}
 			assert.equal(contextKeys.getValue(AgentWindowModeContext.key), finalMode);
@@ -187,33 +195,58 @@ for (const initialMode of ['chat', 'code'] as const) {
 	}
 }
 
-for (const [preference, extension] of [
-	[undefined, '.md'], ['automatic', '.md'], ['rich', '.md'], ['markdown', '.md'],
-] as const) test(`Docs routes ${preference ?? 'default'} creation to ${extension}`, async () => {
+test('Chat creates DOCX directly without a Markdown mode picker', async () => {
+	assert.equal(CommandsRegistry.hasCommand('sessions.docs.chooseEditor'), false);
 	using lifetime = new DisposableStore();
 	const services = lifetime.add(new InstantiationService());
-	const configuration = lifetime.add(new TestConfigurationService({ source: JSON.stringify({ [DOCS_DEFAULT_MODE_SETTING]: preference }) }));
-	assert.equal(configuration.getValue(DOCS_DEFAULT_MODE_SETTING), preference === 'markdown' ? 'markdown' : 'rich');
-	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: `${preference}`, flushInterval: 0 }));
-	services.registerInstance(IConfigurationService, configuration);
+	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'new-docs', flushInterval: 0 }));
 	services.registerInstance(IStorageService, storage);
-	services.registerInstance(IEditorPart, { groups: [] } as unknown as IEditorPart);
-	services.registerInstance(IViewsService, { getVisibleViewContainer: () => null } as unknown as IViewsService);
+	services.registerInstance(IEditorPart, { groups: [], domNode: browser.window.document.body } as unknown as IEditorPart);
 	const entries: IAgentWindowEntry[] = [];
 	services.registerInstance(IAgentWindowService, { openEntry: async (entry: IAgentWindowEntry) => { entries.push(entry); } } as unknown as IAgentWindowService);
 	const persisted = draftPersistence(services);
-	await services.invokeFunction(accessor => CommandsRegistry.getCommand('sessions.docs.newDocument')!(accessor));
+	const keys = lifetime.add(new ContextKeyService());
+	services.registerInstance(IContextKeyService, keys);
+	const mode = AgentWindowModeContext.bindTo(keys);
+	const create = () => services.invokeFunction(accessor => CommandsRegistry.getCommand('workbench.action.document.new')!(accessor));
+	mode.set('code');
+	await create();
+	assert.equal(entries.length, 0);
+	assert.equal(persisted.size, 0);
+	mode.set('chat');
+	await create();
 	assert.equal(entries.length, 1);
 	const input = entries[0].editorInput!;
-	assert.ok(input.resource.path.endsWith(extension));
+	assert.ok(input.resource.path.endsWith('.docx'));
 	assert.equal(input.resource.scheme, 'file');
 	assert.ok(input.resource.path.startsWith('/profile/creator/docs-test/docs/'));
-	assert.equal(persisted.get(input.resource.toString()), '');
-	assert.equal(input.contentType, 'text/markdown');
-	assert.equal(EditorPanes.getEditorPane(input)?.id, DOCS_ARKDOWN_EDITOR_ID);
+	assert.equal(await documentText(persisted.get(input.resource.toString())!), '');
+	assert.equal(input.contentType, DOCX_CONTENT_TYPE);
+	assert.equal(EditorPanes.getEditorPane(input)?.id, DOCS_EDITOR_ID);
 	assert.equal(entries[0].activityContext, 'sessions.activity.artifactsSelected');
 	assert.equal(entries[0].agentWindowMode, 'chat');
-	assert.ok(!EditorPanes.getEditorPanesForInput({ resource: input.resource, languageId: 'markdown' }).some(pane => pane.id === DOCS_ARKDOWN_EDITOR_ID));
+	assert.ok(!EditorPanes.getEditorPanesForInput({ resource: input.resource, languageId: 'markdown' }).some(pane => pane.id === DOCS_EDITOR_ID));
+});
+
+test('Chat creation binds a real DOCX draft and opens that same document', async () => {
+	using lifetime = new DisposableStore();
+	const services = lifetime.add(new InstantiationService());
+	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'docs-creation', flushInterval: 0 }));
+	services.registerInstance(IStorageService, storage);
+	const entries: IAgentWindowEntry[] = [];
+	services.registerInstance(IAgentWindowService, { openEntry: async (entry: IAgentWindowEntry) => { entries.push(entry); } } as unknown as IAgentWindowService);
+	const persisted = draftPersistence(services);
+	services.registerInstance(ISessionsManagementService, {} as ISessionsManagementService);
+	services.registerInstance(ISessionsService, {} as ISessionsService);
+	const resource = await services.invokeFunction(accessor => CommandsRegistry.getCommand('sessions.docs.createArtifactDraft')!(accessor)) as URI;
+	assert.ok(resource.path.endsWith('/document.docx'));
+	assert.equal(await documentText(persisted.get(resource.toString())!), '');
+	await saveArtifactSessionBinding(storage, { kind: 'docs', resource, sessionId: 'session', threadId: 'thread' });
+	await services.invokeFunction(accessor => CommandsRegistry.getCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID)!(accessor, resource.toString(), 'Draft'));
+	assert.equal(entries[0].editorInput?.resource.toString(), resource.toString());
+	assert.equal(entries[0].editorInput?.editorId, DOCS_EDITOR_ID);
+	assert.equal(entries[0].editorInput?.label, 'Draft');
+	assert.equal(persisted.size, 1);
 });
 
 test('Connect Local Word Document reuses one Chat, restores the original path and never takes over Code', async () => {
@@ -246,9 +279,9 @@ test('Connect Local Word Document reuses one Chat, restores the original path an
 	assert.equal(entries.length, 2);
 	assert.equal(readArtifactSessionBindings(storage).length, 1);
 	assert.equal(restoredDocsResource(storage)?.toString(), resource.toString());
-	assert.equal(EditorPanes.getEditorPane(entries[0].editorInput!)?.id, DOCX_EDITOR_ID);
+	assert.equal(EditorPanes.getEditorPane(entries[0].editorInput!)?.id, DOCS_EDITOR_ID);
 	assert.equal(entries[1].editorInput?.label, 'My report.docx');
-	assert.notEqual(EditorPanes.getEditorPane({ resource })?.id, DOCX_EDITOR_ID);
+	assert.notEqual(EditorPanes.getEditorPane({ resource })?.id, DOCS_EDITOR_ID);
 });
 
 test('an installed document provider binds unsaved text to one Chat without a native application API', async () => {
@@ -393,19 +426,31 @@ test('Docs text conversion captures unsaved Markdown before awaiting draft creat
 	await pending;
 	assert.deepEqual(reads, []);
 	assert.equal(entries.length, 1);
-	assert.equal(entries[0].editorInput?.editorId, DOCS_ARKDOWN_EDITOR_ID);
-	assert.ok(entries[0].editorInput?.resource.path.endsWith('.md'));
-	assert.equal(persisted.get(entries[0].editorInput!.resource.toString()), '# Unsaved title\n\nDraft body\n');
-	assert.doesNotMatch(persisted.get(entries[0].editorInput!.resource.toString())!, /Edited while conversion awaits/u);
+	assert.equal(entries[0].editorInput?.editorId, DOCS_EDITOR_ID);
+	assert.ok(entries[0].editorInput?.resource.path.endsWith('.docx'));
+	assert.equal(await documentText(persisted.get(entries[0].editorInput!.resource.toString())!), 'Unsaved title\nDraft body');
 });
 
-test('Docs imports a general DOCX directly into an Arkdown Markdown draft', async () => {
-	const { createZip } = await import('../../../../../base/common/zip.js');
-	const { VSBuffer } = await import('../../../../../base/common/buffer.js');
-	const bytes = createZip([
-		{ path: '_rels/.rels', contents: VSBuffer.fromString('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>') },
-		{ path: 'word/document.xml', contents: VSBuffer.fromString('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Imported Word document</w:t></w:r></w:p></w:body></w:document>') },
-	]).buffer;
+test('an explicit Markdown import preserves the source without claiming ordinary Code files', async () => {
+	using lifetime = new DisposableStore();
+	const services = lifetime.add(new InstantiationService());
+	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'import-markdown', flushInterval: 0 }));
+	const entries: IAgentWindowEntry[] = [];
+	const bytes = new TextEncoder().encode('# Review\r\n\r\nNotes');
+	services.registerInstance(IStorageService, storage);
+	services.registerInstance(IFileDialogService, { showOpenDialog: async () => [URI.file('/review.md')] } as unknown as IFileDialogService);
+	const persisted = draftPersistence(services, { stat: async () => ({ sizeBytes: bytes.length }), readFileBytes: async () => ({ bytes }) } as unknown as Partial<IFileService>);
+	services.registerInstance(IAgentWindowService, { openEntry: async (entry: IAgentWindowEntry) => { entries.push(entry); } } as IAgentWindowService);
+	const { importDocumentArtifact } = await import('../../browser/docsImportExport.js');
+	await services.invokeFunction(importDocumentArtifact);
+	const input = entries[0].editorInput!;
+	assert.equal(input.editorId, DOCS_EDITOR_ID);
+	assert.ok(input.resource.path.endsWith('/review.md'));
+	assert.deepEqual(persisted.get(input.resource.toString()), bytes);
+});
+
+test('Docs imports a Word document as an independent byte-preserving copy', async () => {
+	const bytes = docx();
 	using lifetime = new DisposableStore();
 	const services = lifetime.add(new InstantiationService());
 	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'import-docx', flushInterval: 0 }));
@@ -417,9 +462,9 @@ test('Docs imports a general DOCX directly into an Arkdown Markdown draft', asyn
 	services.registerInstance(IAgentWindowService, { openEntry: async (entry: IAgentWindowEntry) => { entries.push(entry); } } as IAgentWindowService);
 	const { importDocumentArtifact } = await import('../../browser/docsImportExport.js');
 	await services.invokeFunction(importDocumentArtifact);
-	assert.equal(entries[0].editorInput?.editorId, DOCS_ARKDOWN_EDITOR_ID);
-	assert.ok(entries[0].editorInput?.resource.path.endsWith('/import.md'));
-	assert.equal(persisted.get(entries[0].editorInput!.resource.toString())?.trim(), 'Imported Word document');
+	assert.equal(entries[0].editorInput?.editorId, DOCS_EDITOR_ID);
+	assert.ok(entries[0].editorInput?.resource.path.endsWith('/import.docx'));
+	assert.deepEqual(persisted.get(entries[0].editorInput!.resource.toString()), bytes);
 });
 
 test('Docs recovery checks the refreshed account catalog and retains Code source presentation', async () => {
@@ -461,7 +506,7 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 	using contribution = services.invokeFunction(createDocsBackupContribution);
 	await contribution.onWorkspaceRestored!();
 	assert.deepEqual(opened.map(entry => entry.input.resource.toString()), [localResource.toString(), codeResource.toString()]);
-	assert.equal(opened[0].input.editorId, DOCS_ARKDOWN_EDITOR_ID);
+	assert.equal(opened[0].input.editorId, DOCS_EDITOR_ID);
 	assert.equal(opened[0].groupId, 1);
 	assert.equal(opened[1].input.editorId, undefined);
 	assert.equal(opened[1].groupId, 0);

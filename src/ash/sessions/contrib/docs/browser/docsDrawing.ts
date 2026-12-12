@@ -1,6 +1,6 @@
-import { drawing, office, word } from './docxPackage.js';
-import type { DocxDocument } from './docxDocument.js';
-import { color, type DocxStyles } from './docxStyles.js';
+import { drawing, office, word } from './docsPackage.js';
+import type { DocsDocument } from './docsDocument.js';
+import { color, type DocsStyles } from './docsStyles.js';
 
 const wp = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
 const wps = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape';
@@ -13,7 +13,7 @@ function emu(value: string | null | undefined, fallback = 0): number {
 	return value && Number.isFinite(Number(value)) ? Math.min(8192, Math.max(-8192, Number(value) / 9525)) : fallback;
 }
 
-function box(node: Element, parent: HTMLElement, styles: DocxStyles, paragraphs: (node: Element) => HTMLElement[]): HTMLElement | undefined {
+function box(node: Element, parent: HTMLElement, styles: DocsStyles, paragraphs: (node: Element) => HTMLElement[]): HTMLElement | undefined {
 	const properties = descendant(node, wps, 'spPr');
 	if (!properties) return;
 	const shape = parent.ownerDocument.createElement('span');
@@ -99,10 +99,10 @@ function position(marker: HTMLElement, anchor: Element, object: HTMLElement, wid
 	object.style.top = (y - (rect.top - sheet.top) / scale) + 'px';
 }
 
-export class DocxDrawings {
+export class DocsDrawings {
 	private readonly anchors = new WeakMap<HTMLElement, () => void>();
 
-	constructor(private readonly model: DocxDocument, private readonly styles: DocxStyles) { }
+	constructor(private readonly model: DocsDocument, private readonly styles: DocsStyles) { }
 
 	paint(node: Element, parent: HTMLElement, paragraphs: (node: Element) => HTMLElement[]): boolean {
 		const anchor = descendant(node, wp, 'anchor');

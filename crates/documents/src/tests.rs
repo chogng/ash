@@ -13,7 +13,7 @@ fn native_document_replay_keeps_user_edits_and_metadata_after_restart() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.sqlite");
     let catalog = Arc::new(SqliteArtifactCatalog::open(&path).unwrap());
-    let directory = temp.path().canonicalize().unwrap().join("documents");
+    let directory = dunce::canonicalize(temp.path()).unwrap().join("documents");
     let documents = Documents::new(catalog.clone(), directory.clone());
     let session = SessionId::new("session").unwrap();
     let thread = ThreadId::new("thread").unwrap();
@@ -26,7 +26,13 @@ fn native_document_replay_keeps_user_edits_and_metadata_after_restart() {
         .list(ash_artifact_catalog::NATIVE_ARTIFACT_CLIENT, &[])
         .unwrap();
     let file = documents.file_path(&before[0].file.id).unwrap();
-    std::fs::write(&file, "# User edit").unwrap();
+    assert_eq!(file.extension().unwrap(), "docx");
+    assert_eq!(before[0].file.content_type, DOCX_CONTENT_TYPE);
+    let xml = document_xml(&std::fs::read(&file).unwrap());
+    assert!(xml.contains(r#"<w:pStyle w:val="Heading1"/>"#));
+    assert!(xml.contains(">Original</w:t>"));
+    let edited = word::encode("# User edit").unwrap();
+    std::fs::write(&file, &edited).unwrap();
     drop(documents);
     let documents = Documents::new(catalog.clone(), directory);
     assert!(
@@ -34,7 +40,7 @@ fn native_document_replay_keeps_user_edits_and_metadata_after_restart() {
             .accept_completed_turn(&session, &thread, &output())
             .unwrap()
     );
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "# User edit");
+    assert_eq!(std::fs::read(&file).unwrap(), edited);
     assert_eq!(
         catalog
             .list(ash_artifact_catalog::NATIVE_ARTIFACT_CLIENT, &[])
@@ -72,4 +78,30 @@ fn document_routes_exclude_other_native_artifact_kinds() {
         .unwrap();
     let documents = Documents::new(catalog, temp.path().to_owned());
     assert!(documents.file_path(&id).is_none());
+}
+
+fn document_xml(bytes: &[u8]) -> String {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    for part in [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "word/styles.xml",
+        "word/_rels/document.xml.rels",
+    ] {
+        assert!(archive.by_name(part).is_ok());
+    }
+    std::io::read_to_string(archive.by_name("word/document.xml").unwrap()).unwrap()
+}
+
+#[test]
+fn reply_becomes_word_paragraphs_runs_lists_and_tables() {
+    let file = word::encode("**中文 & text**\n\n3. first\n4. next\n\n|a|b|\n|--|--|\n|one|two|\n\n<script>\u{1}</script>").unwrap();
+    let xml = document_xml(&file);
+    assert!(xml.contains("<w:b/>"));
+    assert!(xml.contains("中文 &amp; text"));
+    assert!(xml.contains(">3. </w:t>"));
+    assert!(xml.contains(">4. </w:t>"));
+    assert_eq!(xml.matches("<w:tc>").count(), 4);
+    assert!(xml.contains("&lt;script&gt;�&lt;/script&gt;"));
+    assert_eq!(xml.matches("<w:p>").count(), xml.matches("</w:p>").count());
 }

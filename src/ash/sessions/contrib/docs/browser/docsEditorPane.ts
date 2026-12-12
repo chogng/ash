@@ -2,27 +2,34 @@ import { matchesWorkingCopyBackup } from '../../../../workbench/services/working
 import './docsEditorPane.css';
 import { ArkdownEditorPane } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
 import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
-import { MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { IArtifactAutoSaveService } from '../../../services/artifactAutoSave/common/artifactAutoSaveService.js';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
-import { Action, Separator } from '../../../../base/common/actions.js';
-import { basename } from '../../../../base/common/resources.js';
+import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
+import { basename, extUri } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import type { EditorWorkingCopy } from '../../../../workbench/browser/parts/editor/textResourceEditor.js';
+import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { DocsWorkingCopy } from './docsWorkingCopy.js';
+import { DocsDocument } from './docsDocument.js';
+import { DocsLayout } from './docsLayout.js';
+import './docsView.css';
 import type { IResourceEditorInput, ISaveOptions } from '../../../../workbench/common/editor.js';
 import { resourceFileName } from '../../../../workbench/browser/download.js';
 import { IFileTextModelService } from '../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import type { DocumentTextFormat } from '../../../../workbench/services/documentEditor/common/documentCodec.js';
-import { DOCS_DEFAULT_MODE_SETTING, DOCS_ARKDOWN_EDITOR_ID, type DocsEditorMode } from '../common/docs.js';
+import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
 import type { ISessionsEditorPage } from '../../../browser/parts/editorPart.js';
 import { ArtifactTitleBarWidget } from '../../artifact/browser/artifactTitleBarWidget.js';
 import { ArtifactTitleActions } from '../../artifact/browser/artifactTitleActions.js';
@@ -37,11 +44,15 @@ import { exportDocsDocument, exportDocsFile, getDocsExportFormats } from './docs
 
 /** Docs presentation over Arkdown and the shared file-backed text working copy. */
 export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
-	readonly id = DOCS_ARKDOWN_EDITOR_ID;
+	readonly id = DOCS_EDITOR_ID;
 	private readonly editor: ArkdownEditorPane;
 	private titlebar!: ArtifactTitleBarWidget;
 	private root!: HTMLElement;
 	private body!: HTMLElement;
+	private main!: HTMLElement;
+	private preview!: HTMLElement;
+	private status!: HTMLElement;
+	private readonly copyListeners = this._register(new MutableDisposable<DisposableStore>());
 	private documentInput: IResourceEditorInput | undefined;
 	private readonly autoSaveScope = this._register(new MutableDisposable());
 	private exportActions: readonly Action[] = [];
@@ -51,32 +62,34 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 	private selectionToolbar!: DocsSelectionToolbar;
 	private comments!: DocsCommentsWidget;
 	public get titlebarContent(): HTMLElement { return this.titlebar.domNode; }
-	public get workingCopy(): EditorWorkingCopy | undefined { return this.editor.workingCopy; }
+	public get workingCopy(): IWorkingCopy | undefined { return this.editor.workingCopy; }
 
-	constructor(private readonly onSave: (() => Promise<void | boolean>) | undefined,
+	constructor(onSave: (() => Promise<void | boolean>) | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IThemeService theme: IThemeService,
 		@IStorageService storage: IStorageService,
 		@IArtifactAutoSaveService private readonly autoSave: IArtifactAutoSaveService,
 		@IFileTextModelService private readonly models: IFileTextModelService,
 		@IWorkingCopyBackupService private readonly backups: IWorkingCopyBackupService,
+		@IFileService private readonly files: IFileService,
+		@IDialogService private readonly dialogs: IDialogService,
+		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 	) {
-		super(DOCS_ARKDOWN_EDITOR_ID, theme, storage);
-		this.editor = this._register(instantiation.createInstance(ArkdownEditorPane, { id: DOCS_ARKDOWN_EDITOR_ID, onSave }));
+		super(DOCS_EDITOR_ID, theme, storage);
+		this.editor = this._register(instantiation.createInstance(ArkdownEditorPane, { id: DOCS_EDITOR_ID, onSave }));
 		this._register(this.editor.onTitleAreaUpdate(() => this.refreshActions()));
 	}
 
 	override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
-		this.root = h(document, 'section', { className: 'ash-docs-workspace', attributes: { 'data-artifact-mode': 'docs', 'data-docs-format': 'markdown' } });
+		this.root = h(document, 'section', { className: 'ash-docs-workspace', attributes: { 'data-artifact-mode': 'docs' } });
 		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, document, localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'), undefined));
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
 		this._register(titleActions.onDidChangeHandoffAvailability(() => { this.titlebar.closeTitleMenu(); this.titlebar.refreshTitleActions(); }));
 		this.titlebar.setTitleActions(() => this.documentInput ? [
 			...this.docsToolbar.getDocumentActions(), new Separator(),
-			...titleActions.getActions({ title: this.documentInput.label ?? basename(this.documentInput.resource), getCodeAttachment: () => ({ name: resourceFileName(basename(this.documentInput!.resource), 'text/markdown'), content: this.editor.getControl()?.getText() ?? '' }) }),
+			...titleActions.getActions({ title: this.documentInput.label ?? basename(this.documentInput.resource), getCodeAttachment: () => ({ name: resourceFileName(basename(this.documentInput!.resource).replace(/\.docx$/iu, '.md'), 'text/markdown'), content: this.editor.getControl()?.getText() ?? '' }) }),
 		] : []);
 		this.body = h(document, 'div', { className: 'ash-docs-workspace-body ash-artifact-surface' });
 		const context = this._register(this.contextKeys.createScoped(this.root));
@@ -100,7 +113,16 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 			menuClassName: 'ash-docs-format-menu ash-docs-insert-menu',
 			getMenuActionViewItem: getDocsMenuActionViewItem,
 		}));
-		this.root.append(main, this.toolbar.domNode);
+		this.main = main;
+		this.preview = h(document, 'div', { className: 'ash-docx-scroll' });
+		this.preview.hidden = true;
+		this.preview.tabIndex = 0;
+		this.status = h(document, 'div', { className: 'ash-docx-status' });
+		this.status.hidden = true;
+		this.root.append(main, this.preview, this.status, this.toolbar.domNode);
+		this._register(addDisposableListener(this.preview, 'keydown', event => {
+			if (event.key === 'Escape') { event.preventDefault(); this.hidePreview(); this.editor.focus(); }
+		}));
 		parent.append(this.root);
 		this.editor.create(this.body);
 		this.selectionToolbar = this._register(scopedInstantiation.createInstance(DocsSelectionToolbar, this.root, () => this.editor.getControl(), () => this.docsToolbar.getSelectionActions()));
@@ -132,28 +154,45 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.titlebar.closeTitleMenu();
 		this.hideMenus();
-		// Existing shared models already own live edits. New models can recover a migrated draft.
-		const backup = this.models.getModel(input.resource) ? undefined : await this.backups.resolve(input.resource);
+		if (this.workingCopy && extUri.isEqual(this.workingCopy.resource, input.resource)) return;
+		this.hidePreview();
+		this.copyListeners.clear();
+		const word = isDocsResource(input.resource);
+		const backup = !word && this.models.getModel(input.resource) ? undefined : await this.backups.resolve(input.resource, word ? DOCS_EDITOR_ID : undefined);
 		signal.throwIfAborted();
-		await this.editor.setInput(input, signal);
-		if (backup && this.workingCopy && matchesWorkingCopyBackup(backup, this.workingCopy) && !this.workingCopy.isDirty) await this.workingCopy.restoreBackup(backup.content);
+		if (word) {
+			const managed = extUri.isEqualOrParent(input.resource, this.profiles.currentProfile.location);
+			const copy = await DocsWorkingCopy.open(input.resource, this.files, this.root.ownerDocument, signal, managed);
+			try {
+				if (backup && matchesWorkingCopyBackup(backup, copy)) copy.restoreBackup(backup.content);
+			} catch (error) { copy.dispose(); throw error; }
+			await this.editor.setInput(input, signal, copy);
+			const listeners = this.copyListeners.value = new DisposableStore();
+			listeners.add(copy.onDidChangeContent(() => this.hidePreview()));
+			listeners.add(copy.onDidChangeDirty(() => this.updateStatus()));
+			listeners.add(copy.onDidChangeExternalChange(() => this.updateStatus()));
+		} else {
+			await this.editor.setInput(input, signal);
+			if (backup && this.workingCopy && matchesWorkingCopyBackup(backup, this.workingCopy) && !this.workingCopy.isDirty) await this.workingCopy.restoreBackup(backup.content);
+		}
+		this.root.dataset.docsFormat = word ? 'docx' : 'markdown';
+		this.updateStatus();
 		this.documentInput = input;
 		this.comments.setEditor(this.editor.getControl());
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);
-		this.editor.setMode(this.configuration.getValue<DocsEditorMode>(DOCS_DEFAULT_MODE_SETTING) ?? 'rich');
 		this.titlebar.setTitle(input.label ?? basename(input.resource));
 		this.titlebar.refreshTitleActions();
 		this.refreshActions();
 	}
 
-	override clearInput(): void { this.titlebar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput(); }
+	override clearInput(): void { this.copyListeners.clear(); this.hidePreview(); this.titlebar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput(); }
 	override layout(dimension: IDimension): void {
 		this.root.style.width = `${dimension.width}px`;
 		this.root.style.height = `${dimension.height}px`;
 		this.editor.layout({ width: this.body.clientWidth, height: this.body.clientHeight });
 		this.selectionToolbar.update();
 	}
-	override focus(): void { this.editor.focus(); }
+	override focus(): void { if (this.preview.hidden) this.editor.focus(); else this.preview.focus(); }
 	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); if (!visible) { this.titlebar?.closeTitleMenu(); this.hideMenus(); } }
 	override getControl(): ArkdownEditor | undefined { return this.editor.getControl(); }
 	get isDirty(): boolean { return this.editor.isDirty; }
@@ -166,8 +205,13 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 		return [...this.editor.getAccessibilityHelp(), localize({ bundle: 'ash.docs', key: 'exportHelp' }, 'Export offers Word document, PDF document and Markdown file. Export creates a separate file from the current document, including unsaved edits. PDF contains rendered page images.'), localize({ bundle: 'ash.docs', key: 'imageHelp' }, 'Insert image opens a local PNG, JPEG, GIF or WebP file. Images can also be pasted or dropped and are embedded in the document. Use Tab to focus an image. Its toolbar offers alignment; More provides Copy image, Edit image description, Set image size and Delete image. Drag a side handle to resize proportionally. Focus a handle and use Left or Right to change width, Shift for larger steps, Home for the minimum and End to fit the text column. Escape cancels a drag or returns to the document. Delete removes the selected image. Image edits support undo and redo. Each local image can be up to 8 MB.'), localize({ bundle: 'ash.docs', key: 'editingToolsHelp' }, 'The bottom toolbar provides Typography, Table, Image, Checklist, Dropdown, More, Comments and Ask Ash. Use Tab to reach it and arrow keys to choose an action. Typography independently sets serif or sans fonts for all headings and body text in this document. Changes save with the document and support undo. The selection toolbar has Text style for paragraph and heading levels. More contains lists, code blocks, dividers, dates and page width. The document title menu and document context menu provide Markdown source and Discuss document. Page width changes only this editor view. Checklist is an insertion action; the selection list menu reports the current list format. Dropdown inserts a labeled choice block; its selection saves with the document and supports undo. Discuss document opens the chat. Ask Ash adds the selection or document to the chat draft without sending. Selecting text opens a formatting toolbar above the selection. The selection toolbar provides underline, text colors, highlight and list indentation. Control or Command+U toggles underline. In list text, Tab and Shift+Tab increase or decrease indentation. Default clears text color; No highlight clears the highlight. Right-click the selection or press Shift+F10 to reach its formatting controls; use arrow keys to choose an action. Escape closes the toolbar and returns to the selection. Right-click outside a selection to open the document context menu.'), localize({ bundle: 'ash.docs', key: 'commentsHelp' }, 'Select text and choose Add comment, or press Control or Command+Alt+M, to open the comment input beside the selection. At a comment, this shortcut opens its thread. Comments opens the sidebar; New comment starts a document comment. Tab reaches each thread and its reply, edit, delete, resolve and reopen controls. Enter posts a comment; Shift+Enter or Alt+Enter inserts a new line. Escape closes the floating input or sidebar and returns to the document. Unsent input is retained. Filters show open, resolved or all threads. Comment changes save with the document and support undo and redo. Read-only documents allow reading comments. The accessible view includes all comment threads.')];
 	}
 	exportText(format: DocumentTextFormat): string { return (format === 'markdown' ? this.editor.getControl()?.getText() : this.editor.getControl()?.getPlainText()) ?? ''; }
+	async exportSource(format: string): Promise<string | Uint8Array> {
+		if (format === 'docx' && this.workingCopy instanceof DocsWorkingCopy) return this.workingCopy.serialize(new AbortController().signal);
+		return this.exportText('markdown');
+	}
 	getArtifactFormats() { return getDocsExportFormats(); }
 	async exportArtifact(format: string, signal: AbortSignal): Promise<Uint8Array> {
+		if (format === 'docx' && this.workingCopy instanceof DocsWorkingCopy) return this.workingCopy.serialize(signal);
 		return exportDocsDocument(this.exportText('markdown'), format, this.root.ownerDocument, signal);
 	}
 
@@ -177,8 +221,57 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 		this.docsToolbar.update();
 		this.comments?.update();
 		this.selectionToolbar?.update();
-		this.titlebar.setActions(this.editor.getActions().filter(action => !editing.some(edit => edit.id === action.id)), this.exportActions);
+		const actions = this.editor.getActions().filter(action => !editing.some(edit => edit.id === action.id));
+		const copy = this.workingCopy;
+		if (copy instanceof DocsWorkingCopy) {
+			const action = (id: string, label: string, icon: typeof Lxicon.copy, run: () => Promise<void>): IAction =>
+				({ id: 'sessions.docs.' + id, label, tooltip: label, icon, enabled: true, run });
+			actions.push(
+				action('preview', this.preview.hidden ? localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout') : localize({ bundle: 'ash.docs', key: 'closeLayout' }, 'Close Word preview'), Lxicon.preview, () => this.togglePreview(copy)),
+				action('copy', localize({ bundle: 'ash.docs', key: 'docxSaveCopy' }, 'Save a copy…'), Lxicon.copy, () => this.exportFile('docx')),
+				action('reload', localize({ bundle: 'ash.docs', key: 'docxReload' }, 'Reload from disk'), Lxicon.refresh, async () => {
+					if (copy.isDirty && !(await this.dialogs.confirm({ message: localize({ bundle: 'ash.docs', key: 'docxConfirmReload' }, 'Discard unsaved changes and reload this document?') })).confirmed) return;
+					if (copy === this.workingCopy) await copy.revert(new AbortController().signal);
+				}),
+			);
+		}
+		this.titlebar.setActions(actions, this.exportActions);
 	}
+	private updateStatus(): void {
+		const copy = this.workingCopy;
+		this.status.hidden = !(copy instanceof DocsWorkingCopy);
+		if (!(copy instanceof DocsWorkingCopy)) return;
+		this.status.classList.toggle('conflict', copy.hasExternalChange);
+		this.status.textContent = copy.hasExternalChange ? localize({ bundle: 'ash.docs', key: 'docxChanged' }, 'The file changed outside Ash. Reload it or save a separate copy.')
+			: copy.isReadonly ? localize({ bundle: 'ash.docs', key: 'docxReadonly' }, 'This Word document is read-only.')
+				: copy.isDirty ? localize({ bundle: 'ash.docs', key: 'docxDirty' }, 'Unsaved changes') : localize({ bundle: 'ash.docs', key: 'docxSaved' }, 'Saved locally');
+	}
+
+	private hidePreview(): void {
+		if (!this.preview || this.preview.hidden) return;
+		this.preview.hidden = true;
+		this.preview.replaceChildren();
+		this.main.hidden = this.toolbar.domNode.hidden = false;
+		this.refreshActions();
+	}
+
+	private async togglePreview(copy: DocsWorkingCopy): Promise<void> {
+		if (!this.preview.hidden) { this.hidePreview(); this.editor.focus(); return; }
+		const version = copy.editVersion;
+		const signal = new AbortController().signal;
+		const document = await DocsDocument.open(await copy.serialize(signal), this.root.ownerDocument, signal);
+		if (this.isDisposed || this.workingCopy !== copy || copy.editVersion !== version) return;
+		this.hideMenus();
+		const pages = h(this.root.ownerDocument, 'div', { className: 'ash-docx-pages' });
+		this.preview.replaceChildren(pages);
+		this.main.hidden = this.toolbar.domNode.hidden = true;
+		this.preview.hidden = false;
+		try { new DocsLayout(pages, document).render(); }
+		catch (error) { this.hidePreview(); throw error; }
+		this.refreshActions();
+		this.preview.focus();
+	}
+
 	private hideMenus(): void {
 		this.toolbar?.hideMenu();
 		this.contextMenu?.hide();
@@ -188,7 +281,8 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 	private async exportFile(format: string): Promise<void> {
 		const input = this.documentInput;
 		if (!input || !this.editor.getControl()) return;
-		const source = this.editor.getControl()!.getText();
+		const source = await this.exportSource(format);
+		if (this.isDisposed || this.documentInput !== input) return;
 		await this.instantiation.invokeFunction(exportDocsFile, source, input.resource, format, this.root.ownerDocument,
 			() => !this.isDisposed && this.documentInput === input);
 	}

@@ -14,9 +14,12 @@ ash-protocol = { workspace = true }
 ash-utils-path = { workspace = true }
 ash-file-access = { workspace = true }
 ash-file-system = { workspace = true }
+pulldown-cmark = { workspace = true }
 serde_json = { workspace = true }
+zip = { workspace = true }
 
 [dev-dependencies]
+dunce = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

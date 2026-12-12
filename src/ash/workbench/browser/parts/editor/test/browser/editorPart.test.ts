@@ -4426,8 +4426,8 @@ test('retired Arkdown file views restore as source without changing Chat Docs id
 		assert.equal(editor.activeInput?.initialText, initialText);
 		assert.equal(editor.saveWorkingSet('migrated').groups[0].editors[0].paneId, 'stanza.editor.code');
 		assert.equal(saved.groups[0].editors[0].paneId, 'ash.editor.markdown');
-		const docs = serializers.deserialize(serializers.serialize({ resource: URI.parse('untitled:/docs.md'), editorId: 'sessions.editor.docs.markdown', initialText }));
-		assert.equal(docs.editorId, 'sessions.editor.docs.markdown');
+		const docs = serializers.deserialize(serializers.serialize({ resource: URI.parse('untitled:/docs.md'), editorId: 'sessions.editor.docs', initialText }));
+		assert.equal(docs.editorId, 'sessions.editor.docs');
 		assert.equal(docs.initialText, initialText);
 	} finally { dom.window.close(); }
 });

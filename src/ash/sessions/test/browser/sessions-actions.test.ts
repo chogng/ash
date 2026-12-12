@@ -148,7 +148,7 @@ for (const kind of ['sheet', 'docs'] as const) test(`artifact creation saves its
 	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
 	const calls: string[] = [];
 	let mode = 'chat';
-	const resource = URI.file(kind === 'docs' ? '/artifacts/document.md' : '/artifacts/table.json');
+	const resource = URI.file(kind === 'docs' ? '/artifacts/document.docx' : '/artifacts/table.json');
 	services.registerInstance(IContextKeyService, { getValue: () => mode } as unknown as IContextKeyService);
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IArtifactTableService, {

@@ -1,8 +1,10 @@
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { FileService } from '../../../src/ash/platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
-import { DocxWorkingCopy } from '../../../src/ash/sessions/contrib/docs/browser/docxWorkingCopy.js';
-import { DocxView } from '../../../src/ash/sessions/contrib/docs/browser/docxView.js';
+import { DocsWorkingCopy } from '../../../src/ash/sessions/contrib/docs/browser/docsWorkingCopy.js';
+import { DocsLayout } from '../../../src/ash/sessions/contrib/docs/browser/docsLayout.js';
+import { DocsDocument } from '../../../src/ash/sessions/contrib/docs/browser/docsDocument.js';
+import '../../../src/ash/sessions/contrib/docs/browser/docsView.css';
 import { exportDocsDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
 import './chatFixtureLocalization.js';
 import '../../../src/ash/sessions/browser/media/style.css';
@@ -14,7 +16,7 @@ import { registerCodeEditorServices } from '../../../src/ash/editor/test/browser
 import { TextModel } from '../../../src/ash/editor/common/model/textModel.js';
 import { loadArkdown } from '../../../src/ash/workbench/contrib/markdown/browser/arkdown/arkdownRuntime.js';
 import { ArkdownEditor } from '../../../src/ash/workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
-import type { DocsEditorMode } from '../../../src/ash/sessions/contrib/docs/common/docs.js';
+import type { ArkdownEditorMode } from '../../../src/ash/workbench/contrib/markdown/common/arkdownEditor.js';
 import type { DocsTypography, DocsFontFamily } from '../../../src/ash/workbench/contrib/markdown/common/arkdownTypography.js';
 import type { ArkdownTextColor } from '../../../src/ash/workbench/contrib/markdown/browser/arkdown/arkdownRuntime.js';
 import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
@@ -52,8 +54,25 @@ let model: TextModel | undefined;
 let editor: ArkdownEditor | undefined;
 let comments: DocsCommentsWidget | undefined;
 const errors: string[] = [];
-let docx: DocxWorkingCopy | undefined;
+let docx: DocsWorkingCopy | undefined;
 const fixture = {
+	async roundTripDraft(bytes: number[]) {
+		using files = new FileService();
+		using provider = new InMemoryFileSystemProvider();
+		using registration = files.registerProvider('ash-userdata', provider);
+		const resource = URI.parse('ash-userdata:/user/creator/demo/docs/document.docx');
+		const signal = new AbortController().signal;
+		await files.createDirectory(URI.parse('ash-userdata:/user/creator/demo/docs'));
+		await files.writeFileBytes(resource, new Uint8Array(bytes));
+		using copy = await DocsWorkingCopy.open(resource, files, document, signal);
+		const empty = copy.model.getValue();
+		await copy.editFromChat(copy.editVersion, [{ type: 'append', text: '# 标题\n\n**正文**' }], signal);
+		copy.model.undo();
+		const undone = copy.model.getValue();
+		copy.model.redo();
+		using next = await DocsWorkingCopy.open(resource, files, document, signal);
+		return { empty, undone, dirty: copy.isDirty, reopened: next.model.getValue(), exported: Array.from(await next.serialize(signal)) };
+	},
 	async openDocx(bytes: number[]) {
 		backgroundEditors.clear();
 		const files = backgroundEditors.add(new FileService());
@@ -66,13 +85,19 @@ const fixture = {
 		const pages = document.createElement('div');
 		pages.className = 'ash-docx-pages';
 		host.append(pages);
-		docx = backgroundEditors.add(await DocxWorkingCopy.open(resource, files, document, new AbortController().signal));
-		backgroundEditors.add(new DocxView(pages, docx, () => {}));
+		docx = backgroundEditors.add(await DocsWorkingCopy.open(resource, files, document, new AbortController().signal));
+		new DocsLayout(pages, await DocsDocument.open(new Uint8Array(bytes), document, new AbortController().signal)).render();
 	},
-	get docxText() { return docx!.document.text; },
+	get docxText() { return docx!.model.getValue(); },
+	insertDocx(anchor: string, text: string) {
+		const model = docx!.model;
+		const index = model.getValue().indexOf(anchor);
+		if (index < 0) throw new Error('Missing text anchor');
+		model.applyOperations([{ range: model.getRangeAt(index + anchor.length, 0), text }]);
+	},
 	async saveDocx() {
 		await docx!.save(new AbortController().signal);
-		return Array.from(docx!.document.serialize());
+		return Array.from(await docx!.serialize(new AbortController().signal));
 	},
 	async backgroundHighlights(count: number) {
 		backgroundEditors.clear();
@@ -91,7 +116,7 @@ const fixture = {
 		}
 	},
 	closeBackgroundEditor() { backgroundEditorLifetimes.pop()?.dispose(); },
-	async mount(source: string, mode: DocsEditorMode = 'rich', inFrame = false) {
+	async mount(source: string, mode: ArkdownEditorMode = 'rich', inFrame = false) {
 		comments?.dispose(); comments = undefined; imageToolbarResources.clear(); editor?.dispose(); model?.dispose(); errors.length = 0;
 		const runtime = await loadArkdown();
 		model = new TextModel(source);
@@ -113,7 +138,7 @@ const fixture = {
 	get source() { return model!.getValue(); },
 	get plainText() { return editor!.getPlainText(); },
 	get errors() { return [...errors]; },
-	mode(value: DocsEditorMode) { editor!.setMode(value); },
+	mode(value: ArkdownEditorMode) { editor!.setMode(value); },
 	readOnly(value: boolean) { editor!.setReadOnly(value); },
 	insertBlock(value: string) { editor!.insertBlock(value); },
 	async insertImage(source: string, name = 'Studio.png') {

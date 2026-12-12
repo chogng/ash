@@ -1,3 +1,4 @@
+import { createDocsPackage } from '../../../contrib/docs/browser/docsWriter.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
@@ -7,7 +8,7 @@ import { registerWorkbenchServiceContribution } from '../../../../workbench/brow
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { createArkdownDocsInput } from '../../../contrib/docs/browser/docsEditorInput.js';
+import { createDocsInput } from '../../../contrib/docs/browser/docsEditorInput.js';
 import { artifactCanvasModes } from '../../../contrib/artifact/common/artifactWorkspace.js';
 import { getArtifactDraftHome } from '../../../contrib/artifact/browser/artifactStorage.js';
 import { documentFromShapes, serializeArtifactCanvasDocument, type ArtifactCanvasShape } from '../../../contrib/artifact/common/model/artifactCanvasDocument.js';
@@ -29,7 +30,7 @@ registerWorkbenchServiceContribution({
 			// The hidden product-page group exposes the sample to Artifacts without adding a Code document.
 			const pageGroup = editors.groups.find(group => group.id === editors.pageGroupId)!;
 			if (!pageGroup.inputs.some(input => input.resource.toString() === resource.toString())) {
-				await editors.openEditor(createArkdownDocsInput({ resource }), { pinned: true, inactive: true, preserveFocus: true }, { groupId: pageGroup.id });
+				await editors.openEditor(createDocsInput({ resource }), { pinned: true, inactive: true, preserveFocus: true }, { groupId: pageGroup.id });
 			}
 		});
 		blockRestorationUntil(ready);
@@ -40,8 +41,8 @@ registerWorkbenchServiceContribution({
 /** Seed once, including a completion marker so deleted fixtures stay deleted and edits survive reload. */
 export async function prepareArtifactFixtures(files: IFileService, profile: URI, workspaceId: string): Promise<URI> {
 	const home = getArtifactDraftHome(profile, workspaceId);
-	const marker = home.joinPathSegment('test-data-v2');
-	const docs = home.joinPathSegment('studio-launch.md');
+	const marker = home.joinPathSegment('test-data-v3');
+	const docs = home.joinPathSegment('studio-launch.docx');
 	try { await files.stat(marker); return docs; } catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }
 	await files.createDirectory(home);
 	for (const [kind, shapes] of [['slides', createSlides()], ['design', createDesign()], ['whiteboard', createWhiteboard()], ['motion', createMotion()]] as const) {
@@ -62,14 +63,18 @@ export async function prepareArtifactFixtures(files: IFileService, profile: URI,
 		await writeMissing(files, tables.joinPathSegment(`${fixtureTableIds[kind]}.json`), JSON.stringify({ kind, rows, createdAt: Date.now(), title: exampleText('exampleTitle', '{0} example', getArtifactTitle(kind)) }));
 	}
 	const markdown = exampleText('exampleDocsContent', '# Studio launch brief\n\nLaunch a shared home for the studio’s work. Start with a small pilot and use feedback to guide the public release.\n\n## Readiness checklist\n\n- [x] Review the visual direction\n- [ ] Invite the pilot group\n- [ ] Publish the launch notes\n\n## Schedule\n\n| Milestone | Target |\n| --- | --- |\n| Pilot | Tuesday |\n| Feedback review | Thursday |\n| Public launch | Next Monday |');
-	await writeMissing(files, docs, markdown);
+	await writeMissing(files, docs, createDocsPackage(markdown, document));
 	await files.writeFile({ resource: marker, content: '1' });
 	return docs;
 }
 
-async function writeMissing(files: IFileService, resource: URI, content: string): Promise<void> {
+async function writeMissing(files: IFileService, resource: URI, content: string | Uint8Array): Promise<void> {
 	try { await files.stat(resource); return; } catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }
-	await files.writeFile({ resource, content });
+	if (typeof content === 'string') {
+		await files.writeFile({ resource, content });
+	} else {
+		await files.writeFileBytes(resource, content);
+	}
 }
 
 const fixtureCanvasIds = {

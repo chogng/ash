@@ -58,11 +58,11 @@ test('Optional Academy opens research papers alongside built-in Docs', { tag: ['
 	}, paper);
 	await quick.runCommand('workbench.action.files.openFile');
 	await expect(page.locator('.stanza-structured-editor-pane[data-ash-editor-client]:visible')).toBeVisible();
-	await quick.runCommand('sessions.docs.chooseEditor');
-	await quick.select('New blank document');
+	await quick.runCommand('workbench.action.document.new');
 	const rich = page.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
 	await expect(rich).toBeVisible({ timeout: 20_000 });
-	await rich.fill('Arkdown Docs draft');
-	await expect(rich).toHaveText('Arkdown Docs draft');
+	await rich.click();
+	await page.keyboard.insertText('Docs draft');
+	await expect(rich).toHaveText('Docs draft');
 	await expect(page.locator('.stanza-structured-editor-pane[data-ash-editor-client]:visible')).toHaveCount(0);
 });

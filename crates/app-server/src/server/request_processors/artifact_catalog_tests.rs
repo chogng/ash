@@ -279,8 +279,8 @@ fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_file
         })
         .collect();
     assert_eq!(ids.len(), 2);
-    let published = format!("{}.md", ids[0]);
-    let blocked = format!("{}.md", ids[1]);
+    let published = format!("{}.docx", ids[0]);
+    let blocked = format!("{}.docx", ids[1]);
 
     // The first startup cannot publish anything. Keep the receipts for the next attempt.
     std::fs::write(&directory, "not a directory").unwrap();
@@ -349,22 +349,10 @@ fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_file
     );
     assert!(files.read_file(Path::new(&blocked), 100).is_err());
 
-    let markdown = pending[1]
-        .turn
-        .items
-        .iter()
-        .rev()
-        .find_map(|item| match item {
-            ThreadItem::AgentMessage { text, .. } => Some(text.clone()),
-            _ => None,
-        })
-        .unwrap();
     std::fs::remove_dir(directory.join(&blocked)).unwrap();
     processor.publish_native(&server.updates);
-    assert_eq!(
-        std::fs::read_to_string(directory.join(&blocked)).unwrap(),
-        markdown
-    );
+    let bytes = std::fs::read(directory.join(&blocked)).unwrap();
+    assert!(bytes.starts_with(b"PK\x03\x04"));
     assert!(history.pending_turn_completions(0).unwrap().is_empty());
     assert_eq!(store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap().len(), 2);
 }
@@ -380,7 +368,9 @@ fn document_publication_recovers_after_its_source_session_is_deleted() {
         .unwrap();
     let history = Arc::new(SqliteThreadStore::open(&database).unwrap());
     assert_eq!(history.pending_turn_completions(0).unwrap().len(), 2);
-    let directory = profile.path().canonicalize().unwrap().join("documents");
+    let directory = dunce::canonicalize(profile.path())
+        .unwrap()
+        .join("documents");
     let server = crate::tests::server()
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
         .unwrap();
@@ -388,7 +378,7 @@ fn document_publication_recovers_after_its_source_session_is_deleted() {
     let published = store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap();
     assert_eq!(published.len(), 2);
     for file in published {
-        assert!(directory.join(format!("{}.md", file.file.id)).is_file());
+        assert!(directory.join(format!("{}.docx", file.file.id)).is_file());
     }
     drop(server);
 }
@@ -401,7 +391,9 @@ fn ordinary_completions_are_acknowledged_without_accessing_the_document_director
     stage_turns(&database, None);
     let history = Arc::new(SqliteThreadStore::open(&database).unwrap());
     assert_eq!(history.pending_turn_completions(0).unwrap().len(), 2);
-    let directory = profile.path().canonicalize().unwrap().join("documents");
+    let directory = dunce::canonicalize(profile.path())
+        .unwrap()
+        .join("documents");
     std::fs::write(&directory, "not a directory").unwrap();
     let server = crate::tests::server()
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
@@ -421,7 +413,9 @@ fn reading_the_artifact_catalog_does_not_create_pending_documents() {
     let database = profile.path().join("state.sqlite");
     let store = Arc::new(SqliteArtifactCatalog::open(&database).unwrap());
     let history = Arc::new(SqliteThreadStore::open(&database).unwrap());
-    let directory = profile.path().canonicalize().unwrap().join("documents");
+    let directory = dunce::canonicalize(profile.path())
+        .unwrap()
+        .join("documents");
     let server = crate::tests::server()
         .with_artifact_catalog(store, directory.clone(), Some(history.clone()))
         .unwrap();
