@@ -220,7 +220,11 @@ File paths start with src/, extensions/, or test/ and accept / or \\ separators.
 			process.exitCode = 1;
 		}
 	} finally {
-		rmSync(outputDirectory, { recursive: true, force: true });
+		if (process.env.ASH_UNIT_TEST_PRESERVE_OUTPUT === '1') {
+			process.stdout.write(`Preserved unit test output: ${outputDirectory}\n`);
+		} else {
+			rmSync(outputDirectory, { recursive: true, force: true });
+		}
 	}
 }
 
