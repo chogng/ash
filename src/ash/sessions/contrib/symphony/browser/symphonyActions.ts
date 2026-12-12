@@ -109,13 +109,15 @@ for (const [order, label, index] of [
 	});
 }
 
-MenusRegistry.appendMenuItem(Menus.SymphonyProjectRowToolbar, {
-	submenu: Menus.SymphonyProjectContext,
-	title: localize('symphony.moreProjectActions', 'More project actions'),
-	icon: Lxicon.ellipsis,
-	group: 'navigation',
-	when: InSymphonyContext,
-});
+for (const [id, title] of [
+	[Menus.SymphonyProjectRowToolbar, localize('symphony.moreProjectActions', 'More project actions')],
+	[Menus.SymphonyProjectHeaderToolbar, localize('symphony.projectActions', 'Project actions')],
+] as const) {
+	MenusRegistry.appendMenuItem(id, {
+		submenu: Menus.SymphonyProjectContext, title, icon: Lxicon.ellipsis,
+		group: 'navigation', order: 2, when: InSymphonyContext,
+	});
+}
 
 for (const [pinned, label, icon] of [
 	[true, localize2('symphony.pinProject', 'Pin'), Lxicon.pin],
@@ -123,9 +125,13 @@ for (const [pinned, label, icon] of [
 ] as const) {
 	registerAction2(class SetSymphonyProjectPin extends Action2 {
 		constructor() {
+			const when = SymphonyProjectPinnedContext.isEqualTo(!pinned);
 			super({
 				id: pinned ? SymphonyProjectCommands.pin : SymphonyProjectCommands.unpin, title: label, icon, precondition: InSymphonyContext,
-				menu: { id: Menus.SymphonyProjectContext, group: '2_organize', order: 1, when: SymphonyProjectPinnedContext.isEqualTo(!pinned) },
+				menu: [
+					{ id: Menus.SymphonyProjectContext, group: '2_organize', order: 1, when },
+					...(!pinned ? [{ id: Menus.SymphonyProjectRowToolbar, group: 'navigation', order: 1, when }] : []),
+				],
 			});
 		}
 		override run(accessor: ServicesAccessor, id?: unknown): void {

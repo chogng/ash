@@ -102,6 +102,7 @@
 }
 
 .ash-sidebar-tree-item-actions {
+	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	flex: 0 0 auto;
 }

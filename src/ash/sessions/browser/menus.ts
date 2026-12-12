@@ -18,6 +18,7 @@ export const Menus = {
 	SidebarCodeProjectContext: new MenuId('SidebarCodeProjectContext'),
 	SymphonyProjectContext: new MenuId('SymphonyProjectContext'),
 	SymphonyProjectRowToolbar: new MenuId('SymphonyProjectRowToolbar'),
+	SymphonyProjectHeaderToolbar: new MenuId('SymphonyProjectHeaderToolbar'),
 	SymphonyProjectsToolbar: new MenuId('SymphonyProjectsToolbar'),
 	SymphonyProjectSort: new MenuId('SymphonyProjectSort'),
 	SessionSectionToolbar: new MenuId('SessionSectionToolbar'),

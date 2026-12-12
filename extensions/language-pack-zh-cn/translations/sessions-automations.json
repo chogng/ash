@@ -36,7 +36,7 @@
     "symphony.helpHint": "按 Alt+F1 查看 交响曲 键盘帮助。",
     "symphony.verbosityTitle": "交响曲 无障碍帮助",
     "symphony.verbosityDescription": "聚焦 交响曲 控件时提示键盘帮助。",
-    "symphony.help": "交响曲在 Ash 内派发 Issue。在项目列表中使用方向键和 Enter 打开项目看板。置顶项目显示在「项目」上方。按 Tab 聚焦「项目」标题旁的「排序方式」和「新建项目」。聚焦「项目」标题后，按 Shift+F10 可打开同一组操作。在项目行按 Tab 聚焦「更多项目操作」，或按 Shift+F10 打开菜单。看板上的「项目操作」也可置顶、编辑和移除项目。在 Code 设置的「已归档」中可以恢复项目。项目看板支持按文字和来源筛选。新建 Issue 时使用所选项目的工作流。项目没有工作流时，为内置本地工作流选择执行目录。在标题中按 Enter 可加入待办，也可选择新建并派发。打开「管理工作流」，可从 GitHub 拉取 Issue 或暂停派发。手动派发模式下，拉取的 Issue 留在待办。用方向键在卡片间移动，按 Enter 查看详情、Agent 会话和关联 PR。本地运行结束后，卡片进入待验收。选择完成确认交付结果。暂停会停止当前轮次，恢复沿用同一会话。暂停派发会阻止新执行启动。关闭页面后，调度继续运行。<keybinding:editor.action.accessibleView> 以文本读取看板和详情。",
+    "symphony.help": "交响曲在 Ash 内派发 Issue。在项目列表中使用方向键和 Enter 打开项目看板。置顶项目显示在「项目」上方。按 Tab 聚焦「项目」标题旁的「排序方式」和「新建项目」。聚焦「项目」标题后，按 Shift+F10 可打开同一组操作。在项目行按 Tab 聚焦行内操作，按左右方向键切换。按 Shift+F10 打开菜单。看板上的「项目操作」也可置顶、编辑和移除项目。在 Code 设置的「已归档」中可以恢复项目。项目看板支持按文字和来源筛选。新建 Issue 时使用所选项目的工作流。项目没有工作流时，为内置本地工作流选择执行目录。在标题中按 Enter 可加入待办，也可选择新建并派发。打开「管理工作流」，可从 GitHub 拉取 Issue 或暂停派发。手动派发模式下，拉取的 Issue 留在待办。用方向键在卡片间移动，按 Enter 查看详情、Agent 会话和关联 PR。本地运行结束后，卡片进入待验收。选择完成确认交付结果。暂停会停止当前轮次，恢复沿用同一会话。暂停派发会阻止新执行启动。关闭页面后，调度继续运行。<keybinding:editor.action.accessibleView> 以文本读取看板和详情。",
     "symphony.activityHelp": "交响曲 在看板中显示 Issue、Agent 执行和关联 PR。",
     "symphony.workflowPath": "工作流文件",
     "symphony.workflowPlaceholder": "/project/WORKFLOW.md",

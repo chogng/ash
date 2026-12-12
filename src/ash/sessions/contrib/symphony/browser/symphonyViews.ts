@@ -5,6 +5,7 @@ import {
 } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
+import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -20,6 +21,7 @@ import { autorun, derived, observableValue } from '../../../../base/common/obser
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { createActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
@@ -65,6 +67,16 @@ class SymphonyProjectActionViewItem extends ButtonActionViewItem {
 	get trigger(): HTMLElement { return this.button.element; }
 }
 
+function projectActionViewItemProvider(menus: IContextMenuService): ActionViewItemProvider {
+	return (action, options) => {
+		const iconOptions = { ...options, iconOnly: true };
+		return action instanceof SubmenuItemAction
+			? new DropdownMenuActionViewItem(action, () => action.actions, menus,
+				{ ...iconOptions, menuWidth: 'content' }, () => ({ anchorAlignment: AnchorAlignment.Right }))
+			: createActionViewItem(action, menus, iconOptions);
+	};
+}
+
 function createSymphonyProjectMenu(context: IContextKeyService, menus: IContextMenuService, symphony: ISymphonyService) {
 	const pinned = SymphonyProjectPinnedContext.bindTo(context);
 	return (project: SymphonyProject, anchor: ContextMenuAnchor, menuTarget?: IContextMenuDelegate['menuTarget']): void => {
@@ -72,7 +84,6 @@ function createSymphonyProjectMenu(context: IContextKeyService, menus: IContextM
 		menus.showContextMenu({
 			menuId: Menus.SymphonyProjectContext, contextKeyService: context, menuActionOptions: { arg: project.id },
 			getAnchor: () => anchor, menuTarget, autoSelectFirstItem: true, menuWidth: 'content',
-			anchorAlignment: menuTarget?.getExpandedTrigger ? AnchorAlignment.Right : undefined,
 		});
 	};
 }
@@ -117,6 +128,7 @@ export class SymphonyProjectsView extends ViewPane {
 		const projectsGroup = derived(reader => ({ id: projectsGroupId, label, collapsible: hasUnpinnedProjects.read(reader) }));
 		const pinnedGroup = { id: 'pinned', label: localize('symphony.pinnedProjects', 'Pinned') };
 		const isGroup = (item: ProjectNavigationItem) => item.id === projectsGroupId || item === pinnedGroup;
+		const actionViewItemProvider = projectActionViewItemProvider(contextMenus);
 		const projectToolbars = this._register(new DisposableMap<string, DisposableStore & { readonly toolbar: MenuWorkbenchToolBar; }>());
 		const getProjectToolbar = (item: ProjectNavigationItem): HTMLElement => {
 			const existing = projectToolbars.get(item.id);
@@ -132,10 +144,7 @@ export class SymphonyProjectsView extends ViewPane {
 				ariaLabel: localize('symphony.projectActions', 'Project actions'),
 				contextKeyService: rowContext,
 				menuOptions: { arg: item.id },
-				actionViewItemProvider: (action, options) => action instanceof SubmenuItemAction
-					? new DropdownMenuActionViewItem(action, () => action.actions, contextMenus,
-						{ ...options, iconOnly: true, menuWidth: 'content' }, () => ({ anchorAlignment: AnchorAlignment.Right }))
-					: undefined,
+				actionViewItemProvider,
 			} satisfies IMenuWorkbenchToolBarOptions));
 			// The tree provides one Tab stop for its rows. Tab reaches the focused row's actions.
 			toolbar.setFocusable(false);
@@ -148,6 +157,12 @@ export class SymphonyProjectsView extends ViewPane {
 					event.preventDefault();
 					tree.domFocus();
 				}
+			}));
+			resources.add(toolbar.actionRunner.onDidRun(({ action, error }) => {
+				if (error || (action.id !== SymphonyProjectCommands.pin && action.id !== SymphonyProjectCommands.unpin)) return;
+				// Pinning moves the row between groups and can detach the focused action.
+				this.revealProject(item.id);
+				tree.domFocus();
 			}));
 			projectToolbars.set(item.id, Object.assign(resources, { toolbar }));
 			return toolbar.element;
@@ -179,7 +194,7 @@ export class SymphonyProjectsView extends ViewPane {
 			getRowKind: item => isGroup(item) ? 'group' : undefined,
 			getGroupToolbar: item => item.id === projectsGroupId ? toolbar.element : undefined,
 			getItemToolbar: getProjectToolbar,
-			getIcon: item => item.pinned ? Lxicon.pinFilled : Lxicon.folder,
+			getIcon: item => item.pinned ? undefined : Lxicon.folder,
 			getAction: item => isGroup(item) ? undefined : () => symphony.selectProject(item.id),
 		}));
 		this._register(addDisposableListener(tree.element, 'keydown', event => {
@@ -188,7 +203,7 @@ export class SymphonyProjectsView extends ViewPane {
 			const toolbar = item && projectToolbars.get(item.id)?.toolbar;
 			if (toolbar && toolbar.element.isConnected && !toolbar.element.hidden) {
 				event.preventDefault();
-				toolbar.focus();
+				toolbar.focus(0);
 			}
 		}));
 		this._register(tree.onContextMenu(({ element, anchor, browserEvent }) => {
@@ -352,7 +367,6 @@ export class SymphonyMonitorEditor extends EditorPane {
 		parent.append(this.domNode); super.create(this.domNode);
 		const context = this._register(this.contextKeys.createScoped(this.domNode));
 		context.createKey('sessionsSymphonyFocused', true);
-		const showProjectMenu = createSymphonyProjectMenu(context, this.menus, this.symphony);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			if (!this.domNode.contains(event.relatedTarget as Node) && this.configuration.getValue<boolean>(AccessibilityVerbositySettingId.Symphony)) {
 				status(localize('symphony.helpHint', 'Press Alt+F1 for Symphony keyboard help.'));
@@ -439,15 +453,19 @@ export class SymphonyMonitorEditor extends EditorPane {
 		}));
 		manage.element.setAttribute('aria-haspopup', 'menu');
 		const projectActionsLabel = localize('symphony.projectActions', 'Project actions');
-		const projectActions = this._register(new Button(toolbar, {
-			...defaultButtonStyles, label: projectActionsLabel, title: projectActionsLabel, icon: Lxicon.ellipsis, iconOnly: true, presentation: 'quiet',
-			onClick: () => {
-				const project = this.symphony.state.get().project;
-				if (project) showProjectMenu(project, projectActions.element, { element: projectActions.element, getExpandedTrigger: () => projectActions.element });
-			},
+		const projectActions = this._register(this.instantiation.createInstance(MenuWorkbenchToolBar, toolbar, Menus.SymphonyProjectHeaderToolbar, {
+			ariaLabel: projectActionsLabel,
+			contextKeyService: context,
+			menuOptions: { shouldForwardArgs: true },
+			actionViewItemProvider: projectActionViewItemProvider(this.menus),
+		} satisfies IMenuWorkbenchToolBarOptions));
+		const pinned = SymphonyProjectPinnedContext.bindTo(context);
+		const projectId = derived(reader => this.symphony.state.read(reader).project?.id);
+		this._register(autorun(reader => {
+			const id = projectId.read(reader);
+			projectActions.context = id;
+			pinned.set(id !== undefined && this.symphony.sidebarPreferences.read(reader).pinned.includes(id));
 		}));
-		projectActions.element.setAttribute('aria-haspopup', 'menu');
-		projectActions.element.setAttribute('aria-expanded', 'false');
 		const importLabel = localize('symphony.importWorkflow', 'Import workflow');
 		const importInToolbar = this._register(new Button(toolbar, { ...defaultButtonStyles, label: importLabel, presentation: 'secondary', onClick: onImport }));
 		const newIssueLabel = localize('symphony.newIssue', 'New issue');
