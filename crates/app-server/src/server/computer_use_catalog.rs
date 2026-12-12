@@ -31,6 +31,7 @@ const DEFINITIONS: [(&str, &str, &str); 4] = [
     ),
 ];
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(super) fn contains(name: &str) -> bool {
     DEFINITIONS
         .iter()
