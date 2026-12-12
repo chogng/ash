@@ -40,6 +40,7 @@ import { ContextKeyService, IContextKeyService } from '../../../../../platform/c
 import { bindTestColorTheme } from '../../../../../../../test/fixtures/browser/themeFixture.js';
 import { lightColorTheme, darkColorTheme, highContrastLightColorTheme, highContrastDarkColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../platform/theme/test/common/testThemeService.js';
+import { defaultDisplay } from '../../../../../sessions/contrib/symphony/browser/symphonyDisplay.js';
 import { SymphonyProjectsView } from '../../../../../sessions/contrib/symphony/browser/symphonyViews.js';
 import { ISymphonyService, type SymphonyViewState } from '../../../../../sessions/contrib/symphony/browser/symphonyService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -147,7 +148,7 @@ const commands: string[] = [];
 let watchers = 0;
 const workflow = {
 	id: 'fixture', path: '/fixture/WORKFLOW.md', directory: '/fixture', builtin: false, tracker: 'local' as const,
-	enabled: true, planFirst: false, autoDispatch: false, customAutomation: false, pullRequested: false, error: undefined,
+	enabled: true, planFirst: false, autoDispatch: false, customAutomation: false, requiredLabels: [], pullRequested: false, error: undefined,
 };
 const projectRecord = { id: 'fixture', name: 'fixture', description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: [URI.file(workflow.directory)] };
 const project = { id: 'project:fixture', projectRecord, directory: workflow.directory, workflows: [workflow] };
@@ -157,6 +158,8 @@ const symphonyState = observableValue<SymphonyViewState>('layout fixture', {
 });
 const symphony: ISymphonyService = {
 	state: symphonyState,
+	display: observableValue('layout fixture display', defaultDisplay),
+	setDisplay: () => { }, setDefaultDisplay: async () => { },
 	updateIssueSetting: async () => { },
 	configure: async () => false,
 	projectCatalog: undefined,

@@ -193,11 +193,40 @@ fn repository_identity_rejects_paths_and_option_injection() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn lists_all_repository_labels_before_pulling_issues_with_the_selected_names() {
+    let http = Arc::new(FakeHttp::default());
+    let label = |name: &str| json!({"name":name, "color":"123456", "node_id":name});
+    http.push(
+        200,
+        json!(
+            (0..100)
+                .map(|n| label(&format!("tag-{n}")))
+                .collect::<Vec<_>>()
+        ),
+    );
+    http.push(200, json!([label("docs & help")]));
+    http.push(200, json!([]));
+    let client = github(http.clone());
+    let labels = client.issue_labels(&repository()).await.unwrap();
+    assert_eq!(labels.len(), 101);
+    assert_eq!(labels[100].name, "docs & help");
+    let selected = [labels[0].name.clone(), labels[100].name.clone()];
+    client
+        .issues(&repository(), &selected, IssueState::Open, 1)
+        .await
+        .unwrap();
+    let requests = http.requests.lock().unwrap();
+    assert!(requests[0].url().ends_with("/labels?per_page=100&page=1"));
+    assert!(requests[1].url().ends_with("/labels?per_page=100&page=2"));
+    assert!(requests[2].url().ends_with("&labels=tag-0%2Cdocs+%26+help"));
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn requests_bind_the_ash_grant_and_reject_redirects() {
     let http = Arc::new(FakeHttp::default());
     http.push(200, json!([]));
     let page = github(http.clone())
-        .issues(&repository(), IssueState::Open, 1)
+        .issues(&repository(), &[], IssueState::Open, 1)
         .await
         .unwrap();
     assert!(page.issues.is_empty());
@@ -244,7 +273,7 @@ async fn http_refusals_remain_structured_and_redacted() {
             )));
         assert_eq!(
             github(http)
-                .issues(&repository(), IssueState::Open, 1)
+                .issues(&repository(), &[], IssueState::Open, 1)
                 .await,
             Err(expected)
         );
@@ -256,7 +285,7 @@ async fn invalid_input_and_cancelled_operations_do_not_send_requests() {
     let http = Arc::new(FakeHttp::default());
     let client = github(http.clone());
     assert!(matches!(
-        client.issues(&repository(), IssueState::Open, 0).await,
+        client.issues(&repository(), &[], IssueState::Open, 0).await,
         Err(Error::InvalidInput(_))
     ));
     assert!(matches!(
@@ -276,7 +305,7 @@ async fn invalid_input_and_cancelled_operations_do_not_send_requests() {
     source.cancel();
     let client = GitHub::for_account(Arc::new(Credentials), http.clone(), source.token()).unwrap();
     assert_eq!(
-        client.issues(&repository(), IssueState::Open, 1).await,
+        client.issues(&repository(), &[], IssueState::Open, 1).await,
         Err(Error::Cancelled)
     );
     assert!(http.requests.lock().unwrap().is_empty());
@@ -299,7 +328,7 @@ async fn issue_reader_excludes_prs_and_reads_every_comment_page() {
     http.push(200, json!([]));
     let client = github(http.clone());
     let page = client
-        .issues(&repository(), IssueState::Open, 1)
+        .issues(&repository(), &[], IssueState::Open, 1)
         .await
         .unwrap();
     assert_eq!(
@@ -322,7 +351,7 @@ async fn issue_pagination_continues_after_a_full_page_of_pull_requests() {
     pr["pull_request"] = json!({});
     http.push(200, json!(vec![pr; 100]));
     let page = github(http)
-        .issues(&repository(), IssueState::Open, 25)
+        .issues(&repository(), &[], IssueState::Open, 25)
         .await
         .unwrap();
     assert!(page.issues.is_empty());
@@ -461,7 +490,7 @@ async fn authorization_revoked_after_client_creation_remains_an_authentication_e
     )
     .unwrap();
     assert_eq!(
-        client.issues(&repository(), IssueState::Open, 1).await,
+        client.issues(&repository(), &[], IssueState::Open, 1).await,
         Err(Error::AuthenticationRequired)
     );
     assert!(http.requests.lock().unwrap().is_empty());

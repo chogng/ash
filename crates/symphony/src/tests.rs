@@ -29,6 +29,12 @@ fn issue(id: &str, state: &str, priority: i64) -> Issue {
         priority: Some(priority),
         created_at: "2026-10-08".into(),
         updated_at: None,
+        closed_at: None,
+        due_at: None,
+        milestone: None,
+        creator: None,
+        parent_issue_id: None,
+        assignees: Vec::new(),
         branch_name: None,
         assignee_id: None,
         blocked_by: BTreeMap::new(),
@@ -45,6 +51,74 @@ fn observation(status: SymphonyTaskStatus) -> Observation {
         turn_id: None,
         error: None,
     }
+}
+
+#[test]
+fn display_priority_prefers_tracker_priority_and_accepts_only_explicit_rank_labels() {
+    let mut item = issue("owner/repo#1", "open", 3);
+    item.labels = vec!["priority: P1".into(), "p0".into(), "P4".into()];
+    assert_eq!(item.board_priority(), Some(3));
+    item.priority = None;
+    assert_eq!(item.board_priority(), Some(0));
+    assert_eq!(item.priority, None);
+    item.labels.remove(1);
+    assert_eq!(item.board_priority(), Some(1));
+    item.labels = vec![
+        "P5".into(),
+        "P10".into(),
+        "feature: P0".into(),
+        "p1 bug".into(),
+    ];
+    assert_eq!(item.board_priority(), None);
+}
+
+#[test]
+fn status_clock_survives_restart_and_worker_progress_while_in_the_same_column() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("store.db");
+    let store = Store::open(&path).unwrap();
+    let id = store
+        .submit_builtin(
+            "task",
+            None,
+            root.path(),
+            "Review",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let created = store.job(&id).unwrap().issue.created_at_ms().unwrap();
+    let reserved = store.reserve(created + 1).unwrap().remove(0);
+    store
+        .observe(
+            &reserved,
+            observation(SymphonyTaskStatus::Running),
+            created + 2,
+        )
+        .unwrap();
+    store
+        .observe(
+            &reserved,
+            observation(SymphonyTaskStatus::Running),
+            created + 3,
+        )
+        .unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    let running = store.job(&id).unwrap();
+    assert_eq!(running.status_changed_at_ms, Some(created + 1));
+    assert_eq!(running.updated_at_ms, Some(created + 2));
+    store
+        .observe(
+            &running,
+            observation(SymphonyTaskStatus::Completed),
+            created + 4,
+        )
+        .unwrap();
+    assert_eq!(
+        store.job(&id).unwrap().status_changed_at_ms,
+        Some(created + 4)
+    );
 }
 
 #[test]
@@ -287,9 +361,6 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
     store
         .update_issue_settings("hold", Change::AutoDispatch(false))
         .unwrap();
-    store
-        .update_issue_settings("all", Change::RequiredLabels(vec![]))
-        .unwrap();
     for invalid in [
         "..",
         "owner/..",
@@ -299,19 +370,19 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
     ] {
         assert!(
             store
-                .request_repository_pull(root.path(), invalid, None)
+                .request_repository_pull(root.path(), invalid, None, vec![])
                 .is_err()
         );
     }
     let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
     store
-        .request_repository_pull(root.path(), "Owner/Repo", Some(&owner))
+        .request_repository_pull(root.path(), "Owner/Repo", Some(&owner), vec![])
         .unwrap();
     assert!(store.needs_host().unwrap());
     drop(store);
     let store = Store::open(&db).unwrap();
     store
-        .request_repository_pull(root.path(), "owner/repo", None)
+        .request_repository_pull(root.path(), "owner/repo", Some(&owner), vec![])
         .unwrap();
     let board = store.board().unwrap();
     assert_eq!(board.workflows.len(), 1);
@@ -325,15 +396,16 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
     assert!(store.reserve(101).unwrap().is_empty());
     let other = ash_protocol::SymphonyProjectId::new("other").unwrap();
     assert!(matches!(
-        store.request_pull(&source.id, Some(&other)),
+        store.request_pull(&source.id, Some(&other), None),
         Err(Error::Conflict)
     ));
-    store.request_pull(&source.id, None).unwrap();
+    store.request_pull(&source.id, None, None).unwrap();
     store.ingest(&workflow, issues, 200).unwrap();
     let jobs = store.board().unwrap().jobs;
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].1, SymphonyBoardStage::Todo);
     assert_eq!(jobs[0].0.project_id, Some(owner));
+    assert_eq!(jobs[0].0.status_changed_at_ms, Some(100));
     let id = &jobs[0].0.id;
     store.control("dispatch", id, SymphonyControl::Run).unwrap();
     let job = store.reserve(201).unwrap().remove(0);
@@ -346,6 +418,7 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
         .ingest(&workflow, vec![issue("owner/repo#1", "closed", 1)], 6000)
         .unwrap();
     assert_eq!(store.board_job(id).unwrap().1, SymphonyBoardStage::Done);
+    assert_eq!(store.job(id).unwrap().status_changed_at_ms, Some(6000));
     assert!(!root.path().join("WORKFLOW.md").exists());
 }
 
@@ -422,7 +495,7 @@ fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses()
         .unwrap();
     assert!(!store.work_due(100, WorkflowReload::Deferred).unwrap());
     assert!(store.work_due(100, WorkflowReload::Due).unwrap());
-    store.request_pull(&manual.id, None).unwrap();
+    store.request_pull(&manual.id, None, None).unwrap();
     assert!(store.work_due(100, WorkflowReload::Deferred).unwrap());
     assert!(store.needs_host().unwrap());
     assert!(store.board().unwrap().workflows[0].pull_requested);
@@ -1313,7 +1386,7 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
     let paused = store.scheduler_snapshot().unwrap();
     assert!(paused.changed_since(&failed));
     assert!(!paused.poll_due(&paused.plans[&workflow.id], u64::MAX));
-    store.request_pull(&workflow.id, None).unwrap();
+    store.request_pull(&workflow.id, None, None).unwrap();
     let requested = store.scheduler_snapshot().unwrap();
     assert!(requested.changed_since(&paused));
     assert!(requested.poll_due(&requested.plans[&workflow.id], 201));
@@ -1525,14 +1598,18 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
     let owner = ash_protocol::SymphonyProjectId::new("one").unwrap();
     let store = Store::open(&db).unwrap();
     store
-        .request_repository_pull(root.path(), "owner/repo", Some(&owner))
+        .request_repository_pull(
+            root.path(),
+            "owner/repo",
+            Some(&owner),
+            vec!["ready".into()],
+        )
         .unwrap();
     let id = store.board().unwrap().workflows[0].id.clone();
     let manual = store.workflow(&id).unwrap();
     let mut settings = ash_protocol::SymphonyAutomation {
         interval_minutes: Some(5),
         max_concurrent_agents: 1,
-        required_labels: vec!["ready".into()],
         auto_dispatch: false,
     };
     let other = ash_protocol::SymphonyProjectId::new("two").unwrap();
@@ -1600,18 +1677,28 @@ fn issue_defaults_apply_before_first_sync_and_keep_explicit_overrides() {
         .update_issue_settings("minutes", Change::IntervalMinutes(15))
         .unwrap();
     store
-        .update_issue_settings(
-            "filter",
-            Change::RequiredLabels(vec![" ready ".into(), "bug".into(), "READY".into()]),
-        )
+        .update_issue_settings("fetch", Change::AutoFetchLabels(false))
         .unwrap();
     store
-        .request_repository_pull(root.path(), "owner/issues", Some(&owner))
+        .request_repository_pull(
+            root.path(),
+            "owner/issues",
+            Some(&owner),
+            vec![
+                " priority: high ".into(),
+                "bug".into(),
+                "PRIORITY: HIGH".into(),
+            ],
+        )
         .unwrap();
     let board = other.board().unwrap();
     let id = &board.workflows[0].id;
     assert_eq!(board.issue_settings.interval_minutes, 15);
-    assert_eq!(board.issue_settings.required_labels, ["ready", "bug"]);
+    assert!(!board.issue_settings.auto_fetch_labels);
+    assert_eq!(
+        board.workflows[0].required_labels,
+        ["priority: high", "bug"]
+    );
     assert_eq!(
         board.workflows[0]
             .automation
@@ -1633,7 +1720,7 @@ fn issue_defaults_apply_before_first_sync_and_keep_explicit_overrides() {
     let workflow = store.workflow(id).unwrap();
     assert_eq!(workflow.poll_interval_ms, 900_000);
     let mut all = issue("a", "open", 1);
-    all.labels = vec!["Ready".into(), "bug".into()];
+    all.labels = vec!["Priority: high".into(), "bug".into()];
     let mut partial = issue("b", "open", 2);
     partial.labels = vec!["bug".into()];
     store
@@ -1664,21 +1751,98 @@ fn issue_defaults_apply_before_first_sync_and_keep_explicit_overrides() {
 }
 
 #[test]
+fn repository_label_changes_are_isolated_and_invalidate_earlier_polls() {
+    let root = tempfile::tempdir().unwrap();
+    let mut file = workflow(
+        &root,
+        "tracker:\n  kind: github\n  provider:\n    repo: owner/one",
+    );
+    file.required_labels = vec!["documentation".into()];
+    assert!(file.pull_labels().is_empty());
+    let db = root.path().join("issues.db");
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    let store = Store::open(&db).unwrap();
+    assert!(store.board().unwrap().issue_settings.auto_fetch_labels);
+    for (repo, label) in [("one", "documentation"), ("two", "feature")] {
+        store
+            .request_repository_pull(
+                root.path(),
+                &format!("owner/{repo}"),
+                Some(&owner),
+                vec![label.into()],
+            )
+            .unwrap();
+    }
+    let board = store.board().unwrap();
+    let source = |repo: &str| {
+        board
+            .workflows
+            .iter()
+            .find(|w| w.repository.as_deref() == Some(repo))
+            .unwrap()
+    };
+    let id = &source("owner/one").id;
+    let before = store.workflow(id).unwrap();
+    assert_eq!(before.pull_labels(), ["documentation"]);
+    for labels in [
+        vec![" ".into()],
+        vec!["invalid".into(); 33],
+        vec!["中".repeat(51)],
+    ] {
+        assert!(matches!(
+            store.request_pull(id, Some(&owner), Some(labels)),
+            Err(Error::Invalid(_))
+        ));
+    }
+    assert_eq!(store.workflow(id).unwrap(), before);
+    let localized_label = "中".repeat(50);
+    store
+        .request_pull(id, Some(&owner), Some(vec![localized_label.clone()]))
+        .unwrap();
+    assert_eq!(store.workflow(id).unwrap().pull_labels(), [localized_label]);
+    store
+        .request_pull(id, Some(&owner), Some(vec!["backend".into()]))
+        .unwrap();
+    let mut old = issue("old", "open", 1);
+    old.labels.push("documentation".into());
+    store.ingest(&before, vec![old], 10).unwrap();
+    assert!(store.jobs().unwrap().is_empty());
+    drop(store);
+    let store = Store::open(&db).unwrap();
+    assert_eq!(store.workflow(id).unwrap().required_labels, ["backend"]);
+    assert_eq!(
+        store
+            .workflow(&source("owner/two").id)
+            .unwrap()
+            .required_labels,
+        ["feature"]
+    );
+    store.request_pull(id, Some(&owner), Some(vec![])).unwrap();
+    let all = store.workflow(id).unwrap();
+    store
+        .ingest(&all, vec![issue("new", "open", 2)], 11)
+        .unwrap();
+    assert_eq!(store.jobs().unwrap().len(), 1);
+}
+
+#[test]
 fn a_one_off_pull_inherits_issue_settings_when_connected_to_a_project() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(&root.path().join("issues.db")).unwrap();
     store
-        .request_repository_pull(root.path(), "owner/repo", None)
+        .request_repository_pull(root.path(), "owner/repo", None, vec![])
         .unwrap();
     let source = store.board().unwrap().workflows.remove(0);
     assert!(!source.auto_dispatch);
     let manual = store.workflow(&source.id).unwrap();
     assert!(!manual.periodic);
     let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
-    store.request_pull(&source.id, Some(&project)).unwrap();
+    store
+        .request_pull(&source.id, Some(&project), Some(vec!["docs".into()]))
+        .unwrap();
     let connected = store.workflow(&source.id).unwrap();
     assert!(connected.periodic && connected.auto_dispatch);
-    assert_eq!(connected.required_labels, ["ready", "bug"]);
+    assert_eq!(connected.required_labels, ["docs"]);
     store
         .ingest(&manual, vec![issue("stale", "open", 1)], 10)
         .unwrap();
@@ -1693,7 +1857,6 @@ fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
     for (command, change) in [
         ("interval", Change::IntervalMinutes(0)),
         ("limit", Change::MaxConcurrentAgents(33)),
-        ("labels", Change::RequiredLabels(vec![" ".into()])),
     ] {
         assert!(matches!(
             store.update_issue_settings(command, change),

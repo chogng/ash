@@ -1,0 +1,169 @@
+.ash-symphony-display-trigger.ash-button {
+	--ash-button-border-radius: var(--ash-cornerRadius-circle);
+	position: relative;
+	flex: none;
+	inline-size: var(--ash-spacing-size280);
+	block-size: var(--ash-spacing-size280);
+}
+
+.ash-symphony-display-trigger.modified::after {
+	content: "";
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	inline-size: var(--ash-spacing-size60);
+	block-size: var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-accent-background);
+	border: var(--ash-strokeThickness) solid var(--ash-editor-background);
+}
+
+.ash-symphony-display {
+	display: flex;
+	flex-direction: column;
+	inline-size: min(22.5em, calc(100vw - var(--ash-spacing-size320)));
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+	line-height: 1.4;
+}
+
+.ash-symphony-display-body {
+	overflow: auto;
+	overscroll-behavior: contain;
+	scroll-padding-block: var(--ash-spacing-size80);
+}
+
+.ash-symphony-display-section {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--ash-spacing-size100);
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
+	color: var(--ash-description-foreground);
+}
+
+.ash-symphony-display-section + .ash-symphony-display-section,
+.ash-symphony-display-footer {
+	border-block-start: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+}
+
+.ash-symphony-display-section > .ash-symphony-display-layout {
+	--ash-button-border-radius: var(--ash-cornerRadius-circle);
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ash-spacing-size60);
+	margin-inline: calc(-1 * var(--ash-spacing-size60));
+	margin-block-end: var(--ash-spacing-size80);
+}
+
+.ash-symphony-display-layout-button {
+	flex: 1;
+	min-width: 0;
+}
+
+.ash-symphony-display-fields {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--ash-spacing-size280) minmax(
+			0,
+			56%
+		);
+	align-items: center;
+	gap: var(--ash-spacing-size40) var(--ash-spacing-size80);
+}
+
+.ash-symphony-display-fields > span {
+	grid-column: 1;
+	overflow-wrap: anywhere;
+}
+
+.ash-symphony-display-fields > .ash-button {
+	grid-column: 2;
+}
+
+.ash-symphony-display-fields > .ash-button.checked {
+	background: var(--ash-sessions-selectionBackground);
+	scale: 1 -1;
+}
+
+.ash-symphony-display-fields > .ash-select-box.ash-select-box-field {
+	--ash-cornerRadius-medium: var(--ash-cornerRadius-large);
+	grid-column: 3;
+	width: 100%;
+	min-block-size: var(--ash-spacing-size280);
+}
+
+.ash-symphony-display-board:not([hidden]) {
+	display: grid;
+	gap: var(--ash-spacing-size100);
+	margin-block-end: var(--ash-spacing-size40);
+}
+
+.ash-symphony-display-board > h3 {
+	margin: 0;
+	font: inherit;
+	color: var(--ash-foreground);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-symphony-display-properties {
+	--ash-button-border-radius: var(--ash-cornerRadius-circle);
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-symphony-display-layout-button.ash-button,
+.ash-symphony-display-properties > .ash-button {
+	max-width: 100%;
+	padding-block: var(--ash-spacing-size20);
+	color: var(--ash-description-foreground);
+}
+
+.ash-symphony-display-trigger.ash-button.open,
+.ash-symphony-display-layout-button.ash-button.checked,
+.ash-symphony-display-properties > .ash-button.checked {
+	color: var(--ash-foreground);
+	background: color-mix(
+		in srgb,
+		var(--ash-sessions-selectionBackground) 50%,
+		transparent
+	);
+	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
+		var(--ash-contrastBorder, transparent);
+}
+
+.ash-symphony-display-footer {
+	display: flex;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+}
+
+.ash-symphony-display-footer > .ash-button {
+	max-width: 100%;
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
+}
+
+.ash-symphony-display-footer > .ash-button:last-child {
+	color: var(--ash-textLink-activeForeground);
+}
+
+.ash-symphony-display-footer.unchanged > .ash-button,
+.ash-symphony-display-footer > .ash-button.saving {
+	color: var(--ash-description-foreground);
+	background: transparent;
+	cursor: default;
+}
+
+@media (pointer: coarse) {
+	.ash-symphony-display-trigger.ash-button,
+	.ash-symphony-display :is(.ash-button, .ash-toggle, .ash-select-box) {
+		min-block-size: 44px;
+		min-inline-size: 44px;
+	}
+
+	.ash-symphony-display-fields {
+		grid-template-columns: minmax(0, 1fr) 44px minmax(0, 50%);
+	}
+}

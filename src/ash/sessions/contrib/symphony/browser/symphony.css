@@ -18,6 +18,7 @@
 .ash-symphony-form p,
 .ash-symphony-monitor h1,
 .ash-symphony-monitor h2,
+.ash-symphony-monitor h3,
 .ash-symphony-monitor p,
 .ash-symphony-monitor ul {
 	margin: 0;
@@ -125,6 +126,34 @@
 	user-select: text;
 }
 
+.ash-symphony-label-picker {
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-symphony-label-picker > [hidden] {
+	display: none;
+}
+
+.ash-symphony-label-picker .ash-checkbox {
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: var(--ash-spacing-size80);
+	flex-shrink: 0;
+}
+
+.ash-symphony-label-picker > .ash-checkbox {
+	padding-inline: var(--ash-spacing-size40);
+}
+
+.ash-symphony-label-list:not(:empty) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size60);
+	max-block-size: 10em;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	padding: var(--ash-spacing-size40);
+}
+
 .ash-symphony-form .ash-symphony-error:empty {
 	position: absolute;
 }
@@ -197,6 +226,8 @@
 
 .ash-symphony-board-toolbar {
 	display: flex;
+	margin-inline-start: auto;
+	justify-content: flex-end;
 	align-items: center;
 	flex-wrap: wrap;
 	min-width: 0;
@@ -206,12 +237,6 @@
 .ash-symphony-board-toolbar > .ash-input-box {
 	width: 13em;
 	max-width: 100%;
-}
-
-.ash-symphony-board-toolbar > .ash-select-box-field > .ash-select-box-button {
-	min-height: 30px;
-	padding-inline: var(--ash-spacing-size80);
-	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-symphony-board-notice {
@@ -255,21 +280,49 @@
 .ash-symphony-columns.ash-scrollbar-content {
 	display: grid;
 	width: 100%;
-	grid-auto-flow: column;
-	grid-auto-columns: minmax(9em, 1fr);
-	grid-template-rows: minmax(0, 1fr);
+	align-content: start;
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-symphony-column {
+.ash-symphony-columns:not(.list, .grouped-rows) {
+	height: 100%;
+	grid-template-rows: auto minmax(0, 1fr);
+}
+
+.ash-symphony-columns.grouped-rows:not(.list) > h2 {
+	position: sticky;
+	inset-block-start: 0;
+	background: var(--ash-editor-background);
+	z-index: 1;
+}
+
+.ash-symphony-columns > h3 {
 	display: flex;
-	flex-direction: column;
+	grid-column: 1 / -1;
+	padding-block: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-symphony-columns > h3 .ash-symphony-column-heading {
+	position: sticky;
+	inset-inline-start: 0;
+}
+
+.ash-symphony-columns.list > h3 {
+	padding-inline-start: var(--ash-spacing-size200);
+}
+
+.ash-symphony-group-label {
 	min-width: 0;
-	gap: var(--ash-spacing-size80);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .ash-symphony-column-heading {
 	display: flex;
+	min-width: 0;
 	align-items: center;
 	gap: var(--ash-spacing-size40);
 	padding-inline: var(--ash-spacing-size20);
@@ -320,7 +373,7 @@
 }
 
 .ash-symphony-column-list {
-	flex: 1;
+	min-width: 0;
 	overflow-y: auto;
 	scrollbar-width: thin;
 	padding: var(--ash-spacing-size60);
@@ -366,17 +419,67 @@
 	font-weight: var(--ash-fontWeight-regular);
 }
 
-.ash-symphony-card-status {
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-body2);
+.ash-symphony-card-properties {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40) var(--ash-spacing-size100);
+	max-width: 100%;
 }
 
-.ash-symphony-card-pr {
-	width: 100%;
+.ash-symphony-property {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	min-width: 0;
+	max-width: 100%;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-symphony-property > .ash-icon {
+	flex: none;
+}
+
+.ash-symphony-property > span:last-child {
+	white-space: nowrap;
 	overflow: hidden;
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
+	text-overflow: ellipsis;
+}
+
+.ash-symphony-property:is(
+	[data-property="labels"],
+	[data-property="priority"]
+) {
+	background: var(--ash-sideBar-background);
+	padding-inline: var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-circle);
+}
+
+.ash-symphony-columns.list {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.ash-symphony-columns.list .ash-symphony-column-list {
+	padding: 0;
+	gap: 0;
+	background: transparent;
+	overflow: visible;
+}
+
+.ash-symphony-columns.list .ash-symphony-card {
+	flex-flow: row wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size40) var(--ash-spacing-size120);
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-symphony-columns.list .ash-symphony-card:not(.selected) {
+	border-color: transparent;
+	border-bottom-color: var(--ash-border);
+}
+
+.ash-symphony-columns.list .ash-symphony-card-title {
+	flex: 1 1 14em;
 }
 
 .ash-symphony-details {

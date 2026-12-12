@@ -158,6 +158,9 @@ impl SymphonyProjectProcessor<'_> {
             SymphonyProjectChange::AddSourceFolder { folder } => Command::AddSourceFolder {
                 folder: host_folder(folder)?,
             },
+            SymphonyProjectChange::SetDefaultDisplay { display } => {
+                Command::SetDefaultDisplay(display)
+            }
             SymphonyProjectChange::Archive => Command::Archive,
             SymphonyProjectChange::Restore => Command::Restore,
         };
@@ -312,6 +315,7 @@ fn projection(project: Project) -> Result<SymphonyProjectDto, RpcError> {
         updated_at_ms: project.updated_at_ms,
         source_folders,
         default_team_id: project.default_team_id,
+        default_display: project.default_display,
         issue_team_id: project.details.issue_team_id,
         archived: project.archived,
         deleted: project.deleted,

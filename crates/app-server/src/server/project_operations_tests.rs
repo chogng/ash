@@ -192,6 +192,94 @@ fn symphony_project_catalog_and_teams_are_independent_of_code_projects() {
 }
 
 #[test]
+fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
+    let fixture = Fixture::new();
+    let database = fixture.directory.path().join("symphony-catalog.sqlite3");
+    let catalog = ash_symphony::project_catalog::Catalog::open(&database).unwrap();
+    let server = fixture.server.with_symphony_projects(Arc::new(catalog));
+    let mut writer = server.product_host_connection();
+    let mut reader = server.product_host_connection();
+    initialize(&server, &mut writer);
+    initialize(&server, &mut reader);
+    let mut rpc = |id, method: &str, params| call(&server, &mut writer, id, method, params);
+    let created = rpc(
+        2,
+        "symphony/project/create",
+        serde_json::json!({
+            "commandId": "create-review", "projectId": "review", "name": "Review",
+        }),
+    );
+    assert_eq!(created["result"]["project"]["revision"], 1, "{created}");
+    assert!(created["result"]["project"].get("defaultDisplay").is_none());
+    let notifications = server.connection_notifications(&reader);
+    notifications.drain();
+    let display = serde_json::json!({
+        "layout": "board", "columns": "status", "rows": "assignee", "ordering": "dueDate",
+        "reverseColumns": false, "reverseOrdering": true, "completedByRecency": true,
+        "showSubIssues": false, "showEmptyColumns": true, "properties": ["id", "timeInStatus", "pullRequests"],
+    });
+    let update = serde_json::json!({
+        "commandId": "default-view", "projectId": "review", "expectedRevision": 1,
+        "change": { "type": "setDefaultDisplay", "display": display },
+    });
+    for (id, key, value, error) in [
+        (3, "rows", serde_json::json!("status"), "SymphonyInvalid"),
+        (
+            4,
+            "properties",
+            serde_json::json!(["id", "id"]),
+            "SymphonyInvalid",
+        ),
+        (5, "ordering", serde_json::json!("unknown"), "InvalidParams"),
+    ] {
+        let mut invalid = update.clone();
+        invalid["change"]["display"][key] = value;
+        let response = rpc(id, "symphony/project/update", invalid);
+        assert_eq!(response["error"]["message"], error, "{response}");
+    }
+    assert!(notifications.drain().is_empty());
+    let saved = rpc(6, "symphony/project/update", update.clone());
+    let project = &saved["result"]["project"];
+    assert_eq!(project["revision"], 2, "{saved}");
+    assert_eq!(project["name"], "Review");
+    assert_eq!(project["defaultDisplay"], display);
+    let changed = notifications.drain_values();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0]["method"], "symphony/changed");
+    let listed = call(
+        &server,
+        &mut reader,
+        2,
+        "symphony/project/list",
+        serde_json::json!({}),
+    );
+    assert_eq!(&listed["result"]["projects"][0], project);
+    let replay = rpc(7, "symphony/project/update", update.clone());
+    assert_eq!(replay["result"]["disposition"], "replayed");
+    let mut stale = update;
+    stale["commandId"] = serde_json::json!("another-view");
+    let response = call(&server, &mut reader, 3, "symphony/project/update", stale);
+    assert_eq!(response["error"]["message"], "SymphonyConflict");
+    assert!(notifications.drain().is_empty());
+    let edited = rpc(
+        8,
+        "symphony/project/update",
+        serde_json::json!({
+            "commandId": "edit-review", "projectId": "review", "expectedRevision": 2,
+            "change": { "type": "edit", "name": "Updated", "description": "", "repositoryUrls": [], "sourceFolders": [] },
+        }),
+    );
+    assert_eq!(
+        edited["result"]["project"]["defaultDisplay"], display,
+        "{edited}"
+    );
+    let reopened = ash_symphony::project_catalog::Catalog::open(&database).unwrap();
+    let persisted = reopened.list().unwrap().pop().unwrap();
+    assert_eq!(persisted.details.name, "Updated");
+    assert_eq!(serde_json::json!(persisted.default_display), display);
+}
+
+#[test]
 fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() {
     let fixture = Fixture::new();
     let mut host = fixture.server.product_host_connection();

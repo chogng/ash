@@ -62,17 +62,16 @@ pub struct SymphonyAutomation {
     #[ts(optional)]
     pub interval_minutes: Option<u32>,
     pub auto_dispatch: bool,
-    pub required_labels: Vec<String>,
     pub max_concurrent_agents: u32,
 }
 
 /// Shared defaults for the built-in issue workflows, independent of the tracker.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SymphonyIssueSettings {
     pub auto_sync: bool,
     pub interval_minutes: u32,
-    pub required_labels: Vec<String>,
+    pub auto_fetch_labels: bool,
     pub auto_dispatch: bool,
     pub team_id: Option<crate::TeamId>,
     pub max_concurrent_agents: u32,
@@ -86,7 +85,7 @@ impl Default for SymphonyIssueSettings {
         Self {
             auto_sync: true,
             interval_minutes: 5,
-            required_labels: vec!["ready".into(), "bug".into()],
+            auto_fetch_labels: true,
             auto_dispatch: true,
             team_id: Some(crate::TeamId::new("team:builtin:software-development").unwrap()),
             max_concurrent_agents: 3,
@@ -108,7 +107,7 @@ impl Default for SymphonyIssueSettings {
 pub enum SymphonyIssueSettingChange {
     AutoSync(bool),
     IntervalMinutes(u32),
-    RequiredLabels(Vec<String>),
+    AutoFetchLabels(bool),
     AutoDispatch(bool),
     TeamId(Option<crate::TeamId>),
     MaxConcurrentAgents(u32),
@@ -128,6 +127,7 @@ pub struct SymphonyWorkflow {
     #[ts(optional)]
     pub automation: Option<SymphonyAutomation>,
     pub custom_automation: bool,
+    pub required_labels: Vec<String>,
     pub id: String,
     pub path: String,
     pub directory: String,
@@ -163,6 +163,31 @@ pub struct SymphonyConversation {
     pub issue_url: Option<String>,
     pub issue_state: Option<String>,
     pub labels: Vec<String>,
+    pub assignees: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub creator: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parent_issue_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub milestone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub due_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub created_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub updated_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub status_changed_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub completed_at_ms: Option<u64>,
     #[ts(type = "number | null")]
     pub priority: Option<i64>,
     pub status: SymphonyTaskStatus,

@@ -1,14 +1,18 @@
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { observableValue, type IObservable } from '../../../../base/common/observable.js';
+import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { parseGitHubLinkPath } from '../../../../platform/github/common/githubUrls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { SymphonyProjectDetails, SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
-import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog } from '../../../../platform/symphony/common/symphonyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, SymphonyBoardStage, SymphonyControl, SymphonyConversation, SymphonyMessage, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
+import {
+	ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog,
+	type SymphonyAutomation, type SymphonyBoardStage, type SymphonyControl, type SymphonyConversation, type SymphonyDisplayOptions,
+	type SymphonyIssueSettingChange, type SymphonyMessage, type SymphonyProjectDetails, type SymphonyProjectRecord, type SymphonyPullTarget,
+	type SymphonySnapshot, type SymphonySubmitMode, type SymphonyTaskTarget, type SymphonyWorkflow,
+} from '../../../../platform/symphony/common/symphonyService.js';
+import { defaultDisplay, readDisplay, sameDisplay } from './symphonyDisplay.js';
 
 export const SymphonyNavigationId = 'sessions.navigation.symphony';
 export const SymphonyProjectsViewId = SymphonyNavigationId + '.view';
@@ -17,6 +21,7 @@ const projectSelectionKey = 'sessions.symphony.projectId';
 const issueSelectionKey = 'sessions.symphony.selected';
 const sortOrderKey = 'sessions.symphony.sortOrder';
 const pinKeyPrefix = 'sessions.symphony.projectPin.';
+const displayKeyPrefix = 'sessions.symphony.display.';
 
 export type SymphonyProjectSortOrder = 'updated' | 'created' | 'name';
 
@@ -48,6 +53,9 @@ export interface SymphonyViewState extends SymphonySnapshot {
 export interface ISymphonyService {
 	readonly state: IObservable<SymphonyViewState>;
 	readonly sidebarPreferences: IObservable<SymphonySidebarPreferences>;
+	readonly display: IObservable<SymphonyDisplayOptions>;
+	setDisplay(display: SymphonyDisplayOptions | undefined): void;
+	setDefaultDisplay(): Promise<void>;
 	readonly projectCatalog: ISymphonyProjectCatalog | undefined;
 	readonly available: boolean;
 	watch(): IDisposable;
@@ -152,6 +160,14 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], archivedProjects: [], project: undefined, loaded: false, canCreateProject: false, showWelcome: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
 	public readonly sidebarPreferences = observableValue<SymphonySidebarPreferences>(this, { sortOrder: 'updated', pinned: [] });
 	public readonly state = this.view;
+	private readonly displayProject = this.view.map(state => state.project?.projectRecord);
+	private readonly displayRevision = observableValue(this, 0);
+	public readonly display = derived(reader => {
+		const project = this.displayProject.read(reader);
+		if (!project) return defaultDisplay;
+		this.displayRevision.read(reader);
+		return readDisplay(this.storage.get(displayKeyPrefix + project.id, StorageScope.PROFILE)) ?? project.defaultDisplay ?? defaultDisplay;
+	});
 	public readonly available: boolean;
 	private watchers = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
@@ -168,6 +184,9 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		super();
 		this.sidebarPreferences.set(this.readSidebarPreferences());
 		this._register(storage.onDidChangeValue(event => {
+			if (event.scope === StorageScope.PROFILE && event.key === displayKeyPrefix + this.view.get().project?.projectRecord.id) {
+				this.displayRevision.set(this.displayRevision.get() + 1);
+			}
 			if (event.scope === StorageScope.PROFILE && (event.key === sortOrderKey || event.key.startsWith(pinKeyPrefix))) {
 				this.sidebarPreferences.set(this.readSidebarPreferences());
 			}
@@ -203,6 +222,28 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	}
 	public setProjectSortOrder(sortOrder: SymphonyProjectSortOrder): void {
 		this.storage.store(sortOrderKey, sortOrder, StorageScope.PROFILE, StorageTarget.USER);
+	}
+	public setDisplay(display: SymphonyDisplayOptions | undefined): void {
+		const project = this.view.get().project?.projectRecord;
+		if (!project) return;
+		const key = displayKeyPrefix + project.id;
+		if (!display || sameDisplay(display, project.defaultDisplay ?? defaultDisplay)) this.storage.remove(key, StorageScope.PROFILE);
+		else this.storage.store(key, JSON.stringify(display), StorageScope.PROFILE, StorageTarget.USER);
+	}
+	public async setDefaultDisplay(): Promise<void> {
+		const project = this.view.get().project?.projectRecord;
+		const catalog = this.projectCatalog;
+		if (!project || !catalog) return;
+		const display = this.display.get();
+		await catalog.setDefaultDisplay(project, display);
+		this.catalog = undefined;
+		await this.refreshing;
+		if (this.isDisposed) return;
+		await this.refresh();
+		// A newer local edit or a different project's override must survive this request.
+		const key = displayKeyPrefix + project.id;
+		const current = readDisplay(this.storage.get(key, StorageScope.PROFILE));
+		if (!this.isDisposed && current && sameDisplay(current, display)) this.storage.remove(key, StorageScope.PROFILE);
 	}
 	public setProjectPinned(id: string, pinned: boolean): void {
 		const key = pinKeyPrefix + id;

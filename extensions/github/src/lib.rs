@@ -86,6 +86,7 @@ impl GitHub {
     pub async fn issues(
         &self,
         repository: &Repository,
+        labels: &[String],
         state: IssueState,
         page: u32,
     ) -> Result<IssuePage> {
@@ -94,19 +95,20 @@ impl GitHub {
                 "Issue page must be between 1 and 10000".into(),
             ));
         }
+        issues::validate_names(labels, &[])?;
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query
+            .append_pair("state", state.as_str())
+            .append_pair("sort", "updated")
+            .append_pair("direction", "desc")
+            .append_pair("per_page", "100")
+            .append_pair("page", &page.to_string());
+        if !labels.is_empty() {
+            query.append_pair("labels", &labels.join(","));
+        }
+        let endpoint = crate::endpoint(repository, &format!("issues?{}", query.finish()));
         let rows: Vec<Issue> = self
-            .api(
-                repository,
-                HttpMethod::Get,
-                &crate::endpoint(
-                    repository,
-                    &format!(
-                        "issues?state={}&sort=updated&direction=desc&per_page=100&page={page}",
-                        state.as_str()
-                    ),
-                ),
-                None,
-            )
+            .api(repository, HttpMethod::Get, &endpoint, None)
             .await?;
         let next_page = (rows.len() == 100 && page < 10_000).then_some(page + 1);
         Ok(IssuePage {
@@ -130,7 +132,7 @@ impl GitHub {
         let query = query.trim();
         validate_issue_query(query, page)?;
         if query.is_empty() {
-            return self.issues(repository, state, page).await;
+            return self.issues(repository, &[], state, page).await;
         }
         if page == 0 || page > 10 {
             return Err(Error::InvalidInput(

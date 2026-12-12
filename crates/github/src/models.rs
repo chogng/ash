@@ -33,6 +33,14 @@ pub struct Issue {
     pub labels: Vec<IssueLabel>,
     #[serde(default)]
     pub assignees: Vec<IssueAssignee>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<IssueAssignee>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub milestone: Option<IssueMilestone>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_issue_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
     pub number: u64,
     pub title: String,
     pub body: Option<String>,
@@ -285,6 +293,12 @@ pub struct IssueLabel {
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub struct IssueAssignee {
     pub login: String,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct IssueMilestone {
+    pub title: String,
+    pub due_on: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]

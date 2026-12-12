@@ -28,7 +28,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 	readonly groupId = null;
 	readonly description = '';
 	readonly keywords = ['Symphony', 'Issue', localize('symphony.title', 'Symphony')];
-	readonly help = localize('symphony.issueSettingsHelp', 'Use Tab to move between settings and Space to change a switch. Press Enter to save labels or the task limit. Sync applies to connected sources. Project assignments and custom workflows take precedence.');
+	readonly help = localize('symphony.issueSettingsHelp', 'Use Tab to move between settings and Space to change a switch. Press Enter to save the task limit. Sync applies to connected sources. Project assignments and custom workflows take precedence.');
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly watching = this._register(new MutableDisposable<DisposableStore>());
@@ -65,7 +65,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 	}
 
 	private save(change: SymphonyIssueSettingChange): void {
-		if (change.type === 'requiredLabels' || change.type === 'maxConcurrentAgents') this.validation = undefined;
+		if (change.type === 'maxConcurrentAgents') this.validation = undefined;
 		void this.symphony.updateIssueSetting(change).catch(error => {
 			if (!isCancellationError(error)) this.notifications.error(error);
 		}).finally(() => { if (!this.isDisposed) this.changed.fire(); });
@@ -75,7 +75,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 		const state = this.symphony.state.get();
 		const settings = state.issueSettings;
 		const enabled = !!settings && state.canCreateProject;
-		const toggle = (type: 'autoSync' | 'autoDispatch' | 'independentReview' | 'mergeAfterTests' | 'confirmBeforeMerge', label: string, description?: string): ManagementFormField => ({
+		const toggle = (type: 'autoSync' | 'autoFetchLabels' | 'autoDispatch' | 'independentReview' | 'mergeAfterTests' | 'confirmBeforeMerge', label: string, description?: string): ManagementFormField => ({
 			id: type, nodeId: 'sessions.symphony.' + type, kind: 'boolean', label, description,
 			enabled: enabled && (type !== 'confirmBeforeMerge' || !!settings?.mergeAfterTests),
 			value: settings?.[type] ?? false, setValue: value => this.save({ type, value }),
@@ -96,19 +96,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 							.map(minutes => ({ value: String(minutes), label: localize('symphony.syncMinutes', 'Every {0} minutes', minutes) })),
 						setValue: value => this.save({ type: 'intervalMinutes', value: Number(value) }),
 					},
-					{
-						id: 'requiredLabels', nodeId: 'sessions.symphony.requiredLabels', kind: 'text', label: localize('symphony.filterLabels', 'Filter by labels'),
-						description: localize('symphony.filterHint', 'Issues must have all listed labels. Leave blank to include all issues.'),
-						enabled, placeholder: 'ready, bug', commitOnChange: true, value: this.validation?.value ?? settings?.requiredLabels.join(', ') ?? '',
-						validationMessage: this.validation?.message,
-						setValue: value => {
-							const labels = value.split(/[,，]/u).map(label => label.trim()).filter(Boolean);
-							if (labels.length > 32 || labels.some(label => new TextEncoder().encode(label).length > 128)) {
-								this.validation = { value, message: localize('symphony.invalidLabels', 'Enter up to 32 labels of at most 128 bytes each.') };
-								this.changed.fire();
-							} else this.save({ type: 'requiredLabels', value: labels });
-						},
-					},
+					toggle('autoFetchLabels', localize('symphony.autoFetchLabels', 'Fetch labels automatically'), localize('symphony.autoFetchLabelsHint', 'Load all repository labels when choosing which issues to pull.')),
 					{ id: 'status', kind: 'status', text: status, error: !!state.error },
 				];
 			}
@@ -256,6 +244,7 @@ class SymphonySettingsModel extends Disposable implements ManagementFormModel {
 function workflowSummary(source: SymphonyWorkflow): string {
 	const parts = [source.enabled ? localize('symphony.dispatchEnabled', 'Dispatch active') : localize('symphony.dispatchPaused', 'Dispatch paused')];
 	if (source.automation) {
+		if (source.requiredLabels.length) parts.push(localize('symphony.selectedLabels', 'Labels: {0}', source.requiredLabels.join(', ')));
 		const minutes = source.automation.intervalMinutes;
 		parts.push(minutes ? localize('symphony.syncMinutes', 'Every {0} minutes', minutes) : localize('symphony.manualSync', 'On demand'),
 			source.automation.autoDispatch ? localize('symphony.autoDispatch', 'Dispatch automatically') : localize('symphony.keepTodo', 'Keep in To do'));

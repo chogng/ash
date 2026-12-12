@@ -31,10 +31,11 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             .map(GitHubResponse::Commit),
         GitHubRequest::Issues {
             repository,
+            labels,
             state,
             page,
         } => client
-            .issues(&repository, state, page)
+            .issues(&repository, &labels, state, page)
             .await
             .map(GitHubResponse::Issues),
         GitHubRequest::SearchIssues {

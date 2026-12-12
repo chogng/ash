@@ -9,6 +9,10 @@ fn page(number: u64) -> IssuePage {
         issues: vec![github::Issue {
             labels: Vec::new(),
             assignees: Vec::new(),
+            user: None,
+            milestone: None,
+            parent_issue_url: None,
+            closed_at: None,
             number,
             title: format!("Issue {number}"),
             body: Some("Private body is not cached".into()),

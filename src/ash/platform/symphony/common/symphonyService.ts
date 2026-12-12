@@ -2,6 +2,23 @@ import { createServiceIdentifier } from '../../instantiation/common/instantiatio
 import type { Event } from '../../../base/common/event.js';
 import type { URI } from '../../../base/common/uri.js';
 
+export type SymphonyGrouping = 'none' | 'status' | 'assignee' | 'creator' | 'priority' | 'project' | 'milestone' | 'label' | 'workflow';
+export type SymphonyOrdering = 'priority' | 'status' | 'title' | 'assignee' | 'created' | 'updated' | 'dueDate' | 'identifier';
+export type SymphonyDisplayProperty = 'id' | 'status' | 'assignee' | 'creator' | 'priority' | 'project' | 'dueDate' | 'milestone' | 'labels' | 'links' | 'timeInStatus' | 'created' | 'updated' | 'pullRequests';
+
+export interface SymphonyDisplayOptions {
+	readonly layout: 'list' | 'board';
+	readonly columns: SymphonyGrouping;
+	readonly rows: SymphonyGrouping;
+	readonly ordering: SymphonyOrdering;
+	readonly reverseColumns: boolean;
+	readonly reverseOrdering: boolean;
+	readonly completedByRecency: boolean;
+	readonly showSubIssues: boolean;
+	readonly showEmptyColumns: boolean;
+	readonly properties: readonly SymphonyDisplayProperty[];
+}
+
 export interface SymphonyProjectDetails {
 	readonly issueTeamId?: string;
 	readonly name: string;
@@ -16,6 +33,7 @@ export interface SymphonyProjectRecord extends SymphonyProjectDetails {
 	readonly createdAtMs: number;
 	readonly updatedAtMs: number;
 	readonly defaultTeamId?: string;
+	readonly defaultDisplay?: SymphonyDisplayOptions;
 	readonly archived: boolean;
 }
 
@@ -25,6 +43,7 @@ export interface ISymphonyProjectCatalog {
 	read(id: string): Promise<SymphonyProjectRecord>;
 	create(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
 	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
+	setDefaultDisplay(project: SymphonyProjectRecord, display: SymphonyDisplayOptions): Promise<SymphonyProjectRecord>;
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord>;
 	archive(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
 	restore(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
@@ -36,12 +55,14 @@ export type SymphonyStatus = 'pending' | 'starting' | 'running' | 'blocked' | 'r
 export type SymphonyControl = 'run' | 'pause' | 'complete';
 export type SymphonyBoardStage = 'todo' | 'inProgress' | 'attention' | 'inReview' | 'done';
 export type SymphonySubmitMode = 'queue' | 'backlog';
-export type SymphonyPullTarget = { readonly workflowId: string; } | { readonly repository: string; readonly directory: string; };
+export type SymphonyPullTarget =
+	| { readonly workflowId: string; readonly requiredLabels?: readonly string[]; }
+	| { readonly repository: string; readonly directory: string; readonly requiredLabels: readonly string[]; };
 export type SymphonyTaskTarget = { readonly directory: string; readonly template: 'maintenance' | 'development'; } | { readonly workflowId: string; };
 export interface SymphonyIssueSettings {
 	readonly autoSync: boolean;
 	readonly intervalMinutes: number;
-	readonly requiredLabels: readonly string[];
+	readonly autoFetchLabels: boolean;
 	readonly autoDispatch: boolean;
 	readonly teamId: string | null;
 	readonly maxConcurrentAgents: number;
@@ -57,7 +78,6 @@ export type SymphonyIssueSettingChange = {
 export interface SymphonyAutomation {
 	readonly intervalMinutes?: number;
 	readonly autoDispatch: boolean;
-	readonly requiredLabels: readonly string[];
 	readonly maxConcurrentAgents: number;
 }
 export interface SymphonyWorkflow {
@@ -65,6 +85,7 @@ export interface SymphonyWorkflow {
 	readonly planFirst: boolean;
 	readonly automation?: SymphonyAutomation;
 	readonly customAutomation: boolean;
+	readonly requiredLabels: readonly string[];
 	readonly id: string;
 	readonly path: string;
 	readonly directory: string;
@@ -88,6 +109,15 @@ export interface SymphonyConversation {
 	readonly issueUrl: URI | undefined;
 	readonly issueState: string | undefined;
 	readonly labels: readonly string[];
+	readonly assignees?: readonly string[];
+	readonly creator?: string;
+	readonly parentIssueId?: string;
+	readonly milestone?: string;
+	readonly dueAtMs?: number;
+	readonly createdAtMs?: number;
+	readonly updatedAtMs?: number;
+	readonly statusChangedAtMs?: number;
+	readonly completedAtMs?: number;
 	readonly priority: number | undefined;
 	readonly sessionId: string | undefined;
 	readonly threadId: string | undefined;

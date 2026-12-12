@@ -3,6 +3,7 @@ use crate::TS;
 use ash_protocol::AgentId;
 use ash_protocol::CommandId;
 use ash_protocol::SymphonyControl;
+use ash_protocol::SymphonyDisplayOptions;
 use ash_protocol::SymphonyProjectId;
 use ash_protocol::SymphonySubmitMode;
 use ash_protocol::TeamId;
@@ -83,6 +84,9 @@ pub enum SymphonyPullParams {
         #[ts(optional)]
         project_id: Option<SymphonyProjectId>,
         workflow_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        required_labels: Option<Vec<String>>,
     },
     Repository {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,6 +94,7 @@ pub enum SymphonyPullParams {
         project_id: Option<SymphonyProjectId>,
         directory: String,
         repository: String,
+        required_labels: Vec<String>,
     },
 }
 
@@ -114,6 +119,9 @@ pub struct SymphonyProjectDto {
     pub updated_at_ms: u64,
     pub source_folders: Vec<PathUri>,
     pub default_team_id: Option<TeamId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_display: Option<SymphonyDisplayOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub issue_team_id: Option<TeamId>,
@@ -174,6 +182,9 @@ pub enum SymphonyProjectChange {
     },
     AddSourceFolder {
         folder: PathUri,
+    },
+    SetDefaultDisplay {
+        display: SymphonyDisplayOptions,
     },
     Edit {
         name: String,

@@ -47,6 +47,7 @@ pub enum GitHubRequest {
     },
     Issues {
         repository: Repository,
+        labels: Vec<String>,
         state: IssueState,
         page: u32,
     },

@@ -21,30 +21,39 @@ workflows. Development starts in read-only Plan mode. Human review offers **Revi
 or **Approve plan and start**. The second action starts implementation in the same
 conversation. **Complete** accepts the implementation separately.
 
-**Settings → Development → Symphony** works before the first project is created.
-**Issue sync** sets the polling interval and required labels for connected sources.
+Use **Display options** at the top right to switch between board and list, group
+and sort issues, or choose the properties to show. These choices apply to the
+current project in the active profile. **Reset** restores the project's default.
+**Set default for everyone** shares the current view with clients of the same
+App Server project. Other clients keep their personal overrides until they reset.
+
+Properties appear when the source supplies a value. GitHub issues use the
+milestone's due date and priority labels such as `P0` through `P4`. The sub-issue
+filter uses the parent relationship. Display settings do not affect scheduling.
+
+**Settings → Symphony** works before the first project is created.
+**Issue sync** sets the polling interval and controls automatic label discovery.
 **Task dispatch** controls automatic scheduling of synced issues, the default team
 and the shared task limit. **Review and merge** sets the independent review,
 testing and confirmation instructions in the built-in workflows. Creating an
 issue locally still offers both **Add to backlog** and **Create and dispatch**.
 
-**Workflows → Symphony settings** opens the same page from the board. Project rows
-use the board's scheduler and dialogs to import Markdown files and configure dispatch
-or issue sync. Local and SSH files can be opened in the editor from their rows.
-
-**Workflows** lists repository settings and file-backed workflows. **Add workflow file**
-imports a file into this project and uses the file's parent as its working directory.
-A GitHub workflow also accepts local tasks. The project can use multiple files in the
-same directory. Change instructions and file-backed schedules in the Markdown file.
-To override the schedule for one source, open it in **Workflows** and select
-**Customize for this source**. Select **Use Symphony settings** to follow the
-profile defaults again.
+In **Settings → Symphony**, each project's **Add workflow file** action imports
+a Markdown file and uses its parent as the working directory. A GitHub workflow
+also accepts local tasks. The project can use multiple files in the same directory.
+Open local and SSH files from their rows to edit instructions and file-backed
+schedules. To override the schedule for a connected repository, choose
+**Configure → Customize for this source**. **Use Symphony settings** restores
+the shared schedule without changing the repository's label filter.
 
 For a built-in task, Ash fills the project folder when the
 window has one local root and otherwise asks for an execution folder. The first
 local issue saves the workflow to the profile without writing a `WORKFLOW.md` file.
-Pull issues refreshes the selected GitHub repository. When automatic dispatch is off,
-synced issues stay in To do until dispatched.
+**Pull issues** lists all labels in the selected GitHub repository before the
+first sync. If automatic fetching is off, choose **Fetch labels**. Select one or more
+labels to pull issues carrying all of them, or choose **All open issues**.
+Subsequent pulls start with the saved selection for that source. When automatic
+dispatch is off, synced issues stay in To do until dispatched.
 The sidebar lists issues by source and reveals the selected issue on the board.
 Select a card to see the source, instructions,
 execution history, and linked GitHub pull requests. Pull-request associations

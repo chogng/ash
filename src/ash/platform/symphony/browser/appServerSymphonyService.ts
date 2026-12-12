@@ -6,7 +6,7 @@ import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
-import type { SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
+import type { SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyDisplayOptions, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
 	private readonly changed = this._register(new Emitter<void>());
@@ -19,7 +19,7 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed') { this.changed.fire(); } }));
 	}
 	public get projects(): ISymphonyProjectCatalog | undefined {
-		return this.client.capabilities?.contracts.symphonyProjects?.version === 5 ? this.catalog : undefined;
+		return this.client.capabilities?.contracts.symphonyProjects?.version === 6 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
 	public async configure(projectId: string, path: string): Promise<void> {
@@ -42,7 +42,7 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 	public async updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void> {
 		await this.client.request(APP_SERVER_METHODS['symphony/issueSettings/update'], {
 			commandId: generateUuid(),
-			change: change.type === 'requiredLabels' ? { type: change.type, value: [...change.value] } : change,
+			change,
 		}).catch(error => {
 			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
 				throw new Error(localize('symphony.invalidSetting', 'Check the issue setting and try again.'));
@@ -53,10 +53,15 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 	public async enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation?: SymphonyAutomation; }): Promise<void> {
 		await this.client.request(APP_SERVER_METHODS['symphony/enable'], {
 			workflowId, enabled, commandId: generateUuid(), projectId: settings?.projectId,
-			automation: settings?.automation && { ...settings.automation, requiredLabels: [...settings.automation.requiredLabels] },
+			automation: settings?.automation,
 		}).catch(explain);
 	}
-	public async pull(target: SymphonyPullTarget, projectId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/pull'], { ...target, projectId }).catch(explain); }
+	public async pull(target: SymphonyPullTarget, projectId?: string): Promise<void> {
+		const params = 'workflowId' in target
+			? { projectId, workflowId: target.workflowId, requiredLabels: target.requiredLabels?.slice() }
+			: { projectId, repository: target.repository, directory: target.directory, requiredLabels: [...target.requiredLabels] };
+		await this.client.request(APP_SERVER_METHODS['symphony/pull'], params).catch(explain);
+	}
 	public async messages(id: string) {
 		const result = await this.client.request(APP_SERVER_METHODS['symphony/messages'], { id }).catch(explain);
 		return { conversation: conversation(result.conversation), description: result.description ?? '', messages: result.messages };
@@ -81,6 +86,9 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 	}
 	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord> {
 		return this.update(project, { type: 'edit', ...projectDetailsToDto(details) });
+	}
+	setDefaultDisplay(project: SymphonyProjectRecord, display: SymphonyDisplayOptions): Promise<SymphonyProjectRecord> {
+		return this.update(project, { type: 'setDefaultDisplay', display: { ...display, properties: [...display.properties] } });
 	}
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord> {
 		return this.update(project, { type: 'addSourceFolder', folder: folder.toString() });
@@ -120,6 +128,7 @@ function projectFromDto(project: SymphonyProjectDto): SymphonyProjectRecord {
 		id: project.projectId, issueTeamId: project.issueTeamId, name: project.name, revision: project.revision,
 		description: project.description, repositoryUrls: project.repositoryUrls,
 		createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
+		defaultDisplay: project.defaultDisplay,
 		sourceFolders: project.sourceFolders.map(folder => URI.parse(folder)), defaultTeamId: project.defaultTeamId ?? undefined, archived: project.archived,
 	};
 }
@@ -154,6 +163,9 @@ function conversation(value: ConversationDto): SymphonyConversation {
 	return {
 		id: value.id, pendingPlanTurnId: value.pendingPlanTurnId, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
 		stage: value.stage ?? legacyStage(value.status), issueUrl: issueUrl(value.issueUrl), issueState: value.issueState ?? undefined,
+		assignees: value.assignees, creator: value.creator, parentIssueId: value.parentIssueId, milestone: value.milestone,
+		dueAtMs: value.dueAtMs, createdAtMs: value.createdAtMs, updatedAtMs: value.updatedAtMs,
+		statusChangedAtMs: value.statusChangedAtMs, completedAtMs: value.completedAtMs,
 		labels: value.labels ?? [], priority: value.priority ?? undefined, sessionId: value.sessionId ?? undefined, threadId: value.threadId ?? undefined,
 		tokens: value.usage.inputTokens.reported + value.usage.outputTokens.reported, tokensComplete: value.usage.inputTokens.complete && value.usage.outputTokens.complete,
 		durationMs: value.durationMs, error: value.error ?? undefined

@@ -627,7 +627,7 @@ pub(crate) fn validate_body(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_names(labels: &[String], assignees: &[String]) -> Result<()> {
+pub(super) fn validate_names(labels: &[String], assignees: &[String]) -> Result<()> {
     if labels.len() > 100 || assignees.len() > 10 {
         return Err(Error::InvalidInput("Too many labels or assignees".into()));
     }

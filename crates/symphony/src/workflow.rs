@@ -24,6 +24,13 @@ pub struct Issue {
     pub created_at: String,
     #[serde(default)]
     pub updated_at: Option<String>,
+    pub closed_at: Option<String>,
+    pub due_at: Option<String>,
+    pub milestone: Option<String>,
+    pub creator: Option<String>,
+    pub parent_issue_id: Option<String>,
+    #[serde(default)]
+    pub assignees: Vec<String>,
     #[serde(default)]
     pub branch_name: Option<String>,
     #[serde(default)]
@@ -40,6 +47,44 @@ fn dispatchable_default() -> bool {
 }
 
 impl Issue {
+    pub fn created_at_ms(&self) -> Option<u64> {
+        timestamp_ms(&self.created_at)
+    }
+
+    pub fn updated_at_ms(&self) -> Option<u64> {
+        self.updated_at.as_deref().and_then(timestamp_ms)
+    }
+
+    pub fn due_at_ms(&self) -> Option<u64> {
+        self.due_at.as_deref().and_then(timestamp_ms)
+    }
+
+    pub fn closed_at_ms(&self) -> Option<u64> {
+        self.closed_at.as_deref().and_then(timestamp_ms)
+    }
+
+    /// Label conventions are display hints, never dispatch priority.
+    pub fn board_priority(&self) -> Option<i64> {
+        self.priority.or_else(|| {
+            self.labels
+                .iter()
+                .filter_map(|label| {
+                    let label = label.trim();
+                    let value = match label.split_once(':') {
+                        Some((key, value)) if key.trim().eq_ignore_ascii_case("priority") => {
+                            value.trim()
+                        }
+                        _ => label,
+                    };
+                    match value.as_bytes() {
+                        [b'p' | b'P', digit @ b'0'..=b'4'] => Some(i64::from(digit - b'0')),
+                        _ => None,
+                    }
+                })
+                .min()
+        })
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         if self.id.is_empty()
             || self.id.len() > 512
@@ -48,6 +93,18 @@ impl Issue {
             || self.title.trim().is_empty()
             || self.title.len() > 4096
             || self.description.len() > 256 * 1024
+            || self.assignees.len() > 100
+            || self
+                .assignees
+                .iter()
+                .chain(self.creator.iter())
+                .chain(self.milestone.iter())
+                .chain(self.parent_issue_id.iter())
+                .any(|text| {
+                    text.trim().is_empty()
+                        || text.len() > 1024
+                        || text.chars().any(char::is_control)
+                })
         {
             return Err(Error::Invalid(
                 "issue identity or content is invalid".into(),
@@ -55,6 +112,14 @@ impl Issue {
         }
         Ok(())
     }
+}
+
+fn timestamp_ms(timestamp: &str) -> Option<u64> {
+    chrono::DateTime::parse_from_rfc3339(timestamp)
+        .ok()?
+        .timestamp_millis()
+        .try_into()
+        .ok()
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -331,6 +396,16 @@ impl Workflow {
         self.workspace_root.is_some() || (!self.builtin && !matches!(self.tracker, Tracker::Local))
     }
 
+    /// File workflows need the full tracker snapshot to reconcile work that no
+    /// longer matches a dispatch label. Built-in pulls select labels at the source.
+    pub fn pull_labels(&self) -> &[String] {
+        if self.builtin {
+            &self.required_labels
+        } else {
+            &[]
+        }
+    }
+
     pub(crate) fn automation(&self) -> Option<SymphonyAutomation> {
         (self.builtin && matches!(self.tracker, Tracker::Github { .. })).then(|| {
             SymphonyAutomation {
@@ -338,36 +413,51 @@ impl Workflow {
                     .periodic
                     .then_some((self.poll_interval_ms / 60_000) as u32),
                 auto_dispatch: self.auto_dispatch,
-                required_labels: self.required_labels.clone(),
                 max_concurrent_agents: self.max_concurrent_agents,
             }
         })
     }
 
-    pub(crate) fn set_automation(&mut self, options: &SymphonyAutomation) -> Result<(), Error> {
-        if self.automation().is_none() {
-            return Err(Error::Invalid(
-                "a built-in repository workflow is required".into(),
-            ));
+    pub(crate) fn set_required_labels(&mut self, labels: Vec<String>) -> Result<(), Error> {
+        if labels.len() > 32
+            || labels.iter().any(|label| {
+                label.trim().is_empty()
+                    || label.chars().count() > 50
+                    || label.chars().any(char::is_control)
+            })
+        {
+            return Err(Error::Invalid("invalid repository labels".into()));
         }
-        validate_automation(
-            options.interval_minutes,
-            options.max_concurrent_agents,
-            &options.required_labels,
-        )?;
+        let mut seen = std::collections::BTreeSet::new();
+        self.required_labels = labels
+            .into_iter()
+            .map(|label| label.trim().to_owned())
+            .filter(|label| seen.insert(label.to_ascii_lowercase()))
+            .collect();
+        self.refresh_automation_digest()
+    }
+
+    pub(crate) fn set_automation(&mut self, options: &SymphonyAutomation) -> Result<(), Error> {
+        validate_automation(options.interval_minutes, options.max_concurrent_agents)?;
         self.periodic = options.interval_minutes.is_some();
         self.poll_interval_ms = options
             .interval_minutes
             .map_or(30_000, |minutes| u64::from(minutes) * 60_000);
         self.auto_dispatch = options.auto_dispatch;
-        self.required_labels = options
-            .required_labels
-            .iter()
-            .map(|s| s.trim().to_owned())
-            .collect();
         self.max_concurrent_agents = options.max_concurrent_agents;
+        self.refresh_automation_digest()
+    }
+
+    fn refresh_automation_digest(&mut self) -> Result<(), Error> {
+        let options = self
+            .automation()
+            .ok_or_else(|| Error::Invalid("a built-in repository workflow is required".into()))?;
         // A result already in flight belongs to the settings it was started with.
-        self.digest = identity(&serde_json::to_string(&(&self.id, options))?);
+        self.digest = identity(&serde_json::to_string(&(
+            &self.id,
+            options,
+            &self.required_labels,
+        ))?);
         Ok(())
     }
 
@@ -550,18 +640,8 @@ impl Workflow {
     }
 }
 
-pub(crate) fn validate_automation(
-    interval: Option<u32>,
-    limit: u32,
-    labels: &[String],
-) -> Result<(), Error> {
-    if interval.is_some_and(|n| !(1..=1440).contains(&n))
-        || !(1..=32).contains(&limit)
-        || labels.len() > 32
-        || labels
-            .iter()
-            .any(|s| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control))
-    {
+pub(crate) fn validate_automation(interval: Option<u32>, limit: u32) -> Result<(), Error> {
+    if interval.is_some_and(|n| !(1..=1440).contains(&n)) || !(1..=32).contains(&limit) {
         return Err(Error::Invalid("invalid issue automation settings".into()));
     }
     Ok(())

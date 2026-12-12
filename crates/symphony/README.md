@@ -13,7 +13,7 @@ uses its existing connection and keeps only a disposable presentation cache.
 ## Workflow templates
 
 A project can mix [maintenance](workflows/maintenance.md), [development](workflows/development.md)
-and Markdown files selected in **Workflows → Add workflow file**. Both bundled files use the
+and Markdown files selected in **Settings → Symphony → Add workflow file**. Both bundled files use the
 same parser, scheduler, project team, workspace, review and acceptance logic as imported
 workflows. A built-in submission uses the selected directory. A file uses its parent
 directory. Separate Markdown files in that directory have distinct workflow identities.
@@ -108,15 +108,18 @@ New issue uses the built-in local scheduler. Pull issues uses a linked GitHub
 repository or asks for one. Both use the project's working directory, prompting
 when it is missing or ambiguous. Neither requires a workflow file. Direct
 GitHub pulls are coalesced by repository and canonical directory. A project's
-first pull connects the source. By default, it syncs every five minutes and
-automatically dispatches open issues with both `ready` and `bug` labels.
-Clearing the filter includes every open issue. Manual pulls use the same filter.
+first pull connects the source. **Fetch labels automatically** loads the repository
+label catalog before selecting issues. With it off, **Fetch labels** loads the same
+catalog on demand. **Pull issues** saves the selected labels for this source.
+Issues must carry all selected labels. **All open issues** explicitly removes the
+filter. Manual pulls and scheduled syncs share the selection. By default, the
+scheduler syncs every five minutes and automatically dispatches matching issues.
 Turning off automatic sync retains the selected interval. Pausing dispatch for
 a source stops idle polling. Individually paused issues stay paused.
 
 Built-in workflows share three execution slots by default. Changes to this limit
 affect future reservations. **Customize for this source** gives an individual
-source its own schedule, labels, dispatch choice and pool of slots.
+source its own schedule, dispatch choice and pool of slots.
 **Use Symphony settings** restores inheritance.
 
 The built-in templates include the [review instructions](workflows/review.md)
@@ -168,6 +171,17 @@ The board shows a tracked issue in review when it leaves dispatch in a configure
 `Ready for Review`. Terminal states come from `tracker.terminal_states`. Missing
 issues and other states outside the dispatch, review, and terminal sets go to
 Needs attention.
+
+The board uses the issue's GitHub assignees, author, parent and milestone when
+available. The milestone due date supplies **Due date**. If the tracker has no
+numeric priority, labels such as `P0` through `P4` and `priority: P1` supply the
+display priority. The lowest matching rank wins. These labels leave dispatch
+priority unchanged.
+
+**Time in status** starts when Symphony first sees the issue or when it enters
+another board stage. Repeated polls and worker progress preserve that time.
+**Order completed by recency** uses the GitHub closure time when available or
+the time the issue entered Done. A run waiting for acceptance stays in review.
 
 ## Scheduling and recovery
 

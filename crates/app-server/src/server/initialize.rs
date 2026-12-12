@@ -350,13 +350,13 @@ impl AppServer {
         if self.symphony.is_some() {
             capabilities.contracts.insert(
                 "symphony".into(),
-                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 2 },
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 3 },
             );
         }
         if self.symphony_projects.is_some() && connection.allows_product_host_capabilities() {
             capabilities.contracts.insert(
                 "symphonyProjects".into(),
-                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 5 },
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 6 },
             );
         }
         if self

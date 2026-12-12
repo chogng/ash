@@ -575,6 +575,7 @@ impl Operation {
                 },
                 _ => GitHubRequest::Issues {
                     repository,
+                    labels: Vec::new(),
                     state: state()?,
                     page: page()?,
                 },

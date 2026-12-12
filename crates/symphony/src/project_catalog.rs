@@ -1,6 +1,8 @@
 //! Profile-owned Symphony projects and their retry receipts.
 
 use ash_protocol::CommandId;
+use ash_protocol::SymphonyDisplayOptions;
+use ash_protocol::SymphonyGrouping;
 use ash_protocol::SymphonyProjectId;
 use ash_protocol::TeamId;
 use rusqlite::Connection;
@@ -9,6 +11,7 @@ use rusqlite::TransactionBehavior;
 use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -40,6 +43,8 @@ pub struct Project {
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub default_team_id: Option<TeamId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_display: Option<SymphonyDisplayOptions>,
     #[serde(default)]
     pub archived: bool,
     pub deleted: bool,
@@ -64,6 +69,7 @@ pub struct ProjectDetails {
 pub enum Command {
     Create(ProjectDetails),
     Edit(ProjectDetails),
+    SetDefaultDisplay(SymphonyDisplayOptions),
     Rename { name: String },
     AddSourceFolder { folder: PathBuf },
     LinkTeam { team_id: TeamId },
@@ -105,7 +111,7 @@ impl Catalog {
             .prepare("SELECT body FROM symphony_projects WHERE deleted = 0 ORDER BY project_id")?;
         statement
             .query_map([], |row| row.get::<_, String>(0))?
-            .map(|body| Ok(serde_json::from_str(&body?)?))
+            .map(|body| decode_project(&body?))
             .collect()
     }
 
@@ -137,7 +143,7 @@ impl Catalog {
             if stored != request {
                 return Err(Error::Conflict);
             }
-            return Ok(Mutation::Replayed(serde_json::from_str(&response)?));
+            return Ok(Mutation::Replayed(decode_project(&response)?));
         }
 
         let current = load(&transaction, id)?;
@@ -154,6 +160,7 @@ impl Catalog {
                     created_at_ms: now,
                     updated_at_ms: now,
                     default_team_id: None,
+                    default_display: None,
                     archived: false,
                     deleted: false,
                 }
@@ -167,6 +174,10 @@ impl Catalog {
                 }
                 match command {
                     Command::Edit(details) => project.details = details.validated()?,
+                    Command::SetDefaultDisplay(display) => {
+                        validate_display(&display)?;
+                        project.default_display = Some(display);
+                    }
                     Command::Rename { name } => project.details.name = project_name(&name)?,
                     Command::AddSourceFolder { folder } => {
                         if !folder.is_absolute() {
@@ -274,8 +285,30 @@ fn load(connection: &Connection, id: &SymphonyProjectId) -> Result<Option<Projec
             |row| row.get::<_, String>(0),
         )
         .optional()?;
-    body.map(|body| serde_json::from_str(&body).map_err(Error::from))
-        .transpose()
+    body.as_deref().map(decode_project).transpose()
+}
+
+fn decode_project(body: &str) -> Result<Project, Error> {
+    let project: Project = serde_json::from_str(body)?;
+    if let Some(display) = &project.default_display {
+        validate_display(display)?;
+    }
+    Ok(project)
+}
+
+fn validate_display(display: &SymphonyDisplayOptions) -> Result<(), Error> {
+    if display.columns != SymphonyGrouping::None && display.columns == display.rows {
+        return Err(Error::Invalid("duplicate issue grouping"));
+    }
+    let mut seen = HashSet::new();
+    if !display
+        .properties
+        .iter()
+        .all(|property| seen.insert(property))
+    {
+        return Err(Error::Invalid("duplicate issue display property"));
+    }
+    Ok(())
 }
 
 fn project_name(name: &str) -> Result<String, Error> {

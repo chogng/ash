@@ -102,6 +102,10 @@ fn issue_rpc_reads_only_the_current_accounts_cache_and_rejects_revoked_credentia
                     issues: vec![github::Issue {
                         labels: vec![],
                         assignees: vec![],
+                        user: None,
+                        milestone: None,
+                        parent_issue_url: None,
+                        closed_at: None,
                         number,
                         title: format!("Private issue {number}"),
                         body: None,
@@ -285,7 +289,10 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
     assert!(server.issue_processor.is_none());
     let open = serde_json::json!({
         "number":7, "title":"Issue", "body":"Body", "html_url":"https://github.com/team/repo/issues/7",
-        "updated_at":"now", "state":"open", "labels":[], "assignees":[],
+        "created_at":"2026-01-01T00:00:00Z", "updated_at":"2026-01-02T00:00:00Z", "state":"open",
+        "labels":[], "assignees":[{"login":"alice"},{"login":"bob"}], "user":{"login":"owner"},
+        "milestone":{"title":"Release", "due_on":"2026-01-03T00:00:00Z"},
+        "parent_issue_url":"https://api.github.com/repos/team/other/issues/5",
     });
     let pull = serde_json::json!({
         "number":8, "title":"Pull request", "html_url":"https://github.com/team/repo/pull/8",
@@ -293,7 +300,7 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
     });
     let closed = serde_json::json!({
         "number":9, "title":"Closed issue", "html_url":"https://github.com/team/repo/issues/9",
-        "updated_at":"now", "state":"closed", "labels":[], "assignees":[],
+        "updated_at":"now", "state":"closed", "labels":[], "assignees":[], "closed_at":"2026-01-04T00:00:00Z",
     });
     http.reply(200, serde_json::json!([open.clone(), pull]));
     http.reply(200, serde_json::json!([closed]));
@@ -304,7 +311,13 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
         .unwrap();
     assert_eq!(issues.len(), 2);
     assert_eq!(issues[0].identifier, "team/repo#7");
+    assert_eq!(issues[0].assignees, ["alice", "bob"]);
+    assert_eq!(issues[0].creator.as_deref(), Some("owner"));
+    assert_eq!(issues[0].milestone.as_deref(), Some("Release"));
+    assert_eq!(issues[0].parent_issue_id.as_deref(), Some("team/other#5"));
+    assert_eq!(issues[0].due_at_ms(), Some(1_767_398_400_000));
     assert_eq!(issues[1].state, "closed");
+    assert_eq!(issues[1].closed_at_ms(), Some(1_767_484_800_000));
 
     http.reply(200, open);
     http.reply(200, serde_json::json!([]));
@@ -313,8 +326,7 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
         .refresh_symphony(&workflow, "team/repo#7", &cancellation.token())
         .unwrap()
         .unwrap();
-    assert_eq!(issue.identifier, "team/repo#7");
-    assert_eq!(issue.title, "Issue");
+    assert_eq!(issue, issues[0]);
     assert_eq!(http.requests.lock().unwrap().len(), 4);
 }
 

@@ -66,6 +66,7 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
     );
     let settings = &read["result"]["issueSettings"];
     assert_eq!(settings["autoSync"], true);
+    assert_eq!(settings["autoFetchLabels"], true);
     assert_eq!(settings["intervalMinutes"], 15);
     assert_eq!(settings["autoDispatch"], false);
     assert_eq!(settings["maxConcurrentAgents"], 3);
@@ -87,7 +88,7 @@ fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
     let pulled = call(
         &server,
         &mut first,
-        json!({"jsonrpc":"2.0","id":2,"method":"symphony/pull","params":{"directory":root.path(),"repository":"owner/repo"}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"symphony/pull","params":{"directory":root.path(),"repository":"owner/repo","requiredLabels":["enhancement"]}}),
     );
     assert!(pulled.get("error").is_none(), "{pulled}");
     let read = call(
@@ -98,6 +99,7 @@ fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
     let source = &read["result"]["workflows"][0];
     assert_eq!(source["repository"], "owner/repo");
     assert_eq!(source["builtin"], true);
+    assert_eq!(source["requiredLabels"], json!(["enhancement"]));
     let again = call(
         &server,
         &mut second,
@@ -107,7 +109,7 @@ fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
     let ambiguous = call(
         &server,
         &mut first,
-        json!({"jsonrpc":"2.0","id":3,"method":"symphony/pull","params":{"workflowId":source["id"],"directory":root.path(),"repository":"owner/repo"}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"symphony/pull","params":{"workflowId":source["id"],"directory":root.path(),"repository":"owner/repo","requiredLabels":["enhancement"]}}),
     );
     assert!(ambiguous.get("error").is_some());
 }
@@ -142,6 +144,11 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
         json!({"jsonrpc":"2.0","id":3,"method":"symphony/submit","params":{"commandId":"submit","workflowId":workflow.id,"title":"Hello","prompt":"Say hello"}}),
     );
     assert!(submitted.get("error").is_none(), "{submitted}");
+    let created = submitted["result"]["createdAtMs"].as_u64().unwrap();
+    assert!(created > 0);
+    assert_eq!(submitted["result"]["statusChangedAtMs"], created);
+    assert_eq!(submitted["result"]["updatedAtMs"], created);
+    assert!(submitted["result"].get("completedAtMs").is_none());
     let read = call(
         &server,
         &mut second,
@@ -188,6 +195,11 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
         json!({"jsonrpc":"2.0","id":3,"method":"symphony/messages","params":{"id":job.id}}),
     );
     assert_eq!(messages["result"]["conversation"]["status"], "completed");
+    assert!(
+        messages["result"]["conversation"]
+            .get("completedAtMs")
+            .is_none()
+    );
     assert_eq!(messages["result"]["messages"][0]["role"], "user");
     assert_eq!(messages["result"]["messages"][0]["text"], "Say hello");
     let board = call(
@@ -203,6 +215,18 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
         .as_u64()
         .unwrap();
     store
+        .control("accept", &job.id, SymphonyControl::Complete)
+        .unwrap();
+    let accepted = call(
+        &server,
+        &mut second,
+        json!({"jsonrpc":"2.0","id":12,"method":"symphony/read","params":{}}),
+    );
+    let done = &accepted["result"]["conversations"][0];
+    assert_eq!(done["stage"], "done");
+    assert_eq!(done["completedAtMs"], done["statusChangedAtMs"]);
+    assert!(done["completedAtMs"].as_u64().unwrap() >= created);
+    store
         .control("resume", &job.id, SymphonyControl::Run)
         .unwrap();
     let resumed = store.reserve(ash_symphony::now()).unwrap().remove(0);
@@ -216,6 +240,11 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":4,"method":"symphony/read","params":{}}),
+    );
+    assert!(
+        read["result"]["conversations"][0]
+            .get("completedAtMs")
+            .is_none()
     );
     assert!(
         read["result"]["conversations"][0]["durationMs"]

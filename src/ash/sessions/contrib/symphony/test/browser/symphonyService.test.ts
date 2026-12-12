@@ -4,13 +4,17 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { IStorageService } from '../../../../../platform/storage/common/storage.js';
+import { IStorageService, type IStorageValueChangeEvent, type StorageScope, type StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog, type SymphonyConversation, type SymphonyProjectRecord, type SymphonySnapshot, type SymphonyWorkflow } from '../../../../../platform/symphony/common/symphonyService.js';
+import { computePullRequestIcon } from '../../../../../workbench/common/chatPullRequest.js';
+import { accessibleIssues } from '../../browser/symphonyBoard.js';
+import { defaultDisplay, displayPropertyLabels, readDisplay, sameDisplay } from '../../browser/symphonyDisplay.js';
+import { issueBlocks, layoutIssues } from '../../browser/symphonyIssueLayout.js';
 import { githubRepository, issueColumn, projectIssues, pullSources, SymphonyService } from '../../browser/symphonyService.js';
 
 const workflow = (id: string, directory: string, builtin = false): SymphonyWorkflow => ({
 	id, directory, planFirst: false, path: builtin ? directory : `${directory}/${id}.md`, builtin, tracker: 'local',
-	customAutomation: false, enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
+	customAutomation: false, requiredLabels: [], enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
 });
 const conversation = (id: string, workflowId = 'workflow'): SymphonyConversation => ({
 	id, workflowId, identifier: id, title: id, status: 'running', stage: 'inProgress',
@@ -153,12 +157,12 @@ suite('Built-in Symphony presentation', () => {
 		});
 		using service = new SymphonyService(api, storage);
 		await service.refresh();
-		const target = { repository: 'ash/repo', directory: '/project' };
+		const target = { repository: 'ash/repo', directory: '/project', requiredLabels: ['documentation'] };
 		api.pull = async () => { throw new Error('Invalid folder'); };
 		assert.equal(await service.pull(project, target), false);
 		assert.deepEqual(project.sourceFolders, []);
 		assert.deepEqual(project.repositoryUrls, []);
-		api.pull = async (_target, owner) => { assert.equal(owner, project.id); };
+		api.pull = async (request, owner) => { assert.deepEqual(request, target); assert.equal(owner, project.id); };
 		assert.equal(await service.pull(project, target), true);
 		assert.deepEqual(project.sourceFolders, [URI.file('/project')]);
 		assert.deepEqual(project.repositoryUrls, ['https://github.com/ash/repo']);
@@ -334,5 +338,123 @@ suite('Built-in Symphony presentation', () => {
 		assert.match(service.state.get().error!, /Could not stop/u);
 		assert.equal(service.state.get().conversations[0].tokens, 15);
 		assert.equal(service.state.get().loading, false);
+	});
+});
+
+suite('Symphony issue display', () => {
+	const project = { id: 'project:delivery', projectRecord: projectRecord('delivery', 'Delivery'), workflows: [workflow('workflow', '/one')] };
+	const review = { ...conversation('ASH-12'), title: 'Review', priority: 1, labels: ['fix', 'review'], assignees: ['Lee', 'Sam'], milestone: 'Beta', stage: 'inReview' } as const;
+	const urgent = { ...conversation('ASH-3'), title: 'Urgent', priority: 0, labels: ['fix'], creator: 'Dee', assignees: ['Sam'], parentIssueId: review.id };
+	const issues = [review, urgent, conversation('ASH-4')];
+
+	test('the accessible view follows all fourteen card properties and skips hidden pull requests', () => {
+		const issue = {
+			...review, creator: 'Dee', issueState: 'Open', issueUrl: URI.parse('https://github.com/ash-fixture/delivery/issues/12'),
+			createdAtMs: Date.UTC(2024, 1), updatedAtMs: Date.UTC(2025, 1), dueAtMs: Date.UTC(2026, 1), statusChangedAtMs: Date.now(),
+		};
+		const display = { ...defaultDisplay, properties: Object.keys(displayPropertyLabels) as (keyof typeof displayPropertyLabels)[] };
+		const grid = layoutIssues(project, [issue], display, '');
+		const text = accessibleIssues(grid, display, 'Delivery', () => [{
+			uri: URI.parse('https://github.com/ash-fixture/delivery/pull/7'), owner: 'ash-fixture', repo: 'delivery', number: 7,
+			title: 'Prepare release', state: 'open', status: {}, icon: computePullRequestIcon('open'),
+		}]).join('\n');
+		for (const value of [
+			'ID: ASH-12', 'Status: Open', 'Assignee: Lee, Sam', 'Creator: Dee', 'Priority: P1', 'Project: Delivery',
+			'Milestone: Beta', 'Labels: fix, review', 'Links: https://github.com/ash-fixture/delivery/issues/12',
+			'Time in status: Less than a minute', 'Pull requests: ash-fixture/delivery #7',
+		]) assert.ok(text.includes(value), value);
+		assert.match(text, /Created: [^·]*2024/);
+		assert.match(text, /Updated: [^·]*2025/);
+		assert.match(text, /Due date: [^·]*2026/);
+		const hidden = accessibleIssues(grid, { ...display, properties: [] }, 'Delivery', () => assert.fail());
+		assert.deepEqual(hidden, ['In review\nReview']);
+	});
+
+	test('the grid groups multi-valued fields without counting an issue twice in a header', () => {
+		const display = { ...defaultDisplay, columns: 'label', rows: 'assignee' } as const;
+		const grid = layoutIssues(project, issues, display, '');
+		assert.deepEqual(grid.columns.map(c => [c.label, c.count]), [['fix', 2], ['review', 1], ['No label', 1]]);
+		assert.deepEqual(grid.rows.map(r => [r.label, r.count]), [['Lee', 1], ['Sam', 2], ['No assignee', 1]]);
+		assert.deepEqual(grid.columns[0].cells.get('Sam'), [urgent, review]);
+		assert.deepEqual(issueBlocks(grid, display).flatMap(block => block.type === 'cell' ? [block.label] : []),
+			['Lee · fix', 'Lee · review', 'Sam · fix', 'Sam · review', 'No assignee · No label']);
+		const list = { ...display, layout: 'list', reverseColumns: true } as const;
+		const grouped = layoutIssues(project, issues, list, '');
+		assert.deepEqual(issueBlocks(grouped, list).map(block => block.type === 'cell' ? block.items.length : block.group.label),
+			['No label', 'No assignee', 1, 'review', 'Lee', 1, 'Sam', 1, 'fix', 'Lee', 1, 'Sam', 2]);
+	});
+
+	test('filters children, matches tracker fields and enumerates empty workflow stages only on request', () => {
+		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, 'dee').items, [urgent]);
+		assert.deepEqual(layoutIssues(project, issues, { ...defaultDisplay, showSubIssues: false }, 'sam').items, [review]);
+		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, 'beta').columns.map(group => group.id), ['humanReview']);
+		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, 'missing').columns, []);
+		assert.deepEqual(layoutIssues(project, issues, { ...defaultDisplay, showEmptyColumns: true }, 'missing').columns.map(group => group.id),
+			['backlog', 'todo', 'inProgress', 'attention', 'humanReview', 'inReview', 'done']);
+	});
+
+	test('orders by priority, numeric ID and dates, keeping unknowns last and active positions stable', () => {
+		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, '').items, [urgent, review, issues[2]]);
+		assert.deepEqual(layoutIssues(project, issues, { ...defaultDisplay, reverseOrdering: true }, '').items, issues);
+		assert.deepEqual(layoutIssues(project, issues, { ...defaultDisplay, ordering: 'identifier' }, '').items, [urgent, issues[2], review]);
+		const first = { ...conversation('1'), stage: 'done', priority: 1, completedAtMs: 3, createdAtMs: 1, dueAtMs: 4 } as const;
+		const next = { ...first, id: '2', priority: 3, completedAtMs: 4, createdAtMs: 2, dueAtMs: 3 };
+		const active = { ...conversation('3'), priority: 2 };
+		for (const ordering of ['created', 'dueDate'] as const) {
+			assert.deepEqual(layoutIssues(project, [first, active, next], { ...defaultDisplay, ordering }, '').items, [next, first, active]);
+		}
+		assert.deepEqual(layoutIssues(project, [first, active, next], { ...defaultDisplay, completedByRecency: true }, '').items, [next, active, first]);
+	});
+
+	test('rejects malformed overrides and compares property selections independently of toggle order', () => {
+		for (const invalid of [{ layout: 'table' }, { rows: 'status' }, { columns: 'toString' }, { ordering: 'none' }, { showSubIssues: 1 }, { properties: ['id', 'id'] }, { properties: ['foo'] }]) {
+			assert.equal(readDisplay(JSON.stringify({ ...defaultDisplay, ...invalid })), undefined);
+		}
+		assert.equal(readDisplay('{'), undefined);
+		assert.ok(sameDisplay(defaultDisplay, { ...defaultDisplay, properties: [...defaultDisplay.properties].reverse() }));
+	});
+
+	test('personal overrides persist per project and an in-flight default save preserves newer edits', async () => {
+		using changes = new Emitter<IStorageValueChangeEvent>();
+		const values = new Map<string, string>();
+		const storage = {
+			keys: () => [...values.keys()], onDidChangeValue: changes.event, get: (key: string) => values.get(key),
+			store(key: string, value: string, scope: StorageScope, target: StorageTarget) {
+				values.set(key, value);
+				changes.fire({ scope, key, target, external: false });
+			},
+			remove(key: string, scope: StorageScope) {
+				values.delete(key);
+				changes.fire({ scope, key, target: undefined, external: false });
+			},
+		} as unknown as IStorageService;
+		const save = new DeferredPromise<void>();
+		let first = project.projectRecord;
+		const second = projectRecord('two', 'Two');
+		const api = backend(async () => ({ workflows: [], conversations: [] }), async () => assert.fail(), {
+			list: async () => [first, second],
+			setDefaultDisplay: async (record, display) => {
+				assert.equal(record, first);
+				await save.p;
+				return first = { ...first, revision: 2, defaultDisplay: display };
+			},
+		});
+		using service = new SymphonyService(api, storage);
+		await service.refresh();
+		const list = { ...defaultDisplay, layout: 'list' } as const;
+		service.setDisplay(list);
+		using opened = new SymphonyService(api, storage);
+		await opened.refresh();
+		assert.deepEqual(opened.display.get(), list);
+		const saving = service.setDefaultDisplay();
+		opened.setDisplay({ ...list, ordering: 'title' });
+		service.selectProject('project:two');
+		await save.complete();
+		await saving;
+		assert.deepEqual(service.display.get(), defaultDisplay);
+		service.selectProject(project.id);
+		assert.deepEqual(service.display.get(), { ...list, ordering: 'title' });
+		service.setDisplay(undefined);
+		assert.deepEqual(service.display.get(), list);
 	});
 });

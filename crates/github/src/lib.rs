@@ -197,12 +197,14 @@ impl GitHub {
     pub async fn issues(
         &self,
         repository: &Repository,
+        labels: &[String],
         state: IssueState,
         page: u32,
     ) -> Result<IssuePage> {
         match self
             .invoke(GitHubRequest::Issues {
                 repository: repository.clone(),
+                labels: labels.to_vec(),
                 state,
                 page,
             })

@@ -232,15 +232,18 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             SymphonyPullParams::Existing {
                 workflow_id,
                 project_id,
-            } => store.request_pull(&workflow_id, project_id.as_ref()),
+                required_labels,
+            } => store.request_pull(&workflow_id, project_id.as_ref(), required_labels),
             SymphonyPullParams::Repository {
                 project_id,
                 directory,
                 repository,
+                required_labels,
             } => store.request_repository_pull(
                 Path::new(&directory),
                 &repository,
                 project_id.as_ref(),
+                required_labels,
             ),
         }
         .map_err(error)?;
@@ -314,6 +317,13 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
     }
 
     fn conversation(job: &ash_symphony::Job, stage: SymphonyBoardStage) -> SymphonyConversation {
+        let created_at_ms = job.issue.created_at_ms();
+        // A successful run can still be awaiting human review. Only Done is final.
+        let completed_at_ms = if stage == SymphonyBoardStage::Done {
+            job.issue.closed_at_ms().or(job.status_changed_at_ms)
+        } else {
+            None
+        };
         SymphonyConversation {
             pending_plan_turn_id: job.pending_plan_turn_id().cloned(),
             id: job.id.clone(),
@@ -324,7 +334,19 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             issue_url: job.issue.url.clone(),
             issue_state: (!job.issue.local).then(|| job.issue.state.clone()),
             labels: job.issue.labels.clone(),
-            priority: job.issue.priority,
+            priority: job.issue.board_priority(),
+            assignees: job.issue.assignees.clone(),
+            creator: job.issue.creator.clone(),
+            parent_issue_id: job.issue.parent_issue_id.clone(),
+            milestone: job.issue.milestone.clone(),
+            due_at_ms: job.issue.due_at_ms(),
+            created_at_ms,
+            updated_at_ms: job
+                .updated_at_ms
+                .max(job.issue.updated_at_ms())
+                .or(created_at_ms),
+            status_changed_at_ms: completed_at_ms.or(job.status_changed_at_ms),
+            completed_at_ms,
             status: job.status,
             stage,
             session_id: job.session_id.clone(),

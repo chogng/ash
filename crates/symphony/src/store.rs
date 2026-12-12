@@ -41,6 +41,9 @@ pub struct Job {
     pub project_id: Option<SymphonyProjectId>,
     pub issue: Issue,
     pub status: SymphonyTaskStatus,
+    /// When the board position last changed, independent of execution progress or a poll.
+    pub status_changed_at_ms: Option<u64>,
+    pub updated_at_ms: Option<u64>,
     pub desired: SymphonyControl,
     pub attempt: u32,
     #[serde(default)]
@@ -189,6 +192,7 @@ impl Plan {
         &mut self,
         project_id: Option<&SymphonyProjectId>,
         settings: &SymphonyIssueSettings,
+        required_labels: Option<Vec<String>>,
     ) -> Result<(), Error> {
         if !matches!(self.workflow.tracker, crate::Tracker::Github { .. }) {
             return Err(Error::Invalid(
@@ -206,6 +210,14 @@ impl Plan {
                     .set_automation(&default_automation(settings))?;
             }
             self.project_id = Some(owner.clone());
+        }
+        // Apply the repository filter before a poll can see the request, including
+        // the first pull. Editing the schedule must never reset this selection.
+        if let Some(labels) = required_labels {
+            if self.project_id.as_ref() != project_id {
+                return Err(Error::Conflict);
+            }
+            self.workflow.set_required_labels(labels)?;
         }
         self.pull_requested = true;
         Ok(())
@@ -436,8 +448,8 @@ impl Store {
                 SymphonyIssueSettingChange::IntervalMinutes(value) => {
                     settings.interval_minutes = value
                 }
-                SymphonyIssueSettingChange::RequiredLabels(value) => {
-                    settings.required_labels = value
+                SymphonyIssueSettingChange::AutoFetchLabels(value) => {
+                    settings.auto_fetch_labels = value
                 }
                 SymphonyIssueSettingChange::AutoDispatch(value) => settings.auto_dispatch = value,
                 SymphonyIssueSettingChange::TeamId(value) => settings.team_id = value,
@@ -458,15 +470,7 @@ impl Store {
             crate::workflow::validate_automation(
                 Some(settings.interval_minutes),
                 settings.max_concurrent_agents,
-                &settings.required_labels,
             )?;
-            let mut seen = std::collections::BTreeSet::new();
-            settings.required_labels = settings
-                .required_labels
-                .iter()
-                .map(|label| label.trim().to_owned())
-                .filter(|label| seen.insert(label.to_ascii_lowercase()))
-                .collect();
             let options = default_automation(settings);
             for plan in state.workflows.values_mut() {
                 if !plan.workflow.builtin || plan.custom_automation {
@@ -529,13 +533,14 @@ impl Store {
         &self,
         workflow_id: &str,
         project_id: Option<&SymphonyProjectId>,
+        required_labels: Option<Vec<String>>,
     ) -> Result<(), Error> {
         self.mutate(|state| {
             state
                 .workflows
                 .get_mut(workflow_id)
                 .ok_or(Error::NotFound)?
-                .request_pull(project_id, &state.issue_settings)
+                .request_pull(project_id, &state.issue_settings, required_labels)
         })
     }
 
@@ -544,6 +549,7 @@ impl Store {
         directory: &Path,
         repository: &str,
         project_id: Option<&SymphonyProjectId>,
+        required_labels: Vec<String>,
     ) -> Result<(), Error> {
         let workflow = Workflow::builtin_github(directory, repository)?;
         self.mutate(|state| {
@@ -556,7 +562,7 @@ impl Store {
                 .workflows
                 .get_mut(&id)
                 .ok_or(Error::NotFound)?
-                .request_pull(project_id, &state.issue_settings)
+                .request_pull(project_id, &state.issue_settings, Some(required_labels))
         })
     }
 
@@ -653,6 +659,7 @@ impl Store {
                 return Err(Error::Conflict);
             }
             let id = identity(&format!("local:{command}"));
+            let created_at = chrono::Utc::now();
             let issue = Issue {
                 id: id.clone(),
                 identifier: format!("ASH-{}", &id[id.len() - 8..]),
@@ -662,8 +669,14 @@ impl Store {
                 url: None,
                 labels: Vec::new(),
                 priority: None,
-                created_at: String::new(),
+                created_at: created_at.to_rfc3339(),
                 updated_at: None,
+                closed_at: None,
+                due_at: None,
+                milestone: None,
+                creator: None,
+                parent_issue_id: None,
+                assignees: Vec::new(),
                 branch_name: None,
                 assignee_id: None,
                 blocked_by: BTreeMap::new(),
@@ -671,7 +684,13 @@ impl Store {
                 dispatchable: true,
             };
             issue.validate()?;
-            let job = insert_job(state, workflow_id, project_id.cloned(), issue)?;
+            let job = insert_job(
+                state,
+                workflow_id,
+                project_id.cloned(),
+                issue,
+                created_at.timestamp_millis() as u64,
+            )?;
             if mode == SymphonySubmitMode::Backlog {
                 job.desired = SymphonyControl::Pause;
                 job.status = SymphonyTaskStatus::Paused;
@@ -706,6 +725,7 @@ impl Store {
                 return Ok(());
             }
             let job = state.jobs.get_mut(id).ok_or(Error::NotFound)?;
+            let before = BoardStatus::of(&state.workflows, job);
             if let Some(turn) = approval {
                 let workflow = &state
                     .workflows
@@ -753,6 +773,7 @@ impl Store {
                 job.turn_number = 0;
                 job.worker_prepared = false;
             }
+            before.record_change(&state.workflows, job, crate::now());
             state
                 .commands
                 .insert(command.into(), (fingerprint, id.into()));
@@ -785,6 +806,7 @@ impl Store {
                 project_id: plan.project_id,
                 automation: plan.workflow.automation(),
                 custom_automation: plan.custom_automation,
+                required_labels: plan.workflow.required_labels,
                 plan_first: plan.workflow.plan_first,
                 id: plan.workflow.id,
                 path: plan.workflow.path,
@@ -896,6 +918,7 @@ impl Store {
                     && !job.issue.local
                     && !present.contains(&job.issue.id)
             }) {
+                let before = BoardStatus::of(&state.workflows, job);
                 job.desired = SymphonyControl::Complete;
                 job.tracker_retired = true;
                 job.tracker_missing = true;
@@ -904,10 +927,12 @@ impl Store {
                 } else {
                     SymphonyTaskStatus::Completed
                 };
+                before.record_change(&state.workflows, job, now);
             }
             for issue in issues {
                 let id = identity(&format!("{}:{}", workflow.id, issue.id));
                 if let Some(job) = state.jobs.get_mut(&id) {
+                    let before = BoardStatus::of(&state.workflows, job);
                     job.tracker_missing = false;
                     if !workflow.active(&issue) {
                         job.tracker_retired = true;
@@ -928,9 +953,10 @@ impl Store {
                         }
                     }
                     job.issue = issue;
+                    before.record_change(&state.workflows, job, now);
                 } else if workflow.active(&issue) {
                     let queue = auto_dispatch && workflow.dispatchable(&issue);
-                    let job = insert_job(state, &workflow.id, project_id.clone(), issue)?;
+                    let job = insert_job(state, &workflow.id, project_id.clone(), issue, now)?;
                     if !queue {
                         hold_for_dispatch(job);
                     }
@@ -976,6 +1002,7 @@ impl Store {
             if job.attempt != original.attempt || job.turn_number != original.turn_number {
                 return Ok(job.clone());
             }
+            let before = BoardStatus::of(&state.workflows, job);
             if let Some(issue) = issue {
                 issue.validate()?;
                 job.tracker_missing = false;
@@ -1011,6 +1038,7 @@ impl Store {
                     )?;
                 }
             }
+            before.record_change(&state.workflows, job, crate::now());
             Ok(job.clone())
         })
     }
@@ -1066,9 +1094,15 @@ impl Store {
                         .priority
                         .filter(|priority| (1..=4).contains(priority))
                         .unwrap_or(5),
-                    chrono::DateTime::parse_from_rfc3339(&job.issue.created_at)
-                        .map(|date| date.timestamp_micros())
-                        .unwrap_or(i64::MAX),
+                    // Local creation times are for display. Only tracker timestamps
+                    // participate in dispatch, keeping local ties ordered by ID.
+                    if job.issue.local {
+                        i64::MAX
+                    } else {
+                        chrono::DateTime::parse_from_rfc3339(&job.issue.created_at)
+                            .map(|date| date.timestamp_micros())
+                            .unwrap_or(i64::MAX)
+                    },
                     job.issue.identifier.clone(),
                 )
             });
@@ -1096,7 +1130,9 @@ impl Store {
                     continue;
                 }
                 let held = job.holds_slot();
+                let before = BoardStatus::of(&state.workflows, job);
                 job.prepare_attempt(&plan.workflow, &state.issue_settings, now)?;
+                before.record_change(&state.workflows, job, now);
                 if job.status == SymphonyTaskStatus::Starting {
                     if !held {
                         occupied.occupy(job);
@@ -1117,6 +1153,7 @@ impl Store {
             {
                 return Ok(());
             }
+            let before = BoardStatus::of(&state.workflows, job);
             job.session_id = observed.session_id.or(job.session_id.clone());
             job.thread_id = observed.thread_id.or(job.thread_id.clone());
             job.turn_id = observed.turn_id.or(job.turn_id.clone());
@@ -1148,6 +1185,7 @@ impl Store {
                     job.worker_prepared = false;
                     job.turn_number = 0;
                     job.retry_attempt = 0;
+                    before.record_change(&state.workflows, job, now);
                     return Ok(());
                 }
                 job.status = match job.desired {
@@ -1191,6 +1229,7 @@ impl Store {
                         {
                             job.status = SymphonyTaskStatus::Paused;
                             job.desired = SymphonyControl::Pause;
+                            before.record_change(&state.workflows, job, now);
                             return Ok(());
                         }
                         job.retry_attempt = job.retry_attempt.saturating_add(1);
@@ -1206,6 +1245,7 @@ impl Store {
                     observed.status
                 };
             }
+            before.record_change(&state.workflows, job, now);
             Ok(())
         })
     }
@@ -1458,6 +1498,40 @@ pub(crate) fn active(status: SymphonyTaskStatus) -> bool {
     )
 }
 
+struct BoardStatus {
+    stage: SymphonyBoardStage,
+    backlog: bool,
+    approval: bool,
+    task: SymphonyTaskStatus,
+}
+
+impl BoardStatus {
+    fn of(workflows: &BTreeMap<String, Plan>, job: &Job) -> Self {
+        let stage = board_stage(workflows, job);
+        Self {
+            stage,
+            backlog: stage == SymphonyBoardStage::Todo
+                && job.issue.local
+                && job.status == SymphonyTaskStatus::Paused,
+            approval: job.pending_plan_turn_id().is_some(),
+            task: job.status,
+        }
+    }
+
+    fn record_change(self, workflows: &BTreeMap<String, Plan>, job: &mut Job, now: u64) {
+        let next = Self::of(workflows, job);
+        if self.stage != next.stage
+            || self.backlog != next.backlog
+            || self.approval != next.approval
+        {
+            job.status_changed_at_ms = Some(now);
+            job.updated_at_ms = Some(now);
+        } else if self.task != next.task {
+            job.updated_at_ms = Some(now);
+        }
+    }
+}
+
 fn board_stage(workflows: &BTreeMap<String, Plan>, job: &Job) -> SymphonyBoardStage {
     if job.pending_plan_turn_id().is_some() {
         return SymphonyBoardStage::InReview;
@@ -1500,7 +1574,6 @@ fn default_automation(settings: &SymphonyIssueSettings) -> SymphonyAutomation {
     SymphonyAutomation {
         interval_minutes: settings.auto_sync.then_some(settings.interval_minutes),
         auto_dispatch: settings.auto_dispatch,
-        required_labels: settings.required_labels.clone(),
         max_concurrent_agents: settings.max_concurrent_agents,
     }
 }
@@ -1549,6 +1622,7 @@ fn insert_job<'a>(
     workflow_id: &str,
     project_id: Option<SymphonyProjectId>,
     issue: Issue,
+    now: u64,
 ) -> Result<&'a mut Job, Error> {
     if state.jobs.len() >= 2000 {
         return Err(Error::Invalid("workflow conversation limit reached".into()));
@@ -1563,6 +1637,8 @@ fn insert_job<'a>(
             workflow_id: workflow_id.into(),
             project_id,
             issue,
+            status_changed_at_ms: Some(now),
+            updated_at_ms: None,
             status: SymphonyTaskStatus::Pending,
             desired: SymphonyControl::Run,
             attempt: 0,
