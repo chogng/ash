@@ -2279,12 +2279,19 @@ test('installed inline descriptors use the real DAP session and await implementa
 	assert.deepEqual(await session.customRequest('custom:echo', { literal: '$HOME' }), { literal: '$HOME' });
 	let ended = false;
 	resources.add(debug.onDidEndSession(() => { ended = true; }));
+	const diagnostics: string[] = [];
+	const readConsole = processes.readConsole.bind(processes);
+	processes.readConsole = (id, options) => {
+		if (options?.diagnostic) diagnostics.push(options.diagnostic);
+		return readConsole(id, options);
+	};
 	const stopping = debug.stop(session);
 	await peer.closeRequested.p;
 	assert.equal(ended, false);
 	assert.equal(closed, 0);
 	await peer.closeBarrier.complete(undefined);
 	await stopping;
+	assert.equal(diagnostics.some(value => value.includes('Debug disconnect failed')), false);
 	assert.equal(ended, true);
 	await lateSource.complete({ content: 'obsolete' });
 	await late;

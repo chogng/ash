@@ -6,7 +6,7 @@ import { RawDebugSession } from './rawDebugSession.js';
 import type { IDebugCompletionItem, IDebugCompletionsResponse, IDebugScopeInspection, IDebugStackInspection, IDebugWatchResult, DebugBreakpoint, DebugEvaluateContext, DebugSessionState, DebugSteppingGranularity, IDisassembledInstruction, IBaseBreakpoint, IDataBreakpointInfoResponse, DataBreakpointAccessType, IDebugBreakpoint, IDebugConfiguration, IDebugEvaluateResult, IDebugScope, IDebugSession, IDebugSessionOptions, IDebugSessionCapabilities, IDebugSource, IDebugSourceContent, IDebugStackFrame, IDebugThread, IDebugVariable, IDebugAdapterTracker } from '../common/debug.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { TaskQueue, timeout, raceCancellation } from '../../../../base/common/async.js';
-import { CancellationError, getErrorMessage } from '../../../../base/common/errors.js';
+import { CancellationError, getErrorMessage, isCancellationError } from '../../../../base/common/errors.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -587,7 +587,15 @@ export class DebugSession extends Disposable implements IDebugSession {
 
 	private async disconnectOnce(): Promise<void> {
 		if (!this.isDisposed && this._state !== 'terminated' && this._state !== 'error' && !(await this.processService.manageSession(this.id, 'read').catch(() => undefined))?.ended) {
-			try { await this.request('disconnect', { restart: false, ...(this._capabilities.supportsTerminate ? { terminateDebuggee: this.configuration.request === 'launch' } : {}) }); } catch (error) { this.emitOutput(`Debug disconnect failed: ${getErrorMessage(error)}\n`); }
+			try {
+				await this.request('disconnect', { restart: false, ...(this._capabilities.supportsTerminate ? { terminateDebuggee: this.configuration.request === 'launch' } : {}) });
+			} catch (error) {
+				// The event poll can observe termination and close the transport before
+				// the disconnect response reaches its waiting request.
+				if (this.state !== 'terminated' || !isCancellationError(error)) {
+					this.emitOutput(`Debug disconnect failed: ${getErrorMessage(error)}\n`);
+				}
+			}
 		}
 		await this.closeProcess();
 		this.setState('terminated');
