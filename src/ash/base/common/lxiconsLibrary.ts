@@ -273,6 +273,7 @@ export const lxiconsLibrary = {
 	plan: registerLxicon("plan", 0xe0ce),
 	play: registerLxicon("play", 0xe0cf),
 	plug: registerLxicon("plug", 0xe0d0),
+	plugin: registerLxicon("plugin", 0xe1a7),
 	preserveCase: registerLxicon("preserve-case", 0xe142),
 	preview: registerLxicon("preview", 0xe0d1),
 	primitiveSquare: registerLxicon("primitive-square", 0xe0d2),

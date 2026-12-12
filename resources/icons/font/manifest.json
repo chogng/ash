@@ -418,7 +418,8 @@
     "layers": "E1A3",
     "in-progress": "E1A4",
     "in-review": "E1A5",
-    "human-review": "E1A6"
+    "human-review": "E1A6",
+    "plugin": "E1A7"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -690,6 +691,7 @@
     "plan": "14d1221f873d6b74c65da9037f6c6ced82ea0abc416c82436dd8e5cbcbbf80b6",
     "play": "147609dc0e03054777f67b4d0d4c3ffd8855fd4228dc9c1d197302dc17b7d509",
     "plug": "924cb9a35889c70bfbce04d1ead07ec266a9595d36096a6993b07d4c85496cb6",
+    "plugin": "8b4ab8df9194ab6eb6c7a2735afa8a9172f692abc913b6724f29e9ecfe64b83b",
     "preserve-case": "d230c5f7b95a2571e27026b6d3d139fe0f28506dc13b7b332eecbdcde707bfa8",
     "preview": "bd40c6821d8c030c4687687b900c39d9046481cfd76168e66f865fcf92fa635e",
     "primitive-square-filled": "ddb5245d439c629e39f8f64eedd3d2b58d7119a5b50bf105d904eeeff631d429",

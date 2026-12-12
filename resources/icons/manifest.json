@@ -1347,6 +1347,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "plugin",
+      "file": "plugin.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "preserve-case",
       "file": "preserve-case.svg",
       "rendering": "symbolic"
