@@ -18,7 +18,7 @@ import {
 	getMarketplaceMcpServerId,
 } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
 import { ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { renderCustomizeCard, type CustomizeCard } from './customizeItems.js';
+import type { CustomizeItem } from './customizeItems.js';
 import { readMarketplace } from './customizeMarketplace.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 
@@ -30,7 +30,6 @@ export const connectorsSection: CustomizeSectionContribution = {
 	title: localize('customize.connectorsTitle', 'Bring your tools into the conversation'),
 	description: localize('customize.connectorsDescription', 'Connect your services and MCP servers to work with the context you need.'),
 	sidebarOrder: 30,
-	renderInstalled: renderCustomizeCard,
 	showInstalledInSidebar: false,
 	supportsSourceFilter: true,
 	create: (service, host) => service.createInstance(CustomizeConnectorsSection, host),
@@ -89,14 +88,14 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			.filter(capability => capability.kind === 'mcp')
 			.map(capability => [getMarketplaceMcpServerId(installation.package.id, capability.id), { installation, capability }] as const)));
 		const linked = getHiddenMcpServerIds(installations, catalog);
-		const cards = new Map<string, CustomizeCard>();
+		const items = new Map<string, CustomizeItem>();
 		for (const connector of connectors) {
 			const owner = connector.mcpDeclarationId
 				? packageServers.get(connector.mcpDeclarationId)?.installation
 				?? (connector.mcpServerId ? packageServers.get(connector.mcpServerId)?.installation : undefined)
 				: installations.find(installation => installation.capabilities.some(capability => capability.kind === 'connector'
 					&& getMarketplaceConnectorId(installation.package.id, capability.id) === connector.id));
-			cards.set(`connector/${connector.id}`, {
+			items.set(`connector/${connector.id}`, {
 				id: `connector/${connector.id}`,
 				name: connector.displayName,
 				description: connector.description,
@@ -111,11 +110,10 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			if (linked.has(id)) {
 				continue;
 			}
-			cards.set(id, {
+			items.set(id, {
 				id,
 				name: capability.id,
 				description: localize('customize.connectionFromPlugin', 'From {0}', installation.package.id),
-				metadata: installation.package.version,
 				getInput: () => new ExtensionsCapabilityInput({
 					kind: 'mcp',
 					serverId: id,
@@ -125,10 +123,10 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			});
 		}
 		for (const server of configuration.status === 'fulfilled' ? (configuration.value?.servers ?? []) : []) {
-			if (linked.has(server.id) || cards.has(server.id)) {
+			if (linked.has(server.id) || items.has(server.id)) {
 				continue;
 			}
-			cards.set(server.id, {
+			items.set(server.id, {
 				id: server.id,
 				name: server.displayName,
 				description: localize('customize.standaloneMcp', 'Standalone MCP server · {0}', server.id),
@@ -143,8 +141,8 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			if (linked.has(server.id)) {
 				continue;
 			}
-			const existing = cards.get(server.id);
-			cards.set(server.id, {
+			const existing = items.get(server.id);
+			items.set(server.id, {
 				id: server.id,
 				name: server.displayName || existing?.name || server.id,
 				description: existing?.description ?? server.id,
@@ -153,7 +151,7 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			});
 		}
 		return {
-			cards: [...cards.values()],
+			items: [...items.values()],
 			note: [accounts, configuration, runtime, packages]
 				.flatMap(result => (result.status === 'rejected' ? [String(result.reason)] : []))
 				.concat(Array.from(catalog?.packageIssues ?? [], ([id, issue]) => `${id} · ${describeConnectorPackageIssue(issue)}`))

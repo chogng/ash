@@ -8,13 +8,13 @@ suite('Region loading in the Sessions workbench', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 	for (const locale of ['en', 'zh-CN']) {
-		test(`keeps navigation and catalog controls available while content loads, and retains cached cards (${locale})`, async () => {
+		test(`keeps navigation and catalog controls available while content loads, and retains cached rows (${locale})`, async () => {
 			const { page } = browser;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?customize&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			await expect(page.locator('.ash-customize-grid').getByRole('button')).toHaveCount(3);
+			await expect(page.locator('.ash-customize-grid').getByRole('article')).toHaveCount(3);
 			const hold = () => page.evaluateHandle(() => {
 				const connectors = globalThis.ashWebWorkbenchHost!.api.connectors;
 				const original = connectors.list;
@@ -37,7 +37,7 @@ suite('Region loading in the Sessions workbench', () => {
 				await expect(navigation.getByRole('treeitem', { name: chinese ? '发现' : 'Discover', exact: true })).toBeEnabled();
 				await expect(page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item')).toBeEnabled();
 				await gate.evaluate(value => value.release());
-				await expect(root.locator('.ash-customize-card-name')).toHaveText(['Team library']);
+				await expect(root.locator('.ash-customize-row-name')).toHaveText(['Team library']);
 			} finally {
 				await gate.evaluate(value => value.release());
 				await gate.dispose();
@@ -45,7 +45,7 @@ suite('Region loading in the Sessions workbench', () => {
 
 			const refresh = await hold();
 			try {
-				const card = await root.locator('.ash-customize-card').elementHandle();
+				const card = await root.locator('.ash-customize-item').elementHandle();
 				await root.getByRole('button', { name: chinese ? '刷新' : 'Refresh', exact: true }).click();
 				await expect(root.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'true');
 				expect(await card!.evaluate(element => element.isConnected)).toBe(true);

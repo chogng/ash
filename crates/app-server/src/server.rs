@@ -2708,8 +2708,11 @@ impl AppServer {
         builder: ash_extension_api::ExtensionRegistryBuilder,
     ) -> Result<Self, String> {
         let registry = Arc::new(builder.build());
-        let port = crate::extension_tools::compose_extension_tools(&registry)
-            .map_err(|e| e.to_string())?;
+        let port = crate::extension_tools::compose_extension_tools(
+            &registry,
+            self.editor_extension_policy.as_ref(),
+        )
+        .map_err(|e| e.to_string())?;
         self.threads
             .install_extensions(registry.clone())
             .map_err(|e| e.to_string())?;
@@ -4553,7 +4556,10 @@ impl AppServer {
             Some(ClientMethod::ExtensionsAcquireCapability) => self
                 .extension_packages_processor()
                 .extension_packages_acquire_capability(connection, &request.params),
-            Some(ClientMethod::ExtensionsBuiltInProviders) => {
+            Some(
+                method @ (ClientMethod::ExtensionsBuiltInProviders
+                | ClientMethod::ExtensionsToolDetails),
+            ) => {
                 // Authenticated Browser clients may inspect shared provider state without
                 // receiving the product host's authority to change it.
                 if !connection.allows_product_host_capabilities()
@@ -4561,8 +4567,19 @@ impl AppServer {
                 {
                     return Err(RpcError::new(-32000, AppServerErrorName::ResourceNotOwner));
                 }
+                let processor = self.extension_packages_processor();
+                if method == ClientMethod::ExtensionsToolDetails {
+                    processor.extension_packages_tool_details(&request.params)
+                } else {
+                    processor.extension_packages_built_in_providers(connection, &request.params)
+                }
+            }
+            Some(ClientMethod::ExtensionsSetToolPermission) => {
+                if !connection.allows_product_host_capabilities() {
+                    return Err(RpcError::new(-32000, AppServerErrorName::ResourceNotOwner));
+                }
                 self.extension_packages_processor()
-                    .extension_packages_built_in_providers(connection, &request.params)
+                    .extension_packages_set_tool_permission(connection, &request.params)
             }
             Some(ClientMethod::ExtensionsSetBuiltInProviderEnablement) => {
                 if !connection.allows_product_host_capabilities() {

@@ -3,10 +3,10 @@ import type { Icon } from '../../../../base/common/icon.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { ICustomizationMarketplaceCursor } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { CustomizeCard, CustomizeDetailInput, CustomizeItemRenderer } from './customizeItems.js';
+import type { CustomizeItem, CustomizeDetailInput } from './customizeItems.js';
 
 export interface CustomizeCatalog {
-	readonly cards: readonly CustomizeCard[];
+	readonly items: readonly CustomizeItem[];
 	readonly note?: string;
 	readonly cursor?: ICustomizationMarketplaceCursor;
 }
@@ -29,6 +29,8 @@ export interface CustomizeAddAction {
 export interface CustomizeSectionHost {
 	readonly document: Document;
 	readonly browse: CustomizeAddAction;
+	/** Share the pending catalog read with the sidebar when projecting related resources. */
+	readInstalled(section: CustomizeSectionContribution): Promise<CustomizeCatalog>;
 	isVisible(): boolean;
 	refresh(): void;
 	showInstalled(): void;
@@ -52,7 +54,6 @@ export interface CustomizeSectionContribution {
 	readonly installedLabel?: string;
 	/** Grouped sections show installed rows in the sidebar and the catalog from one read. */
 	readonly showInstalledInSidebar: boolean;
-	readonly renderInstalled: CustomizeItemRenderer;
 	readonly sessionScoped?: boolean;
 	readonly supportsSourceFilter?: boolean;
 	create(instantiationService: IInstantiationService, host: CustomizeSectionHost): CustomizeSection;

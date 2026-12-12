@@ -19,6 +19,7 @@ pub struct ApprovalRequest {
     capabilities: CapabilitySet,
     reason: String,
     assessment: Option<ClassifierAssessment>,
+    explicit_confirmation: bool,
 }
 
 impl ApprovalRequest {
@@ -32,7 +33,18 @@ impl ApprovalRequest {
             capabilities,
             reason: reason.into(),
             assessment: None,
+            explicit_confirmation: false,
         }
+    }
+
+    /// A per-tool preference for human confirmation takes precedence over turn-wide automation.
+    pub fn require_explicit_confirmation(mut self) -> Self {
+        self.explicit_confirmation = true;
+        self
+    }
+
+    pub fn requires_explicit_confirmation(&self) -> bool {
+        self.explicit_confirmation
     }
 
     pub fn action_digest(&self) -> &ActionDigest {

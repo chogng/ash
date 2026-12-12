@@ -1,9 +1,10 @@
+import { isRecord } from '../../../../base/common/types.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { localize } from '../../../../nls.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionUpdatePolicy, ExtensionUpdatesSnapshot } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionsPackageSummaryDto } from '../../../../../../.build/protocol/typescript/index.js';
-import type { ExtensionsBuiltInProviders, ExtensionsEditorExtensionPolicy, ExtensionsEditorExtensionPolicyAction, ExtensionsEditorExtensions, ExtensionsRecommendationEnvironment } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { PluginToolDetails, PluginToolPermission, ExtensionsBuiltInProviders, ExtensionsEditorExtensionPolicy, ExtensionsEditorExtensionPolicyAction, ExtensionsEditorExtensions, ExtensionsRecommendationEnvironment } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { IExtensionManagementApi } from '../../../../platform/extensionManagement/common/extensionManagementApi.js';
@@ -62,6 +63,25 @@ export class AppServerExtensionManagementService extends Disposable implements I
 	}
 
 	public listBuiltInProviders(): Promise<ExtensionsBuiltInProviders> { return this.api.builtInProviders(); }
+	public async getToolDetails(id: string, tool: string): Promise<PluginToolDetails> {
+		const { description, inputSchema } = await this.api.toolDetails({ id, tool });
+		if (!isRecord(inputSchema) || inputSchema.type !== 'object'
+			|| (inputSchema.properties !== undefined && !isRecord(inputSchema.properties))
+			|| (inputSchema.required !== undefined && (!Array.isArray(inputSchema.required) || !inputSchema.required.every(key => typeof key === 'string')))) {
+			throw new TypeError('Invalid plugin tool input schema');
+		}
+		const required = new Set(inputSchema.required ?? []);
+		const inputs = Object.entries(inputSchema.properties ?? {}).map(([name, property]) => {
+			const { type, description } = isRecord(property) ? property : {};
+			const types = typeof type === 'string' ? [type] : Array.isArray(type) ? type.filter(value => typeof value === 'string') : [];
+			return { name, types, required: required.has(name), description: typeof description === 'string' ? description : undefined };
+		});
+		return { description, inputs, inputSchema };
+	}
+
+	public setToolPermission(id: string, tools: readonly string[], permission: PluginToolPermission, expectedRevision: number): Promise<ExtensionsBuiltInProviders> {
+		return this.api.setToolPermission({ id, tools: [...tools], permission, expectedRevision });
+	}
 	public setBuiltInProviderEnabled(id: string, enabled: boolean, expectedRevision: number): Promise<ExtensionsBuiltInProviders> { return this.api.setBuiltInProviderEnablement({ id, enabled, expectedRevision }); }
 
 	listEditorExtensions(): Promise<ExtensionsEditorExtensions> {

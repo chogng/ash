@@ -49,7 +49,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-const ID: &str = "ash.github";
+pub(crate) const ID: &str = "ash.github";
 struct Authority(Arc<ash_core_plugins::EditorExtensionPolicy>);
 impl ActivationLease for Authority {}
 impl ActivationAuthority for Authority {

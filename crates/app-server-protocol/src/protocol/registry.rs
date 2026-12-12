@@ -1899,6 +1899,8 @@ use crate::protocol::extension_packages::ExtensionsPackageSourceDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsPackageSummaryDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsProviderToolDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsRecommendationEnvironmentResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsRecommendationPlatformDto;
@@ -1917,9 +1919,17 @@ use crate::protocol::extension_packages::ExtensionsSearchParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsSearchResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsSetToolPermissionParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsSkillActivationSpecDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsThemeActivationSpecDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsToolDetailsParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsToolDetailsResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsToolPermission;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsUiTargetDto;
 #[cfg(any(test, feature = "export"))]
@@ -4952,6 +4962,16 @@ client_methods! {
         response: ExtensionsBuiltInProvidersResult,
         serialization: GlobalExclusive,
     },
+    ExtensionsToolDetails => "extensions/toolDetails" {
+        params: ExtensionsToolDetailsParams,
+        response: ExtensionsToolDetailsResult,
+        serialization: GlobalSharedRead,
+    },
+    ExtensionsSetToolPermission => "extensions/setToolPermission" {
+        params: ExtensionsSetToolPermissionParams,
+        response: ExtensionsBuiltInProvidersResult,
+        serialization: GlobalExclusive,
+    },
     ExtensionsReleaseCapability => "extensions/releaseCapability" {
         params: ExtensionsReleaseCapabilityParams,
         response: (),
@@ -7209,6 +7229,11 @@ typescript_bindings! {
     ExtensionsBuiltInProviderDto,
     ExtensionsBuiltInProviderEnablementParams,
     ExtensionsBuiltInProvidersResult,
+    ExtensionsToolDetailsParams,
+    ExtensionsToolDetailsResult,
+    ExtensionsToolPermission,
+    ExtensionsSetToolPermissionParams,
+    ExtensionsProviderToolDto,
     ExtensionsChanged,
     ExtensionsUninstallModeDto,
     ExtensionsUninstallParams,

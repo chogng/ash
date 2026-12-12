@@ -151,6 +151,8 @@ function createExtensions(catalogs: readonly LanguagePackCatalog[]): IExtensionM
 		uninstall: () => Promise.reject(new Error('unused')),
 		listInstalled: async () => installed,
 		listBuiltInProviders: async () => ({ revision: 1, canChangeEnablement: false, providers: [] }),
+		getToolDetails: async () => { throw new Error('unused'); },
+		setToolPermission: async () => { throw new Error('unused'); },
 		setBuiltInProviderEnabled: () => Promise.reject(new Error('unused')),
 		listEditorExtensions: () => Promise.reject(new Error('Execution policy is outside this language-pack fixture')),
 		setEditorExtensionPolicy: () => Promise.reject(new Error('Execution policy is outside this language-pack fixture')),

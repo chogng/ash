@@ -7,12 +7,99 @@
   "ashAgentPlugin": {
     "icon": "github",
     "overview": "%overview%",
+    "skills": [
+      "github-workflow"
+    ],
     "connector": {
       "accountProvider": "github",
       "url": "https://api.github.com",
       "toolSet": "core.github"
     },
-    "updatedAt": "2026-12-12"
+    "updatedAt": "2026-12-12",
+    "inputDescriptions": {
+      "owner": "%input.owner%",
+      "repository": "%input.repository%",
+      "account_id": "%input.account_id%",
+      "number": "%input.number%",
+      "head_sha": "%input.head_sha%",
+      "check_id": "%input.check_id%",
+      "page": "%input.page%",
+      "state": "%input.state%",
+      "query": "%input.query%",
+      "title": "%input.title%",
+      "body": "%input.body%",
+      "labels": "%input.labels%",
+      "assignees": "%input.assignees%",
+      "head": "%input.head%",
+      "base": "%input.base%",
+      "draft": "%input.draft%"
+    },
+    "tools": {
+      "github_issue_create": {
+        "label": "%github_issue_create.label%",
+        "description": "%github_issue_create.description%"
+      },
+      "github_issue_update": {
+        "label": "%github_issue_update.label%",
+        "description": "%github_issue_update.description%"
+      },
+      "github_issue_comment": {
+        "label": "%github_issue_comment.label%",
+        "description": "%github_issue_comment.description%"
+      },
+      "github_pr_create": {
+        "label": "%github_pr_create.label%",
+        "description": "%github_pr_create.description%"
+      },
+      "github_pr_read": {
+        "label": "%github_pr_read.label%",
+        "description": "%github_pr_read.description%"
+      },
+      "github_pr_checks": {
+        "label": "%github_pr_checks.label%",
+        "description": "%github_pr_checks.description%"
+      },
+      "github_pr_check_details": {
+        "label": "%github_pr_check_details.label%",
+        "description": "%github_pr_check_details.description%"
+      },
+      "github_repository_read": {
+        "label": "%github_repository_read.label%",
+        "description": "%github_repository_read.description%"
+      },
+      "github_issue_list": {
+        "label": "%github_issue_list.label%",
+        "description": "%github_issue_list.description%"
+      },
+      "github_issue_read": {
+        "label": "%github_issue_read.label%",
+        "description": "%github_issue_read.description%"
+      },
+      "github_issue_comments": {
+        "label": "%github_issue_comments.label%",
+        "description": "%github_issue_comments.description%"
+      },
+      "github_issue_labels": {
+        "label": "%github_issue_labels.label%",
+        "description": "%github_issue_labels.description%"
+      },
+      "github_issue_assignees": {
+        "label": "%github_issue_assignees.label%",
+        "description": "%github_issue_assignees.description%"
+      },
+      "github_pr_list": {
+        "label": "%github_pr_list.label%",
+        "description": "%github_pr_list.description%"
+      },
+      "github_pr_files": {
+        "label": "%github_pr_files.label%",
+        "description": "%github_pr_files.description%"
+      },
+      "github_pr_reviews": {
+        "label": "%github_pr_reviews.label%",
+        "description": "%github_pr_reviews.description%"
+      }
+    }
   },
   "publisher": "ash",
   "author": "Ash",

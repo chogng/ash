@@ -25,6 +25,7 @@ use ash_plugin::PluginPath;
 use ash_plugin::PluginVersion;
 use ash_utils_plugins::PluginPackageId;
 
+pub use editor_extension_policy::BuiltInToolPermission;
 pub use editor_extension_policy::EditorExtensionPolicy;
 pub use editor_extension_policy::EditorExtensionPolicyAction;
 pub use editor_extension_policy::EditorExtensionPolicyError;

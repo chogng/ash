@@ -687,8 +687,12 @@ class PackageTests(unittest.TestCase):
                 b"github-extension",
                 (output / "bin" / "ash-github-extension").read_bytes(),
             )
-            self.assertIn(
-                "评审",
+            self.assertEqual(
+                json.loads(
+                    (
+                        REPOSITORY_ROOT / "extensions/github/package.nls.zh-CN.json"
+                    ).read_text(encoding="utf-8")
+                )["description"],
                 json.loads(
                     (github_extension / "package.nls.zh-CN.json").read_text(
                         encoding="utf-8"

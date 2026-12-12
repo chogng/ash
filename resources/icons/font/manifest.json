@@ -419,7 +419,10 @@
     "in-progress": "E1A4",
     "in-review": "E1A5",
     "human-review": "E1A6",
-    "plugin": "E1A7"
+    "plugin": "E1A7",
+    "ask-permission": "E1A8",
+    "prohibit": "E1A9",
+    "linear": "E1AA"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -440,6 +443,7 @@
     "artifacts-filled": "de8339a1a712b1985dc1385a06888452b7778c56f9753c24cea0128be707cb79",
     "artifacts": "0977e7fdeadccbce2d59c588e0b1cc1ed42681d43f84b1801ebfe83e75b9ff7b",
     "ash-mark": "7941c365eb7b3cd3e98435315ef71ba1c8366b45785c89aa238686f9ff449514",
+    "ask-permission": "ebca4ca22888cef47708745db5f48addfdd99505aa4e680b29e890f6f58b0811",
     "ask": "a4cb35d2c7f12f6a892b243931cccfe4fb463836f7ac58ce3e72909e5bbde840",
     "beaker": "928c66fa964d8974a2e1e25047db4031dcdf99a9dab1ae25fad343ed84334366",
     "bell-dot": "b6e467ce1ac38da0374dce31c8f2e3b4bf30b19535b0d5a6473fd250ab88f73f",
@@ -639,6 +643,7 @@
     "library": "8e166f707f169eece8dcaed4aaffd373e4409b9c5c53e3252e5aef2fa9856bff",
     "lightning-filled": "c3ba232edc253daf878a530fa1e0301303f93862d33040f36da32a88dd3332d5",
     "lightning": "a39c9eb330f1ae4130e1bca97c86400f03435268348e090a6a2274a145fdbd33",
+    "linear": "aab8240f59c74fe36a5d631454d45f6828863d05bbf685eb88d2410e626e3217",
     "link-external": "037c07ef2912249e6b92bcfcb38722f85dede27a089610fbb5201260b5f2fe22",
     "link": "d2e6da90cdb09e5d02eba4af14ecb4c41fb3442d699a03984bda7f126e502cdc",
     "list-filter": "fafc7b042dd011a9e5beb4ba3721f5cba0c232ff2d2c616643cd944f4e06ac46",
@@ -697,6 +702,7 @@
     "primitive-square-filled": "ddb5245d439c629e39f8f64eedd3d2b58d7119a5b50bf105d904eeeff631d429",
     "primitive-square": "5baa0fc62fe952bf4c8a76e4ba6abfc99ecf89937ba0493e4498c9a3af46faac",
     "progress": "41630335c7f00f1c3e0549bdae9e820703144cb8f1dacb4d262b66124fd55cf5",
+    "prohibit": "0b43d1f49ca327915ab8265292afe5b4f3a17667508dce986279b42fceba40a0",
     "projects-filled": "bc119e9d9392b950120ddfe299050f2ce1dd8f6d7720ecdc9bc34890ee62f7f2",
     "projects": "2e086a9f0e7b0cafbd61def1c907f0922063f6f977bf9ef829e5b327820ec3c9",
     "question": "35eefe38fb71cf59c185d7343fbab02b903327e458f034c72af16a973c13ab12",

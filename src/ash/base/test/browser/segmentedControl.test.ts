@@ -154,6 +154,12 @@ suite('SegmentedControl rendered component', () => {
 				}
 				await icons.getByRole('button').nth(2).click();
 				await expect(icons.getByRole('button').nth(2)).toHaveAttribute('aria-pressed', 'true');
+				const square = await icons.evaluate(element => {
+					const slider = getComputedStyle(element, '::before');
+					const button = element.querySelector('.checked')!.getBoundingClientRect();
+					return [slider.width, slider.height, button.width, button.height];
+				});
+				expect(square).toEqual(['28px', '28px', 28, 28]);
 				expect(await icons.locator('.ash-icon').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))).toEqual(initial);
 			}
 		}

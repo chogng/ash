@@ -6812,7 +6812,7 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
                 .with_github_extension(&executable)
                 .with_github_authentication_extension(&executable)
                 .without_built_in_skills(),
-            ash_app_server_diff::compute,
+            crate::TEST_ADAPTERS,
         )
         .unwrap()
     };
@@ -6849,6 +6849,41 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
         }
     };
     wait_for_both(false);
+    // Disabled tools remain inspectable without starting GitHub or requesting an account.
+    let mut connection = first.product_host_connection();
+    local_call(
+        &first,
+        &mut connection,
+        serde_json::json!({
+            "jsonrpc":"2.0", "id":1, "method":"initialize",
+            "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
+        }),
+    );
+    let mut details = |id: u64, tool: &str| {
+        local_call(
+            &first,
+            &mut connection,
+            serde_json::json!({
+                "jsonrpc":"2.0", "id":id, "method":"extensions/toolDetails",
+                "params":{"id":"ash.github","tool":tool}
+            }),
+        )
+    };
+    let response = details(2, "github_issue_create");
+    assert_eq!(
+        response["result"]["description"],
+        crate::tool_descriptions::GITHUB_ISSUE_CREATE
+    );
+    let schema = &response["result"]["inputSchema"];
+    assert_eq!(schema["properties"]["labels"]["items"]["type"], "string");
+    assert!(
+        schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("title"))
+    );
+    assert_eq!(details(3, "unknown_tool")["error"]["code"], -32602);
+    first.close_connection(connection);
     toggle(EditorExtensionPolicyAction::Enable);
     wait_for_both(true);
     assert!(

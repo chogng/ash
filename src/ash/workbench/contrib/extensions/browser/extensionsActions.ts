@@ -58,6 +58,9 @@ export function describeConnectorPackageIssue(issue: ConnectorPackageIssue): str
 /** The sidebar and detail header share the same concise, localized Skill description. */
 export function getSkillSummary(skill: SkillDescriptor): string {
 	if (skill.id.source === 'builtin:skill-source:ash-release') {
+		if (skill.id.name === 'github-workflow') {
+			return localize({ bundle: 'ash.extensions', key: 'skillGithubWorkflowSummary' }, 'Review GitHub issues, pull requests and CI checks, and make requested changes.');
+		}
 		if (skill.id.name === 'create-instructions') {
 			return localize({ bundle: 'ash.extensions', key: 'skillCreateInstructionsSummary' }, 'Create and update Ash project instructions.');
 		}

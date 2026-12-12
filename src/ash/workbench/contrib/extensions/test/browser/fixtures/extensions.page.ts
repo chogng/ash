@@ -264,6 +264,8 @@ const api: IExtensionManagementApi = {
 		return { packages: filtered.slice(offset, end), total: BigInt(filtered.length), nextCursor: end < filtered.length ? String(end) : null };
 	},
 	builtInProviders: async () => builtInProviders(),
+	toolDetails: async () => { throw new Error('unused'); },
+	setToolPermission: async () => { throw new Error('unused'); },
 	setBuiltInProviderEnablement: async params => {
 		requests.push(['builtInPolicy', params]);
 		if (!builtInProviders().canChangeEnablement) { throw new Error('ResourceNotOwner'); }

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
-import { getBuiltInAgentPlugin } from '../../browser/agentPluginEditor/agentPluginItems.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../browser/agentPluginEditor/agentPluginItems.js';
+
+test('registry artwork is scoped to the complete official package ID', () => {
+	assert.equal(getRegistryPluginIcon('marketplace.github@ash'), Lxicon.github);
+	assert.equal(getRegistryPluginIcon('marketplace.github@other'), Lxicon.extensions);
+	assert.equal(getRegistryPluginIcon('other.github@ash'), Lxicon.extensions);
+});
 
 test('Built-in plugin update dates preserve calendar days and omit missing or invalid values', () => {
 	const { window } = new JSDOM();
@@ -37,4 +44,26 @@ test('Built-in plugin overviews omit unresolved translations and accept only pub
 	}
 	assert.equal(parse('', { ...connector, accountProvider: 'unknown' })?.connector, undefined);
 	assert.equal(parse('', { ...connector, toolSet: 'mcp/github' })?.connector, undefined);
+});
+
+test('built-in plugin skill declarations use unique skill names and cannot select another source', () => {
+	const { window } = new JSDOM();
+	using cleanup = { [Symbol.dispose]: () => window.close() };
+	const parse = (skills: unknown) => getBuiltInAgentPlugin({
+		ashUiTargets: ['agents'], ashAgentPlugin: { skills },
+	}, window.document)?.skills;
+	assert.deepEqual(parse(['github-workflow', 'github-workflow', 'review', 1, {}, 'user:review', 'bad--name', 'a'.repeat(65)]), ['github-workflow', 'review']);
+	assert.deepEqual(parse(undefined), []);
+	assert.deepEqual(parse('review'), []);
+});
+
+test('input descriptions omit unresolved, empty and invalid entries in the plugin manifest', () => {
+	const { window } = new JSDOM();
+	using cleanup = { [Symbol.dispose]: () => window.close() };
+	const plugin = getBuiltInAgentPlugin({
+		ashUiTargets: ['agents'], ashAgentPlugin: {
+			inputDescriptions: { owner: 'Repository owner', number: '%input.number%', title: 42, body: '  ' },
+		},
+	}, window.document);
+	assert.deepEqual(plugin?.inputDescriptions, new Map([['owner', 'Repository owner']]));
 });

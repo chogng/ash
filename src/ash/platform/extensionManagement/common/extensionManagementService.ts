@@ -119,7 +119,27 @@ export interface ExtensionsEditorExtensions {
 	readonly extensions: readonly ExtensionsEditorExtensionPolicy[];
 }
 
+export type PluginToolPermission = 'allow' | 'ask' | 'deny';
+
+export interface PluginToolDetails {
+	readonly description: string;
+	readonly inputs: readonly {
+		readonly name: string;
+		readonly types: readonly string[];
+		readonly required: boolean;
+		readonly description?: string;
+	}[];
+	readonly inputSchema: Readonly<Record<string, unknown>>;
+}
+
+export interface PluginTool {
+	readonly name: string;
+	readonly readOnly: boolean;
+	readonly permission: PluginToolPermission;
+}
+
 export interface ExtensionsBuiltInProvider {
+	readonly tools?: readonly PluginTool[];
 	readonly id: string;
 	readonly enabled: boolean;
 	readonly running: boolean;
@@ -218,6 +238,8 @@ export interface IExtensionManagementService {
 	listInstalled(): Promise<readonly ExtensionsInstalledPackage[]>;
 	listEditorExtensions(): Promise<ExtensionsEditorExtensions>;
 	listBuiltInProviders(): Promise<ExtensionsBuiltInProviders>;
+	getToolDetails(id: string, tool: string): Promise<PluginToolDetails>;
+	setToolPermission(id: string, tools: readonly string[], permission: PluginToolPermission, expectedRevision: number): Promise<ExtensionsBuiltInProviders>;
 	setBuiltInProviderEnabled(id: string, enabled: boolean, expectedRevision: number): Promise<ExtensionsBuiltInProviders>;
 	setEditorExtensionPolicy(extension: ExtensionsEditorExtensionPolicy, action: ExtensionsEditorExtensionPolicyAction, expectedRevision: number): Promise<ExtensionsEditorExtensions>;
 	acquireCapability(capabilityId: string): Promise<ExtensionsAcquiredCapability>;

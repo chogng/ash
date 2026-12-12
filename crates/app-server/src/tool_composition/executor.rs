@@ -42,6 +42,11 @@ use core_api::CoreError;
 pub(crate) trait ToolExecutorReviewer: Send + Sync {
     fn prepare(&self, call: &ToolCall) -> Result<PreparedToolExecution, CoreError>;
 
+    /// A profile permission can be withdrawn while an already prepared call waits for approval.
+    fn validate_authorization(&self, _: &ToolCall, _: &ToolAuthorization) -> Result<(), CoreError> {
+        Ok(())
+    }
+
     fn prepare_with_facts(
         &self,
         call: &ToolCall,
@@ -395,6 +400,10 @@ impl ToolExecutorRuntime {
             payload,
             context,
         );
+        if let Err(error) = self.reviewer.validate_authorization(call, authorization) {
+            self.finish_call(&scope);
+            return Err(error);
+        }
         let outcome = pollster::block_on(self.executor.execute(invocation));
         let output = match outcome {
             ToolExecutionOutcome::SandboxDenied(denial)

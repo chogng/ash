@@ -268,17 +268,14 @@
 }
 
 .ash-extension-editor.page .extension-detail-icon {
+	box-sizing: border-box;
 	width: 48px;
 	height: 48px;
-	border-color: var(--ash-contrastBorder, var(--ash-widget-border));
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-sideBar-background);
-	font-size: var(--ash-fontSize-heading2);
-}
-
-.ash-extension-editor.page .extension-detail-icon.resource-icon {
-	border-color: var(--ash-contrastBorder, transparent);
 	background: transparent;
+	font-size: var(--ash-fontSize-heading2);
 }
 
 .ash-extension-editor.page .extension-detail-identity-row {
@@ -448,6 +445,206 @@
 	}
 
 	.ash-extension-editor .extension-connector dd + dt {
+		margin-top: var(--ash-spacing-size80);
+	}
+}
+
+.ash-extension-editor.page.showing-plugin-list .extension-detail-body {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.plugin-tool-permissions {
+	container-type: inline-size;
+}
+
+.plugin-tool-permissions > p,
+.plugin-tool-description,
+.plugin-tool-inputs {
+	color: var(--ash-description-foreground);
+}
+
+.plugin-tool-group + .plugin-tool-group {
+	margin-top: var(--ash-spacing-size280);
+}
+
+.plugin-tool-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	margin-bottom: var(--ash-spacing-size120);
+}
+
+.plugin-tool-heading > .ash-button {
+	gap: var(--ash-spacing-size40);
+	min-height: var(--ash-spacing-size280);
+}
+
+.plugin-tool-heading > .ash-button:first-child {
+	padding-inline: var(--ash-spacing-size60);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.plugin-tool-heading > .ash-button > .ash-icon,
+.plugin-tool-row > .ash-button.icon-only .ash-icon {
+	width: var(--ash-lxiconFontSize-compact);
+	height: var(--ash-lxiconFontSize-compact);
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.plugin-tool-heading .collapsed {
+	transform: rotate(-90deg);
+}
+
+.plugin-tool-heading .plugin-tool-batch {
+	padding-inline: var(--ash-spacing-size80);
+	background-color: var(--ash-sideBar-background);
+}
+
+.plugin-tool-heading .plugin-tool-batch:hover {
+	background-color: var(--ash-toolbar-hoverBackground);
+}
+
+.plugin-tool-list {
+	padding-inline: var(--ash-spacing-size160) var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: var(--ash-sideBar-background);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+}
+
+.plugin-tool-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr) auto auto;
+	align-items: center;
+	min-height: 44px;
+	column-gap: var(--ash-spacing-size120);
+	cursor: pointer;
+}
+
+.plugin-tool-row + .plugin-tool-row {
+	border-top: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+}
+
+.plugin-tool-name,
+.plugin-tool-description {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.plugin-tool-row.expanded {
+	align-items: start;
+	padding-block: var(--ash-spacing-size80);
+}
+
+.plugin-tool-row.expanded :is(.plugin-tool-name, .plugin-tool-description) {
+	padding-top: var(--ash-spacing-size40);
+	line-height: var(--ash-spacing-size200);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.ash-extension-editor .plugin-tool-fields {
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	font-size: 0.875em;
+	gap: var(--ash-spacing-size120);
+	margin-block: var(--ash-spacing-size160) var(--ash-spacing-size80);
+	cursor: auto;
+	user-select: text;
+}
+
+.ash-extension-editor .plugin-tool-fields[hidden] {
+	display: none;
+}
+
+.plugin-tool-fields dd {
+	grid-column: 2 / -1;
+	min-width: 0;
+}
+
+.plugin-tool-fields :is(code, em, pre) {
+	font-family: var(--ash-font-family-monospace);
+}
+
+.plugin-tool-inputs {
+	display: grid;
+	gap: var(--ash-spacing-size80);
+}
+
+.plugin-tool-inputs > div {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	column-gap: var(--ash-spacing-size60);
+}
+
+.plugin-tool-inputs code {
+	padding-inline: var(--ash-spacing-size40);
+	background: var(--ash-editor-background);
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.plugin-tool-fields summary {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	width: fit-content;
+	cursor: pointer;
+}
+
+.plugin-tool-fields summary span:last-child {
+	text-decoration: underline;
+	text-underline-offset: var(--ash-spacing-size20);
+}
+
+.plugin-tool-fields summary:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+}
+
+.plugin-tool-fields summary .ash-icon {
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.plugin-tool-fields details[open] summary .ash-icon {
+	transform: rotate(90deg);
+}
+
+.plugin-tool-fields pre {
+	margin: var(--ash-spacing-size80) 0 0;
+	padding: var(--ash-spacing-size120);
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-editor-background);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+@container (width < 580px) {
+	.plugin-tool-row {
+		grid-template-columns: minmax(0, 1fr) auto auto;
+		padding-block: var(--ash-spacing-size80);
+		column-gap: var(--ash-spacing-size40);
+	}
+
+	.plugin-tool-description {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+
+	.ash-extension-editor .plugin-tool-fields {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: var(--ash-spacing-size40);
+	}
+
+	.plugin-tool-fields dd {
+		grid-column: 1;
+	}
+
+	.plugin-tool-fields dd + dt {
 		margin-top: var(--ash-spacing-size80);
 	}
 }

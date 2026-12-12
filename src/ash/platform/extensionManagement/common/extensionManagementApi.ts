@@ -8,6 +8,8 @@ export interface IExtensionManagementApi {
 	recommendationEnvironment(): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsRecommendationEnvironmentResult>;
 	searchPage(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsSearchPageParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSearchPageResult>;
 	builtInProviders(): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsBuiltInProvidersResult>;
+	toolDetails(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsToolDetailsParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsToolDetailsResult>;
+	setToolPermission(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsSetToolPermissionParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsBuiltInProvidersResult>;
 	setBuiltInProviderEnablement(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsBuiltInProviderEnablementParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsBuiltInProvidersResult>;
 	sources(): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSourcesResult>;
 	addSource(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsAddSourceParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSourcesResult>;

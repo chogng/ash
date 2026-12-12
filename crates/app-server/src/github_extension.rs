@@ -4,6 +4,7 @@ mod runtime;
 use std::path::PathBuf;
 
 pub(crate) use runtime::GitHubExtensionRuntime;
+pub(crate) use runtime::ID;
 
 pub(crate) fn product_executable() -> Option<PathBuf> {
     let installation = ash_install_context::InstallContext::current();

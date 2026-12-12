@@ -2,16 +2,14 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { CustomizationMarketplaceMediaType, ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { changeExtensionPackage } from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
+import { belongsToPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { getSkillSummary } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
 import { ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { renderCustomizeRow } from './customizeItems.js';
 import { readMarketplace } from './customizeMarketplace.js';
+import { pluginsSection } from './customizePluginsSection.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 import { CustomizeSkillActions } from './customizeSkillActions.js';
 
@@ -22,7 +20,6 @@ export const skillsSection: CustomizeSectionContribution = {
 	title: localize('customize.skillsTitle', 'Give Ash new ways to work'),
 	description: localize('customize.skillsDescription', 'Discover reusable instructions for writing, research, coding and everyday work.'),
 	sidebarOrder: 20,
-	renderInstalled: renderCustomizeRow,
 	showInstalledInSidebar: true,
 	sessionScoped: true,
 	supportsSourceFilter: true,
@@ -37,8 +34,6 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 		@IPromptsService private readonly prompts: IPromptsService,
 		@ICustomizationMarketplaceService private readonly marketplace: ICustomizationMarketplaceService,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
-		@IDialogService private readonly dialogs: IDialogService,
-		@INotificationService private readonly notifications: INotificationService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super();
@@ -47,9 +42,14 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 	}
 
 	public async readInstalled(sessionId: string | undefined): Promise<CustomizeCatalog> {
-		const snapshot = await this.prompts.readSkillManagement(sessionId);
+		const [snapshot, plugins] = await Promise.all([
+			this.prompts.readSkillManagement(sessionId),
+			this.host.readInstalled(pluginsSection),
+		]);
+		const owners = plugins.items.flatMap(item => item.skillOwner ?? []);
+		const standalone = snapshot.catalog.skills.filter(skill => !owners.some(owner => belongsToPlugin(owner, skill.id)));
 		return {
-			cards: snapshot.catalog.skills.map(skill => ({
+			items: standalone.map(skill => ({
 				id: JSON.stringify(skill.id),
 				name: skill.name,
 				description: getSkillSummary(skill),
@@ -62,13 +62,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 	}
 
 	public readDiscover(query: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
-		return readMarketplace(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, query, async resource => {
-			const details = await this.extensions.get(resource.installation.selectionId, resource.version);
-			if (!this.host.isVisible()) {
-				return false;
-			}
-			return !!await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, 'install', details);
-		});
+		return readMarketplace(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, query);
 	}
 
 	public getAddActions(): readonly CustomizeAddAction[] {

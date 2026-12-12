@@ -87,11 +87,14 @@ export abstract class ActionViewItem extends Disposable {
 
 	/** Creates a Button using the shared delay group for adjacent actions. */
 	protected createButton(container: HTMLElement, options: IButtonOptions): Button {
+		// An explicitly labelled action must not inherit the toolbar's icon-only slot sizing.
+		const iconOnly = options.iconOnly ?? this.actionViewItemOptions.iconOnly;
+		if (iconOnly === false) container.classList.remove('icon');
 		const button = this._register(new Button(container, {
 			...this.actionViewItemOptions.buttonStyles,
 			presentation: this.actionViewItemOptions.buttonPresentation,
 			...options,
-			iconOnly: options.iconOnly ?? this.actionViewItemOptions.iconOnly,
+			iconOnly,
 			title: undefined,
 			hoverGroupId: options.hoverGroupId ?? this.hoverGroupId,
 			hoverAnchorPosition: options.hoverAnchorPosition ?? this.actionViewItemOptions.hoverAnchorPosition,
@@ -134,7 +137,7 @@ export abstract class ActionViewItem extends Disposable {
 export class ButtonActionViewItem extends ActionViewItem {
 	private _button: Button | undefined;
 
-	constructor(action: IAction, private readonly options: ActionViewItemOptions = {}) {
+	constructor(action: IAction, options: ActionViewItemOptions = {}) {
 		super(action, options);
 	}
 
@@ -142,8 +145,6 @@ export class ButtonActionViewItem extends ActionViewItem {
 		if (this._button) {
 			throw new Error(`Action view item is already rendered: ${this.action.id}`);
 		}
-		// An explicitly labelled action must not inherit the toolbar's icon-only slot sizing.
-		if (this.options.iconOnly === false) container.classList.remove('icon');
 		this._button = this.createButton(container, {
 			label: this.action.label,
 			icon: this.action.icon,

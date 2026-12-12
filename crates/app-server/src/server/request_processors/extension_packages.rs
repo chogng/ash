@@ -6,12 +6,18 @@ use ash_app_server_protocol::protocol::extension_packages::ExtensionsGetParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsInstallParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsListInstalledResult;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsOpenResourceParams;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsProviderToolDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsReleaseCapabilityParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsSearchParams;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsSetToolPermissionParams;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsToolDetailsParams;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsToolDetailsResult;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsToolPermission;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsUninstallModeDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsUninstallParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsUpdateParams;
 use ash_core_plugins::AcquireCapabilityRequest;
+use ash_core_plugins::BuiltInToolPermission;
 use ash_core_plugins::CapabilityRef;
 use ash_core_plugins::DownloadPackageRequest;
 use ash_core_plugins::ExtensionPackageService;
@@ -187,6 +193,95 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         result(&self.built_in_providers_snapshot(connection)?)
     }
 
+    // Read the provider declaration even when the live catalog omits a disabled tool.
+    fn provider_tools(
+        &self,
+        id: &str,
+    ) -> Result<impl ExactSizeIterator<Item = (ash_tools::ToolDefinition, bool)>, RpcError> {
+        if id != crate::github_extension::ID
+            || !self
+                .built_in_extension_runtimes
+                .iter()
+                .any(|runtime| runtime.id() == id)
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        Ok(crate::github_extension::agent_tools::permission_tools())
+    }
+
+    pub(super) fn extension_packages_tool_details(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: ExtensionsToolDetailsParams = decode(params)?;
+        let invalid = || RpcError::new(-32602, AppServerErrorName::InvalidParams);
+        let (definition, _) = self
+            .provider_tools(&params.id)?
+            .find(|(definition, _)| definition.name().as_str() == params.tool)
+            .ok_or_else(invalid)?;
+        let ash_tools::ToolInvocationKind::Function { input_schema } = definition.invocation()
+        else {
+            return Err(invalid());
+        };
+        result(&ExtensionsToolDetailsResult {
+            description: definition.description().to_owned(),
+            input_schema: input_schema.as_value().clone(),
+        })
+    }
+
+    pub(super) fn extension_packages_set_tool_permission(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: ExtensionsSetToolPermissionParams = decode(params)?;
+        let _change = self.updates.lock_extension_packages_change();
+        let invalid = || RpcError::new(-32602, AppServerErrorName::InvalidParams);
+        let catalog = self.provider_tools(&params.id)?;
+        if params.tools.is_empty() || params.tools.len() > catalog.len() {
+            return Err(invalid());
+        }
+        let tools: std::collections::BTreeMap<_, _> = catalog
+            .filter(|(definition, _)| {
+                params
+                    .tools
+                    .iter()
+                    .any(|name| name == definition.name().as_str())
+            })
+            .map(|(definition, _)| {
+                (
+                    definition.name().to_string(),
+                    definition.digest().to_string(),
+                )
+            })
+            .collect();
+        if tools.len() != params.tools.len() {
+            return Err(invalid());
+        }
+        let policy = self
+            .editor_extension_policy
+            .as_ref()
+            .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?;
+        let permission = match params.permission {
+            ExtensionsToolPermission::Ask => BuiltInToolPermission::Ask,
+            ExtensionsToolPermission::Allow => BuiltInToolPermission::Allow,
+            ExtensionsToolPermission::Deny => BuiltInToolPermission::Deny,
+        };
+        policy
+            .set_tool_permission(&params.id, &tools, permission, params.expected_revision)
+            .map_err(|error| match error {
+                ash_core_plugins::EditorExtensionPolicyError::RevisionConflict => {
+                    RpcError::new(-32041, AppServerErrorName::PluginRevisionConflict)
+                }
+                ash_core_plugins::EditorExtensionPolicyError::InvalidBinding => invalid(),
+                ash_core_plugins::EditorExtensionPolicyError::Storage => {
+                    RpcError::new(-32042, AppServerErrorName::PluginOperationFailed)
+                }
+            })?;
+        self.updates.publish_extension_packages_changed();
+        result(&self.built_in_providers_snapshot(connection)?)
+    }
+
     fn built_in_providers_snapshot(
         &self,
         connection: &ConnectionState,
@@ -222,12 +317,37 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
                     id: runtime.id().into(),
                     enabled: policy.is_extension_enabled(runtime.id()),
                     running: runtime.is_running(),
+                    tools: (runtime.id() == crate::github_extension::ID).then(|| {
+                        crate::github_extension::agent_tools::permission_tools()
+                            .map(|(definition, read_only)| {
+                                let permission = policy.tool_permission(
+                                    runtime.id(),
+                                    definition.name().as_str(),
+                                    definition.digest().as_str(),
+                                );
+                                ExtensionsProviderToolDto {
+                                    name: definition.name().to_string(),
+                                    read_only,
+                                    permission: match permission {
+                                        BuiltInToolPermission::Ask => ExtensionsToolPermission::Ask,
+                                        BuiltInToolPermission::Allow => {
+                                            ExtensionsToolPermission::Allow
+                                        }
+                                        BuiltInToolPermission::Deny => {
+                                            ExtensionsToolPermission::Deny
+                                        }
+                                    },
+                                }
+                            })
+                            .collect()
+                    }),
                 })
                 .chain(
                     self.extension_hosts
                         .iter()
                         .flat_map(|runtime| runtime.product_extension_states())
                         .map(|(id, running)| ExtensionsBuiltInProviderDto {
+                            tools: None,
                             enabled: policy.is_extension_enabled(&id),
                             id,
                             running,
@@ -236,6 +356,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
                 .chain(language_extensions.into_iter().map(|(id, servers)| {
                     ExtensionsBuiltInProviderDto {
                         enabled: policy.is_extension_enabled(&id),
+                        tools: None,
                         running: servers
                             .iter()
                             .any(|server| language.server_running(&server.id)),

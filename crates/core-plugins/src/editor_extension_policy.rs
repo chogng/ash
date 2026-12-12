@@ -37,6 +37,22 @@ pub struct EditorExtensionPolicySnapshot {
     pub granted: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BuiltInToolPermission {
+    Allow,
+    #[default]
+    Ask,
+    Deny,
+}
+
+// A new definition needs fresh consent. A denial, however, survives tool updates.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ToolRule {
+    Allow(String),
+    Deny,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Record {
@@ -52,6 +68,8 @@ struct Durable {
     revision: u64,
     records: BTreeMap<String, Record>,
     disabled_extensions: BTreeSet<String>,
+    #[serde(default)]
+    tool_rules: BTreeMap<String, BTreeMap<String, ToolRule>>,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +160,65 @@ impl EditorExtensionPolicy {
         })
     }
 
+    pub fn tool_permission(&self, id: &str, name: &str, digest: &str) -> BuiltInToolPermission {
+        let state = self.state.lock().expect("editor policy poisoned");
+        match state
+            .durable
+            .tool_rules
+            .get(id)
+            .and_then(|rules| rules.get(name))
+        {
+            Some(ToolRule::Allow(saved)) if saved == digest => BuiltInToolPermission::Allow,
+            Some(ToolRule::Deny) => BuiltInToolPermission::Deny,
+            _ => BuiltInToolPermission::Ask,
+        }
+    }
+
+    /// The host resolves tool IDs to the registered definitions before committing the entire group.
+    pub fn set_tool_permission(
+        &self,
+        id: &str,
+        tools: &BTreeMap<String, String>,
+        permission: BuiltInToolPermission,
+        expected_revision: u64,
+    ) -> Result<u64, EditorExtensionPolicyError> {
+        if !valid_built_in_id(id)
+            || tools.is_empty()
+            || tools.len() > 1024
+            || tools
+                .iter()
+                .any(|(name, digest)| !valid_tool_name(name) || !valid_digest(digest))
+        {
+            return Err(EditorExtensionPolicyError::InvalidBinding);
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| EditorExtensionPolicyError::Storage)?;
+        if state.durable.revision != expected_revision {
+            return Err(EditorExtensionPolicyError::RevisionConflict);
+        }
+        let mut next = state.durable.clone();
+        let rules = next.tool_rules.entry(id.into()).or_default();
+        for (name, digest) in tools {
+            match permission {
+                BuiltInToolPermission::Ask => {
+                    rules.remove(name);
+                }
+                BuiltInToolPermission::Allow => {
+                    rules.insert(name.clone(), ToolRule::Allow(digest.clone()));
+                }
+                BuiltInToolPermission::Deny => {
+                    rules.insert(name.clone(), ToolRule::Deny);
+                }
+            }
+        }
+        if rules.len() > 1024 || next.tool_rules.len() > 1024 {
+            return Err(EditorExtensionPolicyError::Storage);
+        }
+        self.commit(&mut state, next)
+    }
+
     pub fn open(path: PathBuf) -> Result<Self, EditorExtensionPolicyError> {
         let durable = match std::fs::read(&path) {
             Ok(bytes) if bytes.len() <= 4 * 1024 * 1024 => {
@@ -165,6 +242,7 @@ impl EditorExtensionPolicy {
                         .collect();
                     Durable {
                         schema_version: 2,
+                        tool_rules: BTreeMap::new(),
                         revision: legacy.revision,
                         disabled_extensions,
                         records: legacy
@@ -189,6 +267,7 @@ impl EditorExtensionPolicy {
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Durable {
                 schema_version: 2,
+                tool_rules: BTreeMap::new(),
                 revision: 1,
                 records: BTreeMap::new(),
                 disabled_extensions: BTreeSet::new(),
@@ -198,6 +277,15 @@ impl EditorExtensionPolicy {
         if durable.schema_version != 2
             || durable.revision == 0
             || durable.revision > 9_007_199_254_740_991
+            || durable.tool_rules.len() > 1024
+            || durable.tool_rules.iter().any(|(id, rules)| {
+                !valid_built_in_id(id)
+                    || rules.len() > 1024
+                    || rules.iter().any(|(name, rule)| {
+                        !valid_tool_name(name)
+                            || matches!(rule, ToolRule::Allow(digest) if !valid_digest(digest))
+                    })
+            })
             || durable.records.len() > 1024
             || durable.disabled_extensions.len() > 1024
             || durable
@@ -359,6 +447,14 @@ impl EditorExtensionPolicy {
             .retain(|sender| sender.send(revision).is_ok());
         Ok(revision)
     }
+}
+
+fn valid_tool_name(name: &str) -> bool {
+    (1..=128).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn valid_built_in_id(id: &str) -> bool {

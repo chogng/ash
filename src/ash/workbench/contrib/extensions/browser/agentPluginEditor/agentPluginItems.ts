@@ -22,10 +22,21 @@ interface PluginToolLabel {
 export interface BuiltInAgentPlugin {
 	readonly skills: readonly string[];
 	readonly tools: ReadonlyMap<string, PluginToolLabel>;
+	readonly inputDescriptions: ReadonlyMap<string, string>;
 	readonly icon: Icon;
 	readonly updatedAt?: string;
 	readonly overview?: string;
 	readonly connector?: BuiltInPluginConnector;
+}
+
+// Catalog summaries have no artwork. Bind the fallback to the full package ID, including its source.
+export function getRegistryPluginIcon(id: string): Icon {
+	switch (id) {
+		case 'marketplace.chatgpt-web@ash': return Lxicon.openai;
+		case 'marketplace.github@ash': return Lxicon.github;
+		case 'marketplace.linear@ash': return Lxicon.linear;
+		default: return Lxicon.extensions;
+	}
 }
 
 /** Built-in providers opt into Customize separately from window support. Enablement stays with the host. */
@@ -44,7 +55,16 @@ export function getBuiltInAgentPlugin(manifest: unknown, document: Document, tar
 			}
 		}
 	}
+	const inputDescriptions = new Map<string, string>();
+	if (isRecord(manifest.ashAgentPlugin.inputDescriptions)) {
+		for (const [name, text] of Object.entries(manifest.ashAgentPlugin.inputDescriptions)) {
+			if (typeof text === 'string' && text.trim() && !text.startsWith('%')) {
+				inputDescriptions.set(name, text.trim());
+			}
+		}
+	}
 	return {
+		inputDescriptions,
 		skills: Array.isArray(skills) ? [...new Set(skills.filter((name): name is string =>
 			typeof name === 'string' && name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name)))] : [],
 		tools,

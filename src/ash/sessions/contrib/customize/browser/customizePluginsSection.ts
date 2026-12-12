@@ -7,11 +7,12 @@ import { IPluginManagementService } from '../../../../platform/extensionManageme
 import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
-import { getBuiltInAgentPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
+import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
+import { builtInSkillOwner, localSkillOwner, registrySkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { renderCustomizeRow, type CustomizeCard } from './customizeItems.js';
+import { getInstallTarget, type CustomizeItem } from './customizeItems.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 
 export const pluginsSection: CustomizeSectionContribution = {
@@ -21,7 +22,6 @@ export const pluginsSection: CustomizeSectionContribution = {
 	title: localize('customize.pluginsTitle', 'Make Ash your own'),
 	description: localize('customize.pluginsDescription', 'Explore plugins that add tools and capabilities to your workspace.'),
 	sidebarOrder: 10,
-	renderInstalled: renderCustomizeRow,
 	showInstalledInSidebar: true,
 	create: (service, host) => service.createInstance(CustomizePluginsSection, host),
 };
@@ -68,11 +68,12 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			});
 		}
 		return {
-			cards: packages.map(summary => ({
+			items: packages.map(summary => ({
 				id: `${summary.id}/${summary.version}`,
 				name: summary.displayName,
+				icon: getRegistryPluginIcon(summary.id),
 				description: summary.description,
-				metadata: summary.version,
+				installTarget: getInstallTarget(snapshot.installed, summary.id, summary.version),
 				getInput: () => new ExtensionsInput(
 					summary,
 					snapshot.installed.find(
@@ -97,21 +98,25 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			if (isAcademyExtension(installation.package.id)) {
 				return installation;
 			}
-			if (!installation.capabilities.some(capability => capability.kind === 'editorExtension')) {
+			// A standalone skill and a plugin bundling a skill use the same capability kind.
+			const hasEditor = installation.capabilities.some(capability => capability.kind === 'editorExtension');
+			if (!hasEditor && !installation.capabilities.some(capability => capability.kind === 'skill')) {
 				return installation;
 			}
-			// Registry plugins can also contribute editors. Use the package type to keep standalone editor extensions in the IDE.
 			const details = await this.extensions.get(installation.package.id, installation.package.version).catch(() => undefined);
-			return details?.packageType === 'plugin' ? installation : undefined;
+			if (details?.packageType === 'skill' || (hasEditor && details?.packageType !== 'plugin')) { return undefined; }
+			return installation;
 		}));
 		return {
 			note: [builtIn, registry, local]
 				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
 				.join('\n'),
-			cards: [
+			items: [
 				...(builtIn.status === 'fulfilled' ? builtIn.value : []),
 				...registryPlugins.filter(installation => installation !== undefined).map(installation => ({
 					id: installation.installationId,
+					icon: getRegistryPluginIcon(installation.package.id),
+					skillOwner: registrySkillOwner(installation),
 					name: installation.package.id,
 					description: installation.capabilities.map(capability => capability.kind).join(' · '),
 					metadata:
@@ -132,6 +137,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				...localPlugins.map(plugin => ({
 					id: `local/${plugin.id}/${plugin.digest}`,
 					name: plugin.displayName,
+					skillOwner: localSkillOwner(plugin),
 					description: localize('customize.localPlugin', 'Local plugin'),
 					getInput: () => new AgentPluginEditorInput(
 						{
@@ -148,22 +154,22 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		};
 	}
 
-	private async readBuiltInPlugins(): Promise<CustomizeCard[]> {
+	private async readBuiltInPlugins(): Promise<CustomizeItem[]> {
 		const catalog = await this.extensionCatalog.list('cached', { includeDisabled: true });
 		const candidates = catalog.extensions.flatMap(extension => {
 			if (extension.sourceKind !== 'builtIn') {
 				return [];
 			}
-			const icon = getBuiltInAgentPlugin(JSON.parse(extension.manifestJson), this.host.document)?.icon;
-			return icon ? [{ extension, icon }] : [];
+			const plugin = getBuiltInAgentPlugin(JSON.parse(extension.manifestJson), this.host.document);
+			return plugin ? [{ extension, plugin }] : [];
 		});
 		if (!candidates.length) {
 			return [];
 		}
 		const { providers } = await this.extensions.listBuiltInProviders();
 		const localization = this.instantiationService.createInstance(MainThreadLocalization);
-		const cards: CustomizeCard[] = [];
-		for (const { extension, icon } of candidates) {
+		const items: CustomizeItem[] = [];
+		for (const { extension, plugin } of candidates) {
 			if (!providers.some(item => item.id === extension.id)) {
 				continue;
 			}
@@ -176,14 +182,15 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				description: typeof manifest.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : '',
 				uiTargets: manifest.ashUiTargets,
 			};
-			cards.push({
+			items.push({
 				id: `builtIn/${extension.id}`,
-				icon,
+				icon: plugin.icon,
+				skillOwner: builtInSkillOwner(plugin),
 				name: summary.displayName,
 				description: summary.description,
 				getInput: () => new ExtensionsInput(summary, undefined, ExtensionsInputSource.BuiltIn),
 			});
 		}
-		return cards;
+		return items;
 	}
 }

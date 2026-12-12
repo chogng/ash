@@ -76,6 +76,48 @@ fn github_managed_settings_is_account_bound_read_only_and_cancellable() {
 }
 
 #[test]
+fn built_in_tool_details_are_read_only_and_preserve_the_schema() {
+    use crate::protocol::extension_packages::ExtensionsToolDetailsParams;
+    use crate::protocol::extension_packages::ExtensionsToolDetailsResult;
+
+    let method = super::client_method_definition("extensions/toolDetails").unwrap();
+    let params = serde_json::json!({"id":"ash.github","tool":"github_issue_create"});
+    assert_eq!(
+        method.serialization_scope(&params).unwrap(),
+        Some(ClientRequestSerializationScope::Global {
+            access: SerializationAccess::SharedRead,
+        })
+    );
+    let mut invalid = params;
+    invalid["permission"] = serde_json::json!("allow");
+    assert!(serde_json::from_value::<ExtensionsToolDetailsParams>(invalid).is_err());
+    let value = serde_json::json!({
+        "description":"Read an issue.",
+        "inputSchema":{"type":"object","properties":{"number":{"type":["integer","null"]}},"required":["number"]}
+    });
+    let details: ExtensionsToolDetailsResult = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(serde_json::to_value(details).unwrap(), value);
+}
+
+#[test]
+fn built_in_tool_permissions_are_typed_exclusive_mutations() {
+    use crate::protocol::extension_packages::ExtensionsSetToolPermissionParams;
+    let write = super::client_method_definition("extensions/setToolPermission").unwrap();
+    let mut params = serde_json::json!({"id":"ash.github","tools":["github_issue_list","github_issue_read"],"permission":"ask","expectedRevision":3});
+    let request: ExtensionsSetToolPermissionParams =
+        serde_json::from_value(params.clone()).unwrap();
+    assert_eq!(serde_json::to_value(request).unwrap(), params);
+    assert_eq!(
+        write.serialization_scope(&params).unwrap(),
+        Some(ClientRequestSerializationScope::Global {
+            access: SerializationAccess::Exclusive
+        })
+    );
+    params["permission"] = serde_json::json!("unknown");
+    assert!(serde_json::from_value::<ExtensionsSetToolPermissionParams>(params).is_err());
+}
+
+#[test]
 fn built_in_provider_enablement_roundtrips_and_uses_global_serialization() {
     use crate::protocol::extension_packages::ExtensionsBuiltInProviderEnablementParams;
     use crate::protocol::extension_packages::ExtensionsBuiltInProvidersResult;

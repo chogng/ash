@@ -69,7 +69,7 @@ fn read_only_extension_contributors_enter_the_shared_registry_and_policy() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.read_only_tool_contributor("test", Arc::new(Contributor));
     let registry = builder.build();
-    let port = compose_extension_tools(&registry).unwrap().unwrap();
+    let port = compose_extension_tools(&registry, None).unwrap().unwrap();
     let combined = compose_test_tools(vec![port]).unwrap().unwrap();
     assert_eq!(
         combined
@@ -114,7 +114,9 @@ impl CapabilityToolContributor for ManagedReadContributor {
 fn managed_state_reads_receive_only_their_domain_read_permission() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.capability_tool_contributor("managed-read", Arc::new(ManagedReadContributor));
-    let port = compose_extension_tools(&builder.build()).unwrap().unwrap();
+    let port = compose_extension_tools(&builder.build(), None)
+        .unwrap()
+        .unwrap();
     let combined = compose_test_tools(vec![port]).unwrap().unwrap();
     let review = combined
         .tools
@@ -171,7 +173,9 @@ impl CapabilityToolContributor for NetworkContributor {
 fn capability_extension_tools_freeze_scopes_and_require_user_approval() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.capability_tool_contributor("network", Arc::new(NetworkContributor));
-    let port = compose_extension_tools(&builder.build()).unwrap().unwrap();
+    let port = compose_extension_tools(&builder.build(), None)
+        .unwrap()
+        .unwrap();
     let combined = compose_test_tools(vec![port]).unwrap().unwrap();
     let call = ToolCall {
         id: ToolCallId::new("call-network").unwrap(),

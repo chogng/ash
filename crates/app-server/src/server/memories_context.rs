@@ -168,8 +168,11 @@ impl AppServer {
             ash_extension_api::ExtensionRegistryBuilder::from_registry(&self.agent_extensions);
         memories_extension::install(&mut builder, memories, scopes, self.updates.clone());
         let registry = Arc::new(builder.build());
-        let tools = crate::extension_tools::compose_extension_tools(&registry)
-            .map_err(|error| error.to_string())?;
+        let tools = crate::extension_tools::compose_extension_tools(
+            &registry,
+            self.editor_extension_policy.as_ref(),
+        )
+        .map_err(|error| error.to_string())?;
         self.threads
             .install_extensions(Arc::clone(&registry))
             .map_err(|error| error.to_string())?;

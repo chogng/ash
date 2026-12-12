@@ -64,7 +64,7 @@ fn github_tools_are_deferred_and_reviewed_by_the_extension_policy() {
         Arc::new(Credentials),
         Arc::new(Provider::default()),
     );
-    let port = crate::extension_tools::compose_extension_tools(&builder.build())
+    let port = crate::extension_tools::compose_extension_tools(&builder.build(), None)
         .unwrap()
         .unwrap();
     let combined = crate::tool_composition::compose_test_tools(vec![port])
@@ -140,6 +140,115 @@ fn github_tools_are_deferred_and_reviewed_by_the_extension_policy() {
 }
 
 #[test]
+fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
+    use ash_core_plugins::BuiltInToolPermission;
+    use ash_core_plugins::EditorExtensionPolicy;
+    use ash_protocol::ApprovalMode;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("profile.json");
+    let policy = Arc::new(EditorExtensionPolicy::open(path.clone()).unwrap());
+    let mut builder = ExtensionRegistryBuilder::new();
+    let provider = Arc::new(Provider::default());
+    install(&mut builder, Arc::new(Credentials), provider.clone());
+    let registry = builder.build();
+    let compose = || {
+        let port = crate::extension_tools::compose_extension_tools(&registry, Some(&policy))
+            .unwrap()
+            .unwrap();
+        crate::tool_composition::compose_test_tools(vec![port])
+            .unwrap()
+            .unwrap()
+    };
+    let combined = compose();
+    let definition = Operation::PullRequest.definition();
+    let name = definition.name().to_string();
+    let digest = definition.digest().to_string();
+    let tools = std::collections::BTreeMap::from([(name.clone(), digest.clone())]);
+    let id = crate::github_extension::ID;
+    let call = ToolCall {
+        id: ToolCallId::new("github-policy").unwrap(),
+        name: definition.name().clone(),
+        arguments: json!({"owner":"ash","repository":"app","account_id":null,"number":12}),
+    };
+    let token = CancellationSource::new();
+    let review = combined.tools.prepare(&call).unwrap();
+    let decide = |mode| {
+        ash_core::decide_turn_action(
+            combined.policy.as_ref(),
+            &combined.policy.revision(),
+            mode,
+            &review,
+            &token.token(),
+        )
+        .unwrap()
+    };
+    for mode in [
+        ApprovalMode::Manual,
+        ApprovalMode::Auto,
+        ApprovalMode::BypassPermissions,
+    ] {
+        assert!(matches!(decide(mode), ExecutionDecision::AskUser(_)));
+    }
+    policy
+        .set_tool_permission(id, &tools, BuiltInToolPermission::Allow, 1)
+        .unwrap();
+    let ExecutionDecision::RunUnsandboxed { grant_id } = decide(ApprovalMode::Manual) else {
+        panic!("missing tool grant")
+    };
+    let reopened = EditorExtensionPolicy::open(path).unwrap();
+    assert_eq!(
+        reopened.tool_permission(id, &name, &digest),
+        BuiltInToolPermission::Allow
+    );
+    assert_eq!(
+        reopened.tool_permission(id, &name, "changed"),
+        BuiltInToolPermission::Ask
+    );
+    assert_eq!(
+        policy.set_tool_permission(id, &tools, BuiltInToolPermission::Deny, 1),
+        Err(ash_core_plugins::EditorExtensionPolicyError::RevisionConflict)
+    );
+    policy
+        .set_tool_permission(id, &tools, BuiltInToolPermission::Deny, 2)
+        .unwrap();
+    assert!(matches!(
+        decide(ApprovalMode::BypassPermissions),
+        ExecutionDecision::Block(_)
+    ));
+    assert!(
+        combined
+            .tools
+            .execute(
+                &call,
+                &ToolAuthorization::UnsandboxedGrant { grant_id },
+                &token.token()
+            )
+            .is_err()
+    );
+    assert!(provider.0.lock().unwrap().is_empty());
+    assert!(
+        !compose()
+            .tools
+            .agent_tool_catalog()
+            .sets
+            .iter()
+            .any(|set| set.tools.contains(&call.name))
+    );
+    policy
+        .set_tool_permission(id, &tools, BuiltInToolPermission::Ask, 3)
+        .unwrap();
+    assert!(
+        compose()
+            .tools
+            .agent_tool_catalog()
+            .sets
+            .iter()
+            .any(|set| set.tools.contains(&call.name))
+    );
+}
+
+#[test]
 fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
     let provider = Arc::new(Provider::default());
     let tool = GitHubTool {
@@ -185,7 +294,7 @@ fn github_issue_role_only_receives_its_own_operations_and_writes_need_no_local_a
     let mut builder = ExtensionRegistryBuilder::new();
     let provider = Arc::new(Provider::default());
     install(&mut builder, Arc::new(Credentials), provider.clone());
-    let port = crate::extension_tools::compose_extension_tools(&builder.build())
+    let port = crate::extension_tools::compose_extension_tools(&builder.build(), None)
         .unwrap()
         .unwrap();
     let combined = crate::tool_composition::compose_test_tools(vec![port])

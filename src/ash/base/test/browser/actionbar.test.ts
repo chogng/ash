@@ -45,6 +45,24 @@ suite('ActionBar open dropdown updates', () => {
 		} finally { dom.window.close(); }
 	});
 
+	test('labelled dropdowns keep their text slot alongside icon-only actions', () => {
+		const dom = new JSDOM();
+		try {
+			using add = new Action('add', 'Add');
+			using sort = new Action('sort', 'Sort');
+			add.icon = Lxicon.add;
+			sort.icon = Lxicon.sort;
+			using bar = new ActionBar(dom.window.document.body, {
+				actions: [add, sort],
+				actionViewItemProvider: item => new DropdownMenuActionViewItem(item, [], { showContextMenu() { } }, {
+					iconOnly: item !== add,
+				}),
+			});
+			assert.ok(!bar.domNode.children[0]!.classList.contains('icon'));
+			assert.ok(bar.domNode.children[1]!.classList.contains('icon'));
+		} finally { dom.window.close(); }
+	});
+
 	test('dropdown triggers expose current and updated checked action state', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ash 插件详情模板"
+  short_description: "复用自定义页面的插件详情模板，按实际贡献展示技能、连接器和工具权限"
+  default_prompt: "使用 $agent-plugin-details 为 Ash 插件接入详情页，检查技能来源、工具权限和中文界面。"

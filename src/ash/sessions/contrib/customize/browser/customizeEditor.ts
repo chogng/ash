@@ -1,19 +1,15 @@
-import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
-import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
-import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
-import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { derived, observableValue } from '../../../../base/common/observable.js';
-import type { IAction } from '../../../../base/common/actions.js';
 import { localize } from '../../../../nls.js';
 import {
 	AccessibleContentProvider,
@@ -23,32 +19,33 @@ import {
 	IAccessibleViewService,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import {
-	ICustomizationMarketplaceService,
-	type ICustomizationMarketplaceCursor,
-} from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
+import { ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { ExtensionEditor } from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
+import { changeExtensionPackage, ExtensionEditor } from '../../../../workbench/contrib/extensions/browser/extensionEditor.js';
+import { appendResourceIcon, CustomizationListWidget } from '../../../../workbench/contrib/extensions/browser/customizationListWidget.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
-import { appendResourceIcon, renderCustomizeCard, type CustomizeCard, type CustomizeDetailInput } from './customizeItems.js';
+import type { CustomizeItem, CustomizeDetailInput, CustomizeInstallTarget } from './customizeItems.js';
+import { CustomizeItemsModel } from './customizeItemsModel.js';
 import {
 	customizeSectionRegistry,
-	type CustomizeCatalog,
 	type CustomizeSection,
 	type CustomizeSectionContribution,
 } from './customizeSectionRegistry.js';
+import { CustomizeToolbar } from './customizeToolbar.js';
 import './customizeEditor.css';
 
 type Collection = 'yours' | 'discover';
@@ -56,10 +53,6 @@ type CatalogLocation = { readonly section: CustomizeSectionContribution; readonl
 type InstalledSelection = { readonly category: string; readonly id: string; };
 export const CUSTOMIZE_NAVIGATION_CONTAINER = 'sessions.customize.navigation';
 export const CUSTOMIZE_NAVIGATION_VIEW = CUSTOMIZE_NAVIGATION_CONTAINER + '.view';
-interface CatalogMenuAction extends IAction {
-	readonly getActions: () => readonly IAction[];
-}
-
 /** A Sessions catalog projection. The existing domain services and detail editors own all mutations. */
 export class CustomizeEditorPane extends EditorPane {
 	public readonly id = 'sessions.editor.customize';
@@ -73,10 +66,10 @@ export class CustomizeEditorPane extends EditorPane {
 	private detailEditor: ExtensionEditor | undefined;
 	private catalogScrollTop = 0;
 	private returnFocus:
-		{ readonly element: HTMLElement; readonly resourceId?: string; readonly action: boolean; } | (() => boolean) | undefined;
+		{ readonly element: HTMLElement; readonly resourceId?: string; } | (() => boolean) | undefined;
 	private readonly detailResources = this._register(new DisposableStore());
 	private panel!: HTMLElement;
-	private grid!: HTMLElement;
+	private list!: CustomizationListWidget;
 	private message!: HTMLElement;
 	private heading!: HTMLElement;
 	private count!: CountBadge;
@@ -84,13 +77,9 @@ export class CustomizeEditorPane extends EditorPane {
 	private hero!: HTMLElement;
 	private heroTitle!: HTMLElement;
 	private heroDescription!: HTMLElement;
-	private search!: HTMLInputElement;
-	private searchAction!: IAction;
-	private searchActionViewItem!: ToolbarSearchActionViewItem;
+	private toolbar!: CustomizeToolbar;
 	private tabs!: TabList<CustomizeSectionContribution>;
 	private collectionControl!: SegmentedControl<Collection>;
-	private toolbar!: ActionBar;
-	private toolbarActions: readonly CatalogMenuAction[] = [];
 	private more!: Button;
 	private retry!: Button;
 	private readonly sections = customizeSectionRegistry.all;
@@ -103,8 +92,10 @@ export class CustomizeEditorPane extends EditorPane {
 		return this.collection === 'yours' && this.section.showInstalledInSidebar ? this.section.id : undefined;
 	}
 	private readonly installedSelection = observableValue<InstalledSelection | undefined>(this, undefined);
-	private readonly installedCatalogs = observableValue<ReadonlyMap<string, CustomizeCatalog>>(this, new Map());
-	private readonly installedReads = new Map<string, { readonly sessionId: string | undefined; readonly result: Promise<CustomizeCatalog>; }>();
+	private readonly model = this._register(new CustomizeItemsModel(
+		section => this.getSection(section),
+		() => this.sessions.getActiveConversation()?.sessionId,
+	));
 	public readonly navigation = derived(reader => {
 		const { section, collection } = this.location.read(reader);
 		return {
@@ -113,34 +104,29 @@ export class CustomizeEditorPane extends EditorPane {
 		};
 	});
 	public readonly navigationGroups = derived(reader => {
-		const catalogs = this.installedCatalogs.read(reader);
+		const catalogs = this.model.installedCatalogs.read(reader);
 		return this.sidebarSections.map(section => ({
 			id: section.id,
 			label: section.installedLabel ?? section.label,
 			icon: section.icon,
-			cards: section.showInstalledInSidebar ? (catalogs.get(section.id)?.cards ?? []) : undefined,
+			items: section.showInstalledInSidebar ? (catalogs.get(section.id)?.items ?? []) : undefined,
 		}));
 	});
-	private sourceId: string | undefined;
-	private descending = false;
-	private cards: readonly CustomizeCard[] = [];
-	private note = '';
-	private loadedQuery: string | undefined;
-	private cursor: ICustomizationMarketplaceCursor | undefined;
 	private request: CancellationTokenSource | undefined;
 	private shown = false;
 	private opening = false;
-	private readonly cardResources = this._register(new DisposableStore());
 	private readonly refresh = this._register(new RunOnceScheduler(() => { void this.load(); }, 200));
 	private readonly installedRefresh = this._register(new RunOnceScheduler(() => this.refreshInstalled(), 200));
 
 	constructor(
 		private readonly installedVersionsSectionId: string,
-		@ICustomizationMarketplaceService private readonly marketplace: ICustomizationMarketplaceService,
+		@ICustomizationMarketplaceService marketplace: ICustomizationMarketplaceService,
+		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
+		@IDialogService private readonly dialogs: IDialogService,
+		@INotificationService private readonly notifications: INotificationService,
 		@IChatSessionNavigationService private readonly sessions: IChatSessionNavigationService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IContextKeyService private readonly contexts: IContextKeyService,
-		@IHoverService private readonly hover: IHoverService,
 		@IAccessibleViewService private readonly accessible: IAccessibleViewService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
@@ -192,8 +178,7 @@ export class CustomizeEditorPane extends EditorPane {
 						return;
 					}
 					this.location.set({ section, collection: this.collection }, undefined);
-					this.sourceId = undefined;
-					this.search.value = '';
+					this.toolbar.reset('');
 					this.updateControls();
 					void this.load();
 				},
@@ -210,140 +195,23 @@ export class CustomizeEditorPane extends EditorPane {
 				onActivate: collection => this.selectCollection(collection),
 			}),
 		);
-		const tools = h(document, 'div', { className: 'ash-customize-tools' });
-		toolbar.append(tools);
-		const searchLabel = localize('customize.search', 'Search');
-		this.search = h(document, 'input', {
-			className: 'ash-customize-search',
-			properties: { type: 'search', placeholder: searchLabel },
-			attributes: { 'aria-label': searchLabel },
-		});
-		const updateSearch = () => {
-			if (this.collection === 'discover') {
-				this.request?.dispose(true);
-				this.cursor = undefined;
-				this.more.element.hidden = true;
-				this.refresh.schedule();
-			} else this.renderCards();
-		};
-		this._register(addDisposableListener(this.search, 'input', updateSearch));
-		this._register(
-			addDisposableListener(this.search, 'keydown', event => {
-				if (event.key === 'ArrowDown' && !event.isComposing) {
-					event.preventDefault();
-					this.grid.querySelector<HTMLButtonElement>('button')?.focus();
+		this.toolbar = this._register(this.instantiationService.createInstance(CustomizeToolbar, toolbar, {
+			onSearch: () => {
+				if (this.collection === 'discover') {
+					this.request?.dispose(true);
+					this.model.clearCursor();
+					this.more.element.hidden = true;
+					this.refresh.schedule();
+				} else {
+					this.renderRows();
 				}
-			}),
-		);
-		this.searchAction = {
-			id: 'searchResources',
-			label: searchLabel,
-			tooltip: searchLabel,
-			icon: Lxicon.search,
-			enabled: true,
-			run: () => {
-				this.searchActionViewItem.setExpanded(true);
-				this.search.focus();
 			},
-		};
-		this.toolbarActions = [
-			{
-				id: 'filterSources',
-				label: localize('customize.filter', 'Filter sources'),
-				icon: Lxicon.listFilter,
-				getActions: () => [
-					this.menuAction(
-						'all',
-						localize('customize.allSources', 'All sources'),
-						() => this.setSource(undefined),
-						!this.sourceId,
-					),
-					...this.marketplace.sources.map(source =>
-						this.menuAction(
-							source.id,
-							source.displayName,
-							() => this.setSource(source.id),
-							this.sourceId === source.id,
-						),
-					),
-				],
-			},
-			{
-				id: 'sortResources',
-				label: localize('customize.sort', 'Sort resources'),
-				icon: Lxicon.sort,
-				getActions: () => [
-					this.menuAction(
-						'ascending',
-						localize('customize.ascending', 'Name: A to Z'),
-						() => {
-							this.descending = false;
-							this.renderCards();
-						},
-						!this.descending,
-					),
-					this.menuAction(
-						'descending',
-						localize('customize.descending', 'Name: Z to A'),
-						() => {
-							this.descending = true;
-							this.renderCards();
-						},
-						this.descending,
-					),
-				],
-			},
-			{
-				id: 'addResource',
-				label: localize('customize.add', 'Add'),
-				icon: Lxicon.add,
-				getActions: () => this.addActions(),
-			},
-		].map(action => ({ ...action, tooltip: action.label, enabled: true, run: () => undefined }));
-		this.toolbar = this._register(
-			new ActionBar(tools, {
-				ariaLabel: localize('customize.actions', 'Customization actions'),
-				actionViewItemOptions: { buttonStyles: defaultButtonStyles },
-				actionViewItemProvider: (action, options) => {
-					if (action === this.searchAction) {
-						this.searchActionViewItem = new ToolbarSearchActionViewItem(
-							action,
-							options,
-							this.search,
-							() => {
-								this.search.value = '';
-								this.searchActionViewItem.setExpanded(false);
-								this.searchActionViewItem.focus();
-								updateSearch();
-							},
-							localize('customize.closeSearch', 'Close search'),
-						);
-						return this.searchActionViewItem;
-					}
-					const menuAction = this.toolbarActions.find(item => item.id === action.id);
-					if (!menuAction) return undefined;
-					const provider =
-						action.id === 'addResource'
-							? {
-								showContextMenu: (
-									delegate: Parameters<IContextMenuService['showContextMenu']>[0],
-								) =>
-									this.menus.showContextMenu({
-										...delegate,
-										anchorAlignment: AnchorAlignment.Right,
-										gap: 8,
-										getMenuClassName: () => 'ash-customize-add-menu',
-									}),
-							}
-							: this.menus;
-					return new DropdownMenuActionViewItem(action, menuAction.getActions, provider, {
-						...options,
-						buttonPresentation: action.id === 'addResource' ? 'primary' : 'quiet',
-					});
-				},
-			}),
-		);
-		this.toolbar.domNode.classList.add('ash-customize-actions');
+			onFilter: () => { void this.load(); },
+			onSort: () => this.renderRows(),
+			focusResults: () => this.list.focus(),
+			getAddActions: () => this.getSection(this.section).getAddActions(),
+			run: (action: () => Promise<void>) => this.run(action),
+		}));
 		this.panel = h(document, 'div', {
 			className: 'ash-customize-panel',
 			attributes: { id: 'ash-customize-panel', role: 'tabpanel' },
@@ -365,19 +233,15 @@ export class CustomizeEditorPane extends EditorPane {
 		}));
 		this.countContainer.hidden = true;
 		header.append(title);
-		const refresh = this._register(
-			new Button(header, {
-				...defaultButtonStyles,
-				label: localize('customize.refresh', 'Refresh'),
-				icon: Lxicon.refresh,
-				iconOnly: true,
-				onClick: () => {
-					void this.load();
-					this.refreshInstalled();
-				},
-			}),
-		);
-		refresh.setTitle(refresh.label);
+		const refresh = localize('customize.refresh', 'Refresh');
+		const resultsToolbar = this._register(new WorkbenchToolBar(header, this.menus, { ariaLabel: refresh }));
+		resultsToolbar.setActions([{
+			id: 'customize.refresh', label: refresh, tooltip: refresh, icon: Lxicon.refresh, enabled: true,
+			run: () => {
+				void this.load();
+				this.refreshInstalled();
+			},
+		}]);
 		this.message = h(document, 'p', {
 			className: 'ash-customize-message',
 			attributes: { role: 'status', 'aria-live': 'polite' },
@@ -392,8 +256,8 @@ export class CustomizeEditorPane extends EditorPane {
 			}),
 		);
 		this.retry.element.hidden = true;
-		this.grid = h(document, 'div', { className: 'ash-customize-grid' });
-		this.panel.append(header, this.message, this.retry.element, this.grid);
+		this.panel.append(header, this.message, this.retry.element);
+		this.list = this._register(new CustomizationListWidget(this.panel, this.menus));
 		this.more = this._register(
 			new Button(this.panel, {
 				...defaultButtonStyles,
@@ -404,7 +268,6 @@ export class CustomizeEditorPane extends EditorPane {
 			}),
 		);
 		this.more.element.hidden = true;
-		this._register(addDisposableListener(this.grid, 'keydown', event => this.navigateCards(event)));
 		this.details = h(document, 'div', { className: 'ash-customize-details' });
 		this.details.hidden = true;
 		const navigation = h(document, 'div', { className: 'ash-customize-detail-navigation' });
@@ -434,10 +297,8 @@ export class CustomizeEditorPane extends EditorPane {
 		}
 		this.showCatalog(false);
 		this.location.set({ section, collection }, undefined);
-		this.sourceId = undefined;
-		this.search.value = query;
 		this.updateControls();
-		this.searchActionViewItem.setExpanded(!!query);
+		this.toolbar.reset(query);
 		void this.load();
 		if (focus) this.focus();
 	}
@@ -451,15 +312,15 @@ export class CustomizeEditorPane extends EditorPane {
 	}
 
 	public openSidebarResource(category: string, id: string, restoreFocus: () => boolean): void {
-		const card = this.installedCatalogs.get().get(category)?.cards.find(candidate => candidate.id === id);
-		if (!card || !this.shown) {
+		const item = this.model.installedCatalogs.get().get(category)?.items.find(candidate => candidate.id === id);
+		if (!item || !this.shown) {
 			return;
 		}
 		if (this.installedCategory !== category) {
 			this.openSidebarCatalog(category);
 		}
 		this.returnFocus = restoreFocus;
-		void this.showCardDetails(card).catch(error => {
+		void this.showItemDetails(item).catch(error => {
 			if (!this.isDisposed && this.shown && !isCancellationError(error)) this.setMessage(String(error));
 		});
 	}
@@ -472,7 +333,7 @@ export class CustomizeEditorPane extends EditorPane {
 	}
 	public override focus(): void {
 		if (this.detailEditor) this.back.focus();
-		else this.searchActionViewItem.focus();
+		else this.toolbar.focus();
 	}
 	public override layout(dimension: IDimension): void {
 		this.root.style.width = `${dimension.width}px`;
@@ -515,16 +376,7 @@ export class CustomizeEditorPane extends EditorPane {
 		);
 		this.collectionControl.setSelection(this.collection);
 		this.updateNavigationControls();
-		this.toolbar.setActions([
-			this.searchAction,
-			...this.toolbarActions.filter(
-				action =>
-					action.id !== 'filterSources' || (this.collection === 'discover' && section.supportsSourceFilter),
-			),
-		]);
-		this.toolbar.domNode
-			.querySelector('[data-action-id="filterSources"] button')
-			?.setAttribute('aria-pressed', String(!!this.sourceId));
+		this.toolbar.setSourceFilterVisible(this.collection === 'discover' && !!section.supportsSourceFilter);
 		this.hero.hidden = this.collection !== 'discover';
 		this.heroTitle.textContent = section.title;
 		this.heroDescription.textContent = section.description;
@@ -546,52 +398,36 @@ export class CustomizeEditorPane extends EditorPane {
 	}
 
 	private async load(append = false): Promise<void> {
-		if (!this.shown || !this.grid) return;
+		if (!this.shown || !this.list) return;
 		this.refresh.cancel();
 		this.request?.dispose(true);
 		const request = (this.request = new CancellationTokenSource());
 		const sessionId = this.sessions.getActiveConversation()?.sessionId;
-		const cursor = append ? this.cursor : undefined;
-		const queryKey = JSON.stringify([
-			this.section.id,
-			this.collection,
-			this.sourceId,
-			this.collection === 'discover' ? this.search.value : '',
-			sessionId,
-		]);
-		if (!append && queryKey !== this.loadedQuery) {
-			this.cards = [];
-			this.note = '';
-			this.cursor = undefined;
-			this.loadedQuery = queryKey;
-			this.renderCards();
+		if (this.model.resetIfChanged(this.section.id, this.collection === 'discover', this.toolbar.sourceId, this.toolbar.query)) {
+			append = false;
+			this.renderRows();
 			this.countContainer.hidden = true;
 		}
 		this.panel.setAttribute('aria-busy', 'true');
 		this.more.enabled = false;
 		this.retry.element.hidden = true;
-		this.setMessage(localize('customize.loading', 'Loading resources…'), !this.cards.length);
+		this.setMessage(localize('customize.loading', 'Loading resources…'), this.model.empty);
 		try {
 			const result = this.collection === 'discover'
 				? await this.getSection(this.section).readDiscover({
-					query: this.search.value.trim(), sourceId: this.sourceId, cursor, token: request.token,
+					query: this.toolbar.query.trim(), sourceId: this.toolbar.sourceId, cursor: append ? this.model.cursor : undefined, token: request.token,
 				})
-				: await this.readInstalled(this.section, sessionId);
+				: await this.model.readInstalled(this.section);
 			if (request.token.isCancellationRequested || !this.shown) return;
 			if (sessionId !== this.sessions.getActiveConversation()?.sessionId) {
 				this.refresh.schedule();
 				return;
 			}
-			const unique = new Map(
-				(append ? [...this.cards, ...result.cards] : result.cards).map(card => [card.id, card]),
-			);
-			this.cards = [...unique.values()];
-			this.note = result.note ?? '';
-			this.cursor = result.cursor;
-			this.renderCards();
+			this.model.setPage(result, append);
+			this.renderRows();
 		} catch (error) {
 			if (request.token.isCancellationRequested || !this.shown || isCancellationError(error)) return;
-			this.cursor = undefined;
+			this.model.clearCursor();
 			this.more.element.hidden = true;
 			this.setMessage(localize('customize.loadFailed', 'Could not load resources: {0}', String(error)));
 			this.retry.element.hidden = false;
@@ -612,12 +448,13 @@ export class CustomizeEditorPane extends EditorPane {
 		const instance = section.create(this.instantiationService, {
 			document: this.root.ownerDocument,
 			isVisible,
+			readInstalled: related => this.model.readInstalled(related),
 			browse: {
 				id: 'discover', label: localize('customize.browse', 'Browse catalog'), icon: Lxicon.telescope,
 				run: () => this.selectCollection('discover'),
 			},
 			refresh: () => {
-				this.installedReads.delete(section.id);
+				this.model.invalidateInstalled(section.id);
 				if (this.shown) {
 					this.refresh.schedule();
 					if (section.showInstalledInSidebar) {
@@ -638,80 +475,39 @@ export class CustomizeEditorPane extends EditorPane {
 	private refreshInstalled(): void {
 		if (!this.shown) return;
 		this.installedRefresh.cancel();
-		const sessionId = this.sessions.getActiveConversation()?.sessionId;
 		for (const section of this.sections) {
 			if (!section.showInstalledInSidebar) {
 				continue;
 			}
-			void this.readInstalled(section, sessionId).catch(() => {
+			void this.model.readInstalled(section).catch(() => {
 				// The corresponding catalog reports its read failure and offers Retry.
 			});
 		}
 	}
 
-	/** The sidebar and the installed results use the same pending read and catalog. */
-	private readInstalled(section: CustomizeSectionContribution, sessionId: string | undefined): Promise<CustomizeCatalog> {
-		const instance = this.getSection(section);
-		const scope = section.sessionScoped ? sessionId : undefined;
-		if (!section.showInstalledInSidebar) {
-			return instance.readInstalled(scope);
-		}
-		const pending = this.installedReads.get(section.id);
-		if (pending && pending.sessionId === scope) {
-			return pending.result;
-		}
-		const result = instance.readInstalled(scope).then(catalog => {
-			if (!this.isDisposed && this.installedReads.get(section.id)?.result === result
-				&& (!section.sessionScoped || scope === this.sessions.getActiveConversation()?.sessionId)) {
-				this.installedCatalogs.set(new Map(this.installedCatalogs.get()).set(section.id, catalog), undefined);
-			}
-			return catalog;
-		}).finally(() => {
-			if (this.installedReads.get(section.id)?.result === result) {
-				this.installedReads.delete(section.id);
-			}
-		});
-		this.installedReads.set(section.id, { sessionId: scope, result });
-		return result;
-	}
-
-	private renderCards(): void {
-		const active = this.root.ownerDocument.activeElement as HTMLElement | null;
-		const focusedId = this.grid.contains(active)
-			? active?.closest<HTMLElement>('[data-resource-id]')?.dataset.resourceId
-			: undefined;
-		this.cardResources.clear();
-		this.grid.replaceChildren();
-		const query = this.search.value.trim().toLocaleLowerCase();
-		const renderItem = this.collection === 'yours' ? this.section.renderInstalled : renderCustomizeCard;
-		const cards = this.cards
-			.filter(
-				card =>
-					this.collection === 'discover' ||
-					`${card.name} ${card.description} ${card.metadata ?? ''}`.toLocaleLowerCase().includes(query),
-			)
-			.sort((left, right) => left.name.localeCompare(right.name) * (this.descending ? -1 : 1));
-		for (const card of cards) {
-			const article = h(this.grid.ownerDocument, 'article');
-			article.dataset.resourceId = card.id;
-			this.grid.append(article);
-			renderItem(article, card, {
-				icon: card.icon ?? this.section.icon,
-				resources: this.cardResources,
-				hover: (element, content) => {
-					this.cardResources.add(this.hover.setupDelayedHover(element, () => ({
-						content: typeof content === 'string' ? content : content(),
-					})));
+	private renderRows(): void {
+		const query = this.toolbar.query.trim();
+		const items = this.model.getItems(this.collection === 'discover' ? '' : query, this.toolbar.descending);
+		const focused = this.list.focusedId;
+		this.list.setItems(items.map(item => {
+			const target = item.installTarget;
+			return {
+				id: item.id, icon: item.icon ?? this.section.icon, name: item.name,
+				description: item.description, metadata: item.metadata,
+				open: () => { void this.run(() => this.showItemDetails(item)); },
+				action: target && {
+					id: 'customize.installResource', icon: Lxicon.add,
+					label: localize('customize.installResource', 'Install {0}', item.name),
+					run: (token: CancellationToken) => this.run(() => this.installResource(target, token)),
 				},
-				open: () => { void this.run(() => this.showCardDetails(card)); },
-				runAction: button => { void this.run(() => this.runCardAction(card, button)); },
-			});
-		}
-		this.count.setCount(cards.length);
+			};
+		}));
+		if (focused && !this.list.focusedId) this.toolbar.focus();
+		this.count.setCount(items.length);
 		this.countContainer.hidden = false;
 		const message = [
-			this.note,
-			cards.length
+			this.model.note,
+			items.length
 				? ''
 				: query
 					? localize('customize.noMatches', 'No matching resources. Try another search.')
@@ -721,46 +517,15 @@ export class CustomizeEditorPane extends EditorPane {
 		]
 			.filter(Boolean)
 			.join('\n');
-		this.setMessage(message || localize('customize.count', '{0} resources', cards.length), !!message);
-		this.more.element.hidden = !this.cursor;
-		if (focusedId) {
-			const row = [...this.grid.children].find(row => (row as HTMLElement).dataset.resourceId === focusedId);
-			if (row) row.querySelector<HTMLButtonElement>('button')?.focus();
-			else this.search.focus();
-		}
+		this.setMessage(message || localize('customize.count', '{0} resources', items.length), !!message);
+		this.more.element.hidden = !this.model.cursor;
 	}
 
 	private setMessage(text: string, visible = true): void {
 		this.message.textContent = text;
 		this.message.hidden = !text;
-		// Counts and refresh announcements must not insert a row above the cards.
+		// Counts and refresh announcements must not insert a row above the results.
 		this.message.classList.toggle('status-only', !visible);
-	}
-
-	private navigateCards(event: KeyboardEvent): void {
-		const button = event.target as HTMLElement;
-		const selector = '.ash-customize-card-name, .ash-customize-row';
-		if (!button.matches(selector)) return;
-		const buttons = [...this.grid.querySelectorAll<HTMLButtonElement>(selector)];
-		const index = buttons.indexOf(button as HTMLButtonElement);
-		const columns = this.root.classList.contains('narrow') ? 1 : 2;
-		const next =
-			event.key === 'ArrowDown'
-				? index + columns
-				: event.key === 'ArrowUp'
-					? index - columns
-					: event.key === 'ArrowRight'
-						? index + 1
-						: event.key === 'ArrowLeft'
-							? index - 1
-							: event.key === 'Home'
-								? 0
-								: event.key === 'End'
-									? buttons.length - 1
-									: undefined;
-		if (next === undefined) return;
-		event.preventDefault();
-		buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus();
 	}
 
 	private async openInput(input: CustomizeDetailInput, icon?: Icon): Promise<void> {
@@ -775,8 +540,9 @@ export class CustomizeEditorPane extends EditorPane {
 		const request = new AbortController();
 		const pane = this.instantiationService.createInstance(ExtensionEditor, {
 			presentation: 'page',
+			sessionId: this.sessions.getActiveConversation()?.sessionId,
 			renderCapabilityIcon: icon ? (container: HTMLElement) => appendResourceIcon(container, icon) : undefined,
-			openDetails: (next: CustomizeDetailInput) => this.openInput(next),
+			openDetails: (next: CustomizeDetailInput) => this.openInput(next, 'target' in next && next.target.kind === 'skill' ? Lxicon.skill : undefined),
 			openInstalledVersions: (query: string) => this.openCatalog(this.installedVersionsSectionId, 'yours', query),
 			accessibilityHelp: localize(
 				'customize.detailHelp',
@@ -825,55 +591,38 @@ export class CustomizeEditorPane extends EditorPane {
 		this.returnFocus = undefined;
 		if (restoreFocus && !(typeof previous === 'function' && previous())) {
 			const trigger = typeof previous === 'function' ? undefined : previous;
-			const row = [...this.grid.children].find(
-				row => (row as HTMLElement).dataset.resourceId === trigger?.resourceId,
-			);
-			const target = trigger?.element.isConnected
-				? trigger.element
-				: row?.querySelector<HTMLButtonElement>(
-					trigger?.action ? '.ash-customize-card-open' : 'button',
-				);
-			if (target?.getClientRects().length) target.focus({ preventScroll: true });
-			else this.searchActionViewItem.focus();
+			if (trigger?.element.isConnected && trigger.element.getClientRects().length) {
+				trigger.element.focus({ preventScroll: true });
+			} else if (!trigger?.resourceId || !this.list.focus(trigger.resourceId)) {
+				this.toolbar.focus();
+			}
 		}
 		this.catalog.scrollTop = this.catalogScrollTop;
 	}
 
-	private async runCardAction(card: CustomizeCard, button: Button): Promise<void> {
-		const document = button.element.ownerDocument;
-		const restoreFocus = document.activeElement === button.element;
-		button.enabled = false;
-		try {
-			if (!card.install) {
-				await this.showCardDetails(card);
-			} else if (await card.install() && this.shown && !this.isDisposed) {
-				this.refreshInstalled();
-				await this.load();
-			}
-		} finally {
-			if (button.element.isConnected) {
-				button.enabled = true;
-			}
-			// The review dialog cannot restore focus to the disabled install button.
-			if (restoreFocus && this.shown && document.activeElement === document.body) {
-				const row = [...this.grid.children].find(row => (row as HTMLElement).dataset.resourceId === card.id);
-				row?.querySelector<HTMLButtonElement>('.ash-customize-card-open')?.focus();
-			}
+	private async installResource(target: CustomizeInstallTarget, token: CancellationToken): Promise<void> {
+		const location = this.location.get();
+		const details = await this.extensions.get(target.id, target.version);
+		if (token.isCancellationRequested || !this.shown || this.location.get() !== location) return;
+		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, 'install', details);
+		if (result && this.shown && !this.isDisposed) {
+			this.refreshInstalled();
+			await this.load();
 		}
 	}
 
-	private async showCardDetails(card: CustomizeCard): Promise<void> {
+	private async showItemDetails(item: CustomizeItem): Promise<void> {
 		const location = this.location.get();
-		const input = await card.getInput();
+		const input = await item.getInput();
 		if (this.location.get() !== location || !this.shown || this.isDisposed) {
 			input.dispose();
 			return;
 		}
 		const category = this.installedCategory;
 		if (category) {
-			this.installedSelection.set({ category, id: card.id }, undefined);
+			this.installedSelection.set({ category, id: item.id }, undefined);
 		}
-		await this.openInput(input, category ? card.icon ?? this.section.icon : undefined);
+		await this.openInput(input, category ? item.icon ?? this.section.icon : undefined);
 	}
 
 	private async run(action: () => Promise<unknown>): Promise<void> {
@@ -883,8 +632,7 @@ export class CustomizeEditorPane extends EditorPane {
 		if (!this.detailEditor && focused instanceof HTMLElement && this.catalog.contains(focused)) {
 			this.returnFocus = {
 				element: focused,
-				resourceId: focused.closest<HTMLElement>('[data-resource-id]')?.dataset.resourceId,
-				action: focused.classList.contains('ash-customize-card-open'),
+				resourceId: this.list.focusedId,
 			};
 		}
 		try {
@@ -894,31 +642,6 @@ export class CustomizeEditorPane extends EditorPane {
 		} finally {
 			this.opening = false;
 		}
-	}
-
-	private setSource(sourceId: string | undefined): void {
-		this.sourceId = sourceId;
-		this.updateControls();
-		void this.load();
-	}
-	private menuAction(id: string, label: string, action: () => void | Promise<void>, checked?: boolean): IAction {
-		return {
-			id,
-			label,
-			tooltip: '',
-			enabled: true,
-			checked,
-			run: async () => {
-				await this.run(async () => action());
-			},
-		};
-	}
-	private addActions(): readonly IAction[] {
-		return this.getSection(this.section).getAddActions().map(action => ({
-			...this.menuAction(action.id, action.label, () => action.run()),
-			icon: action.icon,
-			enabled: action.enabled ?? true,
-		}));
 	}
 
 	private registerAccessibility(): void {
@@ -948,7 +671,7 @@ export class CustomizeEditorPane extends EditorPane {
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Choose Discover, an installed resource or Connections in the Customize sidebar. In Discover, use Left and Right Arrow on the category tabs, then Enter to select. When the sidebar is hidden, use the category tabs and switch between Yours and Discover here. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, source filtering, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results; Enter opens resource details within Customize for installation, authorization and enablement. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, Add offers catalog browsing and installation. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Choose Discover, an installed resource or Connections in the Customize sidebar. In Discover, use Left and Right Arrow on the category tabs, then Enter to select. When the sidebar is hidden, use the category tabs and switch between Yours and Discover here. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, source filtering, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, Add offers catalog browsing and installation. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (

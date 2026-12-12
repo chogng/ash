@@ -443,6 +443,7 @@
 		"--ash-context-view-anchor-offset",
 		"--ash-context-view-layer",
 		"--ash-customize-resource-icon-size",
+		"--ash-customize-row-spacing",
 		"--ash-dialog-form-header-height",
 		"--ash-dialog-form-padding",
 		"--ash-dialog-form-radius",

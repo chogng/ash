@@ -1,6 +1,6 @@
-import { getAgentPluginEditorDetails } from './agentPluginEditor/agentPluginEditor.js';
-import { GitHubPluginConnector } from './agentPluginEditor/gitHubPluginConnector.js';
-import { findInstalledPlugin, getBuiltInAgentPlugin } from './agentPluginEditor/agentPluginItems.js';
+import { BuiltInPluginPanels, getAgentPluginEditorDetails } from './agentPluginEditor/agentPluginEditor.js';
+import { builtInSkillOwner, localSkillOwner, PluginSkills, registrySkillOwner, type PluginSkillOwner } from './agentPluginEditor/pluginSkills.js';
+import { findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
 import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
 import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
 import { extensionUiTargetsLabel } from '../../../../platform/extensionManagement/common/extensionNls.js';
@@ -54,7 +54,7 @@ import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalizat
 import { alert, status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
 import './media/extensionEditor.css';
 
-enum DetailTab { Details = 'details', Features = 'features', Instructions = 'instructions' }
+enum DetailTab { Details = 'details', Features = 'features', Skills = 'skills', Permissions = 'permissions', Instructions = 'instructions' }
 
 interface DetailInfoSection {
 	readonly label: string;
@@ -63,6 +63,7 @@ interface DetailInfoSection {
 
 interface ExtensionEditorOptions {
 	readonly presentation?: 'editor' | 'page';
+	readonly sessionId?: string;
 	readonly accessibilityHelp?: string;
 	/** Embedded capability pages can reuse the host's resource icon in place of the initials. */
 	readonly renderCapabilityIcon?: (container: HTMLElement) => void;
@@ -162,6 +163,8 @@ export class ExtensionEditor extends EditorPane {
 	private contentHeading!: HTMLElement;
 	private tabs!: TabList<DetailTab>;
 	private readonly tabPrefix = generateUuid();
+	private pluginPanels: BuiltInPluginPanels | undefined;
+	private hasPluginSkills = false;
 	private selectedTab = DetailTab.Details;
 	private featuresLabel = '';
 	private readonly panels = new Map<DetailTab, HTMLElement>();
@@ -203,15 +206,24 @@ export class ExtensionEditor extends EditorPane {
 		@IThemeService theme: IThemeService, @IStorageService storage: IStorageService) {
 		super('ash.extensions.editor', theme, storage);
 		this.localization = instantiation.createInstance(MainThreadLocalization);
-		const refresh = () => {
-			if (!this.working && this.currentInput && this.currentSignal && !this.currentSignal.aborted) {
-				void this.setInput(this.currentInput, this.currentSignal).catch(error => { if (!this.isDisposed) { this.header.status.textContent = error instanceof Error ? error.message : String(error); } });
+		const refresh = async () => {
+			if (this.working || !this.currentInput || !this.currentSignal || this.currentSignal.aborted) { return; }
+			const version = this.loadVersion;
+			try {
+				if (this.selectedTab === DetailTab.Permissions && await this.pluginPanels?.permissions?.refresh()) { return; }
+				if (!this.isDisposed && version === this.loadVersion) {
+					await this.setInput(this.currentInput, this.currentSignal);
+				}
+			} catch (error) {
+				if (!this.isDisposed) { this.header.status.textContent = error instanceof Error ? error.message : String(error); }
 			}
 		};
 		this._register(extensions.onDidChangeInstalled(refresh));
 		this._register(enablement.onDidChangeEnablement(refresh));
 		this._register(plugins.onDidChange(refresh));
-		this._register(prompts.onDidChangeSkills(refresh));
+		this._register(prompts.onDidChangeSkills(() => {
+			if (this.currentInput instanceof ExtensionsCapabilityInput && this.currentInput.target.kind === 'skill') { void refresh(); }
+		}));
 		this._register(mcpManagement.onDidChange(refresh));
 		this._register(connectors.onDidChange(refresh));
 	}
@@ -237,7 +249,7 @@ export class ExtensionEditor extends EditorPane {
 		}));
 		const body = h(mainWindow.document, 'div'); body.className = 'extension-detail-body';
 		const article = h(mainWindow.document, 'div'); article.className = 'extension-detail-content';
-		for (const tab of [DetailTab.Details, DetailTab.Features, DetailTab.Instructions]) {
+		for (const tab of [DetailTab.Details, DetailTab.Features, DetailTab.Permissions, DetailTab.Skills, DetailTab.Instructions]) {
 			const panel = h(mainWindow.document, 'section'); panel.id = `${this.tabPrefix}-${tab}-panel`; panel.tabIndex = 0;
 			panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `${this.tabPrefix}-${tab}-tab`);
 			this.panels.set(tab, panel); article.append(panel);
@@ -261,7 +273,7 @@ export class ExtensionEditor extends EditorPane {
 				getProvider: () => {
 					const focused = mainWindow.document.activeElement;
 					if (!this.currentInput || !(focused instanceof HTMLElement) || !this.domNode.contains(focused)) { return undefined; }
-					return new AccessibleContentProvider(AccessibleViewProviderId.Extensions, { type }, () => type === AccessibleViewType.View ? this.domNode.innerText : localize({ bundle: 'ash.extensions', key: 'detailsHelp' }, 'These are the selected plugin, skill, service account or MCP server details. The header contains identity, publisher and actions. Use Tab to reach the tabs, then Left and Right to move and Enter to select. The first tab shows a summary or README. Other tabs show features, permissions, tools or skill instructions and diagnostics. Additional information moves below the content in a narrow editor. Open package opens the owning package for installation and permissions. The switch at the right of the header identity enables or disables the selected resource. Press Space to toggle it. For a service account, the switch connects or disconnects while preserving authorization and credentials. Service account details offer sign-in, API token connection, disconnect or sign-out according to the service. Associated MCP status appears in the account details; Open MCP server details shows its tools and diagnostics. Disconnect keeps the package installed. MCP server details show runtime status and diagnostics, with Edit, Connect, Disconnect and Remove for independent servers; the header switch controls saved enablement. Enablement is saved; connection actions control the running instance. Operations refresh the owning service state. Escape cancels a dialog.') + (this.options.accessibilityHelp ? `\n\n${this.options.accessibilityHelp}` : ''), () => focused.focus(), AccessibilityVerbositySettingId.Extensions);
+					return new AccessibleContentProvider(AccessibleViewProviderId.Extensions, { type }, () => type === AccessibleViewType.View ? this.domNode.innerText : localize({ bundle: 'ash.extensions', key: 'detailsHelp' }, 'These are the selected plugin, skill, service account or MCP server details. The header contains identity, publisher and actions. Use Tab to reach the tabs, then Left and Right to move and Enter to select. The first tab shows a summary or README. Other tabs show features, permissions, tools or skill instructions and diagnostics. In Permissions, use the arrow button on a tool row to show or hide its name, inputs and raw schema. In the Skills tab, press Enter on a skill to open its details and manage it separately. Additional information moves below the content in a narrow editor. Open package opens the owning package for installation and permissions. The switch at the right of the header identity enables or disables the selected resource. Press Space to toggle it. For a service account, the switch connects or disconnects while preserving authorization and credentials. Service account details offer sign-in, API token connection, disconnect or sign-out according to the service. Associated MCP status appears in the account details; Open MCP server details shows its tools and diagnostics. Disconnect keeps the package installed. MCP server details show runtime status and diagnostics, with Edit, Connect, Disconnect and Remove for independent servers; the header switch controls saved enablement. Enablement is saved; connection actions control the running instance. Operations refresh the owning service state. Escape cancels a dialog.') + (this.options.accessibilityHelp ? `\n\n${this.options.accessibilityHelp}` : ''), () => focused.focus(), AccessibilityVerbositySettingId.Extensions);
 				},
 			}));
 		}
@@ -269,7 +281,7 @@ export class ExtensionEditor extends EditorPane {
 
 	public async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		if (!(input instanceof ExtensionsInput) && !(input instanceof ExtensionsCapabilityInput)) { throw new TypeError('Extensions editor requires an Extensions input'); }
-		if (!this.currentInput?.matches(input)) { this.selectedTab = DetailTab.Details; this.scrollable.scrollTo(0, 0); }
+		if (!this.currentInput?.matches(input)) { this.pluginPanels = undefined; this.hasPluginSkills = false; this.selectedTab = DetailTab.Details; this.scrollable.scrollTo(0, 0); }
 		this.currentInput = input; this.currentSignal = signal;
 		const version = ++this.loadVersion;
 		this.actionResources.clear();
@@ -279,9 +291,10 @@ export class ExtensionEditor extends EditorPane {
 		this.header.title.textContent = input.getName();
 		this.header.iconText.replaceChildren();
 		const renderIcon = input instanceof ExtensionsCapabilityInput ? this.options.renderCapabilityIcon : undefined;
-		this.header.icon.classList.toggle('resource-icon', !!renderIcon);
 		if (input instanceof ExtensionsInput) {
-			appendLabelIcon(this.header.iconText, Lxicon.extensions);
+			const glyph = this.isPackagePage && input.source === ExtensionsInputSource.Registry
+				? getRegistryPluginIcon(input.summary.id) : Lxicon.extensions;
+			appendLabelIcon(this.header.iconText, glyph);
 			const icon = input.getIcon();
 			if (icon instanceof URI) { this.header.iconImage.src = icon.toString(); }
 		} else if (renderIcon) {
@@ -615,6 +628,7 @@ export class ExtensionEditor extends EditorPane {
 			if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
 			const contributions = getBuiltInAgentPlugin(manifest, this.header.icon.ownerDocument, this.isPackagePage ? ExtensionUiTarget.Agents : ExtensionUiTarget.IDE);
 			const plugin = this.isPackagePage ? contributions : undefined;
+			this.renderPluginSkills(builtInSkillOwner(contributions));
 			if (plugin) {
 				this.header.iconImage.removeAttribute('src');
 				this.header.iconImage.hidden = true;
@@ -632,15 +646,17 @@ export class ExtensionEditor extends EditorPane {
 				]
 			}]);
 			this.header.status.textContent = '';
-			void this.loadPackageDocument(input, signal, version);
+			void this.loadPackageDocument(input, signal, version, this.isPackagePage ? { descriptor: extension, generation: catalog.generation, manifest } : undefined);
 			if ((manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers) {
 				const catalog = await this.extensions.listBuiltInProviders();
 				if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
 				const provider = catalog.providers.find(value => value.id === extension.id);
+				this.pluginPanels = plugin && provider ? this.documentResources.add(this.instantiation.createInstance(
+					BuiltInPluginPanels, { overview: this.panels.get(DetailTab.Details)!, permissions: this.panels.get(DetailTab.Permissions)! },
+					plugin, provider, catalog,
+				)) : undefined;
+				this.renderTabs();
 				if (!provider) { this.header.status.textContent = localize({ bundle: 'ash.extensions', key: 'backendUnavailable' }, 'This provider is unavailable on the connected backend.'); return; }
-				if (plugin?.connector?.accountProvider === 'github') {
-					this.documentResources.add(this.instantiation.createInstance(GitHubPluginConnector, this.panels.get(DetailTab.Details)!, plugin.connector, provider.enabled));
-				}
 				this.capabilities.textContent = (manifest.ashRuntime?.capabilities ?? manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id) ?? []).join('\n');
 				if (!catalog.canChangeEnablement) {
 					this.header.status.textContent = localize({ bundle: 'ash.extensions', key: 'providerEnablementReadOnly' }, 'This connection cannot enable or disable backend providers. Use an authorized desktop or remote host to manage this provider.');
@@ -675,6 +691,7 @@ export class ExtensionEditor extends EditorPane {
 			this.header.status.textContent = '';
 			this.contentHeading.textContent = localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions');
 			const details = getAgentPluginEditorDetails(plugin);
+			this.renderPluginSkills(localSkillOwner(plugin));
 			this.renderInfo(details.info);
 			this.capabilities.textContent = details.permissions;
 			this.renderEnablement({
@@ -719,6 +736,7 @@ export class ExtensionEditor extends EditorPane {
 			]
 		}];
 		this.renderInfo(info);
+		this.renderPluginSkills((details?.packageType ?? input.summary.packageType) === 'skill' ? undefined : registrySkillOwner(installation));
 		const packageConnections = this.options.presentation === 'page' && installation ? this.readPackageConnections(installation) : undefined;
 		if (input.summary.packageType === 'editorExtension' || input.summary.packageType === 'editor') { void this.loadPackageDocument(input, signal, version); }
 		this.capabilities.textContent = details ? describeExtensionCapabilities(details) : installation?.capabilities.map(capability => `${capability.kind}: ${capability.id}`).join('\n') ?? '';
@@ -881,6 +899,21 @@ export class ExtensionEditor extends EditorPane {
 		this.overview.textContent = overview ?? this.header.description.textContent;
 	}
 
+	private renderPluginSkills(owner: PluginSkillOwner | undefined): void {
+		if (!this.isPackagePage && owner?.source !== ExtensionsInputSource.BuiltIn) { return; }
+		const visibilityChanged = (visible: boolean) => {
+			if (this.hasPluginSkills === visible) { return; }
+			this.hasPluginSkills = visible;
+			this.renderTabs();
+		};
+		if (!owner) { visibilityChanged(false); return; }
+		const skills = this.documentResources.add(this.instantiation.createInstance(
+			PluginSkills, this.panels.get(DetailTab.Skills)!, owner, this.options.sessionId,
+			(input: ExtensionsCapabilityInput) => this.openDetails(input), visibilityChanged,
+		));
+		void skills.refresh();
+	}
+
 	private renderTabs(): void {
 		const label = this.isPackagePage
 			? localize({ bundle: 'ash.extensions', key: 'detailOverview' }, 'Overview')
@@ -890,7 +923,15 @@ export class ExtensionEditor extends EditorPane {
 			tabs.push({ id: DetailTab.Instructions, label: localize({ bundle: 'ash.extensions', key: 'detailInstructions' }, 'Instructions') });
 		}
 		tabs.push({ id: DetailTab.Features, label: this.featuresLabel });
+		if (this.pluginPanels?.permissions) {
+			tabs.push({ id: DetailTab.Permissions, label: localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions') });
+		}
+		if (this.hasPluginSkills) {
+			tabs.push({ id: DetailTab.Skills, label: localize({ bundle: 'ash.extensions', key: 'filterSkills' }, 'Skills') });
+		}
 		if (!tabs.some(tab => tab.id === this.selectedTab)) { this.selectedTab = DetailTab.Details; }
+		this.info.hidden = this.selectedTab === DetailTab.Permissions || this.selectedTab === DetailTab.Skills;
+		this.domNode.classList.toggle('showing-plugin-list', this.info.hidden);
 		this.tabs.setTabs(tabs.map(tab => ({ ...tab, value: tab.id, tabId: `${this.tabPrefix}-${tab.id}-tab`, panelId: `${this.tabPrefix}-${tab.id}-panel`, ariaDescription: this.configuration.getValue<boolean>(AccessibilityVerbositySettingId.Extensions) ? localize({ bundle: 'ash.extensions', key: 'focusHint' }, 'Extensions. Use Tab to navigate and Alt+F1 for help.') : undefined })), this.selectedTab);
 		for (const [tab, panel] of this.panels) { panel.hidden = tab !== this.selectedTab; }
 	}
@@ -946,22 +987,23 @@ export class ExtensionEditor extends EditorPane {
 		container.replaceChildren(document.element);
 	}
 
-	private async loadPackageDocument(input: ExtensionsInput, signal: AbortSignal, version: number): Promise<void> {
+	private async loadPackageDocument(input: ExtensionsInput, signal: AbortSignal, version: number, loaded?: {
+		descriptor: ExtensionDescriptor; generation: number; manifest: Record<string, unknown>;
+	}): Promise<void> {
 		const api = this.editorExtensions;
-		let descriptor: ExtensionDescriptor | undefined;
-		let manifest: Record<string, unknown>;
-		let resourceFor: (path: string) => Promise<URI | undefined>;
-		try {
-			const catalog = await api.list('cached', { includeDisabled: input.source === ExtensionsInputSource.BuiltIn });
-			const id = input.summary.id.replace(/@[^@]+$/u, '');
-			descriptor = catalog.extensions.find(extension => extension.id === id && extension.version === input.summary.version);
-			if (descriptor) {
-				const generation = catalog.generation; const extensionId = descriptor.id;
-				resourceFor = async path => toExtensionResourceURI({ generation, extensionId, path });
-				manifest = JSON.parse(await this.localization.localizeManifest(extensionId, descriptor.manifestJson, generation));
-			} else { return; }
-			if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) { return; }
-		} catch { return; }
+		if (!loaded) {
+			try {
+				const catalog = await api.list('cached', { includeDisabled: input.source === ExtensionsInputSource.BuiltIn });
+				const id = input.summary.id.replace(/@[^@]+$/u, '');
+				const descriptor = catalog.extensions.find(extension => extension.id === id && extension.version === input.summary.version);
+				if (!descriptor) { return; }
+				const manifest = JSON.parse(await this.localization.localizeManifest(descriptor.id, descriptor.manifestJson, catalog.generation));
+				if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) { return; }
+				loaded = { descriptor, generation: catalog.generation, manifest };
+			} catch { return; }
+		}
+		const { descriptor, generation, manifest } = loaded;
+		const resourceFor = async (path: string) => toExtensionResourceURI({ generation, extensionId: descriptor.id, path });
 		if (signal.aborted || this.isDisposed || version !== this.loadVersion) { return; }
 		if (typeof manifest.displayName === 'string' && !manifest.displayName.startsWith('%')) { this.header.title.textContent = manifest.displayName; }
 		if (typeof manifest.description === 'string' && !manifest.description.startsWith('%')) {
@@ -1038,7 +1080,7 @@ export class ExtensionEditor extends EditorPane {
 		await Promise.allSettled([readme(), icon(), notices()]);
 	}
 
-	public clearInput(): void { this.currentInput = undefined; this.currentSignal = undefined; this.header.enablement.element.hidden = true; ++this.loadVersion; this.actionResources.clear(); this.documentResources.clear(); this.instructionsLoader = undefined; this.instructionsPending = undefined; }
+	public clearInput(): void { this.hasPluginSkills = false; this.pluginPanels = undefined; this.currentInput = undefined; this.currentSignal = undefined; this.header.enablement.element.hidden = true; ++this.loadVersion; this.actionResources.clear(); this.documentResources.clear(); this.instructionsLoader = undefined; this.instructionsPending = undefined; }
 	public layout(dimension: IDimension): void { this.domNode.classList.toggle('compact', dimension.width < 720); this.scrollable.layout(); }
 	public focus(): void {
 		const target = !this.header.enablement.element.hidden && this.header.enablement.enabled ? this.header.enablement.input : this.header.actions.querySelector<HTMLButtonElement>('button:not([disabled])') ?? this.header.title;

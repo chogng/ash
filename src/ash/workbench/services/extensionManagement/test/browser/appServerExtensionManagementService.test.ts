@@ -52,6 +52,8 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 		recommendationEnvironment: async () => ({ platform: 'other', executables: [] }),
 		searchPage: async () => { throw new Error('This test exercises the existing browse API'); },
 		builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: [] }),
+		toolDetails: async () => { throw new Error('unused'); },
+		setToolPermission: async () => { throw new Error('unused'); },
 		setBuiltInProviderEnablement: async () => { throw new Error('unused'); },
 		sources: async () => ({ revision: 0, sources: [] }),
 		addSource: async () => ({ revision: 1, sources: [] }),
@@ -148,4 +150,26 @@ test('Tool recommendations read the current host through the API without keeping
 	assert.deepEqual(await service.recommendationEnvironment(), { platform: 'linux', executables: ['python3'] });
 	executables = ['node'];
 	assert.deepEqual(await service.recommendationEnvironment(), { platform: 'linux', executables: ['node'] });
+});
+
+test('tool details preserve the original schema and expose required and nullable inputs', async () => {
+	const schema = {
+		type: 'object', required: ['owner'], additionalProperties: false,
+		properties: { owner: { type: 'string', description: 'Repository owner' }, account_id: { type: ['string', 'null'] } },
+	};
+	const api: Pick<IExtensionManagementApi, 'toolDetails'> = {
+		async toolDetails({ id, tool }) {
+			assert.equal(id, 'ash.github');
+			return { description: 'Read a PR', inputSchema: tool === 'github_pr_read' ? schema : { type: 'object', required: [1] } };
+		},
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	assert.deepEqual(await service.getToolDetails('ash.github', 'github_pr_read'), {
+		description: 'Read a PR', inputSchema: schema,
+		inputs: [
+			{ name: 'owner', types: ['string'], required: true, description: 'Repository owner' },
+			{ name: 'account_id', types: ['string', 'null'], required: false, description: undefined },
+		],
+	});
+	await assert.rejects(service.getToolDetails('ash.github', 'invalid'), /Invalid plugin tool input schema/);
 });

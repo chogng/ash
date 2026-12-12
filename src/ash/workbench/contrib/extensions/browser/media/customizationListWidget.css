@@ -1,0 +1,97 @@
+.ash-customize-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ash-strokeThickness) var(--ash-spacing-size160);
+	margin-bottom: var(--ash-spacing-size240);
+}
+
+/* Only separate items with another item above them in the same column. */
+.ash-customize-grid > .ash-customize-item:nth-child(n + 3)::before,
+.ash-customize.narrow
+	.ash-customize-grid
+	> .ash-customize-item:nth-child(2)::before {
+	content: "";
+	position: absolute;
+	inset-block-end: 100%;
+	inset-inline-start: calc(
+		var(--ash-strokeThickness) + 2 * var(--ash-customize-row-spacing) +
+			var(--ash-customize-resource-icon-size)
+	);
+	inset-inline-end: calc(
+		var(--ash-strokeThickness) + var(--ash-customize-row-spacing)
+	);
+	height: var(--ash-strokeThickness);
+	background: var(--ash-contrastBorder, var(--ash-border));
+	pointer-events: none;
+}
+
+/* Each item owns its top divider. The next item in its column owns the bottom one. */
+.ash-customize-grid > .ash-customize-item:hover::before,
+.ash-customize:not(.narrow)
+	.ash-customize-grid
+	> .ash-customize-item:hover
+	+ .ash-customize-item
+	+ .ash-customize-item::before,
+.ash-customize.narrow
+	.ash-customize-grid
+	> .ash-customize-item:hover
+	+ .ash-customize-item::before {
+	visibility: hidden;
+}
+
+.ash-customize.narrow .ash-customize-grid {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.ash-customize-item {
+	--ash-customize-row-spacing: var(--ash-spacing-size120);
+	position: relative;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.ash-button.ash-customize-row {
+	flex: 1;
+	min-width: 0;
+	gap: var(--ash-customize-row-spacing);
+	padding: var(--ash-customize-row-spacing);
+	padding-inline-end: calc(
+		var(--ash-customize-row-spacing) + var(--ash-toolbar-actionSize)
+	);
+	text-align: start;
+}
+
+.ash-customize-row-text {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	flex: 1;
+	min-width: 0;
+	gap: var(--ash-spacing-size40);
+	line-height: 1.4;
+}
+
+.ash-customize-row-name,
+.ash-customize-row-description,
+.ash-customize-row-metadata {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-customize-row-metadata {
+	max-width: 35%;
+	font-size: var(--ash-fontSize-body2);
+	color: var(--ash-description-foreground);
+}
+
+.ash-customize-item:hover > .ash-customize-row:not(:active) {
+	background: var(--ash-button-hoverBackground);
+}
+
+.ash-customize-item > .ash-customize-row-actions {
+	position: absolute;
+	inset-inline-end: calc(
+		var(--ash-strokeThickness) + var(--ash-spacing-size60)
+	);
+}

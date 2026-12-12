@@ -251,6 +251,28 @@ pub(crate) fn is_issue_tool(name: &ToolName) -> bool {
         .any(|op| op.is_issue_tool() && op.signature().0 == name.as_str())
 }
 
+/// Never transfer a saved grant to a different contribution with the same tool name.
+pub(crate) fn permission_binding(
+    contribution: &CapabilityToolContribution,
+    definition: &ToolDefinition,
+) -> Option<&'static str> {
+    if contribution.executor().tool_set() != Some(TOOL_SET) {
+        return None;
+    }
+    let operation = Operation::ALL
+        .into_iter()
+        .find(|op| op.signature().0 == definition.name().as_str())?;
+    (operation.authority() == *contribution.authority() && operation.definition() == *definition)
+        .then_some(super::ID)
+}
+
+/// The permission editor also needs disabled tools, which are absent from the live catalog.
+pub(crate) fn permission_tools() -> impl ExactSizeIterator<Item = (ToolDefinition, bool)> {
+    Operation::ALL
+        .into_iter()
+        .map(|operation| (operation.definition(), !operation.writes()))
+}
+
 pub(crate) fn definitions() -> impl Iterator<Item = ToolDefinition> {
     Operation::ALL.into_iter().map(Operation::definition)
 }

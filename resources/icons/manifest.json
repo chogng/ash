@@ -97,6 +97,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "ask-permission",
+      "file": "ask-permission.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "beaker",
       "file": "beaker.svg",
       "rendering": "symbolic"
@@ -1087,6 +1092,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "linear",
+      "file": "linear.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "link",
       "file": "link.svg",
       "rendering": "symbolic"
@@ -1374,6 +1384,11 @@
     {
       "id": "progress",
       "file": "progress.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "prohibit",
+      "file": "prohibit.svg",
       "rendering": "symbolic"
     },
     {

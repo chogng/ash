@@ -96,16 +96,16 @@ export class CustomizeView extends ViewPane {
 				this.tree.updateRows([]);
 				return;
 			}
-			const branches = installed.map(({ id, label, cards, icon }): ObjectTreeElement<NavigationItem> => {
+			const branches = installed.map(({ id, label, items, icon }): ObjectTreeElement<NavigationItem> => {
 				const element: NavigationItem = { kind: 'catalog', id, label };
-				if (!cards) {
+				if (!items) {
 					return { element };
 				}
 				return {
 					element,
 					collapsed: storage.getBoolean(collapseKey(id), StorageScope.PROFILE, false)
 						? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded,
-					children: [...cards].sort((left, right) => left.name.localeCompare(right.name)).map(item => ({
+					children: [...items].sort((left, right) => left.name.localeCompare(right.name)).map(item => ({
 						element: { kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name, icon: item.icon ?? icon },
 					})),
 				};

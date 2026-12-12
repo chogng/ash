@@ -335,9 +335,53 @@ pub struct ExtensionsBuiltInProviderEnablementParams {
     pub expected_revision: u64,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ExtensionsToolPermission {
+    Allow,
+    Ask,
+    Deny,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExtensionsToolDetailsParams {
+    pub id: String,
+    pub tool: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionsToolDetailsResult {
+    pub description: String,
+    #[ts(type = "unknown")]
+    pub input_schema: serde_json::Value,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExtensionsSetToolPermissionParams {
+    pub id: String,
+    pub tools: Vec<String>,
+    pub permission: ExtensionsToolPermission,
+    #[ts(type = "number")]
+    pub expected_revision: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionsProviderToolDto {
+    pub name: String,
+    pub read_only: bool,
+    pub permission: ExtensionsToolPermission,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsBuiltInProviderDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tools: Option<Vec<ExtensionsProviderToolDto>>,
     pub id: String,
     pub enabled: bool,
     pub running: bool,

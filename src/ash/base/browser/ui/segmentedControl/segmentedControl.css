@@ -77,8 +77,14 @@
 	cursor: pointer;
 }
 
+.ash-segmented-control-icon {
+	width: max-content;
+	height: max-content;
+}
+
 .ash-segmented-control-icon > .ash-segmented-control-option {
-	width: var(--ash-spacing-size320);
+	min-width: 0;
+	width: var(--ash-spacing-size280);
 	height: var(--ash-spacing-size280);
 	padding: 0;
 }

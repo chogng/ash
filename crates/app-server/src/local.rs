@@ -2374,6 +2374,8 @@ pub fn open_app_server_with_codebase_providers(
             .recover_deleted_sessions(&user_config.values.message_board_cleanup, server.threads());
     }
     server = server
+        // Both agent tools and package discovery need the profile policy on their first pass.
+        .with_editor_extension_policy(editor_extension_policy.clone())
         .with_agent_capabilities(
             adapters.install_item_tools,
             stores.notes.clone(),
@@ -2422,9 +2424,6 @@ pub fn open_app_server_with_codebase_providers(
     if let Some(models) = providers.models {
         server = server.with_codebase_models(models);
     }
-    // Install the policy before package sources so discovery uses it on the first pass.
-    // Applying it afterward replaces the live watcher and refreshes every catalog again.
-    server = server.with_editor_extension_policy(editor_extension_policy);
     let language = StartupTrace::span("directory-server-language");
     if let Some(runtime) = extension_packages_language_runtime {
         server = server
@@ -2631,6 +2630,7 @@ pub fn open_app_server_with_codebase_providers(
         .environment_runtime_control()
         .ok_or_else(|| OpenAppServerError("local Directory runtime is unavailable".into()))?;
     let built_in_tools = built_in_tool_changes.map(|changes| BuiltInToolUpdates {
+        policy: editor_extension_policy,
         changes,
         registry: server.agent_extension_registry(),
     });
@@ -2689,6 +2689,7 @@ pub(crate) struct ToolConfigWatcher {
 }
 
 struct BuiltInToolUpdates {
+    policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
     changes: std::sync::mpsc::Receiver<u64>,
     registry: Arc<ash_extension_api::ExtensionRegistry>,
 }
@@ -2781,14 +2782,16 @@ impl ToolConfigWatcher {
                         && updates.changes.try_recv().is_ok()
                     {
                         while updates.changes.try_recv().is_ok() {}
-                        let refreshed =
-                            crate::extension_tools::compose_extension_tools(&updates.registry)
+                        let refreshed = crate::extension_tools::compose_extension_tools(
+                            &updates.registry,
+                            Some(&updates.policy),
+                        )
+                        .map_err(|error| error.to_string())
+                        .and_then(|source| {
+                            environment_tools
+                                .replace_extension(source)
                                 .map_err(|error| error.to_string())
-                                .and_then(|source| {
-                                    environment_tools
-                                        .replace_extension(source)
-                                        .map_err(|error| error.to_string())
-                                });
+                        });
                         if let Err(error) = refreshed {
                             environment_tools.record_reconcile_failure(error);
                         }

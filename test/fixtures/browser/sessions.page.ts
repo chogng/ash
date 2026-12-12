@@ -450,9 +450,30 @@ if (new URL(location.href).searchParams.has('customize')) {
 			: `Reusable ${name.toLowerCase()} instructions with a deliberately long description to verify card wrapping without pushing actions outside the page.`,
 		metadata: { author: 'Ash fixtures' }, contentDigest: 'a'.repeat(64), enabled: true, compatible: true,
 	})) };
+	const withPluginSkills = new URL(location.href).searchParams.has('pluginSkills');
+	if (withPluginSkills) {
+		for (const [source, name] of [
+			['plugin-fixture.local:skill-source:local-notes', 'local-notes'],
+			['extension_packages-marketplace.github@ash:skill-source:code-review', 'code-review'],
+			['extension_packages-fixture.skill@ash:skill-source:standalone', 'standalone'],
+		] as const) {
+			catalog.skills.push({ ...catalog.skills[0]!, id: { source, name }, description: source, enabled: false });
+		}
+	}
 	const summaries = ['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion'].map((displayName, index) => ({
 		id: `fixture.package-${index}`, version: '1.0.0', packageType: 'plugin', displayName, description: `Tools and reusable instructions for ${displayName.toLowerCase()}.`,
 	}));
+	if (withPluginSkills) {
+		const packages = [
+			['marketplace.github@ash', 'GitHub', 'Work with repositories, issues, pull requests and workflow checks.'],
+			['marketplace.linear@ash', 'Linear', 'Track issues, projects and cycles with your team.'],
+			['marketplace.chatgpt-web@ash', 'ChatGPT Web', 'Use ChatGPT conversations and models in Agent Window Chat.'],
+			['fixture.skill@ash', 'Standalone', 'Reusable instructions for the current workspace.'],
+		] as const;
+		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
+			id, version: '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
+		})));
+	}
 	const packageConnector = new URL(location.href).searchParams.get('packageConnector');
 	const withPackageConnector = packageConnector !== null;
 	const nativeAccount = packageConnector === 'native';
@@ -464,6 +485,14 @@ if (new URL(location.href).searchParams.has('customize')) {
 			? [{ reference: { id: 'connector:library' }, kind: 'connector', id: 'library', contractVersion: '1', permissions: [], authenticationProvider: 'library' }]
 			: [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp', id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
 	}] : [];
+	if (withPluginSkills) {
+		for (const [id, name] of [['marketplace.github@ash', 'code-review'], ['fixture.skill@ash', 'standalone']] as const) {
+			installed.push({
+				installationId: 'installed:' + id, package: { id, version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
+				capabilities: [{ reference: { id: 'skill:' + name }, kind: 'skill', id: name, contractVersion: '1', permissions: [], authenticationProvider: null }],
+			});
+		}
+	}
 	const extensionChanges = new Emitter<ServerNotification>();
 	window.addEventListener('pagehide', () => extensionChanges.dispose(), { once: true });
 	const serverEvents = globalThis.ashWebWorkbenchHost!.api.events;
@@ -488,7 +517,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		},
 		plugins: { ...disconnectedApi.plugins, list: async () => ({ revision: 1, activationGeneration: 1, packages: [{
 			id: 'fixture.local', version: '1.0.0', digest: 'a'.repeat(64), displayName: 'Local productivity', permissions: [],
-			hasEditorExtensions: true, enabled: true, granted: false, effective: false, revoked: false,
+			hasEditorExtensions: true, enabled: true, granted: withPluginSkills, effective: withPluginSkills, revoked: false,
 		}] }) },
 		connectors: { ...disconnectedApi.connectors, list: async () => ({
 			generation: 1,
@@ -516,7 +545,8 @@ if (new URL(location.href).searchParams.has('customize')) {
 			},
 			editorExtensions: async () => ({ revision: 1, extensions: [] }),
 			sources: async () => ({ revision: 1, sources: [{ id: 'Ash fixtures', kind: 'ash', enabled: true, productOwned: true }] }),
-			search: async ({ query }) => ({ unavailableSources: [], packages: summaries.filter(item => item.displayName.toLowerCase().includes(query.toLowerCase())) }),
+			search: async ({ query, packageType }) => ({ unavailableSources: [], packages: summaries.filter(item =>
+				(!packageType || item.packageType === packageType) && item.displayName.toLowerCase().includes(query.toLowerCase())) }),
 			searchPage: async ({ query, cursor }) => {
 				if (query === 'error') throw new Error('Synthetic catalog failure');
 				const matches = summaries.filter(item => item.displayName.toLowerCase().includes(query.toLowerCase()));

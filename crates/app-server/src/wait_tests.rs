@@ -40,7 +40,7 @@ fn runtime_wait_resumes_model_once_and_cancelled_wait_never_resumes_it() {
         let mut builder = ExtensionRegistryBuilder::new();
         sleep::install(&mut builder, items);
         let registry = Arc::new(builder.build());
-        let port = compose_extension_tools(&registry).unwrap().unwrap();
+        let port = compose_extension_tools(&registry, None).unwrap().unwrap();
         let port = compose_test_tools(vec![port]).unwrap().unwrap();
         threads.install_extensions(registry).unwrap();
         let parent = threads

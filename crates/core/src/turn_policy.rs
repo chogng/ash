@@ -261,7 +261,8 @@ pub(crate) fn decide_turn_action_in_context(
         Some(context) => policy.decide_in_context(context, request, cancellation)?,
         None => policy.decide(request, cancellation)?,
     };
-    if !matches!(decision, ExecutionDecision::AskUser(_)) {
+    if !matches!(&decision, ExecutionDecision::AskUser(approval) if !approval.requires_explicit_confirmation())
+    {
         return Ok(decision);
     }
     match approval_mode {
