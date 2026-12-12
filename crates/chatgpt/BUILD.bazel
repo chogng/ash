@@ -1,6 +1,34 @@
 load("//:defs.bzl", "ash_rust_crate")
+load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
+
+filegroup(
+    name = "web_marker",
+    srcs = glob(["src/web/mod.rs"], allow_empty = True) or ["build.rs"],
+    visibility = ["//crates/app-server:__pkg__", "//crates/app-server-protocol:__pkg__"],
+)
+
+filegroup(
+    name = "web_server_tests",
+    srcs = glob(["src/web/app_server_tests.rs"], allow_empty = True),
+    visibility = ["//crates/app-server:__pkg__"],
+)
+
+filegroup(
+    name = "web_credential_protocol",
+    srcs = glob(["src/web/protocol.rs"], allow_empty = True),
+    visibility = ["//crates/app-server-protocol:__pkg__"],
+)
+
+cargo_build_script(
+    name = "build_script",
+    srcs = ["build.rs"],
+    crate_root = "build.rs",
+    data = [":web_marker"],
+    edition = "2024",
+)
 
 ash_rust_crate(
     name = "chatgpt",
     crate_name = "ash_chatgpt",
+    extra_deps = [":build_script"],
 )

@@ -11,6 +11,7 @@ import { ProcessRun } from '../processes.ts';
 import { desktopBuildPath } from './paths.ts';
 import { prepareIncrementalOutput } from '../lib/incrementalOutput.ts';
 import { runPython } from '../python.ts';
+import { chatGPTWebAdapterPath, generateAgentsWindowAdapter } from './chatAdapters.ts';
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
 const sourceRoot = repositoryRoot;
@@ -245,7 +246,7 @@ export async function watchHost(onReady: (ready: boolean, output?: string) => vo
 		// has no file entry for it yet. Successful builds use the resolved graph.
 		const addedAfterFailure = buildFailed && [...entries].some(path => !sourceEntries.has(path));
 		sourceEntries = entries;
-		for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'Cargo.toml', 'Cargo.lock', '.build/desktop/hostLogs.ts', 'rust-toolchain.toml', '.cargo/config.toml']) paths.add(resolve(sourceRoot, path));
+		for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'Cargo.toml', 'Cargo.lock', '.build/desktop/hostLogs.ts', 'rust-toolchain.toml', '.cargo/config.toml', `${chatGPTWebAdapterPath}/electron-main/chatGPTMain.ts`]) paths.add(resolve(sourceRoot, path));
 		const readConfig = (path: string): string | undefined => { paths.add(resolve(path)); return ts.sys.readFile(path); };
 		for (const project of projects) {
 			const path = resolve(sourceRoot, project);
@@ -321,6 +322,7 @@ export async function watchHost(onReady: (ready: boolean, output?: string) => vo
 	async function build(): Promise<void> {
 		pending = false;
 		const current = revision;
+		if (await generateAgentsWindowAdapter(sourceRoot)) await prepareIncrementalOutput(join(sourceRoot, projects[0]));
 		await prepareHostLogs(nativeBuild.signal);
 		// Check settled timestamps after debouncing: a Windows write can report a
 		// transient truncation. Compare with the last compiled snapshot, not that
@@ -420,6 +422,7 @@ export async function watchHost(onReady: (ready: boolean, output?: string) => vo
 }
 
 async function prepareHostBuild(options: { readonly deferNativeBuild?: boolean; } = {}): Promise<void> {
+	await generateAgentsWindowAdapter(sourceRoot);
 	// A changed compiler root set can clear the main output, including native helpers.
 	await Promise.all(projects.map(project => prepareIncrementalOutput(join(sourceRoot, project))));
 	if (options.deferNativeBuild) {

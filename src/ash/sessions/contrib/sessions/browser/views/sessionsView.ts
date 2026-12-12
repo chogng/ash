@@ -51,15 +51,18 @@ export class SessionsView extends ViewPane {
 		this.embedded = embedded;
 		this.contentElement.classList.add('ash-sessions-navigation-view');
 		this.contentElement.classList.toggle('embedded', embedded);
-		const createProject = () => commands.executeCommand<void>(CREATE_PROJECT_COMMAND);
+		this._register(toDisposable(() => this.projectDialogs.close(this.element)));
+		const createChatProject = async () => {
+			if (!this.isBodyVisible()) return;
+			this.projectDialogs.showChatProjectDialog(this.element, () => this.list?.focusCreateProject());
+		};
 		if (typeof presentation !== 'string' && 'chatAccessibility' in presentation) {
 			this._register(chatCatalog.attach(getWindow(this.element), () => this.isBodyVisible()));
-			this._register(toDisposable(() => this.projectDialogs.close(this.element)));
 			const pendingEdit = this._register(new MutableDisposable());
 			presentation = {
 				catalog: chatCatalog,
 				accessibility: presentation.chatAccessibility,
-				createChatProject: createProject,
+				createChatProject,
 				openProjectMemory: (target, isCurrent, restoreFocus) => {
 					if (this.isBodyVisible()) this.projectDialogs.showProjectMemories(this.element, target, isCurrent, restoreFocus);
 				},
@@ -87,14 +90,13 @@ export class SessionsView extends ViewPane {
 			};
 		}
 		if (presentation === 'chat') {
-			presentation = { createChatProject: createProject };
+			presentation = { createChatProject };
 		} else if (presentation === 'code') {
 			presentation = {
-				createProject,
+				createProject: () => commands.executeCommand<void>(CREATE_PROJECT_COMMAND),
 				editProject: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectDialog(this.element, { id, restoreFocus }),
 				manageProjectBots: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectBotsDialog(this.element, { id, restoreFocus }),
 			};
-			this._register(toDisposable(() => this.projectDialogs.close(this.element)));
 		}
 		const title = localize({ bundle: 'ash.sessions', key: 'sessions.list.header' }, 'Sessions');
 		const lists = SessionsList.instantiateObservable(instantiation, this._store, h(this.contentElement.ownerDocument, 'div'), title, presentation);

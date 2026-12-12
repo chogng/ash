@@ -1,6 +1,14 @@
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(ash_export_chatgpt_web)");
     // The exporter derives its identity from Rust, so it can bootstrap without artifacts.
     if std::env::var_os("CARGO_FEATURE_EXPORT").is_some() {
+        println!("cargo:rerun-if-changed=../chatgpt/src");
+        if std::env::var_os("ASH_BAZEL_CHATGPT_WEB_SOURCE").map_or_else(
+            || std::path::Path::new("../chatgpt/src/web/mod.rs").is_file(),
+            |source| std::path::Path::new(&source).ends_with("src/web/mod.rs"),
+        ) {
+            println!("cargo:rustc-cfg=ash_export_chatgpt_web");
+        }
         return;
     }
     // Shared Cargo caches can reuse the build-script executable across source roots.

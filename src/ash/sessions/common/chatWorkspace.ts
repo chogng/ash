@@ -10,6 +10,5 @@ export const CHAT_WORKSPACE_ENTRY_REQUEST = 'resolveEntry';
 // Keep the persisted container ID for existing desktop sidebar layouts.
 export const CHAT_WORKSPACE_NAVIGATION_ID = 'sessions.chatgpt.navigation';
 export const ASH_CHAT_SELECTED_CONTEXT = 'sessions.activity.ashChatSelected';
-export const CHAT_NAVIGATION_FOCUS_CONTEXT = 'chatNavigationFocused';
 
 export const CHAT_WORKSPACE_LAST_BACKEND_KEY = 'sessions.chat.lastBackend';

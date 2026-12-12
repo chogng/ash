@@ -522,7 +522,17 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		const projectDraft = new Editor(activeChat());
 		await expect(projectDraft.input).toBeFocused();
 		await expect(page.locator('.ash-projects')).toBeHidden();
-		await expect(page.locator('.ash-native-chat-widget:visible .ash-session-workspace-status')).toHaveText(project.name);
+		const projectPill = activeChat().locator('.ash-chat-input-project-pill.has-project');
+		await expect(projectPill).toHaveText(project.name);
+		await expect(projectPill.locator('[data-ash-icon-id="projects-filled"]')).toBeVisible();
+		await expect(activeChat().locator('.ash-session-workspace-status')).toBeHidden();
+		await projectPill.getByRole('button', { name: 'Clear project', exact: true }).press('Enter');
+		const projectPicker = activeChat().getByRole('button', { name: 'Project', exact: true });
+		await expect(projectPicker).toBeFocused();
+		await projectPicker.press('Enter');
+		await page.getByRole('searchbox', { name: 'Project', exact: true }).fill(project.name);
+		await page.getByRole('menuitemradio', { name: project.name, exact: true }).press('Enter');
+		await expect(projectPill.getByRole('button', { name: `Project: ${project.name}`, exact: true })).toBeFocused();
 		await expect(chatSidebar.locator(projectChatRows)).toHaveCount(2);
 		await activeChat().getByRole('button', { name: 'Select model', exact: true }).click();
 		await page.getByRole('dialog', { name: 'Choose a chat model' }).getByRole('menuitemradio', { name: model.model, exact: true }).click();
@@ -1327,7 +1337,7 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 	await project.press('ArrowLeft');
 	await expect(project).toHaveAttribute('aria-expanded', 'false');
 	await project.hover();
-	await expect(project.locator('[data-ash-icon-id="chevron-right"]')).toHaveCSS('visibility', 'visible');
+	await expect(project.locator('.ash-sessions-list-project-chevron')).toHaveCSS('visibility', 'visible');
 	await project.click();
 	await expect(project).toHaveAttribute('aria-expanded', 'true');
 	await expect(project).toHaveAttribute('aria-current', 'true');

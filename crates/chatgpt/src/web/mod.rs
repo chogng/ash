@@ -1,3 +1,8 @@
+mod connection;
+mod protocol;
+
+pub use connection::serve_credentials;
+
 use crate::ChatGptApiTarget;
 use crate::ChatGptOAuth;
 use crate::credential::AccountIdentity;
@@ -24,6 +29,31 @@ use std::sync::Mutex;
 use std::sync::Weak;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
+
+/// The adapter registers a separate native service for each credential source.
+#[derive(Clone, Copy)]
+pub enum CredentialSource {
+    Web,
+    Codex,
+}
+
+impl CredentialSource {
+    pub const fn service_id(self) -> &'static str {
+        match self {
+            Self::Web => protocol::WEB_CREDENTIAL_SERVICE,
+            Self::Codex => protocol::CODEX_CREDENTIAL_SERVICE,
+        }
+    }
+}
+
+pub const CHATGPT_WEB_PROVIDER_ID: &str = "chatgpt-web";
+pub(crate) const DEVICE_CODE_LOGIN: &str = "device-code";
+const CODEX_LOGIN: &str = "codex";
+
+pub(crate) fn login_matches(method: &LoginMethod, expected: &str) -> bool {
+    matches!(method, LoginMethod::Provider { provider, method }
+        if provider == CHATGPT_WEB_PROVIDER_ID && method == expected)
+}
 
 /// Profile-scoped Web authentication authority. External and independently
 /// issued credentials retain separate stores and explicit source selection.
@@ -100,7 +130,7 @@ impl ChatGptWebLogin {
 
 impl InteractiveLoginDriver for ChatGptWebLogin {
     fn provider_id(&self) -> &'static str {
-        crate::oauth::CHATGPT_WEB_PROVIDER_ID
+        CHATGPT_WEB_PROVIDER_ID
     }
 
     fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
@@ -112,8 +142,8 @@ impl InteractiveLoginDriver for ChatGptWebLogin {
     }
 
     fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
-        match request.method {
-            LoginMethod::ChatGptWebDeviceCode => {
+        match &request.method {
+            method if login_matches(method, DEVICE_CODE_LOGIN) => {
                 let service = self
                     .service
                     .lock()
@@ -135,7 +165,7 @@ impl InteractiveLoginDriver for ChatGptWebLogin {
                 }
                 Ok(started)
             }
-            LoginMethod::ChatGptWebCodex => {
+            method if login_matches(method, CODEX_LOGIN) => {
                 let mut account = self
                     .authority
                     .codex

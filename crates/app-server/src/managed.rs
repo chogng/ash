@@ -197,12 +197,12 @@ pub(crate) fn run(
                             return;
                         }
                     };
-                    if matches!(connection.options.role(), ConnectionRole::Credentials | ConnectionRole::CredentialsCodex) {
+                    if let ConnectionRole::NativeService { id } = connection.options.role() {
                         let shutdown = connection.writer.shutdown_handle();
-                        if let Err(error) = server.serve_host_credentials_for(connection.reader, connection.writer, connection.options.role())
+                        if let Err(error) = server.serve_native_service(&id, connection.reader, connection.writer)
                             && !is_peer_disconnect(&error)
                         {
-                            eprintln!("managed private credential connection failed: {error}");
+                            eprintln!("managed native service connection failed: {error}");
                         }
                         shutdown.close();
                         return;

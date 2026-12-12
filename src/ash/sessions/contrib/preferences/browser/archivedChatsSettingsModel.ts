@@ -257,7 +257,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			this.remoteEntries = [...new Map([...this.remoteEntries, ...page.entries].map(row => [row.id, row])).values()];
 			this.nextOffset = page.nextOffset;
 		} catch {
-			if (!request.signal.aborted) this.externalError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.externalLoadFailed' }, 'Could not load ChatGPT archived chats.');
+			if (!request.signal.aborted) this.externalError = localize({ bundle: 'ash.sessions', key: 'sessions.archive.externalLoadFailed' }, 'Could not load archived chats from the connected service.');
 		} finally {
 			if (this.externalRequest === request) {
 				this.externalRequest = undefined;

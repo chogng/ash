@@ -1,3 +1,7 @@
+#[cfg(ash_chatgpt_web)]
+#[path = "web/oauth.rs"]
+mod web;
+
 use crate::ChatGptAuthManagement;
 use crate::credential::AccountIdentity;
 use crate::credential::TokenCredential;
@@ -40,7 +44,6 @@ use std::sync::Weak;
 use std::thread;
 
 pub const CHATGPT_SUBSCRIPTION_PROVIDER_ID: &str = "chatgpt-subscription";
-pub const CHATGPT_WEB_PROVIDER_ID: &str = "chatgpt-web";
 pub const CHATGPT_RESPONSES_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
 
 pub(crate) const AUTH_BASE_URL: &str = "https://auth.openai.com";
@@ -115,11 +118,13 @@ impl ChatGptApiTarget {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialOwner {
     Codex,
+    #[cfg(ash_chatgpt_web)]
     WebCodex,
+    #[cfg(ash_chatgpt_web)]
     Web,
 }
 
-/// Supplies either explicitly borrowed Codex credentials or an independent Web login.
+/// Supplies ChatGPT OAuth credentials for a configured owner.
 pub struct ChatGptOAuth {
     pub(crate) client: Arc<dyn OperationClient>,
     secrets: Arc<dyn SecretStore>,
@@ -156,33 +161,6 @@ impl ActiveLogin {
 }
 
 impl ChatGptOAuth {
-    pub(crate) fn use_codex_web_source(&self) -> Result<(), LoginError> {
-        let mut active = self.active.lock().map_err(login_lock_error)?;
-        let retired = std::mem::take(&mut *active);
-        let result = self
-            .auth
-            .select_web_source(crate::storage::WebCredentialSource::Codex)
-            .map_err(login_driver_error);
-        drop(active);
-        for (_, login) in retired {
-            login.retire();
-        }
-        result
-    }
-
-    pub(crate) fn disconnect_web(&self) -> Result<(), LoginError> {
-        let mut active = self.active.lock().map_err(login_lock_error)?;
-        // Retire the source and all tokens atomically, even if Codex currently
-        // has no readable account. A later external login cannot reconnect Web.
-        self.auth.disconnect_web().map_err(login_driver_error)?;
-        let retired = std::mem::take(&mut *active);
-        drop(active);
-        for (_, login) in retired {
-            login.retire();
-        }
-        Ok(())
-    }
-
     pub fn production(
         codex_home: PathBuf,
         secrets: Arc<dyn SecretStore>,
@@ -209,30 +187,6 @@ impl ChatGptOAuth {
             client,
             management,
             CredentialOwner::Codex,
-        )
-    }
-
-    pub(crate) fn web_reuse(&self) -> Arc<Self> {
-        Self::new(
-            self.auth.clone(),
-            self.secrets.clone(),
-            self.client.clone(),
-            ChatGptAuthManagement::Codex,
-            CredentialOwner::WebCodex,
-        )
-    }
-
-    pub(crate) fn managed_web(
-        profile_root: PathBuf,
-        secrets: Arc<dyn SecretStore>,
-        client: Arc<dyn OperationClient>,
-    ) -> Arc<Self> {
-        Self::new(
-            CodexAuthStore::managed(profile_root.join("chatgpt-web"), secrets.clone()),
-            secrets,
-            client,
-            ChatGptAuthManagement::Ash,
-            CredentialOwner::Web,
         )
     }
 
@@ -369,9 +323,12 @@ impl ChatGptOAuth {
     }
 
     pub(crate) fn load_credential(&self) -> Result<Option<TokenCredential>, ChatGptError> {
-        if self.disconnected()?
-            || self.owner == CredentialOwner::Web
-                && self.auth.web_source()?.0 != crate::storage::WebCredentialSource::Ash
+        if self.disconnected()? {
+            return Ok(None);
+        }
+        #[cfg(ash_chatgpt_web)]
+        if self.owner == CredentialOwner::Web
+            && self.auth.web_source()?.0 != crate::storage::WebCredentialSource::Ash
         {
             return Ok(None);
         }
@@ -536,6 +493,17 @@ impl ChatGptOAuth {
 }
 
 impl ChatGptOAuth {
+    fn login_write(&self, write: LoginWrite) -> Result<LoginWrite, LoginError> {
+        #[cfg(ash_chatgpt_web)]
+        if self.owner == CredentialOwner::Web {
+            return self.auth.managed_login_write().map_err(login_driver_error);
+        }
+        if matches!(write, LoginWrite::Create) {
+            self.auth.ensure_creatable().map_err(login_driver_error)?;
+        }
+        Ok(write)
+    }
+
     pub(crate) fn begin_for_service(
         &self,
         request: BeginLoginRequest,
@@ -547,7 +515,11 @@ impl ChatGptOAuth {
                 request.method,
                 LoginMethod::OpenAiChatGptBrowser | LoginMethod::OpenAiChatGptDeviceCode
             ),
-            CredentialOwner::Web => matches!(request.method, LoginMethod::ChatGptWebDeviceCode),
+            #[cfg(ash_chatgpt_web)]
+            CredentialOwner::Web => {
+                crate::web::login_matches(&request.method, crate::web::DEVICE_CODE_LOGIN)
+            }
+            #[cfg(ash_chatgpt_web)]
             CredentialOwner::WebCodex => false,
         };
         if !method_matches {
@@ -563,6 +535,7 @@ impl ChatGptOAuth {
                 "a ChatGPT login is already active",
             ));
         }
+        #[cfg(ash_chatgpt_web)]
         if self.owner == CredentialOwner::Web {
             self.auth
                 .select_web_source(crate::storage::WebCredentialSource::Ash)
@@ -607,15 +580,9 @@ impl ChatGptOAuth {
                     "Codex sign-in has expired; update it in Codex before reconnecting",
                 ));
             }
-            if self.owner == CredentialOwner::Web {
-                self.auth
-                    .managed_login_write()
-                    .map_err(login_driver_error)?
-            } else {
-                LoginWrite::Replace {
-                    revision: credential.storage_revision,
-                }
-            }
+            self.login_write(LoginWrite::Replace {
+                revision: credential.storage_revision,
+            })?
         } else {
             // Read-only Codex reuse must never create a shared credential. The
             // independent Web owner writes only its private profile secret.
@@ -625,14 +592,7 @@ impl ChatGptOAuth {
                     "Codex now manages authentication; complete sign-in there",
                 ));
             }
-            if self.owner == CredentialOwner::Web {
-                self.auth
-                    .managed_login_write()
-                    .map_err(login_driver_error)?
-            } else {
-                self.auth.ensure_creatable().map_err(login_driver_error)?;
-                LoginWrite::Create
-            }
+            self.login_write(LoginWrite::Create)?
         };
         if matches!(write, LoginWrite::Replace { .. }) && !self.maintenance.management.is_ash() {
             return Err(LoginError::new(
@@ -677,7 +637,8 @@ impl InteractiveLoginDriver for ChatGptOAuth {
     fn provider_id(&self) -> &'static str {
         match self.owner {
             CredentialOwner::Codex => CHATGPT_SUBSCRIPTION_PROVIDER_ID,
-            CredentialOwner::Web | CredentialOwner::WebCodex => CHATGPT_WEB_PROVIDER_ID,
+            #[cfg(ash_chatgpt_web)]
+            CredentialOwner::Web | CredentialOwner::WebCodex => crate::web::CHATGPT_WEB_PROVIDER_ID,
         }
     }
 
@@ -713,9 +674,11 @@ impl InteractiveLoginDriver for ChatGptOAuth {
                 "account is not owned by the ChatGPT login driver",
             ));
         }
+        #[cfg(ash_chatgpt_web)]
         if self.owner == CredentialOwner::Web {
             return self.disconnect_web();
         }
+        #[cfg(ash_chatgpt_web)]
         if self.owner == CredentialOwner::WebCodex {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,

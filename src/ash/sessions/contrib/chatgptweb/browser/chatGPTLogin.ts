@@ -17,7 +17,7 @@ export async function signInChatGPT(accounts: IAccountService, notifications: IN
 			else if (loginId === undefined) early.set(completion.loginId, completion);
 		});
 		try {
-			const challenge = await accounts.startLogin({ type: 'chatGptWebDeviceCode' });
+			const challenge = await accounts.startLogin({ type: 'provider', provider: 'chatgpt-web', method: 'device-code' });
 			loginId = challenge.loginId;
 			if (challenge.type === 'connected') return;
 			if (cancelled) {

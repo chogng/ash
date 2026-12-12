@@ -1,15 +1,24 @@
 import type { Event } from '../../../base/common/event.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
-const accountProviderLabels = new Map<string, () => string>();
+interface AccountProviderPresentation {
+	readonly label: () => string;
+	readonly loginMethod?: AccountLoginMethod;
+}
 
-export function registerAccountProviderLabel(provider: string, label: () => string): void {
-	if (accountProviderLabels.has(provider)) throw new Error(`Account provider label already registered: ${provider}`);
-	accountProviderLabels.set(provider, label);
+const accountProviders = new Map<string, AccountProviderPresentation>();
+
+export function registerAccountProviderPresentation(provider: string, presentation: AccountProviderPresentation): void {
+	if (accountProviders.has(provider)) throw new Error(`Account provider label already registered: ${provider}`);
+	accountProviders.set(provider, presentation);
 }
 
 export function getAccountProviderLabel(provider: string): string | undefined {
-	return accountProviderLabels.get(provider)?.();
+	return accountProviders.get(provider)?.label();
+}
+
+export function getAccountProviderPresentations(): ReadonlyMap<string, AccountProviderPresentation> {
+	return accountProviders;
 }
 
 export type AccountStatus = 'ready' | 'reauthenticationRequired' | 'unavailable';
@@ -76,8 +85,7 @@ export interface AccountRateLimits {
 export type AccountLoginMethod =
 	| { readonly type: 'openAiChatGptBrowser'; }
 	| { readonly type: 'openAiChatGptDeviceCode'; }
-	| { readonly type: 'chatGptWebDeviceCode'; }
-	| { readonly type: 'chatGptWebCodex'; }
+	| { readonly type: 'provider'; readonly provider: string; readonly method: string; }
 	| { readonly type: 'kimiDeviceCode'; }
 	| { readonly type: 'xaiDeviceCode'; }
 	| { readonly type: 'bigModelBrowser'; }

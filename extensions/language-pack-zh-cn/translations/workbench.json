@@ -46,8 +46,6 @@
     "hover.verbosityInvalid": "悬停内容的无障碍详细提示设置必须为布尔值。",
     "hover.verbosityTitle": "悬停内容无障碍帮助",
     "hover.verbosityDescription": "阅读悬停内容时提示如何打开无障碍帮助。",
-    "workbench.chatgptWebAccount": "ChatGPT 网页",
-    "sessions.chatgpt.loginUnavailable": "ChatGPT 登录不可用。请使用“新建聊天”按钮的右键菜单登录 Ash 或选择 Codex 登录。",
     "menu.selectionBorder.description": "所选菜单项的边框。",
     "menuBar.applicationMenu": "应用程序菜单",
     "button.moreActions": "更多操作…",

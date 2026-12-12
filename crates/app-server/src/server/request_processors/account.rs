@@ -177,8 +177,13 @@ impl<'a> AccountRequestProcessor<'a> {
             }
             AccountLoginMethodDto::OpenAiChatGptBrowser => LoginMethod::OpenAiChatGptBrowser,
             AccountLoginMethodDto::OpenAiChatGptDeviceCode => LoginMethod::OpenAiChatGptDeviceCode,
-            AccountLoginMethodDto::ChatGptWebDeviceCode => LoginMethod::ChatGptWebDeviceCode,
-            AccountLoginMethodDto::ChatGptWebCodex => LoginMethod::ChatGptWebCodex,
+            AccountLoginMethodDto::Provider { provider, method } => {
+                for id in [&provider, &method] {
+                    exec_server_protocol::validate_id(id)
+                        .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+                }
+                LoginMethod::Provider { provider, method }
+            }
             AccountLoginMethodDto::KimiDeviceCode => LoginMethod::KimiDeviceCode,
             AccountLoginMethodDto::XaiDeviceCode => LoginMethod::XaiDeviceCode,
             AccountLoginMethodDto::BigModelBrowser => LoginMethod::BigModelBrowser,

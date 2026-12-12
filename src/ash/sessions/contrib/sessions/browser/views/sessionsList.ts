@@ -406,7 +406,6 @@ export class SessionsList extends DomWidget {
 		if (contributed) {
 			const { accessibility, catalog } = contributed;
 			if (accessibility) {
-				menuContext?.createKey(accessibility.focusContext, true);
 				this._register(addDisposableListener(this.domNode, 'focusin', event => {
 					if (!this.domNode.contains(event.relatedTarget as Node) && config.getValue<boolean>(accessibility.verbositySetting)) {
 						status(accessibility.hint());
@@ -1988,7 +1987,7 @@ class SessionListItem extends AbstractDisposable {
 			this.button.classList.add('ash-chat-navigation-item');
 		}
 		const icon = entry.iconId ? getRegisteredIcon(entry.iconId, this.domNode.ownerDocument) : undefined;
-		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon);
+		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon ?? entry.sidebarIcon);
 		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), openForkSource);
 		this.updateCatalogStatus();
 		if (!previous || hadForks !== !!toggleForks || !!previous.setPinned !== !!entry.setPinned || previous.pinned !== entry.pinned) {

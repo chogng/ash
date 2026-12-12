@@ -13,14 +13,15 @@ import { acquireDevelopmentAppServerRuntime, type IDevelopmentAppServerRuntime }
 import { ChildProcessJsonlTransport } from '../../agentHost/node/childProcessJsonlTransport.js';
 import type { IAppServerByteTransport } from '../../agentHost/common/appServerTransport.js';
 
-interface AppServerDaemonConnectionOptions {
+type AppServerDaemonConnectionOptions = {
 	readonly packageLocation: AppServerDaemonPackageLocation;
 	readonly sourceEnvironment: Readonly<Record<string, string | undefined>>;
 	readonly profileRoot: string;
 	readonly electronExecutable: string;
-	readonly workspaceRoot?: string;
-	readonly role: 'workbench' | 'agents' | 'credentials' | 'credentials-codex';
-}
+} & (
+		| { readonly role: 'workbench' | 'agents'; readonly workspaceRoot?: string; }
+		| { readonly role: 'native-service'; readonly nativeServiceId: string; }
+	);
 
 /** Creates a connection carrier; stopping it leaves the profile's shared backend running. */
 export function createAppServerDaemonLauncher(options: AppServerDaemonConnectionOptions): { readonly launcher: AppServerDaemonLauncher; readonly generationFile: string | undefined; } {
@@ -51,12 +52,15 @@ export function createAppServerDaemonLauncher(options: AppServerDaemonConnection
 	if (backendSha256) {
 		productEnvironment.ASH_APP_SERVER_SHA256 = backendSha256;
 	}
-	if (options.workspaceRoot !== undefined) {
+	if (options.role !== 'native-service' && options.workspaceRoot !== undefined) {
 		productEnvironment.ASH_WORKSPACE_ROOT = options.workspaceRoot;
 		productEnvironment.ASH_DIR_GRANT_SOURCE = 'userConfig';
 	}
 	if (options.role !== 'workbench') {
 		productEnvironment.ASH_APP_SERVER_CONNECTION_ROLE = options.role;
+	}
+	if (options.role === 'native-service') {
+		productEnvironment.ASH_APP_SERVER_NATIVE_SERVICE = options.nativeServiceId;
 	}
 	let hostPlatform: AppServerHostPlatform;
 	switch (packageLocation.platform) {
@@ -66,7 +70,9 @@ export function createAppServerDaemonLauncher(options: AppServerDaemonConnection
 		default: throw new Error(`Unsupported App Server host platform: ${packageLocation.platform}`);
 	}
 	const environment = { ...buildAppServerEnvironment(sourceEnvironment, hostPlatform, productEnvironment, 'desktop') };
-	if (options.role === 'credentials' || options.role === 'credentials-codex') {
+	if (options.role !== 'native-service') delete environment.ASH_APP_SERVER_NATIVE_SERVICE;
+	if (options.role === 'workbench') delete environment.ASH_APP_SERVER_CONNECTION_ROLE;
+	if (options.role === 'native-service') {
 		for (const key of ['ASH_WORKSPACE_ROOT', 'ASH_DIR_GRANT_SOURCE', 'ASH_REMOTE_HOST', 'ASH_REMOTE_ROOT', 'ASH_REMOTE_RUNTIME']) { delete environment[key]; }
 	}
 	return {

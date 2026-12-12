@@ -13,7 +13,8 @@ use crate::GrantSource;
 pub(crate) const CONNECTION_PRELUDE_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(5);
 pub(crate) const MAX_PRELUDE_BYTES: usize = 16 * 1024;
-const PRELUDE_VERSION: u32 = 3;
+const PRELUDE_VERSION: u32 = 4;
+const EXECUTION_PRELUDE_VERSION: u32 = 3;
 const SSH_PRELUDE_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -54,21 +55,19 @@ pub(crate) enum ConnectionGrantSource {
     UserConfig,
 }
 
+fn connection_version(options: &ConnectionOptions) -> u32 {
+    match options.role() {
+        ConnectionRole::NativeService { .. } => PRELUDE_VERSION,
+        ConnectionRole::Execution { .. } => EXECUTION_PRELUDE_VERSION,
+        _ if options.ssh().is_some() => SSH_PRELUDE_VERSION,
+        _ => 1,
+    }
+}
+
 impl ConnectionPrelude {
     pub(crate) fn from_options(options: &ConnectionOptions) -> Self {
         Self {
-            version: if matches!(
-                options.role(),
-                ConnectionRole::Execution { .. }
-                    | ConnectionRole::Credentials
-                    | ConnectionRole::CredentialsCodex
-            ) {
-                PRELUDE_VERSION
-            } else if options.ssh().is_some() {
-                SSH_PRELUDE_VERSION
-            } else {
-                1
-            },
+            version: connection_version(options),
             startup_trace: crate::startup_trace::StartupTrace::current(),
             dir_root: options.dir_root().map(Path::to_path_buf),
             dir_grant_source: match options.dir_grant_source() {
@@ -104,7 +103,7 @@ impl ConnectionPrelude {
             ssh.options()?;
         }
         if let ConnectionRole::Execution { environment, .. } = &self.role {
-            if self.version != PRELUDE_VERSION
+            if self.version != EXECUTION_PRELUDE_VERSION
                 || self
                     .dir_root
                     .as_ref()
@@ -119,15 +118,17 @@ impl ConnectionPrelude {
             exec_server_protocol::validate_id(environment)
                 .map_err(|_| "invalid execution environment identity".to_owned())?;
         }
-        if matches!(
-            self.role,
-            ConnectionRole::Credentials | ConnectionRole::CredentialsCodex
-        ) && (self.version != PRELUDE_VERSION
-            || self.dir_root.is_some()
-            || self.web.is_some()
-            || self.ssh.is_some())
-        {
-            return Err("invalid native credential consumer scope".into());
+        if let ConnectionRole::NativeService { id } = &self.role {
+            if self.version != PRELUDE_VERSION
+                || self.dir_root.is_some()
+                || self.dir_grant_source != ConnectionGrantSource::HostConfiguration
+                || self.web.is_some()
+                || self.ssh.is_some()
+            {
+                return Err("invalid native service connection scope".into());
+            }
+            exec_server_protocol::validate_id(id)
+                .map_err(|_| "invalid native service identity".to_owned())?;
         }
         Ok(())
     }
@@ -233,18 +234,7 @@ pub(crate) struct ControlResponse {
 impl ControlResponse {
     pub(crate) fn validate_connection(&self, options: &ConnectionOptions) -> Result<(), String> {
         self.validate()?;
-        let required_version = if matches!(
-            options.role(),
-            ConnectionRole::Execution { .. }
-                | ConnectionRole::Credentials
-                | ConnectionRole::CredentialsCodex
-        ) {
-            PRELUDE_VERSION
-        } else if options.ssh().is_some() {
-            SSH_PRELUDE_VERSION
-        } else {
-            1
-        };
+        let required_version = connection_version(options);
         if self.version < required_version {
             return Err("running App Server does not support this connection scope; select an updated backend".into());
         }

@@ -13,6 +13,7 @@ export type ProjectSortOrder = 'updated' | 'created' | 'name';
 type ProjectOrderEntry = Pick<ProjectSummary, 'id' | 'name' | 'updatedAtMs' | 'createdAtMs'>;
 
 const sortOrderStorageKey = 'sessions.projects.sortOrder';
+// Keep saved catalog project appearances in their original profile namespace.
 const catalogAppearancePrefix = 'sessions.chatgpt.projectAppearance:';
 
 export interface CatalogProjectAppearance extends ProjectAppearance {

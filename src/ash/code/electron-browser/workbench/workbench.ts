@@ -27,7 +27,8 @@ try {
 	const loadContributions = async (): Promise<void> => {
 		performance.mark('ash.desktop.contributions-start');
 		await import('../../../workbench/workbench.desktop.main.js');
-		await import('../../../sessions/contrib/chatgptweb/common/chatGPTAccountLabel.js');
+		const accountContributions = import.meta.glob('../../../sessions/contrib/chatgptweb/common/chatGPTAccountLabel.ts');
+		await Promise.all(Object.values(accountContributions).map(load => load()));
 		await import('../../../sessions/common/configuration.js');
 		await import('../../../sessions/services/configuration/common/editorConfiguration.js');
 		await import('../../../sessions/common/theme.js');

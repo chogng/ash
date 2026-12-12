@@ -54,8 +54,6 @@ pub const GENERATED_TYPESCRIPT_HEADER: &str =
 struct ProtocolSchema {
     host_log_request: ash_host_logs::contract::HostLogRequest,
     host_log_response: ash_host_logs::contract::HostLogResponse,
-    native_host_credential_request: crate::host_credentials::HostCredentialRequest,
-    native_host_credential_response: crate::host_credentials::HostCredentialResponse,
     listen_info: AppServerListenInfo,
     web_listen_info: crate::WebListenInfo,
     remote_tunnel_host_info: crate::RemoteTunnelHostInfo,
@@ -271,6 +269,10 @@ fn generated_approval_modes() -> String {
     )
 }
 
+#[cfg(ash_export_chatgpt_web)]
+#[path = "../../chatgpt/src/web/protocol.rs"]
+mod chatgpt_web_protocol;
+
 /// Returns the complete generated TypeScript protocol file set.
 pub fn typescript_files() -> Vec<(PathBuf, String)> {
     assert_typescript_bindings_are_closed();
@@ -300,21 +302,6 @@ pub fn typescript_files() -> Vec<(PathBuf, String)> {
         (
             PathBuf::from("AppServerListenInfo.ts"),
             generated_listen_info(),
-        ),
-        (
-            PathBuf::from("HostCredentials.ts"),
-            format!(
-                "{GENERATED_TYPESCRIPT_HEADER}export {}\nexport {}\nexport {}\n",
-                <crate::host_credentials::HostCredentialRequest as ts_rs::TS>::decl(
-                    &ts_rs::Config::default()
-                ),
-                <crate::host_credentials::HostCredentialResponse as ts_rs::TS>::decl(
-                    &ts_rs::Config::default()
-                ),
-                <crate::host_credentials::HostCredentialFailure as ts_rs::TS>::decl(
-                    &ts_rs::Config::default()
-                )
-            ),
         ),
         (
             PathBuf::from("WebProtocolDecoder.ts"),
@@ -363,6 +350,27 @@ pub fn typescript_files() -> Vec<(PathBuf, String)> {
     ));
     files.push((PathBuf::from("HostLogs.ts"), host_logs));
     files.extend(typescript_decoder::generate(&schema));
+    #[cfg(ash_export_chatgpt_web)]
+    {
+        use chatgpt_web_protocol::{
+            CODEX_CREDENTIAL_SERVICE, HostCredentialFailure, HostCredentialRequest,
+            HostCredentialResponse, WEB_CREDENTIAL_SERVICE,
+        };
+        use ts_rs::TS;
+
+        let config = ts_rs::Config::default();
+        files.push((
+            PathBuf::from("chatgpt-web/HostCredentials.ts"),
+            format!(
+                "{GENERATED_TYPESCRIPT_HEADER}export const WEB_CREDENTIAL_SERVICE = {WEB_CREDENTIAL_SERVICE:?};\n\
+                 export const CODEX_CREDENTIAL_SERVICE = {CODEX_CREDENTIAL_SERVICE:?};\n\
+                 export {}\nexport {}\nexport {}\n",
+                HostCredentialRequest::decl(&config),
+                HostCredentialResponse::decl(&config),
+                HostCredentialFailure::decl(&config),
+            ),
+        ));
+    }
     for binding in TYPESCRIPT_BINDINGS {
         files.push((
             PathBuf::from("types").join(binding_output_path(binding)),

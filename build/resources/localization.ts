@@ -10,6 +10,7 @@ import { watchRebuild } from '../lib/watchRebuild.ts';
 import { fingerprintPaths, PreparedInputs, readJsonCache, writeJsonCache } from '../lib/preparedInputs.ts';
 import { readPreinstalledLanguagePackIds } from './languagePacks.ts';
 import { readExtensionUiTargets } from '../builtin/extensionManifest.ts';
+import { chatGPTWebAdapterPath } from '../desktop/chatAdapters.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
 const localizationInputs = new PreparedInputs(resolve(repository, '.build/localization-inputs.json'));
@@ -22,6 +23,7 @@ export function isLocalizationInput(path: string): boolean {
 	const [sources, translations, extensions] = localizationWatchRoots;
 	return file.startsWith(`${translations}${sep}`) && file.endsWith('.json')
 		|| file.startsWith(`${extensions}${sep}`) && (file.endsWith('.json') || clientEditorSource(file)) && !relative(extensions, file).split(sep).some(part => ['node_modules', 'test', 'generated', '.git', 'target'].includes(part))
+		|| file.startsWith(`${resolve(repository, chatGPTWebAdapterPath, 'translations')}${sep}`) && file.endsWith('.json')
 		|| file.startsWith(`${sources}${sep}`) && sourceInput(file, false);
 }
 
@@ -39,9 +41,10 @@ function sourceInput(path: string, directory: boolean): boolean {
 async function localizationFingerprint(): Promise<string> {
 	return (await fingerprintPaths([resolve(repository, 'src/ash')], sourceInput)) + await fingerprintPaths([
 		resolve(repository, 'localization'), resolve(repository, 'extensions'),
+		resolve(repository, chatGPTWebAdapterPath, 'translations'),
 		resolve(repository, '.build/protocol/typescript/ApprovalModes.ts'),
 		resolve(repository, '.build/protocol/typescript/ProductSlashCommands.ts'),
-		fileURLToPath(import.meta.url), resolve(repository, 'src/ash/platform/languagePacks/common/languagePackContract.ts'), resolve(repository, 'build/resources/languagePacks.ts'), resolve(repository, 'build/builtin/extensionManifest.ts'), resolve(repository, 'build/lib/preparedInputs.ts'), resolve(repository, 'pnpm-lock.yaml'),
+		fileURLToPath(import.meta.url), resolve(repository, 'src/ash/platform/languagePacks/common/languagePackContract.ts'), resolve(repository, 'build/resources/languagePacks.ts'), resolve(repository, 'build/builtin/extensionManifest.ts'), resolve(repository, 'build/lib/preparedInputs.ts'), resolve(repository, 'build/desktop/chatAdapters.ts'), resolve(repository, 'pnpm-lock.yaml'),
 	], (path, directory) => directory ? !['node_modules', 'test', 'generated', '.git', 'target'].includes(path.split(sep).at(-1)!) : path.startsWith(`${resolve(repository, 'extensions')}${sep}`) ? path.endsWith('.json') || clientEditorSource(path) : /\.(json|ts|yaml)$/.test(path));
 }
 
@@ -301,15 +304,19 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		}
 	}
 	const locations = reportMissing ? new Map<string, MessageLocation[]>() : undefined;
+	const adapterKeys = new Set<string>();
+	const sharedKeys = new Set<string>();
 	const recordLocation = (id: string, path: string, line?: number, column?: number) => {
+		const relativePath = path.split(sep).join('/');
+		(relativePath.startsWith(`${chatGPTWebAdapterPath}/`) ? adapterKeys : sharedKeys).add(id);
 		if (!locations) return;
-		const location = { path: path.split(sep).join('/'), line, column };
+		const location = { path: relativePath, line, column };
 		const previous = locations.get(id);
 		if (previous) previous.push(location);
 		else locations.set(id, [location]);
 	};
 	const sourceMessages: Record<string, string> = Object.create(null);
-	const english = extractLocalizationMessages(sources, locations ? recordLocation : undefined, check ? undefined : (path, messages) => {
+	const english = extractLocalizationMessages(sources, recordLocation, check ? undefined : (path, messages) => {
 		sourceMessages[path] = messageSignature(messages);
 	});
 	const declarations = await readDomains(resolve(resourceRoot, 'en')).catch(error => {
@@ -333,6 +340,7 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		addMessage(english, 'ash', `slash.${id}.description`, PRODUCT_SLASH_COMMANDS[id].description, 'ProductSlashCommands');
 		recordLocation(`ash/slash.${id}.description`, 'crates/slash-commands/src/definition.rs');
 	}
+	for (const id of sharedKeys) adapterKeys.delete(id);
 	const languages: LanguageMetadata[] = JSON.parse(await readFile(resolve(resourceRoot, 'languages.json'), 'utf8'));
 	if (languages.length !== 1 || languages[0]?.locale !== 'en') throw new Error('Core localization must contain only English');
 	const preinstalledIds = await readPreinstalledLanguagePackIds();
@@ -359,7 +367,8 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	for (const language of [...languages, ...languagePacks.map(extension => extension.language)]) {
 		const extension = languagePacks.find(value => value.language.locale === language.locale);
 		const domains: TranslationDomains | undefined = locations && { files: new Set(), prefixes: new Map() };
-		const bundles = extension ? await readDomains(resolve(extension.packageRoot, 'translations'), domains) : english;
+		const adapterTranslations = resolve(repository, chatGPTWebAdapterPath, 'translations', language.locale);
+		const bundles = extension ? await readDomains(resolve(extension.packageRoot, 'translations'), { directory: adapterTranslations, keys: adapterKeys, domains }) : english;
 		if (language.locale === 'zh-CN') {
 			for (const definition of APPROVAL_MODE_DEFINITIONS) {
 				addMessage(bundles, 'ash', definition.label.key, definition.label.chinese, 'ApprovalModes');
@@ -374,7 +383,10 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 					const declarations = locations.get(id) ?? [];
 					const sources = declarations.map(({ path, line, column }) => line === undefined ? path : `${path}:${line}:${column}`);
 					const file = suggestTranslationFile(language.locale, id, declarations, domains);
-					const target = relative(repository, resolve(extension.packageRoot, 'translations', file)).split(sep).join('/');
+					const owner = adapterKeys.has(id)
+						? resolve(adapterTranslations, 'messages.json')
+						: resolve(extension.packageRoot, 'translations', file);
+					const target = relative(repository, owner).split(sep).join('/');
 					console.log(`${id}\t${[...new Set(sources)].join(', ')}\t-> ${target}`);
 				}
 			}
@@ -665,7 +677,7 @@ function chineseTranslationDomain(path: string): string {
 	if (path.startsWith('src/ash/workbench/contrib/chat/')) {
 		return path.startsWith('src/ash/workbench/contrib/chat/browser/widget/input/') ? 'chat-input' : 'chat';
 	}
-	if (/^src\/ash\/sessions\/contrib\/(?:chat|chatgptweb)\//u.test(path)) return 'sessions-chat';
+	if (path.startsWith('src/ash/sessions/contrib/chat/')) return 'sessions-chat';
 	if (/^src\/ash\/sessions\/contrib\/(?:changes|github)\//u.test(path)) return 'sessions-changes';
 	if (/^src\/ash\/sessions\/contrib\/(?:automations|symphony)\//u.test(path)) return 'sessions-automations';
 	if (path.startsWith('src/ash/sessions/contrib/workspace/')) return 'sessions-workspaces';
@@ -694,18 +706,31 @@ function suggestTranslationFile(locale: string, id: string, locations: readonly 
 	return `${owner ?? 'workbench'}.json`;
 }
 
-async function readDomains(directory: string, domains?: TranslationDomains): Promise<Bundles> {
+async function readDomains(directory: string, adapter?: { readonly directory: string; readonly keys: ReadonlySet<string>; readonly domains?: TranslationDomains; }): Promise<Bundles> {
 	const bundles: Bundles = {};
-	for (const name of (await readdir(directory)).filter(name => name.endsWith('.json')).sort()) {
-		const path = resolve(directory, name);
+	const optionalNames = adapter ? await readdir(adapter.directory).catch(error => {
+		if (error.code === 'ENOENT') return [];
+		throw error;
+	}) : [];
+	const shared = (await readdir(directory)).filter(name => name.endsWith('.json')).sort();
+	const optional = optionalNames.filter(name => name.endsWith('.json')).sort();
+	const files = [
+		...shared.map(name => ({ name, path: resolve(directory, name), ownedByAdapter: false })),
+		...optional.map(name => ({ name, path: resolve(adapter!.directory, name), ownedByAdapter: true })),
+	];
+	for (const { name, path, ownedByAdapter } of files) {
 		const text = await readFile(path, 'utf8');
 		validateJsonProperties(path, text);
 		const value = JSON.parse(text);
+		const domains = ownedByAdapter ? undefined : adapter?.domains;
 		domains?.files.add(name);
 		for (const [bundle, messages] of Object.entries(value)) {
 			if (!messages || typeof messages !== 'object' || Array.isArray(messages)) { throw new Error(`Invalid translation bundle: ${path}/${bundle}`); }
 			for (const [key, message] of Object.entries(messages)) {
 				if (typeof message !== 'string' || !key) { throw new Error(`Invalid translation: ${path}/${bundle}/${key}`); }
+				if (adapter && adapter.keys.has(`${bundle}/${key}`) !== ownedByAdapter) {
+					throw new Error(`Translation must live with its source owner: ${path}/${bundle}/${key}`);
+				}
 				if (Object.hasOwn(bundles[bundle] ?? {}, key)) { throw new Error(`Duplicate translation: ${path}/${bundle}/${key}`); }
 				addMessage(bundles, bundle, key, message, path);
 				if (domains) {

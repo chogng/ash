@@ -1,10 +1,13 @@
 import { startMarkdownMathExtension } from '../../fixtures/markdownExtension.js';
 import { chatGPTModelCatalog, simpleChatGPTModelCatalog } from '../../fixtures/chatGPTModels.js';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { expectVisibleFocusOutline } from '../../fixtures/browser/focusOutline.js';
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
+
+test.skip(!existsSync(new URL('../../../src/ash/sessions/contrib/chatgptweb/', import.meta.url)), 'ChatGPT Web adapter is absent');
+
 const preload = transpileModule(readFileSync(new URL('../../../src/ash/platform/browserView/electron-browser/preload-browserView.ts', import.meta.url), 'utf8'), {
 	compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.None },
 }).outputText;

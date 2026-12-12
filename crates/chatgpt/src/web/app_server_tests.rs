@@ -147,10 +147,10 @@ fn independent_web_cold_profile_uses_one_owner_before_native_authorization() {
             let (stream, _) = listener.accept().unwrap();
             let worker = std::thread::spawn(move || {
                 server
-                    .serve_host_credentials_for(
+                    .serve_native_service(
+                        ash_chatgpt::web::CredentialSource::Web.service_id(),
                         std::io::BufReader::new(stream.try_clone().unwrap()),
                         stream,
-                        ash_app_server_daemon::ConnectionRole::Credentials,
                     )
                     .unwrap()
             });
@@ -224,4 +224,14 @@ fn independent_web_cold_profile_uses_one_owner_before_native_authorization() {
             external
         );
     }
+}
+
+#[test]
+fn renderer_method_registry_has_no_native_credential_entrypoint() {
+    use ash_app_server_protocol::protocol::registry::CLIENT_METHODS;
+
+    assert!(CLIENT_METHODS.iter().all(|definition| {
+        !definition.method.contains("getAuthStatus")
+            && !definition.method.contains("credential/authorize")
+    }));
 }

@@ -140,8 +140,7 @@ impl InteractiveLoginDriver for FakeDriver {
             | LoginMethod::ZaiStartPlanBrowser
             | LoginMethod::GitHubBrowser
             | LoginMethod::GitHubEnterpriseBrowser { .. }
-            | LoginMethod::ChatGptWebDeviceCode
-            | LoginMethod::ChatGptWebCodex => unreachable!(),
+            | LoginMethod::Provider { .. } => unreachable!(),
         })
     }
 

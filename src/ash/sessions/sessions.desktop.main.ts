@@ -16,9 +16,7 @@ import './contrib/editor/electron-browser/browserEmptyState.contribution.js';
 import './contrib/canvases/electron-browser/sessionCanvases.contribution.js';
 import '../workbench/services/browserView/electron-browser/playwrightWorkbenchService.js';
 import './contrib/browserView/browser/sessionBrowserView.contribution.js';
-import './contrib/chatgptweb/common/chatGPTAccountLabel.js';
-import { chatGPTWorkspaceSource } from './contrib/chatgptweb/electron-browser/chatGPTWeb.contribution.js';
-import { registerChatWorkspace } from './contrib/chat/electron-browser/chatWorkspace.contribution.js';
+import { registerChatWorkspace, type ChatWorkspaceAdapter } from './contrib/chat/electron-browser/chatWorkspace.contribution.js';
 import './sessions.common.main.js';
 import '../platform/update/common/update.config.contribution.js';
 import '../workbench/services/update/electron-browser/updateService.js';
@@ -55,8 +53,9 @@ registerSingleton(IHostService, NativeHostService, InstantiationType.Delayed);
 registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationType.Delayed);
 registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverService, InstantiationType.Delayed);
 
-export function registerDesktopChatWorkspace(): void {
-	registerChatWorkspace(chatGPTWorkspaceSource);
+export function registerDesktopChatWorkspace(): readonly string[] {
+	const adapters = import.meta.glob<ChatWorkspaceAdapter>('./contrib/chatgptweb/electron-browser/chatGPTWeb.contribution.ts', { eager: true, import: 'chatGPTWorkspaceAdapter' });
+	return registerChatWorkspace(Object.values(adapters)[0]);
 }
 
 registerChatDeveloperActions();

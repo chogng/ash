@@ -2361,6 +2361,42 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await editor.waitForEditorContents(text => text === 'Research draft');
 		});
 
+		test(`Chat sidebar creates a project without leaving Chat (${locale})`, async () => {
+			const { page } = browserTests;
+			const zh = locale === 'zh-CN';
+			await mockChatGPTRequests(page);
+			const name = 'Experiment notes';
+			await page.route('**/service/backend-api/projects', route => {
+				expect(route.request().method()).toBe('POST');
+				expect(route.request().postDataJSON()).toMatchObject({ name });
+				return route.fulfill({ json: { resource: { gizmo: { id: 'g-p-created', memory_scope: 'global' } }, error: null } });
+			});
+			await page.goto(`/chatgptNavigation.html?locale=${locale}`);
+			const chat = page.locator('.ash-chatgpt-widget');
+			const editor = new Editor(chat);
+			await editor.input.focus();
+			await editor.waitForTypeInEditor('Unsent chat draft');
+			const sidebar = page.locator('.ash-chat-navigation-list');
+			const createProject = sidebar.getByRole('button', { name: zh ? '创建项目' : 'Create project', exact: true });
+			const dialog = page.getByRole('dialog', { name: zh ? '创建项目' : 'Create a project', exact: true });
+			const projectName = dialog.getByRole('textbox', { name: zh ? '你正在做什么？' : 'What are you working on?', exact: true });
+			await createProject.press('Enter');
+			await expect(projectName).toBeFocused();
+			await expect(page.locator('.ash-projects')).toBeHidden();
+			await projectName.press('Escape');
+			await expect(createProject).toBeFocused();
+			await createProject.press('Enter');
+			await dialog.getByRole('combobox', { name: zh ? '项目来源' : 'Project source', exact: true }).click();
+			await dialog.getByRole('option', { name: 'ChatGPT', exact: true }).click();
+			await projectName.fill(name);
+			await dialog.getByRole('button', { name: zh ? '创建' : 'Create', exact: true }).click();
+			await expect(dialog).toBeHidden();
+			await expect(createProject).toBeFocused();
+			await expect(sidebar.getByRole('button', { name, exact: true })).toBeVisible();
+			await expect(page.locator('.ash-projects')).toBeHidden();
+			await editor.waitForEditorContents(text => text === 'Unsent chat draft');
+		});
+
 		test(`Chat project row add opens a fresh project draft in Chat (${locale})`, async () => {
 			const { page } = browserTests;
 			const zh = locale === 'zh-CN';

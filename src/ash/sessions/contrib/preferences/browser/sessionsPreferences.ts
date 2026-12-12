@@ -10,7 +10,7 @@ import { IQuickInputService, type IQuickPickItem } from '../../../../platform/qu
 import { AgentDefinitionsSettingsId, agentRoleSettingsItemId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
 import { formatSubscriptionQuota, quotaProviders } from '../../../../workbench/contrib/chat/browser/chatStatus/subscriptionQuota.js';
-import { getAccountProviderLabel, IAccountService, type Account, type AccountLoginCompletion, type AccountLoginMethod, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
+import { getAccountProviderLabel, getAccountProviderPresentations, IAccountService, type Account, type AccountLoginCompletion, type AccountLoginMethod, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
 import { LanguageServerEnablementSettingsModel } from '../../../../workbench/contrib/language/browser/languageServerSettingsModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../common/codeConversationDefaults.js';
@@ -306,7 +306,7 @@ export class SessionsPreferences extends Disposable {
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
-					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.')
+					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project files sets the local save folder for project files.') : '')
 						+ ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
 						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API keys. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', languageModelsTitle()) + '\n\n'
@@ -1958,7 +1958,6 @@ registerSettingsSection({
 
 const loginMethods = new Map<string, AccountLoginMethod>([
 	['chatgpt-subscription', { type: 'openAiChatGptBrowser' }],
-	['chatgpt-web', { type: 'chatGptWebDeviceCode' }],
 	['kimi-subscription', { type: 'kimiDeviceCode' }],
 	['xai-subscription', { type: 'xaiDeviceCode' }],
 	['bigmodel-coding-plan', { type: 'bigModelBrowser' }],
@@ -1967,6 +1966,10 @@ const loginMethods = new Map<string, AccountLoginMethod>([
 	['zai-start-plan', { type: 'zaiStartPlanBrowser' }],
 	['github', { type: 'gitHubBrowser' }],
 ]);
+
+function accountLoginMethod(provider: string): AccountLoginMethod | undefined {
+	return loginMethods.get(provider) ?? getAccountProviderPresentations().get(provider)?.loginMethod;
+}
 
 interface AccountEntry {
 	readonly id: string;
@@ -2030,7 +2033,7 @@ class AccountSettingsModel extends Disposable implements ManagementFormModel {
 	get fields(): readonly ManagementFormField[] {
 		const { entry, operation } = this;
 		const fields: ManagementFormField[] = [{ id: 'usage', kind: 'status', text: entry.quota }];
-		if (!loginMethods.has(entry.provider)) return fields;
+		if (!accountLoginMethod(entry.provider)) return fields;
 		return [accountAction(entry, operation, this.activate), ...fields];
 	}
 }
@@ -2164,13 +2167,13 @@ class AccountSettings extends Disposable {
 	}
 
 	private reusableSubscription(provider: string): AccountEntry | undefined {
-		return this.entries.find(entry => entry.modelProvider === provider && entry.status === 'ready' && !loginMethods.has(entry.provider));
+		return this.entries.find(entry => entry.modelProvider === provider && entry.status === 'ready' && !accountLoginMethod(entry.provider));
 	}
 
 	private subscriptionUsage(provider: string): readonly string[] {
 		const external = this.reusableSubscription(provider);
 		if (external) return external.quota ? external.quota.split('\n') : [];
-		const entries = this.entries.filter(entry => entry.modelProvider === provider && loginMethods.has(entry.provider) && entry.quota);
+		const entries = this.entries.filter(entry => entry.modelProvider === provider && accountLoginMethod(entry.provider) && entry.quota);
 		return entries.flatMap(entry => entries.length === 1
 			? entry.quota.split('\n')
 			: [entry.description || entry.title, ...entry.quota.split('\n')]);
@@ -2180,7 +2183,7 @@ class AccountSettings extends Disposable {
 		const entries = this.entries.filter(entry => entry.modelProvider === provider);
 		const pending = entries.find(entry => this.operations.has(entry.id));
 		if (pending) return [pending];
-		const owned = entries.filter(entry => loginMethods.has(entry.provider));
+		const owned = entries.filter(entry => accountLoginMethod(entry.provider));
 		const connected = owned.filter(entry => entry.status === 'ready' && entry.account);
 		if (connected.length) return connected;
 		const reconnect = entries.find(entry => entry.provider === 'kimi-desktop' && entry.status === 'disconnected');
@@ -2261,7 +2264,7 @@ class AccountSettings extends Disposable {
 			if (!this.isDisposed) { this.publish(); }
 			return;
 		}
-		const method = loginMethods.get(entry.provider);
+		const method = accountLoginMethod(entry.provider);
 		const external = entry.provider === 'kimi-desktop';
 		if (!external && !method) { return; }
 		const disconnect = entry.status === 'ready' && (external || entry.account !== undefined);
@@ -2324,7 +2327,7 @@ class AccountSettings extends Disposable {
 			]);
 			if (!active()) { return; }
 			const labels = new Map(providers.map(provider => [provider.connection, provider.displayName]));
-			const modelProviders = new Map(providers.filter(provider => provider.access === 'subscription' && (loginMethods.has(provider.connection) || provider.connection === 'kimi-desktop'))
+			const modelProviders = new Map(providers.filter(provider => provider.access === 'subscription' && (accountLoginMethod(provider.connection) || provider.connection === 'kimi-desktop'))
 				.map(provider => [provider.connection, getModelSettingsProviderId(provider.provider)]));
 			labels.set('github', 'GitHub');
 			const managed = new Set<string>();
@@ -2342,15 +2345,18 @@ class AccountSettings extends Disposable {
 				};
 			});
 			for (const id of this.primaryAccounts.keys()) if (!managed.has(id)) this.primaryAccounts.delete(id);
-			const available = providers.filter(provider => provider.access === 'subscription' && (provider.configured || loginMethods.has(provider.connection)))
+			const available = providers.filter(provider => provider.access === 'subscription' && (provider.configured || accountLoginMethod(provider.connection)))
 				.map(provider => ({ provider: provider.connection, title: provider.connection === 'kimi-desktop' ? 'Kimi' : provider.displayName, ready: provider.ready, reconnect: provider.selection?.type === 'disconnected' }));
 			available.push({ provider: 'github', title: 'GitHub', ready: false, reconnect: false });
-			const webLabel = getAccountProviderLabel('chatgpt-web');
-			if (webLabel) { available.push({ provider: 'chatgpt-web', title: webLabel, ready: false, reconnect: false }); }
+			for (const [provider, account] of getAccountProviderPresentations()) {
+				if (account.loginMethod && !available.some(entry => entry.provider === provider)) {
+					available.push({ provider, title: account.label(), ready: false, reconnect: false });
+				}
+			}
 			this.entries = [...this.entries, ...available.filter(provider => !managed.has(provider.provider)).map(provider => ({
 				id: `sessions.account.${provider.provider}`, provider: provider.provider, title: provider.title, description: '', modelProvider: modelProviders.get(provider.provider),
-				status: loginMethods.has(provider.provider) || provider.reconnect ? 'disconnected' as const : provider.ready ? 'ready' as const : 'unavailable' as const,
-				quota: loginMethods.has(provider.provider) || modelProviders.has(provider.provider)
+				status: accountLoginMethod(provider.provider) || provider.reconnect ? 'disconnected' as const : provider.ready ? 'ready' as const : 'unavailable' as const,
+				quota: accountLoginMethod(provider.provider) || modelProviders.has(provider.provider)
 					? '' : [localize('chat.status.subscriptionQuota', 'Subscription quota'), localize('chat.status.notReported', 'Not reported')].join(' · '),
 			}))];
 			const ids = new Set(this.entries.map(entry => entry.id));

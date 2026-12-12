@@ -45,10 +45,10 @@ pub enum ConnectionRole {
     /// Remote workspace host: editor and Agent authority without local device media.
     Remote,
     Agents,
-    /// Private native-host credentials carrier; never accepts renderer JSON-RPC.
-    Credentials,
-    /// Private credentials carrier bound to the read-only Codex login.
-    CredentialsCodex,
+    /// Profile-local service registered by the product host outside renderer JSON-RPC.
+    NativeService {
+        id: String,
+    },
     /// Authenticated execution protocol; no Agent requests are accepted on this connection.
     Execution {
         environment: String,

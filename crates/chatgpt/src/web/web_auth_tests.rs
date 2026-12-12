@@ -449,7 +449,10 @@ fn independent_web_401_recovery_is_bounded_and_source_switch_retires_old_grants(
     driver
         .begin(BeginLoginRequest {
             login_id: LoginId::new("source").unwrap(),
-            method: LoginMethod::ChatGptWebCodex,
+            method: LoginMethod::Provider {
+                provider: "chatgpt-web".into(),
+                method: "codex".into(),
+            },
         })
         .unwrap();
     assert!(session.synchronize().unwrap());
@@ -644,11 +647,19 @@ fn independent_device_login_routes_completion_to_its_original_window_and_ignores
     let client = Arc::new(DeviceClient::default());
     let owner = web_owner(profile.path(), home.path(), secrets, client.clone());
     let (first, events) = login_service(&owner);
-    let started = first.begin(LoginMethod::ChatGptWebDeviceCode).unwrap();
+    let started = first
+        .begin(LoginMethod::Provider {
+            provider: "chatgpt-web".into(),
+            method: "device-code".into(),
+        })
+        .unwrap();
     let (second, second_events) = login_service(&owner);
     assert_eq!(
         second
-            .begin(LoginMethod::ChatGptWebDeviceCode)
+            .begin(LoginMethod::Provider {
+                provider: "chatgpt-web".into(),
+                method: "device-code".into()
+            })
             .unwrap_err()
             .kind(),
         LoginErrorKind::Conflict
@@ -700,9 +711,19 @@ fn switching_to_codex_cancels_pending_private_login_and_fences_its_late_commit()
         client.clone(),
     );
     let (first, events) = login_service(&owner);
-    let started = first.begin(LoginMethod::ChatGptWebDeviceCode).unwrap();
+    let started = first
+        .begin(LoginMethod::Provider {
+            provider: "chatgpt-web".into(),
+            method: "device-code".into(),
+        })
+        .unwrap();
     let (second, _) = login_service(&owner);
-    second.begin(LoginMethod::ChatGptWebCodex).unwrap();
+    second
+        .begin(LoginMethod::Provider {
+            provider: "chatgpt-web".into(),
+            method: "codex".into(),
+        })
+        .unwrap();
     let completion = events.wait();
     assert_eq!(&completion.login_id, started.login_id());
     assert!(matches!(
@@ -763,7 +784,12 @@ fn provider_logout_retires_an_empty_external_source_and_pending_login() {
         &access("external", 4_000_000_000),
     );
     assert!(owner.login_driver().read_account().unwrap().is_none());
-    let started = service.begin(LoginMethod::ChatGptWebDeviceCode).unwrap();
+    let started = service
+        .begin(LoginMethod::Provider {
+            provider: "chatgpt-web".into(),
+            method: "device-code".into(),
+        })
+        .unwrap();
     service.logout_provider("chatgpt-web").unwrap();
     assert_eq!(&events.wait().login_id, started.login_id());
     client.release();
@@ -867,7 +893,10 @@ fn web_and_model_subscription_disconnect_states_do_not_control_each_other() {
     driver
         .begin(BeginLoginRequest {
             login_id: LoginId::new("external-source").unwrap(),
-            method: LoginMethod::ChatGptWebCodex,
+            method: LoginMethod::Provider {
+                provider: "chatgpt-web".into(),
+                method: "codex".into(),
+            },
         })
         .unwrap();
     driver.logout_provider(&[]).unwrap();
@@ -924,7 +953,12 @@ fn unreadable_web_source_blocks_implicit_codex_reuse_after_logout() {
 
     let service = LoginService::deferred(owner.login_driver());
     assert!(service.read_or_refresh().is_err());
-    service.begin(LoginMethod::ChatGptWebCodex).unwrap();
+    service
+        .begin(LoginMethod::Provider {
+            provider: "chatgpt-web".into(),
+            method: "codex".into(),
+        })
+        .unwrap();
     assert_eq!(service.read_or_refresh().unwrap().accounts.len(), 1);
     assert!(web.synchronize().unwrap());
     assert_token(

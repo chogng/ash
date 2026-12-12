@@ -11,7 +11,7 @@ test('Desktop build stops at the failed host or renderer step before bundling', 
 	for (const directory of ['build/protocol', 'build/resources', 'build/desktop', 'build/lib', 'build/node_modules/vite/bin', 'node_modules/@ash/typescript-compiler/bin']) {
 		await mkdir(join(root, directory), { recursive: true });
 	}
-	for (const file of ['build/processes.ts', 'build/processGroup.ts', 'build/python.ts', 'build/desktop/build.ts', 'build/desktop/host.ts', 'build/desktop/paths.ts', 'build/lib/incrementalOutput.ts']) {
+	for (const file of ['build/processes.ts', 'build/processGroup.ts', 'build/python.ts', 'build/desktop/build.ts', 'build/desktop/host.ts', 'build/desktop/chatAdapters.ts', 'build/desktop/paths.ts', 'build/lib/incrementalOutput.ts']) {
 		await copyFile(resolve(import.meta.dirname, '../..', file), join(root, file));
 	}
 	await symlink(resolve(import.meta.dirname, '../../node_modules/bun'), join(root, 'node_modules/bun'), process.platform === 'win32' ? 'junction' : 'dir');

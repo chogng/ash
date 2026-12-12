@@ -86,8 +86,10 @@ pub enum LoginMethod {
     },
     OpenAiChatGptBrowser,
     OpenAiChatGptDeviceCode,
-    ChatGptWebDeviceCode,
-    ChatGptWebCodex,
+    Provider {
+        provider: String,
+        method: String,
+    },
     KimiDeviceCode,
     XaiDeviceCode,
     BigModelBrowser,
@@ -101,11 +103,11 @@ pub enum LoginMethod {
 }
 
 impl LoginMethod {
-    pub fn provider_id(&self) -> &'static str {
+    pub fn provider_id(&self) -> &str {
         match self {
             Self::ChatGptPlanBrowser { .. } => "chatgpt-plan",
             Self::OpenAiChatGptBrowser | Self::OpenAiChatGptDeviceCode => "chatgpt-subscription",
-            Self::ChatGptWebDeviceCode | Self::ChatGptWebCodex => "chatgpt-web",
+            Self::Provider { provider, .. } => provider,
             Self::KimiDeviceCode => "kimi-subscription",
             Self::XaiDeviceCode => "xai-subscription",
             Self::BigModelBrowser => "bigmodel-coding-plan",

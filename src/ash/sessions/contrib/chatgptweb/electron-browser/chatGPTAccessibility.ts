@@ -8,22 +8,16 @@ import type { ServiceIdentifier } from '../../../../platform/instantiation/commo
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { ChatConfiguration } from '../../../../workbench/contrib/chat/common/constants.js';
 import { getChatCodeBlockCardAccessibilityHelp, getChatLinkPreviewAccessibilityHelp, getChatRequestAccessibilityHelp, getChatTableAccessibilityHelp } from '../../../../workbench/contrib/chat/browser/actions/chatAccessibilityHelp.js';
-import { experimentalChatGPTSelected } from '../common/chatGPTNative.js';
-import { CHAT_NAVIGATION_FOCUS_CONTEXT } from '../../../common/chatWorkspace.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp } from '../../sessions/browser/views/sessionsListActions.js';
 import { getChatBrowserAccessibilityHelp } from '../../chat/browser/chatViewFactory.js';
 import { getChatParagraphSourcesAccessibilityHelp } from '../../chat/browser/chatParagraphSources.js';
+import { getChatDraftProjectPickerHelp } from '../../chat/browser/chatDraftProjectPicker.js';
 
 export function registerChatGPTAccessibility(focusContext: string, contentService: ServiceIdentifier<{ getAccessibleContent(showAgentReplyTimestamps: boolean): string; }>, experimental = false): void {
 	for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		AccessibleViewRegistry.register({
 			type, priority: 100, name: `${focusContext}${type}`,
-			when: type === AccessibleViewType.Help
-				? ContextKeyExpr.or(ContextKeyExpr.has(focusContext), ContextKeyExpr.and(
-					ContextKeyExpr.has(CHAT_NAVIGATION_FOCUS_CONTEXT),
-					experimental ? ContextKeyExpr.has(experimentalChatGPTSelected) : ContextKeyExpr.not(experimentalChatGPTSelected),
-				))
-				: ContextKeyExpr.has(focusContext),
+			when: ContextKeyExpr.has(focusContext),
 			getProvider: accessor => {
 				const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
 				const content = accessor.get(contentService);
@@ -38,12 +32,13 @@ export function registerChatGPTAccessibility(focusContext: string, contentServic
 						+ '\n\n' + localize('sessions.chatgpt.historySyncHelp', 'Loaded ChatGPT chats stay available when the network disconnects or ChatGPT limits reads. The window notification reports the problem. Ash refreshes when the network reconnects. To retry a failed read, use Retry in the notification.')
 						+ '\n\n' + getSessionsListAttentionHelp()
 						+ '\n\n' + localize('sessions.chatgpt.inputHelp', 'The message input expands above the inline controls when text wraps. Use Tab and Shift+Tab to move between the message, Attach files, the model picker, dictation and the primary action. Use Left and Right Arrow within the inline toolbar. Choose files with Attach files, or paste and drop files into the input. Files appear in the draft while Ash uploads them in the background. If automatic retries fail, choose Retry. You can remove any attachment. Sending is available when every attachment is ready. Files can be sent without text. The rightmost button starts voice conversation when the draft is empty, sends when there is text or an attachment, and stops the current reply or voice conversation. While voice is connecting, choose Cancel to return to the draft. Voice uses the microphone and plays replies; leaving ChatGPT or switching conversations stops voice. Dictation inserts completed phrases at the cursor without sending. Select Stop dictation to finish or press Escape to discard unfinished speech. Switching conversations or leaving ChatGPT cancels dictation. While loading, replying or in voice conversation, the message input is read-only. The model button opens a searchable list of available models and thinking presets. Use Up and Down Arrow to browse, Enter to select a preset, and Escape to close the list.')
-						+ '\n\n' + localize('sessions.chatgpt.projectOrFolderHelp', 'In a new Chat, open Attach files (+) and choose Add to project. Press Right Arrow to see the projects, then select one with Enter. The selected project appears below the message input. Sending adds the conversation to that project. Use Tab to reach Clear project and press Enter to remove the project from this draft. Use the Project or folder picker below the input to choose an attachment folder, then choose Attach files from folder. Clearing the project and clearing the folder work independently.')
+						+ '\n\n' + localize('sessions.chatgpt.attachmentFolderHelp', 'Use Project or folder below the input to choose an attachment folder, then choose Attach files from folder. Clearing the project and clearing the folder work independently.')
 						+ '\n\n' + localize('sessions.chatgpt.richContentHelp', 'Use Tab to reach Edit in Docs on a saved writing block and press Enter to open the saved file. Where Edit a copy in Docs is available, Enter opens a separate draft. On a reply link with a source summary, use <keybinding:workbench.action.showHover> to read it. Press Enter on a file link in a reply to download it. Media provides playback controls; attachments can be previewed, opened or downloaded here. Use Tab to move between interactive preview controls. Charts support type, zoom and series controls; focus a chart and use Left and Right Arrow to read data points.')
 						+ '\n\n' + localize('sessions.chatgpt.responseActionsHelp', 'Use Tab to reach the response actions and Left and Right Arrow to move between them. Press Enter or Space to activate an action. For a saved ChatGPT Web conversation, choose Open conversation in ChatGPT from More Actions to open the original in your browser. Press Escape within the response to stop reading aloud. Choose Fork on the toolbar to open a branch through this reply in Ash. ChatGPT saves the branch when you send its first message. Choose Share Response and then Create Link to copy a share link through this response.')
 						+ '\n\n' + localize('sessions.chatgpt.promptTimelineHelp', 'The prompt timeline appears when the conversation has at least two prompts and the pane is wide enough. In the left gutter, click a mark to jump to the prompt it previews. Focus Show prompts and press Enter or Space to open the list with the keyboard. Use Up and Down Arrow, Home or End to move between prompts. In Overview ruler mode, Tab to a marker and activate it to see its prompts. Activate a prompt to jump to its original message. Escape closes the list and returns focus to its control.')
 						+ '\n\n' + localize('sessions.chatgpt.offlineHelp', 'While offline, Send in a new chat saves its first text message on this device. Delete removes a conversation from the sidebar. Ash syncs these changes when the connection returns. A saved chat is read-only until ChatGPT confirms it.')
 						+ '\n\n' + localize('sessions.chat.linkedTaskHelp', 'Linked Ash tasks show their progress and results in this chat. Select Open task to continue a linked task or respond to a request.'))
+					+ '\n\n' + getChatDraftProjectPickerHelp()
 					+ '\n\n' + getSessionsListGroupingHelp()
 					+ '\n\n' + localize('sessions.chat.entityOpenHelp', 'Press Enter on an entity name to open its details in the auxiliary sidebar.')
 					+ '\n\n' + getChatParagraphSourcesAccessibilityHelp()

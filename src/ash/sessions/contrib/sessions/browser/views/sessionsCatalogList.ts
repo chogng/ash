@@ -13,7 +13,6 @@ import type { SessionListOrganization } from './sessionsListActions.js';
 export type SessionGroupingContext = Pick<ISession, 'sessionId' | 'workspace' | 'management'> & Partial<Pick<ISession, 'providerLabel'>>;
 
 export interface SessionsCatalogAccessibility {
-	readonly focusContext: string;
 	readonly verbositySetting: AccessibilityVerbositySettingId;
 	hint(): string;
 }
@@ -37,6 +36,7 @@ export interface SessionsCatalogRow {
 	readonly disabled?: boolean;
 	readonly actionsDisabled?: boolean;
 	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (options?: SessionsCatalogOpenOptions) => void | Promise<void>; };
+	readonly sidebarIcon?: Icon;
 	readonly iconId?: string;
 	readonly setIcon?: (icon: Icon | undefined) => void;
 	readonly pinned?: boolean;

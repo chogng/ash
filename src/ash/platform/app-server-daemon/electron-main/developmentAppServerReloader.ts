@@ -316,7 +316,7 @@ async function preflightManagedDaemon(launcher: AppServerDaemonLauncher, lease: 
 		ASH_DEV_RUNTIME_ROOT: lease.runtime,
 		ASH_USE_INMEMORY_SECRETSTORAGE: '1',
 	};
-	for (const key of ['ASH_WORKSPACE_ROOT', 'ASH_DIR_GRANT_SOURCE', 'ASH_APP_SERVER_CONNECTION_ROLE', 'ASH_REMOTE_HOST', 'ASH_REMOTE_ROOT', 'ASH_REMOTE_RUNTIME']) delete env[key];
+	for (const key of ['ASH_WORKSPACE_ROOT', 'ASH_DIR_GRANT_SOURCE', 'ASH_APP_SERVER_CONNECTION_ROLE', 'ASH_APP_SERVER_NATIVE_SERVICE', 'ASH_REMOTE_HOST', 'ASH_REMOTE_ROOT', 'ASH_REMOTE_RUNTIME']) delete env[key];
 	const options = { env, maxBuffer: 1_048_576, timeout: 40_000, windowsHide: true };
 	async function cleanup(): Promise<void> {
 		await execFileAsync(executable, ['stop'], options);

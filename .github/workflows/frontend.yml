@@ -107,6 +107,8 @@ jobs:
             runner: windows-latest
           - surface: electron
             runner: macos-26
+          - surface: electron-without-chatgpt-web
+            runner: macos-26
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -116,6 +118,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Remove ChatGPT Web adapters from this checkout
+        if: matrix.surface == 'electron-without-chatgpt-web'
+        run: rm -rf -- src/ash/sessions/contrib/chatgptweb crates/chatgpt/src/web
       - uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3
         with:
           install: false
@@ -128,6 +133,7 @@ jobs:
         uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           workspaces: ". -> .build/cargo"
+          key: ${{ matrix.surface == 'electron-without-chatgpt-web' && matrix.surface || '' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
           cache-directories: third_party/.cache/v8
@@ -161,6 +167,7 @@ jobs:
         with:
           install-args: --with-deps chromium chrome
       - name: Check sources and build Desktop and Web on every platform
+        if: matrix.surface != 'electron-without-chatgpt-web'
         # Each runner checks its own platform declarations once. The Desktop
         # and both Web bundles reuse these inputs without lifecycle rechecks.
         run: |
@@ -173,7 +180,7 @@ jobs:
           pnpm run build:prepared
           pnpm run bundle:web
       - name: Save verified desktop addon artifacts
-        if: github.ref == 'refs/heads/main' && steps.desktop-addons.outputs.cache-hit != 'true'
+        if: matrix.surface != 'electron-without-chatgpt-web' && github.ref == 'refs/heads/main' && steps.desktop-addons.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4
         with:
           path: .build/desktop-addons
@@ -211,6 +218,34 @@ jobs:
         # Real Agent/Core, approval, TaskService, exec-server and Desktop UI;
         # only the loopback model Responses are mocked, with no account secrets.
         run: pnpm run test:smoke:desktop:no-compile test/smoke/areas/tasks/task-agent.spec.ts
+      - name: Build and start Ash and test native Chat without ChatGPT Web
+        if: matrix.surface == 'electron-without-chatgpt-web'
+        run: |
+          pnpm run pretest:smoke:desktop
+          test ! -e .build/protocol/typescript/chatgpt-web/HostCredentials.ts
+          pnpm run test:smoke:desktop:no-compile \
+            test/smoke/areas/sessions/session-lifecycle.spec.ts \
+            test/smoke/areas/sessions/sessions-native-chat.spec.ts \
+            --grep 'Ash Chat opens persisted fork Threads|queues an Ash Chat follow-up with Enter'
+      - name: Install model connection test tools
+        if: matrix.surface == 'electron-without-chatgpt-web'
+        uses: ./.github/actions/setup-just
+      - name: Test native OpenAI API key and Codex OAuth connections
+        if: matrix.surface == 'electron-without-chatgpt-web'
+        run: |
+          model_tests=(
+            tests::direct_provider_runtime_materializes_the_stored_api_key_as_a_header
+            tests::openai_runtime_uses_the_responses_adapter_and_dynamic_endpoint
+            tests::chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop
+          )
+          account_test=local::tests::local_codex_account_reconnects_without_oauth_and_observes_external_logout
+          log=.build/desktop/playwright/native-model-connections.log
+          just test ash-model-provider --profile dev-small --lib -- --exact "${model_tests[@]}" | tee "$log"
+          just test ash-app-server-runtime --profile dev-small --lib -- --exact "$account_test" | tee -a "$log"
+          # libtest succeeds when a filter selects zero tests.
+          for name in "${model_tests[@]}" "$account_test"; do
+            grep -Fx "test $name ... ok" "$log"
+          done
       - name: Upload test diagnostics
         if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

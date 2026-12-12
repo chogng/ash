@@ -20,17 +20,19 @@ export interface DocumentConversationSelection {
 
 type Binding = DocumentConversationSelection;
 
-export const documentConversationStorageKeys = {
-	ash: 'sessions.ashChat.documentConversations',
-	chatgpt: 'sessions.chatgpt.documentConversations',
-	experimentalChatgpt: 'sessions.experimentalChatgpt.documentConversations',
-} as const;
+export const ashDocumentConversationStorageKey = 'sessions.ashChat.documentConversations';
+const documentConversationStorageKeys = new Set([ashDocumentConversationStorageKey]);
+
+/** Register a source's profile key before project files can move or be removed. */
+export function registerDocumentConversationStorageKey(key: string): void {
+	documentConversationStorageKeys.add(key);
+}
 
 export function retireDocumentConversation(storage: IStorageService, resource: URI, replacement?: URI): void {
 	const id = resource.toString();
 	const target = replacement?.toString();
 	if (target === id) return;
-	for (const key of Object.values(documentConversationStorageKeys)) {
+	for (const key of documentConversationStorageKeys) {
 		const bindings = readBindings(storage, key);
 		if (bindings[id]) {
 			if (target && !bindings[target]) bindings[target] = bindings[id];

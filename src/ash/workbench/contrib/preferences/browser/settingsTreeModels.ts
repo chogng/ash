@@ -7,10 +7,25 @@ import type { SyncDescriptor } from '../../../../platform/instantiation/common/d
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import type { SettingsSectionContext, SettingsCompositionModel } from './settingsTree.js';
+import type { SettingsGroupDescriptor } from './settingsLayout.js';
 import { ExtensionIdentifier } from '../../../../platform/extensions/common/extensions.js';
 import { EXTENSION_SETTING_TAG } from '../common/preferences.js';
 
 export type SettingsHost = 'workbench' | 'sessions';
+
+const settingGroups = new Map<string, Map<string, SettingsGroupDescriptor>>();
+
+/** Places settings registered by an optional product contribution in an existing category. */
+export function registerSettingsGroup(categoryId: string, group: SettingsGroupDescriptor): void {
+	const groups = settingGroups.get(categoryId) ?? new Map();
+	if (groups.has(group.id)) throw new Error(`Settings group already registered: ${categoryId}.${group.id}`);
+	groups.set(group.id, group);
+	settingGroups.set(categoryId, groups);
+}
+
+export function getSettingsGroups(categoryId: string): readonly SettingsGroupDescriptor[] {
+	return [...settingGroups.get(categoryId)?.values() ?? []];
+}
 
 /** Both ordinary service forms and composite sections enter Settings through this registry. */
 export type SettingsSectionContribution = {

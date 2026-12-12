@@ -38,15 +38,14 @@ import type { ICustomViewService } from '../../../../../workbench/contrib/sessio
 import type { ISession, IUntitledChatSession, ModelRef, ChatCreationKind } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { readNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { ChatGPTWebContribution, chatGPTViewSource, experimentalChatGPTViewSource, chatGPTScrollOptimization, SESSIONS_CHATGPT_DEFAULT_BACKEND } from '../../electron-browser/chatGPTWeb.js';
+import { ChatGPTWebContribution, chatGPTViewSource, experimentalChatGPTViewSource, chatGPTScrollOptimization, NEW_CHATGPT_DRAFT_COMMAND, SESSIONS_CHATGPT_DEFAULT_BACKEND } from '../../electron-browser/chatGPTWeb.js';
 import { IChatGPTNativeTransport, IChatGPTTransport } from '../../common/chatGPTTransport.js';
 import { IChatGPTNativeService, IChatGPTService, linkedTaskStatus, type ChatGPTState } from '../../browser/chatGPTService.js';
 import { experimentalChatGPTSelected, SHOW_EXPERIMENTAL_CHATGPT } from '../../common/chatGPTNative.js';
-import '../../common/chatGPTAccountLabel.js';
 import { ISessionsSearchService } from '../../../search/browser/searchService.js';
 import type { SearchResult } from '../../../search/browser/searchModel.js';
 import { ChatWorkspaceContribution, registerChatWorkspace } from '../../../chat/electron-browser/chatWorkspace.contribution.js';
-import { chatGPTWorkspaceSource } from '../../electron-browser/chatGPTWeb.contribution.js';
+import { chatGPTWorkspaceAdapter } from '../../electron-browser/chatGPTWeb.contribution.js';
 import { localize, setNlsMessages } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { DefaultSettings } from '../../../../../workbench/services/preferences/common/preferencesModels.js';
@@ -85,7 +84,7 @@ function chatSelectionFixture(storage: IStorageService, sessions: readonly ISess
 	return { management, view };
 }
 
-registerChatWorkspace(chatGPTWorkspaceSource);
+registerChatWorkspace(chatGPTWorkspaceAdapter);
 
 const chatViews: IChatViewFactory = {
 	registerSource: () => Disposable.None,
@@ -222,7 +221,7 @@ suite('ChatGPT entry', () => {
 		)));
 		resources.add(services.createInstance(ChatGPTWebContribution));
 		await services.invokeFunction(CommandsRegistry.getCommand('sessions.show.chatgptNative')!, undefined);
-		assert.equal(entry?.newSessionCommand, 'sessions.open.new');
+		assert.equal(entry?.newSessionCommand, NEW_CHATGPT_DRAFT_COMMAND);
 		const draft = entry.newDraft;
 		assert.ok(draft && draft !== 'conversation');
 		assert.equal(draft.get(), false);
@@ -235,9 +234,10 @@ suite('ChatGPT entry', () => {
 		assert.equal(draft.get(), false);
 	});
 
-	test('Desktop New uses the configured ChatGPT entry and explicit Web restore preserves the conversation', async () => {
+	test('Desktop New defaults to Ash and honors an explicit ChatGPT entry preference', async () => {
 		using resources = new DisposableStore();
 		let created = 0;
+		const nativeOpens: (readonly unknown[])[] = [];
 		const entries: { entry: IAgentWindowEntry; source?: string; }[] = [];
 		const experimentalOpens: (readonly unknown[])[] = [];
 		const configuration = resources.add(new InMemoryConfigurationService());
@@ -253,7 +253,12 @@ suite('ChatGPT entry', () => {
 			[IAgentWindowService, { openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as IAgentWindowService],
 		)));
 		resources.add(services.createInstance(ChatGPTWebContribution));
+		resources.add(CommandsRegistry.register('sessions.chat.newAshChat', (_accessor, ...args) => { nativeOpens.push(args); }));
 		resources.add(CommandsRegistry.register(SHOW_EXPERIMENTAL_CHATGPT, (_accessor, ...args) => { experimentalOpens.push(args); }));
+		await services.invokeFunction(CommandsRegistry.getCommand('sessions.open.new')!, 'startup');
+		assert.deepEqual(nativeOpens, [['startup']]);
+		assert.deepEqual(experimentalOpens, []);
+		await configuration.updateValue(SESSIONS_CHATGPT_DEFAULT_BACKEND, 'chatgpt');
 		await services.invokeFunction(CommandsRegistry.getCommand('sessions.open.new')!, 'startup');
 		assert.deepEqual(experimentalOpens, [['startup', true]]);
 		assert.equal(entries.length, 0);
@@ -292,7 +297,7 @@ suite('ChatGPT entry', () => {
 			[ISessionsConversationService, {} as ISessionsConversationService],
 			[IAgentWindowService, { openEntry: async entry => { entries.push(entry); } } as IAgentWindowService],
 		));
-		using contribution = services.createInstance(ChatWorkspaceContribution, chatGPTWorkspaceSource.resumeCommand, chatGPTWorkspaceSource.draftModels);
+		using contribution = services.createInstance(ChatWorkspaceContribution, chatGPTWorkspaceAdapter);
 		await services.invokeFunction(CommandsRegistry.getCommand(SHOW_ASH_CHAT_COMMAND)!, 'restore');
 		await services.invokeFunction(CommandsRegistry.getCommand(SHOW_CHAT_WORKSPACE_COMMAND)!);
 		const embedded = await services.invokeFunction(CommandsRegistry.getCommand(SHOW_CHAT_WORKSPACE_COMMAND)!, CHAT_WORKSPACE_ENTRY_REQUEST);
@@ -307,7 +312,7 @@ suite('ChatGPT entry', () => {
 			assert.equal(entry.editorInput, undefined);
 			assert.ok(entry.chatSource);
 			assert.equal(entry.chatSource, entries[0]!.chatSource);
-			assert.equal(entry.newSessionCommand, 'sessions.open.new');
+			assert.equal(entry.newSessionCommand, 'sessions.chat.newAshChat');
 			assert.equal(entry.sidebarContainerId, CHAT_WORKSPACE_NAVIGATION_ID);
 			assert.equal(entry.restoreCommand, SHOW_ASH_CHAT_COMMAND);
 		}
@@ -358,7 +363,7 @@ suite('ChatGPT entry', () => {
 					},
 				} as IAgentWindowService],
 			));
-			using contribution = services.createInstance(ChatWorkspaceContribution, chatGPTWorkspaceSource.resumeCommand, chatGPTWorkspaceSource.draftModels);
+			using contribution = services.createInstance(ChatWorkspaceContribution, chatGPTWorkspaceAdapter);
 			assert.equal(await linkOpener!.open(buildOpenSessionLinkUri('target', 'target-root', 'local')), true);
 			assert.equal(opened, 1);
 			assert.deepEqual(loadChatSelection(storage), target);

@@ -15,7 +15,7 @@ function fixture() {
 		readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); },
 		onDidCompleteLogin: completions.event, onDidChangeAccounts: Event.None,
 		read: async () => ({ revision: 0n, accounts: [] }), logout: async () => { },
-		startLogin: async method => { assert.deepEqual(method, { type: 'chatGptWebDeviceCode' }); return started.p; },
+		startLogin: async method => { assert.deepEqual(method, { type: 'provider', provider: 'chatgpt-web', method: 'device-code' }); return started.p; },
 		cancelLogin: async id => { cancelled.push(id); },
 	};
 	const progress: IProgressService = { withProgress: async (_options, task, onCancel) => { cancel = onCancel; return task({ report() { } }); } };

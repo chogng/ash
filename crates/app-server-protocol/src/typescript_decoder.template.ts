@@ -2,7 +2,6 @@
 __SCHEMA_IMPORTS__
 import type { AppServerListenInfo } from './AppServerListenInfo.js';
 import type { HostLogResponse } from './HostLogs.js';
-import type { HostCredentialResponse } from './HostCredentials.js';
 import type { AppServerWireNotification } from './AppServerNotificationMap.js';
 import type { AppServerMethod, AppServerResponse, MethodParams, MethodResult } from './AppServerRequestMap.js';
 import type { AppServerServerRequest, AppServerServerRequestMethod, AppServerServerResponse, ServerRequestParams, ServerRequestResult } from './AppServerServerRequestMap.js';
@@ -63,12 +62,6 @@ export class AppServerProtocolDecodeError extends Error {
 export function decodeHostLogResponse(value: unknown): HostLogResponse {
 	assertDefinition('HostLogResponse', value, '$');
 	return value as HostLogResponse;
-}
-
-export function decodeHostCredentialResponse(value: unknown): HostCredentialResponse {
-	assertDefinition('HostCredentialResponse', value, '$');
-	if (record(value, '$').kind === 'ready' && record(value, '$').version !== 1) throw failure('$.version', 'unsupported private host credentials protocol');
-	return value as HostCredentialResponse;
 }
 
 export function decodeAppServerEnvelope(value: unknown): DecodedAppServerEnvelope {

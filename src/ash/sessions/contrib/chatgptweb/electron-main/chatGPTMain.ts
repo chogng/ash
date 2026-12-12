@@ -1,32 +1,26 @@
 import { readFile } from 'node:fs/promises';
+import { CODEX_CREDENTIAL_SERVICE, WEB_CREDENTIAL_SERVICE } from '../../../../../../.build/protocol/typescript/chatgpt-web/HostCredentials.js';
 import { join } from 'node:path';
 import { app, session } from 'electron/main';
-import { Disposable, toDisposable, type DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable, type DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { IChannelServer, IServerChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { createAppServerDaemonLauncher } from '../../../../platform/app-server-daemon/electron-main/appServerDaemonLauncher.js';
-import type { DevelopmentAppServerReloader } from '../../../../platform/app-server-daemon/electron-main/developmentAppServerReloader.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import type { AgentsWindowMainContext, AgentsWindowMainContribution, AgentsWindowMainContributionFactory } from '../../../electron-main/agentsWindowMainContribution.js';
 import { chatGPTNativeTransportChannel, chatGPTTransportChannel } from '../common/chatGPTTransport.js';
 import { ChatGPTRecentHistoryGate } from './chatGPTRecentHistoryGate.js';
 import { ChatGPTAuthentication } from './chatGPTAuthentication.js';
 import { ChatGPTTransport, type ChatGPTTransportOptions } from './chatGPTTransport.js';
 import { ChatGPTVerificationRuntime } from './chatGPTVerificationRuntime.js';
 
-interface ChatGPTMainOptions {
-	readonly profileRoot: string;
-	readonly rendererRoot: string;
-	readonly credentialsEnabled: boolean;
-	readonly registerDevelopmentConnection: (generationFile: string, ...connection: Parameters<DevelopmentAppServerReloader['registerConnection']>) => IDisposable;
-}
-
 /** Registers the desktop adapter and binds its transport to each Agents window's lifetime. */
-export class ChatGPTMain extends Disposable {
+class ChatGPTMain extends Disposable implements AgentsWindowMainContribution {
 	private recentHistoryGate: ChatGPTRecentHistoryGate | undefined;
 	private readonly channels = new Map<string, ReadonlyMap<string, IServerChannel<string>>>();
 
 	constructor(
 		ipc: IChannelServer<string>,
-		private readonly options: ChatGPTMainOptions,
+		private readonly options: AgentsWindowMainContext,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
@@ -41,16 +35,17 @@ export class ChatGPTMain extends Disposable {
 	attachWindow(windowId: number, resources: DisposableStore): void {
 		const context = `window:${windowId}`;
 		this.channels.set(context, new Map([
-			[chatGPTTransportChannel, this.createChannel(resources, 'credentials')],
-			[chatGPTNativeTransportChannel, this.createChannel(resources, 'credentials-codex')],
+			[chatGPTTransportChannel, this.createChannel(resources, 'web')],
+			[chatGPTNativeTransportChannel, this.createChannel(resources, 'codex')],
 		]));
 		resources.add(toDisposable(() => this.channels.delete(context)));
 	}
 
-	private createChannel(resources: DisposableStore, role: 'credentials' | 'credentials-codex'): IServerChannel<string> {
-		const connection = this.options.credentialsEnabled ? createAppServerDaemonLauncher({
+	private createChannel(resources: DisposableStore, source: 'web' | 'codex'): IServerChannel<string> {
+		const connection = this.options.appServerEnabled ? createAppServerDaemonLauncher({
 			packageLocation: { appPath: app.getAppPath(), expectedVersion: app.getVersion(), isPackaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath },
-			sourceEnvironment: process.env, profileRoot: this.options.profileRoot, electronExecutable: process.execPath, role,
+			sourceEnvironment: process.env, profileRoot: this.options.profileRoot, electronExecutable: process.execPath, role: 'native-service',
+			nativeServiceId: source === 'codex' ? CODEX_CREDENTIAL_SERVICE : WEB_CREDENTIAL_SERVICE,
 		}) : undefined;
 		if (connection) resources.add(connection.launcher);
 		const authentication = resources.add(new ChatGPTAuthentication(connection ? { enabled: true, launcher: connection.launcher } : { enabled: false }));
@@ -59,7 +54,7 @@ export class ChatGPTMain extends Disposable {
 		}
 		const transport = resources.add(this.instantiation.createInstance(ChatGPTTransport, {
 			authentication,
-			native: role === 'credentials-codex',
+			native: source === 'codex',
 			recentHistoryGate: this.recentHistoryGate ??= this._register(this.instantiation.createInstance(ChatGPTRecentHistoryGate)),
 			readVerificationScript: signal => this.readVerificationScript(signal),
 			createRuntime: prepareRequestHeaders => new ChatGPTVerificationRuntime(prepareRequestHeaders),
@@ -83,3 +78,6 @@ export class ChatGPTMain extends Disposable {
 		return readFile(join(this.options.rendererRoot, 'browser/chatgpt/verification.js'), { encoding: 'utf8', signal });
 	}
 }
+
+export const createAgentsWindowContribution: AgentsWindowMainContributionFactory = (instantiation, ipc, context) =>
+	instantiation.createInstance(ChatGPTMain, ipc, context);

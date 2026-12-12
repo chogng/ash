@@ -6,14 +6,21 @@ use crate::GrantSource;
 use crate::SshConnectionOptions;
 
 #[test]
-fn credential_consumers_require_a_native_versioned_scope_without_directory_or_remote_authority() {
+fn native_services_require_a_local_versioned_scope_and_a_valid_identity() {
     let options = ConnectionOptions::new("/profile", None, GrantSource::HostConfiguration, None)
-        .with_role(ConnectionRole::Credentials);
+        .with_role(ConnectionRole::NativeService {
+            id: "profile-service".into(),
+        });
     let value = serde_json::to_value(ConnectionPrelude::from_options(&options)).unwrap();
-    assert_eq!(value["version"], 3);
+    assert_eq!(value["version"], 4);
     decode_prelude(format!("{value}\n").as_bytes()).unwrap();
     for (field, invalid) in [
-        ("version", serde_json::json!(1)),
+        ("version", serde_json::json!(3)),
+        (
+            "role",
+            serde_json::json!({"nativeService": {"id": "../unsafe"}}),
+        ),
+        ("dirGrantSource", serde_json::json!("userConfig")),
         ("dirRoot", serde_json::json!("/workspace")),
         (
             "web",

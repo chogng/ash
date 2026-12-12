@@ -11,6 +11,7 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { registerSettingsGroup } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { Menus } from '../../../browser/menus.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG } from '../../../common/configuration.js';
 import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
@@ -18,7 +19,7 @@ import { registerChatGPTAccessibility } from './chatGPTAccessibility.js';
 import { registerChatGPTResponseActions } from './chatGPTResponseActions.js';
 import { IChatGPTNativeTransport, IChatGPTTransport } from '../common/chatGPTTransport.js';
 import { ElectronChatGPTNativeTransport, ElectronChatGPTTransport } from './electronChatGPTTransport.js';
-import { ChatGPTDraftModelSource, ChatGPTExperimentalContribution, experimentalChatGPTViewSource, ChatGPTWebContribution, chatGPTViewSource, chatGPTScrollOptimization, chatGPTSelectedContext, SESSIONS_CHATGPT_DEFAULT_BACKEND, SHOW_CHATGPT_COMMAND, SHOW_PREFERRED_CHATGPT_COMMAND } from './chatGPTWeb.js';
+import { ChatGPTDraftModelSource, ChatGPTExperimentalContribution, experimentalChatGPTViewSource, ChatGPTWebContribution, chatGPTViewSource, chatGPTScrollOptimization, chatGPTSelectedContext, NEW_CHATGPT_DRAFT_COMMAND, SESSIONS_CHATGPT_DEFAULT_BACKEND, SHOW_CHATGPT_COMMAND } from './chatGPTWeb.js';
 import { ChatGPTNativeService, ChatGPTService, IChatGPTNativeService, IChatGPTService } from '../browser/chatGPTService.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -32,22 +33,31 @@ import { canUseAshModels } from './chatGPTWidgetModel.js';
 import { OPEN_ASH_CHAT_WITH_MODEL_COMMAND, OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID } from '../../../common/chatWorkspace.js';
 import { openAshChatWithModel } from '../../chat/electron-browser/actions/newChatModelAction.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
+import type { ChatWorkspaceAdapter } from '../../chat/electron-browser/chatWorkspace.contribution.js';
+import '../common/chatGPTAccountLabel.js';
 
-export const chatGPTWorkspaceSource = {
-	catalog: new SyncDescriptor(ChatGPTList),
-	additionalCatalog: new SyncDescriptor(ChatGPTNativeList),
+export const chatGPTWorkspaceAdapter = {
+	contributionIds: [ChatGPTWebContribution.ID, ChatGPTExperimentalContribution.ID],
+	catalogs: [new SyncDescriptor(ChatGPTList), new SyncDescriptor(ChatGPTNativeList)],
 	draftModels: new SyncDescriptor(ChatGPTDraftModelSource),
-	accessibility: chatGPTViewSource.accessibility,
-	resumeCommand: (lastBackend: string | undefined) => lastBackend === 'chatgpt' ? SHOW_CHATGPT_COMMAND
-		: lastBackend === 'chatgpt-native' ? SHOW_EXPERIMENTAL_CHATGPT : SHOW_PREFERRED_CHATGPT_COMMAND,
-	createDraft: (commands: ICommandService, origin: unknown) => commands.executeCommand<void>(SHOW_PREFERRED_CHATGPT_COMMAND, origin, true),
-};
+	resumeCommands: new Map([
+		['chatgpt', SHOW_CHATGPT_COMMAND],
+		['chatgpt-native', SHOW_EXPERIMENTAL_CHATGPT],
+	]),
+	newDraftPreference: { setting: SESSIONS_CHATGPT_DEFAULT_BACKEND, command: NEW_CHATGPT_DRAFT_COMMAND },
+} satisfies ChatWorkspaceAdapter;
 
 registerSingleton(IChatGPTService, ChatGPTService, InstantiationType.Delayed);
 registerSingleton(IChatGPTTransport, ElectronChatGPTTransport, InstantiationType.Delayed);
 registerSingleton(IChatGPTNativeService, ChatGPTNativeService, InstantiationType.Delayed);
 registerSingleton(IChatGPTNativeTransport, ElectronChatGPTNativeTransport, InstantiationType.Delayed);
 registerChatGPTResponseActions();
+registerSettingsGroup('browser', {
+	id: 'chatgpt',
+	get label() { return localize({ bundle: 'ash.settings', key: 'browser.chatgpt.label' }, 'ChatGPT'); },
+	get description() { return localize({ bundle: 'ash.settings', key: 'browser.chatgpt.description' }, 'Configure ChatGPT in this window.'); },
+	settings: [SESSIONS_CHATGPT_DEFAULT_BACKEND, chatGPTScrollOptimization],
+});
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.ChatGPT, defaultValue: true,
 	parse(value: unknown): boolean {
@@ -88,7 +98,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	setting: {
 		valueType: 'select',
 		get title() { return localize('sessions.chatgpt.defaultBackend', 'Default ChatGPT entry'); },
-		get description() { return localize('sessions.chatgpt.defaultBackendDescription', 'Choose which ChatGPT entry opens when you start a new chat. ChatGPT (Experimental) uses your existing Codex login.'); },
+		get description() { return localize('sessions.chatgpt.defaultBackendDescription', 'Choose which ChatGPT entry to use for new ChatGPT drafts. Setting an explicit preference also opens that entry on Chat startup. ChatGPT (Experimental) uses your existing Codex login.'); },
 		get options() {
 			return [
 				{ value: 'chatgpt', label: localize('sessions.chatgpt.experimentalTitle', 'ChatGPT (Experimental)') },
@@ -259,7 +269,7 @@ registerAction2(class UseCodexChatGPTLogin extends Action2 {
 	}
 	public override async run(accessor: ServicesAccessor): Promise<void> {
 		if (!accessor.get(IContextKeyService).contextMatchesRules(chatGPTWebActive)) return;
-		await accessor.get(IAccountService).startLogin({ type: 'chatGptWebCodex' });
+		await accessor.get(IAccountService).startLogin({ type: 'provider', provider: 'chatgpt-web', method: 'codex' });
 	}
 });
 

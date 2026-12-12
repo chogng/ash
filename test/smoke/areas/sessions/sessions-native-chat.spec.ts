@@ -1,8 +1,11 @@
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { expandChatModelList } from './chatModelPicker.js';
+import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
+import { connectProfile } from './sessionProfileFixture.js';
+import { ashFixtureModel, configureAshModel, createAshModelServer } from './ashModelFixture.js';
 
 async function openCollaboration(page: Page): Promise<void> {
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
@@ -166,4 +169,62 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await expect(restored.lines).toContainText('Prepare a presentation');
 	await expect(restored.lines).toContainText('with speaker notes');
 	await expect(page.locator('.ash-sessions-native-chat-input .ash-chat-code-reference')).toHaveText('brief.txt');
+});
+
+test.describe('Native Ash Chat lifecycle', () => {
+	test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'zh-CN' } });
+
+	test('queues an Ash Chat follow-up with Enter and edits it without Code send options', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+		const electron = application as ElectronApplication;
+		const { promise: firstReply, resolve: finishFirstReply } = Promise.withResolvers<void>();
+		const modelRequests: string[] = [];
+		await using catalog = createAshModelServer(modelRequests, '', undefined, firstReply);
+		await configureAshModel(catalog, electron, workbench, testWorkspace.directory);
+		const { client, close } = await connectProfile(electron, undefined, testWorkspace.directory, workbench.page);
+		try {
+			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: 'native-reply-queue', title: 'Native reply queue', kind: 'chat', executionTarget: null, agent: { type: 'default' },
+			});
+			const { sessionId } = session;
+			const { threadId } = session.threads[0];
+			const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
+			const queued = async () => (await client.request(APP_SERVER_METHODS['queue/list'], { sessionId, threadId })).messages[0];
+			const page = await workbench.openAgentsWindow(target.kind);
+			await page.locator(`[data-item="ash:${sessionId}"] .ash-sessions-list-item`).press('Enter');
+			const chat = page.locator('.ash-native-chat-widget .ash-chat');
+			await expect(chat).toHaveAttribute('data-thread-id', threadId);
+			await client.request(APP_SERVER_METHODS['session/request'], {
+				commandId: 'native-reply-queue-active', sessionId, request: {
+					type: 'startTurn', threadId, expectedSequence: (await read()).sequence, model: ashFixtureModel,
+					approvalMode: 'manual', input: [{ type: 'text', text: 'First Chat message' }],
+				},
+			});
+			await expect.poll(() => modelRequests.length).toBe(1);
+			const composer = new Editor(chat);
+			await composer.waitForTypeInEditor('Queued Chat follow-up');
+			const sendOptions = page.getByRole('button', { name: '更多发送选项', exact: true });
+			await expect(sendOptions).toHaveCount(0);
+			await composer.input.press('Enter');
+			await expect.poll(async () => (await queued())?.status).toBe('pending');
+			expect((await read()).turns.map(turn => turn.status)).toEqual(['running']);
+			const row = chat.locator('.ash-chat-item-queuedMessage').filter({ hasText: 'Queued Chat follow-up' });
+			await expect(row.getByRole('button', { name: '立即发送排队消息', exact: true })).toHaveCount(0);
+			await expect(row.getByRole('button', { name: '移除排队消息', exact: true })).toBeVisible();
+			await row.getByRole('button', { name: '编辑排队消息', exact: true }).press('Enter');
+			const edit = page.getByRole('textbox', { name: '编辑队列消息', exact: true });
+			await expect(edit).toHaveAccessibleDescription(/按 Ctrl 或 Command\+Enter 保存，按 Escape 取消/);
+			await expect(sendOptions).toHaveCount(0);
+			await edit.fill('Edited Chat follow-up');
+			await edit.press('Control+Enter');
+			await expect(chat.locator('.ash-chat-item-queuedMessage')).toContainText('Edited Chat follow-up');
+			finishFirstReply();
+			await expect.poll(async () => (await read()).turns.map(turn => turn.status)).toEqual(['completed', 'completed']);
+			await expect(chat).toContainText('Edited Chat follow-up');
+			await expect(chat).toContainText('Answer from Ash');
+			expect(modelRequests).toEqual([ashFixtureModel.model, ashFixtureModel.model]);
+		} finally {
+			finishFirstReply();
+			await close();
+		}
+	});
 });

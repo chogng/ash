@@ -2,7 +2,6 @@ import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docs
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
 import { ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
 import { CommandsRegistry, ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
-import { AccessibilityVerbositySettingId } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
@@ -268,7 +267,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		const { IAgentWindowService } = await import('../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js');
 		const { DisposableStore } = await import('../../../src/ash/base/common/lifecycle.js');
 		const registrations = new DisposableStore();
-		registrations.add(registerChatWorkspaceNavigation({ verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' }));
+		registrations.add(registerChatWorkspaceNavigation());
 		const entry = {
 			id: 'chat', agentWindowMode: 'chat', content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID,
 			restoreCommand: SHOW_CHAT_WORKSPACE_COMMAND, conversationKind: 'chat', activityContext: 'sessions.activity.chatSelected', focus: 'conversation',

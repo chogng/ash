@@ -1,6 +1,14 @@
 use ash_tool_catalog::Source;
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(ash_chatgpt_web)");
+    println!("cargo:rerun-if-changed=../chatgpt/src");
+    if std::env::var_os("ASH_BAZEL_CHATGPT_WEB_SOURCE").map_or_else(
+        || std::path::Path::new("../chatgpt/src/web/mod.rs").is_file(),
+        |source| std::path::Path::new(&source).ends_with("src/web/mod.rs"),
+    ) {
+        println!("cargo:rustc-cfg=ash_chatgpt_web");
+    }
     ash_tool_catalog::write_descriptions(
         "tool_descriptions.rs",
         &[

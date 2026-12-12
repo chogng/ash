@@ -81,6 +81,7 @@ export interface ChatListEntry extends SessionListOrganization {
 	readonly disabled?: boolean;
 	readonly actionsDisabled?: boolean;
 	readonly defaultIcon: Icon;
+	readonly sidebarIcon?: Icon;
 	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (signal: AbortSignal, sidebarContainerId?: string) => Promise<void>; };
 	readonly loadForkEvidence?: (signal: AbortSignal) => Promise<ChatListForkEvidence>;
 	readonly openForkSource?: (source: ChatListForkReference, signal: AbortSignal, sidebarContainerId?: string) => Promise<void>;
@@ -413,6 +414,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						selected: selectedThreadId === child.threadId,
 						status: chatListStatus(child.management),
 						defaultIcon: Lxicon.chatSession,
+						sidebarIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
 						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
 					});
@@ -428,6 +430,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					selectedThreadId,
 					status: chatListStatus(thread.management ?? session.management),
 					defaultIcon: Lxicon.chatSession,
+					sidebarIcon: Lxicon.chatSession,
 					forkSource: forkSource(thread),
 					pinned: isPinned,
 					setPinned: pinned => pinned ? list.pinSession(session) : list.unpinSession(session),
@@ -772,6 +775,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 				open: openSource && (options => options
 					? openSource(options.signal, options.sidebarContainerId) : this.openConversation(openSource)),
 			},
+			sidebarIcon: entry.sidebarIcon,
 			iconId: iconKey ? this.list.getRowIcon(iconKey, iconScope) : undefined,
 			setIcon: iconKey ? icon => this.list.setRowIcon(iconKey, icon?.id, iconScope) : undefined,
 			pinned: entry.pinned,

@@ -69,8 +69,7 @@ impl StartupCheck {
             crate::ConnectionRole::Execution { .. } => Self::Initialize,
             crate::ConnectionRole::Workbench
             | crate::ConnectionRole::Agents
-            | crate::ConnectionRole::Credentials
-            | crate::ConnectionRole::CredentialsCodex
+            | crate::ConnectionRole::NativeService { .. }
             | crate::ConnectionRole::Remote => Self::ClientInitialize,
         }
     }
@@ -200,9 +199,7 @@ fn connection_result(
     if result == Err(LifecycleError::ServerShuttingDown)
         && !matches!(
             options.role(),
-            crate::ConnectionRole::Execution { .. }
-                | crate::ConnectionRole::Credentials
-                | crate::ConnectionRole::CredentialsCodex
+            crate::ConnectionRole::Execution { .. } | crate::ConnectionRole::NativeService { .. }
         )
     {
         // The carrier is also the initialization peer. Reply with the caller's ID

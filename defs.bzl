@@ -5,13 +5,14 @@ load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
 
-def ash_tool_catalog_build_script(data = None, sources = []):
+def ash_tool_catalog_build_script(data = None, sources = [], build_script_env = {}):
     """Compiles an owner-maintained tool catalog for the Rust library's OUT_DIR."""
     cargo_build_script(
         name = "build_script",
         srcs = ["build.rs"] + sources,
         crate_root = "build.rs",
         data = native.glob(["tools/*/tools.yaml"]) if data == None else data,
+        build_script_env = build_script_env,
         deps = all_crate_deps(build = True),
         edition = "2024",
     )

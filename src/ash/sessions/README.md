@@ -7,11 +7,20 @@ is canonical for the renderer implementation and extension points.
 
 UI design and style boundaries are defined in [Sessions style](STYLE.md).
 
-[`sessions.desktop.main.ts`](sessions.desktop.main.ts) wires the
-[`chatgptweb` adapter](contrib/chatgptweb/README.md) into the
-[desktop Chat contribution](contrib/chat/electron-browser/chatWorkspace.contribution.ts).
-The shared Chat workspace consumes catalog and editor contracts. Only the
-desktop entry point imports the adapter from outside its contribution in Sessions.
+The [desktop Chat contribution](contrib/chat/electron-browser/chatWorkspace.contribution.ts)
+registers Ash Chat, its native conversation catalog, shared navigation, and
+draft creation without a provider adapter. [`sessions.desktop.main.ts`](sessions.desktop.main.ts)
+optionally supplies the [`chatgptweb` adapter](contrib/chatgptweb/README.md) through
+Ash contracts for catalog, editor, model and entry capabilities. The desktop
+build discovers renderer registrations, Main transport, verification assets,
+and translated messages from the adapter directory. The directory can be
+removed before building with the normal desktop build commands.
+New defaults to an Ash draft. An explicit user preference can select a
+contributed entry at startup, and New inside Ash always creates an Ash draft.
+Restoration falls back to Ash when a contributed entry is unavailable.
+The [Electron Main entry](../code/electron-main/main.ts) installs the optional
+adapter transport through the Agents window lifecycle contract. The application
+owns window lifetime and IPC registration scope.
 The window bootstrap lives in `sessions/electron-browser` in the
 [Sessions core](LAYERS.md#sessions--sessions-core).
 
@@ -26,6 +35,11 @@ records and supplies ordered sections and row operations. The view owns
 rendering, keyboard focus and scrolling. The adapter maps ChatGPT identities, messages and actions to the
 host's contracts. The [catalog project ownership contract](SESSIONS_LIST.md#catalog-project-ownership)
 defines which actions reach a provider.
+Ash Chat owns the shared draft project picker, including Ash project choices,
+the attachment-menu entry, and keyboard and focus behavior. The active draft's
+owner applies membership changes and contributes any provider projects or
+attachment folder actions. Ash updates membership independently of the draft's
+execution workspace.
 Ash Chat owns entity details, including the auxiliary pane, its controls and the
 local cache of completed replies and their fetched resources. Cache identities
 include the backend, verified account, conversation, reply, language and entity.

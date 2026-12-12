@@ -1,4 +1,7 @@
 import { localize } from '../../../../nls.js';
-import { registerAccountProviderLabel } from '../../../../platform/accounts/common/accountService.js';
+import { registerAccountProviderPresentation } from '../../../../platform/accounts/common/accountService.js';
 
-registerAccountProviderLabel('chatgpt-web', () => localize({ bundle: 'ash', key: 'workbench.chatgptWebAccount' }, 'ChatGPT Web'));
+registerAccountProviderPresentation('chatgpt-web', {
+	label: () => localize({ bundle: 'ash', key: 'workbench.chatgptWebAccount' }, 'ChatGPT Web'),
+	loginMethod: { type: 'provider', provider: 'chatgpt-web', method: 'device-code' },
+});

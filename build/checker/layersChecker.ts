@@ -135,19 +135,18 @@ export function checkLayers(tsconfigPath: string, sourceRoot: string): readonly 
 		};
 		function visit(node: ts.Node): void {
 			const specifier = importedModule(node);
-			if (specifier && webEnvironments.has(environment)) {
+			if (specifier) {
 				const name = specifier.text;
-				if (name.startsWith('node:') || nodeModules.has(name) || (name === 'electron' || name.startsWith('electron/')) && !preloads.has(path)) {
-					report(specifier, `Module '${name}' is unavailable in the ${environment} layer.`);
-				}
 				const target = targets.get(specifier);
-				if (target) {
-					const targetPath = relative(sourceRoot, target).replaceAll('\\', '/');
-					if (targetPath.startsWith(chatGPTAdapterRoot) && path.startsWith('sessions/')
-						&& !path.startsWith(chatGPTAdapterRoot) && path !== 'sessions/sessions.desktop.main.ts') {
-						report(specifier, 'Compose the ChatGPT Web adapter in sessions.desktop.main.ts and use shared Chat contracts in Sessions.');
+				const targetPath = target && relative(sourceRoot, target).replaceAll('\\', '/');
+				if (targetPath?.startsWith(chatGPTAdapterRoot) && !path.startsWith(chatGPTAdapterRoot)) {
+					report(specifier, 'Load the ChatGPT Web adapter through optional desktop composition and use shared Chat contracts in product code.');
+				}
+				if (webEnvironments.has(environment)) {
+					if (name.startsWith('node:') || nodeModules.has(name) || (name === 'electron' || name.startsWith('electron/')) && !preloads.has(path)) {
+						report(specifier, `Module '${name}' is unavailable in the ${environment} layer.`);
 					}
-					if (!isAbsolute(targetPath) && !targetPath.startsWith('../') && ['node', 'electron-main', 'electron-utility'].includes(environmentFor(targetPath))) {
+					if (targetPath && !isAbsolute(targetPath) && !targetPath.startsWith('../') && ['node', 'electron-main', 'electron-utility'].includes(environmentFor(targetPath))) {
 						report(specifier, `Host module '${name}' is unavailable in the ${environment} layer.`);
 					}
 				}

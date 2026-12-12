@@ -80,7 +80,7 @@ import { isBrowserFavicon } from '../../platform/browserView/common/browserHisto
 import { BrowserViewMainService, IBrowserViewMainService } from '../../platform/browserView/electron-main/browserViewMainService.js';
 import { projectMaterialFilesChannel } from '../../platform/projects/common/projectMaterialFiles.js';
 import { ProjectMaterialFilesChannel } from '../../platform/projects/electron-main/projectMaterialFilesChannel.js';
-import { ChatGPTMain } from '../../sessions/contrib/chatgptweb/electron-main/chatGPTMain.js';
+import type { AgentsWindowMainContribution, AgentsWindowMainContributionFactory } from '../../sessions/electron-main/agentsWindowMainContribution.js';
 import { readFile } from 'node:fs/promises';
 import { Client as MessagePortClient } from '../../base/parts/ipc/common/ipc.mp.js';
 import { ProxyChannel, type IServerChannel } from '../../base/parts/ipc/common/ipc.js';
@@ -217,6 +217,7 @@ export type AppServerStartupMode = 'required' | 'disabled';
 
 export interface AshApplicationOptions {
 	readonly rendererRoot: string;
+	readonly createAgentsWindowContribution?: AgentsWindowMainContributionFactory;
 	/** Selects whether this Electron process starts the App Server before opening its window. */
 	readonly appServerStartupMode: AppServerStartupMode;
 	/** The development supervisor owns replacement processes through its IPC lifetime. */
@@ -277,7 +278,7 @@ const agentsWindowKey = 'agents';
 /** Owns the Electron application's persistent services, Workbench windows, IPC, and shutdown. */
 export class AshApplication extends Disposable {
 	private readonly rendererRoot: string;
-	private readonly chatGPTMain: ChatGPTMain;
+	private readonly agentsWindowContribution: AgentsWindowMainContribution | undefined;
 	private readonly appServerStartupMode: AppServerStartupMode;
 	private readonly developmentLauncher: boolean;
 	private readonly disposableTracker: DisposableTracker | undefined;
@@ -474,12 +475,14 @@ export class AshApplication extends Disposable {
 			? this._register(new NativeMenubarMainService(createElectronMenubarHost()))
 			: undefined;
 		this.profileRoot = resolveHome();
-		this.chatGPTMain = this._register(this.windowServices.createInstance(ChatGPTMain, this.mainProcessIpcServer, {
-			profileRoot: this.profileRoot,
-			rendererRoot: this.rendererRoot,
-			credentialsEnabled: this.appServerStartupMode !== 'disabled',
-			registerDevelopmentConnection: this.registerDevelopmentAppServerConnection.bind(this),
-		}));
+		if (options.createAgentsWindowContribution) {
+			this.agentsWindowContribution = this._register(options.createAgentsWindowContribution(this.windowServices, this.mainProcessIpcServer, {
+				profileRoot: this.profileRoot,
+				rendererRoot: this.rendererRoot,
+				appServerEnabled: this.appServerStartupMode !== 'disabled',
+				registerDevelopmentConnection: this.registerDevelopmentAppServerConnection.bind(this),
+			}));
+		}
 		// Development uses the stock Electron executable; a Windows package must embed this icon in its executable.
 		this.windowIconPath = process.platform === 'win32' && !app.isPackaged
 			? join(app.getAppPath(), 'resources', 'win32', 'ash.ico')
@@ -2518,7 +2521,7 @@ export class AshApplication extends Disposable {
 					const remotePortForwardingService = this.createSshPortForwardingService(() => session.workspaceContext.getWorkspace());
 					const systemContextMenu = windowDisposables.add(new ElectronContextMenu(window));
 					const browserServices = this.createBrowserServices(window, session.workspaceContext, remotePortForwardingService, windowDisposables, sessionsRelay, systemContextMenu);
-					this.chatGPTMain.attachWindow(window.id, windowDisposables);
+					this.agentsWindowContribution?.attachWindow(window.id, windowDisposables);
 
 					const remoteWindowContext = windowDisposables.add(new RemoteWindowMainContext({
 						supervisor: sessionsRelay,

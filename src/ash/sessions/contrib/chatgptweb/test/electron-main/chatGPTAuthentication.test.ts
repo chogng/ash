@@ -6,7 +6,7 @@ import { suite, test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Event } from '../../../../../base/common/event.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import type { HostCredentialRequest, HostCredentialResponse } from '../../../../../../../.build/protocol/typescript/HostCredentials.js';
+import type { HostCredentialRequest, HostCredentialResponse } from '../../../../../../../.build/protocol/typescript/chatgpt-web/HostCredentials.js';
 import { ChatGPTAuthentication } from '../../electron-main/chatGPTAuthentication.js';
 import { ChatGPTAuthenticationError } from '../../common/chatGPTTransport.js';
 import { ElectronChatGPTTransport } from '../../electron-browser/electronChatGPTTransport.js';

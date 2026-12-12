@@ -22,7 +22,7 @@ const { DisposableStore, toDisposable } = await import('../../../../../base/comm
 const { SubmenuAction } = await import('../../../../../base/common/actions.js');
 const { formatNlsMessage, setNlsMessages } = await import('../../../../../nls.js');
 const { Emitter, Event } = await import('../../../../../base/common/event.js');
-const { IAccountService: AccountServiceId, registerAccountProviderLabel } = await import('../../../../../platform/accounts/common/accountService.js');
+const { IAccountService: AccountServiceId, registerAccountProviderPresentation } = await import('../../../../../platform/accounts/common/accountService.js');
 const { IContextMenuService: ContextMenuServiceId } = await import('../../../../../platform/contextview/browser/contextView.js');
 const { IConfigurationService: ConfigurationServiceId } = await import('../../../../../platform/configuration/common/configuration.js');
 const { AnchorAlignment, AnchorAxisAlignment } = await import('../../../../../base/browser/ui/contextview/contextview.js');
@@ -159,7 +159,7 @@ test('Activity Bar global actions open account and management menus', async () =
 	await actions[1].actions[0]?.run();
 	await actions[3]?.run();
 	assert.deepEqual({ loggedOutProviders, manageAccountsOpened }, { loggedOutProviders: ['github'], manageAccountsOpened: 1 });
-	registerAccountProviderLabel('test-provider', () => 'Test Provider');
+	registerAccountProviderPresentation('test-provider', { label: () => 'Test Provider' });
 	accountState = { revision: 2n, accounts: [{ provider: 'test-provider', accountId: 'private', status: 'ready', credentialRevision: 1n }] };
 	accountsChanged.fire(accountState);
 	closeMenu(false);

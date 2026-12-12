@@ -1,0 +1,57 @@
+import '../../../../../editor/test/browser/testEditorDom.js';
+import assert from 'node:assert/strict';
+import { test } from 'mocha';
+import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { constObservable, observableValue } from '../../../../../base/common/observable.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
+import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
+import { IStorageService } from '../../../../../platform/storage/common/storage.js';
+import { ISessionsService, type StoredChatSelection } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_LAST_BACKEND_KEY, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
+import { IChatViewFactory } from '../../browser/chatViewFactory.js';
+import { ChatWorkspaceContribution, registerChatWorkspace } from '../../electron-browser/chatWorkspace.contribution.js';
+
+const contributionIds = registerChatWorkspace();
+ensureNoDisposablesAreLeakedInTestSuite();
+
+test('Ash Chat creates and restores its entry without a conversation adapter', async () => {
+	assert.deepEqual(contributionIds, [ChatWorkspaceContribution.ID]);
+	const selection = observableValue<StoredChatSelection | undefined>('selection', undefined);
+	const entries: { entry: IAgentWindowEntry; source?: string; }[] = [];
+	const stored = new Map<string, string>();
+	let nextDraft = 0;
+	using services = new InstantiationService(new ServiceCollection(
+		[IAgentWindowService, { openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as IAgentWindowService],
+		[IStorageService, { get: (key: string) => stored.get(key), store(key: string, value: string) { stored.set(key, value); } } as unknown as IStorageService],
+		[ISessionsService, {
+			chatSelection: selection,
+			openChatDraft: () => selection.set({ kind: 'draft', id: `draft-${++nextDraft}` }, undefined),
+			restoreChatSelection: async () => { assert.ok(selection.get()); },
+		} as unknown as ISessionsService],
+		[ISessionsManagementService, { materializedSessions: constObservable(new Map()) } as unknown as ISessionsManagementService],
+		[IOpenerService, { registerOpener: () => Disposable.None } as unknown as IOpenerService],
+		[IChatViewFactory, { registerSource: () => Disposable.None } as unknown as IChatViewFactory],
+	));
+	const commands = { executeCommand: (id: string, ...args: unknown[]) => services.invokeFunction(CommandsRegistry.getCommand(id)!, ...args) } as ICommandService;
+	services.registerInstance(ICommandService, commands);
+	using contribution = services.createInstance(ChatWorkspaceContribution, undefined);
+
+	await commands.executeCommand('sessions.open.new', 'startup');
+	assert.equal(entries[0]?.entry.restoreCommand, SHOW_ASH_CHAT_COMMAND);
+	assert.equal(entries[0]?.source, 'startup');
+	assert.deepEqual(selection.get(), { kind: 'draft', id: 'draft-1' });
+	await commands.executeCommand(entries[0]!.entry.newSessionCommand!);
+	assert.deepEqual(selection.get(), { kind: 'draft', id: 'draft-2' });
+
+	stored.set(CHAT_WORKSPACE_LAST_BACKEND_KEY, 'removed-provider');
+	assert.equal(await commands.executeCommand(SHOW_CHAT_WORKSPACE_COMMAND, CHAT_WORKSPACE_ENTRY_REQUEST), entries[0]?.entry);
+	await commands.executeCommand(SHOW_CHAT_WORKSPACE_COMMAND, 'restore');
+	assert.equal(entries[2]?.source, 'restore');
+	assert.deepEqual(selection.get(), { kind: 'draft', id: 'draft-2' });
+	assert.equal(stored.get(CHAT_WORKSPACE_LAST_BACKEND_KEY), 'ash');
+});

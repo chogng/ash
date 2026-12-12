@@ -87,7 +87,7 @@ import { SessionsApplicationBadge } from '../contrib/sessions/electron-browser/s
 import { SessionsWindowNotifier } from '../contrib/sessions/browser/sessionsWindowNotifier.js';
 
 /** Starts the Electron Agent Window. */
-export async function main(profile: SessionsProfile, registerChatWorkspace: () => void): Promise<IDisposable> {
+export async function main(profile: SessionsProfile, registerChatWorkspace: () => readonly string[]): Promise<IDisposable> {
 	installBaseUiStyles();
 	const container = document.querySelector<HTMLElement>('#app');
 	if (!container) throw new Error('Sessions renderer requires an #app container');
@@ -163,7 +163,7 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 		}
 		initialMode = isAgentWindowMode(startupIntent.mode) ? startupIntent.mode : undefined;
 		({ restoreEntry, promptForWorkspaceTrust } = startupIntent);
-		registerChatWorkspace();
+		const chatContributionIds = registerChatWorkspace();
 		// Release automation dependencies before their Main IPC connection during window shutdown.
 		profileServices.registerSingleton(IMainProcessService, () => profileServices.createInstance(ElectronIPCMainProcessService, windowId as number));
 		const mainProcessService = profileServices.get(IMainProcessService);
@@ -419,9 +419,7 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: () =
 					'workbench.contrib.browserView.autoReload',
 					'workbench.contrib.sessionBrowserNetwork',
 					'sessions.contrib.browserTabs',
-					'sessions.chatgpt.web',
-					'sessions.chatgpt.experimental',
-					'sessions.chatWorkspace',
+					...chatContributionIds,
 					'terminal.native',
 					'terminalAutoReplies',
 					'terminalTelemetry',

@@ -4,11 +4,13 @@ import { parseArgs } from 'node:util';
 import { generateTreeSitterRegistry } from './treeSitterRegistry.ts';
 import { generateLanguageRegistry } from './languageRegistry.ts';
 import { generateProtocol, prepareProtocol } from './protocol/generate.ts';
+import { generateAgentsWindowAdapter } from './desktop/chatAdapters.ts';
 
 const root = resolve(import.meta.dirname, '..');
 
 /** One preparation owner for direct builds and pnpm lifecycle entrypoints. */
 export async function prepareGenerated({ buildProtocol = false }: { buildProtocol?: boolean; } = {}): Promise<void> {
+	await generateAgentsWindowAdapter(root);
 	const { prepareArkdown } = await import('./arkdown.ts');
 	await prepareArkdown();
 	await generateLanguageRegistry();

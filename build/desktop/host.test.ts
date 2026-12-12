@@ -127,7 +127,7 @@ for (const mode of ['build', 'watch'] as const) {
 		const preloadOutput = join(output, 'preload', preloadSource.replace(/\.cts$/u, '.cjs'));
 		await mkdir(join(desktop, 'src/ash/base/parts/sandbox/electron-browser'), { recursive: true });
 		await mkdir(join(root, 'build/desktop'), { recursive: true });
-		for (const file of ['host.ts', 'paths.ts']) {
+		for (const file of ['host.ts', 'chatAdapters.ts', 'paths.ts']) {
 			await copyFile(join(import.meta.dirname, file), join(root, 'build/desktop', file));
 		}
 		await copyFile(join(import.meta.dirname, '../processes.ts'), join(root, 'build/processes.ts'));

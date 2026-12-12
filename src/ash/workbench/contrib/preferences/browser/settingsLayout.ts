@@ -6,7 +6,7 @@ import { BrowserNewTabPlacementSettingId } from '../../browserView/common/browse
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../comments/common/commentsConfiguration.js';
 import type { IConfiguredSetting, ISetting, ISettingsGroup, SettingsPresentation } from '../../../services/preferences/common/preferences.js';
 import { localize } from '../../../../nls.js';
-import type { SettingsTreeGroup, SettingsTreeNode } from './settingsTreeModels.js';
+import { getSettingsGroups, type SettingsTreeGroup, type SettingsTreeNode } from './settingsTreeModels.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../memories/browser/memorySettings.js';
 
 export interface SettingsGroupDescriptor {
@@ -241,12 +241,6 @@ export const SettingsNavigation = [
 						label: localize({ bundle: 'ash.settings', key: 'browser.agent.label' }, 'Agent control'),
 						description: localize({ bundle: 'ash.settings', key: 'browser.agent.description' }, 'Control browser automation and advanced debugging access.'),
 						settings: ['workbench.browser.enableChatTools', 'workbench.browser.enableCDP'],
-					},
-					{
-						id: 'chatgpt',
-						label: localize({ bundle: 'ash.settings', key: 'browser.chatgpt.label' }, 'ChatGPT'),
-						description: localize({ bundle: 'ash.settings', key: 'browser.chatgpt.description' }, 'Configure ChatGPT in this window.'),
-						settings: ['sessions.chatgpt.defaultBackend', 'sessions.chatgpt.optimizeScrolling'],
 					},
 				],
 			},
@@ -878,7 +872,7 @@ export function createSettingsLayout(settings: readonly ISetting[]): readonly Se
 	const categories: SettingsLayoutCategory[] = SettingsCategories.map(category => ({
 		descriptor: category,
 		id: category.id,
-		groups: category.groups
+		groups: [...category.groups, ...getSettingsGroups(category.id)]
 			.map(group => {
 				// Each group applies the same rules to every remaining setting.
 				const patterns = group.settings.map(settingIdPattern);

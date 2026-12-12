@@ -119,8 +119,10 @@ pub enum AccountLoginMethodDto {
     },
     OpenAiChatGptBrowser,
     OpenAiChatGptDeviceCode,
-    ChatGptWebDeviceCode,
-    ChatGptWebCodex,
+    Provider {
+        provider: String,
+        method: String,
+    },
     KimiDeviceCode,
     XaiDeviceCode,
     BigModelBrowser,

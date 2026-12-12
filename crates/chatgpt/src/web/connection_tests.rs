@@ -27,12 +27,3 @@ fn private_credential_frames_reject_rpc_and_unknown_fields_without_echoing_secre
         assert!(serde_json::from_value::<HostCredentialRequest>(value).is_err());
     }
 }
-
-#[test]
-fn renderer_method_registry_has_no_native_credential_entrypoint() {
-    use ash_app_server_protocol::protocol::registry::CLIENT_METHODS;
-    assert!(CLIENT_METHODS.iter().all(|definition| {
-        !definition.method.contains("getAuthStatus")
-            && !definition.method.contains("credential/authorize")
-    }));
-}

@@ -266,7 +266,7 @@
     "sessions.archive.noProject": "无项目",
     "sessions.archive.unknownProject": "项目不可用",
     "sessions.archive.more": "加载更多",
-    "sessions.archive.externalLoadFailed": "无法加载 ChatGPT 中已归档的聊天。",
+    "sessions.archive.externalLoadFailed": "无法加载已连接服务中的归档聊天。",
     "sessions.archive.deleteDetail": "此聊天及其记录将被永久删除。",
     "sessions.archive.title": "已归档",
     "sessions.archive.chat": "Chat",

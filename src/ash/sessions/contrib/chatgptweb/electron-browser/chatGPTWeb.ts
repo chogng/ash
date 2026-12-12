@@ -29,12 +29,18 @@ import { IChatGPTNativeService, IChatGPTService, isChatGPTNewDraft, selectedChat
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
-import { DocumentConversation, documentConversationStorageKeys } from '../../chat/browser/documentConversation.js';
+import { DocumentConversation, registerDocumentConversationStorageKey } from '../../chat/browser/documentConversation.js';
 
 export const SESSIONS_CHATGPT_DEFAULT_BACKEND = 'sessions.chatgpt.defaultBackend';
 export const chatGPTScrollOptimization = 'sessions.chatgpt.optimizeScrolling';
 export const SHOW_CHATGPT_COMMAND = 'sessions.show.chatgpt';
 export const SHOW_PREFERRED_CHATGPT_COMMAND = 'sessions.show.preferredChatgpt';
+export const NEW_CHATGPT_DRAFT_COMMAND = 'sessions.chatgpt.newDraft';
+
+export const webDocumentConversationKey = 'sessions.chatgpt.documentConversations';
+const experimentalDocumentConversationKey = 'sessions.experimentalChatgpt.documentConversations';
+registerDocumentConversationStorageKey(webDocumentConversationKey);
+registerDocumentConversationStorageKey(experimentalDocumentConversationKey);
 
 function chatGPTScopedServices(accessor: ServicesAccessor): ServiceCollection {
 	const opener = accessor.get(IOpenerService);
@@ -180,7 +186,7 @@ export class ChatGPTWebContribution extends Disposable implements IWorkbenchCont
 	) {
 		super();
 		const chatSource = 'chatgpt';
-		const documents = this._register(documentConversations(chat, storage, documentConversationStorageKeys.chatgpt));
+		const documents = this._register(documentConversations(chat, storage, webDocumentConversationKey));
 		this._register(chatViews.registerSource(chatSource, chatGPTViewSource));
 		const newDraft = chat.state.map(isChatGPTNewDraft);
 		const entry: IAgentWindowEntry = {
@@ -188,7 +194,7 @@ export class ChatGPTWebContribution extends Disposable implements IWorkbenchCont
 			sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
 			browserContext: chat.state.map(state => ({ id: JSON.stringify([state.catalogScope, state.localConversationId]) })),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
-			restoreCommand: SHOW_CHATGPT_COMMAND, newSessionCommand: 'sessions.open.new', newDraft,
+			restoreCommand: SHOW_CHATGPT_COMMAND, newSessionCommand: NEW_CHATGPT_DRAFT_COMMAND, newDraft,
 		};
 		const showChat = async (source?: unknown, create?: unknown) => {
 			chat.setNetworkAvailable(mainWindow?.navigator.onLine ?? true);
@@ -229,6 +235,8 @@ export class ChatGPTWebContribution extends Disposable implements IWorkbenchCont
 			const command = setting === 'chatgptweb' ? SHOW_CHATGPT_COMMAND : SHOW_EXPERIMENTAL_CHATGPT;
 			return accessor.get(ICommandService).executeCommand(command, source, create === true);
 		}));
+		this._register(CommandsRegistry.register(NEW_CHATGPT_DRAFT_COMMAND, (accessor, source) =>
+			accessor.get(ICommandService).executeCommand(SHOW_PREFERRED_CHATGPT_COMMAND, source, true)));
 		// Saved window entries and existing keybindings from the experiment retain the same chat owner.
 		this._register(CommandsRegistry.register('sessions.chatgptNative.newChat', newChat));
 		for (const command of ['sessions.show.chatgptNative', 'sessions.open.chatgptNative']) {
@@ -251,7 +259,7 @@ export class ChatGPTExperimentalContribution extends Disposable implements IWork
 	) {
 		super();
 		const chatSource = 'chatgpt-experimental';
-		const documents = this._register(documentConversations(chat, storage, documentConversationStorageKeys.experimentalChatgpt));
+		const documents = this._register(documentConversations(chat, storage, experimentalDocumentConversationKey));
 		this._register(chatViews.registerSource(chatSource, experimentalChatGPTViewSource));
 		const newDraft = chat.state.map(isChatGPTNewDraft);
 		const newChatCommand = 'sessions.experimentalChatgpt.newChat';
@@ -260,7 +268,7 @@ export class ChatGPTExperimentalContribution extends Disposable implements IWork
 			sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
 			browserContext: chat.state.map(state => ({ id: JSON.stringify([state.catalogScope, state.localConversationId]) })),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
-			restoreCommand: SHOW_EXPERIMENTAL_CHATGPT, newSessionCommand: 'sessions.open.new', newDraft,
+			restoreCommand: SHOW_EXPERIMENTAL_CHATGPT, newSessionCommand: NEW_CHATGPT_DRAFT_COMMAND, newDraft,
 		};
 		const connect = async (notifyLogin = true): Promise<boolean> => {
 			try {

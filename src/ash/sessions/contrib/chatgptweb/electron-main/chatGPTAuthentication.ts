@@ -1,7 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-import type { HostCredentialRequest, HostCredentialResponse } from '../../../../../../.build/protocol/typescript/HostCredentials.js';
-import { decodeHostCredentialResponse } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
+import type { HostCredentialRequest, HostCredentialResponse } from '../../../../../../.build/protocol/typescript/chatgpt-web/HostCredentials.js';
+import { decodeHostCredentialResponse } from './chatGPTCredentialProtocol.js';
 import { DeferredPromise, raceCancellationError, TaskQueue } from '../../../../base/common/async.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
