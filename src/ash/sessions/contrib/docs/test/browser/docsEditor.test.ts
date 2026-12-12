@@ -29,7 +29,10 @@ import { TestConfigurationService } from '../../../../../workbench/services/conf
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { EditorPanes } from '../../../../../workbench/browser/editor.js';
-import { DOCS_ARKDOWN_EDITOR_ID, DOCS_DEFAULT_MODE_SETTING } from '../../common/docs.js';
+import { DOCX_EDITOR_ID, DOCS_ARKDOWN_EDITOR_ID, DOCS_DEFAULT_MODE_SETTING } from '../../common/docs.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { readArtifactSessionBindings } from '../../../../common/artifactSessionBinding.js';
 import { createDocsOpener, newDocsResource, restoredDocsResource } from '../../browser/documentActions.js';
 import { createArkdownDocsInput } from '../../browser/docsEditorInput.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
@@ -208,7 +211,42 @@ for (const [preference, extension] of [
 	assert.ok(!EditorPanes.getEditorPanesForInput({ resource: input.resource, languageId: 'markdown' }).some(pane => pane.id === DOCS_ARKDOWN_EDITOR_ID));
 });
 
-test('Docs restores only its Markdown pointer', () => {
+test('Connect Local Word Document reuses one Chat, restores the original path and never takes over Code', async () => {
+	using lifetime = new DisposableStore();
+	const services = lifetime.add(new InstantiationService());
+	const keys = lifetime.add(new ContextKeyService());
+	const mode = AgentWindowModeContext.bindTo(keys);
+	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'docx-connect', flushInterval: 0 }));
+	const entries: IAgentWindowEntry[] = [];
+	const resource = URI.file('/reports/My report.docx');
+	let starts = 0, picks = 0;
+	services.registerInstance(IStorageService, storage);
+	services.registerInstance(IContextKeyService, keys);
+	services.registerInstance(ISessionsService, {} as ISessionsService);
+	services.registerInstance(ISessionsManagementService, {
+		startNewSession: async () => { starts++; return { session: { sessionId: 'docs' }, threadId: 'thread' }; },
+	} as unknown as ISessionsManagementService);
+	services.registerInstance(IAgentWindowService, {
+		openEntry: async (entry: IAgentWindowEntry, prepare: () => void) => { prepare(); entries.push(entry); },
+	} as unknown as IAgentWindowService);
+	services.registerInstance(IFileDialogService, { showOpenDialog: async () => { picks++; return [resource]; } } as unknown as IFileDialogService);
+	const connect = () => services.invokeFunction(accessor => CommandsRegistry.getCommand('sessions.docs.connectLocal')!(accessor));
+	mode.set('code');
+	await connect();
+	assert.equal(picks, 0);
+	mode.set('chat');
+	await connect();
+	await connect();
+	assert.equal(starts, 1);
+	assert.equal(entries.length, 2);
+	assert.equal(readArtifactSessionBindings(storage).length, 1);
+	assert.equal(restoredDocsResource(storage)?.toString(), resource.toString());
+	assert.equal(EditorPanes.getEditorPane(entries[0].editorInput!)?.id, DOCX_EDITOR_ID);
+	assert.equal(entries[1].editorInput?.label, 'My report.docx');
+	assert.notEqual(EditorPanes.getEditorPane({ resource })?.id, DOCX_EDITOR_ID);
+});
+
+test('Docs restores Markdown and rejects retired formats', () => {
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'docs-state', flushInterval: 0 });
 	storage.store('sessions.artifacts.activeDocument', 'file:///tmp/old.md', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	assert.equal(restoredDocsResource(storage), undefined);

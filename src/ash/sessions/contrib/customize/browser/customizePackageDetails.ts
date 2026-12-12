@@ -1,3 +1,4 @@
+import { docsConnectorAction } from '../../docs/browser/documentActions.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { Event } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
@@ -243,9 +244,10 @@ class PackageDetailsProviders {
 				}
 			}
 		};
+		const connector = installation && this.instantiation.invokeFunction(docsConnectorAction, installation);
 		if (installation) {
 			actions.push(
-				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: true },
+				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: !connector },
 				{ label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), run: () => mutate('uninstall'), enabled: installation.state === 'installed' },
 			);
 		} else if (!hasInstalled) {
@@ -259,11 +261,15 @@ class PackageDetailsProviders {
 			facts, sections, tabs, status, actions: [...actions],
 		});
 		if (packageType === 'editorExtension' || packageType === 'editor') { void this.loadPackageDocument(context, facts); }
-		const packageConnections = installation ? this.readPackageConnections(installation) : undefined;
+		const packageConnections = installation ? this.readPackageConnections(installation, connector) : undefined;
 		if (installation?.state === 'installed') {
 			const catalog = await this.extensions.listEditorExtensions();
 			if (!context.isCurrent()) { return; }
 			const policy = catalog.extensions.find(value => value.installationId === installation.installationId);
+			if (connector && policy?.enabled !== false) {
+				context.update({ status: connector.status });
+				actions.unshift({ label: connector.label, primary: true, run: () => connector.run(() => context.isCurrent()) });
+			}
 			if (policy) {
 				context.update({
 					status: '', enablement: {
@@ -388,7 +394,7 @@ class PackageDetailsProviders {
 	}
 
 
-	private async readPackageConnections(installation: ExtensionsInstalledPackage): Promise<ExtensionDetailSection | undefined> {
+	private async readPackageConnections(installation: ExtensionsInstalledPackage, localConnector: ReturnType<typeof docsConnectorAction>): Promise<ExtensionDetailSection | undefined> {
 		const capabilities = installation.capabilities.filter(capability => capability.kind === 'mcp');
 		const accountIds = new Set(installation.capabilities.filter(capability => capability.kind === 'connector')
 			.map(capability => getMarketplaceConnectorId(installation.package.id, capability.id)));
@@ -418,7 +424,7 @@ class PackageDetailsProviders {
 			}
 			const server = servers.find(entry => entry.id === id);
 			return {
-				label: server?.displayName || capability.id,
+				label: localConnector?.serverLabel(capability.id) || server?.displayName || capability.id,
 				value: server ? describeMcpServerState(server.state) : missingStatus,
 			};
 		}));

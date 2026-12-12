@@ -198,7 +198,7 @@ function fileMetadata(bytes: Buffer): { length: number; hashes: { sha256: string
 function lengthBytes(length: number): Buffer { const bytes = Buffer.alloc(8); bytes.writeBigUInt64BE(BigInt(length)); return bytes; }
 
 /** ZIP with stored entries keeps fixtures independent of shell tools and compression libraries. */
-function zip(files: ReadonlyMap<string, Buffer>): Buffer {
+export function zip(files: ReadonlyMap<string, Buffer>): Buffer {
 	const entries: Buffer[] = [];
 	const directory: Buffer[] = [];
 	let offset = 0;

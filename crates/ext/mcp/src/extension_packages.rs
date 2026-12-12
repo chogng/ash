@@ -199,6 +199,16 @@ impl PackageContributions {
             if descriptor.id != source.id() || package.definitions.contains_key(&id) {
                 return Err(ConnectorPackageIssue::InvalidDeclaration);
             }
+            // The Docs editor leases this file picker directly. It has no account
+            // and never supplies credentials to the independent docs_read server.
+            if source.package().id == "marketplace.docs@ash"
+                && source.id() == "local-docx"
+                && descriptor.authentication.as_deref() == Some("none")
+                && descriptor.mcp_server.is_none()
+                && !local_servers.contains_key(source.id())
+            {
+                continue;
+            }
             if descriptor
                 .authentication
                 .as_deref()

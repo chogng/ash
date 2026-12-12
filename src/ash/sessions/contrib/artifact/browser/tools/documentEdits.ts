@@ -4,7 +4,7 @@ import { localize } from '../../../../../nls.js';
 import type { ArtifactDocumentEdit } from '../../../../services/appTools/common/artifactTools.js';
 
 /** Resolve every edit against the same snapshot before touching the undoable text model. */
-export function documentEdits(model: ITextModel, source: string, edits: readonly ArtifactDocumentEdit[]): IIdentifiedSingleEditOperation[] {
+export function documentEditRanges(source: string, edits: readonly ArtifactDocumentEdit[]) {
 	const ranges = edits.map(edit => {
 		if (edit.type === 'append') return { start: source.length, end: source.length, text: edit.text };
 		const start = source.indexOf(edit.old);
@@ -18,7 +18,11 @@ export function documentEdits(model: ITextModel, source: string, edits: readonly
 			throw new Error(localize('sessions.artifacts.overlappingDocumentEdits', 'Document edits must address separate passages.'));
 		}
 	}
-	return ranges.map(({ start, end, text }) => ({
+	return ranges;
+}
+
+export function documentEdits(model: ITextModel, source: string, edits: readonly ArtifactDocumentEdit[]): IIdentifiedSingleEditOperation[] {
+	return documentEditRanges(source, edits).map(({ start, end, text }) => ({
 		range: Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
 		text,
 	}));

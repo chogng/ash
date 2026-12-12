@@ -5,6 +5,11 @@ import { DocsCommentsFocused } from './docsCommentsWidget.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { Schemas } from '../../../../base/common/network.js';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { basename, extUri } from '../../../../base/common/resources.js';
+import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
@@ -31,20 +36,23 @@ import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/edit
 import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.js';
 import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat/common/model/chatMarkdownRichContent.js';
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
-import { DOCS_DEFAULT_MODE_SETTING, DOCS_ARKDOWN_EDITOR_ID, type DocsEditorMode } from '../common/docs.js';
-import { createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
-import { readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
+import { DOCX_EDITOR_ID, DocxContentFocused, isLocalDocx, DOCS_DEFAULT_MODE_SETTING, DOCS_ARKDOWN_EDITOR_ID, type DocsEditorMode } from '../common/docs.js';
+import { CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
+import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifact, importDocumentArtifact, openWritingDraft } from './docsImportExport.js';
-import { createArkdownDocsInput } from './docsEditorInput.js';
+import { createArkdownDocsInput, createDocxInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);
 
-// Textareas retain native text undo; other comment controls route undo to the
-// owning document instead of another visible Code editor.
+// The connected document and comment controls own their respective undo histories.
 for (const keybinding of [KeyMod.CtrlCmd | KeyCode.KeyZ, KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyZ, KeyMod.CtrlCmd | KeyCode.KeyY]) {
-	KeybindingsRegistry.registerKeybindingPassThrough({ keybinding, when: DocsCommentsFocused.isEqualTo(true), priority: KeybindingWeight.WorkbenchContrib + 10 });
+	KeybindingsRegistry.registerKeybindingPassThrough({
+		keybinding,
+		when: ContextKeyExpr.or(DocsCommentsFocused.isEqualTo(true), DocxContentFocused.isEqualTo(true)),
+		priority: KeybindingWeight.WorkbenchContrib + 10,
+	});
 }
 
 DocumentTypes.enableFileEditors();
@@ -85,6 +93,18 @@ registerEditorPane({
 	},
 });
 
+registerEditorPane({
+	id: DOCX_EDITOR_ID,
+	get name() { return localize('document.output.docx', 'Word document (DOCX)'); },
+	canOpen: input => input.editorId === DOCX_EDITOR_ID && !isResourceDiffEditorInput(input) && isLocalDocx(input.resource) ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	createInput: createDocxInput,
+	async create(options) {
+		if (!options.instantiationService) throw new Error('Docs requires the Workbench instantiation service');
+		const { DocxEditorPane } = await import('./docxEditorPane.js');
+		return options.instantiationService.createInstance(DocxEditorPane);
+	},
+});
+
 CommandsRegistry.register(EDIT_CHAT_WRITING_COMMAND_ID, (accessor, html, title) => {
 	if (typeof html !== 'string' || title !== undefined && typeof title !== 'string') {
 		throw new TypeError(localize('sessions.artifacts.writingImportFailed', 'This writing block could not be opened in Docs.'));
@@ -114,6 +134,43 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 });
 
 const chatWorkspace = ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code');
+
+registerAction2(class ConnectLocalDocx extends Action2 {
+	constructor() {
+		super({
+			id: CONNECT_LOCAL_DOCX_COMMAND_ID, title: localize2({ bundle: 'ash.docs', key: 'connectLocal' }, 'Connect Local Word Document…'),
+			icon: Lxicon.docxBlue, f1: true, precondition: chatWorkspace,
+			menu: [
+				{ id: MenuId.MenubarFileMenu, when: chatWorkspace, group: '2_files', order: 9 },
+				{ id: Menus.EditorAddTab, when: chatWorkspace, group: 'navigation', order: 2 },
+			],
+		});
+	}
+
+	override async run(accessor: ServicesAccessor): Promise<void> {
+		const context = accessor.get(IContextKeyService);
+		if (!context.contextMatchesRules(chatWorkspace)) return;
+		const storage = accessor.get(IStorageService);
+		const sessions = accessor.get(ISessionsManagementService);
+		const open = createDocsOpener(accessor);
+		const resource = (await accessor.get(IFileDialogService).showOpenDialog({
+			canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
+			filters: [{ name: localize('document.output.docx', 'Word document (DOCX)'), extensions: ['docx'] }],
+		}))?.[0];
+		if (!resource || !context.contextMatchesRules(chatWorkspace)) return;
+		if (!isLocalDocx(resource)) throw new Error(localize('document.output.unsupportedInput', 'The selected file format is not supported by this document provider.'));
+		const title = basename(resource);
+		const existing = readArtifactSessionBindings(storage).find(item => item.kind === 'docs' && extUri.isEqual(item.resource, resource));
+		if (!existing) {
+			const { session, threadId } = await sessions.startNewSession(title, {
+				workspace: { type: 'current' }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
+				creation: { kind: 'chat', catalogOnly: true, token: CancellationToken.None },
+			});
+			await saveArtifactSessionBinding(storage, { resource, kind: 'docs', sessionId: session.sessionId, threadId });
+		}
+		if (context.contextMatchesRules(chatWorkspace)) await open(existing?.resource ?? resource, { label: title });
+	}
+});
 
 registerAction2(class ChooseDocsMode extends Action2 {
 	constructor() { super({ id: 'sessions.docs.chooseEditor', title: localize2({ bundle: 'ash.docs', key: 'chooseMode' }, 'Choose default Docs view'), f1: true, precondition: chatWorkspace }); }
@@ -146,7 +203,7 @@ CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, accessor => cre
 
 CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label) => {
 	const bound = readArtifactSessionBindings(accessor.get(IStorageService)).find(binding => binding.kind === 'docs' && binding.resource.toString() === value);
-	if (bound) return createDocsOpener(accessor)(bound.resource, { label: typeof label === 'string' ? label : localize('sessions.artifacts.untitledDocument', 'Untitled document') });
+	if (bound) return createDocsOpener(accessor)(bound.resource, { label: typeof label === 'string' ? label : isLocalDocx(bound.resource) ? basename(bound.resource) : localize('sessions.artifacts.untitledDocument', 'Untitled document') });
 	// Card targets must still belong to a retained document editor.
 	const generated = accessor.get(IArtifactCatalogService);
 	const input = accessor.get(IEditorPart).groups.flatMap(group => group.editors.map(editor => editor.input)).find(input =>

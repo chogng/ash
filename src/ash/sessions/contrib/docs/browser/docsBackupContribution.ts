@@ -17,7 +17,8 @@ import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
-import { createArkdownDocsInput } from './docsEditorInput.js';
+import { createArkdownDocsInput, createDocxInput } from './docsEditorInput.js';
+import { DOCX_EDITOR_ID, isLocalDocx } from '../common/docs.js';
 
 /** Profile-owned Docs recovery remains independent of the selected conversation workspace. */
 export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkbenchContribution {
@@ -35,7 +36,7 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 	const generated = accessor.get(IArtifactCatalogService);
 	const docs = accessor.get(IDocsService);
 	// Source and Docs facades share a Markdown model, including after either view closes.
-	const isDocsCopy = (copy: IWorkingCopy) => copy.backupContentType === 'text/markdown' || /\.md$/iu.test(copy.resource.path);
+	const isDocsCopy = (copy: IWorkingCopy) => copy.typeId === DOCX_EDITOR_ID || copy.backupContentType === 'text/markdown' || /\.md$/iu.test(copy.resource.path);
 	const docsEvent = (event: Event<IWorkingCopy>): Event<IWorkingCopy> => (listener, thisArgs, disposables) =>
 		event(copy => { if (isDocsCopy(copy)) listener.call(thisArgs, copy); }, undefined, disposables);
 	const tracker = lifetime.add(new WorkingCopyBackupTracker({
@@ -54,10 +55,12 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 	lifetime.add(lifecycle.onBeforeShutdownError(event => { if (event.reason === 'pageHide') tracker.completeShutdown(); }));
 
 	const isDocsBackup = (backup: WorkingCopyBackup) =>
-		backup.kind === 'text' && (backup.contentType === 'text/markdown' || /\.md$/iu.test(backup.resource.path));
+		backup.kind === 'structuredDocument' && backup.typeId === DOCX_EDITOR_ID && isLocalDocx(backup.resource)
+		|| backup.kind === 'text' && (backup.contentType === 'text/markdown' || /\.md$/iu.test(backup.resource.path));
 	lifetime.add(workingCopyEditors.registerHandler({
 		handles: isDocsBackup,
 		createEditor: backup => {
+			if (backup.typeId === DOCX_EDITOR_ID) return createDocxInput({ resource: backup.resource });
 			const source = { resource: backup.resource, label: backup.label, initialText: backup.resource.scheme === 'untitled' ? backup.content : undefined };
 			return backup.contentType === 'text/markdown' ? createArkdownDocsInput(source) : { ...source, languageId: 'markdown' };
 		},
@@ -85,7 +88,7 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 							canRestore: () => !lifetime.isDisposed,
 							openEditor: async input => {
 								// Restore Artifacts without replacing the selected conversation.
-								const groupId = recovery.contentType === 'text/markdown' ? editors.pageGroupId : editors.groups.find(group => group.id !== editors.pageGroupId)!.id;
+								const groupId = recovery.typeId === DOCX_EDITOR_ID || recovery.contentType === 'text/markdown' ? editors.pageGroupId : editors.groups.find(group => group.id !== editors.pageGroupId)!.id;
 								return (await editors.openEditor(input, { pinned: true, inactive: true, preserveFocus: true }, { groupId })).workingCopy;
 							},
 						});

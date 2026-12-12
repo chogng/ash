@@ -502,6 +502,23 @@ if (new URL(location.href).searchParams.has('customize')) {
 			? [{ reference: { id: 'connector:library' }, kind: 'connector', id: 'library', contractVersion: '1', permissions: [], authenticationProvider: 'library' }]
 			: [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp', id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
 	}] : [];
+	const docsPlugin = new URL(location.href).searchParams.has('docsPlugin');
+	if (docsPlugin) {
+		const { FileDialogService } = await import('../../../src/ash/workbench/services/dialogs/browser/fileDialogService.js');
+		FileDialogService.prototype.showOpenDialog = async options => {
+			if (options.canSelectFiles && !options.canSelectMany && options.filters?.[0]?.extensions.join() === 'docx') {
+				document.body.dataset.docsPicked = 'true';
+			}
+			return undefined;
+		};
+		for (const id of ['marketplace.docs@ash', 'marketplace.docs@other']) {
+			summaries.push({ id, version: '0.1.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit Word files.' });
+			installed.push({
+				installationId: 'installed:' + id, package: { id, version: '0.1.0', digest: 'a'.repeat(64) }, state: 'installed',
+				capabilities: [{ reference: { id: 'picker:' + id }, kind: 'connector', id: 'local-docx', contractVersion: '1', permissions: [], authenticationProvider: null }],
+			});
+		}
+	}
 	if (withPluginSkills) {
 		for (const [id, name] of [['marketplace.github@ash', 'code-review'], ['fixture.skill@ash', 'standalone']] as const) {
 			installed.push({
@@ -563,6 +580,16 @@ if (new URL(location.href).searchParams.has('customize')) {
 				{ id: 'ash.github', enabled: nativeGitHub === 'enabled', running: nativeGitHub === 'enabled' },
 			] : [] }),
 			listInstalled: async () => ({ instanceId: 'fixture', generation: 1 + installed.length, packages: installed }),
+			acquireCapability: async ({ capability }) => {
+				if (!docsPlugin || capability.id !== 'picker:marketplace.docs@ash') throw new Error('Unknown fixture connector');
+				return {
+					lease: { id: 'docs-picker', capability, installationId: 'installed:marketplace.docs@ash' },
+					spec: { kind: 'connector', contractVersion: '1', authenticationProvider: null, mcp: null },
+				};
+			},
+			releaseCapability: async ({ leaseId }) => {
+				if (leaseId === 'docs-picker') document.body.dataset.docsReleased = 'true';
+			},
 			install: async ({ packageId, version }) => {
 				if (new URL(location.href).searchParams.has('installFails')) throw new Error('Synthetic installation failure');
 				if (installed.some(item => item.package.id === packageId)) throw new Error('Duplicate installation');

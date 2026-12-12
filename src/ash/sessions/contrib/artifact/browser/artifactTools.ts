@@ -2,6 +2,9 @@ import { extUri } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IFileTextModelService } from '../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
+import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { DOCX_EDITOR_ID, isLocalDocx } from '../../docs/common/docs.js';
+import { DocxWorkingCopy } from '../../docs/browser/docxWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { getArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
@@ -19,6 +22,7 @@ interface ArtifactContent {
 	readonly content: string;
 	readonly format: string;
 	readonly instructions: string;
+	readonly version?: string;
 	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact'; }>): Promise<void>;
 }
 
@@ -30,6 +34,7 @@ export class ArtifactTools implements IArtifactTools {
 		@IArtifactTableService private readonly tables: IArtifactTableService,
 		@IArtifactCanvasEditorService private readonly canvases: IArtifactCanvasEditorService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
+		@IWorkingCopyService private readonly copies: IWorkingCopyService,
 	) { }
 
 	public async execute(caller: { readonly sessionId: string; readonly threadId: string; }, operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown> {
@@ -38,6 +43,20 @@ export class ArtifactTools implements IArtifactTools {
 		const { resource, kind } = binding;
 		switch (kind) {
 			case 'docs': {
+				if (isLocalDocx(resource)) {
+					// A persisted path alone cannot grant file access. Only a currently connected copy participates.
+					const copy = this.copies.get({ resource, typeId: DOCX_EDITOR_ID });
+					if (!(copy instanceof DocxWorkingCopy) || copy.hasExternalChange) throw artifactUnavailable();
+					const version = copy.editVersion;
+					return applyArtifactOperation(kind, operation, {
+						content: copy.document.text, version, format: 'docx',
+						instructions: 'Paragraphs are separated by newlines. Replace a unique exact plain-text passage inside one paragraph or append new plain-text paragraphs. Do not use Markdown. Fields, drawings and revisions are protected.',
+						commit: async edit => {
+							if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
+							await copy.editFromChat(version, edit.edits, signal);
+						},
+					}, signal);
+				}
 				if (!isBoundDocsDraft(this.profiles.currentProfile.location, resource)) throw artifactUnavailable();
 				using reference = await this.text.acquire({ resource, languageId: 'markdown', contentType: 'text/markdown' }, signal, { activateLanguageFeatures: false, waitForSyntax: false });
 				const model = reference.model;
@@ -99,7 +118,7 @@ export class ArtifactTools implements IArtifactTools {
 async function applyArtifactOperation(kind: string, operation: ArtifactToolOperation, target: ArtifactContent, signal: AbortSignal): Promise<unknown> {
 	const content = new TextEncoder().encode(target.content);
 	if (content.length > maxContentBytes) throw contentTooLarge();
-	const digest = await crypto.subtle.digest('SHA-256', content);
+	const digest = await crypto.subtle.digest('SHA-256', target.version ? new TextEncoder().encode(target.version + '\0' + target.content) : content);
 	const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 	signal.throwIfAborted();
 	if (operation.type === 'readBoundArtifact') return { kind, revision, format: target.format, instructions: target.instructions, content: target.content };

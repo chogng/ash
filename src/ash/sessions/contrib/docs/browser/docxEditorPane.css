@@ -1,0 +1,164 @@
+.ash-docx-scroll {
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	overflow: auto;
+	padding: var(--ash-spacing-size160);
+	background: var(--ash-editor-background);
+	overscroll-behavior: contain;
+}
+
+.ash-docx-pages {
+	width: max-content;
+	min-width: 100%;
+}
+
+/* The paper and ink are print colors. Keep their contrast independent of the surrounding theme. */
+.ash-docx-page {
+	position: relative;
+	isolation: isolate;
+	box-sizing: border-box;
+	margin: 0 auto 20px;
+	background: white;
+	color: black;
+	color-scheme: light;
+	box-shadow: 0 1px 6px var(--ash-widget-shadow);
+	outline: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	font:
+		11pt / 1.15 Calibri,
+		"Microsoft YaHei",
+		sans-serif;
+	letter-spacing: normal;
+	text-align: start;
+	user-select: text;
+	cursor: text;
+}
+
+.ash-docx-page > header,
+.ash-docx-page > footer {
+	position: absolute;
+}
+
+.ash-docx-body {
+	display: flow-root;
+	height: 100%;
+}
+
+.ash-docx-columns {
+	display: flex;
+}
+
+.ash-docx-balanced > [data-keep] {
+	break-inside: avoid;
+}
+
+.ash-docx-balanced > [data-keep-next] {
+	break-after: avoid;
+}
+
+.ash-docx-column {
+	display: flow-root;
+	position: relative;
+	min-width: 0;
+	height: 100%;
+}
+
+.ash-docx-column-rule::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	height: var(--ash-docx-rule-height, 100%);
+	right: var(--ash-docx-rule-offset);
+	border-right: 1px solid currentColor;
+}
+
+.ash-docx-footnotes {
+	position: absolute;
+	font-size: 9pt;
+	padding-top: 6px;
+}
+
+.ash-docx-footnotes::before {
+	content: "";
+	display: block;
+	width: min(192px, 33%);
+	border-top: 1px solid currentColor;
+	margin-bottom: 8px;
+}
+
+.ash-docx-page math {
+	font-family: "Cambria Math", math;
+	line-height: normal;
+}
+
+.ash-docx-anchor {
+	position: relative;
+	float: left;
+	width: 0;
+	height: 0;
+}
+
+.ash-docx-shape {
+	display: inline-flex;
+	flex-direction: column;
+	overflow: hidden;
+	box-sizing: border-box;
+	text-indent: 0;
+}
+
+.ash-docx-page .ash-docx-shape p {
+	margin: 0;
+}
+
+.ash-docx-page p {
+	margin: 0;
+	white-space: pre-wrap;
+	word-break: normal;
+	line-break: strict;
+	overflow-wrap: anywhere;
+	tab-size: 48px;
+	min-height: 1lh;
+}
+
+.ash-docx-page p[data-marker]::before {
+	content: attr(data-marker);
+	display: inline-block;
+	min-width: 1.5em;
+	text-indent: 0;
+}
+
+.ash-docx-page p[contenteditable]:focus {
+	outline: none;
+	caret-color: currentColor;
+}
+
+.ash-docx-page p[contenteditable]:focus-visible {
+	box-shadow: -2px 0 var(--ash-focusBorder);
+}
+
+.ash-docx-page table {
+	border-collapse: collapse;
+	table-layout: fixed;
+	max-width: 100%;
+	width: 100%;
+}
+
+.ash-docx-page td {
+	padding: 0 7px;
+	overflow-wrap: anywhere;
+}
+
+.ash-docx-page img {
+	max-width: 100%;
+}
+
+.ash-docx-status {
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+	text-align: center;
+	font-size: var(--ash-fontSize-small);
+	color: var(--ash-descriptionForeground);
+}
+
+.ash-docx-status.conflict {
+	color: var(--ash-errorForeground);
+}

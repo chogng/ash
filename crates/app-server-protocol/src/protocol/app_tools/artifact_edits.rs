@@ -6,7 +6,7 @@ use serde::Serialize;
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ArtifactDocumentEdit {
-    /// Append Markdown at the end, including any needed newlines.
+    /// Append content in the format requested by the bound document, including any needed newlines.
     Append { text: String },
     /// Replace one exact occurrence from the document read at this revision.
     Replace { old: String, text: String },

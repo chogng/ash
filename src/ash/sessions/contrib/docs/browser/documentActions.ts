@@ -6,6 +6,9 @@ import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { basename } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../nls.js';
@@ -13,8 +16,41 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { artifactDetailEntry } from '../../artifact/common/artifactWorkspace.js';
-import { createArkdownDocsInput } from './docsEditorInput.js';
+import { createArkdownDocsInput, createDocxInput } from './docsEditorInput.js';
+import { isLocalDocx } from '../common/docs.js';
 import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+
+export const CONNECT_LOCAL_DOCX_COMMAND_ID = 'sessions.docs.connectLocal';
+
+/** The signed plugin contributes a picker action. The selected file and its lifetime belong to Docs. */
+export function docsConnectorAction(accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) {
+	if (installation.package.id !== 'marketplace.docs@ash' || installation.state !== 'installed') return undefined;
+	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === 'local-docx');
+	if (!connector || connector.contractVersion !== '1' || connector.authenticationProvider !== null) return undefined;
+	const context = accessor.get(IContextKeyService);
+	if (context.getValue(AgentWindowModeContext.key) === 'code') return undefined;
+	const extensions = accessor.get(IExtensionManagementService);
+	const commands = accessor.get(ICommandService);
+	return {
+		label: localize({ bundle: 'ash.docs', key: 'connectLocal' }, 'Connect Local Word Document…'),
+		status: localize({ bundle: 'ash.docs', key: 'localConnectorStatus' }, 'Select a Word document to edit in Chat. Changes save automatically to the original file.'),
+		serverLabel: (id: string) => id === 'docs' ? localize({ bundle: 'ash.docs', key: 'offlineReader' }, 'Optional read-only tool (Python)') : undefined,
+		async run(isCurrent: () => boolean): Promise<void> {
+			const { lease, spec } = await extensions.acquireCapability(connector.reference.id);
+			try {
+				if (!isCurrent() || context.getValue(AgentWindowModeContext.key) === 'code') return;
+				if (lease.installationId !== installation.installationId || lease.capability.id !== connector.reference.id
+					|| spec.kind !== 'connector' || spec.contractVersion !== '1' || spec.authenticationProvider !== null || spec.mcp !== null) {
+					throw new Error(localize({ bundle: 'ash.docs', key: 'connectorUnavailable' }, 'The local Word connector is unavailable. Reopen the Docs plugin and try again.'));
+				}
+				await commands.executeCommand(CONNECT_LOCAL_DOCX_COMMAND_ID);
+			} finally {
+				await extensions.releaseCapability(lease.id);
+			}
+		},
+	};
+}
 
 export async function createDocsDocument(accessor: ServicesAccessor, title = localize('document.untitled', 'Untitled')): Promise<void> {
 	await createDocsOpener(accessor)(newDocsResource(title));
@@ -26,6 +62,7 @@ export function restoredDocsResource(storage: IStorageService): URI | undefined 
 	const saved = storage.get(activeDocsKey, StorageScope.WORKSPACE);
 	if (!saved) return undefined;
 	const resource = URI.parse(saved);
+	if (isLocalDocx(resource)) return resource;
 	if (![Schemas.file, Schemas.untitled, Schemas.vscodeUserData].includes(resource.scheme) || !/\.md$/iu.test(resource.path)) return undefined;
 	return resource;
 }
@@ -51,7 +88,8 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 	const instantiation = accessor.get(IInstantiationService);
 	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	return async (resource: URI, options: { source?: 'restore'; label?: string; initialText?: string; } = {}) => {
-		if (!/\.md$/iu.test(resource.path)) throw new Error(localize({ bundle: 'ash.docs', key: 'unsupportedImport' }, 'This document contains content that Docs cannot import.'));
+		const connected = isLocalDocx(resource);
+		if (!connected && !/\.md$/iu.test(resource.path)) throw new Error(localize({ bundle: 'ash.docs', key: 'unsupportedImport' }, 'This document contains content that Docs cannot import.'));
 		const draftSource = resource.scheme === Schemas.untitled ? resource : undefined;
 		// Chat drafts have an internal file identity before editing; export chooses a separate destination.
 		if (resource.scheme === Schemas.untitled) {
@@ -63,7 +101,7 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 			resource = target;
 		}
 		const source = { resource, label: options.label, initialText: options.initialText };
-		const input = createArkdownDocsInput(source);
+		const input = connected ? createDocxInput(source) : createArkdownDocsInput(source);
 		const sessionEntry = instantiation.invokeFunction(boundArtifactSessionEntry, resource);
 		const entry = {
 			...artifactDetailEntry, ...sessionEntry, id: 'docs',

@@ -329,6 +329,23 @@ suite('Customize page', () => {
 		await expect(detail).toHaveAttribute('src', src!);
 	});
 
+	test('the installed Docs connector opens the local picker and releases its lease on cancel', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1400, height: 900 });
+		await page.goto('/sessions.html?customize&docsPlugin');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const nav = customizeNavigation(page);
+		const pick = page.locator('.ash-customize').getByRole('button', { name: 'Connect Local Word Document…', exact: true });
+		await nav.getByRole('treeitem', { name: 'marketplace.docs@other', exact: true }).click();
+		await expect(page.locator('.ash-customize').getByRole('button', { name: 'Uninstall', exact: true })).toBeVisible();
+		await expect(pick).toHaveCount(0);
+		await nav.getByRole('treeitem', { name: 'Docs', exact: true }).click();
+		await pick.click();
+		await expect(page.locator('body')).toHaveAttribute('data-docs-picked', 'true');
+		await expect(page.locator('body')).toHaveAttribute('data-docs-released', 'true');
+	});
+
 	test('keeps bundled skills in their plugins and shares unframed rows with Discover', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1400, height: 900 });
@@ -349,7 +366,7 @@ suite('Customize page', () => {
 		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
 		const skills = root.getByRole('tabpanel', { name: 'Skills' });
 		await expect(skills.getByRole('button', { name: 'local-notes', exact: true })).toBeVisible();
-		await item('marketplace.github@ash').click();
+		await item('GitHub').click();
 		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
 		await expect(skills.locator('.ash-customize-row-name')).toHaveText('code-review');
 		await expect(skills.locator('.ash-customize-row-metadata')).toHaveText('Disabled');

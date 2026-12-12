@@ -1,4 +1,5 @@
 import { IDocsService } from '../common/docsService.js';
+import { isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
@@ -43,7 +44,7 @@ registerArtifactCatalogSource(accessor => {
 				const identity = binding.resource.toString();
 				documents.add(identity);
 				cards.push({
-					title: localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle('docs')),
+					title: isLocalDocx(binding.resource) ? basename(binding.resource) : localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle('docs')),
 					kind: 'docs', owner: 'you', resource: binding.resource, detail: getArtifactTitle('docs'),
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});

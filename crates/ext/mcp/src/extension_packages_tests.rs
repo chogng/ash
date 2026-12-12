@@ -133,6 +133,50 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
 }
 
 #[test]
+fn local_docs_connector_is_leased_separately_from_its_read_only_server() {
+    let root = tempfile::tempdir().unwrap();
+    let registry: Arc<dyn ExtensionSource> = Arc::new(Registry);
+    let sources = ash_core_plugins::ExtensionSources::new([(
+        ash_utils_plugins::ExtensionSourceId::new("ash").unwrap(),
+        registry,
+    )])
+    .unwrap();
+    let manager = Arc::new(ExtensionPackageManager::open(root.path(), sources).unwrap());
+    let package = manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.docs@ash".into(),
+            version: Some("0.1.0".into()),
+        })
+        .unwrap();
+    let catalog =
+        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| true, |_| false)
+            .unwrap();
+    assert!(catalog.issues().is_empty());
+    assert!(catalog.definitions().is_empty());
+    let servers = catalog.provider().standalone_servers().unwrap();
+    assert_eq!(servers.len(), 1);
+    assert_eq!(
+        servers[0].definition().id().as_str(),
+        "marketplace:marketplace.docs@ash:mcp:docs"
+    );
+    let capability = manager
+        .acquire_capability(AcquireCapabilityRequest {
+            capability: package.capabilities[0].reference.clone(),
+        })
+        .unwrap();
+    assert!(matches!(
+        capability.spec,
+        ash_core_plugins::ActivationSpec::Connector(spec)
+            if spec.mcp.is_none() && spec.authentication_provider.is_none()
+    ));
+    manager
+        .release_capability(ReleaseCapabilityRequest {
+            lease_id: capability.lease.id,
+        })
+        .unwrap();
+}
+
+#[test]
 fn unsupported_packages_do_not_hide_healthy_connections_or_publish_orphaned_servers() {
     let root = tempfile::tempdir().unwrap();
     let manager = Arc::new(
@@ -327,17 +371,29 @@ impl Payload {
     fn new(id: String) -> Self {
         let mut files: Vec<(&'static str, &'static [u8])> = Vec::new();
         let mut capabilities = Vec::new();
+        let docs = id == "marketplace.docs";
         let mut add = |kind, path: &'static str, contents: &'static [u8]| {
             files.push((path, contents));
             capabilities.push(ExtensionPackageCapability {
                 kind,
-                id: "github".into(),
+                id: match (docs, kind) {
+                    (true, CapabilityKind::Connector) => "local-docx",
+                    (true, _) => "docs",
+                    _ => "github",
+                }
+                .into(),
                 path: path.into(),
                 runtime: None,
                 language_ids: Vec::new(),
             });
         };
-        if id != "marketplace.standalone" {
+        if docs {
+            add(
+                CapabilityKind::Connector,
+                "connectors/local-docx.json",
+                br#"{"schemaVersion":1,"id":"local-docx","displayName":"Local Word document","authentication":"none"}"#,
+            );
+        } else if id != "marketplace.standalone" {
             let connector: &[u8] = match id.as_str() {
                 "marketplace.broken" => br#"{"schemaVersion":1,"id":"github","displayName":"Broken","mcpServer":"missing"}"#,
                 "marketplace.native" => br#"{"schemaVersion":1,"id":"github","displayName":"Native","authentication":"oauth"}"#,
@@ -350,7 +406,14 @@ impl Payload {
                 connector,
             );
         }
-        if id != "marketplace.native" {
+        if docs {
+            add(
+                CapabilityKind::Mcp,
+                "mcp/docs.json",
+                br#"{"schemaVersion":1,"transport":"stdio","command":"server/docs.py","args":[]}"#,
+            );
+            files.push(("server/docs.py", b"# read-only fixture"));
+        } else if id != "marketplace.native" {
             let mcp: &[u8] = if id == "marketplace.invalid" {
                 br#"{"schemaVersion":1,"transport":"http","url":"https://example.com/mcp#invalid"}"#
             } else {
@@ -361,7 +424,7 @@ impl Payload {
         Self {
             package: PackageRef {
                 id,
-                version: "1.0.0".into(),
+                version: if docs { "0.1.0" } else { "1.0.0" }.into(),
                 digest: package_digest(&files),
             },
             capabilities,

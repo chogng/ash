@@ -111,17 +111,18 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			if (nativePlugins.some(item => item.registryId === installation.package.id)) {
 				return undefined;
 			}
-			if (isAcademyExtension(installation.package.id)) {
-				return installation;
-			}
+			const { id, version, digest } = installation.package;
 			// A standalone skill and a plugin bundling a skill use the same capability kind.
 			const hasEditor = installation.capabilities.some(capability => capability.kind === 'editorExtension');
-			if (!hasEditor && !installation.capabilities.some(capability => capability.kind === 'skill')) {
-				return installation;
+			const fromAsh = id.endsWith('@ash');
+			if (isAcademyExtension(id) || (!fromAsh && !hasEditor && !installation.capabilities.some(capability => capability.kind === 'skill'))) {
+				return { installation, name: id };
 			}
-			const details = await this.extensions.get(installation.package.id, installation.package.version).catch(() => undefined);
+			const details = await this.extensions.get(id, version).catch(() => undefined);
 			if (details?.packageType === 'skill' || (hasEditor && details?.packageType !== 'plugin')) { return undefined; }
-			return installation;
+			// Keep the source visible for independent registries, including same-name plugins.
+			const name = fromAsh && details?.package.digest === digest ? details.displayName.trim() || id : id;
+			return { installation, name };
 		}));
 		return {
 			note: [builtIn, registry, local]
@@ -133,13 +134,15 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 					const owner = registrySkillOwner(companion);
 					return owner ? { ...item, skillOwners: [...item.skillOwners ?? [], owner] } : item;
 				}),
-				...registryPlugins.filter(installation => installation !== undefined).map(installation => ({
+				...registryPlugins.filter(item => item !== undefined).map(({ installation, name }) => ({
 					id: installation.installationId,
 					icon: getRegistryPluginIcon(installation.package.id),
 					loadIcon: () => this.extensions.getPackageIcon(installation.package.id, installation.package.version),
 					skillOwners: skillOwners(registrySkillOwner(installation)),
-					name: installation.package.id,
-					description: installation.capabilities.map(capability => capability.kind).join(' · '),
+					name,
+					description: name === installation.package.id
+						? installation.capabilities.map(capability => capability.kind).join(' · ')
+						: `${installation.package.id} · ${installation.package.version}`,
 					metadata:
 						installation.state === 'pendingRemoval'
 							? localize('customize.removing', 'Removal pending')
@@ -148,7 +151,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 						{
 							id: installation.package.id,
 							version: installation.package.version,
-							displayName: installation.package.id,
+							displayName: name,
 							description: '',
 							packageType: 'installed',
 						},

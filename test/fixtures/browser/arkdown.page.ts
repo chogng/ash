@@ -1,4 +1,8 @@
 import { URI } from '../../../src/ash/base/common/uri.js';
+import { FileService } from '../../../src/ash/platform/files/common/fileService.js';
+import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
+import { DocxWorkingCopy } from '../../../src/ash/sessions/contrib/docs/browser/docxWorkingCopy.js';
+import { DocxView } from '../../../src/ash/sessions/contrib/docs/browser/docxView.js';
 import { exportDocsDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
 import './chatFixtureLocalization.js';
 import '../../../src/ash/sessions/browser/media/style.css';
@@ -48,7 +52,28 @@ let model: TextModel | undefined;
 let editor: ArkdownEditor | undefined;
 let comments: DocsCommentsWidget | undefined;
 const errors: string[] = [];
+let docx: DocxWorkingCopy | undefined;
 const fixture = {
+	async openDocx(bytes: number[]) {
+		backgroundEditors.clear();
+		const files = backgroundEditors.add(new FileService());
+		const resource = URI.file('/notes/input.docx');
+		backgroundEditors.add(files.registerProvider('file', backgroundEditors.add(new InMemoryFileSystemProvider())));
+		await files.createDirectory(URI.file('/notes'));
+		await files.writeFileBytes(resource, new Uint8Array(bytes));
+		const host = document.getElementById('root')!;
+		host.replaceChildren();
+		const pages = document.createElement('div');
+		pages.className = 'ash-docx-pages';
+		host.append(pages);
+		docx = backgroundEditors.add(await DocxWorkingCopy.open(resource, files, document, new AbortController().signal));
+		backgroundEditors.add(new DocxView(pages, docx, () => {}));
+	},
+	get docxText() { return docx!.document.text; },
+	async saveDocx() {
+		await docx!.save(new AbortController().signal);
+		return Array.from(docx!.document.serialize());
+	},
 	async backgroundHighlights(count: number) {
 		backgroundEditors.clear();
 		backgroundEditorLifetimes.length = 0;
