@@ -1,4 +1,4 @@
 interface:
-  display_name: "Claude 风格的桌面体验"
-  short_description: "借鉴 Claude 桌面端的视觉层次，审视和打磨 Ash 界面"
-  default_prompt: "用 $ux-claude 对比这个页面和 Claude 桌面端，找出最影响阅读和操作的细节，给出具体改法。"
+  display_name: "Claude UI 设计风格"
+  short_description: "借鉴 Claude UI 的视觉层次、排版和交互，设计与打磨 Ash 界面"
+  default_prompt: "用 $ux-claude 评审这个界面，指出最影响使用的细节、值得保留的设计和具体改法。"
