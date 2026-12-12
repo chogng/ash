@@ -41,7 +41,6 @@ import { ISessionsManagementService } from '../../../workbench/contrib/sessions/
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { Menus } from '../../browser/menus.js';
-import { CHAT_NAVIGATION_FOCUS_CONTEXT } from '../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { SessionsList } from '../../contrib/sessions/browser/views/sessionsList.js';
 import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
@@ -74,7 +73,6 @@ const listContextMenus = { showContextMenu() { } } as unknown as IContextMenuSer
 const listDialogs = { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService;
 const noAttention = { blockedSessions: constObservable([]), ignore: () => undefined };
 const chatCatalogAccessibility: SessionsCatalogAccessibility = {
-	focusContext: CHAT_NAVIGATION_FOCUS_CONTEXT,
 	verbositySetting: AccessibilityVerbositySettingId.Chat,
 	hint: () => '',
 };
