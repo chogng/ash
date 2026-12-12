@@ -27,7 +27,7 @@ export function parseChatFollowupFooter(source: string): { readonly text: string
 }
 
 export function chatResponseFollowups(turn: Turn | undefined): { readonly responseId: string; readonly prompts: readonly string[]; } | undefined {
-	if (turn?.status !== 'completed' || turn.kind && turn.kind !== 'coding') return undefined;
+	if (turn?.status !== 'completed' || turn.kind !== 'coding') return undefined;
 	const reply = lastChatAgentReply(turn);
 	if (!reply) return undefined;
 	const footer = parseChatFollowupFooter(reply.text);

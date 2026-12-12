@@ -136,13 +136,14 @@ impl ThreadController {
         let created = match resources.entry(key.clone()) {
             Entry::Occupied(_) => false,
             Entry::Vacant(entry) => {
-                let (session_id, turn, kind) = self.with_loaded_thread(thread_id, |loaded| {
-                    let (turn, kind) = loaded.snapshot.execution_turn(turn_id)?;
-                    Ok((loaded.snapshot.session_id.clone(), turn.clone(), kind))
+                let (session_id, turn) = self.with_loaded_thread(thread_id, |loaded| {
+                    let turn = loaded.snapshot.find_turn(turn_id)?;
+                    Ok((loaded.snapshot.session_id.clone(), turn.clone()))
                 })?;
                 if !is_interruptible_turn(turn.status) {
                     return Ok(());
                 }
+                let kind = turn.kind;
                 let observers = self.turn_observers.get();
                 let milestones = match start {
                     TurnStart::New => {

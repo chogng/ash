@@ -1811,7 +1811,10 @@ fn context_compaction_command_is_frozen_and_replayed_without_another_turn() {
             ..
         } if prompt == "preserve the deployment decision"
     ));
-    assert_legacy_execution_kind(snapshot, ash_protocol::TurnKind::ContextCompaction);
+    assert_eq!(
+        snapshot.turns[1].kind,
+        ash_protocol::TurnKind::ContextCompaction
+    );
 }
 
 #[test]
@@ -1838,21 +1841,10 @@ fn context_compaction_rejects_a_nonterminal_existing_turn() {
     assert_eq!(threads.read_thread(&thread).unwrap().turns.len(), 1);
 }
 
-fn assert_legacy_execution_kind(
-    mut snapshot: crate::ThreadSnapshot,
-    expected: ash_protocol::TurnKind,
-) {
-    let turn = snapshot.turns.last_mut().unwrap();
-    let id = turn.turn_id.clone();
-    turn.kind = ash_protocol::TurnKind::Coding;
-    let (stored, resolved) = snapshot.execution_turn(&id).unwrap();
-    assert_eq!(stored.kind, ash_protocol::TurnKind::Coding);
-    assert_eq!(resolved, expected);
-}
-
 #[test]
 fn shell_turn_atomically_persists_its_exact_command_and_tool_call() {
-    let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let store = Arc::new(InMemoryThreadStore::default());
+    let threads = ThreadController::with_store(store.clone());
     let thread_id = create_thread(&threads, "shell");
     let request = || StartShellTurnRequest {
         command_id: CommandId::new("shell-start").unwrap(),
@@ -1914,7 +1906,20 @@ fn shell_turn_atomically_persists_its_exact_command_and_tool_call() {
         serde_json::json!(["-lc", "cargo test -p ash-core"])
     );
     assert_eq!(arguments["working_directory"], ".");
-    assert_legacy_execution_kind(snapshot, ash_protocol::TurnKind::Shell);
+
+    let mut state = None;
+    for mut record in store.events() {
+        if let ThreadEvent::TurnAccepted { kind, .. } = &mut record.event {
+            *kind = ash_protocol::TurnKind::Coding;
+            assert!(matches!(
+                crate::reduce_thread_event(state, &record),
+                Err(CoreError::Journal(message)) if message.contains("matching start-Turn command")
+            ));
+            return;
+        }
+        state = Some(crate::reduce_thread_event(state, &record).unwrap());
+    }
+    panic!("missing Shell acceptance event");
 }
 
 #[test]
@@ -3768,7 +3773,6 @@ fn tool_turn_persists_one_bound_call_and_replays_only_the_same_invocation() {
     assert!(
         matches!(&snapshot.commands[0].receipt.command, ash_protocol::ThreadCommand::StartToolTurn { arguments_json, .. } if arguments_json == "{\"value\":7}")
     );
-    assert_legacy_execution_kind(snapshot, ash_protocol::TurnKind::Tool);
 }
 
 #[test]

@@ -580,7 +580,7 @@ export class ChatWidgetModel extends Disposable {
 				captured.set(change.turnId, captured.get(change.turnId) !== false && change.captureState === 'sealed' && change.terminalState === 'completed');
 			}
 			const finalReplies = new Map<string, string>();
-			const replayableTurns = new Set(thread.turns.filter(turn => (!turn.kind || turn.kind === 'coding')
+			const replayableTurns = new Set(thread.turns.filter(turn => turn.kind === 'coding'
 				&& turn.items.find(item => item.type === 'userMessage')?.clientId).map(turn => turn.turnId));
 			for (const item of transcript) {
 				const source = item.feedbackSource;
@@ -1080,7 +1080,7 @@ export class ChatWidgetModel extends Disposable {
 				if (preparation?.cancellation.signal.aborted && operation.generation === this.composerGeneration) await this.interrupt();
 				return;
 			}
-			const needsNewTurn = !!turn && (startsSeparateTurn || turn.kind !== undefined && turn.kind !== 'coding' && turn.kind !== 'review' || turn.execution !== 'agent' || !!skills?.length);
+			const needsNewTurn = !!turn && (startsSeparateTurn || turn.kind !== 'coding' && turn.kind !== 'review' || turn.execution !== 'agent' || !!skills?.length);
 			if (turn && options?.queue === ChatRequestQueueKind.Steering && needsNewTurn && !startsSeparateTurn) {
 				throw new Error(localize('chat.steer.incompatible', 'The current request has a different task command, Skill or task type. Add this message to the queue instead.'));
 			}
@@ -1278,7 +1278,7 @@ export class ChatWidgetModel extends Disposable {
 	async retryFailedTurn(turnId: string): Promise<void> {
 		const turns = this._thread?.turns ?? [];
 		const turn = turns.at(-1);
-		if (turn?.turnId !== turnId || turn.status !== 'failed' || turn.error?.retryable !== true || turn.kind !== undefined && turn.kind !== 'coding' && turn.kind !== 'review') {
+		if (turn?.turnId !== turnId || turn.status !== 'failed' || turn.error?.retryable !== true || turn.kind !== 'coding' && turn.kind !== 'review') {
 			throw new Error('Only the latest retryable failed Turn can be retried');
 		}
 		const command = turn.execution === 'agent' ? '' : `/${turn.execution} `;
@@ -2178,7 +2178,7 @@ function activeTurn(thread: Thread | undefined): Turn | undefined {
 }
 
 function isSteerableTurn(turn: Turn): boolean {
-	return (turn.kind === undefined || turn.kind === 'coding' || turn.kind === 'review') && (turn.status === 'running' || turn.status === 'waitingForApproval' || turn.status === 'waitingForUserInput');
+	return (turn.kind === 'coding' || turn.kind === 'review') && (turn.status === 'running' || turn.status === 'waitingForApproval' || turn.status === 'waitingForUserInput');
 }
 
 function sameModel(left: ModelRef | null | undefined, right: ModelRef | null | undefined): boolean {

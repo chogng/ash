@@ -89,7 +89,7 @@ test('project continuation seeds a separate Code draft and preserves the source 
 			thread: {
 				sessionId: 'source', threadId: 'thread', title: 'Original task', advisor: { type: 'default' },
 				agentId: 'agent', origin: { type: 'root' }, status: 'active', sequence: 3, usage,
-				turns: [{ turnId: 'turn', status: 'completed', execution: 'agent', approvalMode: 'manual', usage, items: [] }],
+				turns: [{ turnId: 'turn', status: 'completed', execution: 'agent', kind: 'coding', approvalMode: 'manual', usage, items: [] }],
 			},
 			transcript: {
 				sessionId: 'source', threadId: 'thread', durableSequence: 3, revision: 3,

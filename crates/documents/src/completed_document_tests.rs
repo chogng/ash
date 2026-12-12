@@ -5,8 +5,10 @@ use ash_protocol::Turn;
 use serde_json::json;
 
 fn turn(items: serde_json::Value) -> Turn {
-    serde_json::from_value(json!({ "turnId": "turn", "status": "completed", "items": items }))
-        .unwrap()
+    serde_json::from_value(
+        json!({ "turnId": "turn", "status": "completed", "kind": "coding", "items": items }),
+    )
+    .unwrap()
 }
 
 #[test]

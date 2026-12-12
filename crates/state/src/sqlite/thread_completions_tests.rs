@@ -4,7 +4,7 @@ use serde_json::json;
 
 fn completed_turn() -> Turn {
     serde_json::from_value(json!({
-        "turnId":"turn", "status":"completed", "items":[
+        "turnId":"turn", "status":"completed", "kind":"coding", "items":[
             {"type":"agentMessage", "turnId":"turn", "itemId":"reply", "text":"Immutable completion"}
         ]
     })).unwrap()

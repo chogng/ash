@@ -476,9 +476,27 @@ fn thread_goal_serializes_as_a_durable_cumulative_budget() {
 }
 
 #[test]
+fn durable_turn_records_require_an_explicit_kind() {
+    let command = json!({"type": "startTurn", "input": [{"type":"text", "text":"hello"}]});
+    let event = json!({"type":"turnAccepted", "threadId":"thread", "turnId":"turn"});
+    let turn = json!({"turnId":"turn", "status":"completed", "items":[]});
+    for error in [
+        serde_json::from_value::<ThreadCommand>(command).unwrap_err(),
+        serde_json::from_value::<ThreadEvent>(event).unwrap_err(),
+        serde_json::from_value::<Turn>(turn).unwrap_err(),
+    ] {
+        assert!(
+            error.to_string().contains("missing field `kind`"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn legacy_start_turn_without_host_skill_activations_remains_distinguishable() {
     let command: ThreadCommand = serde_json::from_value(json!({
         "type": "startTurn",
+        "kind": "coding",
         "activatedSkills": [],
         "approvalMode": "manual",
         "input": [{ "type": "text", "text": "hello" }]

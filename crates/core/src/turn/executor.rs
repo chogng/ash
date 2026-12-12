@@ -746,7 +746,7 @@ impl TurnExecutor {
         let _activity = self.activity.as_ref().and_then(|activity| activity.enter());
         let (session_id, sequence_before_execution, kind) =
             self.threads.with_thread_snapshot(thread_id, |snapshot| {
-                let (_, kind) = snapshot.execution_turn(turn_id)?;
+                let kind = snapshot.find_turn(turn_id)?.kind;
                 Ok((snapshot.session_id.clone(), snapshot.sequence, kind))
             })?;
         let execution = TurnExecutionStarted {

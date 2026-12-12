@@ -1086,6 +1086,7 @@ fn exec_policy_rule_command_round_trips_recursive_typed_selectors() {
 fn durable_thread_events_without_model_snapshots_remain_readable() {
     let turn: ThreadEvent = serde_json::from_value(serde_json::json!({
         "type": "turnAccepted",
+        "kind": "coding",
         "threadId": "thread-1",
         "turnId": "turn-1"
     }))

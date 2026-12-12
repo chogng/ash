@@ -31,5 +31,5 @@ export class SessionModelSelection {
 }
 
 function lastConversationTurn(thread: Thread) {
-	return findLast(thread.turns, turn => turn.kind === undefined || turn.kind === 'coding');
+	return findLast(thread.turns, turn => turn.kind === 'coding');
 }

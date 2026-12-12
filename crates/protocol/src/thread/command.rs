@@ -55,7 +55,6 @@ pub enum ThreadCommand {
         )]
         #[ts(as = "Option<crate::ContextCompactionPolicy>", optional)]
         context_policy: crate::ContextCompactionPolicy,
-        #[serde(default)]
         kind: TurnKind,
         /// Exact instructions selected by the host before durable Turn acceptance.
         ///

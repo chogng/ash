@@ -243,7 +243,6 @@ pub enum ThreadEvent {
     TurnAccepted {
         thread_id: ThreadId,
         turn_id: TurnId,
-        #[serde(default)]
         kind: TurnKind,
         /// Exact instructions selected before this Turn was durably accepted.
         ///

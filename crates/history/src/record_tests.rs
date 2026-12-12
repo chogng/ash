@@ -112,6 +112,7 @@ fn task_instructions_round_trip_and_reject_unknown_fields() {
     let turn = serde_json::json!({
         "turnId": "turn",
         "status": "completed",
+        "kind": "coding",
         "instructions": &instructions,
         "directory": { "type": "local", "root": "/repo" },
         "items": [],
@@ -120,7 +121,7 @@ fn task_instructions_round_trip_and_reject_unknown_fields() {
     let records = [
         serde_json::json!({
             "event": {
-                "type": "turnAccepted", "threadId": "old", "turnId": "turn",
+                "type": "turnAccepted", "threadId": "old", "turnId": "turn", "kind": "coding",
                 "instructions": &instructions
             }
         }),
@@ -134,7 +135,7 @@ fn task_instructions_round_trip_and_reject_unknown_fields() {
                 }
             },
             "event": {
-                "type": "turnAccepted", "threadId": "old", "turnId": "turn",
+                "type": "turnAccepted", "threadId": "old", "turnId": "turn", "kind": "coding",
                 "directory": { "type": "local", "root": "/repo" }
             }
         }),
@@ -379,7 +380,7 @@ fn legacy_creation_keeps_serialized_event_bytes_and_new_creation_requires_identi
 fn imported_turns_preserve_legacy_approval_bytes() {
     for approval_mode in ash_protocol::ApprovalMode::ALL {
         let turn: ash_protocol::Turn = serde_json::from_value(serde_json::json!({
-            "turnId":"old-turn", "status":"completed", "items":[], "approvalMode":approval_mode
+            "turnId":"old-turn", "status":"completed", "kind":"coding", "items":[], "approvalMode":approval_mode
         }))
         .unwrap();
         for event in [

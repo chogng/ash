@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 
 fn output() -> Turn {
-    serde_json::from_value(json!({"turnId":"turn", "status":"completed", "items":[
+    serde_json::from_value(json!({"turnId":"turn", "status":"completed", "kind":"coding", "items":[
         {"type":"userContext", "itemId":"context", "turnId":"turn", "name":"ash.creation.docs", "content":"Write"},
         {"type":"agentMessage", "itemId":"final", "turnId":"turn", "phase":"final_answer", "text":"# Retained\n\nOriginal"}
     ]})).unwrap()

@@ -155,35 +155,12 @@ impl ThreadSnapshot {
         self.turns.iter().rev().any(TurnSnapshot::is_active)
     }
 
-    /// Earlier records used Coding for shell, tool and manual compaction turns.
-    /// Resolve that distinction for dispatch without changing the stored projection.
-    pub(crate) fn execution_turn(
-        &self,
-        id: &TurnId,
-    ) -> Result<(&TurnSnapshot, TurnKind), CoreError> {
-        let turn = self
-            .turns
+    pub(crate) fn find_turn(&self, turn_id: &TurnId) -> Result<&TurnSnapshot, CoreError> {
+        self.turns
             .iter()
             .rev()
-            .find(|turn| &turn.turn_id == id)
-            .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
-        if turn.kind == TurnKind::Coding && turn.instructions.is_none()
-            && let Some(start) = self.commands.iter().rev().find(|entry| {
-                matches!(&entry.result, ThreadCommandResult::TurnAccepted { turn_id } if turn_id == id)
-            })
-        {
-            let command = &start.receipt.command;
-            if matches!(command, ThreadCommand::StartShellTurn { .. }) {
-                return Ok((turn, TurnKind::Shell));
-            }
-            if matches!(command, ThreadCommand::StartToolTurn { .. }) {
-                return Ok((turn, TurnKind::Tool));
-            }
-            if matches!(command, ThreadCommand::CompactContext { .. }) {
-                return Ok((turn, TurnKind::ContextCompaction));
-            }
-        }
-        Ok((turn, turn.kind))
+            .find(|turn| turn.turn_id == *turn_id)
+            .ok_or_else(|| CoreError::NotFound(turn_id.to_string()))
     }
 
     /// Exact file boundary selected by undo/redo, until a new Turn resumes execution.
@@ -364,6 +341,19 @@ pub struct TurnSnapshot {
 }
 
 impl TurnSnapshot {
+    pub(crate) fn validate_steering(&self) -> Result<(), String> {
+        if !matches!(self.kind, TurnKind::Coding | TurnKind::Review) {
+            return Err("independent actions cannot accept model steering".into());
+        }
+        if !matches!(
+            self.status,
+            TurnStatus::Running | TurnStatus::WaitingForApproval | TurnStatus::WaitingForUserInput
+        ) {
+            return Err(format!("cannot steer a {:?} Turn", self.status));
+        }
+        Ok(())
+    }
+
     /// Created and cancelling Turns still occupy the Thread until a terminal event.
     pub(crate) fn is_active(&self) -> bool {
         match self.status {
@@ -1584,7 +1574,10 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     input,
                     ..
                 } => {
-                    command_kind == kind
+                    matches!(
+                        kind,
+                        TurnKind::Coding | TurnKind::Review | TurnKind::Advisor
+                    ) && command_kind == kind
                         && command_instructions == instructions
                         && command_model == model
                         && command_reasoning_effort == reasoning_effort
@@ -1603,14 +1596,11 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     approval_mode: command_approval_mode,
                     ..
                 } => {
-                    // Coding is retained for records written before independent Turn purposes existed.
-                    (matches!(kind, TurnKind::Coding)
-                        || matches!(
-                            (&receipt.command, kind),
-                            (ThreadCommand::StartShellTurn { .. }, TurnKind::Shell)
-                                | (ThreadCommand::StartToolTurn { .. }, TurnKind::Tool)
-                        ))
-                        && instructions.is_none()
+                    matches!(
+                        (&receipt.command, kind),
+                        (ThreadCommand::StartShellTurn { .. }, TurnKind::Shell)
+                            | (ThreadCommand::StartToolTurn { .. }, TurnKind::Tool)
+                    ) && instructions.is_none()
                         && model.is_none()
                         && tool_profile.is_none()
                         && *tool_mode == ToolMode::Direct
@@ -1621,7 +1611,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     model: command_model,
                     ..
                 } => {
-                    matches!(kind, TurnKind::Coding | TurnKind::ContextCompaction)
+                    *kind == TurnKind::ContextCompaction
                         && instructions.is_none()
                         && command_model == model
                         && tool_profile.is_none()
@@ -1711,18 +1701,10 @@ pub(crate) fn reduce_thread_event_with_prefix(
         ThreadEvent::TurnSteered {
             turn_id, item_ids, ..
         } => {
-            let turn = find_turn(&snapshot, turn_id)?;
-            if !matches!(
-                turn.status,
-                TurnStatus::Running
-                    | TurnStatus::WaitingForApproval
-                    | TurnStatus::WaitingForUserInput
-            ) {
-                return Err(CoreError::Journal(format!(
-                    "cannot steer a {:?} Turn",
-                    turn.status
-                )));
-            }
+            snapshot
+                .find_turn(turn_id)?
+                .validate_steering()
+                .map_err(CoreError::Journal)?;
             let receipt = envelope.command.clone().ok_or_else(|| {
                 CoreError::Journal("Turn steering requires a command receipt".into())
             })?;
@@ -2312,7 +2294,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     response_sequence: envelope.sequence,
                 });
             }
-            if find_turn(&snapshot, turn_id)?.pending_interaction.is_some() {
+            if snapshot.find_turn(turn_id)?.pending_interaction.is_some() {
                 return Err(CoreError::Journal(
                     "Turn cancellation must close its outstanding interaction first".into(),
                 ));
@@ -2356,7 +2338,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     "delegation seed must anchor the current parent Thread sequence".into(),
                 ));
             }
-            let turn = find_turn(&snapshot, &seed.parent_turn_id)?;
+            let turn = snapshot.find_turn(&seed.parent_turn_id)?;
             if !matches!(
                 turn.status,
                 TurnStatus::Running
@@ -2784,7 +2766,7 @@ fn validate_steered_items(
 ) -> Result<(), CoreError> {
     // Tool selection remains in the retry receipt but has no transcript Item.
     // On replay it must still agree with the active Turn's immutable profile.
-    let profile = find_turn(snapshot, turn_id)?.tool_profile.as_ref();
+    let profile = snapshot.find_turn(turn_id)?.tool_profile.as_ref();
     let mut selections = input.iter().filter_map(|input| match input {
         ash_protocol::UserInput::ToolSelection { disabled, allowed } => Some((disabled, allowed)),
         _ => None,
@@ -3594,17 +3576,6 @@ fn recorded_at_unix_ms(envelope: &StoredEvent) -> Result<u64, CoreError> {
         .map_err(|_| CoreError::Journal("Thread event timestamp exceeds u64".into()))
 }
 
-fn find_turn<'a>(
-    snapshot: &'a ThreadSnapshot,
-    turn_id: &TurnId,
-) -> Result<&'a TurnSnapshot, CoreError> {
-    snapshot
-        .turns
-        .iter()
-        .find(|turn| turn.turn_id == *turn_id)
-        .ok_or_else(|| CoreError::NotFound(turn_id.to_string()))
-}
-
 fn find_turn_mut<'a>(
     snapshot: &'a mut ThreadSnapshot,
     turn_id: &TurnId,
@@ -3621,7 +3592,8 @@ fn pending_interaction(
     turn_id: &TurnId,
     request_id: &RequestId,
 ) -> Result<TurnInteraction, CoreError> {
-    let interaction = find_turn(snapshot, turn_id)?
+    let interaction = snapshot
+        .find_turn(turn_id)?
         .pending_interaction
         .as_ref()
         .ok_or_else(|| CoreError::Journal("Turn has no outstanding interaction".into()))?;

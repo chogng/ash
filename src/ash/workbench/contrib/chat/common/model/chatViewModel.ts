@@ -222,7 +222,7 @@ export function chatTranscriptListItems(
 		}
 	}
 	const editableRequests = new Map(turns
-		.filter(turn => !turn.kind || turn.kind === 'coding' || turn.kind === 'review')
+		.filter(turn => turn.kind === 'coding' || turn.kind === 'review')
 		.map(turn => [turn.turnId, turn.items.find(item => item.type === 'userMessage')?.itemId]));
 	const firstRequestTurn = forkHistory?.hasOlderTurns ? undefined : turns.find(turn => editableRequests.get(turn.turnId))?.turnId;
 	// Call IDs are provider-owned and can be reused in another Turn. Keep presentation identity scoped.
@@ -322,7 +322,7 @@ export function chatTranscriptListItems(
 		if (source && entry.type === 'item' && entry.item.type === 'agentMessage' && !entry.transient && completedTurns.has(entry.turnId)) {
 			const changes = isFinalReply ? turnChanges.get(entry.turnId) : undefined;
 			const turn = completedTurns.get(entry.turnId);
-			const followups = !turn?.kind || turn.kind === 'coding' ? parseChatFollowupFooter(item.text) : undefined;
+			const followups = turn?.kind === 'coding' ? parseChatFollowupFooter(item.text) : undefined;
 			const isFollowupSource = followups && turn && lastChatAgentReply(turn)?.itemId === entry.item.itemId;
 			item = {
 				...item,
@@ -395,7 +395,7 @@ export function chatTurnErrorListItem(turn: Turn, options: ChatTurnErrorListItem
 	if (turn.status !== 'failed') return undefined;
 	const error = turn.error ?? undefined;
 	const presentation = error ? turnErrorPresentation(turn.turnId, error) : undefined;
-	const actionsEnabled = options.actionsEnabled !== false && (turn.kind === undefined || turn.kind === 'coding' || turn.kind === 'review');
+	const actionsEnabled = options.actionsEnabled !== false && (turn.kind === 'coding' || turn.kind === 'review');
 	return {
 		id: `turn-error:${turn.turnId}`,
 		type: 'turnError',

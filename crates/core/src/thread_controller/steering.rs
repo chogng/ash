@@ -10,7 +10,6 @@ use ash_history::ThreadCommandReceipt;
 use ash_protocol::ThreadCommand;
 use ash_protocol::ThreadEvent;
 use ash_protocol::ThreadId;
-use ash_protocol::TurnStatus;
 use ash_protocol::UserInput;
 
 impl ThreadController {
@@ -78,28 +77,10 @@ impl ThreadController {
                 });
             }
             super::validate_thread_expectation(request.expected_sequence, snapshot.sequence)?;
-            let (status, kind) = snapshot
-                .turns
-                .iter()
-                .find(|turn| turn.turn_id == request.turn_id)
-                .map(|turn| (turn.status, turn.kind))
-                .ok_or_else(|| CoreError::NotFound(request.turn_id.to_string()))?;
-            // Legacy records used Coding for independent actions. The owning command remains authoritative.
-            let independent = snapshot.commands.iter().any(|entry| matches!(&entry.result, ThreadCommandResult::TurnAccepted { turn_id } if turn_id == &request.turn_id)
-                && matches!(entry.receipt.command, ThreadCommand::StartShellTurn { .. } | ThreadCommand::StartToolTurn { .. } | ThreadCommand::CompactContext { .. }));
-            if independent || !matches!(kind, ash_protocol::TurnKind::Coding | ash_protocol::TurnKind::Review) {
-                return Err(CoreError::InvalidInput("independent actions cannot accept model steering".into()));
-            }
-            if !matches!(
-                status,
-                TurnStatus::Running
-                    | TurnStatus::WaitingForApproval
-                    | TurnStatus::WaitingForUserInput
-            ) {
-                return Err(CoreError::InvalidInput(format!(
-                    "cannot steer a {status:?} Turn"
-                )));
-            }
+            snapshot
+                .find_turn(&request.turn_id)?
+                .validate_steering()
+                .map_err(CoreError::InvalidInput)?;
             let items =
                 user_input::thread_items(&validated, &request.turn_id, &request.command_id, || {
                     ash_protocol::ItemId::new(self.next_identifier("item"))

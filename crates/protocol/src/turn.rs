@@ -109,7 +109,6 @@ pub enum TurnModelRouting {
 pub struct Turn {
     pub turn_id: TurnId,
     pub status: TurnStatus,
-    #[serde(default)]
     pub kind: TurnKind,
     /// Exact instructions frozen when this Turn was accepted.
     ///

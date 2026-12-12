@@ -240,7 +240,7 @@ test('Chat opens explicit and plain-text file references at the correct line in 
 		] as const;
 		const zero = { reported: 0, complete: true };
 		const history: Turn[] = turns.map(turn => ({
-			...turn, status: 'completed', execution: 'agent', approvalMode: 'manual', items: [],
+			...turn, status: 'completed', execution: 'agent', kind: 'coding', approvalMode: 'manual', items: [],
 			usage: { modelInvocations: 0, inputTokens: zero, outputTokens: zero, cachedInputTokens: zero, cacheWriteInputTokens: zero, cacheReadInputTokens: zero, reasoningTokens: zero },
 		}));
 		const replies = chatTranscriptListItems(entries, 'two', history, {
@@ -1056,7 +1056,7 @@ suite('chatRenderer browser component', () => {
 		}));
 		const zero = { reported: 0, complete: true };
 		const turn: Turn = {
-			turnId: 'skill-turn', status: 'running', execution: 'agent', approvalMode: 'manual', items: [],
+			turnId: 'skill-turn', status: 'running', execution: 'agent', kind: 'coding', approvalMode: 'manual', items: [],
 			usage: { modelInvocations: 0, inputTokens: zero, outputTokens: zero, cachedInputTokens: zero, cacheWriteInputTokens: zero, reasoningTokens: zero },
 		};
 		const source = { sessionId: 'session', threadId: 'thread' };

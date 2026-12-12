@@ -196,7 +196,7 @@ export class ChatService extends Disposable implements IChatService {
 		if (!request || request.message.itemId !== options.itemId) {
 			throw new Error(localize('chat.edit.unavailable', 'This request is no longer available for editing.'));
 		}
-		if (options.text === undefined && (thread.status !== 'active' || turn?.status !== 'completed' || turn.kind && turn.kind !== 'coding')) {
+		if (options.text === undefined && (thread.status !== 'active' || turn?.status !== 'completed' || turn.kind !== 'coding')) {
 			throw new Error(localize('chat.requestVersions.unavailable', 'This request is no longer available to run again.'));
 		}
 		const input = request.input;
