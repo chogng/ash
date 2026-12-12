@@ -877,6 +877,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "human-review",
+      "file": "human-review.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "image",
       "file": "image.svg",
       "rendering": "symbolic"
@@ -894,6 +899,16 @@
     {
       "id": "images",
       "file": "images.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "in-progress",
+      "file": "in-progress.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "in-review",
+      "file": "in-review.svg",
       "rendering": "symbolic"
     },
     {

@@ -415,7 +415,10 @@
     "telescope": "E1A0",
     "new-session-filled": "E1A1",
     "new-session": "E1A2",
-    "layers": "E1A3"
+    "layers": "E1A3",
+    "in-progress": "E1A4",
+    "in-review": "E1A5",
+    "human-review": "E1A6"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -593,10 +596,13 @@
     "home-filled": "a8cf188815f8a3d286e9061bc67eea594c4419ec358acf39e5413bcd5cd78743",
     "home": "cea08fb5d6ce1589d1268ee2fc8e39d4cef95e12228faa502705f3a2ef33a732",
     "hook": "2cd13acd870f53a96114a03d38ff937b6d91d56918237e2615b978e7ba1b862f",
+    "human-review": "4fd552ebe8cd7f79a2fafc25fa6564da9188ca3d6f854db55bcaabe513c5c0a2",
     "image-filled": "fd3946f119d3e559f907cbba97058d6bc920f79ed130bcd90449e20e67c21b6f",
     "image-simple": "3dbe367f3a08578540629a89c24f4f3ff534fff5c5fb9a23362267fb48a3a41d",
     "image": "042e8d9296272fce8c09318cf379388949557c769e2ce90206a52f714c962ac9",
     "images": "ad9588b751995b6967d2bf7b63fcef5e1bc071a3a51deb1613049ebc347b1a7b",
+    "in-progress": "453aafc0c1e89603ffcc975143537bd00a51aba2754032a585d95742d6553c05",
+    "in-review": "a714a19f93751eaebb432dd6527c568c507b199e5cd6e6b3f37493e0ce30c923",
     "inbox": "26233c377c38626bae0ac7832fdf8918e905ec3a92c8e07ca61ccfaa86fdcb1a",
     "info": "9aa637884722838ba53238992e560569c9df12bf4f918e2404fbce11d40178d5",
     "inspect": "0e0e9192aa58648be065ff601c2474991b06c868dc68f31405247118389c8836",
