@@ -353,7 +353,7 @@ impl AgentRuntime for Runtime<'_> {
             self.dispatch(
                 thread_id,
                 &start.turn_id,
-                self.executor.start_tool(thread_id, &start.turn_id),
+                self.executor.start(thread_id, &start.turn_id),
             )?;
         }
         Ok(TurnReceipt {
@@ -396,7 +396,7 @@ impl AgentRuntime for Runtime<'_> {
             self.dispatch(
                 thread_id,
                 &start.turn_id,
-                self.executor.start_shell(thread_id, &start.turn_id),
+                self.executor.start(thread_id, &start.turn_id),
             )?;
         }
         Ok(TurnReceipt {

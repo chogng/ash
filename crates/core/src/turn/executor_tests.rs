@@ -23,6 +23,7 @@ use crate::ToolOutputSink;
 use crate::ToolService;
 use crate::ToolUserInputOutcome;
 use crate::TurnExecutionOutcome;
+use crate::TurnProfile;
 use crate::model_tool_catalog::tool_activation_results;
 use crate::tool_execution_facts::read_paths_for_turn;
 use ash_action_policy::ActionReviewRequest;
@@ -85,6 +86,9 @@ use ash_protocol::UserInputQuestion;
 use ash_sandboxing::FileSystemAccess;
 use ash_sandboxing::NetworkAccess;
 use ash_sandboxing::SandboxPolicy;
+use ash_turn_milestones::MilestoneObservation;
+use ash_turn_milestones::MilestoneSource;
+use ash_turn_milestones::MilestoneWatches;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -109,6 +113,42 @@ mod context_inspection_tests;
 mod diagnostic_trace_tests;
 #[path = "loop_decision_tests.rs"]
 mod loop_decision_tests;
+
+fn observe_milestones(
+    threads: &ThreadController,
+    text: impl Fn(AssistantTextCandidate<'_>) -> bool + Send + Sync + 'static,
+) -> (
+    std::sync::mpsc::Receiver<MilestoneObservation>,
+    std::sync::mpsc::Receiver<TurnProfile>,
+) {
+    let (profiles, completed) = std::sync::mpsc::channel();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    threads.bind_turn_milestones(
+        MilestoneWatches::new(move |event| sender.send(event).unwrap())
+            .with_assistant_text(text)
+            .with_direct_tool_start(|_, _| true),
+        move |profile| profiles.send(profile).unwrap(),
+    );
+    (receiver, completed)
+}
+
+fn terminal_path(
+    profiles: &std::sync::mpsc::Receiver<TurnProfile>,
+    turn_id: &TurnId,
+    end: TurnExecutionTerminalState,
+) -> ash_utils_critical_path::Snapshot {
+    let profile = profiles.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(&profile.turn_id, turn_id);
+    assert_eq!(profile.terminal_state, end);
+    profile.snapshot.expect("expected complete critical path")
+}
+
+fn assert_same_start(a: ash_utils_critical_path::Snapshot, b: ash_utils_critical_path::Snapshot) {
+    assert_eq!(
+        a.cutoff - a.durations.elapsed(),
+        b.cutoff - b.durations.elapsed()
+    );
+}
 
 #[test]
 fn completes_a_text_turn_from_durable_context() {
@@ -310,6 +350,7 @@ fn code_mode_exec_runs_javascript_through_the_durable_tool_path() {
 fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
     let (threads, thread_id, turn_id) =
         started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
             output: vec![ResponseItem::ToolCall(ToolCall {
@@ -332,11 +373,20 @@ fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
         Arc::new(CodeModeControlPolicy),
     );
 
-    executor
-        .execute(&thread_id, &turn_id, &CancellationSource::new().token())
-        .unwrap();
+    executor.start(&thread_id, &turn_id).unwrap();
+    let event = milestones.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(matches!(
+        event.source,
+        MilestoneSource::AssistantText { .. }
+    ));
+    assert!(milestones.try_recv().is_err());
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    assert_eq!(path.durations.sampling_requests, 2);
+    assert!(path.durations.tools > Duration::ZERO);
+    assert_same_start(event.snapshot, path);
 
     let snapshot = threads.read_thread(&thread_id).unwrap();
+    assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
     let nested_calls = snapshot
         .items
         .iter()
@@ -888,6 +938,9 @@ fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
 #[test]
 fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
     let (threads, thread_id, turn_id) = started_turn();
+    let (milestones, profiles) =
+        observe_milestones(&threads, |candidate| candidate.stream_id.is_none());
+    let activity = Arc::new(activity_tests::Activity::default());
     let updates = Arc::new(RecordingUpdates::default());
     let model = Arc::new(SteeringModel {
         threads: threads.clone(),
@@ -896,18 +949,17 @@ fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
         requests: Mutex::new(Vec::new()),
     });
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
+        .with_execution_activity(activity.clone())
         .with_thread_updates(updates.clone());
 
-    let outcome = executor
-        .execute(&thread_id, &turn_id, &CancellationSource::new().token())
-        .unwrap();
-
-    assert!(matches!(outcome, TurnExecutionOutcome::Completed(_)));
+    executor.start(&thread_id, &turn_id).unwrap();
+    activity.wait_released(1);
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert!(!request_contains(&requests[0], "steer toward tests"));
     assert!(request_contains(&requests[1], "steer toward tests"));
     let snapshot = threads.read_thread(&thread_id).unwrap();
+    assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
     assert_eq!(snapshot.usage.model_invocations, 2);
     assert!(threads.thread_updates_after(&thread_id, 0).unwrap().iter().any(|update| matches!(
         &update.update, ThreadUpdate::Committed { event: ash_protocol::ThreadEvent::ModelResponseEvaluated { decision, .. } }
@@ -922,8 +974,22 @@ fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
     assert!(!snapshot.items.iter().any(
         |item| matches!(item, ThreadItem::ToolCall { tool_call_id, .. } if tool_call_id.as_str() == "stale-call")
     ));
+    let event = milestones.try_recv().unwrap();
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    assert_eq!(path.durations.sampling_requests, 2);
+    assert_eq!(path.durations.sampling_retries, 0);
+    assert_eq!(event.snapshot.durations.sampling, path.durations.sampling);
+    assert!(milestones.try_recv().is_err());
+    let MilestoneSource::AssistantText {
+        item_id,
+        stream_id: None,
+    } = event.source
+    else {
+        panic!("expected committed assistant text");
+    };
     assert!(snapshot.items.iter().any(
-        |item| matches!(item, ThreadItem::AgentMessage { text, .. } if text == "steered answer")
+        |item| matches!(item, ThreadItem::AgentMessage { item_id: id, text, .. }
+            if id == &item_id && text == "steered answer")
     ));
     let mut first_sequence_by_instance = BTreeMap::new();
     for cursor in updates
@@ -1903,6 +1969,59 @@ fn semantic_model_failures_do_not_retry_and_keep_stable_turn_codes() {
 }
 
 #[test]
+fn critical_path_keeps_failed_sampling_and_compaction_before_the_retry() {
+    let (threads, thread_id, turn_id) = started_turn_with_history();
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
+    let model = Arc::new(CheckpointObservingModel::new(
+        threads.clone(),
+        thread_id.clone(),
+        turn_id.clone(),
+        Ok(text_response("recovered")),
+    ));
+    TurnExecutor::without_tools(threads, model)
+        .with_context_compaction_service(Arc::new(FixedOverflowCompaction::default()))
+        .start(&thread_id, &turn_id)
+        .unwrap();
+
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    let first_text = milestones.try_recv().unwrap();
+    assert_eq!(path.durations.sampling_requests, 2);
+    assert_eq!(path.durations.sampling_retries, 1);
+    assert!(path.durations.sampling > Duration::ZERO);
+    assert!(path.durations.compaction > Duration::ZERO);
+    assert_eq!(
+        path.durations.inference(),
+        first_text.snapshot.durations.inference()
+    );
+    assert_same_start(first_text.snapshot, path);
+}
+
+#[test]
+fn failed_turn_records_one_terminal_path_without_a_text_milestone() {
+    let (threads, thread_id, turn_id) = started_turn();
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
+    let model = Arc::new(ScriptedModel::new([
+        Err(CoreError::ModelInvalidResponse),
+        Err(CoreError::ModelInvalidResponse),
+    ]));
+    let activity = Arc::new(activity_tests::Activity::default());
+    TurnExecutor::without_tools(threads.clone(), model)
+        .with_execution_activity(activity.clone())
+        .start(&thread_id, &turn_id)
+        .unwrap();
+    activity.wait_released(1);
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Failed);
+    assert_eq!(path.durations.sampling_requests, 2);
+    assert_eq!(path.durations.sampling_retries, 1);
+    assert_eq!(
+        threads.read_thread(&thread_id).unwrap().turns[0].status,
+        TurnStatus::Failed
+    );
+    assert!(profiles.try_recv().is_err());
+    assert!(milestones.try_recv().is_err());
+}
+
+#[test]
 fn context_overflow_commits_one_checkpoint_before_retrying_with_the_new_snapshot() {
     let (threads, thread_id, turn_id) = started_turn_with_history();
     let model = Arc::new(CheckpointObservingModel::new(
@@ -2089,10 +2208,13 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
     let before = recovered.recover_thread(&thread_id).unwrap();
     recovered.recover_thread(&healthy_thread).unwrap();
     assert_eq!(before.turns[0].status, TurnStatus::Running);
+    let (milestones, profiles) = observe_milestones(&recovered, |_| true);
+    let activity = Arc::new(activity_tests::Activity::default());
     let updates = Arc::new(RecordingUpdates::default());
     let model = Arc::new(ScriptedModel::new([Ok(text_response("healthy answer"))]));
     let executor =
         TurnExecutor::without_tools(recovered.clone(), Arc::new(RecoveryModel(model.clone())))
+            .with_execution_activity(activity.clone())
             .with_thread_updates(updates.clone());
     assert_eq!(executor.resume_recovered_tool_continuations().unwrap(), 1);
     wait_for_turn_status(
@@ -2102,6 +2224,15 @@ fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() 
         TurnStatus::Completed,
     );
     assert_eq!(model.requests().len(), 1);
+    activity.wait_released(1);
+    assert!(
+        milestones.try_recv().is_err(),
+        "no start time survives recovery"
+    );
+    let profile = profiles.try_recv().unwrap();
+    assert_eq!(profile.turn_id, healthy_turn);
+    assert!(profile.snapshot.is_none());
+    assert!(profiles.try_recv().is_err());
     let failed = recovered.read_thread(&thread_id).unwrap();
     assert_eq!(failed.turns[0].status, TurnStatus::Failed);
     assert_eq!(
@@ -2598,6 +2729,7 @@ fn streaming_delta_and_final_item_share_one_identity() {
 #[test]
 fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
     let (threads, thread_id, turn_id) = started_turn();
+    let (milestones, profiles) = observe_milestones(&threads, |candidate| candidate.text == "lo");
     let updates = Arc::new(RecordingUpdates::default());
     let executor = TurnExecutor::without_tools(threads.clone(), Arc::new(HiddenMarkupChunkedModel))
         .with_thread_updates(updates.clone());
@@ -2605,6 +2737,28 @@ fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
     executor.start(&thread_id, &turn_id).unwrap();
     wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
 
+    let event = milestones.try_recv().unwrap();
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    assert!(event.snapshot.durations.sampling > Duration::ZERO);
+    assert!(event.snapshot.durations.sampling < path.durations.sampling);
+    assert_same_start(event.snapshot, path);
+    assert_eq!(event.thread_id, thread_id);
+    assert_eq!(event.turn_id, turn_id);
+    let MilestoneSource::AssistantText {
+        item_id,
+        stream_id: Some(stream_id),
+    } = event.source
+    else {
+        panic!("expected streamed assistant text");
+    };
+    assert!(updates.updates().iter().any(|update| {
+        matches!(&update.update, ThreadUpdate::ItemDelta {
+            item_id: id,
+            delta: ash_protocol::ItemDelta::AgentMessage { text },
+            ..
+        } if id == &item_id && text == "lo")
+            && update.stream_cursor.as_ref().unwrap().stream_instance_id == stream_id
+    }));
     let streamed_text = updates
         .updates()
         .into_iter()
@@ -2631,6 +2785,8 @@ fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
 #[test]
 fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
     let (threads, slow_thread_id, slow_turn_id) = started_turn();
+    let (milestones, profiles) =
+        observe_milestones(&threads, |candidate| candidate.text.ends_with("result"));
     let fast_thread_id = ThreadId::new("fast-thread").unwrap();
     threads
         .create_thread(CreateThreadRequest {
@@ -2708,6 +2864,23 @@ fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
     activity.wait_released(2);
     activity.assert_active(0);
     assert!(model.late_delta_rejected.load(Ordering::Relaxed));
+    let event = milestones.try_recv().unwrap();
+    let fast = terminal_path(
+        &profiles,
+        &fast_turn_id,
+        TurnExecutionTerminalState::Completed,
+    );
+    let slow = terminal_path(
+        &profiles,
+        &slow_turn_id,
+        TurnExecutionTerminalState::Interrupted,
+    );
+    assert_eq!(fast.durations.sampling_requests, 1);
+    assert_eq!(slow.durations.sampling_requests, 1);
+    assert!(profiles.try_recv().is_err());
+    assert_eq!(event.thread_id, fast_thread_id);
+    assert_eq!(event.turn_id, fast_turn_id);
+    assert!(milestones.try_recv().is_err());
     assert!(!updates.updates().iter().any(|update| matches!(
         &update.update,
         ThreadUpdate::ItemDelta {
@@ -2770,6 +2943,7 @@ fn interrupt_propagates_to_the_active_tool_call() {
 #[test]
 fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
     let (threads, thread_id, turn_id) = started_turn();
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let call = ToolCall {
         id: ToolCallId::new("interactive_call").unwrap(),
         name: ToolName::new("interactive").unwrap(),
@@ -2832,6 +3006,19 @@ fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
     assert!(resolved.live_execution_woken);
 
     wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    assert!(path.durations.tools > Duration::ZERO);
+    assert!(path.durations.user_wait > Duration::ZERO);
+    let dispatch = milestones.try_recv().unwrap();
+    assert!(matches!(
+        dispatch.source,
+        MilestoneSource::DirectToolStart { .. }
+    ));
+    assert_eq!(dispatch.snapshot.durations.user_wait, Duration::ZERO);
+    assert_eq!(
+        milestones.try_recv().unwrap().snapshot.durations.user_wait,
+        path.durations.user_wait
+    );
     let snapshot = threads.read_thread(&thread_id).unwrap();
     assert!(snapshot.items.iter().any(|item| matches!(
         item,
@@ -2848,6 +3035,7 @@ struct ScriptedModel {
 #[test]
 fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
     let (threads, thread_id, turn_id) = started_turn();
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let request_lifetime = CancellationSource::new();
     let tools = Arc::new(NetworkApprovalTool {
         request_lifetime: request_lifetime.clone(),
@@ -2893,6 +3081,19 @@ fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
     }
     request_lifetime.cancel();
     wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    assert!(path.durations.tools > Duration::ZERO);
+    assert!(path.durations.user_wait > Duration::ZERO);
+    let dispatch = milestones.try_recv().unwrap();
+    assert!(matches!(
+        dispatch.source,
+        MilestoneSource::DirectToolStart { .. }
+    ));
+    assert_eq!(dispatch.snapshot.durations.user_wait, Duration::ZERO);
+    assert_eq!(
+        milestones.try_recv().unwrap().snapshot.durations.user_wait,
+        path.durations.user_wait
+    );
     let snapshot = threads.read_thread(&thread_id).unwrap();
     assert!(snapshot.turns[0].pending_interaction.is_none());
     assert_eq!(tools.executions.load(Ordering::Relaxed), 1);
@@ -3139,6 +3340,7 @@ impl ModelService for SteeringModel {
             Ok(ModelResponse {
                 output: vec![
                     ResponseItem::Reasoning("stale reasoning".into()),
+                    ResponseItem::Text("stale answer".into()),
                     ResponseItem::ToolCall(ToolCall {
                         id: ToolCallId::new("stale-call").unwrap(),
                         name: ToolName::new("stale-tool").unwrap(),
@@ -4904,6 +5106,17 @@ fn a_read_in_the_same_model_batch_does_not_satisfy_instruction_preflight() {
 #[cfg(feature = "code-mode")]
 #[test]
 fn code_mode_publishes_nested_approval_while_the_parent_cell_is_waiting() {
+    run_nested_approval(TurnExecutionTerminalState::Completed);
+}
+
+#[cfg(feature = "code-mode")]
+#[test]
+fn interrupt_in_nested_approval_retains_the_active_wait_without_a_cell_result() {
+    run_nested_approval(TurnExecutionTerminalState::Interrupted);
+}
+
+#[cfg(feature = "code-mode")]
+fn run_nested_approval(end: TurnExecutionTerminalState) {
     struct ApprovalPolicy;
     impl ActionPolicyService for ApprovalPolicy {
         fn revision(&self) -> String {
@@ -4946,6 +5159,7 @@ fn code_mode_publishes_nested_approval_while_the_parent_cell_is_waiting() {
     }
     let (threads, thread_id, turn_id) =
         started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly);
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let updates = Arc::new(RecordingUpdates::default());
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -4985,6 +5199,24 @@ fn code_mode_publishes_nested_approval_while_the_parent_cell_is_waiting() {
         );
         thread::sleep(Duration::from_millis(10));
     };
+    if end == TurnExecutionTerminalState::Interrupted {
+        threads
+            .interrupt_turn(
+                &thread_id,
+                crate::InterruptTurnRequest {
+                    command_id: CommandId::new("interrupt-nested").unwrap(),
+                    expected_sequence: SequenceExpectation::Any,
+                    turn_id: turn_id.clone(),
+                },
+            )
+            .unwrap();
+        let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Interrupted);
+        assert!(path.durations.user_wait > Duration::ZERO);
+        assert!(path.durations.tools > Duration::ZERO);
+        assert_eq!(path.durations.sampling_requests, 1);
+        assert!(milestones.try_recv().is_err());
+        return;
+    }
     threads
         .resolve_turn_interaction(
             &thread_id,
@@ -5002,6 +5234,13 @@ fn code_mode_publishes_nested_approval_while_the_parent_cell_is_waiting() {
         )
         .unwrap();
     wait_for_turn_status(&threads, &thread_id, &turn_id, TurnStatus::Completed);
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    assert!(path.durations.user_wait > Duration::ZERO);
+    assert!(path.durations.tools > Duration::ZERO);
+    let text = milestones.try_recv().unwrap();
+    assert!(matches!(text.source, MilestoneSource::AssistantText { .. }));
+    assert_eq!(path.durations.user_wait, text.snapshot.durations.user_wait);
+    assert!(milestones.try_recv().is_err());
     assert!(
         threads
             .read_thread(&thread_id)
@@ -5442,6 +5681,7 @@ fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
 
     for wait_for_approval in [false, true] {
         let (threads, thread_id, turn_id) = started_turn();
+        let (_milestones, profiles) = observe_milestones(&threads, |_| true);
         let selector = Arc::new(Selector {
             snapshots: AtomicUsize::new(0),
             frozen: Mutex::default(),
@@ -5502,6 +5742,13 @@ fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             unblock.send(()).unwrap();
         }
         drain_mailbox();
+        let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Interrupted);
+        assert_eq!(path.durations.user_wait > Duration::ZERO, wait_for_approval);
+        assert_eq!(
+            path.durations.sampling_requests,
+            u64::from(wait_for_approval)
+        );
+        assert!(profiles.try_recv().is_err());
         assert_eq!(selector.snapshots.load(Ordering::SeqCst), 1);
         assert_eq!(
             tools.finishes.load(Ordering::SeqCst),

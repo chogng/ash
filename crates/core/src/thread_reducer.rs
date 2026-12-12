@@ -155,6 +155,37 @@ impl ThreadSnapshot {
         self.turns.iter().rev().any(TurnSnapshot::is_active)
     }
 
+    /// Earlier records used Coding for shell, tool and manual compaction turns.
+    /// Resolve that distinction for dispatch without changing the stored projection.
+    pub(crate) fn execution_turn(
+        &self,
+        id: &TurnId,
+    ) -> Result<(&TurnSnapshot, TurnKind), CoreError> {
+        let turn = self
+            .turns
+            .iter()
+            .rev()
+            .find(|turn| &turn.turn_id == id)
+            .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
+        if turn.kind == TurnKind::Coding && turn.instructions.is_none()
+            && let Some(start) = self.commands.iter().rev().find(|entry| {
+                matches!(&entry.result, ThreadCommandResult::TurnAccepted { turn_id } if turn_id == id)
+            })
+        {
+            let command = &start.receipt.command;
+            if matches!(command, ThreadCommand::StartShellTurn { .. }) {
+                return Ok((turn, TurnKind::Shell));
+            }
+            if matches!(command, ThreadCommand::StartToolTurn { .. }) {
+                return Ok((turn, TurnKind::Tool));
+            }
+            if matches!(command, ThreadCommand::CompactContext { .. }) {
+                return Ok((turn, TurnKind::ContextCompaction));
+            }
+        }
+        Ok((turn, turn.kind))
+    }
+
     /// Exact file boundary selected by undo/redo, until a new Turn resumes execution.
     /// A visible Turn can be only a prefix of its original capture at this boundary.
     pub fn restored_workspace(&self) -> Option<&ash_protocol::WorkspaceCheckpoint> {

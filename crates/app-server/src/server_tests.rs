@@ -4413,9 +4413,17 @@ impl ModelService for AppServerSteeringModel {
 fn completed_turn_replays_without_invoking_the_model_twice() {
     let model = Arc::new(CountingModel::default());
     let home = tempfile::tempdir().unwrap();
-    let server = server_with_model(model.clone()).with_home(Arc::new(ash_home::AshHome::new(
-        ash_utils_absolute_path::AbsolutePathBuf::from_absolute(home.path()).unwrap(),
-    )));
+    let diagnostics = diagnostics::Diagnostics::default();
+    let meter = diagnostics.metrics();
+    let server = server_with_model(model.clone())
+        .with_home(Arc::new(ash_home::AshHome::new(
+            ash_utils_absolute_path::AbsolutePathBuf::from_absolute(home.path()).unwrap(),
+        )))
+        .with_telemetry(
+            diagnostics.clone(),
+            ash_otel::Telemetry::new(diagnostics),
+            Arc::new(analytics::Analytics::default()),
+        );
     let mut connection = server.connection();
     initialize(&server, &mut connection);
     let session = create_session(&server, &mut connection, 2, "session");
@@ -4470,6 +4478,70 @@ fn completed_turn_replays_without_invoking_the_model_twice() {
             "completed Turn notification was not delivered"
         );
         thread::sleep(Duration::from_millis(1));
+    }
+
+    // Turn completion is durable before the executor releases the runtime.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !meter
+        .snapshot()
+        .iter()
+        .any(|series| series.name == "ash.turn.critical_path.capture")
+    {
+        assert!(Instant::now() < deadline, "turn profile was not delivered");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let snapshot = call(
+        &server,
+        &mut connection,
+        serde_json::json!({"jsonrpc":"2.0","id":6,"method":"diagnostics/read","params":{}}),
+    );
+    let metrics = snapshot["result"]["metrics"]
+        .as_array()
+        .expect("diagnostics/read should return metric series");
+    let series = |name: &str| {
+        metrics
+            .iter()
+            .filter(|s| s["name"] == name)
+            .collect::<Vec<_>>()
+    };
+    let milestones = series("ash.turn.first_assistant_text_ms");
+    assert_eq!(milestones.len(), 1);
+    assert_eq!(milestones[0]["count"], 1);
+    assert_eq!(milestones[0]["tags"], serde_json::json!({}));
+    assert!(series("ash.turn.first_direct_tool_start_ms").is_empty());
+    let capture = series("ash.turn.critical_path.capture");
+    assert_eq!(capture.len(), 1);
+    assert_eq!(capture[0]["count"], 1);
+    assert_eq!(
+        capture[0]["tags"],
+        serde_json::json!({"turn_kind":"coding", "outcome":"ok", "capture_status":"complete"})
+    );
+    assert_eq!(
+        series("ash.turn.critical_path.sampling_requests")[0]["total"],
+        1
+    );
+    let durations = series("ash.turn.critical_path.duration_ms");
+    assert_eq!(durations.len(), 2);
+    for checkpoint in ["first_assistant_text", "terminal"] {
+        let elapsed = durations
+            .iter()
+            .find(|s| s["tags"]["checkpoint"] == checkpoint)
+            .unwrap();
+        assert_eq!(elapsed["count"], 1);
+        if checkpoint == "first_assistant_text" {
+            assert_eq!(elapsed["total"], milestones[0]["total"]);
+        }
+        let components = series("ash.turn.critical_path.component_ms")
+            .into_iter()
+            .filter(|s| s["tags"]["checkpoint"] == checkpoint)
+            .collect::<Vec<_>>();
+        assert_eq!(components.len(), 6);
+        assert!(components.iter().all(|s| s["count"] == 1));
+        assert!(
+            components
+                .iter()
+                .any(|s| s["tags"]["component"] == "sampling")
+        );
     }
 }
 

@@ -17,6 +17,7 @@ members = [
     "crates/ext/app-tools",
     "crates/tool-call-id",
     "crates/tool-catalog",
+    "crates/turn-milestones",
     "crates/ext/agent-message-board",
     "crates/agent-message-board-client",
     "crates/agent-message-board-host",
@@ -230,6 +231,7 @@ members = [
     "crates/utils/cache",
     "crates/utils/cargo-bin",
     "crates/utils/cli",
+    "crates/utils/critical-path",
     "crates/utils/elapsed",
     "crates/utils/fuzzy-match",
     "crates/utils/home-dir",
@@ -335,6 +337,7 @@ goal = { package = "ash-goal", path = "crates/ext/goal" }
 app-tools = { package = "ash-app-tools", path = "crates/ext/app-tools" }
 ash-tool-call-id = { path = "crates/tool-call-id" }
 ash-tool-catalog = { path = "crates/tool-catalog" }
+ash-turn-milestones = { path = "crates/turn-milestones" }
 advisor = { package = "ash-advisor", path = "crates/ext/advisor" }
 agent = { package = "ash-agent", path = "crates/ext/agent" }
 agent-message-board = { package = "ash-agent-message-board", path = "crates/ext/agent-message-board" }
@@ -663,6 +666,7 @@ ash-tui = { path = "crates/tui" }
 ash-uds = { path = "crates/uds" }
 ash-utils-absolute-path = { path = "crates/utils/absolute-path" }
 ash-utils-cache = { path = "crates/utils/cache" }
+ash-utils-critical-path = { path = "crates/utils/critical-path" }
 ash-utils-elapsed = { path = "crates/utils/elapsed" }
 fuzzy-match = { package = "ash-utils-fuzzy-match", path = "crates/utils/fuzzy-match" }
 ash-utils-home-dir = { path = "crates/utils/home-dir" }

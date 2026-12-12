@@ -77,6 +77,7 @@ use ash_thread_store::ThreadCatalogRecord;
 use ash_thread_store::ThreadStoreError;
 use ash_thread_store::session_from_catalog;
 use ash_thread_store::validate_append_batch;
+use ash_utils_critical_path::CriticalPath;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -107,9 +108,11 @@ pub(crate) use user_input::chat_reference_source;
 
 pub use agent::CreateAgentThreadRequest;
 pub use mailbox::ThreadExecutionContext;
-pub(crate) use turn_resources::TurnExecutionPlan;
 pub(crate) use turn_resources::TurnModelServices;
+use turn_resources::TurnObservers;
+pub use turn_resources::TurnProfile;
 use turn_resources::TurnResources;
+pub(crate) use turn_resources::TurnStart;
 
 pub(crate) enum TurnInterruption {
     Cancelled,
@@ -442,6 +445,7 @@ type GoalCreationObserver = dyn Fn(Option<ash_protocol::ReasoningEffort>) + Send
 /// Coordinates durable mutations for each loaded Thread.
 pub struct ThreadController {
     turn_resources: Mutex<BTreeMap<(ThreadId, TurnId), TurnResources>>,
+    turn_observers: OnceLock<TurnObservers>,
     time_context: RwLock<Arc<dyn crate::TimeContextProvider>>,
     checkpoint_sources: RwLock<BTreeMap<ThreadId, Weak<dyn crate::MessageCheckpointSource>>>,
     store: Arc<dyn ThreadStore>,
@@ -612,6 +616,7 @@ impl ThreadController {
             store,
             diagnostics: None,
             turn_resources: Mutex::new(BTreeMap::new()),
+            turn_observers: OnceLock::new(),
             checkpoint_sources: RwLock::new(BTreeMap::new()),
             time_context: RwLock::new(Arc::new(crate::context::time::NoTimeContext)),
             writer_lease: None,
@@ -650,6 +655,7 @@ impl ThreadController {
             store,
             diagnostics: None,
             turn_resources: Mutex::new(BTreeMap::new()),
+            turn_observers: OnceLock::new(),
             checkpoint_sources: RwLock::new(BTreeMap::new()),
             time_context: RwLock::new(Arc::new(crate::context::time::NoTimeContext)),
             writer_lease: Some(writer_lease),
@@ -2605,6 +2611,17 @@ impl ThreadController {
         turn_id: &TurnId,
         request: RequestTurnInteraction,
     ) -> Result<RequestedTurnInteraction, CoreError> {
+        self.request_turn_interaction_on_path(thread_id, turn_id, request, None)
+    }
+
+    pub(crate) fn request_turn_interaction_on_path(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        request: RequestTurnInteraction,
+        path: Option<&CriticalPath>,
+    ) -> Result<RequestedTurnInteraction, CoreError> {
+        let milestones = self.turn_milestones(thread_id, turn_id);
         validate_request_id(&request.request_id)?;
         validate_agent_request(&request.request).map_err(CoreError::InvalidInput)?;
         let interaction = TurnInteraction {
@@ -2622,6 +2639,9 @@ impl ThreadController {
                     interaction: interaction.clone(),
                 }],
             )?;
+            if let Some(turn) = &milestones {
+                turn.interaction_started(path, &interaction.request);
+            }
             Ok(RequestedTurnInteraction {
                 interaction,
                 sequence: snapshot.sequence,
@@ -2687,6 +2707,7 @@ impl ThreadController {
             request_id: request.request_id.clone(),
         };
         let live_response = request.response.clone();
+        let milestones = self.turn_milestones(thread_id, &request.turn_id);
         let result = self.mutate_thread(thread_id, |snapshot| {
             if let Some(existing) = snapshot
                 .commands
@@ -2731,6 +2752,9 @@ impl ThreadController {
             )?;
             self.commit_batch(&batch)?;
             *snapshot = next_snapshot;
+            if let Some(turn) = &milestones {
+                turn.interaction_ended();
+            }
             Ok(ResolveTurnInteractionResult {
                 sequence: snapshot.sequence,
                 disposition: ResolveTurnInteractionDisposition::Resolved,
@@ -2763,6 +2787,7 @@ impl ThreadController {
             request_id: request.request_id.clone(),
         };
         let reason = request.reason;
+        let milestones = self.turn_milestones(thread_id, &request.turn_id);
         let result = self.mutate_thread(thread_id, |snapshot| {
             self.record_batch(
                 snapshot,
@@ -2773,6 +2798,9 @@ impl ThreadController {
                     reason: request.reason,
                 }],
             )?;
+            if let Some(turn) = &milestones {
+                turn.interaction_ended();
+            }
             Ok(CancelledTurnInteraction {
                 sequence: snapshot.sequence,
                 live_execution_woken: false,
@@ -3024,7 +3052,11 @@ impl ThreadController {
             &turn_id_for_cancellation,
             InteractionCancelReason::TurnInterrupted,
         );
-        self.finish_turn_execution(thread_id, &turn_id_for_cancellation);
+        self.finish_turn_execution(
+            thread_id,
+            &turn_id_for_cancellation,
+            crate::TurnExecutionTerminalState::Interrupted,
+        );
         Ok(result)
     }
 

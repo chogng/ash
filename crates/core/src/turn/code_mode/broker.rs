@@ -29,6 +29,8 @@ use ash_code_mode_protocol::CellId;
 use ash_code_mode_protocol::CodeModeLimits;
 use ash_code_mode_protocol::CodeModeSessionId;
 use ash_code_mode_protocol::ExecuteRequest;
+use ash_code_mode_protocol::RuntimeResponse;
+use ash_code_mode_protocol::WaitOutcome;
 use ash_protocol::ActionDigest;
 use ash_protocol::ActionKind;
 use ash_protocol::ActionPolicyRevision;
@@ -44,6 +46,7 @@ use ash_protocol::ToolCallCaller;
 use ash_protocol::ToolCallId;
 use ash_protocol::ToolMode;
 use ash_protocol::TurnId;
+use ash_utils_critical_path::CriticalPath;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -65,6 +68,7 @@ pub(super) struct CodeModeBrokerInner {
 
 #[derive(Clone)]
 pub(super) struct CellCall {
+    pub(super) path: Option<CriticalPath>,
     pub(super) parent: ToolCallId,
     pub(super) catalog: crate::ModelToolCatalogSnapshot,
     pub(super) tools: Arc<dyn ToolService>,
@@ -430,6 +434,7 @@ impl CodeModeBroker {
             observer,
             self.inner.threads.next_stream_instance_id(),
         ));
+        let path = context.timing.path().map(CriticalPath::fork_tool);
         let started = runtime
             .execute(
                 ExecuteRequest {
@@ -447,6 +452,7 @@ impl CodeModeBroker {
             &key,
             &started.cell_id,
             CellCall {
+                path: path.clone(),
                 parent: call.id.clone(),
                 catalog: frozen_catalog,
                 tools: Arc::clone(&self.tools),
@@ -464,6 +470,7 @@ impl CodeModeBroker {
             max_output_tokens,
             context.cancellation(),
         );
+        join_observed_cell(context, path.as_ref(), &outcome);
         self.release_finished_cell(&key, &runtime, &started.cell_id);
         runtime_wait_output(outcome?)
     }
@@ -530,17 +537,18 @@ impl CodeModeBroker {
                 "Code Mode cell is unavailable; a process restart never replays a cell".into(),
             ));
         };
-        if !self
+        let Some(path) = self
             .inner
             .cell_calls
             .lock()
             .unwrap()
-            .contains_key(&(key.clone(), cell_id.to_string()))
-        {
+            .get(&(key.clone(), cell_id.to_string()))
+            .map(|cell| cell.path.clone())
+        else {
             return Ok(ToolExecutionOutput::Failure(
                 "Code Mode cell does not belong to this turn".into(),
             ));
-        }
+        };
         let outcome = if terminate {
             cancellation_aware_terminate_or_wait(
                 &runtime,
@@ -558,6 +566,7 @@ impl CodeModeBroker {
                 context.cancellation(),
             )
         };
+        join_observed_cell(context, path.as_ref(), &outcome);
         self.release_finished_cell(&key, &runtime, &cell_id);
         runtime_wait_output(outcome?)
     }
@@ -594,6 +603,25 @@ impl CodeModeBroker {
                     .session(session_id, CodeModeLimits::default())
             })
             .clone())
+    }
+}
+
+// A deadline, termination or failed lookup releases the caller independently
+// of the cell. A yielded value or result observes its completed dependencies.
+fn join_observed_cell(
+    context: &ToolExecutionContext<'_>,
+    cell: Option<&CriticalPath>,
+    outcome: &Result<WaitOutcome, CoreError>,
+) {
+    if let (Some(parent), Some(cell)) = (context.timing.path(), cell)
+        && matches!(
+            outcome,
+            Ok(WaitOutcome::LiveCell {
+                response: RuntimeResponse::Result { .. } | RuntimeResponse::Yielded { .. },
+            })
+        )
+    {
+        parent.join_tool(cell);
     }
 }
 

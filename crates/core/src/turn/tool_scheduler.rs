@@ -6,6 +6,7 @@ use super::review_context::attach_review_context;
 use super::tool_execution::ToolExecutionCompletion;
 use super::tool_execution::ToolExecutionContext;
 use super::tool_execution::ToolExecutionOrchestrator;
+use super::tool_execution::ToolTiming;
 use crate::ActionPolicyService;
 use crate::AfterToolHookRequest;
 use crate::AutoReviewedToolGrant;
@@ -45,6 +46,7 @@ use ash_protocol::ThreadItem;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolCallId;
 use ash_protocol::TurnId;
+use ash_turn_milestones::TurnMilestones;
 use core_api::HookEventDecision;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
@@ -67,6 +69,7 @@ pub(super) struct ToolScheduler {
     code_mode: Option<CodeModeBroker>,
     harness_context: Option<Arc<dyn crate::HarnessContextProvider>>,
     execution_observer: Arc<dyn TurnExecutionObserver>,
+    timing: ToolTiming,
 }
 
 impl ToolScheduler {
@@ -85,6 +88,7 @@ impl ToolScheduler {
             code_mode: None,
             harness_context: None,
             execution_observer: Arc::new(crate::NoTurnExecutionObserver),
+            timing: ToolTiming::Disabled,
         }
     }
 
@@ -124,6 +128,20 @@ impl ToolScheduler {
         observer: Arc<dyn TurnExecutionObserver>,
     ) -> Self {
         self.execution_observer = observer;
+        self
+    }
+
+    pub(super) fn with_milestones(mut self, milestones: Option<Arc<TurnMilestones>>) -> Self {
+        self.timing = milestones.map_or(ToolTiming::Disabled, ToolTiming::Direct);
+        self
+    }
+
+    #[cfg(feature = "code-mode")]
+    pub(super) fn with_nested_path(
+        mut self,
+        path: Option<ash_utils_critical_path::CriticalPath>,
+    ) -> Self {
+        self.timing = path.map_or(ToolTiming::Disabled, ToolTiming::Nested);
         self
     }
 
@@ -259,14 +277,13 @@ impl ToolScheduler {
             let frozen_policy_revision = turn.policy_revision.as_str();
             let approval_mode = turn.approval_mode;
             let execution = ToolExecutionContext::new(
-                &snapshot.session_id,
-                thread_id,
-                turn_id,
+                &snapshot,
+                turn,
                 &pending.item_id,
-                snapshot.sequence,
+                pending.binding.as_ref(),
                 frozen_policy_revision,
-                approval_mode,
                 cancellation,
+                &self.timing,
             );
 
             if snapshot.started_tool_calls.contains(&pending.call.id)
@@ -397,16 +414,7 @@ impl ToolScheduler {
                                 approved_policy_revision.clone(),
                             )?;
                         }
-                        let execution = ToolExecutionContext::new(
-                            &snapshot.session_id,
-                            thread_id,
-                            turn_id,
-                            &pending.item_id,
-                            snapshot.sequence,
-                            &approved_policy_revision,
-                            approval_mode,
-                            cancellation,
-                        );
+                        let execution = execution.with_policy_revision(&approved_policy_revision);
                         let authorization = ToolAuthorization::ApprovedOnce(OneTimeToolGrant::new(
                             request_id.clone(),
                             pending.call.id.clone(),
@@ -510,6 +518,7 @@ impl ToolScheduler {
                 &reviewed,
                 cancellation,
                 Some(&policy_context),
+                self.timing.path(),
             )?;
             if approval_mode == ash_protocol::ApprovalMode::Auto
                 && self.threads.read_thread(thread_id)?.sequence != snapshot.sequence
@@ -673,7 +682,7 @@ impl ToolScheduler {
                         request.session_command_prefix =
                             crate::approval_request::session_command_prefix(&reviewed);
                     }
-                    self.threads.request_turn_interaction(
+                    self.threads.request_turn_interaction_on_path(
                         thread_id,
                         turn_id,
                         RequestTurnInteraction {
@@ -682,6 +691,7 @@ impl ToolScheduler {
                             request: AgentRequest::Approval { request },
                             deadline: None,
                         },
+                        self.timing.path(),
                     )?;
                     return Ok(ToolSchedulingProgress::WaitingForApproval);
                 }
@@ -850,16 +860,10 @@ impl ToolScheduler {
                 call.name
             )));
         }
-        let persisted_binding = snapshot.items.iter().find_map(|item| match item {
-            ThreadItem::ToolCall {
-                item_id, binding, ..
-            } if item_id == context.item_id() => binding.clone(),
-            _ => None,
-        });
         let control_broker = self
             .code_mode
             .as_ref()
-            .filter(|broker| broker.owns_control_binding(&call, persisted_binding.as_ref()))
+            .filter(|broker| broker.owns_control_binding(&call, context.binding))
             .cloned();
         if control_broker.is_none()
             && let Some(request) = self.tools.execution_interaction(&call)?
@@ -871,7 +875,7 @@ impl ToolScheduler {
                 ));
             }
             orchestrator.start_execution_interaction(context, &call, reviewed, &authorization)?;
-            self.threads.request_turn_interaction(
+            self.threads.request_turn_interaction_on_path(
                 context.thread_id(),
                 context.turn_id(),
                 RequestTurnInteraction {
@@ -880,6 +884,7 @@ impl ToolScheduler {
                     request,
                     deadline: None,
                 },
+                self.timing.path(),
             )?;
             return Ok(ToolSchedulingProgress::WaitingForCapability);
         }

@@ -17,6 +17,7 @@ use ash_code_mode_protocol::NestedToolCall;
 use ash_protocol::ThreadItem;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolCallCaller;
+use ash_utils_critical_path::CriticalPath;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -150,12 +151,14 @@ impl CodeModeBrokerInner {
             },
         )?;
         let item_id = recorded.item.item_id().clone();
+        let path = cell_call.path.as_ref().map(CriticalPath::fork_tool);
         let scheduler = ToolScheduler::new(Arc::clone(&self.threads), tools, policy)
+            .with_nested_path(path.clone())
             .with_thread_updates(Arc::clone(&updates))
             .with_hooks(hooks)
             .with_execution_observer(observer);
 
-        loop {
+        let result = (|| loop {
             cancellation
                 .check()
                 .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
@@ -184,6 +187,10 @@ impl CodeModeBrokerInner {
             if interaction_pending_for_item(&snapshot, &turn_id, &item_id) {
                 thread::sleep(Duration::from_millis(25));
             }
+        })();
+        if let (Some(cell), Some(path)) = (cell_call.path, path) {
+            cell.complete_child(&path);
         }
+        result
     }
 }

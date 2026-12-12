@@ -1241,7 +1241,7 @@ fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
             },
         )
         .unwrap();
-    executor.start_tool(&thread_id, &turn.turn_id).unwrap();
+    executor.start(&thread_id, &turn.turn_id).unwrap();
     preparing.recv_timeout(Duration::from_secs(5)).unwrap();
     ports.replace(None);
     assert!(retired.upgrade().is_some());

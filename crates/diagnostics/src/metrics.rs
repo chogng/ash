@@ -1,8 +1,10 @@
 //! Instance-owned cumulative OTel metrics. The SDK owns aggregation; snapshots only read it.
 
+use ash_utils_critical_path::PathDurations;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 use opentelemetry::metrics::Histogram;
+use opentelemetry::metrics::Meter;
 use opentelemetry::metrics::MeterProvider;
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::metrics::InstrumentKind;
@@ -18,6 +20,7 @@ use opentelemetry_sdk::metrics::reader::MetricReader;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Weak;
@@ -140,6 +143,18 @@ impl Default for Metrics {
     }
 }
 
+fn duration_histogram(meter: &Meter, name: impl Into<Cow<'static, str>>) -> Histogram<u64> {
+    meter
+        .u64_histogram(name)
+        .with_boundaries(HISTOGRAM_BOUNDS.to_vec())
+        .with_unit("ms")
+        .build()
+}
+
+fn milliseconds(duration: Duration) -> u64 {
+    duration.as_millis().min(u64::MAX as u128) as u64
+}
+
 impl Metrics {
     /// Starts a movable operation timer; no thread-local span guard crosses async waits.
     /// Only metadata chosen by the domain belongs in tags, never paths or error bodies.
@@ -150,11 +165,7 @@ impl Metrics {
             _metrics: self.clone(),
             count: meter.u64_counter(name).build(),
             errors: meter.u64_counter(format!("{name}.error")).build(),
-            duration: meter
-                .u64_histogram(format!("{name}.duration_ms"))
-                .with_boundaries(HISTOGRAM_BOUNDS.to_vec())
-                .with_unit("ms")
-                .build(),
+            duration: duration_histogram(&meter, format!("{name}.duration_ms")),
             tags: tags
                 .iter()
                 .map(|(key, value)| {
@@ -209,14 +220,97 @@ impl Metrics {
                 KeyValue::new(*key, ash_utils_string::sanitize_metric_tag_value(value))
             })
             .collect();
-        self.0
-            .provider
-            .meter("ash")
-            .u64_histogram("ash.guardian.review.ttft_ms")
-            .with_boundaries(HISTOGRAM_BOUNDS.to_vec())
-            .with_unit("ms")
+        self.record_duration("ash.guardian.review.ttft_ms", elapsed, &tags);
+    }
+
+    /// Includes the first committed message for a non-streaming response.
+    pub fn turn_first_assistant_text(&self, path: PathDurations) {
+        self.record_duration("ash.turn.first_assistant_text_ms", path.elapsed(), &[]);
+        self.record_path(path, &[KeyValue::new("checkpoint", "first_assistant_text")]);
+    }
+
+    /// Measures time to direct service dispatch, including any preceding approval wait.
+    pub fn turn_first_direct_tool_start(&self, path: PathDurations) {
+        self.record_duration("ash.turn.first_direct_tool_start_ms", path.elapsed(), &[]);
+        self.record_path(
+            path,
+            &[KeyValue::new("checkpoint", "first_direct_tool_start")],
+        );
+    }
+
+    /// Only terminal samples contribute to request counts. A recovered turn with
+    /// no monotonic start must not lower duration or request distributions.
+    pub fn turn_profile(
+        &self,
+        kind: &'static str,
+        outcome: MetricOutcome,
+        path: Option<PathDurations>,
+    ) {
+        let meter = self.0.provider.meter("ash");
+        let kind = KeyValue::new("turn_kind", kind);
+        let outcome = KeyValue::new("outcome", outcome.label());
+        let status = if let Some(path) = path {
+            self.record_path(
+                path,
+                &[
+                    KeyValue::new("checkpoint", "terminal"),
+                    kind.clone(),
+                    outcome.clone(),
+                ],
+            );
+            for (name, count) in [
+                (
+                    "ash.turn.critical_path.sampling_requests",
+                    path.sampling_requests,
+                ),
+                (
+                    "ash.turn.critical_path.sampling_retries",
+                    path.sampling_retries,
+                ),
+            ] {
+                meter
+                    .u64_counter(name)
+                    .build()
+                    .add(count, &[kind.clone(), outcome.clone()]);
+            }
+            "complete"
+        } else {
+            "missing_start"
+        };
+        meter
+            .u64_counter("ash.turn.critical_path.capture")
             .build()
-            .record(elapsed.as_millis().min(u64::MAX as u128) as u64, &tags);
+            .add(1, &[kind, outcome, KeyValue::new("capture_status", status)]);
+    }
+
+    fn record_path(&self, path: PathDurations, tags: &[KeyValue]) {
+        self.record_duration("ash.turn.critical_path.duration_ms", path.elapsed(), tags);
+        self.record_duration(
+            "ash.turn.critical_path.inference_ms",
+            path.inference(),
+            tags,
+        );
+        let histogram = duration_histogram(
+            &self.0.provider.meter("ash"),
+            "ash.turn.critical_path.component_ms",
+        );
+        let mut tags = tags.to_vec();
+        for (component, duration) in [
+            ("sampling", path.sampling),
+            ("compaction", path.compaction),
+            ("auto_review", path.auto_review),
+            ("user_wait", path.user_wait),
+            ("tools", path.tools),
+            ("overhead", path.overhead),
+        ] {
+            tags.push(KeyValue::new("component", component));
+            histogram.record(milliseconds(duration), &tags);
+            tags.pop();
+        }
+    }
+
+    fn record_duration(&self, name: &'static str, elapsed: Duration, tags: &[KeyValue]) {
+        duration_histogram(&self.0.provider.meter("ash"), name).record(milliseconds(elapsed), tags);
     }
 
     /// Reads cumulative production measurements without resetting them or doing network I/O.
@@ -300,10 +394,8 @@ impl Drop for MetricTimer {
     fn drop(&mut self) {
         self.tags.push(KeyValue::new("status", self.status.label()));
         self.count.add(1, &self.tags);
-        self.duration.record(
-            self.started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-            &self.tags,
-        );
+        self.duration
+            .record(milliseconds(self.started.elapsed()), &self.tags);
         if self.error.is_some()
             || matches!(
                 self.status,

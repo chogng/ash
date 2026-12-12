@@ -30,6 +30,7 @@ fn interrupted_turn_rejects_cell_registration_after_cleanup() {
     let key = TurnKey::new(session_id.to_string(), &thread_id, &turn_id);
     let cancellation = CancellationSource::new();
     let call = || CellCall {
+        path: None,
         parent: ToolCallId::new("exec").unwrap(),
         catalog: ModelToolCatalogSnapshot::new(Vec::new()),
         tools: Arc::clone(&broker.tools),

@@ -762,6 +762,7 @@ dependencies = [
  "ash-thread-transcript",
  "ash-tool-catalog",
  "ash-tools",
+ "ash-turn-milestones",
  "ash-uds",
  "ash-utils-absolute-path",
  "ash-utils-cache",
@@ -1415,7 +1416,9 @@ dependencies = [
  "ash-thread-store",
  "ash-tool-catalog",
  "ash-tools",
+ "ash-turn-milestones",
  "ash-utils-audio",
+ "ash-utils-critical-path",
  "ash-utils-image",
  "ash-utils-stream-parser",
  "ash-utils-string",
@@ -1619,6 +1622,7 @@ dependencies = [
  "ash-analytics",
  "ash-build-info",
  "ash-response-debug-context",
+ "ash-utils-critical-path",
  "ash-utils-string",
  "opentelemetry",
  "opentelemetry_sdk",
@@ -3773,6 +3777,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash-turn-milestones"
+version = "0.1.0"
+dependencies = [
+ "ash-protocol",
+ "ash-utils-critical-path",
+]
+
+[[package]]
 name = "ash-uds"
 version = "0.1.0"
 dependencies = [
@@ -3867,6 +3879,10 @@ version = "0.1.0"
 dependencies = [
  "clap",
 ]
+
+[[package]]
+name = "ash-utils-critical-path"
+version = "0.1.0"
 
 [[package]]
 name = "ash-utils-elapsed"

@@ -5,13 +5,17 @@ use crate::CoreError;
 use crate::ModelService;
 use crate::ThreadExecutionContext;
 use crate::ToolService;
-use crate::TurnExecutionKind;
+use crate::TurnExecutionTerminalState;
 use crate::TurnSnapshot;
 use ash_action_policy::ToolCallScope;
 use ash_protocol::ModelRef;
 use ash_protocol::SessionId;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
+use ash_protocol::TurnKind;
+use ash_turn_milestones::MilestoneWatches;
+use ash_turn_milestones::TurnMilestones;
+use ash_utils_critical_path::Snapshot;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 use std::sync::Weak;
@@ -22,22 +26,61 @@ pub(crate) struct TurnModelServices {
     pub(crate) advisor: Option<(ModelRef, Arc<dyn ModelService>)>,
 }
 
-pub(crate) enum TurnExecutionPlan {
-    Model(TurnModelServices),
-    ModelFree(TurnExecutionKind),
+pub(crate) enum TurnStart {
+    New,
+    Recovered,
+}
+
+/// One report per released turn. Recovery cannot reconstruct a monotonic start.
+pub struct TurnProfile {
+    pub thread_id: ThreadId,
+    pub turn_id: TurnId,
+    pub kind: TurnKind,
+    pub terminal_state: TurnExecutionTerminalState,
+    pub snapshot: Option<Snapshot>,
+}
+
+pub(super) struct TurnObservers {
+    watches: Arc<MilestoneWatches>,
+    report: Arc<dyn Fn(TurnProfile) + Send + Sync>,
+}
+
+pub(crate) struct TurnRuntime {
+    pub(crate) models: Option<TurnModelServices>,
+    pub(crate) milestones: Option<Arc<TurnMilestones>>,
 }
 
 /// Process-local resources retained while an admitted Turn is waiting or running.
 pub(super) struct TurnResources {
     session_id: SessionId,
-    plan: Arc<TurnExecutionPlan>,
+    runtime: Arc<TurnRuntime>,
+    kind: TurnKind,
+    report: Option<Arc<dyn Fn(TurnProfile) + Send + Sync>>,
     // Host tool services can hold the controller. Their host owns the strong reference.
     tools: Option<Weak<dyn ToolService>>,
     close_cells: Box<dyn FnOnce() + Send>,
 }
 
 impl TurnResources {
-    fn finish(self, thread_id: &ThreadId, turn_id: &TurnId) {
+    fn finish(
+        self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        terminal_state: TurnExecutionTerminalState,
+    ) {
+        if let Some(report) = self.report {
+            report(TurnProfile {
+                thread_id: thread_id.clone(),
+                turn_id: turn_id.clone(),
+                kind: self.kind,
+                terminal_state,
+                snapshot: self
+                    .runtime
+                    .milestones
+                    .as_ref()
+                    .and_then(|turn| turn.finish()),
+            });
+        }
         (self.close_cells)();
         if let Some(tools) = self.tools.and_then(|tools| tools.upgrade()) {
             tools.finish_turn(thread_id, turn_id);
@@ -46,11 +89,40 @@ impl TurnResources {
 }
 
 impl ThreadController {
+    /// Connections sharing this controller share one host policy, with fresh watches per Turn.
+    pub fn bind_turn_milestones(
+        &self,
+        watches: MilestoneWatches,
+        report: impl Fn(TurnProfile) + Send + Sync + 'static,
+    ) {
+        self.turn_observers.get_or_init(|| TurnObservers {
+            watches: Arc::new(watches),
+            report: Arc::new(report),
+        });
+    }
+
+    // Acquire before mutating the thread. Admission takes the resource lock first.
+    pub(super) fn turn_milestones(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+    ) -> Option<Arc<TurnMilestones>> {
+        self.turn_observers.get()?;
+        self.turn_resources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&(thread_id.clone(), turn_id.clone()))?
+            .runtime
+            .milestones
+            .clone()
+    }
+
     pub(crate) fn enqueue_runtime_turn(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
-        prepare: impl FnOnce(&TurnSnapshot) -> Result<TurnExecutionPlan, CoreError>,
+        start: TurnStart,
+        freeze_models: impl FnOnce(&TurnSnapshot) -> Result<TurnModelServices, CoreError>,
         close_cells: impl FnOnce(&SessionId) -> Box<dyn FnOnce() + Send>,
         run: impl FnOnce(ThreadExecutionContext) + Send + 'static,
     ) -> Result<(), CoreError> {
@@ -64,22 +136,33 @@ impl ThreadController {
         let created = match resources.entry(key.clone()) {
             Entry::Occupied(_) => false,
             Entry::Vacant(entry) => {
-                let (session_id, turn) = self.with_loaded_thread(thread_id, |loaded| {
-                    let turn = loaded
-                        .snapshot
-                        .turns
-                        .iter()
-                        .find(|turn| &turn.turn_id == turn_id)
-                        .ok_or_else(|| CoreError::NotFound(turn_id.to_string()))?;
-                    Ok((loaded.snapshot.session_id.clone(), turn.clone()))
+                let (session_id, turn, kind) = self.with_loaded_thread(thread_id, |loaded| {
+                    let (turn, kind) = loaded.snapshot.execution_turn(turn_id)?;
+                    Ok((loaded.snapshot.session_id.clone(), turn.clone(), kind))
                 })?;
                 if !is_interruptible_turn(turn.status) {
                     return Ok(());
                 }
+                let observers = self.turn_observers.get();
+                let milestones = match start {
+                    TurnStart::New => {
+                        observers.map(|host| Arc::new(host.watches.start(thread_id, turn_id, kind)))
+                    }
+                    TurnStart::Recovered => None,
+                };
+                let models = match kind {
+                    TurnKind::Tool | TurnKind::Shell => None,
+                    TurnKind::Coding
+                    | TurnKind::Review
+                    | TurnKind::Advisor
+                    | TurnKind::ContextCompaction => Some(freeze_models(&turn)?),
+                };
                 entry.insert(TurnResources {
                     close_cells: close_cells(&session_id),
                     session_id,
-                    plan: Arc::new(prepare(&turn)?),
+                    kind,
+                    report: observers.map(|host| Arc::clone(&host.report)),
+                    runtime: Arc::new(TurnRuntime { models, milestones }),
                     tools: None,
                 });
                 true
@@ -101,7 +184,7 @@ impl ThreadController {
         turn_id: &TurnId,
         tools: &Arc<dyn ToolService>,
         execution: &ThreadExecutionContext,
-    ) -> Option<(Arc<TurnExecutionPlan>, Arc<dyn ToolService>)> {
+    ) -> Option<(Arc<TurnRuntime>, Arc<dyn ToolService>)> {
         let mut resources = self
             .turn_resources
             .lock()
@@ -118,7 +201,7 @@ impl ThreadController {
                 Arc::clone(tools)
             });
         let tools = owner.scoped_to_turn(thread_id, turn_id).unwrap_or(owner);
-        Some((Arc::clone(&resources.plan), tools))
+        Some((Arc::clone(&resources.runtime), tools))
     }
 
     pub(crate) fn turn_advisor_model(
@@ -128,10 +211,11 @@ impl ThreadController {
         model: &ModelRef,
     ) -> Option<Arc<dyn ModelService>> {
         let resources = self.turn_resources.lock().ok()?;
-        let plan = &resources.get(&(thread_id.clone(), turn_id.clone()))?.plan;
-        let TurnExecutionPlan::Model(services) = plan.as_ref() else {
-            return None;
-        };
+        let services = resources
+            .get(&(thread_id.clone(), turn_id.clone()))?
+            .runtime
+            .models
+            .as_ref()?;
         let (selected, service) = services.advisor.as_ref()?;
         (selected == model).then(|| Arc::clone(service))
     }
@@ -149,7 +233,12 @@ impl ThreadController {
         }
     }
 
-    pub(crate) fn finish_turn_execution(&self, thread_id: &ThreadId, turn_id: &TurnId) {
+    pub(crate) fn finish_turn_execution(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        state: TurnExecutionTerminalState,
+    ) {
         let resources = {
             let mut resources = self
                 .turn_resources
@@ -159,7 +248,7 @@ impl ThreadController {
             resources.remove(&(thread_id.clone(), turn_id.clone()))
         };
         if let Some(resources) = resources {
-            resources.finish(thread_id, turn_id);
+            resources.finish(thread_id, turn_id, state);
         }
     }
 
@@ -170,7 +259,7 @@ impl ThreadController {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&(thread_id.clone(), turn_id.clone()));
         if let Some(resources) = resources {
-            resources.finish(thread_id, turn_id);
+            resources.finish(thread_id, turn_id, TurnExecutionTerminalState::Failed);
         }
     }
 
@@ -192,7 +281,7 @@ impl ThreadController {
             resources.remove(&(thread_id.clone(), turn_id.clone()))
         };
         if let Some(resources) = resources {
-            resources.finish(thread_id, turn_id);
+            resources.finish(thread_id, turn_id, TurnExecutionTerminalState::Failed);
         }
     }
 
@@ -213,7 +302,11 @@ impl ThreadController {
                 .collect::<Vec<_>>()
         };
         for ((thread_id, turn_id), resources) in finished {
-            resources.finish(&thread_id, &turn_id);
+            resources.finish(
+                &thread_id,
+                &turn_id,
+                TurnExecutionTerminalState::Interrupted,
+            );
         }
     }
 }

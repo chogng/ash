@@ -1,0 +1,16 @@
+[package]
+name = "ash-turn-milestones"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ash-utils-critical-path.workspace = true
+ash-protocol.workspace = true
+
+[lints]
+workspace = true

@@ -405,7 +405,7 @@ fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
             },
         )
         .unwrap();
-    executor.start_tool(&thread_id, &turn.turn_id).unwrap();
+    executor.start(&thread_id, &turn.turn_id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let snapshot = loop {
         let snapshot = threads.read_thread(&thread_id).unwrap();

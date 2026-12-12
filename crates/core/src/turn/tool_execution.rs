@@ -10,6 +10,7 @@ use crate::RecordToolResultRequest;
 use crate::RequestTurnInteraction;
 use crate::SandboxDenialOutput;
 use crate::ThreadController;
+use crate::ThreadSnapshot;
 use crate::ThreadUpdateSink;
 use crate::ToolAuthorization;
 use crate::ToolCallOutput;
@@ -21,6 +22,7 @@ use crate::ToolReplaySafety;
 use crate::ToolService;
 use crate::ToolUserInputOutcome;
 use crate::TurnExecutionObserver;
+use crate::TurnSnapshot;
 use crate::TurnToolExecutionFinished;
 use crate::TurnToolExecutionStarted;
 use crate::approval_request::durable_sandbox_escalation_approval_request;
@@ -43,11 +45,15 @@ use ash_protocol::ThreadId;
 use ash_protocol::ThreadUpdate;
 use ash_protocol::ThreadUpdateEnvelope;
 use ash_protocol::ToolCall;
+use ash_protocol::ToolCallBinding;
 use ash_protocol::ToolCallId;
 use ash_protocol::ToolExecutionAuthority;
 use ash_protocol::ToolExecutionAuthority::Sandboxed;
 use ash_protocol::ToolOutputStream;
 use ash_protocol::TurnId;
+use ash_turn_milestones::TurnMilestones;
+use ash_utils_critical_path::CriticalPath;
+use ash_utils_critical_path::Work;
 use std::sync::Arc;
 
 const MAX_DENIAL_REASON_CHARS: usize = 500;
@@ -59,11 +65,31 @@ pub(super) enum ToolExecutionCompletion {
     WaitingForApproval,
 }
 
+pub(super) enum ToolTiming {
+    Disabled,
+    Direct(Arc<TurnMilestones>),
+    #[cfg(feature = "code-mode")]
+    Nested(CriticalPath),
+}
+
+impl ToolTiming {
+    pub(super) fn path(&self) -> Option<&CriticalPath> {
+        match self {
+            Self::Disabled => None,
+            Self::Direct(turn) => Some(turn.path()),
+            #[cfg(feature = "code-mode")]
+            Self::Nested(path) => Some(path),
+        }
+    }
+}
+
 pub(super) struct ToolExecutionContext<'a> {
     session_id: &'a ash_protocol::SessionId,
     thread_id: &'a ThreadId,
     turn_id: &'a TurnId,
     item_id: &'a ItemId,
+    pub(super) binding: Option<&'a ToolCallBinding>,
+    pub(super) timing: &'a ToolTiming,
     review_sequence: u64,
     frozen_policy_revision: &'a str,
     approval_mode: ApprovalMode,
@@ -80,29 +106,35 @@ impl<'a> ToolExecutionContext<'a> {
     }
 
     pub(super) fn new(
-        session_id: &'a ash_protocol::SessionId,
-        thread_id: &'a ThreadId,
-        turn_id: &'a TurnId,
+        snapshot: &'a ThreadSnapshot,
+        turn: &'a TurnSnapshot,
         item_id: &'a ItemId,
-        review_sequence: u64,
+        binding: Option<&'a ToolCallBinding>,
         frozen_policy_revision: &'a str,
-        approval_mode: ApprovalMode,
         cancellation: &'a CancellationToken,
+        timing: &'a ToolTiming,
     ) -> Self {
         Self {
-            session_id,
-            thread_id,
-            turn_id,
+            session_id: &snapshot.session_id,
+            thread_id: &snapshot.thread_id,
+            turn_id: &turn.turn_id,
             item_id,
-            review_sequence,
+            binding,
+            timing,
+            review_sequence: snapshot.sequence,
             frozen_policy_revision,
-            approval_mode,
+            approval_mode: turn.approval_mode,
             cancellation,
         }
     }
 
     pub(super) fn thread_id(&self) -> &ThreadId {
         self.thread_id
+    }
+
+    pub(super) fn with_policy_revision(mut self, revision: &'a str) -> Self {
+        self.frozen_policy_revision = revision;
+        self
     }
 
     pub(super) fn session_id(&self) -> &ash_protocol::SessionId {
@@ -314,7 +346,10 @@ impl ToolExecutionOrchestrator {
             },
         )?;
         self.publish_execution_start(context.thread_id, sequence)?;
-        let output = match operation() {
+        let tool = context.timing.path().map(|path| path.measure(Work::Tools));
+        let result = operation();
+        drop(tool);
+        let output = match result {
             Ok(output) => output,
             Err(error @ CoreError::Cancelled(_)) => return Err(error),
             Err(error) => ToolExecutionOutput::OutcomeUnknown(format!(
@@ -559,20 +594,17 @@ impl ToolExecutionOrchestrator {
             stream_instance_id: self.threads.next_stream_instance_id(),
             next_sequence: 0,
         };
-        let interactions: Arc<dyn ToolInteractionService> = Arc::new(CoreToolInteractions {
-            threads: Arc::clone(&self.threads),
-            updates: Arc::clone(&self.updates),
-            thread_id: context.thread_id.clone(),
-            turn_id: context.turn_id.clone(),
-            item_id: context.item_id.clone(),
-            cancellation: context.cancellation.clone(),
-            policy: Arc::clone(&self.policy),
-            frozen_policy_revision: context.frozen_policy_revision.to_owned(),
-            approval_mode: context.approval_mode,
-            source_id: call.name.as_str().to_owned(),
-            tool_call_scope: reviewed.tool_call_scope().cloned(),
-        });
+        let interactions =
+            Arc::new(self.tool_interactions(context, call, reviewed.tool_call_scope()));
         let before_sequence = snapshot.sequence;
+        if let ToolTiming::Direct(milestones) = context.timing
+            && let Some(binding) = context.binding
+            && let Some(matched) = milestones.match_direct_tool_start(&call.id, &call.name, binding)
+            && !context.cancellation.is_cancelled()
+        {
+            matched.record();
+        }
+        let tool = context.timing.path().map(|path| path.measure(Work::Tools));
         let output = self.tools.execute_streaming_with_facts_and_interactions(
             call,
             authorization,
@@ -581,6 +613,7 @@ impl ToolExecutionOrchestrator {
             interactions,
             &mut stream,
         );
+        drop(tool);
         let outcome_unknown = match &output {
             Err(_) | Ok(ToolExecutionOutput::OutcomeUnknown(_)) => true,
             Ok(ToolExecutionOutput::SandboxDenied(denial)) => {
@@ -663,6 +696,7 @@ impl ToolExecutionOrchestrator {
             &second_review,
             context.cancellation,
             Some(&policy_context),
+            context.timing.path(),
         ) {
             Ok(decision) => decision,
             Err(error @ CoreError::Cancelled(_)) => return Err(error),
@@ -743,7 +777,7 @@ impl ToolExecutionOrchestrator {
                 let mut request =
                     durable_sandbox_escalation_approval_request(&second_review, &approval, denial)?;
                 request.allowed_decisions = self.policy.approval_decisions(&second_review);
-                self.threads.request_turn_interaction(
+                self.threads.request_turn_interaction_on_path(
                     context.thread_id,
                     context.turn_id,
                     RequestTurnInteraction {
@@ -752,6 +786,7 @@ impl ToolExecutionOrchestrator {
                         request: AgentRequest::Approval { request },
                         deadline: None,
                     },
+                    context.timing.path(),
                 )?;
                 return Ok(ToolAttempt::WaitingForApproval);
             }
@@ -844,13 +879,13 @@ impl ToolExecutionOrchestrator {
 }
 
 impl ToolExecutionOrchestrator {
-    fn review_result(
+    fn tool_interactions(
         &self,
         context: &ToolExecutionContext<'_>,
         call: &ToolCall,
-        review: ash_protocol::ToolResultReview,
-    ) -> Result<ToolCallOutput, CoreError> {
-        let interactions = CoreToolInteractions {
+        scope: Option<&ash_action_policy::ToolCallScope>,
+    ) -> CoreToolInteractions {
+        CoreToolInteractions {
             threads: Arc::clone(&self.threads),
             updates: Arc::clone(&self.updates),
             thread_id: context.thread_id.clone(),
@@ -861,8 +896,18 @@ impl ToolExecutionOrchestrator {
             frozen_policy_revision: context.frozen_policy_revision.to_owned(),
             approval_mode: context.approval_mode,
             source_id: call.name.as_str().to_owned(),
-            tool_call_scope: None,
-        };
+            path: context.timing.path().cloned(),
+            tool_call_scope: scope.cloned(),
+        }
+    }
+
+    fn review_result(
+        &self,
+        context: &ToolExecutionContext<'_>,
+        call: &ToolCall,
+        review: ash_protocol::ToolResultReview,
+    ) -> Result<ToolCallOutput, CoreError> {
+        let interactions = self.tool_interactions(context, call, None);
         let outcome = interactions.request_live(
             AgentRequest::ToolResultReview {
                 request: ash_protocol::ToolResultReviewRequest {
@@ -923,6 +968,7 @@ fn result_review_output(
 }
 
 struct CoreToolInteractions {
+    path: Option<CriticalPath>,
     threads: Arc<ThreadController>,
     updates: Arc<dyn ThreadUpdateSink>,
     thread_id: ThreadId,
@@ -987,6 +1033,7 @@ impl ToolInteractionService for CoreToolInteractions {
             request,
             cancellation,
             Some(&context),
+            self.path.as_ref(),
         )?;
         match decision {
             ExecutionDecision::RunExecPolicyGranted(grant)
@@ -1103,7 +1150,7 @@ impl CoreToolInteractions {
         };
         let waiter = self.threads.live_interactions.register(key)?;
         let before_sequence = self.threads.read_thread(&self.thread_id)?.sequence;
-        self.threads.request_turn_interaction(
+        self.threads.request_turn_interaction_on_path(
             &self.thread_id,
             &self.turn_id,
             RequestTurnInteraction {
@@ -1112,6 +1159,7 @@ impl CoreToolInteractions {
                 request,
                 deadline: None,
             },
+            self.path.as_ref(),
         )?;
         for update in self
             .threads

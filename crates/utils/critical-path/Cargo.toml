@@ -1,0 +1,14 @@
+[package]
+name = "ash-utils-critical-path"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+name = "ash_utils_critical_path"
+path = "src/lib.rs"
+
+[lints]
+workspace = true

@@ -133,9 +133,98 @@ impl ActionPolicyService for AskPolicy {
     }
 }
 
+fn approve_once(threads: &ThreadController, snapshot: &crate::ThreadSnapshot, turn_id: &TurnId) {
+    let pending = snapshot
+        .turns
+        .last()
+        .unwrap()
+        .pending_interaction
+        .as_ref()
+        .unwrap();
+    threads
+        .resolve_turn_interaction(
+            &snapshot.thread_id,
+            crate::ResolveTurnInteractionRequest {
+                command_id: CommandId::new("approve").unwrap(),
+                expected_sequence: SequenceExpectation::Exact(snapshot.sequence),
+                turn_id: turn_id.clone(),
+                request_id: pending.request_id.clone(),
+                response: AgentResponse::Approval {
+                    response: ash_protocol::ActionApprovalResponse {
+                        decision: ash_protocol::ActionApprovalDecision::ApproveOnce,
+                    },
+                },
+            },
+        )
+        .unwrap();
+}
+
+#[test]
+fn tool_turn_keeps_its_profile_across_approval_without_invoking_a_model() {
+    let (threads, thread_id, previous) = started_turn();
+    threads
+        .complete_turn(&thread_id, &previous, "done".into())
+        .unwrap();
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
+    let activity = Arc::new(Activity::default());
+    let executor = TurnExecutor::new(
+        threads.clone(),
+        Arc::new(PanickingModel),
+        Arc::new(ApprovedWeatherTool),
+        Arc::new(AskPolicy),
+    )
+    .with_execution_activity(activity.clone());
+    let call = ToolCall {
+        id: ToolCallId::new("weather-tool").unwrap(),
+        name: ToolName::new("weather").unwrap(),
+        arguments: json!({"city": "Paris"}),
+    };
+    let turn_id = threads
+        .start_tool_turn(
+            &thread_id,
+            crate::StartToolTurnRequest {
+                command_id: CommandId::new("tool-only").unwrap(),
+                expected_sequence: SequenceExpectation::Any,
+                policy_revision: executor.policy_revision(),
+                approval_mode: ash_protocol::ApprovalMode::Manual,
+                binding: executor
+                    .bind_tool_call(&call, ash_protocol::ToolCallCaller::Direct)
+                    .unwrap(),
+                call,
+            },
+        )
+        .unwrap()
+        .turn_id;
+    executor.start(&thread_id, &turn_id).unwrap();
+    activity.wait_released(1);
+    assert!(profiles.try_recv().is_err());
+    approve_once(
+        &threads,
+        &threads.read_thread(&thread_id).unwrap(),
+        &turn_id,
+    );
+    executor.resume(&thread_id, &turn_id).unwrap();
+    activity.wait_released(2);
+    let profile = profiles.try_recv().unwrap();
+    assert_eq!(profile.thread_id, thread_id);
+    assert_eq!(profile.turn_id, turn_id);
+    assert_eq!(profile.kind, TurnKind::Tool);
+    assert_eq!(
+        profile.terminal_state,
+        TurnExecutionTerminalState::Completed
+    );
+    let durations = profile.snapshot.unwrap().durations;
+    assert_eq!(durations.sampling_requests, 0);
+    assert!(durations.tools > Duration::ZERO);
+    assert!(durations.user_wait > Duration::ZERO);
+    assert!(profiles.try_recv().is_err());
+    assert!(milestones.try_recv().is_err());
+}
+
 #[test]
 fn approval_wait_releases_activity_and_resume_reacquires_it() {
     let (threads, thread_id, turn_id) = started_turn();
+    let (milestones, profiles) = observe_milestones(&threads, |_| true);
     let activity = Arc::new(Activity::default());
     let executor = TurnExecutor::new(
         threads.clone(),
@@ -143,11 +232,14 @@ fn approval_wait_releases_activity_and_resume_reacquires_it() {
             activity: activity.clone(),
             model: ScriptedModel::new([
                 Ok(ModelResponse {
-                    output: vec![ResponseItem::ToolCall(ToolCall {
-                        id: ToolCallId::new("weather-call").unwrap(),
-                        name: ToolName::new("weather").unwrap(),
-                        arguments: json!({"city": "Paris"}),
-                    })],
+                    output: vec![
+                        ResponseItem::Text("Checking the weather".into()),
+                        ResponseItem::ToolCall(ToolCall {
+                            id: ToolCallId::new("weather-call").unwrap(),
+                            name: ToolName::new("weather").unwrap(),
+                            arguments: json!({"city": "Paris"}),
+                        }),
+                    ],
                     usage: None,
                     billing: None,
                     stop_reason: StopReason::ToolUse,
@@ -164,26 +256,43 @@ fn approval_wait_releases_activity_and_resume_reacquires_it() {
     activity.assert_active(0);
     let snapshot = threads.read_thread(&thread_id).unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::WaitingForApproval);
-    let pending = snapshot.turns[0].pending_interaction.as_ref().unwrap();
-    threads
-        .resolve_turn_interaction(
-            &thread_id,
-            crate::ResolveTurnInteractionRequest {
-                command_id: CommandId::new("approve").unwrap(),
-                expected_sequence: SequenceExpectation::Exact(snapshot.sequence),
-                turn_id: turn_id.clone(),
-                request_id: pending.request_id.clone(),
-                response: AgentResponse::Approval {
-                    response: ash_protocol::ActionApprovalResponse {
-                        decision: ash_protocol::ActionApprovalDecision::ApproveOnce,
-                    },
-                },
-            },
-        )
-        .unwrap();
+    let text = milestones.try_recv().unwrap();
+    assert!(matches!(
+        text.source,
+        MilestoneSource::AssistantText {
+            stream_id: None,
+            ..
+        }
+    ));
+    assert!(
+        milestones.try_recv().is_err(),
+        "waiting does not start the tool"
+    );
+    assert!(profiles.try_recv().is_err());
+    assert_eq!(text.snapshot.durations.user_wait, Duration::ZERO);
+    approve_once(&threads, &snapshot, &turn_id);
     executor.resume(&thread_id, &turn_id).unwrap();
     activity.wait_released(2);
     activity.assert_active(0);
+    let tool = milestones.try_recv().unwrap();
+    assert_eq!(
+        tool.source,
+        MilestoneSource::DirectToolStart {
+            call_id: ToolCallId::new("weather-call").unwrap(),
+            name: ToolName::new("weather").unwrap(),
+        }
+    );
+    let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Completed);
+    assert!(profiles.try_recv().is_err());
+    assert_same_start(tool.snapshot, text.snapshot);
+    assert_same_start(tool.snapshot, path);
+    assert!(tool.snapshot.durations.user_wait > Duration::ZERO);
+    assert_eq!(tool.snapshot.durations.user_wait, path.durations.user_wait);
+    assert_eq!(tool.snapshot.durations.tools, Duration::ZERO);
+    assert!(path.durations.tools > Duration::ZERO);
+    assert_eq!(path.durations.sampling_requests, 2);
+    assert_eq!(path.durations.sampling_retries, 0);
+    assert!(milestones.try_recv().is_err(), "resume must not rearm text");
     assert_eq!(
         threads.read_thread(&thread_id).unwrap().turns[0].status,
         TurnStatus::Completed

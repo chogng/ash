@@ -38,11 +38,14 @@ use ash_protocol::ThreadUpdateEnvelope;
 use ash_skills_extension::SkillConfigSnapshotProvider;
 use ash_skills_extension::SkillRuntime;
 use ash_skills_extension::SkillWatcher;
+use ash_turn_milestones::MilestoneSource;
+use ash_turn_milestones::MilestoneWatches;
 use core_api::ActionPolicyService;
 use core_api::AgentRuntime;
 use core_api::CoreError;
 use core_api::ModelService;
 use core_api::ThreadUpdateSink;
+use core_api::TurnExecutionTerminalState;
 pub(crate) use network_operations::http_transport_mode;
 use serde::Deserialize;
 use serde_json::Value;
@@ -2092,6 +2095,39 @@ impl AppServer {
         telemetry: ash_otel::Telemetry,
         analytics: Arc<analytics::Analytics>,
     ) -> Self {
+        let metrics = diagnostics.metrics();
+        let profiles = metrics.clone();
+        self.threads.bind_turn_milestones(
+            MilestoneWatches::new(move |event| match event.source {
+                MilestoneSource::AssistantText { .. } => {
+                    metrics.turn_first_assistant_text(event.snapshot.durations)
+                }
+                MilestoneSource::DirectToolStart { .. } => {
+                    metrics.turn_first_direct_tool_start(event.snapshot.durations)
+                }
+            })
+            .with_assistant_text(|candidate| !candidate.text.trim().is_empty())
+            .with_direct_tool_start(|_, _| true),
+            move |profile| {
+                let kind = match profile.kind {
+                    ash_protocol::TurnKind::Coding => "coding",
+                    ash_protocol::TurnKind::Review => "review",
+                    ash_protocol::TurnKind::Shell => "shell",
+                    ash_protocol::TurnKind::Tool => "tool",
+                    ash_protocol::TurnKind::Advisor => "advisor",
+                    ash_protocol::TurnKind::ContextCompaction => "context_compaction",
+                };
+                let path = profile.snapshot.map(|snapshot| snapshot.durations);
+                let outcome = match profile.terminal_state {
+                    TurnExecutionTerminalState::Completed => diagnostics::MetricOutcome::Succeeded,
+                    TurnExecutionTerminalState::Failed => diagnostics::MetricOutcome::Failed,
+                    TurnExecutionTerminalState::Interrupted => {
+                        diagnostics::MetricOutcome::Cancelled
+                    }
+                };
+                profiles.turn_profile(kind, outcome, path);
+            },
+        );
         let metrics = diagnostics.metrics();
         self.threads.bind_goal_creation_observer(move |effort| {
             metrics.goal_created(effort.map_or("unknown", ash_protocol::ReasoningEffort::as_str));

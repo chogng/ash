@@ -421,14 +421,30 @@ fn scheduler_invokes_automatic_review_only_for_interactive_auto_review() {
         });
         let fixture =
             fixture_with_approval_mode(Arc::new(ReviewTool::default()), policy.clone(), mode);
+        let watches = Arc::new(ash_turn_milestones::MilestoneWatches::new(|_| {}));
+        let turn = Arc::new(watches.start(
+            &fixture.thread_id,
+            &fixture.turn_id,
+            ash_protocol::TurnKind::Coding,
+        ));
         let progress = fixture
             .scheduler
+            .with_milestones(Some(turn.clone()))
             .run_pending(
                 &fixture.thread_id,
                 &fixture.turn_id,
                 &CancellationSource::new().token(),
             )
             .unwrap();
+        let timing = turn.path().snapshot().unwrap().durations;
+        assert_eq!(
+            timing.auto_review > std::time::Duration::ZERO,
+            mode == ApprovalMode::Auto
+        );
+        assert_eq!(
+            timing.tools > std::time::Duration::ZERO,
+            mode == ApprovalMode::BypassPermissions
+        );
         let snapshot = fixture.threads.read_thread(&fixture.thread_id).unwrap();
         assert_eq!(
             policy.reviews.load(Ordering::SeqCst),

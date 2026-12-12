@@ -8,6 +8,8 @@ use ash_action_policy::PermissionBypassGrant;
 use ash_action_policy::ReviewFailurePolicy;
 use ash_async_utils::CancellationToken;
 use ash_protocol::ApprovalMode;
+use ash_utils_critical_path::CriticalPath;
+use ash_utils_critical_path::Work;
 use std::sync::Arc;
 /// Composes the policies used by one Turn execution environment.
 ///
@@ -235,6 +237,7 @@ pub fn decide_turn_action(
         request,
         cancellation,
         None,
+        None,
     )
 }
 
@@ -245,6 +248,7 @@ pub(crate) fn decide_turn_action_in_context(
     request: &ActionReviewRequest,
     cancellation: &CancellationToken,
     context: Option<&core_api::ActionPolicyContext<'_>>,
+    path: Option<&CriticalPath>,
 ) -> Result<ExecutionDecision, CoreError> {
     let current_revision = policy.revision();
     if current_revision != frozen_revision {
@@ -270,9 +274,12 @@ pub(crate) fn decide_turn_action_in_context(
             ),
         )),
         ApprovalMode::Auto if request.requires_manual_confirmation() => Ok(decision),
-        ApprovalMode::Auto => Ok(policy
-            .review_approval(request, cancellation)?
-            .unwrap_or(decision)),
+        ApprovalMode::Auto => {
+            let _review = path.map(|path| path.measure(Work::AutoReview));
+            Ok(policy
+                .review_approval(request, cancellation)?
+                .unwrap_or(decision))
+        }
     }
 }
 
