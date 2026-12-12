@@ -43,7 +43,7 @@ test('Agent Window download history opens from Browser settings and returns keyb
 	await expect(preferences.getByRole('heading')).toHaveCount(0);
 	const reference = (await preferences.boundingBox())!;
 	for (const card of [preferences, downloads]) {
-		await expect(card).toHaveCSS('outline-style', 'solid');
+		await expect(card).toHaveCSS('outline-style', 'none');
 		const bounds = (await card.boundingBox())!;
 		expect(bounds.x).toBeCloseTo(reference.x, 0);
 		expect(bounds.width).toBeCloseTo(reference.width, 0);
@@ -148,7 +148,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(models).toHaveAttribute('aria-current', 'page');
 		await expect(settings.getByRole('heading', { name: '模型', exact: true, level: 1 })).toHaveCount(0);
 		const catalog = settings.locator('.ash-chat-models-catalog');
-		await expect(catalog.locator(':scope > .ash-settings-card')).toHaveCSS('outline-style', 'solid');
+		await expect(catalog.locator(':scope > .ash-settings-card')).toHaveCSS('outline-style', 'none');
 		await expect(catalog.locator('.ash-chat-models-list')).toHaveCSS('outline-style', 'none');
 		const providerTabs = page.getByRole('tablist', { name: '模型供应商', exact: true });
 		await expect(providerTabs).toBeVisible();
@@ -636,13 +636,14 @@ test.describe('Sessions Memory in Simplified Chinese', () => {
 	});
 });
 
-test('Sessions General settings switch the interface language after restart', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }) => {
+test('Sessions General settings switch the interface language after restart', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
 	await expect(settings.getByRole('combobox', { name: 'Open on startup', exact: true })).toBeVisible();
+	await expect(settings.getByRole('group', { name: 'Open on startup', exact: true })).toContainText('Takes effect on the next launch.');
 	await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);
 	const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
 	await expect(language).toHaveText('English');
@@ -660,9 +661,12 @@ test('Sessions General settings switch the interface language after restart', { 
 	await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toHaveText('简体中文');
 	const chineseSettings = page.getByRole('region', { name: '设置', exact: true });
 	await expect(chineseSettings.getByRole('combobox', { name: '启动时打开', exact: true })).toBeVisible();
+	await expect(chineseSettings.getByRole('group', { name: '启动时打开', exact: true })).toContainText('下次启动生效。直接打开项目时，以项目为准。');
+	await expect(chineseSettings.getByText('选择 Ash 界面使用的语言。')).toBeHidden();
+	await page.screenshot({ path: testInfo.outputPath('general-settings.png'), scale: 'css' });
 	await sessionsSettingsNavigation(chineseSettings).getByRole('button', { name: '设备存储', exact: true }).click();
 	const projectFiles = chineseSettings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
-	await expect(projectFiles.getByText('项目文件', { exact: true })).toBeVisible();
+	await expect(projectFiles.getByText('项目文件副本', { exact: true })).toBeVisible();
 	await expect(projectFiles.getByRole('button', { name: '更改项目文件副本目录', exact: true })).toBeEnabled();
 });
 

@@ -353,6 +353,7 @@ abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue
 	private updateCopy(descriptor: TSetting): void {
 		this.titleDomNode.textContent = descriptor.title;
 		this.domNode.setAttribute('aria-label', descriptor.title);
+		this.descriptionDomNode.hidden = descriptor.hideDescription === true;
 		if (this.renderedDescription !== descriptor.description) {
 			this.descriptionLinks.clear();
 			this.descriptionDomNode.replaceChildren();

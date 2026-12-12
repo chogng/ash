@@ -30,6 +30,8 @@ export function getSessionsWindowColorOverrides(scheme: ColorScheme, backgroundC
 		[listActiveSelectionBackground]: sessionsSelectionBackground,
 		[listInactiveSelectionBackground]: sessionsSelectionBackground,
 		[listActiveSelectionForeground]: foreground,
+		'settings.headerForeground': scheme === ColorScheme.Light ? mix(foreground, Color.black, 0.55) : mix(foreground, Color.white, 0.75),
+		'settings.itemSeparator': transparent(foreground, scheme === ColorScheme.Light ? 0.05 : 0.09),
 	};
 	if (scheme === ColorScheme.Light) {
 		overrides[editorBackground] = sessionsConversationBackground;

@@ -631,7 +631,6 @@ export class SessionsPreferences extends Disposable {
 			groupClassName: 'ash-sessions-settings-content-group',
 			groupDescriptionClassName: 'ash-sessions-settings-group-description',
 			itemsClassName: 'ash-configuration-settings-list ash-sessions-settings-list',
-			presentation: 'outlined',
 		}));
 		const buttons: Button[] = [];
 		for (const section of sections) {
@@ -852,11 +851,15 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP].map(id => defaults.get(id)),
 		}];
+		const startupWindow = isNative ? defaults.all.find(setting => setting.id === STARTUP_WINDOW_SETTING) : undefined;
 		const generalSettings: readonly ISetting[] = [
-			...isNative ? defaults.all.filter(setting => setting.id === STARTUP_WINDOW_SETTING) : [],
+			...startupWindow ? [{
+				...startupWindow,
+				description: localize('sessions.settings.startupWindow.description', 'Takes effect on the next launch. Opening a project directly takes priority.'),
+			}] : [],
 			...defaults.all.filter(setting => setting.id === ChatConfiguration.TipsEnabled || setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
-			defaults.get(TerminalSettingId.DefaultLocation),
-			defaults.get(LocalizationConfiguration.locale),
+			{ ...defaults.get(TerminalSettingId.DefaultLocation), hideDescription: true },
+			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
 		const notificationSettingIds = [
 			ChatConfiguration.NotifyWindowOnConfirmation,

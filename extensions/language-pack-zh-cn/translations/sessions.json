@@ -659,6 +659,7 @@
     "sessions.settings.appearance": "外观",
     "sessions.settings.notifications": "通知",
     "sessions.settings.appearance.chat": "聊天",
+    "sessions.settings.startupWindow.description": "下次启动生效。直接打开项目时，以项目为准。",
     "sessions.settings.messageFontFamily": "消息正文字体",
     "sessions.settings.codeBlockFontFamily": "代码块字体",
     "sessions.settings.messageInputFontSize": "用户消息字号",

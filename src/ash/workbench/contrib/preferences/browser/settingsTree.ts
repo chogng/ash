@@ -61,7 +61,6 @@ interface SettingsTreeOptions<T> {
 	readonly groupClassName: string;
 	readonly groupDescriptionClassName: string;
 	readonly itemsClassName: string;
-	readonly presentation?: 'outlined';
 	readonly renderReference?: (reference: SettingsSectionReference) => HTMLElement;
 	readonly renderItem: (item: SettingsTreeItem<T>) => HTMLElement;
 	readonly updateItem?: (item: SettingsTreeItem<T>, element: HTMLElement) => void;
@@ -104,7 +103,6 @@ export class SettingsTree<T> extends Disposable {
 		this.model = options.model;
 		this.element = h(container.ownerDocument, 'div');
 		this.element.className = `ash-settings-tree ${options.rootClassName}`;
-		if (options.presentation === 'outlined') this.element.classList.add('is-outlined');
 		container.append(this.element);
 		this._register(options.model.onDidChange(() => this.render()));
 		this._register(toDisposable(() => {

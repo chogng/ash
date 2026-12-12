@@ -863,22 +863,28 @@ suite('sessions browser component', () => {
 			await back.hover({ position: { x: returnBounds.width - 4, y: returnBounds.height / 2 } });
 			await expect(back).toHaveCSS('background-color', rowHover);
 			await expect(settings.locator('.ash-sessions-settings-list').first()).toHaveCSS('border-top-width', '0px');
-			const cards = settings.locator('.ash-sessions-settings-list.ash-settings-card:has(> .ash-configuration-setting)');
-			await expect(cards).toHaveCount(4);
+			const groups = settings.locator('.ash-sessions-settings-list:has(> .ash-configuration-setting)');
+			await expect(groups).toHaveCount(4);
 			for (const name of ['Layout', 'Font', 'Chat', 'Editor']) {
 				await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 			}
-			await expect(cards.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			await expect(cards.first()).toHaveCSS('outline-style', 'solid');
-			await expect(cards.first()).toHaveCSS('outline-width', '1px');
-			const row = cards.first().locator('.ash-configuration-setting').first();
+			await expect(groups.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(groups.first()).toHaveCSS('outline-style', 'none');
+			const row = groups.first().locator('.ash-configuration-setting').first();
 			const title = row.locator('.ash-configuration-setting-title');
 			const control = row.getByRole('combobox');
 			await expect(title).toHaveCSS('font-weight', '400');
+			await expect(row).toHaveCSS('padding-block-start', '12px');
 			await expect(row).toHaveCSS('padding-inline-end', '16px');
+			const layout = settings.getByRole('heading', { name: 'Layout', exact: true });
+			await expect(layout).toHaveCSS('font-size', '15px');
+			const textStart = (await title.boundingBox())!.x;
+			for (const heading of [layout, settings.getByRole('heading', { name: 'Appearance', level: 1 })]) {
+				expect(await heading.evaluate(element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))).toBeCloseTo(textStart, 0);
+			}
 			await expect(settings.locator('.ash-setting-item-actions')).toHaveCount(0);
 			await title.hover();
-			await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(row).toHaveCSS('background-color', rowHover);
 			await title.click({ button: 'right' });
 			const menu = settings.getByRole('menu');
 			await expect(menu.getByRole('menuitem', { name: 'Copy Setting as JSON' })).toBeVisible();
@@ -890,7 +896,7 @@ suite('sessions browser component', () => {
 			await page.keyboard.press('Escape');
 			await expect(menu).toHaveCount(0);
 			await expect(control).toBeFocused();
-			await expect(title).toHaveCSS('color', 'rgb(59, 59, 59)');
+			await expect(title).toHaveCSS('color', 'rgb(27, 27, 27)');
 			await expect(row.locator('.ash-configuration-setting-description:not([hidden])')).toHaveCSS('color', 'color(srgb 0.442157 0.442157 0.442157)');
 			const sidebar = sessionsSettingsNavigation(settings);
 			const settingsPage = settings.locator('.ash-sessions-settings-page');
@@ -917,6 +923,69 @@ suite('sessions browser component', () => {
 			await back.click();
 			await expect(settings).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Accounts', exact: true })).toBeFocused();
+		});
+
+		test('settings dropdowns highlight on hover and while open without moving the selected value', async function () {
+			const { page } = browserTests;
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const location = settings.getByRole('combobox', { name: 'Terminal default location', exact: true });
+			const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
+			const transparent = 'rgba(0, 0, 0, 0)';
+			await expect(location).toHaveCSS('background-color', transparent);
+			await expect(location).toHaveCSS('border-color', transparent);
+			await expect(location.locator('.ash-dropdown-indicator')).toBeVisible();
+			const value = location.locator('.ash-dropdown-label');
+			const bounds = await value.boundingBox();
+			await location.hover();
+			const hover = await location.evaluate(element => getComputedStyle(element).backgroundColor);
+			expect(hover).not.toBe(transparent);
+			await location.click();
+			await page.mouse.move(0, 0);
+			await expect(location).toHaveAttribute('aria-expanded', 'true');
+			await expect(location).toHaveCSS('background-color', hover);
+			expect(await value.boundingBox()).toEqual(bounds);
+			await page.keyboard.press('Escape');
+			await expect(location).toBeFocused();
+			await expect(location).toHaveCSS('background-color', transparent);
+			await page.keyboard.press('Tab');
+			await expect(language).toBeFocused();
+			await expect(language).toHaveCSS('outline-style', 'solid');
+			await expect(location).toHaveCSS('border-color', transparent);
+		});
+
+		test('General keeps concise rows searchable and separates adjacent settings in each theme', async function () {
+			const { page } = browserTests;
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const location = settings.getByRole('group', { name: 'Terminal default location', exact: true });
+			const language = settings.getByRole('group', { name: 'Interface language', exact: true });
+			for (const row of [location, language]) {
+				await expect(row.getByRole('combobox')).toBeVisible();
+				await expect(row.locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
+			}
+			const separator = () => language.evaluate(element => {
+				const style = getComputedStyle(element, '::before');
+				return { width: style.borderTopWidth, color: style.borderTopColor, inset: style.left };
+			});
+			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
+				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				const line = await separator();
+				expect(line.width).toBe('1px');
+				expect(line.inset).toBe(await language.evaluate(element => getComputedStyle(element).paddingLeft));
+				if (theme.includes('high-contrast')) {
+					expect(line.color).toBe(theme.endsWith('dark') ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+					await expect(language.getByRole('combobox')).toHaveCSS('border-color', line.color);
+				} else {
+					expect(line.color).toMatch(/^rgba\(.+, 0\.0\d+\)$/);
+					await expect(language.getByRole('combobox')).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+				}
+			}
+			const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
+			await search.fill('where new terminals open');
+			await expect(location).toBeVisible();
+			await expect(language).toHaveCount(0);
+			await search.fill('@id:workbench.locale');
+			await expect(language.getByRole('combobox')).toBeVisible();
+			expect((await separator()).width).toBe('0px');
 		});
 
 		test('settings Data group retains keyboard navigation on the web', async function () {
@@ -2929,7 +2998,7 @@ suite('sessions browser component', () => {
 		const appearance = chinese ? '外观' : 'Appearance';
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: appearance, exact: true }).click();
 		const categoryTitle = settings.getByRole('heading', { name: appearance, exact: true, level: 1 });
-		await expect(categoryTitle).toHaveCSS('font-size', '14px');
+		await expect(categoryTitle).toHaveCSS('font-size', '15px');
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
 		await expect(sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]')).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveCSS('font-size', '14px');

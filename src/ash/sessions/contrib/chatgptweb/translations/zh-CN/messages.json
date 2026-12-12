@@ -25,7 +25,7 @@
     "sessions.chatgpt.creationChecking": "正在等待 ChatGPT 确认此会话。",
     "sessions.chatgpt.creationQueued": "已保存到此设备。连接恢复后，Ash 将发送这条消息。",
     "sessions.chatgpt.defaultBackend": "默认 ChatGPT 入口",
-    "sessions.chatgpt.defaultBackendDescription": "选择新建 ChatGPT 草稿时使用的入口。显式设置此项后，启动聊天时也会打开该入口。ChatGPT（实验性）使用你现有的 Codex 登录。",
+    "sessions.chatgpt.defaultBackendDescription": "用于新建 ChatGPT 草稿，设置后也用于启动聊天。实验性入口沿用 Codex 登录。",
     "sessions.chatgpt.deviceLogin": "请在浏览器中完成 ChatGPT 登录，验证码已复制到剪贴板。",
     "sessions.chatgpt.draftAttachmentUnavailable": "原始文件不可用。请移除该附件后重新添加文件。",
     "sessions.chatgpt.editDescription": "发送后会从此消息之前开始新版本。草稿会保留。",

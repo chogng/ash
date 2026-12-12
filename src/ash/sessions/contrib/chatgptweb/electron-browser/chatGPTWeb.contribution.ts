@@ -98,7 +98,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	setting: {
 		valueType: 'select',
 		get title() { return localize('sessions.chatgpt.defaultBackend', 'Default ChatGPT entry'); },
-		get description() { return localize('sessions.chatgpt.defaultBackendDescription', 'Choose which ChatGPT entry to use for new ChatGPT drafts. Setting an explicit preference also opens that entry on Chat startup. ChatGPT (Experimental) uses your existing Codex login.'); },
+		get description() { return localize('sessions.chatgpt.defaultBackendDescription', 'Used for new ChatGPT drafts. Once set, this entry also opens when Chat starts. The experimental entry uses the existing Codex login.'); },
 		get options() {
 			return [
 				{ value: 'chatgpt', label: localize('sessions.chatgpt.experimentalTitle', 'ChatGPT (Experimental)') },

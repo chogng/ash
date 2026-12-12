@@ -35,6 +35,8 @@ export interface ISettingBase {
 	readonly id: string;
 	readonly title: string;
 	readonly description: string;
+	/** Omit redundant help from the row while keeping it searchable. */
+	readonly hideDescription?: boolean;
 	readonly keywords?: readonly string[];
 	readonly presentation?: SettingsPresentation;
 }

@@ -110,6 +110,7 @@
 }
 
 .ash-sessions-settings-page {
+	--ash-fontSize-heading3: 15px;
 	--ash-fontSize-body2: 13px;
 	flex: 1;
 	min-width: 0;
@@ -125,11 +126,41 @@
 	padding-inline: var(--ash-spacing-size160);
 }
 
-.ash-sessions-settings-page-title {
+.ash-sessions-settings-page .ash-settings-tree {
+	gap: var(--ash-spacing-size240);
+}
+
+.ash-sessions-settings-page .ash-configuration-settings {
+	max-width: none;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-sessions-settings-page .ash-settings-card {
+	background: transparent;
+}
+
+.ash-sessions-settings-page-title,
+.ash-sessions-settings-page .ash-settings-tree-group-title {
 	font-size: var(--ash-fontSize-heading3);
-	margin: 0 0 var(--ash-spacing-size160);
-	color: var(--ash-foreground);
+	margin: 0 0 var(--ash-spacing-size40);
+	color: var(--ash-settings-headerForeground);
 	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-sessions-settings-page-title,
+.ash-sessions-settings-page .ash-settings-tree-group-title,
+.ash-sessions-settings-group-description,
+.ash-sessions-settings-page
+	.ash-settings-card-section
+	> .ash-settings-card-title,
+.ash-sessions-settings-page
+	.ash-settings-card-section
+	> .ash-settings-section-heading {
+	padding-inline: var(--ash-spacing-size160);
+}
+
+.ash-sessions-settings-group-description:empty {
+	display: none;
 }
 
 .ash-sessions-settings-page .ash-settings-tree-group-title .ash-button {
@@ -231,9 +262,11 @@
 	);
 }
 
-.ash-sessions-settings-page
-	.ash-configuration-setting:is(:hover, :focus-within) {
-	background: transparent;
+.ash-sessions-settings-page .ash-configuration-setting {
+	min-height: 0;
+	padding-block: var(--ash-spacing-size120);
+	column-gap: var(--ash-spacing-size240);
+	border-radius: var(--ash-cornerRadius-medium);
 }
 
 .ash-sessions-settings-page .ash-settings-configured-marker {
@@ -252,6 +285,15 @@
 
 .ash-sessions-settings-page .ash-configuration-setting-title {
 	font-weight: var(--ash-fontWeight-regular);
+}
+
+.ash-sessions-settings-page
+	:is(
+		.ash-configuration-setting-title,
+		.ash-settings-field-copy > :first-child,
+		.ash-settings-card-title
+	) {
+	color: var(--ash-settings-headerForeground);
 }
 
 .ash-sessions-settings-page
@@ -309,13 +351,14 @@
 
 .ash-sessions-settings-page .ash-select-box-field > .ash-select-box-button {
 	--ash-select-style-select-background: transparent;
+	--ash-select-style-select-border: var(--ash-contrastBorder, transparent);
 	--ash-select-style-select-foreground: var(--ash-foreground);
 	min-height: var(--ash-spacing-size280);
 }
 
 .ash-sessions-settings-page
 	.ash-select-box-field
-	> .ash-select-box-button:hover,
+	> .ash-select-box-button:hover:enabled,
 .ash-sessions-settings-page
 	.ash-select-box-field.ash-dropdown-open
 	> .ash-select-box-button {
