@@ -27,6 +27,16 @@ export interface KeyboardShortcutItem {
 
 type RankedShortcut = KeyboardShortcutItem & { readonly precedence: readonly [number, number, number]; };
 
+// Editors retain disabled commands as unassigned rows. A window-specific
+// removal must not hide a shared default in the other window's editor.
+export function findKeybindingRemoval(item: ResolvedKeybindingItem, removals: readonly ResolvedKeybindingItem[]): ResolvedKeybindingItem | undefined {
+	if (!removals.length || !item.isDefault || !item.command || !item.resolvedKeybinding) return undefined;
+	const key = getKeybindingLabel(item.resolvedKeybinding, KeybindingLabelStyle.UserSettings);
+	return removals.find(rule => rule.command === '-' + item.command && rule.resolvedKeybinding
+		&& getKeybindingLabel(rule.resolvedKeybinding, KeybindingLabelStyle.UserSettings) === key
+		&& (!rule.when || rule.userBinding?.entry.when === item.when?.serialize()));
+}
+
 /** Owns searchable rows and service listeners; the editor input owns its lifetime. */
 export class KeybindingsEditorModel extends EditorModel {
 	private readonly commandRegistry: CommandRegistry = CommandsRegistry;
@@ -98,19 +108,32 @@ export class KeybindingsEditorModel extends EditorModel {
 			if (isMenuItem(item) && !labels.has(item.command.id)) labels.set(item.command.id, commandActionLabel(item.command.title));
 		}
 		const commandLabel = (command: CommandId) => labels.get(command) ?? fallbackCommandLabel(command);
+		const bindings = this.keybindings.getKeybindings();
+		const removals = bindings.filter(item => item.isRemoval);
+		const removed = new Map<ResolvedKeybindingItem, ResolvedKeybindingItem>();
+		const isRemoved = (item: ResolvedKeybindingItem) => {
+			const removal = findKeybindingRemoval(item, removals);
+			if (!removal) return false;
+			removed.set(removal, item);
+			return true;
+		};
 		for (const rule of this.keybindingRegistry.getKeybindings()) {
 			if (rule.source === KeybindingSource.User) continue;
 			const command = rule.kind === KeybindingRuleKind.Command ? rule.command : null;
+			const key = serializeKeybinding(rule.keybinding);
+			const keybindingItem = new ResolvedKeybindingItem(this.keybindings.resolveKeybinding(rule.keybinding), command,
+				rule.kind === KeybindingRuleKind.Command ? rule.args?.[0] : undefined, rule.when, true, null, true, undefined, key);
+			if (isRemoved(keybindingItem)) continue;
 			if (command) assignedCommands.add(command);
 			const source = rule.source === KeybindingSource.Builtin ? 'builtin' : 'workbench';
 			items.push({
 				precedence: [rule.source ?? KeybindingSource.Workbench, rule.priority ?? 0, rule.order],
 				id: `registered:${rule.order}`,
-				keybindingItem: new ResolvedKeybindingItem(this.keybindings.resolveKeybinding(rule.keybinding), command, rule.kind === KeybindingRuleKind.Command ? rule.args?.[0] : undefined, rule.when, true, null, true),
+				keybindingItem,
 				command,
 				commandLabel: command ? commandLabel(command) : localize('keybindings.blocked', 'Blocked shortcut'),
-				key: serializeKeybinding(rule.keybinding),
-				keyLabel: getKeybindingLabel(this.keybindings.resolveKeybinding(rule.keybinding)),
+				key,
+				keyLabel: getKeybindingLabel(keybindingItem.resolvedKeybinding!),
 				when: rule.when?.serialize() ?? '',
 				source,
 				sourceLabel: localize('keybindings.sourceSystem', 'System'),
@@ -119,7 +142,8 @@ export class KeybindingsEditorModel extends EditorModel {
 
 		const userOccurrences = new Map<string, number>();
 		const extensionOccurrences = new Map<string, number>();
-		for (const [index, keybindingItem] of this.keybindings.getKeybindings().entries()) {
+		for (const [index, keybindingItem] of bindings.entries()) {
+			if (keybindingItem.isRemoval || keybindingItem.extensionId && isRemoved(keybindingItem)) continue;
 			// Extension provenance belongs to the resolved service contract, not the command ID.
 			if (keybindingItem.isDefault && keybindingItem.extensionId) {
 				const command = keybindingItem.command;
@@ -162,6 +186,18 @@ export class KeybindingsEditorModel extends EditorModel {
 			});
 		}
 
+		for (const [removal, original] of removed) {
+			const command = original.command!;
+			if (bindings.some(item => item.userBinding && item.command === command && item.userBinding.entry.when === removal.userBinding!.entry.when)) continue;
+			assignedCommands.add(command);
+			items.push({
+				precedence: [-1, 0, 0],
+				id: `removed:${removal.userBinding!.index}`,
+				keybindingItem: new ResolvedKeybindingItem(undefined, command, original.commandArgs, removal.when, false, null, false, removal.userBinding),
+				command, commandLabel: commandLabel(command), key: '', keyLabel: '', when: removal.userBinding!.entry.when ?? '',
+				source: 'unassigned', sourceLabel: localize('keybindings.sourceUnassigned', 'Unassigned'),
+			});
+		}
 		for (const command of commands.keys()) {
 			if (assignedCommands.has(command)) continue;
 			items.push({

@@ -88,7 +88,7 @@ export class KeybindingResolver {
 			return { kind: KeybindingResolveKind.NoMatch };
 		}
 
-		const candidates = this.resolvedRules()
+		const candidates = this.resolvedRules(context)
 			.filter(({ rule, keybinding }) =>
 				(!rule.when || rule.when.evaluate(context)) &&
 				keybinding.chords.length >= events.length &&
@@ -132,7 +132,7 @@ export class KeybindingResolver {
 	): ResolvedKeybinding | undefined {
 		const bindings: ResolvedRule[] = [];
 		const overriddenShortcuts = new Set<string>();
-		for (const candidate of this.resolvedRules().slice().sort(compareResolvedRules)) {
+		for (const candidate of this.resolvedRules(context).slice().sort(compareResolvedRules)) {
 			const identity = keybindingIdentity(candidate.keybinding);
 			if (overriddenShortcuts.has(identity)) continue;
 			// An unconditional override suppresses the older shortcut in every scope.
@@ -161,7 +161,7 @@ export class KeybindingResolver {
 	private winningRules(context: Context): readonly ResolvedRule[] {
 		const winners = new Map<string, ResolvedRule>();
 		for (
-			const candidate of this.resolvedRules()
+			const candidate of this.resolvedRules(context)
 				.filter(({ rule }) =>
 					!rule.when || rule.when.evaluate(context)
 				)
@@ -173,16 +173,28 @@ export class KeybindingResolver {
 		return [...winners.values()];
 	}
 
-	private resolvedRules(): readonly ResolvedRule[] {
+	private resolvedRules(context: Context): readonly ResolvedRule[] {
 		const result: ResolvedRule[] = [];
+		const removals = new Map<string, Set<string>>();
 		for (const rule of this.registry.getKeybindings()) {
+			const removal = rule.kind === KeybindingRuleKind.Command && rule.source === KeybindingSource.User && rule.command.startsWith('-');
+			if (removal && rule.when && !rule.when.evaluate(context)) continue;
 			const resolved = this.resolveKeybinding(rule.keybinding);
 			const keybindings = Array.isArray(resolved) ? resolved : [resolved];
-			for (const keybinding of keybindings) {
-				result.push({ rule, keybinding });
+			if (removal) {
+				const command = rule.command.slice(1);
+				const keys = removals.get(command) ?? new Set<string>();
+				for (const binding of keybindings) keys.add(keybindingIdentity(binding));
+				removals.set(command, keys);
+			} else {
+				for (const keybinding of keybindings) result.push({ rule, keybinding });
 			}
 		}
-		return result;
+		// Negative commands remove defaults only. A user binding for the same
+		// command and key can coexist with its removal, in either file order.
+		if (!removals.size) return result;
+		return result.filter(({ rule, keybinding }) => rule.kind !== KeybindingRuleKind.Command
+			|| rule.source === KeybindingSource.User || !removals.get(rule.command)?.has(keybindingIdentity(keybinding)));
 	}
 }
 

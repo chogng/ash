@@ -1,5 +1,6 @@
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { applyEdits, setProperty } from '../../../../base/common/jsonEdit.js';
+import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { parseKeybinding } from '../../../../base/common/keybindingParser.js';
 import { resolveKeybinding } from '../../../../base/common/keybindings.js';
 import { isMacintosh, isWindows, operatingSystem } from '../../../../base/common/platform.js';
@@ -16,9 +17,19 @@ export interface IKeybindingEditingService {
 	addKeybinding(item: ResolvedKeybindingItem, key: string, when: string | undefined, systemWide?: boolean): Promise<void>;
 	editKeybinding(item: ResolvedKeybindingItem, key: string | undefined, when: string | undefined, systemWide?: boolean): Promise<void>;
 	removeKeybinding(item: ResolvedKeybindingItem): Promise<void>;
+	resetKeybinding(item: ResolvedKeybindingItem, removal?: ResolvedKeybindingItem): Promise<void>;
 }
 
 export const IKeybindingEditingService = createDecorator<IKeybindingEditingService>('keybindingEditingService');
+
+interface KeybindingEdit {
+	readonly operation: 'add' | 'edit' | 'remove' | 'reset';
+	readonly key?: string;
+	readonly when?: string;
+	readonly systemWide?: boolean;
+	/** Negative rule paired with a replacement in the profile. */
+	readonly removal?: ResolvedKeybindingItem;
+}
 
 /** Edits the shared profile model and saves with its exact-content file revision. */
 export class KeybindingsEditingService extends Disposable implements IKeybindingEditingService {
@@ -35,19 +46,24 @@ export class KeybindingsEditingService extends Disposable implements IKeybinding
 	}
 
 	public addKeybinding(item: ResolvedKeybindingItem, key: string, when: string | undefined, systemWide?: boolean): Promise<void> {
-		return this.edit(item, 'add', key, when, systemWide);
+		return this.edit(item, { operation: 'add', key, when, systemWide });
 	}
 
 	public editKeybinding(item: ResolvedKeybindingItem, key: string | undefined, when: string | undefined, systemWide?: boolean): Promise<void> {
-		return this.edit(item, item.isDefault ? 'add' : 'edit', key, when, systemWide);
+		return this.edit(item, { operation: item.isRemoval ? 'add' : 'edit', key, when, systemWide });
 	}
 
 	public removeKeybinding(item: ResolvedKeybindingItem): Promise<void> {
-		return this.edit(item, 'remove');
+		return this.edit(item, { operation: 'remove' });
 	}
 
-	private edit(item: ResolvedKeybindingItem, operation: 'add' | 'edit' | 'remove', key?: string, when?: string, systemWide?: boolean): Promise<void> {
+	public resetKeybinding(item: ResolvedKeybindingItem, removal?: ResolvedKeybindingItem): Promise<void> {
+		return this.edit(item, { operation: 'reset', removal });
+	}
+
+	private edit(item: ResolvedKeybindingItem, edit: KeybindingEdit): Promise<void> {
 		this.assertNotDisposed();
+		const { operation, key, when, systemWide } = edit;
 		const result = this.pending.then(async () => {
 			const resource = this.profiles.currentProfile.keybindingsResource;
 			await this.files.createFile(resource, 'ignore');
@@ -69,31 +85,42 @@ export class KeybindingsEditingService extends Disposable implements IKeybinding
 					throw new Error(localize('keybindings.systemWideInvalid', 'Record a single key combination supported by system-wide shortcuts.'));
 				}
 			}
-			if (operation === 'add') {
-				const entry = {
-					key,
-					command: item.command,
+			const identity = item.userBinding;
+			const removal = edit.removal?.userBinding;
+			// A reset may remove two entries. Verify both against the current file
+			// before applying either edit, even if the command has other bindings.
+			const stale = (rule: NonNullable<typeof identity>) => JSON.stringify(bindings[rule.index]) !== JSON.stringify(rule.entry);
+			if ((!item.isDefault && (!identity || stale(identity))) || (removal && stale(removal))) {
+				throw new Error(localize({ bundle: 'ash', key: 'keybindings.changed' }, 'This shortcut changed. Select it again before editing.'));
+			}
+			const write = (path: (string | number)[], value: unknown) => {
+				source = applyEdits(source, setProperty(source, path, value, formatting));
+			};
+			let next = bindings.length;
+			if (operation === 'add' || operation === 'edit' && item.isDefault) {
+				write([next++], {
+					key, command: item.command,
 					...(item.commandArgs === undefined ? {} : { args: item.commandArgs }),
 					...(when ? { when } : {}),
 					...(systemWide ? { systemWide } : {}),
-				};
-				source = applyEdits(source, setProperty(source, [bindings.length], entry, formatting));
-			} else {
-				const identity = item.userBinding;
-				if (!identity || JSON.stringify(bindings[identity.index]) !== JSON.stringify(identity.entry)) {
-					throw new Error(localize({ bundle: 'ash', key: 'keybindings.changed' }, 'This shortcut changed. Select it again before editing.'));
+				});
+			} else if (operation === 'edit' && identity) {
+				if (key !== undefined) {
+					const keyField = systemWide !== undefined && identity.entry[platformKey] !== undefined ? platformKey : 'key';
+					write([identity.index, keyField], key);
 				}
-				if (operation === 'remove') {
-					source = applyEdits(source, setProperty(source, [identity.index], undefined, formatting));
-				} else {
-					if (key !== undefined) {
-						const keyField = systemWide !== undefined && identity.entry[platformKey] !== undefined ? platformKey : 'key';
-						source = applyEdits(source, setProperty(source, [identity.index, keyField], key, formatting));
-					}
-					source = applyEdits(source, setProperty(source, [identity.index, 'when'], when, formatting));
-					if (systemWide !== undefined) {
-						source = applyEdits(source, setProperty(source, [identity.index, 'systemWide'], systemWide || undefined, formatting));
-					}
+				write([identity.index, 'when'], when);
+				if (systemWide !== undefined) write([identity.index, 'systemWide'], systemWide || undefined);
+			} else if (identity) {
+				const indices = removal ? [identity.index, removal.index].sort((a, b) => b - a) : [identity.index];
+				for (const index of indices) write([index], undefined);
+			}
+			if (item.isDefault && item.command && item.resolvedKeybinding && (operation === 'edit' || operation === 'remove')) {
+				const oldKey = item.defaultKey ?? getKeybindingLabel(item.resolvedKeybinding, KeybindingLabelStyle.UserSettings);
+				const command = '-' + item.command;
+				const condition = item.when?.serialize();
+				if (!bindings.some(entry => entry.command === command && entry.key === oldKey && entry.when === condition)) {
+					write([next], { key: oldKey, command, ...(condition ? { when: condition } : {}) });
 				}
 			}
 			parseUserKeybindings(source);

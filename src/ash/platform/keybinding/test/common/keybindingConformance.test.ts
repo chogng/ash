@@ -166,3 +166,39 @@ function resultKind(kind: KeybindingResolveKind): ResolverFixture['result']['kin
 			throw new Error('Pass-through rules are not part of the shared resolver fixtures');
 	}
 }
+
+test('a scoped shortcut replacement retires only the original default and resets on removal', () => {
+	using registrations = new DisposableStore();
+	const registry = new KeybindingRegistry();
+	const resolver = new KeybindingResolver({ registry });
+	const inside: Context = { getValue: <T extends ContextKeyValue>() => true as T };
+	const outside: Context = { getValue: <T extends ContextKeyValue>() => false as T };
+	const original = parseKeybinding('ctrl+j')!;
+	registrations.add(registry.registerKeybindingRule({ command: 'fallback', keybinding: original }));
+	registrations.add(registry.registerKeybindingRule({ command: 'test', keybinding: original }));
+	registrations.add(registry.registerKeybindingRule({ command: 'test', keybinding: parseKeybinding('ctrl+l')! }));
+	const replacement = registrations.add(new DisposableStore());
+	replacement.add(registry.registerKeybindingRule({
+		command: '-test', keybinding: original, source: KeybindingSource.User, when: ContextKeyExpr.has('inside'),
+	}));
+	replacement.add(registry.registerKeybindingRule({
+		command: 'test', keybinding: parseKeybinding('ctrl+i')!,
+		source: KeybindingSource.User, when: ContextKeyExpr.has('inside'),
+	}));
+	const dispatch = (context: Context, key: string) => {
+		const result = resolver.resolve(context, [keybindingEvent({ key, control: true })]);
+		return result.kind === KeybindingResolveKind.Command ? result.command : undefined;
+	};
+	assert.equal(dispatch(inside, 'j'), 'fallback');
+	assert.equal(dispatch(inside, 'i'), 'test');
+	assert.equal(dispatch(inside, 'l'), 'test');
+	assert.equal(dispatch(outside, 'j'), 'test');
+	assert.equal(dispatch(outside, 'i'), undefined);
+	assert.deepEqual(resolver.lookupKeybindings('test', inside).map(binding => getKeybindingLabel(binding, KeybindingLabelStyle.UserSettings)), ['ctrl+i', 'ctrl+l']);
+	const userRule = registrations.add(registry.registerKeybindingRule({ command: 'test', keybinding: original, source: KeybindingSource.User }));
+	assert.equal(dispatch(inside, 'j'), 'test', 'Removal rules never suppress a user binding');
+	userRule.dispose();
+	replacement.dispose();
+	assert.equal(dispatch(inside, 'j'), 'test');
+	assert.equal(dispatch(inside, 'i'), undefined);
+});

@@ -767,7 +767,227 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
 		const settings = page.locator('.ash-sessions-settings');
 		await expect(settings).toBeVisible();
-		await expect(sessionsSettingsNavigation(settings).getByRole('navigation').getByRole('button', { name: label, exact: true })).toHaveCount(0);
+		const navigation = sessionsSettingsNavigation(settings);
+		const category = navigation.getByRole('navigation').getByRole('button', { name: label, exact: true });
+		await category.click();
+		await expect(category).toHaveAttribute('aria-current', 'page');
+		const edit = settings.getByRole('button', { name: chinese ? /编辑.*全局搜索/ : /Edit shortcut for .*Global Search/ });
+		await expect(edit).toBeVisible();
+		await expect(settings.getByRole('heading', { name: label, level: 1, exact: true })).toHaveCSS('clip-path', 'inset(50%)');
+		await expect(settings.locator('.ash-sessions-settings-page')).toHaveAccessibleName(label);
+		const shortcutTools = settings.getByRole('toolbar', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
+		const more = shortcutTools.getByRole('button', { name: chinese ? /全局搜索.*更多操作/ : /More actions for Global Search/ });
+		await expect(shortcutTools.getByRole('button')).toHaveCount(2);
+		await expect(edit.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'edit');
+		await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+		await expect(edit.locator('.ash-icon-label-container')).toBeHidden();
+		const editBox = (await edit.boundingBox())!;
+		const moreBox = (await more.boundingBox())!;
+		expect(editBox.width).toBe(editBox.height);
+		expect(moreBox).toMatchObject({ width: editBox.width, height: editBox.height, y: editBox.y });
+		expect(moreBox.x).toBeGreaterThanOrEqual(editBox.x + editBox.width);
+		const shortcutRow = edit.locator('xpath=ancestor::*[contains(@class, "ash-settings-shortcut-row")]');
+		const rows = settings.locator('.ash-settings-shortcut-row');
+		const keycap = shortcutRow.locator('kbd').first();
+		await expect(keycap).toHaveCSS('height', '24px');
+		const caps = rows.locator('kbd');
+		expect(await caps.allTextContents()).toEqual(expect.arrayContaining(['←', '↑', '→', '↓']));
+		if (await keycap.textContent() === '⌘') {
+			const letterSize = await shortcutRow.locator('kbd').last().evaluate(key => parseFloat(getComputedStyle(key).fontSize));
+			for (const symbol of ['⌘', '⇧', '⌥']) {
+				await expect(rows.getByText(symbol, { exact: true }).first()).toHaveCSS('font-size', `${letterSize + 1}px`);
+			}
+		}
+		const checkKeycaps = async () => {
+			const invalid = await rows.locator('kbd').evaluateAll(keys => keys.filter(key => {
+				const style = getComputedStyle(key);
+				const { width, height } = key.getBoundingClientRect();
+				return style.borderWidth !== '0px' || style.borderRadius !== style.getPropertyValue('--ash-cornerRadius-small').trim() || style.boxShadow !== 'none'
+					|| (key.textContent?.length === 1 && width !== height) || key.scrollWidth > key.clientWidth;
+			}).map(key => key.textContent));
+			expect(invalid).toEqual([]);
+		};
+		await checkKeycaps();
+		await expect(shortcutTools).toHaveCSS('opacity', '0');
+		const column = (await keycap.boundingBox())!.x;
+		const bounds = (await shortcutRow.boundingBox())!;
+		expect(Math.abs(column - (bounds.x + bounds.width / 2))).toBeLessThan(1);
+		expect((await rows.first().locator('kbd').first().boundingBox())!.x).toBe(column);
+		await page.screenshot({ path: info.outputPath('sessions-shortcut-settings.png') });
+		await keycap.hover();
+		await expect(shortcutTools).toHaveCSS('opacity', '1');
+		expect((await keycap.boundingBox())!.x).toBe(column);
+		await category.hover();
+		await expect(shortcutTools).toHaveCSS('opacity', '0');
+		await edit.focus();
+		await expect(shortcutTools).toHaveCSS('opacity', '1');
+		await edit.press('ArrowRight');
+		await expect(more).toBeFocused();
+		await more.press('Enter');
+		await expect(more).toHaveAttribute('aria-expanded', 'true');
+		await expect(shortcutTools).toHaveCSS('opacity', '1');
+		const expectShortcutMenuIcons = async (modified: boolean) => {
+			const entries = [
+				[chinese ? '编辑' : 'Edit', 'edit'],
+				[chinese ? '添加快捷键' : 'Add Keybinding', 'add'],
+				[chinese ? '显示相同快捷键' : 'Show Same Keybindings', 'search'],
+				...(modified ? [[chinese ? '重置' : 'Reset', 'discard']] : []),
+				[chinese ? '移除' : 'Remove', 'trash'],
+			];
+			for (const [name, icon] of entries) {
+				const item = page.getByRole('menuitem', { name, exact: true });
+				await expect(item.locator(`.ash-menu-leading-slot [data-ash-icon-id="${icon}"]`)).toBeVisible();
+			}
+		};
+		const removeShortcut = page.getByRole('menuitem', { name: chinese ? '移除' : 'Remove', exact: true });
+		const checkRemoveHighlight = async () => {
+			const { color, background } = await removeShortcut.evaluate(item => {
+				const sample = document.createElement('span');
+				sample.style.color = 'var(--ash-error-foreground)';
+				sample.style.backgroundColor = 'color-mix(in srgb, currentColor 10%, transparent)';
+				item.append(sample);
+				const { color, backgroundColor } = getComputedStyle(sample);
+				sample.remove();
+				return { color, background: backgroundColor };
+			});
+			await expect(removeShortcut).toHaveCSS('color', color);
+			await expect(removeShortcut.locator('[data-ash-icon-id="trash"]')).toHaveCSS('color', color);
+			await expect(removeShortcut).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await page.keyboard.press('End');
+			await expect(removeShortcut).toHaveCSS('background-color', background);
+			await page.keyboard.press('Home');
+			await expect(page.getByRole('menuitem').first()).not.toHaveCSS('color', color);
+			await removeShortcut.hover();
+			await expect(removeShortcut).toHaveCSS('background-color', background);
+			await expect(removeShortcut).toHaveCSS('color', color);
+		};
+		await expectShortcutMenuIcons(false);
+		await checkRemoveHighlight();
+		await page.screenshot({ path: info.outputPath('sessions-shortcut-menu.png') });
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await more.press('ArrowLeft');
+		await expect(edit).toBeFocused();
+		const searchSettings = navigation.getByRole('searchbox');
+		await searchSettings.fill('@id:sessions.shortcuts.conversations.cancelDictation');
+		const fixed = settings.locator('.ash-settings-field-row').filter({ hasText: chinese ? '取消当前聊天听写' : 'Cancel active chat dictation' });
+		await expect(fixed.locator('kbd')).toHaveCount(1);
+		await expect(fixed.getByRole('button')).toHaveCount(0);
+		await expect(edit).toHaveCount(0);
+		await searchSettings.press('Escape');
+		await navigation.getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
+		await category.click();
+		await shortcutRow.hover();
+		await edit.click();
+		const recording = page.getByRole('dialog', { name: chinese ? /编辑.*全局搜索/ : /Edit shortcut for .*Global Search/ });
+		await expect(recording.getByRole('textbox')).toBeFocused();
+		await page.keyboard.press('Shift+Alt+ArrowLeft');
+		await expect(recording.locator('kbd').last()).toHaveText('←');
+		await expect(recording.locator('.ash-keybinding-label')).toHaveAttribute('aria-label', /Left/);
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('ControlOrMeta+n');
+		await expect(recording.getByRole('alert')).toContainText(chinese ? '冲突' : 'conflict');
+		await page.screenshot({ path: info.outputPath('sessions-shortcut-recording.png') });
+		await expect(recording.getByRole('button', { name: chinese ? '保存' : 'Save', exact: true })).toBeEnabled();
+		await page.keyboard.press('Escape');
+		await expect(recording.getByRole('textbox')).toHaveValue('');
+		await page.keyboard.press('Escape');
+		await expect(edit).toBeFocused();
+		await edit.press('Enter');
+		await recording.getByRole('textbox').press('Control+Shift+9');
+		await page.keyboard.press('Enter');
+		const reset = settings.getByRole('button', { name: chinese ? /重置.*全局搜索/ : /Reset shortcut for .*Global Search/ });
+		await expect(reset).toBeVisible();
+		await expect(shortcutTools.getByRole('button')).toHaveCount(3);
+		await expect(reset.locator('[data-ash-icon-id="discard"]')).toBeVisible();
+		await expect(edit).toBeFocused();
+		const marker = shortcutRow.getByRole('img', { name: chinese ? '已修改' : 'Modified', exact: true });
+		await expect(marker).toBeVisible();
+		expect((await keycap.boundingBox())!.x).toBe(column);
+		await page.screenshot({ path: info.outputPath('sessions-shortcut-modified.png') });
+		await page.setViewportSize({ width: 660, height: viewport.height });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await expect(marker).toBeVisible();
+		await shortcutRow.scrollIntoViewIfNeeded();
+		await checkKeycaps();
+		const narrowRecord = page.getByRole('button', { name: chinese ? '录制按键' : 'Record Keys', exact: true });
+		await expect(narrowRecord.locator('.ash-icon-label-container')).toBeHidden();
+		const modifiedTab = page.getByRole('tab', { name: chinese ? '已修改' : 'Modified', exact: true });
+		expect((await modifiedTab.boundingBox())!.x + (await modifiedTab.boundingBox())!.width).toBeLessThan((await narrowRecord.boundingBox())!.x);
+		const dot = (await marker.boundingBox())!;
+		const pencil = (await edit.boundingBox())!;
+		expect(Math.abs(dot.y + dot.height / 2 - pencil.y - pencil.height / 2)).toBeLessThan(1);
+		expect((await keycap.boundingBox())!.y).toBeGreaterThan(pencil.y);
+		expect(await rows.evaluateAll(elements => elements.every(row => row.scrollWidth <= row.clientWidth))).toBe(true);
+		await page.screenshot({ path: info.outputPath('sessions-shortcut-narrow.png') });
+		await more.press('Enter');
+		await checkRemoveHighlight();
+		await page.screenshot({ path: info.outputPath('sessions-shortcut-menu-dark.png') });
+		await page.keyboard.press('Escape');
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		await page.setViewportSize(viewport);
+		await searchSettings.fill(chinese ? '全局搜索' : 'Global Search');
+		await expect(reset).toBeVisible();
+		await searchSettings.press('Escape');
+		await navigation.getByRole('button', { name: chinese ? '返回应用' : 'Return to App' }).click();
+		await accounts.press('Control+Shift+9');
+		await expect(sidebarSearch).toBeVisible();
+		await page.keyboard.press('Escape');
+		await accounts.click();
+		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		await category.click();
+		await shortcutRow.hover();
+		await reset.click();
+		await expect(reset).toHaveCount(0);
+		await expect(marker).toHaveCount(0);
+		await expect(edit).toBeFocused();
+
+		const record = page.getByRole('button', { name: chinese ? '录制按键' : 'Record Keys', exact: true });
+		const clear = page.getByRole('button', { name: chinese ? /^清除 / : /^Clear / });
+		await expect(clear).toBeHidden();
+		await expect(record).toBeVisible();
+		await record.click();
+		const find = page.getByRole('dialog', { name: chinese ? '录制按键' : 'Record Keys' });
+		await find.getByRole('textbox').press('ControlOrMeta+f');
+		await page.keyboard.press('Enter');
+		await expect(edit).toBeVisible();
+		await expect(fixed).toHaveCount(0);
+		await searchSettings.fill('@id:sessions.shortcuts.conversations.cancelDictation');
+		await expect(fixed).toBeVisible();
+		await searchSettings.press('Escape');
+		await expect(fixed).toHaveCount(0);
+		await clear.click();
+		await expect(fixed).toBeVisible();
+		await edit.press('Shift+F10');
+		await expect(page.getByRole('menuitem').first()).toBeVisible();
+		await page.getByRole('menuitem', { name: chinese ? '添加快捷键' : 'Add Keybinding' }).click();
+		await page.getByRole('dialog').getByRole('textbox').press('Control+Shift+8');
+		await page.keyboard.press('Enter');
+		await expect(edit).toHaveCount(2);
+		await page.getByRole('tab', { name: chinese ? '已修改' : 'Modified', exact: true }).click();
+		await expect(edit).toHaveCount(1);
+		await expect(reset).toBeVisible();
+		await shortcutRow.hover();
+		await edit.click({ button: 'right' });
+		await expectShortcutMenuIcons(true);
+		await removeShortcut.click();
+		await expect(edit).toHaveCount(0);
+		await page.getByRole('tab', { name: chinese ? '全部' : 'All', exact: true }).click();
+		await edit.press('Shift+F10');
+		await expect(page.getByRole('menuitem').first()).toBeVisible();
+		await page.getByRole('menuitem', { name: chinese ? '移除' : 'Remove', exact: true }).click();
+		await expect(edit).toHaveAccessibleName(chinese ? /未绑定/ : /Unassigned/);
+		await shortcutRow.hover();
+		await reset.click();
+		await expect(reset).toHaveCount(0);
+		await edit.press('Shift+F10');
+		await page.getByRole('menuitem', { name: chinese ? '显示相同快捷键' : 'Show Same Keybindings' }).click();
+		await expect(clear).toBeVisible();
+		await expect(fixed).toHaveCount(0);
+		await expect(shortcutRow).toContainText('isSessionsWindow');
+		await page.screenshot({ path: info.outputPath('sessions-shortcut-matches.png') });
+		await page.getByRole('button', { name: chinese ? '隐藏详情' : 'Hide Details', exact: true }).click();
+		await expect(shortcutRow).not.toContainText('isSessionsWindow');
 	});
 
 	test('notification settings expose the existing automation preference in Chinese', async () => {
@@ -1039,7 +1259,7 @@ suite('sessions browser component', () => {
 				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			}
 			for (const [section, categories] of [
-				['Basics', ['General', 'Appearance', 'Voice']],
+				['Basics', ['General', 'Appearance', 'Keyboard Shortcuts', 'Voice']],
 				['Assistant', ['Models', 'Agents']],
 				['Tools', ['Tool catalog', 'Design', 'Browser']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
@@ -2698,6 +2918,7 @@ suite('sessions browser component', () => {
 				const confirmation = page.getByRole('dialog', { name: chinese ? '放弃未保存的更改？' : 'Discard unsaved changes?', exact: true });
 				const keep = confirmation.getByRole('button', { name: chinese ? '继续编辑' : 'Keep editing', exact: true });
 				const discard = confirmation.getByRole('button', { name: chinese ? '放弃更改' : 'Discard', exact: true });
+				await expect(discard).toHaveClass(/\bash-button-danger\b/);
 				await expect(confirmation).toHaveAttribute('aria-modal', 'true');
 				expect(await backdrop()).toBe('rgba(0, 0, 0, 0)');
 				await expect(keep).toBeFocused();

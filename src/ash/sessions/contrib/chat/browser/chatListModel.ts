@@ -150,7 +150,7 @@ export async function getChatListEntryActions(
 	}
 	if (entry.remove) actions.push({
 		id: 'agentSession.delete', label: localize('sessions.list.delete', 'Delete'),
-		icon: Lxicon.trash, enabled: true, tooltip: '',
+		icon: Lxicon.trash, destructive: true, enabled: true, tooltip: '',
 		run: () => commands.executeCommand('agentSession.delete', { catalogId: entry.id, preferenceKey: entry.preferenceKey }),
 	});
 	return actions;

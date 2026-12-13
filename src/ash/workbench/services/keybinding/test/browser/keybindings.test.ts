@@ -996,6 +996,12 @@ test('user keybindings load conditions, arguments, OS overrides and blockers thr
 	contexts.setContext('modes', ['preview']);
 	const disabled = resolver.resolve(contexts, [keyEventData()]);
 	assert.equal(disabled.kind === KeybindingResolveKind.Command ? disabled.command : undefined, 'test.builtin');
+	await fixture.write([{ key: 'ctrl+q', command: 'test.builtin', when: 'test.enabled' }, { key: 'ctrl+p', command: '-test.builtin', when: 'test.enabled' }]);
+	await service.initialize();
+	assert.equal(resolver.resolve(contexts, [keyEventData()]).kind, KeybindingResolveKind.NoMatch);
+	assert.equal(resolver.resolve(contexts, [{ ...keyEventData(), key: 'q', code: 'KeyQ' }]).kind, KeybindingResolveKind.Command);
+	contexts.setContext('test.enabled', false);
+	assert.equal(resolver.resolve(contexts, [keyEventData()]).kind, KeybindingResolveKind.Command);
 	await fixture.write([{ key: 'ctrl+p', command: null }]);
 	await service.initialize();
 	assert.equal(resolver.resolve(contexts, [keyEventData()]).kind, KeybindingResolveKind.Blocked);

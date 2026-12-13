@@ -57,6 +57,13 @@
 	overflow-wrap: anywhere;
 }
 
+.ash-sessions-window
+	.ash-keybindings-recorder-preview
+	kbd.ash-keybinding-label-modifier-symbol,
+.ash-sessions-shortcut-keys kbd.ash-keybinding-label-modifier-symbol {
+	font-size: calc(var(--ash-fontSize-label1) + 1px);
+}
+
 .ash-sessions-shortcut-keys {
 	--ash-keybindingLabel-background: var(--ash-actionBar-background);
 	--ash-keybindingLabel-border: var(--ash-contrastBorder, transparent);

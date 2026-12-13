@@ -197,6 +197,8 @@
     "keybindings.remove": "移除",
     "keybindings.editTitle": "编辑“{0}”的快捷键",
     "keybindings.addTitle": "添加“{0}”的快捷键",
+    "keybindings.resetTitle": "重置“{0}”的快捷键",
+    "keybindings.resetDone": "快捷键已重置。",
     "keybindings.removeTitle": "移除“{0}”的快捷键",
     "keybindings.removed": "快捷键已移除。",
     "keybindings.removeFailed": "无法移除快捷键。",

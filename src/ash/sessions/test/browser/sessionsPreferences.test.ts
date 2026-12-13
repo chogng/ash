@@ -41,6 +41,7 @@ import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSy
 import { PromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsServiceImpl.js';
 import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
+import { resolveKeybinding } from '../../../base/common/keybindings.js';
 import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { canceled, errorHandler } from '../../../base/common/errors.js';
@@ -387,7 +388,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		inChordMode: false, onDidUpdateKeybindings: Event.None, getKeybindings: () => [],
 		enableKeybindingHoldMode: () => undefined,
 		registerSchemaContribution: () => Disposable.None,
-		resolveKeybinding: () => { throw new Error('Explicit keybinding resolution is not used by this fixture'); },
+		resolveKeybinding,
 		resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
 	});
 	using windowContextView = new BrowserContextViewService(window.document.body);
@@ -828,11 +829,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
 	}
 	assert.equal(categoryButton('projects'), null);
-	assert.equal(categoryButton('keyboard-shortcuts'), null);
+	assert.equal(categoryButton('keyboard-shortcuts').textContent, 'Keyboard Shortcuts');
 	assert.ok(categoryButton('storage'));
 	assert.equal(categoryButton('desktop-app'), null);
 	assert.equal(categoryButton('tab'), null);
-	for (const id of ['appearance', 'design', 'dictation', 'general']) {
+	for (const id of ['appearance', 'keyboard-shortcuts', 'design', 'dictation', 'general']) {
 		await preferences.open({ section: id });
 		assert.equal(categoryButton(id).getAttribute('aria-current'), 'page', `reopening navigates to ${id}`);
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');

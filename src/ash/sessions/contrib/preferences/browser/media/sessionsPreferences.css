@@ -143,6 +143,13 @@
 .ash-sessions-settings-page-content:has(
 		.is-navigation-target
 			> .ash-settings-item-list
+			> .ash-settings-card-section:first-child
+			> .ash-settings-card
+			> .ash-settings-item-list:first-child
+			> .ash-settings-tree-group:first-child
+			> .ash-settings-tree-group-title:not([hidden]),
+		.is-navigation-target
+			> .ash-settings-item-list
 			> :first-child:not(:only-child)
 			> .ash-settings-tree-group-title:not([hidden]),
 		.is-navigation-target
@@ -448,4 +455,120 @@
 	[data-settings-item-id="chat.advisor"]
 	> .ash-settings-card-title {
 	display: none;
+}
+
+.ash-sessions-settings-toolbar:has(.ash-settings-compact-action) {
+	container: sessions-settings-toolbar / inline-size;
+}
+
+@container sessions-settings-toolbar (max-width: 540px) {
+	.ash-settings-compact-action.ash-button {
+		inline-size: var(--ash-toolbar-actionSize);
+		padding-inline: 0;
+	}
+
+	.ash-settings-compact-action .ash-icon-label-container {
+		display: none;
+	}
+}
+
+/* Reserve the full action group so editing a shortcut never shifts the key column. */
+.ash-sessions-settings-page .ash-settings-shortcut-row {
+	display: grid;
+	grid-template-columns:
+		minmax(0, calc(50% - var(--ash-spacing-size120))) minmax(0, 1fr)
+		calc(3 * var(--ash-toolbar-actionSize) + 2 * var(--ash-actionBar-gap));
+	gap: var(--ash-spacing-size60) var(--ash-spacing-size120);
+	padding-block: var(--ash-spacing-size80);
+}
+
+.ash-settings-shortcut-row > .ash-settings-field-copy {
+	position: relative;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-shortcut-row > .ash-settings-section-actions {
+	justify-content: flex-end;
+}
+
+.ash-settings-shortcut-row > .ash-settings-section-actions:empty {
+	display: none;
+}
+
+.ash-settings-shortcut-modified {
+	position: absolute;
+	inset-inline-start: calc(-1 * var(--ash-spacing-size120));
+	inset-block: 0;
+	margin-block: auto;
+	width: var(--ash-spacing-size60);
+	height: var(--ash-spacing-size60);
+	border-radius: 50%;
+	background: var(--ash-accent-foreground);
+}
+
+.ash-settings-shortcut-keys {
+	--ash-keybindingLabel-foreground: var(--ash-foreground);
+	--ash-keybindingLabel-background: color-mix(
+		in srgb,
+		var(--ash-foreground) 8%,
+		var(--ash-editor-background)
+	);
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size60) var(--ash-spacing-size120);
+	min-width: 0;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+}
+
+.ash-settings-shortcut-keys:where(:has(+ .ash-settings-section-actions:empty)) {
+	grid-column: 2 / -1;
+}
+
+/* Keep the four multi-modifier direction shortcuts in two balanced rows. */
+.ash-settings-shortcut-keys:has(> :nth-child(4) kbd:nth-child(3)) {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, max-content));
+}
+
+.ash-settings-shortcut-keys .ash-keybinding-label-keycap kbd {
+	min-width: 24px;
+	height: 24px;
+	padding-inline: var(--ash-spacing-size40);
+	border: 0;
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-settings-shortcut-keys
+	.ash-keybinding-label-keycap
+	kbd.ash-keybinding-label-modifier-symbol {
+	font-size: calc(var(--ash-fontSize-body1) + 1px);
+}
+
+.ash-settings-shortcut-keys .ash-keybinding-label-chord {
+	flex-wrap: wrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ash-settings-shortcut-row:not(:hover, :focus-within)
+		.ash-toolbar:not(.ash-toolbar-menu-visible) {
+		opacity: 0;
+		pointer-events: none;
+	}
+}
+
+@container sessions-settings-page (max-width: 600px) {
+	.ash-sessions-settings-page .ash-settings-shortcut-row {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.ash-settings-shortcut-row > .ash-settings-section-actions {
+		grid-area: 1 / 2;
+	}
+
+	.ash-settings-shortcut-row > .ash-settings-shortcut-keys {
+		grid-area: 2 / 1 / auto / -1;
+	}
 }

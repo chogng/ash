@@ -85,6 +85,9 @@ function validateKeybindingEntry(
 	const linux = optionalKey(source.linux, `${path}.linux`);
 	const win = optionalKey(source.win, `${path}.win`);
 	const systemWide = source.systemWide;
+	if (command?.startsWith('-') && (!command.slice(1).trim() || systemWide === true)) {
+		throw new TypeError(`${path} requires a command to remove and cannot be system-wide`);
+	}
 	if (systemWide !== undefined && typeof systemWide !== 'boolean') {
 		throw new TypeError(`${path}.systemWide must be a boolean`);
 	}
@@ -105,7 +108,7 @@ function validateCommand(
 	value: unknown,
 	path: string,
 ): CommandId | null {
-	if (value === null) {
+	if (value === null || value === '') {
 		return null;
 	}
 	if (

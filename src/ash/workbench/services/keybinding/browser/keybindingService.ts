@@ -24,7 +24,7 @@ import { IME } from '../../../../base/common/ime.js';
 import {
 	getKeybindingLabel,
 } from '../../../../base/common/keybindingLabels.js';
-import { parseKeybinding } from '../../../../base/common/keybindingParser.js';
+import { parseKeybinding, serializeKeybinding } from '../../../../base/common/keybindingParser.js';
 import {
 	type Keybinding,
 	KeybindingChordKind,
@@ -229,7 +229,10 @@ export class WorkbenchKeybindingService
 				const when = binding.when ? ContextKeyExpr.deserialize(binding.when) : undefined;
 				registrations.push(binding.command === null
 					? this.registry.registerKeybindingBlocker({ keybinding, when, source: KeybindingSource.User })
-					: this.registry.registerKeybindingRule({ command: binding.command, keybinding, when, args: binding.args === undefined ? undefined : [binding.args], source: KeybindingSource.User }));
+					: this.registry.registerKeybindingRule({
+						command: binding.command, keybinding, when, source: KeybindingSource.User,
+						args: binding.args === undefined ? undefined : [binding.args],
+					}));
 			}
 			this.userBindings = bindings;
 			this.userRegistration.value = combinedDisposable(...registrations);
@@ -242,7 +245,7 @@ export class WorkbenchKeybindingService
 	public getKeybindings(): readonly ResolvedKeybindingItem[] {
 		const defaults = this.registry.getKeybindings().filter(rule => rule.source !== KeybindingSource.User).map(rule =>
 			new ResolvedKeybindingItem(this.resolveKeybinding(rule.keybinding), rule.kind === KeybindingRuleKind.Command ? rule.command : null,
-				rule.kind === KeybindingRuleKind.Command ? rule.args?.[0] : undefined, rule.when, true, null, true));
+				rule.kind === KeybindingRuleKind.Command ? rule.args?.[0] : undefined, rule.when, true, null, true, undefined, serializeKeybinding(rule.keybinding)));
 		const users = this.userBindings.map((entry, index) => {
 			const key = this.userKey(entry);
 			return new ResolvedKeybindingItem(key === null ? undefined : this.resolveUserBinding(key), entry.command, entry.args,

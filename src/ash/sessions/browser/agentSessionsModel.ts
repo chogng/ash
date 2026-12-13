@@ -1,4 +1,3 @@
-import './media/sessionItemActions.css';
 import { type ISessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Separator, SubmenuAction, type IAction } from '../../base/common/actions.js';
 import { Lxicon } from '../../base/common/lxicons.js';
@@ -43,7 +42,7 @@ const rename = () => ({ id: 'agentSession.rename', title: localize('sessions.lis
 const moveToGroup = () => ({ id: 'agentSession.moveToGroup', title: localize('sessions.list.moveToGroup', 'Move to group'), icon: Lxicon.folders });
 const addToProject = () => ({ id: 'agentSession.addToProject', title: localize('sessions.list.addToProject', 'Add to project'), icon: Lxicon.newFolder });
 const archive = () => ({ id: 'agentSession.archive', title: localize('chatSession.archive', 'Archive'), icon: Lxicon.archive });
-const remove = () => ({ id: 'agentSession.delete', title: localize('sessions.list.delete', 'Delete'), icon: Lxicon.trash });
+const remove = () => ({ id: 'agentSession.delete', title: localize('sessions.list.delete', 'Delete'), icon: Lxicon.trash, destructive: true });
 const pin = () => ({ id: 'sessions.list.togglePin', title: localize('sessions.list.pin', 'Pin'), icon: Lxicon.pin });
 const unpin = () => ({ title: localize('sessions.list.unpin', 'Unpin'), icon: Lxicon.unpin });
 
@@ -103,6 +102,7 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 		run: () => commands.executeCommand(commandId, target, ...args).catch(error => notifications.error(String(error))),
 	});
 	const conversationAction = ({ id: commandId, title, icon }: ReturnType<typeof rename>, ...args: unknown[]): IAction => action(commandId, title, icon, ...args);
+	const { title: deleteLabel, ...deleteCommand } = remove();
 	const { title: pinLabel, icon: pinIcon } = pinned ? unpin() : pin();
 	const copy = selection.kind === 'session' ? createConversationCopyMenu(sessionCopyOperations(selection.active, commands)) : undefined;
 	return [
@@ -125,8 +125,8 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 		new Separator(),
 		conversationAction(archive()),
 		{
-			...conversationAction(remove()), class: 'ash-session-delete-action',
-			run: () => commands.executeCommand('agentSession.delete', id ?? selection).catch(error => notifications.error(String(error))),
+			...deleteCommand, label: deleteLabel, enabled: true, tooltip: '',
+			run: () => commands.executeCommand(deleteCommand.id, id ?? selection).catch(error => notifications.error(String(error))),
 		},
 	];
 }

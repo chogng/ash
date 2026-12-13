@@ -111,8 +111,10 @@
 .ash-menu
 	.ash-action-view-item.focused
 	> .ash-menu-destructive-action:not(:disabled) {
-	/* Keep the danger foreground legible on the highlight in all built-in themes. */
-	background: var(--ash-list-hoverBackground);
+	background: var(
+		--ash-menu-destructive-selection-background,
+		var(--ash-list-hoverBackground)
+	);
 }
 
 .ash-menu

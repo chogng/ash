@@ -30,7 +30,6 @@ export function conversationMenuActions(
 	const contributed = getFlatContextMenuActions(menus.getMenuActions(menu, { arg: target }, context));
 	return Separator.join(actions, contributed).map(action => {
 		if (action.id === 'agentSession.addToProject') return { ...action, run: () => commands.executeCommand(action.id, target, mode) };
-		if (action.id === 'agentSession.delete') return { ...action, class: 'ash-session-delete-action', run: () => action.run() };
 		return action;
 	});
 }

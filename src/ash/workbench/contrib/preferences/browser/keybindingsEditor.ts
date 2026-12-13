@@ -425,10 +425,12 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 				template.edit.icon = item.key ? Lxicon.edit : Lxicon.add;
 				template.edit.setTitle(editLabel);
 				template.edit.element.setAttribute('aria-label', editLabel);
-				const removeLabel = localize('keybindings.removeTitle', 'Remove keybinding for {0}', item.commandLabel);
+				template.remove.icon = item.keybindingItem.isRemoval ? Lxicon.discard : Lxicon.trash;
+				const removeLabel = item.keybindingItem.isRemoval ? localize('keybindings.resetTitle', 'Reset keybinding for {0}', item.commandLabel)
+					: localize('keybindings.removeTitle', 'Remove keybinding for {0}', item.commandLabel);
 				template.remove.setTitle(removeLabel);
 				template.remove.element.setAttribute('aria-label', removeLabel);
-				template.remove.hidden = item.source !== 'user';
+				template.remove.hidden = item.source !== 'user' && !item.keybindingItem.isRemoval;
 				template.edit.enabled = template.remove.enabled = !this.saving;
 			},
 			disposeTemplate: template => {
@@ -675,7 +677,7 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 			? checkbox.checked
 			: undefined;
 		const key = this.keyInput.value;
-		if (!key && (systemWide === undefined || !item.keybindingItem.userBinding)) {
+		if (!key && (systemWide === undefined || !item.keybindingItem.userBinding || item.keybindingItem.isRemoval)) {
 			if (checkbox?.checked) this.setStatus(localize('keybindings.systemWideInvalid', 'Record a single key combination supported by system-wide shortcuts.'), true);
 			return;
 		}
@@ -725,11 +727,12 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		if (this.saving || !this.input) return;
 		const reference = this.inputReference.value;
 		try {
-			if (item.source !== 'user') throw new TypeError('Only user shortcuts can be removed.');
-			await this.keybindingEditingService.removeKeybinding(item.keybindingItem);
+			if (item.keybindingItem.isRemoval) await this.keybindingEditingService.resetKeybinding(item.keybindingItem);
+			else if (item.source === 'user') await this.keybindingEditingService.removeKeybinding(item.keybindingItem);
+			else throw new TypeError('Only user shortcuts can be removed.');
 			if (this.isDisposed || this.inputReference.value !== reference) return;
 			if (this.editingItem?.id === item.id) this.closeRecorder();
-			this.setStatus(localize('keybindings.removed', 'Keybinding removed.'), false);
+			this.setStatus(item.keybindingItem.isRemoval ? localize('keybindings.resetDone', 'Keybinding reset.') : localize('keybindings.removed', 'Keybinding removed.'), false);
 		} catch (error) {
 			if (this.isDisposed || this.inputReference.value !== reference) return;
 			this.setStatus(error instanceof Error ? error.message : localize('keybindings.removeFailed', 'Unable to remove the keybinding.'), true);

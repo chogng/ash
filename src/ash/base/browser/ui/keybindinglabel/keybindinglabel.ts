@@ -17,7 +17,10 @@ export interface IKeybindingLabelStyles {
 export interface KeybindingLabelOptions extends Partial<IKeybindingLabelStyles> {
 	readonly keybinding: ResolvedKeybinding;
 	readonly presentation?: KeybindingLabelPresentation;
+	readonly useArrowSymbols?: boolean;
 }
+
+const arrowSymbols = new Map([['Left', '←'], ['Up', '↑'], ['Right', '→'], ['Down', '↓']]);
 
 /** Component-owned visual treatment for a rendered keybinding. */
 export type KeybindingLabelPresentation = 'plain' | 'keycap';
@@ -68,7 +71,8 @@ export class KeybindingLabel extends Disposable {
 				chord.setAttribute('aria-hidden', 'true');
 				chord.append(...part.keys.map(key => {
 					const token = h(ownerDocument, 'kbd');
-					token.textContent = key;
+					token.textContent = this.options.useArrowSymbols ? arrowSymbols.get(key) ?? key : key;
+					if (key === '⌘' || key === '⇧' || key === '⌥') token.className = 'ash-keybinding-label-modifier-symbol';
 					if (this.options.keybindingLabelBottomBorder) {
 						token.style.borderBottomColor = this.options.keybindingLabelBottomBorder;
 					}

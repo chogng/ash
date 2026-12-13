@@ -599,6 +599,7 @@ class MemoriesEditor extends Disposable {
 			message: localize({ bundle: 'ash.settings', key: 'memory.deletePrompt' }, 'Delete “{0}”?', this.selected.title),
 			detail: localize({ bundle: 'ash.settings', key: 'memory.deleteDetail' }, 'This removes the saved memory and keeps the chat history.'),
 			primaryButton: localize({ bundle: 'ash.settings', key: 'memory.deleteAction' }, 'Delete'),
+			destructive: true,
 		})).confirmed) { return; }
 		await this.memories.delete(this.selected, this.mutationId);
 		if (this.isDisposed) { return; }
@@ -737,6 +738,7 @@ class MemoriesEditor extends Disposable {
 		const discard = await this.dialogs.confirm({
 			message: localize({ bundle: 'ash.settings', key: 'memory.discardPrompt' }, 'Discard unsaved memory changes?'),
 			primaryButton: localize({ bundle: 'ash.settings', key: 'memory.discardAction' }, 'Discard changes'),
+			destructive: true,
 		});
 		if (discard.confirmed) { this.dirty = false; }
 		return discard.confirmed;

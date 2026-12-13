@@ -1,3 +1,4 @@
+import type { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -30,6 +31,7 @@ export interface ManagementFormModel {
 	readonly ariaBusy?: boolean;
 	readonly onDidChange?: Event<void>;
 	readonly onDidRequestFieldFocus?: Event<string>;
+	readonly onDidRequestReveal?: Event<string | void>;
 	readonly loadForSearch?: boolean;
 	/** Prefills a field used to find records within this section. */
 	readonly sectionQuery?: { readonly fieldId: string; readonly apply: (query: string) => void; };
@@ -51,6 +53,17 @@ export interface ManagementFormListRow {
 	readonly id?: string;
 	/** Stable identity for a record projected into the settings tree. */
 	readonly nodeId?: string;
+	readonly shortcut?: {
+		readonly bindings: readonly ResolvedKeybinding[];
+		readonly modifiedLabel?: string;
+		readonly unassignedLabel?: string;
+	};
+	/** Inline icon actions and the shared More / row context menu. */
+	readonly toolbar?: {
+		readonly primary: readonly IAction[];
+		readonly moreLabel: string;
+		readonly menu: readonly IAction[];
+	};
 	/** Groups projected rows under a searchable Settings heading. */
 	readonly group?: { readonly id: string; readonly label: string; };
 	readonly label: string;
@@ -125,7 +138,7 @@ export type ManagementFormField = {
 		})
 		| { readonly id: string; readonly kind: 'progress'; readonly label: string; readonly value?: number; readonly hidden?: boolean; }
 		| { readonly id: string; readonly kind: 'report'; readonly label: string; readonly blocks: readonly ManagementReportBlock[]; }
-		| { readonly id: string; readonly kind: 'list'; readonly label: string; readonly rows: readonly ManagementFormListRow[]; readonly projectRows?: boolean; readonly showTitle?: boolean; readonly actionsEnabled?: boolean; }
+		| { readonly id: string; readonly kind: 'list'; readonly label: string; readonly rows: readonly ManagementFormListRow[]; readonly searchRows?: readonly ManagementFormListRow[]; readonly projectRows?: boolean; readonly showTitle?: boolean; readonly actionsEnabled?: boolean; }
 		| { readonly id: string; readonly kind: 'details'; readonly label: string; readonly expandedLabel?: string; readonly lines: readonly string[]; }
 		| {
 			readonly id: string;
@@ -168,6 +181,8 @@ export type ManagementFormField = {
 			readonly tone?: 'danger' | 'quiet' | 'primary';
 			readonly icon?: Icon;
 			readonly iconOnly?: boolean;
+			/** Keep the accessible name when the editor toolbar hides the caption. */
+			readonly collapseToIcon?: boolean;
 			readonly confirm?: () => Promise<boolean>;
 			readonly commitFields?: readonly string[];
 			readonly run: () => Promise<void>;

@@ -156,6 +156,29 @@ test('search recording matches complete chords, exits on Escape and releases its
 	assert.equal(context.getValue('keybinding.isRecording'), false);
 });
 
+test('removed defaults can be restored without exposing negative commands in the shortcuts editor', async () => {
+	using disposables = new DisposableStore();
+	const { editor, root, resources, keybindings } = await createRecorderFixture(disposables);
+	const command = 'test.shortcuts.removed';
+	disposables.add(CommandsRegistry.register(command, () => undefined));
+	disposables.add(KeybindingsRegistry.registerKeybindingRule({ command, keybinding: Keybinding.single(logicalKey('9', { ctrlKey: true })) }));
+	await resources.write([{ command: '-' + command, key: 'ctrl+9' }]);
+	await keybindings.initialize();
+	editor.search(command);
+	const commands = () => [...root.querySelectorAll('.ash-keybindings-command-id')].map(element => element.textContent);
+	assert.deepEqual(commands(), [command]);
+	editor.search(command + ' @source:system');
+	assert.deepEqual(commands(), []);
+	editor.search(command + ' @source:unassigned');
+	assert.deepEqual(commands(), [command]);
+	root.querySelector<HTMLButtonElement>('button[aria-label^="Reset keybinding"]')!.click();
+	await waitForStatus(root.ownerDocument, 'Keybinding reset.');
+	assert.deepEqual(await resources.read(), []);
+	await keybindings.initialize();
+	editor.search(command + ' @source:system');
+	assert.deepEqual(commands(), [command]);
+});
+
 test('precedence sorting follows user overrides, explicit rule priority and registration order through live updates', async () => {
 	using disposables = new DisposableStore();
 	const { editor, root, resources, keybindings } = await createRecorderFixture(disposables);

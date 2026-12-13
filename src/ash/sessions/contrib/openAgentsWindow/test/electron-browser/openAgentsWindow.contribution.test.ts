@@ -159,6 +159,7 @@ class Fixture extends Disposable {
 			},
 			editKeybinding: async () => { assert.fail('Expected to add a user shortcut'); },
 			removeKeybinding: async () => { assert.fail('Expected to add a user shortcut'); },
+			resetKeybinding: async () => { assert.fail('Expected to add a user shortcut'); },
 		});
 		this._register(this.services.createInstance(OpenAgentsWindowSystemWideKeybindingTip, offerRecommendedKey));
 		return tips;

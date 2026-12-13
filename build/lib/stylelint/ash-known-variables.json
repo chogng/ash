@@ -527,6 +527,7 @@
 		"--ash-menu-check-foreground",
 		"--ash-menu-contrast-border",
 		"--ash-menu-contrast-shadow",
+		"--ash-menu-destructive-selection-background",
 		"--ash-menu-divider-color",
 		"--ash-menu-divider-gap",
 		"--ash-menu-divider-inset",

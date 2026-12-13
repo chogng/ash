@@ -703,6 +703,7 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 		'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject', 'agentSession.moveToGroup',
 		'agentSession.archive', 'agentSession.delete',
 	]);
+	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);
 	assert.ok(actions.every(action => action.enabled));
 	for (const action of actions.slice(0, 4)) await action.run();
 	const target = { untitledSessionId: 'first' };
@@ -912,6 +913,7 @@ test('SessionsList updates passive status without changing row identity or selec
 		'sessions.copyConversation', 'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject',
 		'agentSession.moveToGroup', 'agentSession.archive', 'agentSession.delete',
 	]);
+	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);
 	await actions.find(action => action.id === 'agentSession.addToProject')!.run();
 	await actions.find(action => action.id === 'agentSession.rename')!.run();
 	assert.deepEqual(executed, [

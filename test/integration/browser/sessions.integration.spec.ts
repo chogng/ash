@@ -1664,17 +1664,18 @@ test.describe('Sessions settings components', () => {
 		await expect(general).toBeInViewport();
 		await general.focus();
 		await general.press('End');
-		const environment = sessionsSettingsNavigation(settings).locator('[data-settings-category-id="environment"]');
-		await expect(environment).toBeFocused();
-		await expect(environment).toBeInViewport();
-		await expect(environment).toHaveAttribute('aria-current', 'page');
-		await environment.press('ArrowDown');
+		const archived = sessionsSettingsNavigation(settings).locator('[data-settings-category-id="archived-chats"]');
+		await expect(archived).toBeFocused();
+		await expect(archived).toBeInViewport();
+		await expect(archived).toHaveAttribute('aria-current', 'page');
+		await archived.press('ArrowDown');
 		await expect(general).toBeFocused();
 		await expect(general).toBeInViewport();
 		await expect(general).toHaveAttribute('aria-current', 'page');
 		await page.setViewportSize(viewport);
 		await search.fill('keyboard shortcuts');
-		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Keyboard Shortcuts', exact: true })).toHaveCount(0);
+		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Keyboard Shortcuts', exact: true })).toBeVisible();
+		await expect(settings.getByRole('button', { name: /Edit shortcut for Global Search/ })).toBeVisible();
 		await search.press('Escape');
 		await search.press('Escape');
 		await expect(settings).toHaveCount(0);
@@ -1685,8 +1686,8 @@ test.describe('Sessions settings components', () => {
 		const chat = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true });
 		await expect(chat).toHaveAttribute('aria-current', 'page');
 		await expect(shortcuts.getByRole('searchbox')).toBeFocused();
-		await shortcuts.getByRole('searchbox').fill('Search sessions in the sidebar');
-		const shortcut = shortcuts.getByRole('listitem').filter({ hasText: 'Search sessions in the sidebar' });
+		await shortcuts.getByRole('searchbox').fill('Global Search');
+		const shortcut = shortcuts.getByRole('listitem').filter({ hasText: 'Global Search' });
 		await expect(shortcut).toBeVisible();
 		await expect(shortcut.locator('kbd')).toHaveCount(2);
 		for (const cap of await shortcut.locator('kbd').all()) {

@@ -14,6 +14,7 @@ import { defaultInputBoxStyles, defaultKeybindingLabelStyles } from '../../../..
 import './media/keybindingWidgets.css';
 
 interface DefineKeybindingWidgetOptions {
+	readonly useArrowSymbols?: boolean;
 	readonly onAccept?: () => void;
 	readonly onCancel?: () => void;
 	readonly onTab?: () => void;
@@ -135,7 +136,9 @@ export class DefineKeybindingWidget extends Disposable {
 				chords: binding.chords.map(chord => ({ ...chord, kind: KeybindingChordKind.Logical, key: (chord.label ?? chord.key).toLocaleLowerCase() })),
 				operatingSystem: binding.operatingSystem,
 			}, KeybindingLabelStyle.UserSettings);
-			this.label.value = new KeybindingLabel(this.preview, { ...defaultKeybindingLabelStyles, keybinding: binding, presentation: 'keycap' });
+			this.label.value = new KeybindingLabel(this.preview, {
+				...defaultKeybindingLabelStyles, keybinding: binding, presentation: 'keycap', useArrowSymbols: this.options.useArrowSymbols,
+			});
 		}
 		this.changeEmitter.fire(restarting
 			? localize('keybindings.recordingRestarted', 'Started a new sequence after {0} chords: {1}.', MAX_KEYBINDING_CHORDS, chord)

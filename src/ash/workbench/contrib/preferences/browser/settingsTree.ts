@@ -7,7 +7,7 @@ import {
 	type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeElement,
 	type SettingsTreeGroup, type SettingsTreeItem, type SettingsTreeModel, type SettingsTreeNode,
 } from './settingsTreeModels.js';
-import { h, isHTMLElement, addDisposableListener } from '../../../../base/browser/dom.js';
+import { h, isHTMLElement, addDisposableListener, getWindow, stopEvent } from '../../../../base/browser/dom.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILanguagePackService } from '../../../../platform/languagePacks/common/languagePacks.js';
@@ -29,6 +29,8 @@ import {
 } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/settingsSection.css';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
+import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
+import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
@@ -921,6 +923,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly descriptions = new Map<string, HTMLElement>();
 	private readonly settingRows = new Map<string, HTMLElement>();
 	private isVisible = false;
+	private searching = false;
 	private pendingFocus: HTMLElement | undefined;
 	private readonly generalRows: boolean;
 	private readonly loadOnMount: boolean;
@@ -936,6 +939,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	) {
 		super();
 		const { container, categoryId, rowPresentation, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
+		this.onDidRequestReveal = model.onDidRequestReveal;
 		this.toolbarTabPanel = typeof editorToolbar === 'object' ? editorToolbar.tabPanel : undefined;
 		this.categoryId = categoryId ?? model.categoryId;
 		this.openResource = openResource;
@@ -1118,7 +1122,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		return this.domNode;
 	}
 
-	protected override buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
+	protected override buildNodes(query: SettingsSearchQuery): readonly SettingsTreeNode<SettingsSectionReference>[] {
+		this.searching = !query.isEmpty;
 		const id = this.model.itemId ?? `${this.model.categoryId}.section`;
 		const fields = this.model.fields;
 		const metadata = {
@@ -1164,7 +1169,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						for (const { data, element } of list.getRows()) {
 							if (!data.nodeId) continue;
 							const group = data.group;
-							const row = this.retainItem({ id: data.nodeId, title: data.label, description: '', keywords: group ? [...keywords, group.label] : keywords }, element);
+							const rowKeywords = group ? [...keywords, group.label] : [...keywords];
+							if (data.shortcut?.modifiedLabel) rowKeywords.push(data.shortcut.modifiedLabel);
+							if (data.shortcut?.unassignedLabel) rowKeywords.push(data.shortcut.unassignedLabel);
+							for (const binding of data.shortcut?.bindings ?? []) {
+								rowKeywords.push(getKeybindingLabel(binding), getKeybindingLabel(binding, KeybindingLabelStyle.Aria), getKeybindingLabel(binding, KeybindingLabelStyle.UserSettings));
+							}
+							const row = this.retainItem({ id: data.nodeId, title: data.label, description: data.description ?? '', keywords: rowKeywords }, element);
 							if (!group) {
 								nodes.push(row);
 								continue;
@@ -1245,7 +1256,10 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				})).filter(Boolean).join(', ');
 				case 'progress': return field.hidden ? '' : field.label;
 				case 'report': return [field.label, ...reportText(field.blocks)].filter(Boolean).join('\n');
-				case 'list': return [field.label, ...field.rows.map(row => [row.group?.label, row.label].filter(Boolean).join(' · '))].join('\n');
+				case 'list': return [field.label, ...field.rows.map(row => [
+					row.group?.label, row.label, row.description, row.shortcut?.modifiedLabel, row.shortcut?.unassignedLabel,
+					...row.shortcut?.bindings.map(binding => getKeybindingLabel(binding, KeybindingLabelStyle.Aria)) ?? [],
+				].filter(Boolean).join(' · '))].join('\n');
 				case 'checkboxList': return field.options.length ? [field.label, ...field.options.map(option =>
 					option.checked
 						? localize({ bundle: 'ash.settings', key: 'section.checkboxSelected' }, '{0} · Selected', option.label)
@@ -1428,7 +1442,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 							?? this.domNode.querySelector<HTMLElement>('.ash-settings-content-tabs [role="tab"][aria-selected="true"]')
 							?? this.editorToolbar?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
 						fallback?.focus();
-					}, this.projectFields && !field.parent && !!field.projectRows, field.showTitle ?? false));
+					}, this.projectFields && !field.parent && !!field.projectRows, field.showTitle ?? false, this.contextMenu));
 				} else if (field.kind === 'details') {
 					control = h(this.domNode.ownerDocument, 'details', { className: 'ash-settings-section-details' },
 						h(this.domNode.ownerDocument, 'summary', {}, field.label), h(this.domNode.ownerDocument, 'div'));
@@ -1632,7 +1646,10 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			else if (field.kind === 'report' && isHTMLElement(control) && !structuralEquals(previous, field)) {
 				control.replaceChildren(...field.blocks.map(block => renderReportBlock(control.ownerDocument, block)));
 			}
-			else if (field.kind === 'list' && control instanceof SettingsSectionList) { control.update(field.label, field.rows, field.actionsEnabled ?? true); }
+			else if (field.kind === 'list' && control instanceof SettingsSectionList) {
+				const rows = this.searching && field.searchRows ? field.searchRows : field.rows;
+				control.update(field.label, rows, field.actionsEnabled ?? true);
+			}
 			else if (field.kind === 'details' && isHTMLElement(control)) {
 				control.hidden = !field.lines.length;
 				control.querySelector('summary')!.textContent = control.hasAttribute('open') ? field.expandedLabel ?? field.label : field.label;
@@ -1695,7 +1712,14 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				if (control.icon !== field.icon) control.icon = field.icon;
 				if (control.label !== label) control.label = label;
 				if (field.tone !== (previous?.kind === 'action' ? previous.tone : undefined)) control.presentation = field.tone ?? 'secondary';
-				if (previous?.kind === 'action' && field.ariaLabel !== previous.ariaLabel) {
+				if (field.collapseToIcon) {
+					control.toggleClassName('ash-settings-compact-action', true);
+					const name = field.ariaLabel ?? label;
+					if (control.element.getAttribute('aria-label') !== name) {
+						control.element.setAttribute('aria-label', name);
+						control.setTitle(name);
+					}
+				} else if (previous?.kind === 'action' && field.ariaLabel !== previous.ariaLabel) {
 					if (field.ariaLabel) control.element.setAttribute('aria-label', field.ariaLabel);
 					else if (!field.iconOnly) control.element.removeAttribute('aria-label');
 				}
@@ -1706,7 +1730,9 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				const row = control.element.closest<HTMLElement>('.ash-settings-action-row');
 				if (this.model.ariaBusy !== undefined && control.hasFocus() && (!field.enabled || field.hidden)) this.pendingFocus = control.element;
 				control.enabled = field.enabled;
-				(this.settingRows.get(field.id) ?? row ?? control.element).hidden = field.hidden ?? false;
+				const container = this.settingRows.get(field.id) ?? row;
+				if (container) container.hidden = field.hidden ?? false;
+				else control.hidden = field.hidden ?? false;
 			}
 			const description = this.descriptions.get(field.id);
 			if (description) {
@@ -2084,7 +2110,7 @@ class SettingsSectionList extends Disposable {
 	private orderedRows: readonly SettingsSectionListRow[] = [];
 	private disabledFocus: Element | null = null;
 
-	constructor(private readonly container: HTMLElement, private readonly restoreFocus: () => void, private readonly projectRows: boolean, showTitle: boolean) {
+	constructor(private readonly container: HTMLElement, private readonly restoreFocus: () => void, private readonly projectRows: boolean, showTitle: boolean, private readonly contextMenu: IContextMenuService) {
 		super();
 		this.element = h(container.ownerDocument, 'ul', { className: 'ash-settings-section-list', attributes: { role: 'list' } });
 		if (!projectRows) {
@@ -2115,7 +2141,7 @@ class SettingsSectionList extends Disposable {
 			keys.add(id);
 			let row = this.rows.get(id);
 			if (!row) {
-				row = new SettingsSectionListRow(document, data, this.projectRows);
+				row = new SettingsSectionListRow(document, data, this.projectRows, this.contextMenu);
 				this.rows.set(id, row);
 			}
 			row.update(data, actionsEnabled);
@@ -2142,8 +2168,13 @@ class SettingsSectionListRow extends Disposable {
 	private readonly controls = this._register(new DisposableStore());
 	private readonly actions: HTMLElement;
 	private buttons: Button[] = [];
+	private readonly labels = this._register(new DisposableStore());
 
-	constructor(document: Document, public data: ManagementFormListRow, projected: boolean) {
+	private toolbar: WorkbenchToolBar | undefined;
+	private more: DropdownMenuActionViewItem | undefined;
+	private enabled = true;
+
+	constructor(document: Document, public data: ManagementFormListRow, projected: boolean, private readonly contextMenu: IContextMenuService) {
 		super();
 		this.element = h(document, projected ? 'div' : 'li', { className: 'ash-settings-field-row' });
 		const copy = h(document, 'div', { className: 'ash-settings-field-copy' });
@@ -2155,27 +2186,87 @@ class SettingsSectionListRow extends Disposable {
 		this._register(toDisposable(() => this.element.remove()));
 	}
 
+	private createToolbar(): WorkbenchToolBar {
+		const toolbar = this.controls.add(new WorkbenchToolBar(this.actions, this.contextMenu, {
+			actionViewItemProvider: (action, options) => {
+				if (action.id !== 'settings.row.more') return undefined;
+				return this.more = new DropdownMenuActionViewItem(action, () => this.data.toolbar?.menu ?? [],
+					this.contextMenu, options, () => ({ anchorAlignment: AnchorAlignment.Right }));
+			},
+		}));
+		toolbar.element.setAttribute('aria-keyshortcuts', 'Shift+F10');
+		this.controls.add(addDisposableListener(this.element, 'contextmenu', (event: MouseEvent) => {
+			const menu = this.data.toolbar?.menu;
+			if (event.defaultPrevented || !this.enabled || !menu) return;
+			stopEvent(event);
+			if (!event.clientX && !event.clientY) return this.more?.show(true);
+			const anchor = { x: event.clientX, y: event.clientY, targetWindow: getWindow(this.element) };
+			this.contextMenu.showContextMenu({ getAnchor: () => anchor, getActions: () => menu });
+		}));
+		this.controls.add(addDisposableListener(this.element, 'keydown', (event: KeyboardEvent) => {
+			if (!this.enabled || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+			stopEvent(event);
+			if (!event.repeat) this.more?.show(true);
+		}));
+		return toolbar;
+	}
+
 	focusAction(): boolean {
+		if (this.toolbar && this.enabled) {
+			this.toolbar.focus(0);
+			return true;
+		}
 		const button = this.buttons.find(button => button.enabled);
 		button?.focus();
 		return !!button;
 	}
 
 	update(data: ManagementFormListRow, enabled: boolean): void {
+		const rebuild = this.buttons.length !== data.actions.length || !!this.toolbar !== !!data.toolbar;
+		const toolbarChanged = rebuild || this.data.toolbar !== data.toolbar || this.enabled !== enabled;
 		this.data = data;
+		this.enabled = enabled;
 		if (this.title.textContent !== data.label) this.title.textContent = data.label;
 		if (this.description.textContent !== (data.description ?? '')) this.description.textContent = data.description ?? '';
 		this.description.hidden = !data.description;
-		if (this.buttons.length !== data.actions.length) {
+		if (rebuild) {
 			this.controls.clear();
 			this.actions.replaceChildren();
-			this.buttons = data.actions.map((action, index) => {
-				const button = this.controls.add(new Button(this.actions, {
-					...defaultButtonStyles, label: action.label, ariaLabel: action.ariaLabel, presentation: action.tone ?? 'secondary',
-					onClick: () => { void this.data.actions[index]?.run(); },
-				}));
-				return button;
-			});
+			this.buttons = data.actions.map((action, index) => this.controls.add(new Button(this.actions, {
+				...defaultButtonStyles, label: action.label, ariaLabel: action.ariaLabel, presentation: action.tone ?? 'secondary',
+				onClick: () => { void this.data.actions[index]?.run(); },
+			})));
+			this.more = undefined;
+			this.toolbar = data.toolbar ? this.createToolbar() : undefined;
+		}
+		if (this.toolbar && data.toolbar && toolbarChanged) {
+			const { primary, moreLabel } = data.toolbar;
+			this.toolbar.setAriaLabel(data.label);
+			this.toolbar.setActions([
+				...(enabled ? primary : primary.map(action => ({ ...action, enabled: false }))),
+				{ id: 'settings.row.more', label: moreLabel, tooltip: moreLabel, icon: Lxicon.ellipsis, enabled, run: () => this.more?.show() },
+			]);
+		}
+		this.labels.clear();
+		this.element.classList.toggle('ash-settings-shortcut-row', !!data.shortcut);
+		if (data.shortcut) {
+			const { bindings, modifiedLabel, unassignedLabel } = data.shortcut;
+			const keys = h(this.element.ownerDocument, 'div', { className: 'ash-settings-shortcut-keys' });
+			this.actions.before(keys);
+			this.labels.add(toDisposable(() => keys.remove()));
+			if (modifiedLabel) {
+				const marker = h(this.element.ownerDocument, 'span', {
+					className: 'ash-settings-shortcut-modified', attributes: { role: 'img', 'aria-label': modifiedLabel },
+				});
+				this.title.after(marker);
+				this.labels.add(toDisposable(() => marker.remove()));
+			}
+			if (unassignedLabel) keys.textContent = unassignedLabel;
+			for (const keybinding of bindings) {
+				const label = this.labels.add(new KeybindingLabel(keys, { keybinding, presentation: 'keycap', useArrowSymbols: true }));
+				label.element.setAttribute('role', 'img');
+			}
 		}
 		for (const [index, { label, ariaLabel, tone }] of data.actions.entries()) {
 			const button = this.buttons[index];

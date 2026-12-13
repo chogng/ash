@@ -157,7 +157,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 				const row = h(document, 'li', { className: 'ash-sessions-shortcut-row' }, name);
 				const keys = h(document, 'span', { className: 'ash-sessions-shortcut-keys' });
 				for (const keybinding of bindings) {
-					const label = this.labels.add(new KeybindingLabel(keys, { presentation: 'keycap', keybinding }));
+					const label = this.labels.add(new KeybindingLabel(keys, { presentation: 'keycap', keybinding, useArrowSymbols: true }));
 					label.element.setAttribute('role', 'img');
 				}
 				row.append(keys);

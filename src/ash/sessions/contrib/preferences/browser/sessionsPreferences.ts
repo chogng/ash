@@ -106,6 +106,7 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import '../../symphony/browser/symphonySettingsModel.js';
 import './agentToolsSettingsModel.js';
+import { keyboardShortcutsSettingsTitle } from './keyboardShortcutsSettingsModel.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
 import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
 import { projectFolders, IProjectService } from '../../../../platform/projects/common/projectService.js';
@@ -240,6 +241,7 @@ registerEditorPane({
 });
 
 const sessionSettingsActions = [
+	['keyboard-shortcuts', keyboardShortcutsSettingsTitle],
 	['archived-chats', archivedChatsSettingsTitle],
 	['dictation', () => localize('sessions.settings.voice', 'Voice')],
 	['agents', () => localize('sessions.settings.agents', 'Agents')],
@@ -908,6 +910,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.gear, settings: generalSettings },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
+				{ id: 'keyboard-shortcuts', title: keyboardShortcutsSettingsTitle(), icon: Lxicon.recordKeys, settings: [] },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
