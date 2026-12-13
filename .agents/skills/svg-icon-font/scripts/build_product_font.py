@@ -136,16 +136,18 @@ def compile_fonts(source, media, typescript, out):
         sources = sorted(directory.glob("*.svg"))
         glyphs = [{"id": path.stem, "unicode": codepoints[path.stem], "source": str(path)} for path in sources]
         layers = {}
-        if (directory / "ash-mark.svg").exists():
-            root = ET.parse(directory / "ash-mark.svg").getroot()
-            directory = out / f"layers-{size}"
-            directory.mkdir()
-            petals = []
+        layer_directory = out / f"layers-{size}"
+        layer_directory.mkdir()
+        for icon, prefix, count in (("ash-mark", "petal-", 9), ("voice-mode", "bar-", 5)):
+            if not (directory / f"{icon}.svg").exists():
+                continue
+            root = ET.parse(directory / f"{icon}.svg").getroot()
+            components = []
             for element in root.iter():
                 name = element.get("id", "")
-                if not name.startswith("petal-"):
+                if not name.startswith(prefix):
                     continue
-                glyph_id = f"ash-mark-{name}"
+                glyph_id = f"{icon}-{name}"
                 if glyph_id not in codepoints:
                     codepoints[glyph_id] = f"{next_codepoint:04X}"
                     next_codepoint += 1
@@ -154,17 +156,21 @@ def compile_fonts(source, media, typescript, out):
                     for child in list(parent):
                         if child.tag.endswith("}path") and child.get("id") != name:
                             parent.remove(child)
-                path = directory / f"{glyph_id}.svg"
+                path = layer_directory / f"{glyph_id}.svg"
                 path.write_text(ET.tostring(artwork, encoding="unicode"))
-                _, _, viewbox, outline = normalize_svg(path)
-                glyph = make_glyph(viewbox, outline)
-                glyph.recalcBounds(None)
-                origin = [(glyph.xMin + glyph.xMax) / (2 * UPM), 1 - (glyph.yMin + glyph.yMax) / (2 * UPM)]
-                petals.append({"id": name, "glyph": glyph_id, "origin": origin})
+                # Voice bars scale vertically about the shared baseline midpoint.
+                if icon == "voice-mode":
+                    origin = [0.5, 0.5]
+                else:
+                    _, _, viewbox, outline = normalize_svg(path)
+                    glyph = make_glyph(viewbox, outline)
+                    glyph.recalcBounds(None)
+                    origin = [(glyph.xMin + glyph.xMax) / (2 * UPM), 1 - (glyph.yMin + glyph.yMax) / (2 * UPM)]
+                components.append({"id": name, "glyph": glyph_id, "origin": origin})
                 glyphs.append({"id": glyph_id, "unicode": codepoints[glyph_id], "source": str(path)})
-            if len(petals) != 9:
-                raise ValueError("The animated Ash mark requires its nine named petal paths")
-            layers["ash-mark"] = petals
+            if len(components) != count:
+                raise ValueError(f"{icon} requires {count} named {prefix} paths")
+            layers[icon] = components
         temporary = out / f"manifest-{size}.json"
         temporary.write_text(json.dumps({"family": table["family"], "glyphs": glyphs}, indent=2) + "\n")
         colors = {}

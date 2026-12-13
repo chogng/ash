@@ -236,13 +236,14 @@ function validateSvg(fileName: string, svg: string): void {
 
 function optimizeSvg(fileName: string, svg: string): string {
 	const iconName = basename(fileName, '.svg');
+	const layered = iconName === 'ash-mark' || iconName === 'voice-mode';
 	return optimize(svg, {
 		path: fileName,
 		multipass: true,
 		plugins: [
-			// Layer IDs are build inputs for the animated brand glyphs.
-			iconName === 'ash-mark' ? { name: 'preset-default' as const, params: { overrides: { cleanupIds: false } } } : 'preset-default',
-			...(iconName === 'ash-mark' ? [] : [{
+			// Layer IDs are build inputs for the animated glyphs.
+			layered ? { name: 'preset-default' as const, params: { overrides: { cleanupIds: false } } } : 'preset-default',
+			...(layered ? [] : [{
 				name: 'prefixIds' as const,
 				params: {
 					delim: '-',

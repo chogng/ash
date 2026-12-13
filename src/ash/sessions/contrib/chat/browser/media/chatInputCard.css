@@ -51,3 +51,60 @@
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label2);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+	.ash-sessions-window
+		.ash-chat-input-voice-action:enabled:hover:not(.ash-reduce-motion *)
+		.ash-icon-voice-mode {
+		.ash-icon-font-layer {
+			--delay: calc(var(--bar-index) * 100ms);
+			animation:
+				ash-voice-settle 120ms ease-in-out var(--delay),
+				ash-voice-wave 900ms ease-in-out calc(var(--delay) + 120ms)
+					infinite;
+		}
+
+		[data-ash-icon-layer="bar-1"] {
+			--bar-index: 0;
+			--peak: 3.4;
+		}
+
+		[data-ash-icon-layer="bar-2"] {
+			--bar-index: 1;
+			--peak: 1.8;
+		}
+
+		[data-ash-icon-layer="bar-3"] {
+			--bar-index: 2;
+			--peak: 1.1;
+		}
+
+		[data-ash-icon-layer="bar-4"] {
+			--bar-index: 3;
+			--peak: 1.8;
+		}
+
+		[data-ash-icon-layer="bar-5"] {
+			--bar-index: 4;
+			--peak: 3.4;
+		}
+	}
+}
+
+@keyframes ash-voice-settle {
+	to {
+		scale: 1 0.45;
+	}
+}
+
+@keyframes ash-voice-wave {
+	0%,
+	60%,
+	100% {
+		scale: 1 0.45;
+	}
+
+	30% {
+		scale: 1 var(--peak);
+	}
+}

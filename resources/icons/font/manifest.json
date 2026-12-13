@@ -426,7 +426,12 @@
     "community": "E1AB",
     "error-filled": "E1AC",
     "info-filled": "E1AD",
-    "warning-filled": "E1AE"
+    "warning-filled": "E1AE",
+    "voice-mode-bar-1": "E1AF",
+    "voice-mode-bar-2": "E1B0",
+    "voice-mode-bar-3": "E1B1",
+    "voice-mode-bar-4": "E1B2",
+    "voice-mode-bar-5": "E1B3"
   },
   "sources": {
     "16": {
@@ -794,7 +799,7 @@
       "unpin": "76fe50b3a6630c4ccba00785de0ca04f15982304cf2e5d777979c18d2e8f2e58",
       "verified-filled": "d674a7a89f8fb890a2840ae6c68279cc641b222414288461be16e3406f8f3274",
       "verified": "78dd72ae29fb3bd6478a9e6f5bae94fb46e04aae2c8dc133a5f4f155a71fa658",
-      "voice-mode": "172f7c52fc0ec5a7ed79f4a2cfee3ffe35638d16fd2f39a3be2bd3a2ab81abf2",
+      "voice-mode": "ef5b29a12b9f2ce30b9aca980a8f3af5acc472919a735238916765b75d1abb76",
       "warning-filled": "1645d2174ebd8a7a9d0b83151fdb3a2987d4ebf4657fcc41c0994870737a6266",
       "warning": "4914a3c8797d2493ce978a6c795cfa1b99a3705414a84129f5cd65b70c7ce477",
       "website": "05bc7c87a4b36ef1f06184443620722dd187e14812d7d455d3446dfb893fce2f",
@@ -1178,7 +1183,7 @@
       "unpin": "b907925bf06b6f20ec9a035d552be0698e7622ff8da0e75962144092bd4fd047",
       "verified-filled": "bda6bc26efc6fba93f9a0126122dd142e299a85ef25fddc75b5359d7e2befab6",
       "verified": "f85dabb30136a6e6f394910bb8200cdc2ce687f01d7a44cce0408b1a7102b9ad",
-      "voice-mode": "41736413c046ad79d4c8f44289a3d51146a01899d973dd1d731d6ce4d12c52e1",
+      "voice-mode": "522ae6523dfc3fbbdcf40dc187cac4c075e951c32d62557e9424867b9128fb8a",
       "warning-filled": "b3e3d6f56e1dd0b1dd5670bb9bb2fabecb13489beeb0531c15a0654a7e38a17f",
       "warning": "b9c3cb43339778312a8df4999841f9d43fa492924ecd649f6fdf89b1e81fbf2f",
       "website": "3ee872004d50630733dc86a187ae17a190e84b763f80360155f12c8446e1de2f",
@@ -1276,6 +1281,33 @@
         "id": "petal-south",
         "glyph": "ash-mark-petal-south",
         "origin": [0.49951171875, 0.7529296875]
+      }
+    ],
+    "voice-mode": [
+      {
+        "id": "bar-1",
+        "glyph": "voice-mode-bar-1",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "bar-2",
+        "glyph": "voice-mode-bar-2",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "bar-3",
+        "glyph": "voice-mode-bar-3",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "bar-4",
+        "glyph": "voice-mode-bar-4",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "bar-5",
+        "glyph": "voice-mode-bar-5",
+        "origin": [0.5, 0.5]
       }
     ]
   }

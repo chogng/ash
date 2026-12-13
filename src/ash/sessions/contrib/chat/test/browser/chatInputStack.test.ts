@@ -7,6 +7,36 @@ import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.j
 suite('Sessions input stack browser layout', () => {
 	const browserTests = useBrowserTests();
 
+	test('voice bars ripple from left to right only on Agent Window hover', async () => {
+		const { page } = browserTests;
+		const voice = page.locator('.ash-chat-input-voice-action');
+		const bars = voice.locator('.ash-icon-voice-mode .ash-icon-font-layer');
+		const isStill = () => bars.evaluateAll(elements => elements.every(bar => bar.getAnimations().length === 0));
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto('/chatInput.html?inlineCode&voiceInput&agentScreenshot');
+		await expect(bars).toHaveCount(5);
+		expect(await isStill()).toBe(true);
+		const bounds = await voice.boundingBox();
+		await voice.hover();
+		const delays = await bars.evaluateAll(elements => elements.map(bar => {
+			const wave = bar.getAnimations().find(animation => animation.effect?.getTiming().iterations === Infinity);
+			return wave?.effect?.getComputedTiming().delay ?? -1;
+		}));
+		expect(delays[0]).toBeGreaterThanOrEqual(0);
+		for (let i = 1; i < delays.length; i++) expect(delays[i]).toBeGreaterThan(delays[i - 1]!);
+		expect(await voice.boundingBox()).toEqual(bounds);
+		await page.mouse.move(0, 0);
+		expect(await isStill()).toBe(true);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await voice.hover();
+		expect(await isStill()).toBe(true);
+
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto('/chatInput.html?inlineCode&voiceInput');
+		await voice.hover();
+		expect(await isStill()).toBe(true);
+	});
+
 	test('PR refresh retains focus and spacing; selecting a draft releases the slot', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessionGitHub.html?inputStack');

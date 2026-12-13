@@ -368,7 +368,7 @@ export const lxiconsLibrary = {
 	unpin: registerLxicon("unpin", 0xe10f),
 	verified: registerLxicon("verified", 0xe111),
 	verifiedFilled: registerLxicon("verified-filled", 0xe110),
-	voiceMode: registerLxicon("voice-mode", 0xe112),
+	voiceMode: registerLxicon("voice-mode", { "fontCharacter": "", "layers": [{ "id": "bar-1", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "bar-2", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "bar-3", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "bar-4", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "bar-5", "fontCharacter": "", "origin": [0.5, 0.5] }] }),
 	warning: registerLxicon("warning", 0xe113),
 	warningFilled: registerLxicon("warning-filled", 0xe1ae),
 	website: registerLxicon("website", 0xe114),
