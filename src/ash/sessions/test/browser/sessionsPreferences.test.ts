@@ -900,6 +900,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const issueToggle = (name: string) => unifiedPage?.querySelector<HTMLInputElement>(`[data-settings-tree-item-id="sessions.symphony.${name}"] [role="switch"]`);
 	assert.ok(issueToggle('autoSync')?.disabled);
 	assert.ok(issueToggle('independentReview')?.disabled);
+	for (const name of ['intervalMinutes', 'teamId']) {
+		const indicator = unifiedPage?.querySelector(`[data-settings-tree-item-id="sessions.symphony.${name}"] [role="combobox"] .ash-dropdown-indicator .ash-icon`);
+		assert.equal(indicator?.getAttribute('data-ash-icon-id'), 'chevron-down-compact', name);
+	}
 	assert.match(unifiedPage?.textContent ?? '', /This host does not support the built-in Symphony scheduler/u);
 	await preferences.open({ query: '@id:sessions.symphony.independentReview' });
 	assert.ok(issueToggle('independentReview'));
@@ -1968,7 +1972,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const defaultsDialog = window.document.querySelector<HTMLDialogElement>('dialog.ash-settings-form-dialog[open]')!;
 	assert.ok(defaultsDialog);
 	assert.equal(defaultsDialog.querySelector('.ash-settings-tree'), null);
-	defaultsDialog.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Personal default model"]')!.click();
+	const defaultModel = defaultsDialog.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Personal default model"]')!;
+	assert.ok(defaultModel.querySelector('[data-ash-icon-id="chevron-down-compact"]'));
+	defaultModel.click();
 	const modelOption = [...defaultsDialog.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === 'GPT Test');
 	assert.ok(modelOption);
 	modelOption.click();

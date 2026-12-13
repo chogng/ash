@@ -545,7 +545,7 @@ class SettingsSection extends SettingsPageRenderer<SettingsSectionReference> {
 	}
 }
 
-interface SettingsSectionPlacement {
+interface SettingsSectionPlacement extends Pick<SettingWidgetOptions, 'compactSelectIndicator'> {
 	readonly hideInnerTitle?: boolean;
 	readonly closeSettings?: () => Promise<boolean>;
 	readonly overlayContainer?: HTMLElement;
@@ -609,7 +609,7 @@ export function createContributedSettingsSection(instantiation: IInstantiationSe
 	let formDialog: Promise<void> | undefined;
 	const context: SettingsSectionContext = {
 		container, host, openResource, ...placement,
-		openFormDialog: options => formDialog ??= showSettingsFormDialog(instantiation, resources, placement?.overlayContainer ?? container, options, provider, verbosity)
+		openFormDialog: options => formDialog ??= showSettingsFormDialog(instantiation, resources, context, options, provider, verbosity)
 			.finally(() => { formDialog = undefined; }),
 	};
 	if ('createModel' in section) {
@@ -622,10 +622,11 @@ export function createContributedSettingsSection(instantiation: IInstantiationSe
 	}, model, provider, verbosity));
 }
 
-async function showSettingsFormDialog(instantiation: IInstantiationService, owner: DisposableStore, parent: HTMLElement,
+async function showSettingsFormDialog(instantiation: IInstantiationService, owner: DisposableStore, context: SettingsSectionContext,
 	options: SettingsFormDialog, provider: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId): Promise<void> {
 	const resources = owner.add(new DisposableStore());
 	try {
+		const parent = context.overlayContainer ?? context.container;
 		const document = parent.ownerDocument;
 		const content = h(document, 'div');
 		const contextView = resources.add(new ContextView(content));
@@ -637,7 +638,9 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 		};
 		const services = resources.add(instantiation.createChild(new ServiceCollection([IContextViewService, contextViewService])));
 		const model = resources.add(options.createModel(services));
-		const form = resources.add(services.createInstance(ManagementFormRenderer, content, model, provider, verbosity));
+		const form = resources.add(services.createInstance(ManagementFormRenderer, {
+			container: content, compactSelectIndicator: context.compactSelectIndicator,
+		}, model, provider, verbosity));
 		content.append(form.renderSection());
 		const actions = h(document, 'div', { className: 'ash-settings-section-actions' });
 		const dialog = resources.add(new Dialog(parent, model.title, [], createWorkbenchDialogOptions({
@@ -927,6 +930,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private searching = false;
 	private pendingFocus: HTMLElement | undefined;
 	private readonly generalRows: boolean;
+	private readonly compactSelectIndicator: boolean;
 	private readonly loadOnMount: boolean;
 	private readonly projectSettings: boolean;
 	private readonly projectFields: boolean;
@@ -939,12 +943,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
 	) {
 		super();
-		const { container, categoryId, rowPresentation, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
+		const { container, categoryId, rowPresentation, compactSelectIndicator, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
 		this.onDidRequestReveal = model.onDidRequestReveal;
 		this.toolbarTabPanel = typeof editorToolbar === 'object' ? editorToolbar.tabPanel : undefined;
 		this.categoryId = categoryId ?? model.categoryId;
 		this.openResource = openResource;
 		this.generalRows = rowPresentation === 'general';
+		this.compactSelectIndicator = compactSelectIndicator ?? false;
 		this.loadOnMount = loadOnMount ?? false;
 		const hasRecords = model.records !== undefined;
 		this.projectFields = projectSettings !== false && !hasRecords && model.groupId === null
@@ -1611,7 +1616,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					} else {
 						const select = this._register(new SelectBox(container, {
 							options: field.options, ariaLabel: field.label, contextViewProvider: this.contextView,
-							presentation: 'field',
+							presentation: 'field', compactIndicator: this.compactSelectIndicator,
 						}, defaultSelectBoxStyles));
 						if (generalRow) select.element.classList.add('ash-general-setting-control');
 						this._register(select.onDidSelect(({ value }) => { const current = this.fields.get(field.id); if (current?.kind === 'select') { current.setValue(value); } })); control = select;

@@ -2,7 +2,7 @@ import { Color } from '../../base/common/color.js';
 import { lightColorTheme } from '../../platform/theme/common/colorTheme.js';
 import type { ColorValue } from '../../platform/theme/common/colorRegistry.js';
 import { mix, registerColor, transparent } from '../../platform/theme/common/colorUtils.js';
-import { primaryButtonBackground } from '../../platform/theme/common/colors/inputColors.js';
+import { inputBackground, primaryButtonBackground } from '../../platform/theme/common/colors/inputColors.js';
 import { actionBarToggledBackground, hoverBorder, tabListActiveBackground } from '../../platform/theme/common/colors/componentColors.js';
 import { accentForeground, contrastBorder, descriptionForeground, foreground, mutedForeground } from '../../platform/theme/common/colors/baseColors.js';
 import { editorBackground } from '../../platform/theme/common/colors/editorColors.js';
@@ -109,6 +109,21 @@ const sessionsSelectionBackground = registerColor('sessions.selectionBackground'
 	hcDark: '#333333',
 	hcLight: '#dddddd',
 }, { description: 'Selected item background in the Sessions window.', owner: 'sessions' });
+
+// Mix before CSS serialization, which rounds a 2.5% alpha to 3%.
+registerColor('sessions.settings.searchBackground', {
+	dark: mix('sideBar.background', Color.white, 0.04),
+	light: mix('sideBar.background', Color.black, 0.025),
+	hcDark: inputBackground,
+	hcLight: inputBackground,
+}, { description: 'Background of the settings search field in the Agent Window.', owner: 'sessions.settings' });
+
+registerColor('sessions.settings.searchHoverBackground', {
+	dark: mix('sideBar.background', Color.white, 0.06),
+	light: mix('sideBar.background', Color.black, 0.04),
+	hcDark: inputBackground,
+	hcLight: inputBackground,
+}, { description: 'Background of the hovered settings search field in the Agent Window.', owner: 'sessions.settings' });
 
 const pageForeground = registerColor('sessions.page.foreground', {
 	dark: mix(foreground, Color.white, 0.75),

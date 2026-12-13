@@ -46,6 +46,27 @@
 .ash-sessions-settings-search {
 	flex: 0 0 auto;
 	margin-inline-end: var(--ash-spacing-size120);
+	--ash-input-placeholderForeground: color-mix(
+		in srgb,
+		var(--ash-description-foreground) 95%,
+		var(--ash-foreground)
+	);
+}
+
+.ash-sessions-settings-search > .ash-input-box-search:not(:focus-within) {
+	background-color: var(--ash-sessions-settings-searchBackground);
+	border-color: var(--ash-contrastBorder, transparent);
+}
+
+.ash-sessions-settings-search > .ash-input-box-search:not(:focus-within):hover {
+	background-color: var(--ash-sessions-settings-searchHoverBackground);
+}
+
+:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-sessions-settings-search
+	> .ash-input-box-search:focus-within {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size20);
 }
 
 .ash-sessions-settings-navigation {

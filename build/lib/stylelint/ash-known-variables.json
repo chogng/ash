@@ -282,6 +282,8 @@
 		"--ash-sessions-page-foreground",
 		"--ash-sessions-page-separator",
 		"--ash-sessions-selectionBackground",
+		"--ash-sessions-settings-searchBackground",
+		"--ash-sessions-settings-searchHoverBackground",
 		"--ash-sessions-tooltip-background",
 		"--ash-sessions-tooltip-border",
 		"--ash-sessions-tooltip-foreground",

@@ -594,6 +594,7 @@ export class SessionsPreferences extends Disposable {
 					: section.categoryId === 'voice-input' ? 'dictation' : section.categoryId;
 			return {
 				categoryId,
+				compactSelectIndicator: settingOptions.compactSelectIndicator,
 				openResource: openSettingsResource,
 				closeSettings, overlayContainer: content,
 				mode: () => this.contextKeys.getValue(AgentWindowModeContext.key) === 'chat' ? 'chat' : 'code',

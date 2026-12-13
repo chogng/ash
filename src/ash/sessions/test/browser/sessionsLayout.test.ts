@@ -1471,6 +1471,40 @@ suite('sessions browser component', () => {
 			await expect(page.locator('.ash-workbench')).toHaveCSS('--ash-description-foreground', '#345678');
 		});
 
+		test('settings search keeps its size and restores the input surface on focus across themes', async function () {
+			const { page } = browserTests;
+			const sidebar = sessionsSettingsNavigation(page.locator('.ash-sessions-settings'));
+			const field = sidebar.locator('.ash-sessions-settings-search > .ash-input-box-search');
+			const search = sidebar.getByRole('searchbox');
+			const general = sidebar.getByRole('button', { name: 'General', exact: true });
+			const clear = 'rgba(0, 0, 0, 0)';
+			const white = 'rgb(255, 255, 255)';
+			const black = 'rgb(0, 0, 0)';
+			for (const [theme, idle, hover, border, focused, focusBorder] of [
+				['ash-light', 'rgb(232, 232, 231)', 'rgb(228, 228, 228)', clear, white, 'rgb(0, 120, 212)'],
+				['ash-dark', 'rgb(46, 46, 47)', 'rgb(50, 50, 51)', clear, 'rgb(49, 49, 49)', 'rgb(0, 127, 212)'],
+				['ash-high-contrast-light', white, white, black, white, black],
+				['ash-high-contrast-dark', black, black, white, black, white],
+			] as const) {
+				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				await general.click();
+				await expect(field).toHaveCSS('height', '30px');
+				await expect(field).toHaveCSS('border-radius', '8px');
+				await expect(field).toHaveCSS('background-color', idle);
+				await expect(field).toHaveCSS('border-color', border);
+				await search.hover();
+				await expect(field).toHaveCSS('background-color', hover);
+				await search.click();
+				await expect(field).toHaveCSS('background-color', focused);
+				await expect(field).toHaveCSS('border-color', focusBorder);
+				if (theme.includes('high-contrast')) await expect(field).toHaveCSS('outline-style', 'solid');
+				await search.press('Tab');
+				await expect(search).not.toBeFocused();
+				await expect(field).toHaveCSS('outline-style', 'none');
+				await expect(field).toHaveCSS('background-color', hover);
+			}
+		});
+
 		test('settings header and responsive panes preserve their geometry', async function () {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
@@ -1509,8 +1543,9 @@ suite('sessions browser component', () => {
 			await expect(back).toHaveCSS('background-color', rowHover);
 			await expect(settings.locator('.ash-sessions-settings-list').first()).toHaveCSS('border-top-width', '0px');
 			const groups = settings.locator('.ash-sessions-settings-list:has(> .ash-configuration-setting)');
-			await expect(groups).toHaveCount(4);
-			for (const name of ['Layout', 'Colors', 'Font', 'Chat']) {
+			const headings = ['Layout', 'Colors', 'Font', 'Chat', 'Accessibility'];
+			await expect(groups).toHaveCount(headings.length);
+			for (const name of headings) {
 				await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 			}
 			await expect(groups.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
