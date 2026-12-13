@@ -209,35 +209,40 @@ test.describe('Signed Agent plugins', () => {
 		},
 	});
 
-	test('Signed skill details keep the verified developer and identifier after installation', { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
-		const registry = backendFixture as SignedExtensionRegistry;
-		const page = await workbench.openAgentsWindow(target.kind, 'chat');
-		await page.locator('[data-action-id="sessions.open.customize"] button').click();
-		const root = page.locator('.ash-customize');
-		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
-		const row = root.getByRole('button', { name: 'Commit', exact: true });
-		await expect(row).toHaveCount(1);
-		await row.click();
-		const detail = root.locator('.ash-customize-resource-details:visible');
-		const info = detail.locator('.extension-detail-info');
-		const expectRelease = async () => {
-			await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
-			for (const field of ['ash.commit', '1.0.3', '2026-12-12', 'Marketplace']) {
-				await expect(info.getByText(field, { exact: true })).toBeVisible();
-			}
-			await expect(info).not.toContainText('@ash');
-		};
-		await expectRelease();
-		await detail.getByRole('button', { name: 'Install', exact: true }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
-		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: 'ash.commit@ash', version: '1.0.3' }, state: 'installed' }]);
-		const navigation = page.getByRole('navigation', { name: 'Customize', exact: true });
-		await navigation.getByRole('treeitem', { name: 'Skills', exact: true }).click();
-		await root.getByRole('button', { name: 'commit', exact: true }).click();
-		await expect(detail.getByRole('switch', { name: 'Enable skill' })).toBeVisible();
-		await expectRelease();
-		await test.info().attach('installed-skill.png', { body: await info.screenshot(), contentType: 'image/png' });
-	});
+	for (const [name, id, version, date] of [
+		['Commit', 'ash.commit', '1.0.3', '2026-12-12'],
+		['Markdown', 'ash.markdown-editing', '1.0.0', '2026-12-13'],
+	]) {
+		test(`Signed skill details keep the verified developer and identifier after installation of ${name}`, { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
+			const registry = backendFixture as SignedExtensionRegistry;
+			const page = await workbench.openAgentsWindow(target.kind, 'chat');
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const root = page.locator('.ash-customize');
+			await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+			const row = root.getByRole('button', { name, exact: true });
+			await expect(row).toHaveCount(1);
+			await row.click();
+			const detail = root.locator('.ash-customize-resource-details:visible');
+			const info = detail.locator('.extension-detail-info');
+			const expectRelease = async () => {
+				await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
+				for (const field of [id, version, date, 'Marketplace']) {
+					await expect(info.getByText(field, { exact: true })).toBeVisible();
+				}
+				await expect(info).not.toContainText('@ash');
+			};
+			await expectRelease();
+			await detail.getByRole('button', { name: 'Install', exact: true }).click();
+			await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
+			await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: id + '@ash', version }, state: 'installed' }]);
+			const navigation = page.getByRole('navigation', { name: 'Customize', exact: true });
+			await navigation.getByRole('treeitem', { name: 'Skills', exact: true }).click();
+			await root.getByRole('button', { name: name.toLowerCase(), exact: true }).click();
+			await expect(detail.getByRole('switch', { name: 'Enable skill' })).toBeVisible();
+			await expectRelease();
+			await test.info().attach('installed-skill.png', { body: await info.screenshot(), contentType: 'image/png' });
+		});
+	}
 
 	test('Signed plugins separate the identifier from the installation source', { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
 		const registry = backendFixture as SignedExtensionRegistry;
@@ -256,12 +261,12 @@ test.describe('Signed Agent plugins', () => {
 			await expect(info).not.toContainText('@ash');
 			await test.info().attach(`${id}-details.png`, { body: await info.screenshot(), contentType: 'image/png' });
 		};
-		for (const [name, id] of [['Linear', 'ash.linear'], ['Docs', 'ash.docs']]) {
+		for (const [name, id, connector] of [['Linear', 'ash.linear', 'Linear'], ['Word', 'ash.docs', 'Microsoft Word']]) {
 			await openPlugin(name, id);
 			const overview = details.getByRole('tabpanel', { name: 'Overview' });
 			await expect(overview.getByRole('heading', { name: 'Connectors' })).toBeVisible();
 			const card = overview.locator('.extension-connector');
-			await expect(card.locator('.extension-connector-name')).toHaveText(name);
+			await expect(card.locator('.extension-connector-name')).toHaveText(connector);
 			await expect(card.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
 			await expect(card.locator('.extension-connector-account')).toHaveText('Install the plugin to connect.');
 			await expect(details.locator('.extension-detail-icon img')).toBeVisible();

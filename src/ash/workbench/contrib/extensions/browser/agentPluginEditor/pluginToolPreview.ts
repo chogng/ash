@@ -3,7 +3,8 @@ import type { ExtensionsPackageRef } from '../../../../../platform/extensionMana
 interface ToolPreview {
 	readonly version: string;
 	readonly connector: string;
-	readonly servers: ReadonlyMap<string, { readonly label?: string; readonly tools: readonly string[]; }>;
+	readonly connectorName?: string;
+	readonly servers: ReadonlyMap<string, { readonly label?: string; readonly description?: string; readonly tools: readonly string[]; }>;
 }
 
 const toolPreviews = new Map<string, ToolPreview[]>();

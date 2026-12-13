@@ -20,7 +20,6 @@ import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME, isDocumentToolLis
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
-export const DOCUMENT_PROVIDER_CAPABILITY = 'document-provider';
 export const IDocumentConnection = createServiceIdentifier<DocumentConnection>('documentConnection');
 
 interface Provider {
@@ -177,9 +176,9 @@ export class DocumentConnection extends Disposable {
 	}
 }
 
-export async function documentConnectorAction(accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) {
+export async function documentConnectorAction(accessor: ServicesAccessor, installation: ExtensionsInstalledPackage, connectorId: string) {
 	if (installation.state !== 'installed') return undefined;
-	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === DOCUMENT_PROVIDER_CAPABILITY);
+	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === connectorId);
 	if (!connector || connector.contractVersion !== '1' || connector.authenticationProvider !== null) return undefined;
 	const context = accessor.get(IContextKeyService);
 	const inChat = () => context.getValue(AgentWindowModeContext.key) === 'chat';
@@ -191,7 +190,7 @@ export async function documentConnectorAction(accessor: ServicesAccessor, instal
 	try {
 		if (lease.installationId !== installation.installationId || lease.capability.id !== connector.reference.id || spec.kind !== 'connector') return undefined;
 		mcp = installation.capabilities.find(item => item.kind === 'mcp' && item.reference.id === spec.mcp?.id);
-		if (!mcp || mcp.contractVersion !== '1') return undefined;
+		if (!mcp || mcp.contractVersion !== '1' || (connectorId !== 'document-provider' && mcp.id !== connectorId)) return undefined;
 	} finally {
 		await extensions.releaseCapability(lease.id);
 	}

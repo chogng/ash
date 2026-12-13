@@ -225,9 +225,7 @@ impl PackageContributions {
                 // Local document providers have no account. Only an exact, same-package
                 // stdio pair can participate in the app-only document protocol.
                 match (source.id(), descriptor.mcp_server.as_deref()) {
-                    ("document-provider", Some(local_id))
-                        if !matches!(local_id, "chat-session" | "chat-archive") =>
-                    {
+                    (connector, Some(local_id)) if is_document_binding(connector, local_id) => {
                         let server = local_servers
                             .get(local_id)
                             .and_then(|id| package.servers.get_mut(id))
@@ -294,6 +292,15 @@ impl PackageContributions {
             return Err(ConnectorPackageIssue::UnsupportedConnection);
         }
         Ok(package)
+    }
+}
+
+fn is_document_binding(connector: &str, server: &str) -> bool {
+    match connector {
+        "word" | "excel" | "powerpoint" => connector == server,
+        // Published packages, including the pinned offline archive, use this ID.
+        "document-provider" => !matches!(server, "chat-session" | "chat-archive"),
+        _ => false,
     }
 }
 

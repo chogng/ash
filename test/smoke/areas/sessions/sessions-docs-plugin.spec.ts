@@ -7,18 +7,18 @@ import { expect, test as base } from '../../../automation/test.js';
 const distribution = process.env.ASH_DOCS_DISTRIBUTION;
 const trustedRoot = process.env.ASH_DOCS_TRUSTED_ROOT;
 const wordFixture = process.env.ASH_DOCS_WORD_FIXTURE;
-const docsVersion = '0.9.0';
+const wordVersion = '0.9.0';
 const test = base.extend({
 	backendFixture: async ({ testWorkspace }, use) => {
-		if (!distribution || !trustedRoot) throw new Error('Provide the signed Docs distribution and its trusted root.');
+		if (!distribution || !trustedRoot) throw new Error('Provide the signed Word distribution and its trusted root.');
 		const registry = await SignedExtensionRegistry.createEditor(join(testWorkspace.directory, 'docs-registry'), distribution, trustedRoot, 'ash.docs@ash', ['ash', 'marketplace']);
 		try { await use(registry); } finally { await registry.close(); }
 	},
 });
 test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
-test.skip(!distribution || !trustedRoot, 'Set ASH_DOCS_DISTRIBUTION and ASH_DOCS_TRUSTED_ROOT to the signed Docs release.');
+test.skip(!distribution || !trustedRoot, 'Set ASH_DOCS_DISTRIBUTION and ASH_DOCS_TRUSTED_ROOT to the signed Word release.');
 
-test('Signed Docs installs independently of the built-in local file editor', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, backendFixture, testWorkspace, reloadWorkbench }) => {
+test('Signed Word installs independently of the built-in local file editor', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, backendFixture, testWorkspace, reloadWorkbench }) => {
 	test.setTimeout(90000);
 	test.skip(!!wordFixture, 'The application fixture uses the Word connector release.');
 	if (!('windows' in application)) throw new Error('Expected Electron');
@@ -27,12 +27,12 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await page.locator('[data-action-id="sessions.open.customize"] button').click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
-	const row = root.locator(`[data-resource-id="${registry.packageId}/${docsVersion}"]`);
+	const row = root.locator(`[data-resource-id="${registry.packageId}/${wordVersion}"]`);
 	await expect(row.locator('.ash-customize-row-name')).toHaveText('Word');
 	await expect(row.locator('img')).toBeVisible();
 	await row.locator('.ash-customize-row-name').click();
 	const card = root.getByRole('tabpanel', { name: '概览' }).locator('.extension-connector');
-	await expect(card.locator('.extension-connector-name')).toHaveText('Word');
+	await expect(card.locator('.extension-connector-name')).toHaveText('Microsoft Word');
 	await card.locator('.extension-connector-tools summary').click();
 	const tools = card.locator('.extension-connector-tools');
 	await expect(tools.locator('summary')).toContainText('27');
@@ -44,12 +44,18 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(card.getByRole('button', { name: '连接', exact: true })).toBeDisabled();
 	await root.getByRole('tab', { name: '功能', exact: true }).click();
 	const features = root.getByRole('tabpanel', { name: '功能', exact: true });
-	await expect(features).toContainText('mcp: word-files · Word 文件编辑');
-	await expect(features).toContainText('mcp: word-live · Word 实时编辑');
+	await expect(features).toContainText('连接器：document-provider');
+	await expect(features).toContainText('MCP：word-files — Word 文件编辑');
+	await expect(features).toContainText('读取本地 DOCX 文件、新建文件或编辑副本');
+	await expect(features).toContainText('MCP：word-live — Word 实时编辑');
+	await expect(features).toContainText('读取和编辑 Windows 版 Microsoft Word 中打开的文档');
+	await expect(features).toContainText('技能：word');
+	await expect(features).not.toContainText('技能：markdown');
+	await root.screenshot({ path: test.info().outputPath('word-features.png') });
 	await root.getByRole('button', { name: '返回插件' }).click();
 	await row.getByRole('button', { name: '安装 Word', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
-	await expect.poll(() => registry.installations(), { timeout: 45_000 }).toMatchObject([{ package: { id: registry.packageId, version: docsVersion }, state: 'installed' }]);
+	await expect.poll(() => registry.installations(), { timeout: 45_000 }).toMatchObject([{ package: { id: registry.packageId, version: wordVersion }, state: 'installed' }]);
 	const [installed] = await registry.installations();
 	expect(installed.capabilities.map(capability => capability.descriptor.kind).sort()).toEqual(['connector', 'mcp', 'mcp', 'skill']);
 	await expect(page.getByRole('treeitem', { name: 'Word', exact: true })).toBeVisible();
@@ -70,7 +76,7 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(info).not.toContainText(/软件包摘要|插件连接|word-files/);
 	await expect(info.getByRole('term').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await root.getByRole('tab', { name: '技能', exact: true }).click();
-	await root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: 'docs', exact: true }).click();
+	await root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: 'word', exact: true }).click();
 	await expect(root.getByRole('switch', { name: '启用技能' })).toBeVisible();
 	const skillInfo = root.locator('.ash-customize-resource-details:visible .extension-detail-info');
 	await expect(skillInfo.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
@@ -84,15 +90,15 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	const restarted = await reloadWorkbench('quit');
 	const reopened = await restarted.workbench.openAgentsWindow(target.kind);
 	await reopened.locator('[data-action-id="sessions.open.customize"] button').click();
-	const installedDocs = reopened.getByRole('treeitem', { name: 'Word', exact: true });
-	await installedDocs.click();
+	const installedWord = reopened.getByRole('treeitem', { name: 'Word', exact: true });
+	await installedWord.click();
 	const details = reopened.locator('.ash-customize-resource-details');
 	await expect(details.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
 	await details.getByRole('button', { name: '更多操作', exact: true }).click();
 	await reopened.getByRole('menuitem', { name: '卸载', exact: true }).click();
 	await reopened.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
 	await expect.poll(() => registry.installations()).toEqual([]);
-	await expect(installedDocs).toHaveCount(0);
+	await expect(installedWord).toHaveCount(0);
 	await expect(details.locator('.extension-connector').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await expect(details.getByRole('button', { name: '更多操作', exact: true })).toHaveCount(0);
 
@@ -127,7 +133,7 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(reopened.locator('.ash-docx-status')).toContainText('已保存到本地');
 });
 
-test('Signed Docs connects to the confirmed running Word application without a file picker', { tag: ['@electron-app-server'] }, async ({ target, workbench, backendFixture }) => {
+test('Signed Word connects to the confirmed running Word application without a file picker', { tag: ['@electron-app-server'] }, async ({ target, workbench, backendFixture }) => {
 	test.skip(!wordFixture || process.platform !== 'win32', 'Open an isolated Microsoft Word test document and set ASH_DOCS_WORD_FIXTURE to its name.');
 	const registry = backendFixture as SignedExtensionRegistry;
 	const page = await workbench.openAgentsWindow(target.kind);
@@ -135,7 +141,7 @@ test('Signed Docs connects to the confirmed running Word application without a f
 	await customize.click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
-	const row = root.locator(`[data-resource-id="${registry.packageId}/${docsVersion}"]`);
+	const row = root.locator(`[data-resource-id="${registry.packageId}/${wordVersion}"]`);
 	await row.locator('.ash-customize-row-name').click();
 	await root.getByRole('button', { name: '安装', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();

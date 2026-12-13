@@ -47,11 +47,14 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 export function describeExtensionCapabilities(details: ExtensionsPackageDetails | ExtensionsInstalledPackage): string {
 	const previews = getPluginToolPreviews(details.package);
 	const notice = 'packageType' in details && details.packageType === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'declarativeOnly' }, 'Installation loads supported themes, syntax and snippets without running scripts. Enable or disable the whole extension in its details. JavaScript execution requires separate authorization.') : '';
-	const rows = details.capabilities.map(capability => {
-		const label = capability.kind === 'mcp' ? previews.find(entry => entry.servers.has(capability.id))?.servers.get(capability.id)?.label : undefined;
-		const id = `${capability.kind}: ${capability.id}`;
-		const line = label ? `${id} · ${label}` : id;
-		return capability.permissions.length ? line + '\n' + localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', capability.permissions.join(', ')) : line;
+	const rows = details.capabilities.map(({ kind, id, permissions }) => {
+		const server = kind === 'mcp' ? previews.find(entry => entry.servers.has(id))?.servers.get(id) : undefined;
+		const label = kind === 'connector' ? localize({ bundle: 'ash.extensions', key: 'connectorCapability' }, 'Connector: {0}', id)
+			: kind === 'skill' ? localize({ bundle: 'ash.extensions', key: 'skillCapability' }, 'Skill: {0}', id)
+				: server?.label ? localize({ bundle: 'ash.extensions', key: 'mcpCapabilityDescription' }, 'MCP: {0} — {1}', id, server.label)
+					: `${kind}: ${id}`;
+		const line = server?.description ? label + '\n' + server.description : label;
+		return permissions.length ? line + '\n' + localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', permissions.join(', ')) : line;
 	});
 	return [notice, ...rows].filter(Boolean).join('\n');
 }

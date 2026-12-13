@@ -1397,7 +1397,7 @@ suite('extensions browser component', () => {
 		await view.getByRole('button', { name: 'Install', exact: true }).click();
 		const review = page.getByRole('dialog', { name: 'Install', exact: true });
 		await expect(review).toContainText('executable: typescript-language-server');
-		await expect(review).toContainText('skill: review');
+		await expect(review).toContainText('Skill: review');
 		await expect(review).toContainText('Requested permissions: process');
 		await review.getByRole('button', { name: 'Cancel', exact: true }).click();
 		expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'install'))).toEqual([]);

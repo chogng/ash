@@ -20,7 +20,7 @@ interface LocalPluginConnection {
 	run(isCurrent: () => boolean): Promise<void>;
 }
 
-type LocalConnectionProvider = (accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) => Promise<LocalPluginConnection | undefined>;
+type LocalConnectionProvider = (accessor: ServicesAccessor, installation: ExtensionsInstalledPackage, connectorId: string) => Promise<LocalPluginConnection | undefined>;
 const localConnections = new Map<string, LocalConnectionProvider>();
 
 /** The provider owns the connector contract and verifies its binding to the installed package. */
@@ -64,7 +64,7 @@ export class PluginConnections {
 			const preview = previews.find(entry => entry.connector === id);
 			const names = preview && source.capabilities.flatMap(item => item.kind === 'mcp' ? preview.servers.get(item.id)?.tools ?? [] : []);
 			const card = live?.cards.get(getMarketplaceConnectorId(source.package.id, id)) ?? {
-				name: ids.length === 1 ? details?.displayName ?? input.summary.displayName : id,
+				name: preview?.connectorName ?? (ids.length === 1 ? details?.displayName ?? input.summary.displayName : id),
 				icon: getRegistryPluginIcon(source.package.id),
 				account: { kind: 'preview' as const, status: previewStatus(installation, pkg.enabled) },
 			};
@@ -102,7 +102,7 @@ export class PluginConnections {
 		if (!capabilities.length && !ids.length) { return undefined; }
 		const locals = await Promise.allSettled(ids.map(async id => {
 			const create = localConnections.get(id);
-			return create ? { id, local: await this.instantiation.invokeFunction(create, installation) } : undefined;
+			return create ? { id, local: await this.instantiation.invokeFunction(create, installation, id) } : undefined;
 		}));
 		if (!context.isCurrent()) { return undefined; }
 		const localCards = new Map<string, PluginConnector>();

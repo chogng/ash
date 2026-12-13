@@ -1292,6 +1292,7 @@ suite('Customize page', () => {
 		await expect(page.getByRole('dialog', { name: 'Update', exact: true })).toHaveCount(0);
 		await expect(root).toContainText('0.9.0');
 		await expect(root).toContainText('ash.docs');
+		await expect(root.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
 		await root.locator('.extension-connector-tools summary').click();
 		const tools = root.locator('.extension-connector-tools');
 		await expect(tools.locator('summary')).toContainText('27');
@@ -1300,8 +1301,13 @@ suite('Customize page', () => {
 		await expect(tools).toContainText('mcp_ash_word_accept_revision');
 		await expect(tools).not.toContainText('document_provider');
 		await root.getByRole('tab', { name: 'Features', exact: true }).click();
-		await expect(root).toContainText('mcp: word-files · Word file editing');
-		await expect(root).toContainText('mcp: word-live · Word live editing');
+		const features = root.getByRole('tabpanel', { name: 'Features', exact: true });
+		await expect(features).toContainText('Connector: document-provider');
+		await expect(features).toContainText('MCP: word-files — Word file editing');
+		await expect(features).toContainText('Read local DOCX files, create files and edit copies');
+		await expect(features).toContainText('MCP: word-live — Word live editing');
+		await expect(features).toContainText('Read and edit the document open in Microsoft Word on Windows');
+		await expect(features).toContainText('Skill: word');
 		await expect(customizeNavigation(page).locator('.ash-customize-update-badge')).toHaveCount(0);
 		await expect(root.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
 	});
@@ -1335,8 +1341,8 @@ suite('Customize page', () => {
 			await expect(badge.locator('img')).toBeVisible();
 			expect(await badge.evaluate(element => getComputedStyle(element, '::after').width)).toBe('6px');
 			expect(await badge.evaluate(element => getComputedStyle(element, '::after').borderColor)).toBe('rgb(255, 255, 255)');
-			const toolbar = page.locator('.ash-customize').getByRole('toolbar', { name: 'Docs', exact: true });
-			const update = toolbar.getByRole('button', { name: chinese ? '将 Docs 更新到 0.9.0' : 'Update Docs to 0.9.0', exact: true });
+			const toolbar = page.locator('.ash-customize').getByRole('toolbar', { name: 'Word', exact: true });
+			const update = toolbar.getByRole('button', { name: chinese ? '将 Word 更新到 0.9.0' : 'Update Word to 0.9.0', exact: true });
 			await expect(update.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'sync');
 			await expect(update).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await expect(update.locator('.ash-icon')).toHaveCSS('color', 'rgb(255, 255, 255)');
@@ -1346,7 +1352,8 @@ suite('Customize page', () => {
 			await update.click();
 			await expect(review).toHaveCount(0);
 			await expect(toolbar.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
-			await expect(nav.getByRole('treeitem', { name: 'Docs', exact: true })).toHaveCount(1);
+			await expect(nav.getByRole('treeitem', { name: 'Word', exact: true })).toHaveCount(1);
+			await expect(nav.getByRole('treeitem', { name: 'Docs', exact: true })).toHaveCount(0);
 			await expect(nav.locator('.ash-customize-update-badge')).toHaveCount(0);
 		});
 

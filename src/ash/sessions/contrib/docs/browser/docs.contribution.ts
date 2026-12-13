@@ -1,7 +1,7 @@
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IDocsService } from '../common/docsService.js';
 import { DocsService } from './docsService.js';
-import { DOCUMENT_PROVIDER_CAPABILITY, documentConnectorAction, IDocumentConnection, DocumentConnection } from './documentConnection.js';
+import { documentConnectorAction, IDocumentConnection, DocumentConnection } from './documentConnection.js';
 import { DocsCommentsFocused } from './docsCommentsWidget.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -42,30 +42,43 @@ import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifa
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
 
-registerLocalPluginConnection(DOCUMENT_PROVIDER_CAPABILITY, documentConnectorAction);
-function registerOfficeTools(packageId: string, version: string, application: string, files: readonly string[], live: readonly string[]): void {
+registerLocalPluginConnection('document-provider', documentConnectorAction);
+function registerOfficeTools(packageId: string, version: string, appVersion: string, application: string, format: string, create: string, live: readonly string[]): void {
 	const id = application.toLowerCase();
+	const connectorName = 'Microsoft ' + application;
 	const names = (actions: readonly string[]) => actions.map(action => `mcp_ash_${id}_${action}`);
+	const files = {
+		label: localize({ bundle: 'ash.docs', key: 'fileEditing' }, '{0} file editing', application),
+		description: localize({ bundle: 'ash.docs', key: 'fileTools' }, 'Read local {0} files, create files and edit copies', format),
+		tools: names(['read_file', create, 'edit_copy']),
+	};
+	const editor = {
+		label: localize({ bundle: 'ash.docs', key: 'liveEditing' }, '{0} live editing', application),
+		description: localize({ bundle: 'ash.docs', key: 'liveTools' }, 'Read and edit the document open in {0} on Windows', connectorName),
+		tools: names(live),
+	};
+	registerLocalPluginConnection(id, documentConnectorAction);
 	registerPluginToolPreview(packageId, {
-		version, connector: DOCUMENT_PROVIDER_CAPABILITY,
-		servers: new Map([
-			[id + '-files', { label: localize({ bundle: 'ash.docs', key: 'fileEditing' }, '{0} file editing', application), tools: names(files) }],
-			[id + '-live', { label: localize({ bundle: 'ash.docs', key: 'liveEditing' }, '{0} live editing', application), tools: names(live) }],
-		]),
+		version, connector: 'document-provider', connectorName,
+		servers: new Map([[id + '-files', files], [id + '-live', editor]]),
+	});
+	registerPluginToolPreview(packageId, {
+		version: appVersion, connector: id, connectorName,
+		servers: new Map([[id + '-files', files], [id, editor]]),
 	});
 }
 
-registerOfficeTools('ash.docs@ash', '0.9.0', 'Word', ['read_file', 'create_document', 'edit_copy'], [
+registerOfficeTools('ash.docs@ash', '0.9.0', '0.8.0', 'Word', 'DOCX', 'create_document', [
 	'read_document', 'list_comments', 'list_revisions', 'replace_text', 'delete_text',
 	'append_text', 'batch_edit_text', 'format_text', 'set_paragraph_style', 'insert_table',
 	'set_cell', 'add_row', 'add_column', 'delete_row', 'delete_column',
 	'add_comment', 'delete_comment', 'suggest_edit', 'track_changes', 'accept_revision',
 	'reject_revision', 'set_header', 'set_footer', 'insert_image',
 ]);
-registerOfficeTools('ash.sheets@ash', '0.4.0', 'Excel', ['read_file', 'create_workbook', 'edit_copy'], [
+registerOfficeTools('ash.sheets@ash', '0.4.0', '0.3.0', 'Excel', 'XLSX', 'create_workbook', [
 	'read_range', 'set_values', 'set_formula', 'set_formulas', 'clear_range', 'format_range',
 ]);
-registerOfficeTools('ash.slides@ash', '0.4.0', 'PowerPoint', ['read_file', 'create_presentation', 'edit_copy'], [
+registerOfficeTools('ash.slides@ash', '0.4.0', '0.3.0', 'PowerPoint', 'PPTX', 'create_presentation', [
 	'read_presentation', 'add_slide', 'add_blank_slide', 'move_slide', 'set_slide_hidden', 'set_background',
 	'add_text_box', 'add_image', 'add_shape', 'move_shape', 'add_table', 'set_table_cell', 'replace_text', 'format_text',
 ]);

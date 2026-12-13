@@ -7,7 +7,7 @@
 | 用户请求 | 设计与验收 |
 | --- | --- |
 | “按团队规范写一份周报” | 现有工具够用时发布独立 Skill。用普通聊天写作作反例，避免泛化触发。 |
-| “上周和本周的交付日期在这份 Word 里分别是哪天？” | Docs 提供只读工具和定位段落、表格的 Skill。读取用户选定的文件，续读沿用同一版本，文件变化后重新读取。无需账号，回答问题不写回。 |
+| “上周和本周的交付日期在这份 Word 里分别是哪天？” | Word 插件提供只读工具和定位段落、表格的 Skill。读取用户选定的文件，续读沿用同一版本，文件变化后重新读取。无需账号，回答问题不写回。 |
 | “只改本周的日期，给我一份 Word 副本” | 先辨别已保存的文件和会话绑定的草稿。文件写入、导出与回读分别找真实工具。草稿走 [Ash 绑定文档工具](../../../../src/ash/sessions/services/appTools/common/artifactTools.ts)，按最新修订修改唯一匹配处。只完成草稿修改时说明尚未导出。 |
 | “连接 GitHub，列出我负责的 PR” | Connector 表达账号和连接状态，关联远程工具。核对服务、账号、授权范围和断开后的行为。查询不应取得写入权限。 |
 
@@ -16,7 +16,7 @@
 ## 对齐市场声明与 Ash 实现
 
 - 独立工作流用 `skill`，单独分发工具服务用 `mcp`。完整的 `plugin` 需有 `connector` 或 `mcp`，可附带 Skill。只含命令、语言、主题或编辑器贡献的包按实际扩展点选类型，不为进入插件分类添加空工具或连接器。
-- 对照 [Ash 连接器装配](../../../../crates/ext/mcp/src/extension_packages.rs) 检查声明 ID 与能力 ID 是否相同。显式指定认证方式时只接受 `oauth`。有 `mcpServer` 时，按能力 ID 引用同包 HTTP MCP 服务，示例见扩展仓库的 GitHub 包。没有 `mcpServer` 时，先在 [App Server](../../../../crates/app-server/src/local.rs) 确认宿主为完整的 `marketplace:<包 ID>:connector:<能力 ID>` 注册了 OAuth Provider。仅填写 `provider` 或复制市场模板不会注册服务。
+- 对照 [Ash 连接器装配](../../../../crates/ext/mcp/src/extension_packages.rs) 检查声明 ID 与能力 ID 是否相同。本地文档连接器声明 `authentication: "none"`，通过 `mcpServer` 绑定同包的实时编辑 stdio 服务，例如 `document-provider` 绑定 `word-live`。使用应用 ID（`word`、`excel` 或 `powerpoint`）作为连接器 ID 时，服务必须同名。账号连接器使用 `oauth`。有 `mcpServer` 时，按能力 ID 引用同包 HTTP MCP 服务，示例见扩展仓库的 GitHub 包。没有 `mcpServer` 时，先在 [App Server](../../../../crates/app-server/src/local.rs) 确认宿主为完整的 `marketplace:<包 ID>:connector:<能力 ID>` 注册了 OAuth Provider。仅填写 `provider` 或复制市场模板不会注册服务。
 - 对照 [工具启动契约](../../../../crates/ext/mcp/src/extension_packages/contract.rs) 选择工具入口。当前市场清单用 schema 2，MCP 描述文件用 schema 1。HTTP 使用不含凭据的 HTTPS 地址。stdio 的 `command` 是包内可执行文件的相对路径，工作目录为包根，不能通过这条路径注入连接器凭据。不要假定宿主会自动补 Python、Node 或 shell。
 - 自有 MCP 用简短的服务 ID 和小写动宾式工具名。按应用组织工具，例如 Word 的文档和文件操作共用 `word`，DOCX 仅描述文件格式。需要独立进程的 `word-files` 工具用 `_meta["ash/toolNamespace"]` 声明 `word`。连接管理只向宿主开放，实时读写按操作分别声明工具和参数。在 `tools/list` 声明 `read_document`，不要预加 `mcp_ash_word_` 或重复服务名。第三方服务保留上游工具名。按 [Agent 工具命名](../../agent-tool-development/SKILL.md#定义模型契约) 核对 Ash 暴露的名称，随包 Skill 使用宿主当前公布的名称。
 - 为每个操作写清最小输入、数据来源、权限、输出依据、取消和失败结果。遇到版本冲突先重读，写入结果未知时先查目标再决定是否重试。Skill 只编排当前会话可用的能力，不能授予文件访问、创建编辑器绑定或改变工具白名单。
@@ -25,7 +25,7 @@
 
 ## 维护与打包
 
-1. 在独立的 `chogng/extensions` 检出中确认包 ID、来源、版本和发布记录。直接维护的插件使用 `catalog/plugins/<name>/<version>.json` 和 `src/plugins/<name>/<version>/`。发布者只出现在清单 ID 中，路径不加发布者层。随包 Skill 放在能力指向的目录，如 `skills/docs/SKILL.md`。已发布版本保持不可变。
+1. 在独立的 `chogng/extensions` 检出中确认包 ID、来源、版本和发布记录。直接维护的插件使用 `catalog/plugins/<name>/<version>.json` 和 `src/plugins/<name>/<version>/`。发布者只出现在清单 ID 中，路径不加发布者层。随包 Skill 放在能力指向的目录，如 `skills/word/SKILL.md`。已发布版本保持不可变。
 2. 已有上游或 Ash 同仓源码时，使用所属项目的打包器生成新版本。Ash 的声明式包用 `pnpm package:declarative <source> <output>`，独立编辑器程序用 `pnpm package:editor <source> <output> <target-platform>=<executable> ...`。输出指向源码目录外的新目录。核对生成的 `catalog.json` 和 `package/`，再按市场目录结构提交对应内容。带工具和 Skill 的构建示例见 [PDF Reading](../../../../extensions/pdf-viewer/ai/package.ts)，其启动器只适用于声明的平台。
 3. 检查相对路径、许可、执行位、解释器、平台与离线条件。`uiTargets` 的 `ide` 和 `agents` 表示产品窗口，操作系统支持另行验证。新增版本时分别核对版本数、唯一包数、来源和类型，检查 `tools/marketplace-tool/src/validate_tests.rs` 中受影响的断言。新版本未必新增市场卡片。
 

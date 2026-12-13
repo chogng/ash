@@ -372,8 +372,10 @@ enable the plugin under `ash.extensions.manageLocal`.
 ## Local document providers
 
 A desktop Chat plugin can connect one open document to a thread. Declare a
-`document-provider` connector with `authentication: "none"`. Its `mcpServer` selects
-a stdio MCP capability, for example `word`, in the same installed package.
+`document-provider` connector with `authentication: "none"`. Set `mcpServer` to
+the live stdio MCP capability in that package, for example `word-live`.
+Application-specific connectors (`word`, `excel`, or `powerpoint`) require a
+matching server ID. File servers such as `word-files` run independently.
 The app calls `document_provider` with `_meta.ui.visibility: ["app"]` for the
 connection lifecycle. Return one text item containing JSON up to 262,144 UTF-8 bytes.
 

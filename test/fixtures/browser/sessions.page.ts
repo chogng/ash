@@ -544,13 +544,11 @@ if (new URL(location.href).searchParams.has('customize')) {
 		],
 	}] : [];
 	const upgradeDocs = new URL(location.href).searchParams.has('upgradeDocs');
-	const docsCapabilities = [
-		{ reference: { id: 'connector:document-provider' }, kind: 'connector' as const, id: 'document-provider', contractVersion: '1', permissions: [], authenticationProvider: null },
-		{ reference: { id: 'mcp:word-files' }, kind: 'mcp' as const, id: 'word-files', contractVersion: '1', permissions: [], authenticationProvider: null },
-		{ reference: { id: 'mcp:word-live' }, kind: 'mcp' as const, id: 'word-live', contractVersion: '1', permissions: [], authenticationProvider: null },
-	];
+	const docsCapabilities = ([
+		['connector', 'document-provider'], ['mcp', 'word-files'], ['mcp', 'word-live'], ['skill', 'word'],
+	] as const).map(([kind, id]) => ({ reference: { id: kind + ':' + id }, kind, id, contractVersion: '1', permissions: [], authenticationProvider: null }));
 	if (upgradeDocs) {
-		summaries.unshift({ id: 'ash.docs@ash', version: '0.9.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit documents' });
+		summaries.unshift({ id: 'ash.docs@ash', version: '0.9.0', packageType: 'plugin', displayName: 'Word', description: 'Edit documents' });
 		installed.push({
 			installationId: 'old-docs', package: { id: 'marketplace.docs@ash', version: '0.2.0', digest: 'a'.repeat(64) },
 			summary: { id: 'marketplace.docs@ash', version: '0.2.0', displayName: 'Docs', packageType: 'plugin', description: 'Old Docs' },

@@ -321,7 +321,7 @@ test('an installed document provider binds unsaved text to one Chat without a na
 		startNewSession: async () => ({ session: { sessionId: caller.sessionId }, threadId: caller.threadId }),
 		prepareThread: async () => { },
 	} as unknown as ISessionsManagementService);
-	const action = () => services.invokeFunction(documentConnectorAction, installation);
+	const action = () => services.invokeFunction(documentConnectorAction, installation, 'document-provider');
 	mode.set('code');
 	assert.equal(await action(), undefined);
 	mode.set('chat');
@@ -345,6 +345,9 @@ test('an installed document provider binds unsaved text to one Chat without a na
 	} as unknown as IConnectorService);
 	const connection = lifetime.add(services.createInstance(DocumentConnection));
 	services.registerInstance(IDocumentConnection, connection);
+	assert.equal(await services.invokeFunction(documentConnectorAction, installation, 'excel'), undefined);
+	const mismatched = { ...installation, capabilities: installation.capabilities.map(item => item.kind === 'connector' ? { ...item, id: 'word' } : item) };
+	assert.equal(await services.invokeFunction(documentConnectorAction, mismatched, 'word'), undefined);
 	const connect = (await action())!;
 	assert.equal(connect.name, 'Example Writer');
 	assert.equal(connect.serverId, 'marketplace:marketplace.writer@test:mcp:word-live');

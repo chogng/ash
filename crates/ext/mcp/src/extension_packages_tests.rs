@@ -228,6 +228,16 @@ fn managed_node_uses_a_private_package_and_cannot_fall_back_to_a_legacy_launcher
 }
 
 #[test]
+fn document_connectors_only_accept_their_own_live_server() {
+    for app in ["word", "excel", "powerpoint"] {
+        assert!(super::is_document_binding(app, app));
+        assert!(!super::is_document_binding(app, &format!("{app}-files")));
+    }
+    assert!(!super::is_document_binding("word", "excel"));
+    assert!(!super::is_document_binding("other", "other"));
+}
+
+#[test]
 fn document_provider_requires_a_same_package_stdio_binding() {
     let root = tempfile::tempdir().unwrap();
     let registry: Arc<dyn ExtensionSource> = Arc::new(Registry);
@@ -256,6 +266,10 @@ fn document_provider_requires_a_same_package_stdio_binding() {
     );
     let (_, fence) = servers.into_iter().next().unwrap().into_parts();
     let fence = fence.unwrap();
+    assert_eq!(
+        fence.chat_session_digest(),
+        Some(package.package.digest.as_str())
+    );
     assert!(
         fence
             .package_tool_set()
@@ -539,12 +553,8 @@ impl Payload {
             capabilities.push(ExtensionPackageCapability {
                 kind,
                 id: match id.as_str() {
-                    "marketplace.writer" | "marketplace.remote-writer"
-                        if kind == CapabilityKind::Mcp =>
-                    {
-                        "word"
-                    }
-                    _ if writer => "document-provider",
+                    "marketplace.writer" | "marketplace.remote-writer" => "word",
+                    "marketplace.orphan-writer" => "document-provider",
                     "marketplace.echo" => "chat-session",
                     _ => "github",
                 }
@@ -557,8 +567,8 @@ impl Payload {
         if writer && id != "marketplace.orphan-writer" {
             add(
                 CapabilityKind::Connector,
-                "connectors/document-provider.json",
-                br#"{"schemaVersion":1,"id":"document-provider","displayName":"Sample writer","authentication":"none","mcpServer":"word"}"#,
+                "connectors/word.json",
+                br#"{"schemaVersion":1,"id":"word","displayName":"Sample writer","authentication":"none","mcpServer":"word"}"#,
             );
         } else if !writer
             && !matches!(
