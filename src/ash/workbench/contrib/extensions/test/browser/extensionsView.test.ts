@@ -47,17 +47,18 @@ suite('extensions browser component', () => {
 
 	test('Extension attribution stays empty when only an internal publisher is declared', async function () {
 		const { page } = browserTests;
-		await page.goto('/extensions.html?classification&locale=zh-CN');
+		await page.goto('/extensions.html?classification&rustBuiltIn&locale=zh-CN');
 		await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('ash.extensions.manageBuiltIn'));
-		const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.bat"]');
-		await expect(row).toBeVisible();
+		const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.language-pack-zh-cn"]');
+		await expect(row).toContainText('中文语言包（Rust 目录）');
 		await expect(row.locator('.extension-metadata')).toHaveCount(0);
-		await expect(row).not.toHaveAccessibleName(/Ash/u);
+		await expect(row).not.toHaveAccessibleName(/ash/iu);
 		await row.click();
 		const editor = page.locator('.ash-extension-editor');
+		await expect(editor.getByRole('status')).toContainText('不能禁用');
 		await expect(editor.locator('.extension-detail-attribution')).toBeHidden();
 		await expect(editor.locator('.extension-detail-attribution')).toBeEmpty();
-		await expect(editor.locator('.extension-info-section dl')).toContainText('编辑器');
+		await expect(editor.locator('.extension-info-section dl')).toContainText('编辑器和 Agent');
 	});
 
 	test('Declared package icons load in the list and details and release removed rows', async function () {
@@ -2155,7 +2156,9 @@ suite('extensions browser component', () => {
 				await search.press('Enter');
 				await expect(plugins.getByRole('option')).toHaveCount(1);
 				const bat = plugins.locator('[data-package-id="ash.bat"]');
-				await expect(bat.locator('.extension-body > .ash-icon-label')).toHaveText(locale === 'en' ? ['Batch Language Support', 'Language identification, syntax highlighting, editing configuration, and snippets.'] : ['批处理语言支持', '提供语言识别、语法高亮、编辑配置和代码片段。']);
+				await expect(bat.locator('.extension-body > .ash-icon-label')).toHaveText(locale === 'en'
+					? ['Batch Language Support', 'Ash', 'Language identification, syntax highlighting, editing configuration, and snippets.']
+					: ['批处理语言支持', 'Ash', '提供语言识别、语法高亮、编辑配置和代码片段。']);
 				await expect(bat.locator('.extension-footer, .extension-state')).toHaveCount(0);
 				await expect(bat.getByRole('button')).toHaveCount(0);
 				await expect(plugins.locator('.ash-count-badge')).toHaveText('1');
