@@ -79,6 +79,7 @@
 }
 
 .ash-customize-row-title > .ash-customize-row-verified {
+	font-size: var(--ash-lxiconFontSize);
 	pointer-events: auto;
 	color: var(--ash-description-foreground);
 }

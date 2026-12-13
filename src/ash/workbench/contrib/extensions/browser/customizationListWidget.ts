@@ -115,7 +115,7 @@ export class CustomizationListWidget extends Disposable {
 		line(title, 'ash-customize-row-name', item.name);
 		const showVerified = () => {
 			const label = localize({ bundle: 'ash.extensions', key: 'detailDeveloperVerified' }, 'Verified');
-			const badge = appendIcon(Lxicon.verifiedFilled, title);
+			const badge = appendIcon(Lxicon.verified, title);
 			badge.classList.add('ash-customize-row-verified');
 			resources.add(getHoverDelegate().setupDelayedHover(badge, { content: label }));
 			main.setAttribute('aria-description', [description, label].filter(Boolean).join(' · '));
